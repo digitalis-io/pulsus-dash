@@ -1402,7 +1402,8 @@ for the other series with **Axis** Right. A series on the right beside others on
 line in the panel's width; its **Style** can change that too.
 
 However the styles mix, fills lie at the back, then bars, then all lines, so nothing covers a line. A fill runs from its
-line to zero, from below too; where zero is not on the axis, to the edge nearest to it. In a stack it runs to the series under it.
+line to zero, from below too; where zero is not on the axis, to the edge nearest to it. Charts whose axis doesn't go below
+zero are filled down to the bottom; a minimum or a threshold below zero counts too. In a stack it runs to the series under it.
 Series stack with the others of the same axis, stacking and stack group. Once a series has a
 style of its own, the legend and the tooltip draw each series' colour in its shape: a short line,
 dashes, dots, a disc for points or a square for bars. **3D** shows the same styles in its lanes.

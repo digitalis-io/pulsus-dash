@@ -99,6 +99,8 @@ export const NOTES = {
   overrideDropped: 'look',
   overrideValues: 'approximated',
   overrideMatcher: 'approximated',
+  stackUnsure: 'approximated',
+  gradientUnsure: 'look',
   overridesCut: 'approximated',
   reducer: 'approximated',
   reducerPoints: 'approximated',

@@ -90,6 +90,10 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   overrideDropped: 'Settings of single series are not kept ({count}): {what}',
   overrideValues:
     'Settings of single series that change what is shown are not kept ({count}): {what}',
+  stackUnsure:
+    'Several overrides may meet on one series: how the series are stacked may differ from the source',
+  gradientUnsure:
+    'Several overrides may meet on one series: how strong its fill is may differ from the source',
   overrideMatcher: 'Settings for the series chosen by “{matcher}” are not kept',
   overridesCut: 'A panel has 32 overrides at most; {count} were left out',
   reducer: 'The source shows a value worked out as “{reducer}”; here it is the last value',

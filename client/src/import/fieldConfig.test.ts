@@ -438,7 +438,7 @@ describe('styles of one series', () => {
       groups(PERCENT, over('byName', 'tx', MIRROR, BARS), over('byRegexp', '/x/', MIRROR)),
     ).toEqual([['A bars mirrored', 'A mirrored', 'A bars mirrored'], []]);
     // Nobody can tell whether these two find the same series.
-    const unsure = [['approximated', 'overrideValues', { count: 1, what: 'custom.stacking' }]];
+    const unsure = [['approximated', 'stackUnsure', undefined]];
     expect(groups({}, over('byRegexp', '/^a/', STACK), over('byRegexp', '/b$/', BARS))[1]).toEqual(
       unsure,
     );
@@ -463,7 +463,7 @@ describe('styles of one series', () => {
     });
     const other = over('byRegexp', '/^a/', prop('custom.fillOpacity', 50));
     expect(styles({ fillOpacity: 20 }, other, over('byRegexp', '/b$/', HUE)).notes).toEqual([
-      ['look', 'overrideDropped', { count: 1, what: 'custom.gradientMode' }],
+      ['look', 'gradientUnsure', undefined],
     ]);
   });
 

@@ -245,9 +245,9 @@ export function importOverrides(
       styles.push({ match, mine, style });
   }
   const done = settle(styles, panel);
-  look.push(...done.look.map((k) => `${CUSTOM}${k}`));
-  values.push(...done.values.map((k) => `${CUSTOM}${k}`));
   overrides.push(...done.after.map(({ match, style }) => ({ match, set: { style } })));
+  if (done.unsure.stack) notes.push(note('stackUnsure', at));
+  if (done.unsure.gradient) notes.push(note('gradientUnsure', at));
   if (look.length > 0)
     notes.push(note('overrideDropped', at, { count: look.length, what: count(look) }));
   if (values.length > 0)

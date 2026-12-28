@@ -238,8 +238,8 @@ export function within(a: FieldMatcher, b: FieldMatcher): 'all' | 'none' | 'mayb
 export interface Settled {
   /** Styles to set after all overrides, for the series of a matcher. */
   readonly after: readonly { readonly match: FieldMatcher; readonly style: Style }[];
-  readonly look: readonly string[];
-  readonly values: readonly string[];
+  /** How such series are stacked, and how strong their gradient is, may differ from the source. */
+  readonly unsure: { readonly stack: boolean; readonly gradient: boolean };
 }
 
 /**
@@ -304,7 +304,6 @@ export function settle(all: readonly Styled[], panel: Rec): Settled {
   }
   return {
     after,
-    look: wrong.fill ? ['gradientMode'] : [],
-    values: wrong.group ? ['stacking'] : [],
+    unsure: { stack: wrong.group, gradient: wrong.fill },
   };
 }

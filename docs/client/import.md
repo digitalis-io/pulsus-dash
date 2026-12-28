@@ -152,7 +152,7 @@ something else perhaps; `settle` then works out what follows from several overri
   group is one stack, so such a series gets a group of its own ("A bars", "A mirrored"). A series can have its stack, its mirror and its shape
   from different overrides: `settle` works the group out for each set of overrides that can meet, where the matchers can be judged (`within`:
   a name against a pattern, one text inside another). If a later override would undo it, one more follows them all. Two that nobody can judge,
-  and whose meeting would be drawn otherwise than in the source, are said (`overrideValues`, "custom.stacking").
+  and whose meeting would be drawn otherwise than in the source, are said: `stackUnsure`, and `gradientUnsure` for the fill that a gradient is of.
 - **The right axis.** A series there beside left ones is a plain line here (T27-010), so the look of the panel is lost on it: `rightPlain`.
 - **Still said:** a series that leaves a stack in percent or enters one (one axis there, two here), `constant` as the transform, a band between two
   series, colours, a series hidden from the chart, legend or tooltip. A style of series that can't be found is a lost look, unless it moves them.
