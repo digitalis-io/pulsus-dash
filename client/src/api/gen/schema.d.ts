@@ -2635,6 +2635,7 @@ export interface components {
         Panel: {
             id: string;
             title: string;
+            description?: string;
             grid: components["schemas"]["Grid"];
             query?: components["schemas"]["Query"];
             queries?: components["schemas"]["PanelQueryRef"][];

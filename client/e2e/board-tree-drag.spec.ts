@@ -133,7 +133,10 @@ test.describe('e2e:board-tree-drag', () => {
     await expect(ask).toContainText('Other people can no longer open it.');
     // A press too soon answers nothing, and the next one does.
     const go = ask.getByRole('button', { name: 'Move to Personal' });
-    await go.click({ force: true });
+    // In one step: a click from here could come late, and then it counts.
+    await go.evaluate((b: HTMLButtonElement) => {
+      if (b.disabled) b.click();
+    });
     await expect(go).toBeEnabled();
     await go.click();
     await expect(status(page)).toHaveText('Moved “Release health” to Personal');

@@ -1624,6 +1624,14 @@ start-up MUST check `goose_db_version` and refuse to serve if the schema is olde
 #### T11-016 — Document upcasters are golden-tested
 **MUST** — Every historical `schema_version` fixture MUST upcast to the current version in CI.
 
+The web client may be older than the server. For a board, it MUST take a member it doesn't know, and from board spec v40 on a value it doesn't know
+of a member with a list of values (a kind of panel or of variable, an option, a state, a unit), for a newer version's. A wrong type, a number out
+of its limits or a text too long is none. The rules themselves say which lists they ask (`boards/listed.ts`), so there is no second list to keep.
+For such a board the client writes nothing and draws what its own rules allow of each panel: without the setting, and with a note; a threshold's
+state that it doesn't know, or a value mapping's, is Unknown, and nothing that is left out makes a bad value a good one; a panel of an unknown kind, language or query, and what uses a variable that it doesn't
+understand, says so instead (`unit:board-newer-values`). On any board, a panel that throws while it is drawn MUST NOT take the board with it: it
+says so in its place, and is tried again with its next data (`unit:panel-boundary`).
+
 ### 4.9 Config-as-code: YAML, Git sync, Terraform
 
 **YAML format.** Each versioned kind has a documented resource envelope:
@@ -2594,3 +2602,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.45-rc | 2026-12-16 | #593 (migration 38): §4.6 `job_leases.successor` and `handoff_until`, and the trigger `job_leases_handoff_bar` that bars every acquire but the successor's during a handoff |
 | 1.44-rc | 2026-12-15 | #703 part 1 (migration 37, [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md)): §4.6 the owner groups' `effective_ref` and `routing_entity_key`, `nflog_lineages.superseded_at`, the gated rows' `lineage_id`, `gate_due_at` and `gate_expires_at`, the members' `lineage_id`, the roll-barrier trigger, the in-use check of `@owner:` groups, no outcome for a superseded job, the retention of a superseded lineage, three follow-up indexes |
 | 1.41-rc | 2026-12-14 | #695 part 1 (migration 34): §4.5 `incidents.acked_at`, `acked_by`, `unacked_at`, `resolved_by`; the resolve guard on `incidents` and `incident_alerts`; the incident feed's NOTIFY triggers; the grouper's reopen clears the ack; the follow-up index `incident_alerts_member_active` |
+| 1.67-rc | 2026-12-28 | #888: T11-016 an unknown value of a known member is a newer board's too, from board spec v40 on |

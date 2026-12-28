@@ -84,6 +84,9 @@ function chipText(state: VarState, labelOf: (name: string) => string): string {
 const selectionOf = (state: VarState): Selection | null =>
   'selection' in state ? (state.selection ?? null) : null;
 
+/** A variable that only a newer version of the page knows: there is nothing to pick, to reset or to try again. */
+const isNewer = (state: VarState): boolean => state.kind === 'failed' && state.newer === true;
+
 /** What a listed All that isn't sent as its values does, in this variable or its query (#888 A3f). */
 function allNotes(
   state: VarState,
@@ -366,7 +369,17 @@ export function VariablePicker(p: VariablePickerProps) {
       </Button>
       <Popover placement="bottom start">
         <Dialog aria-label={t('variables.dialog', { label })}>
-          {({ close }) => <PickerBody {...p} close={close} />}
+          {({ close }) =>
+            isNewer(p.state) ? (
+              <div className={cx(styles['picker'])}>
+                <p className={cx(styles['note'])} data-variable-newer="">
+                  {tp('variables.newer')}
+                </p>
+              </div>
+            ) : (
+              <PickerBody {...p} close={close} />
+            )
+          }
         </Dialog>
       </Popover>
     </DialogTrigger>

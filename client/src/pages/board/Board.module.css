@@ -521,6 +521,141 @@
   opacity: 1;
 }
 
+/* The description's button (VIZ-152) stands at the header's end, outside the title row, in room of its own however
+   narrow the panel is. The tools end before it, so that they show beside it and never cover it; the title gives way. */
+.panelHeader .about,
+.fullNote .about {
+  flex: none;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  min-height: 0;
+}
+
+.panelHeader .about {
+  position: absolute;
+  /* In the middle of a panel that is hardly wider than it, as on a phone. */
+  inset-inline-end: min(var(--space-1), calc((100% - var(--size-target-min)) / 2));
+}
+
+/* Of a panel hardly wider than the button its room is all there is: no padding makes the header wider than it. */
+.panelHeader:has(> .about) {
+  padding-inline: clamp(0px, 100% - var(--space-2) - var(--size-target-min), var(--space-3))
+    min(100%, var(--space-2) + var(--size-target-min));
+}
+
+.panel[data-stat-ground] .panelHeader .about {
+  color: var(--stat-on);
+}
+
+.panelHeader:has(> .about) > .titles {
+  flex: 0 1 auto;
+  margin-inline-end: auto;
+  /* Its notes end where it does; the margin leaves room for a focus ring. */
+  overflow: clip;
+  overflow-clip-margin: var(--space-1);
+}
+
+.panelHeader:has(> .about) > .tools {
+  inset-inline-end: calc(var(--space-1) + var(--size-target-min));
+}
+
+.aboutPopover {
+  max-width: min(calc(var(--space-6) * 15), calc(100vw - var(--space-6)));
+}
+
+.aboutText {
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-size-md);
+  line-height: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.aboutText[data-about-text='plain'] {
+  white-space: pre-line;
+}
+
+.aboutText:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(0px - var(--size-focus-ring));
+  border-radius: var(--radius-md);
+}
+
+.aboutText :where(p, ul, ol, pre, blockquote, h4, h5, h6) {
+  margin: 0 0 var(--space-2);
+}
+
+.aboutText > :last-child,
+.aboutText :where(blockquote, li) > :last-child {
+  margin-bottom: 0;
+}
+
+/* The glyph of a link that opens a tab: of the text's size, on its line. */
+.aboutText a > [aria-hidden] {
+  width: var(--space-3);
+  height: var(--space-3);
+  margin-inline-start: calc(var(--space-1) / 2);
+  vertical-align: calc(0px - var(--border-hairline));
+}
+
+.aboutText :where(h4, h5, h6) {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.aboutText :where(ul, ol) {
+  padding-inline-start: var(--space-5);
+}
+
+.aboutText :where(blockquote) {
+  padding-inline-start: var(--space-3);
+  border-inline-start: calc(var(--border-hairline) * 2) solid var(--accent);
+  color: var(--text-muted);
+}
+
+.aboutText :where(code) {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  /* The fill alone doesn't show on a dark window. */
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--hairline);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.aboutText :where(pre) {
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  white-space: pre-wrap;
+}
+
+.aboutText :where(pre code) {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* On a phone it takes the screen's width, less 12 px a side. */
+@media (max-width: 480px) {
+  .aboutPopover {
+    width: calc(100vw - var(--space-6));
+    max-width: none;
+  }
+}
+
+/* Lines of whole pixels, so that what stands under the field starts on one. */
+.descriptionField {
+  line-height: var(--space-4);
+}
+
+.descriptionHint {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .tool {
   display: inline-flex;
   align-items: center;
@@ -662,6 +797,11 @@
   gap: var(--space-2);
   padding: var(--space-3);
   text-align: center;
+}
+
+.broken {
+  place-content: center;
+  height: 100%;
 }
 
 .panelErrorDetail {

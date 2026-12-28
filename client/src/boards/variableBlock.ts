@@ -11,6 +11,8 @@ export interface VariableBlock {
   readonly missing: readonly string[];
   /** The label of the first referenced variable whose selection is too large, or null. */
   readonly tooMany: string | null;
+  /** The label of the first referenced variable that only a newer version of the page knows, itself or one that waits for it. */
+  readonly newer: string | null;
   /** A referenced variable's list is loading: the panel holds its idle key. */
   readonly loading: boolean;
   /**
@@ -27,6 +29,7 @@ interface StateLike {
   readonly kind: string;
   readonly on?: string;
   readonly tooLong?: true;
+  readonly newer?: true;
   readonly wide?: number;
   readonly selection?: { readonly all: true } | { readonly values: readonly string[] };
   readonly value?: VarValue;
@@ -40,17 +43,19 @@ export type WideAllowed = ReadonlySet<string> | 'loading';
 const NONE_ALLOWED: ReadonlySet<string> = new Set();
 
 /**
- * Why `name` has no value when an All of listed values is the reason: the variable that lists nothing, or whose
- * list is too long for the query of one that waits for it. Null for any other reason.
+ * Why `name` has no value when it isn't that somebody has to set one: the variable whose All lists nothing, or
+ * whose list is too long for the query of one that waits for it, or that only a newer version of the page knows.
+ * Null for any other reason.
  */
 export function listedCause(
   name: string,
   states: ReadonlyMap<string, StateLike>,
-): { readonly name: string; readonly why: 'empty' | 'tooLong' } | null {
+): { readonly name: string; readonly why: 'empty' | 'tooLong' | 'newer' } | null {
   let at = name;
   // A variable waits for an earlier one only, so this ends.
   for (let s = states.get(at); s !== undefined; s = states.get(at)) {
     if (s.kind === 'empty') return { name: at, why: 'empty' };
+    if (s.newer === true) return { name: at, why: 'newer' };
     if (s.kind !== 'waiting' || s.on === undefined || s.on === at) return null;
     at = s.on;
     if (s.tooLong === true) return { name: at, why: 'tooLong' };
@@ -92,6 +97,7 @@ export function variableBlock(
   let tooMany: string | null = null;
   let loading = false;
   let empty: string | null = null;
+  let newer: string | null = null;
   const labelOf = (name: string): string => labels.get(name) ?? name;
   for (const name of referencedVariables(text)) {
     const s = states.get(name);
@@ -106,8 +112,9 @@ export function variableBlock(
     if (kind === 'loading') loading = true;
     else if (kind === 'tooMany') tooMany ??= labelOf(name);
     else if (cause?.why === 'tooLong') tooMany ??= labelOf(cause.name);
+    else if (cause?.why === 'newer') newer ??= labelOf(cause.name);
     else if (cause !== null) empty ??= labelOf(cause.name);
     else missing.push(name);
   }
-  return { missing, tooMany, loading, empty, longest: longestList(text, states, labelOf) };
+  return { missing, tooMany, newer, loading, empty, longest: longestList(text, states, labelOf) };
 }

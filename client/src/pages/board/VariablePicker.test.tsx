@@ -396,6 +396,31 @@ describe('unit:variable-picker', () => {
 });
 
 // #888 A3f: All as the listed values.
+// unit:board-newer-values (#888, board spec v40 on).
+describe('unit:variable-picker: a kind that this version does not know', () => {
+  it('says so, and neither loads nor offers a value, a reset or a retry', async () => {
+    const later = { ...NODE, kind: 'future' } as unknown as BoardVariable;
+    const m = mount(later, undefined, '&var-node=a');
+    expect(m.chip()).toHaveAccessibleName('Variable Node: Values unavailable');
+    const d = await m.open();
+    expect(d).toHaveTextContent(
+      'This variable needs a newer version of the page. Reload the page.',
+    );
+    expect(d).not.toHaveTextContent('Loading');
+    for (const name of ['Retry', 'Reset to default'])
+      expect(within(d).queryByRole('button', { name })).toBeNull();
+    expect(within(d).queryByRole('listbox')).toBeNull();
+    expect(within(d).queryByRole('searchbox')).toBeNull();
+    await m.user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(m.chip()).toHaveFocus();
+    });
+  });
+});
+
 describe('unit:variable-picker: a listed All', () => {
   const DEF: BoardVariable = { ...NODE, allMode: 'listed', default: ['$__all'] };
   const many = Array.from({ length: 201 }, (_, i) => `n${String(i)}`);

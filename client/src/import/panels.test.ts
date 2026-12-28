@@ -365,13 +365,96 @@ describe('never exact when unsure', () => {
   });
 
   it('and exact when nothing does, a lost detail counted apart', async () => {
-    const stat = panel('stat', x, { ...steps([null, 'green'], [5, 'red']), description: 'why' });
+    const stat = panel('stat', x, {
+      ...steps([null, 'green'], [5, 'red']),
+      description: 'why <b>so</b>',
+    });
     const { report } = await convert(stat);
     expect(report.panels[0]).toMatchObject({
       verdict: 'exact',
-      notes: [{ code: 'panelDescription', level: 'look', args: { text: 'why' } }],
+      notes: [{ code: 'descriptionHtml', level: 'look' }],
     });
     expect(report).toMatchObject({ verdicts: { exact: 1, approximated: 0, missing: 0 }, look: 1 });
+  });
+});
+
+// unit:import-description (VIZ-152, board spec v40): what a panel shows, in words.
+describe('descriptions', () => {
+  const PLAIN = panel('timeseries', [target('A', 'sum(x)')]);
+  const of = async (description: string, more: object = {}, vars: object[] = []) => {
+    const got = await convert({ ...PLAIN, ...more, description }, list(...vars));
+    return {
+      text: got.spec.panels[0]?.description,
+      // The notes that the panel has without one say nothing of it.
+      codes: codes(got.report).filter((c) => /descr|text|link/i.test(c)),
+      ...got,
+    };
+  };
+
+  it('a text a board can hold comes over as it is, without a note', async () => {
+    const md = 'The **95th** percentile, see [runbook](https://a.test/x).\n\n- one\n-\ttwo';
+    const { text, report } = await of(md);
+    expect(text).toBe(md);
+    expect(report.panels[0]).toMatchObject({ verdict: 'exact', notes: [] });
+    expect(await of('  \n ')).toMatchObject({ text: undefined, codes: [] });
+    expect((await convert(PLAIN)).spec.panels[0]).not.toHaveProperty('description');
+  });
+
+  it('line ends and controls: nothing that makes the board invalid', async () => {
+    const got = await of('a\r\nb\rc\u0007\u0000\u0085\td\ud800\n');
+    expect(got).toMatchObject({ text: 'a\nb\nc\td\ufffd', codes: [] });
+  });
+
+  it('HTML stays as text and is said; an embedded page becomes a link', async () => {
+    const html = 'Over <b>9</b> is bad';
+    expect(await of(html)).toMatchObject({ text: html, codes: ['descriptionHtml'] });
+    const page = await of('<iframe src="https://a.test/p"></iframe>');
+    expect(page.text).toContain('](<https://a.test/p>)');
+    expect(page.codes.sort()).toEqual(['descriptionHtml', 'textFrames']);
+  });
+
+  it('a credential goes, and is said', async () => {
+    const got = await of('[a](https://me:pw@a.test/x?token=abc&b=1)');
+    expect(got.text).toBe('[a](https://a.test/x?token=…&b=1)');
+    expect(got.codes).toEqual(['linkCredentials']);
+    expect(JSON.stringify(got.report)).not.toMatch(/abc|me:pw/);
+  });
+
+  it('over 2,000 characters: cut, and said', async () => {
+    const whole = await of('🛎'.repeat(2000));
+    expect(whole).toMatchObject({ text: '🛎'.repeat(2000), codes: [] });
+    const cut = await of('🛎'.repeat(2001));
+    expect(cut).toMatchObject({ text: `${'🛎'.repeat(1999)}…`, codes: ['descriptionCut'] });
+  });
+
+  it('a variable that the board has stays one; any other is what it has picked', async () => {
+    const svc = { name: 'svc', type: 'custom', query: 'a,b', current: { value: 'a' } };
+    const uses = { targets: [target('A', 'sum(x{s="$svc"})')] };
+    const got = await of('Of $svc, ${svc:csv} and [[svc]], not $5 or $other', uses, [svc]);
+    expect(got.spec.variables?.[0]?.name).toBe('svc');
+    expect(got.text).toBe('Of $svc, ${svc} and ${svc}, not $5 or $other');
+    // No query uses it: the board doesn't have it.
+    const fixed = { name: 'env', type: 'constant', query: 'prod' };
+    expect((await of('In $env', {}, [fixed])).text).toBe('In prod');
+  });
+
+  it('a split panel has it on its first part', async () => {
+    const targets = Array.from({ length: 6 }, (_, i) =>
+      target(String.fromCharCode(65 + i), `m${String(i)}`),
+    );
+    const { spec } = await of('Why', { targets });
+    expect(spec.panels.length).toBeGreaterThan(1);
+    expect(spec.panels.map((p) => p.description)).toEqual([
+      'Why',
+      ...spec.panels.slice(1).map(() => undefined),
+    ]);
+  });
+
+  it('a text panel, a list of boards and a panel that can’t be converted have theirs too', async () => {
+    const content = { options: { mode: 'markdown', content: 'x' }, targets: [] };
+    expect((await of('Why', { type: 'text', ...content })).text).toBe('Why');
+    expect((await of('Why', { type: 'dashlist', targets: [] })).text).toBe('Why');
+    expect((await of('Why', { targets: [] })).text).toBe('Why');
   });
 });
 

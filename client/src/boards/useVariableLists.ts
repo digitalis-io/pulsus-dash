@@ -34,6 +34,7 @@ import {
   type VarState,
 } from './resolveVariables';
 import { panelVars } from './variableRefs';
+import { isVariableLang } from './variablesSpec';
 import { useWideUses } from './wideLoader';
 
 export interface VariableListsInput {
@@ -139,6 +140,7 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
         continue;
       }
       if (def.kind !== 'query' || def.query === undefined || !timeReady) continue;
+      if (!isVariableLang(def.query.lang)) continue;
       // Step 0 of §4.2: no key while a referenced variable is not ready.
       // The earlier variables and the names the board does not define (their URL values).
       const before = resolveVariables(defs.slice(0, k), address, lists, legacy, wide);

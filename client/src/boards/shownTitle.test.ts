@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardVariable } from '../api/types';
 import { ApiError } from '../api/types';
 import { resolveVariables, type VariableList, type VarState } from './resolveVariables';
-import { shownTitle } from './shownTitle';
+import { pickedWords, shownText, shownTitle } from './shownTitle';
 
 const ready = (...values: string[]): VarState => ({
   kind: 'ready',
@@ -111,5 +111,56 @@ describe('shown titles (SRF-080)', () => {
   it('a title without a variable is itself', () => {
     const plain = ' two  spaces\u202E'.repeat(20);
     expect(show(plain, { a: ready('1') })).toBe(plain);
+  });
+});
+
+// unit:panel-description (VIZ-152): the same words in a description, and never a part of a name.
+describe('a text with variables', () => {
+  const text = (s: string, states: Readonly<Record<string, VarState>>): string =>
+    shownText(s, new Map(Object.entries(states)));
+  const ALL: VarState = {
+    kind: 'ready',
+    value: { all: '.*' },
+    display: 'All',
+    selection: { all: true },
+  };
+
+  it('is as long as it is', () => {
+    const long = `${'word '.repeat(300)}$a`;
+    expect(text(long, { a: ready('web') })).toBe(`${'word '.repeat(300)}web`);
+  });
+
+  it('has names whole, several as a title has them, and All', () => {
+    const name = 'checkout-'.repeat(12);
+    expect(text('Of $a.', { a: ready(name) })).toBe(`Of ${name}.`);
+    expect(text('$a', { a: ready(name, 'b', 'c', 'd') })).toBe(`${name}, b, c +1`);
+    expect(text('$a', { a: ALL })).toBe('All');
+    expect(text('$a', { a: { kind: 'loading', selection: { all: true } } })).toBe('All');
+  });
+
+  it('stays as written without a value: unset, loading, failed, too many, empty, not the board’s', () => {
+    const states: Record<string, VarState> = {
+      a: { kind: 'unset' },
+      b: { kind: 'loading' },
+      c: { kind: 'failed', error: null },
+      d: { kind: 'tooMany', selection: { values: ['x'] } },
+      e: ready(''),
+      f: { kind: 'failed', error: null, newer: true },
+    };
+    const s = '$a ${b} $c $d $e $f $g $__interval US$ 5';
+    expect(text(s, states)).toBe(s);
+    expect([...pickedWords(s, new Map(Object.entries(states)))]).toEqual([]);
+  });
+
+  it('gives the renderer the words by name', () => {
+    const states = new Map<string, VarState>([
+      ['a', ready('**b**')],
+      ['b', ALL],
+      ['c', ready('not named')],
+    ]);
+    expect([...pickedWords('[$a](https://a.test/${b}) $a', states)]).toEqual([
+      ['a', '**b**'],
+      ['b', 'All'],
+    ]);
   });
 });

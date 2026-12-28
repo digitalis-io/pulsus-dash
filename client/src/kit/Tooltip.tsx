@@ -12,16 +12,31 @@ export interface TooltipProps {
   label: string;
   /** Show the tooltip only when true (for example, only in the collapsed sidebar). */
   isEnabled?: boolean;
+  /** Where it stands: to the right of the trigger, or below it, their ends in line. */
+  placement?: 'end' | 'bottom end';
+  /** For a text of a sentence or more: at most 320 px wide, on several lines. */
+  wide?: boolean;
   children: ReactElement;
 }
 
-/** A label shown on hover and keyboard focus, to the right of the trigger. */
-export function Tooltip({ label, isEnabled = true, children }: TooltipProps) {
+/** A label shown on hover and keyboard focus, to the right of the trigger unless `placement` says otherwise. */
+export function Tooltip({
+  label,
+  isEnabled = true,
+  placement = 'end',
+  wide = false,
+  children,
+}: TooltipProps) {
   if (!isEnabled) return children;
   return (
     <TooltipTrigger delay={motion.standard} closeDelay={motion.fast}>
       {children}
-      <AriaTooltip placement="end" offset={space['2']} className={cx(styles['tooltip'])}>
+      <AriaTooltip
+        placement={placement}
+        offset={space['2']}
+        {...(wide ? { containerPadding: space['3'] } : {})}
+        className={cx(styles['tooltip'], wide ? styles['wide'] : undefined)}
+      >
         {label}
       </AriaTooltip>
     </TooltipTrigger>

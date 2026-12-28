@@ -21,6 +21,7 @@ const (
 	maxThresholdAbs = 1e15
 
 	maxTitleRunes  = 200
+	maxDescription = 2000
 	maxSections    = 50
 	maxPanels      = 200
 	maxQueryBytes  = 16384
@@ -392,6 +393,14 @@ func (v *validator) panels(pointer string, panels []Panel) {
 		pp := pointer + "/" + strconv.Itoa(i)
 		v.id(pp+"/id", p.ID)
 		v.str(pp+"/title", p.Title, maxRunes("board.panel.title.tooLong"))
+		if p.Description != nil {
+			v.str(pp+"/description", *p.Description, func(s string) string {
+				if !validDescription(s) {
+					return "board.panel.description.invalid"
+				}
+				return ""
+			})
+		}
 		switch {
 		case !inBounds(p.Grid):
 			v.add(pp+"/grid", "board.grid.outOfBounds")
@@ -421,6 +430,19 @@ func (v *validator) panels(pointer string, panels []Panel) {
 		v.str(pp+"/vis/kind", p.Vis.Kind, oneOf(visKinds, "board.vis.kind.invalid"))
 		v.vis(pp+"/vis", p.Vis)
 	}
+}
+
+// validDescription reports whether s is a panel's description (board spec v40): 1 to maxDescription code
+// points, with no control character (U+0000–001F, U+007F–009F) but tab and line feed.
+func validDescription(s string) bool {
+	n := 0
+	for _, r := range s {
+		if (r <= 0x1f && r != '\t' && r != '\n') || (r >= 0x7f && r <= 0x9f) {
+			return false
+		}
+		n++
+	}
+	return n >= 1 && n <= maxDescription
 }
 
 // queryText checks a query's text: at most maxQueryBytes bytes.

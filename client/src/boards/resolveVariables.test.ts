@@ -15,6 +15,7 @@ import {
   type VarState,
   type WideUses,
 } from './resolveVariables';
+import { variableBlock } from './variableBlock';
 import { wideUse } from './wideUses';
 
 const CLICKHOUSE = JSON.parse(
@@ -429,5 +430,45 @@ describe('unit:all-listed: all as listed', () => {
       pods(100, 'y'.repeat(41)),
     );
     expect(twice.every).toContain('job');
+  });
+});
+
+// unit:board-newer-values (#888, board spec v40 on).
+describe('unit:board-newer-values: a variable of an unknown kind', () => {
+  const LATER = {
+    ...NODE,
+    name: 'later',
+    label: 'Later',
+    kind: 'future',
+  } as unknown as BoardVariable;
+  const NEWER = { kind: 'failed', error: null, newer: true };
+
+  it('has no value, whatever the address, its default or a list say', () => {
+    expect(one(LATER, undefined, undefined)).toEqual(NEWER);
+    expect(one(LATER, ['x'], undefined)).toEqual(NEWER);
+    expect(one({ ...LATER, default: ['x'], values: ['x'] }, undefined, ready(['x']))).toEqual(
+      NEWER,
+    );
+    expect(selectionNeedsList(LATER, undefined)).toBe(false);
+  });
+
+  it('what uses it says so, also behind a variable that waits for it', () => {
+    const after: BoardVariable = {
+      ...NODE,
+      name: 'after',
+      query: { lang: 'promql', text: 'label_values(up{a="$later"}, b)' },
+    };
+    const states = resolveVariables([LATER, after, NODE], new Map(), new Map());
+    expect(states.get('after')).toEqual({ kind: 'waiting', on: 'later' });
+    const labels = new Map([['later', 'Later']]);
+    const block = (text: string) => variableBlock(text, new Map(), states, labels);
+    expect(block('up{a="$later"}')).toMatchObject({ newer: 'Later', missing: [], loading: false });
+    expect(block('up{a="$after"}')).toMatchObject({ newer: 'Later', missing: [], loading: false });
+    // Another one that has no value is still named, and one without a fault isn't.
+    expect(block('up{a="$other", b="$later"}')).toMatchObject({
+      newer: 'Later',
+      missing: ['other'],
+    });
+    expect(block('up').newer).toBeNull();
   });
 });

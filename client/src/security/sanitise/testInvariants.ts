@@ -20,7 +20,7 @@ export interface TText {
 }
 export type TNode = TElement | TText;
 
-export type Policy = 'board' | 'ai';
+export type Policy = 'board' | 'note' | 'ai';
 
 /** The root's element children are depth 1 (plan §4.3). */
 const MAX_DOM_DEPTH = 32;

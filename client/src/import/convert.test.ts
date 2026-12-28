@@ -119,12 +119,18 @@ describe('fixtures', () => {
     }
     expect(Object.keys(importMessages).sort()).toEqual(Object.keys(NOTES).sort());
     // The rest have a test of their own beside their rule.
-    const old = ['minStepInterval', 'minStepRate', 'minStepRateLeft', 'minStepWindow'];
+    const old = [
+      'panelDescription',
+      'minStepInterval',
+      'minStepRate',
+      'minStepRateLeft',
+      'minStepWindow',
+    ];
     const rest = Object.keys(NOTES).filter((c) => !seen.has(c) && !old.includes(c));
-    expect(rest.length).toBeLessThan(70);
+    expect(rest.length).toBeLessThan(71);
   });
 });
 
 it('keeps the version of its output', () => {
-  expect(CONVERTER).toBe(7);
+  expect(CONVERTER).toBe(8);
 });

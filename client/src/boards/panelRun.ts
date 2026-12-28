@@ -293,6 +293,8 @@ export type PanelState =
   | 'variable'
   /** A referenced variable's selection is over 200 values or 65 536 bytes (plan #289 §4.2). */
   | 'variableTooMany'
+  /** Only a newer version of the page knows a referenced variable (board spec v40 on): no query. */
+  | 'variableNewer'
   /** All of a referenced variable is its listed values, and there are none (#888 A3f): shown as "No data". */
   | 'variableEmpty'
   | 'notMetric'
@@ -1271,6 +1273,11 @@ function viewOf(
       );
     case 'variableTooMany':
       return message('variableTooMany', t('panel.variableTooMany', { label: run.tooMany ?? '' }));
+    case 'variableNewer':
+      return message(
+        'variableNewer',
+        tp('panel.variableNewer', { label: run.newerVariable ?? '' }),
+      );
     case 'variableEmpty':
       // The panel's own text for no value would hide the reason.
       return {

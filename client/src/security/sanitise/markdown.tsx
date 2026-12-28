@@ -6,9 +6,10 @@
  * - Links and images are classified (`classifyUrl`, T24-005) after interpolation (T24-008); a kept
  *   link opens in a new tab with a glyph and a hidden "(opens in a new tab)". Under `ai` only
  *   `local` links are anchors, and external and mailto links are text with their host or address
- *   (T24-018, until the T18 §4.10 interstitial).
+ *   (T24-018, until the T18 §4.10 interstitial). `note`, a panel's description, has `board`'s links.
  * - Images: `board` + `local` → `<img>` (a decoded `/api` or `/auth` path counts as external);
  *   `board` + `external` → a new-tab link (alt text inside a kept link); otherwise alt text.
+ *   So `ai` and `note` load nothing.
  * - HTML never renders (T24-006): one `html` or `iframe` removal per `html_block` and per leaf
  *   block's inline HTML.
  * - Depth: each node costs the elements it creates (§4.3). A block whose deepest element would
@@ -28,7 +29,7 @@ import { findIframes } from './findIframes';
 import styles from './markdown.module.css';
 import { classifyUrl, toWellFormed, type UrlClass } from './url';
 
-export type RenderPolicy = 'board' | 'ai';
+export type RenderPolicy = 'board' | 'note' | 'ai';
 export type RemovalKind = 'html' | 'iframe' | 'linkScheme' | 'image' | 'unresolved' | 'depth';
 /** A removal names its kind and the start line of the nearest block, never content (T24-007). */
 export interface Removal {
@@ -268,10 +269,11 @@ class Walk {
   }
 
   private keptLink(url: UrlClass): boolean {
-    return this.opts.policy === 'board' ? url.kind !== 'rejected' : url.kind === 'local';
+    return this.opts.policy === 'ai' ? url.kind === 'local' : url.kind !== 'rejected';
   }
 
   private imageUse(url: UrlClass, inKeptLink: boolean): ImageUse {
+    // A description is no place for pictures: their text alone, and no link in their place.
     if (this.opts.policy !== 'board') return 'text';
     if (url.kind === 'local' && !serverRoute(url.href)) return 'img';
     if (url.kind === 'local' || url.kind === 'external') return inKeptLink ? 'text' : 'link';
