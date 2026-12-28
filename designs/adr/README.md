@@ -85,6 +85,7 @@
 | [0090](0090-a-line-style-per-series.md) | A line series may have a style of its own: a whole `LineStyle` per series on the seam, groups by side and style, passes over all groups; amends 0043 and 0071 | Accepted |
 | [0091](0091-one-dashboard-converter-in-the-client.md) | One dashboard converter, in the client's language; the server stores where a board came from and the report; amends T11 §4.10 | Proposed |
 | [0092](0092-a-minimum-step-and-a-data-interval.md) | A minimum step is a step of the ladder, one per panel; a query's data interval sets its rate window and joins the range store's identity; an alert rule keeps it, at spec version 2 only then; amends 0021 and 0087 | Proposed |
+| [0093](0093-access-tokens-for-programs.md) | Access tokens for programs: random, looked up by hash, the lower of the owner's role now and their own; checked whether sign-in is on or off; revoked for good within 2 s; none makes tokens; amends 0089 | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.

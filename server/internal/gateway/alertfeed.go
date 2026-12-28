@@ -15,14 +15,13 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
-	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
 
 // The live alert feed's upgrade (#640 §3.2, §4.3): GET /api/dash/v1/alerting/feed, a WebSocket of
-// JSON text frames over Deps.AlertFeed, same-origin only, x-permission alert.rule.read. The
+// JSON text frames over Deps.AlertFeed, same-origin only but for access tokens, x-permission alert.rule.read. The
 // gateway owns the socket: a reader that hands each message to the session (at most 4 KiB, one at
 // least every 60 s), and a writer that sends the session's messages (10 s each) and its close.
 
@@ -63,16 +62,31 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
 		return
 	}
-	if !sameOrigin(r) {
+	opened, asked := callerFrom(r.Context())
+	// A program with an access token sends no Origin, and no page can send its header.
+	program := opened.token != nil
+	if !program && !sameOrigin(r) {
 		WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.Forbidden, Message: "the feed accepts its own origin only",
 			Hint: hint("reason", "feed.origin")})
 		return
 	}
 	ctx := r.Context()
 	// A browser can't send a header with an upgrade, so the page says in the query whom it was loaded for.
-	page, token := r.URL.Query().Get("user"), cookieToken(r, sessionCookie)
+	page := r.URL.Query().Get("user")
+	// again asks once more with what opened the feed.
+	cookie := cookieToken(r, sessionCookie)
+	again := func(ctx context.Context, page string) (caller, *reqError) {
+		return identify(ctx, a.d.Auth, cookie, page)
+	}
+	if program {
+		secret, from := bearerFrom(ctx).secret, a.d.Auth.Proxies().Client(r)
+		again = func(ctx context.Context, page string) (caller, *reqError) {
+			c, _, e := identifyToken(ctx, a.d.Auth, secret, from, page)
+			return c, e
+		}
+	}
 	if a.d.Auth != nil && page != "" {
-		if _, e := identify(ctx, a.d.Auth, token, page); e != nil {
+		if _, e := again(ctx, page); e != nil {
 			writeReqError(w, e)
 			return
 		}
@@ -95,15 +109,15 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 	started := false
 	srv := websocket.Server{
 		Handshake: func(_ *websocket.Config, r *http.Request) error {
-			if !sameOrigin(r) {
+			if !program && !sameOrigin(r) {
 				return errors.New("gateway: cross-origin feed")
 			}
 			return nil
 		},
 		Handler: func(ws *websocket.Conn) {
 			started = true
-			if c, ok := callerFrom(ctx); ok {
-				go a.watch(context.WithoutCancel(ctx), sess, c, token)
+			if asked {
+				go a.watch(context.WithoutCancel(ctx), sess, opened, func(ctx context.Context) (caller, *reqError) { return again(ctx, "") })
 			}
 			serveFeed(context.WithoutCancel(ctx), ws, hj.conn, sess)
 		},
@@ -116,7 +130,7 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 
 // watch ends the socket with 4401 once its caller is no longer who opened it, and with 1008 once they may no longer
 // open it. While the database or the authoriser doesn't answer, it stays open.
-func (a *feedRoutes) watch(ctx context.Context, sess *feed.Session, opened caller, token auth.Token) {
+func (a *feedRoutes) watch(ctx context.Context, sess *feed.Session, opened caller, again func(context.Context) (caller, *reqError)) {
 	t := time.NewTicker(feedSessionCheck)
 	defer t.Stop()
 	for {
@@ -125,8 +139,8 @@ func (a *feedRoutes) watch(ctx context.Context, sess *feed.Session, opened calle
 			return
 		case <-t.C:
 		}
-		now, e := identify(ctx, a.d.Auth, token, "")
-		if e != nil && e.status == http.StatusServiceUnavailable {
+		now, e := again(ctx)
+		if e != nil && (e.status == http.StatusServiceUnavailable || e.status == http.StatusTooManyRequests) {
 			continue
 		}
 		if e != nil || now.local != opened.local {

@@ -68,7 +68,7 @@ database. A superuser runs it once per cluster. It sets no passwords: set them w
 
 | Role | Attributes | Used by | Privileges |
 |---|---|---|---|
-| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `pulsus-dash migrate`, the [`users` and `sign-in` commands](sign-in.md#the-commands) | owns the database (so it may create objects in `public`) and every object; the audit partition function runs with its rights |
+| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `pulsus-dash migrate`, the [`users` and `sign-in` commands](sign-in.md#the-commands), [`service-accounts` and `tokens`](access-tokens.md#the-commands) | owns the database (so it may create objects in `public`) and every object; the audit partition function runs with its rights |
 | `pulsus_app` | the same | `pulsus-dash serve` | `USAGE` on `public`; DML on the tenant tables, as narrow as each needs (for example `SELECT, INSERT` only on `board_versions` and `audit_events`); `SELECT` on `install_state` and `goose_db_version`; `USAGE` on `tenant_binding_scope_seq`; `EXECUTE` on the three audit partition functions. Nothing else |
 | `pulsus_maint` | the same, but `BYPASSRLS` | the `pulsus-dash secrets` commands ([rotating the KEK](secrets-kek.md#rotating-the-kek)); future maintenance jobs | `USAGE` on `public`; `SELECT` on `install_state` and `goose_db_version`; `SELECT` on `data_keys` without the wrapped keys; `EXECUTE` on `secrets_data_keys` and `secrets_kek_census` |
 
@@ -323,6 +323,17 @@ dashboards once all of them run this release, since the older one refuses it.
 Migration 50 (#60) prepares for sign-in: [row security by viewer](../server/database.md#schema-migration-50). It is metadata only and no row changes. On a busy
 database it may end with a lock timeout, as migration 47: run it again. **Sign-in stays off, and people notice nothing.** Replicas of both releases serve side by side. Once all of them run
 this release you can [turn sign-in on](sign-in.md#turning-it-on), whenever you like.
+
+Migration 51 (#60) brings [access tokens](access-tokens.md): two empty tables, a column of the audit log and [what else](../server/database.md#schema-migration-51). No row changes. It needs a lock on
+the users and the audit log for a moment. If another transaction keeps it waiting it lets everybody else pass every 1.2 seconds, and gives up after 15 tries: run it again then. **Nothing
+changes until you make a token**, but for one thing:
+
+- **A sign-in proxy that adds an opaque `Authorization: Bearer` of its own** goes on working where people open the site over `https` or on `localhost`. Over plain `http` on another
+  address every page gets 401 `token.invalid`, and the log says `token_refused` with `bearer.unknown`: have that proxy drop the header on its way to the server. `Basic` and JWTs go on
+  everywhere ([more](access-tokens.md#what-a-proxy-and-an-older-release-can-do)).
+
+Replicas of both releases serve side by side. **No token can be made while one of the older release runs.** An older replica that comes back, or going back a release, ignores
+tokens: programs that send `X-Pulsus-User` get 401 there, and with sign-in off those that don't are the local administrator.
 
 Upgrade one release at a time. A binary refuses a schema more than one version ahead
 (`database schema version N is newer than this binary supports`), and `migrate` refuses to touch

@@ -149,7 +149,7 @@ func (s *Service) UserViews(ctx context.Context, by core.Actor) ([]core.UserView
 	err := s.o.DB.TxWith(ctx, s.o.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		out, err = s.views(ctx, tx, by)
-		if err == nil && by.Kind == core.ActorUser && !slices.ContainsFunc(out, func(v core.UserView) bool { return v.ID == by.ID && ableAdmin(v) }) {
+		if err == nil && !command(by) && (by.Kind != core.ActorUser || by.Token != uuid.Nil || !slices.ContainsFunc(out, func(v core.UserView) bool { return v.ID == by.ID && ableAdmin(v) })) {
 			out, err = nil, core.ErrNotAdmin
 		}
 		return err
@@ -273,7 +273,7 @@ func (s *Service) changing(ctx context.Context, f func(context.Context, *store.O
 // administrators until COMMIT: two of them can't take each other out. A user as by must be one of them, here and now:
 // a session is answered from memory for 2 s, and for 60 while the database is away, and somebody whose access was just
 // taken away, by a new temporary password too, mustn't use that time to give themselves another account. Else it is
-// core.ErrNotAdmin.
+// core.ErrNotAdmin, and so for whoever comes with a token, whatever the authoriser says.
 func admins(ctx context.Context, tx *store.OrgTx, by core.Actor) ([]uuid.UUID, error) {
 	active, err := tx.LockActiveAdmins(ctx)
 	if err != nil {
@@ -284,11 +284,14 @@ func admins(ctx context.Context, tx *store.OrgTx, by core.Actor) ([]uuid.UUID, e
 		return nil, err
 	}
 	able := slices.DeleteFunc(active, func(id uuid.UUID) bool { return !slices.Contains(own, id) })
-	if by.Kind == core.ActorUser && !slices.Contains(able, by.ID) {
+	if !command(by) && (by.Kind != core.ActorUser || by.Token != uuid.Nil || !slices.Contains(able, by.ID)) {
 		return nil, core.ErrNotAdmin
 	}
 	return able, nil
 }
+
+// command: a command on the server, which connects as the owner of the database. A request never comes as the system.
+func command(by core.Actor) bool { return by.Kind == core.ActorSystem && by.Token == uuid.Nil }
 
 // UserEdit is a change to a user; what is nil stays.
 type UserEdit struct {
@@ -365,7 +368,7 @@ func (s *Service) changeUser(ctx context.Context, by core.Actor, id uuid.UUID, e
 		return err
 	})
 	if err == nil {
-		s.cache.dropUser(id)
+		s.dropUser(id)
 	}
 	return err
 }
@@ -508,6 +511,10 @@ func (s *Service) replacePassword(ctx context.Context, by core.Actor, u core.Use
 		if _, err := tx.CloseUserSessions(ctx, u.ID); err != nil {
 			return err
 		}
+		// Somebody else may have used the account, and made tokens.
+		if _, err := tx.RevokeUserTokens(ctx, u.ID); err != nil {
+			return err
+		}
 		if err := tx.TouchUser(ctx, u.ID); err != nil {
 			return err
 		}
@@ -520,7 +527,7 @@ func (s *Service) replacePassword(ctx context.Context, by core.Actor, u core.Use
 		return err
 	})
 	if err == nil {
-		s.cache.dropUser(u.ID)
+		s.dropUser(u.ID)
 	}
 	return err
 }

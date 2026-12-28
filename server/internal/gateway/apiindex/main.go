@@ -58,7 +58,7 @@ var areas = []struct {
 // forPages are the operations that the web pages need for themselves. They follow the pages, so they are
 // listed apart. It is a description of today, not a promise about the others.
 var forPages = []string{
-	"getBootstrap", "postCspReport", "getSignInOptions",
+	"postCspReport", "getSignInOptions",
 	"postVariableValues", "postLogqlVolume", "postLogqlPatterns",
 	"getBoardImport", "lookupBoardImports", "listStarredBoards", "starBoard", "unstarBoard", "listRecentBoards", "recordBoardView",
 	"getAlertEventSeries", "getBoardAlertOverlays", "getExploreAlertOverlays", "openAlertFeed", "openAlertLink",
@@ -75,7 +75,8 @@ Every operation of the HTTP API of PulsusIX, by area. The name of an operation l
 description in the [OpenAPI document](../../api/openapi.yaml): parameters, bodies, answers and refusals.
 
 **Role** is the least role that may call it once [sign-in is on](access.md): ` + "`viewer`, `responder`, `editor`, `admin`" + `,
-"any" for whoever is signed in, or "public" for everybody.
+"any" for whoever is signed in, or "public" for everybody. **Token** says whether
+[an access token](access.md) may call it: yes, no, or only a person's own, not a service account's.
 
 Operations that exist for the web pages of PulsusIX are in [a list of their own](#for-the-web-pages).
 `
@@ -97,6 +98,7 @@ type operation struct {
 	Access     string   `yaml:"x-access"`
 	Permission string   `yaml:"x-permission"`
 	Any        []string `yaml:"x-permission-any"`
+	Token      string   `yaml:"x-token"`
 }
 
 func generate(spec []byte) ([]byte, error) {
@@ -154,7 +156,7 @@ func generate(spec []byte) ([]byte, error) {
 }
 
 func table(rows []string) string {
-	return "| Operation | Request | What it does | Role |\n|---|---|---|---|\n" + strings.Join(rows, "")
+	return "| Operation | Request | What it does | Role | Token |\n|---|---|---|---|---|\n" + strings.Join(rows, "")
 }
 
 // member is the value of a key of a mapping, and the key's line.
@@ -196,8 +198,21 @@ func rowOf(method, path string, line int, node *yaml.Node) (row, id string, err 
 	if err != nil {
 		return "", "", err
 	}
-	return fmt.Sprintf("| [%s](../../api/openapi.yaml#L%d) | `%s %s` | %s | %s |\n",
-		op.ID, line, strings.ToUpper(method), path, op.Summary, role), op.ID, nil
+	return fmt.Sprintf("| [%s](../../api/openapi.yaml#L%d) | `%s %s` | %s | %s | %s |\n",
+		op.ID, line, strings.ToUpper(method), path, op.Summary, role, tokenOf(op, role)), op.ID, nil
+}
+
+// tokenOf says whether an access token may call the operation; accessgen has checked x-token.
+func tokenOf(op operation, role string) string {
+	switch {
+	case role == "public":
+		return "not needed"
+	case op.Token == "none" || strings.Contains(op.Permission, string(core.PermUserManage)):
+		return "**no**"
+	case op.Token == "user":
+		return "a person's"
+	}
+	return "yes"
 }
 
 // roles in rising order.

@@ -33,7 +33,7 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; failed=1; }
 
 # F5: a spec with one more path makes the three generated files stale.
-awk '{ print } /^paths:/ { print "  /drift-probe:"; print "    get: { operationId: getDriftProbe, x-access: public, responses: { '"'"'200'"'"': { description: Probe } } }" }' \
+awk '{ print } /^paths:/ { print "  /drift-probe:"; print "    get: { operationId: getDriftProbe, x-access: public, security: [], responses: { '"'"'200'"'"': { description: Probe } } }" }' \
   "$W/api/openapi.yaml" > "$W/drift.yaml"
 set +e
 out=$("$CHECK" --root "$W" --spec "$W/drift.yaml" 2>&1); code=$?
@@ -45,7 +45,7 @@ else
 fi
 
 # F5b: an operation that doesn't say who may call it fails the check (#60).
-sed 's/x-access: public, responses/responses/' "$W/drift.yaml" > "$W/open.yaml"
+sed 's/x-access: public, security/security/' "$W/drift.yaml" > "$W/open.yaml"
 set +e
 out=$("$CHECK" --root "$W" --spec "$W/open.yaml" 2>&1); code=$?
 set -e

@@ -764,7 +764,7 @@ const pulsusdbHealthWindow = 60 * time.Second
 // selfMember describes this process for its members row: a new instance id per start (also the
 // lease holder id), the host name (unknown when it cannot be read), the roles, the version and the
 // capabilities (#633: this binary obeys rate limits, host limits and email digest mode; #602: it
-// sends webhooks with client certificates and OAuth2; #60: it knows sign-in and keeps Personal boards to their owner, and, with proxiesSet, it can tell
+// sends webhooks with client certificates and OAuth2; #60: it knows sign-in and keeps Personal boards to their owner, and checks access tokens, and, with proxiesSet, it can tell
 // clients apart by address).
 func selfMember(roles []string, proxiesSet bool) (core.Member, error) {
 	id, err := core.NewID()
@@ -775,7 +775,7 @@ func selfMember(roles []string, proxiesSet bool) (core.Member, error) {
 	if err != nil || name == "" {
 		name = "unknown"
 	}
-	caps := []string{core.CapRateLimitsV1, core.CapWebhookAuthV1, core.CapSessionsV1, core.CapSignInV1}
+	caps := []string{core.CapRateLimitsV1, core.CapWebhookAuthV1, core.CapSessionsV1, core.CapSignInV1, core.CapTokensV1}
 	if proxiesSet {
 		caps = append(caps, core.CapTrustedProxies)
 	}

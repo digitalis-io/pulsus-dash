@@ -63,7 +63,7 @@ func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.Audit
 		OrgID: pgUUID(t.org), Rclass: auditClass, At: pgtype.Timestamptz{Time: ev.At, Valid: true}, ID: pgUUID(ev.ID),
 		ActorKind: string(ev.Actor.Kind), Action: ev.Action, Hash: hash[:], ActorID: nullUUID(ev.Actor.ID),
 		ResourceKind: nullText(ev.ResourceKind), ResourceID: nullText(ev.ResourceID), Diff: ev.Diff,
-		RequestID: nullText(ev.RequestID), PrevHash: prev,
+		RequestID: nullText(ev.RequestID), TokenID: nullUUID(ev.Actor.Token), PrevHash: prev,
 	})
 	if err != nil {
 		return ev, fmt.Errorf("store: insert audit event: %w", err)
@@ -78,7 +78,8 @@ func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.Audit
 
 // AuditHash is sha256(prev ‖ Canonical(event)) over the fields action, actor_id, actor_kind, at,
 // diff, id, org_id, request_id, resource_id and resource_kind; at is UTC with microseconds, and an
-// absent actor_id, request_id or diff is JSON null (T11-017).
+// absent actor_id, request_id or diff is JSON null (T11-017). token_id is a field only when it is set, so the hashes of
+// before migration 51 hold.
 func AuditHash(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error) {
 	var actorID, requestID any
 	if ev.Actor.ID != uuid.Nil {
@@ -91,11 +92,15 @@ func AuditHash(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error
 	if ev.Diff != nil {
 		diff = json.RawMessage(ev.Diff)
 	}
-	canon, err := spec.Canonical(map[string]any{
+	fields := map[string]any{
 		"action": ev.Action, "actor_id": actorID, "actor_kind": string(ev.Actor.Kind),
 		"at": ev.At.UTC().Format(auditTimeFormat), "diff": diff, "id": ev.ID.String(), "org_id": org.String(),
 		"request_id": requestID, "resource_id": ev.ResourceID, "resource_kind": ev.ResourceKind,
-	})
+	}
+	if ev.Actor.Token != uuid.Nil {
+		fields["token_id"] = ev.Actor.Token.String()
+	}
+	canon, err := spec.Canonical(fields)
 	if err != nil {
 		return [32]byte{}, fmt.Errorf("store: audit hash: %w", err)
 	}

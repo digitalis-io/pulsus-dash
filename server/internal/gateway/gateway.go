@@ -156,7 +156,7 @@ func New(d Deps) http.Handler {
 	}
 	root := chi.NewRouter()
 	a := assets{set: d.Assets}
-	root.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), crossOrigin(d), session(d, a), bodyLimit, requestCtx(d))
+	root.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), readBearer, crossOrigin(d), session(d, a), bodyLimit, requestCtx(d))
 	// What no route takes: files of the client, the document, or 404.
 	root.NotFound(boardBody(http.HandlerFunc(a.fallback)).ServeHTTP)
 	root.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
@@ -311,12 +311,14 @@ func (s *statusWriter) Write(b []byte) (int, error) {
 
 // accessLog writes one msg=http record per request: method, route (the chi pattern, never the
 // raw path or query), status, duration_ms and request_id. A request whose client went away
-// before a header was written is logged with status 499.
+// before a header was written is logged with status 499. One with an access token that is known has its token_id.
 func accessLog(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			sw := &statusWriter{ResponseWriter: w}
+			n := &noted{}
+			r = r.WithContext(context.WithValue(r.Context(), notedKey{}, n))
 			next.ServeHTTP(sw, r)
 			route := "unmatched"
 			if rc := chi.RouteContext(r.Context()); rc != nil && rc.RoutePattern() != "" {
@@ -327,8 +329,11 @@ func accessLog(log *slog.Logger) func(http.Handler) http.Handler {
 			if status == 0 && r.Context().Err() != nil {
 				status = statusClientClosed
 			}
-			log.InfoContext(r.Context(), "http", "method", r.Method, "route", route, "status", status,
-				"duration_ms", time.Since(start).Milliseconds(), "request_id", id)
+			kv := []any{"method", r.Method, "route", route, "status", status, "duration_ms", time.Since(start).Milliseconds(), "request_id", id}
+			if n.token != "" {
+				kv = append(kv, "token_id", n.token)
+			}
+			log.InfoContext(r.Context(), "http", kv...)
 		})
 	}
 }

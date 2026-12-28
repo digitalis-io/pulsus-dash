@@ -105,11 +105,20 @@ func (t *OrgTx) InsertBoard(ctx context.Context, id uuid.UUID, uid string, folde
 	return true, nil
 }
 
+// sourceBy is a version's source: what was said, else 'api' for one written with a token and 'ui' for the pages.
+func sourceBy(source string, by core.Actor) string {
+	switch {
+	case source != "" && source != "ui":
+		return source
+	case by.Token != uuid.Nil:
+		return "api"
+	}
+	return "ui"
+}
+
 // InsertBoardVersion appends an immutable version (T11-006).
 func (t *OrgTx) InsertBoardVersion(ctx context.Context, v NewBoardVersion) error {
-	if v.Source == "" {
-		v.Source = "ui"
-	}
+	v.Source = sourceBy(v.Source, v.Author)
 	err := t.q.InsertBoardVersion(ctx, dbgen.InsertBoardVersionParams{
 		OrgID: pgUUID(t.org), BoardID: pgUUID(v.BoardID), Version: v.Version, Spec: v.Spec,
 		SchemaVersion: v.SchemaVersion, ContentHash: v.ContentHash, AuthorKind: string(v.Author.Kind),

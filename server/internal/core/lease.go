@@ -81,3 +81,7 @@ const CapSignInV1 = "sign_in_v1"
 // CapTrustedProxies is the capability of a process whose server.trusted_proxies is set, an empty list
 // included (#60): it can tell clients apart by address, and without that sign-in doesn't run.
 const CapTrustedProxies = "trusted_proxies"
+
+// CapTokensV1 is the capability of a binary that checks access tokens (#60, migration 51): none is made while a live
+// member lacks it, because an older one ignores them, and while sign-in is off it takes everybody for the local administrator.
+const CapTokensV1 = "api_tokens_v1" // #nosec G101 -- a capability name, not a credential

@@ -182,7 +182,7 @@ func TestTrustedProxiesOnEveryNode(t *testing.T) {
 			without := startServe(t, cfg, env)
 			without.waitReady(t)
 			waitUntil(t, 20e9, "the member's row", func() bool { return caps() != "" })
-			if got := caps(); got != "rate_limits_v1,webhook_auth_v1,sessions_v1,sign_in_v1" {
+			if got := caps(); got != "rate_limits_v1,webhook_auth_v1,sessions_v1,sign_in_v1,api_tokens_v1" {
 				t.Errorf("capabilities without the setting: %s", got)
 			}
 			if !strings.Contains(without.stderr.String()+without.stdout.String(), "server.trusted_proxies is not set") {
@@ -197,7 +197,7 @@ func TestTrustedProxiesOnEveryNode(t *testing.T) {
 			with := startServe(t, cfg, append([]string{"PULSUS_DASH_SERVER_TRUSTED_PROXIES="}, env...))
 			with.waitReady(t)
 			waitUntil(t, 20e9, "the member's row", func() bool { return caps() != "" })
-			if got := caps(); got != "rate_limits_v1,webhook_auth_v1,sessions_v1,sign_in_v1,trusted_proxies" {
+			if got := caps(); got != "rate_limits_v1,webhook_auth_v1,sessions_v1,sign_in_v1,api_tokens_v1,trusted_proxies" {
 				t.Errorf("capabilities with an empty list: %s", got)
 			}
 			if r := add(adaMail); r.code != 0 {

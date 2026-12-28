@@ -97,8 +97,8 @@ INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, 
 ON CONFLICT (org_id) DO UPDATE SET last_at = excluded.last_at, last_id = excluded.last_id, last_hash = excluded.last_hash;
 
 -- name: InsertAudit :exec
-INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, actor_id, action, resource_kind, resource_id, diff, request_id, prev_hash, hash)
-VALUES ($1, $2, $3, $4, $5, sqlc.narg(actor_id), $6, sqlc.narg(resource_kind), sqlc.narg(resource_id), sqlc.narg(diff), sqlc.narg(request_id), sqlc.narg(prev_hash), $7);
+INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, actor_id, action, resource_kind, resource_id, diff, request_id, token_id, prev_hash, hash)
+VALUES ($1, $2, $3, $4, $5, sqlc.narg(actor_id), $6, sqlc.narg(resource_kind), sqlc.narg(resource_id), sqlc.narg(diff), sqlc.narg(request_id), sqlc.narg(token_id), sqlc.narg(prev_hash), $7);
 
 -- name: Star :exec
 INSERT INTO stars (org_id, user_id, kind, object_id) VALUES ($1, $2, 'board', $3) ON CONFLICT DO NOTHING;

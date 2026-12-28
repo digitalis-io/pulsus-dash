@@ -78,7 +78,7 @@ func (t *OrgTx) InsertRule(ctx context.Context, id uuid.UUID, uid string, folder
 func (t *OrgTx) InsertRuleVersion(ctx context.Context, v NewRuleVersion) error {
 	err := t.q.InsertRuleVersion(ctx, dbgen.InsertRuleVersionParams{OrgID: pgUUID(t.org), RuleID: pgUUID(v.RuleID), Version: v.Version,
 		Spec: v.Spec, SchemaVersion: v.SchemaVersion, ContentHash: v.ContentHash, AuthorKind: string(v.Author.Kind),
-		AuthorID: nullUUID(v.Author.ID), AuthorName: v.Author.Name, Source: v.Source})
+		AuthorID: nullUUID(v.Author.ID), AuthorName: v.Author.AuthorName(), Source: sourceBy(v.Source, v.Author)})
 	if err != nil {
 		return fmt.Errorf("store: insert rule version: %w", err)
 	}

@@ -333,11 +333,11 @@ func TestSignInOnRefuses(t *testing.T) {
 		if p.HTTPS {
 			t.Error("HTTPS is taken for granted without a public URL")
 		}
-		storetest.Exec(t, tdb.SuperURL, "UPDATE goose_db_version SET is_applied = false WHERE version_id = 50")
+		storetest.Exec(t, tdb.SuperURL, "UPDATE goose_db_version SET is_applied = false WHERE version_id >= 50")
 		if _, err := owner.SwitchPlan(itestCtx(t)); err == nil || !strings.Contains(err.Error(), "run \"pulsus-dash migrate\"") {
 			t.Errorf("an older schema: %v", err)
 		}
-		storetest.Exec(t, tdb.SuperURL, "UPDATE goose_db_version SET is_applied = true WHERE version_id = 50")
+		storetest.Exec(t, tdb.SuperURL, "UPDATE goose_db_version SET is_applied = true WHERE version_id >= 50")
 		// The application can't turn it by itself.
 		if _, err := s.TurnOn(itestCtx(t), system, b); err == nil {
 			t.Error("the application's role turned sign-in on")

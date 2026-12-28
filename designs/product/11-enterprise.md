@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.4-rc · 2026-12-27 |
+| **Version** | 1.5-rc · 2026-12-28 |
 | **Requirement area** | `ENT` |
 | **Source draft** | plans/11-enterprise.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [06](06-ai-copilot.md), [07](07-alerting.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -68,6 +68,9 @@ MUST have roles and a data scope like a user, and no interactive login.
 *Acceptance:* Given a service account with role Responder, when it is used by an automation token to
 ack an alert, then the ack succeeds and is audit-logged under the service account; an interactive
 login as the service account is refused.
+
+*As built (#60, [ADR-0093](../adr/0093-access-tokens-for-programs.md)):* a service account has one built-in role for the whole organisation. It sees what is in Shared and has no Personal area. Data scopes come with
+#393.
 
 #### ENT-003 — Built-in roles
 **MUST** · M-UI6 · Admin
@@ -227,6 +230,9 @@ their owner's permissions.
 
 *Acceptance:* Given a token with scope `board:read` expiring tomorrow, when it is used to save a
 board, then the request is refused; after expiry, every request is refused.
+
+*As built (#60, [ADR-0093](../adr/0093-access-tokens-for-programs.md)):* the scope of a token is a built-in role, `viewer` for reading only; it may do the lower of that and its owner's role now. It lives 366 days
+at most. No token manages users, service accounts or tokens. Single permissions and data scopes come with #391 to #393.
 
 #### ENT-016 — Kiosk tokens
 **MUST** · M-UI6 · NOC, Admin
@@ -458,6 +464,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
 | 1.2-rc | 2026-12-26 | #879: ENT-005 a note on Personal areas, administrators and users who leave |
 | 1.3-rc | 2026-12-26 | #60 part A ([ADR-0089](../adr/0089-local-users-beside-oidc.md)): ENT-011 local users without an IdP; ENT-028 the shell while sign-in is not required |
 | 1.4-rc | 2026-12-27 | #60 part B: ENT-003 the built-in roles as built |
+| 1.5-rc | 2026-12-28 | #60 access tokens part A ([ADR-0093](../adr/0093-access-tokens-for-programs.md)): ENT-002 and ENT-015 as built |
 
 ## Resolved during formalisation
 

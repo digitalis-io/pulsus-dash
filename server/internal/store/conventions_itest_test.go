@@ -116,7 +116,7 @@ func TestSchemaConventions(t *testing.T) {
 				}
 			}
 			sort.Strings(exceptions)
-			want := "capability_activation_pkey,delivery_activation_pkey,goose_db_version_pkey,install_state_pkey,job_leases_pkey,members_pkey,orgs_pkey,orgs_slug_key,sessions_pkey"
+			want := "api_tokens_secret,capability_activation_pkey,delivery_activation_pkey,goose_db_version_pkey,install_state_pkey,job_leases_pkey,members_pkey,orgs_pkey,orgs_slug_key,sessions_pkey"
 			if got := strings.Join(exceptions, ","); got != want {
 				t.Errorf("indexes not leading with org_id = %s, want exactly %s", got, want)
 			}

@@ -57,13 +57,16 @@ func RoleName(role string) string {
 }
 
 // Roles answers from the role of the request's principal. The server's own work (core.ActorSystem, which no request
-// has) is allowed everything.
+// has) is allowed everything. Nobody manages users, service accounts or tokens with an access token.
 type Roles struct{}
 
 var _ core.Authorizer = Roles{}
 
 // Holds implements core.Authorizer.
 func (Roles) Holds(_ context.Context, rc *core.RequestCtx, p core.Permission) (bool, error) {
+	if rc != nil && rc.Actor.Token != uuid.Nil && p == core.PermUserManage {
+		return false, nil // a token that makes tokens outlives its own revocation
+	}
 	return rc != nil && (rc.Actor.Kind == core.ActorSystem || RoleHolds(rc.Principal.Role, p)), nil
 }
 

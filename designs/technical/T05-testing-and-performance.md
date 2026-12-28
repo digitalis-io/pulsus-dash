@@ -1209,6 +1209,29 @@ the merge train), nightly (release blocker).
 | `itest:board-row-security` | #60: Statements without a filter, for the system, two users, a new one, the local principal and nobody, sign-in on and off: what each reads, locks and changes in the four tables | PR | yes |
 | `itest:leaver-boards` | #60: The number of somebody's boards; moving to Shared and deleting, refused for an active user by the server and by the database | PR | yes |
 | `itest:sign-in-old-binary` | #60: `make itest-old-binary`: the schema-49 release beside this one; it keeps sign-in from being turned on; started afterwards it shows nobody's Personal boards | local | yes |
+| `unit:token-format` | #60: The checksum by a second computation; every changed character and every cut is refused without a look-up; the published pattern; the secret never prints | PR | yes |
+| `unit:bearer` | #60: Every form of `Authorization`: one is a token; ours in any other form is malformed; `Basic` and JWTs are foreign; the rest is opaque | PR | yes |
+| `unit:token-lane` | #60: All tokens together hold half of a tenant's query places, at least one; the fetch of metric types isn't theirs | PR | yes |
+| `itest:token-never-local` | #60: Sign-in on and off, every route that isn't public: a wrong, unknown, expired or revoked token, a wrong form, an empty variable: 401; an administrator's cookie beside it changes nothing; no body is read and nothing written | PR | yes |
+| `itest:token-header-bounds` | #60: A header longer than any real one is 431 before it is looked at; long ones of real proxies pass; ids compare without case | PR | yes |
+| `itest:token-stripped` | #60: `Authorization` taken out, the owner's id left: refused, on and off, here and on the release before | PR | yes |
+| `itest:token-every-route` | #60: Every route, a token of each role, of a service account, a person and an administrator: past the check or 403 as declared; a Viewer's changes no row | PR | yes |
+| `itest:token-same-on-and-off` | #60: One script before and after the switch: the same answers | PR | yes |
+| `itest:token-personal-boards` | #60: A person's token sees their Personal boards only, a service account none; the policies hold alone | PR | yes |
+| `itest:token-cross-origin` | #60: A token needs no `Origin`; a cookie, `Basic`, a JWT and signing out are checked as before | PR | yes |
+| `itest:foreign-authorization` | #60: What sign-in proxies add changes nothing for pages and the live feed | PR | yes |
+| `itest:token-feed` | #60: The feed with a token, without `Origin`; it holds none of the 20 places and closes when the token is revoked | PR | yes |
+| `itest:token-revoke` | #60: Eight ways to end a token, also as an older release does it: at once here, within 2 s on another server, for good; disabling beside making one, 50 rounds | PR | yes |
+| `itest:token-subset-of-owner` | #60: The lower of two roles, the owner's as it is now; an unknown role holds nothing | PR | yes |
+| `itest:token-expiry-scope` | #60: What is refused when a token is made: length, role, name, the 11th, the maker's password, a live older node, any caller with a token | PR | yes |
+| `itest:tokens-definer` | #60: `pulsus_app` reaches tokens through the functions only; no hash; no other organisation; no other kind | PR | yes |
+| `itest:token-db-away` | #60: A known token 60 s, then 503; an unknown one 503; never 401 | PR | yes |
+| `itest:token-flood` | #60: 200 made-up tokens a second: known tokens, new ones from elsewhere, sessions and transactions go on; one revoked meanwhile ends within 2 s; who got no turn never gets the old answer, for sessions too | PR | yes |
+| `itest:token-program` | #60: A program with alerts, boards, rules and queries: its name where people look, `token_id` in the audit log, `source` `api`, and the token in no log, table or request to PulsusDB | PR | yes |
+| `itest:audit-hash-chain` | #60: Events of before migration 51 and after it, with a token and without, verify; a changed, removed or added `token_id` doesn't | PR | yes |
+| `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
+| `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
+| `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
 | `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
@@ -2070,6 +2093,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.221-rc | 2026-12-28 | #60 access tokens part A: §7.1 adds the gates `unit:token-format` to `itest:tokens-command`; `itest:api-guide` runs with a token; `itest:sign-in-places` one rule for sessions and tokens |
 | 1.220-rc | 2026-12-28 | #888 part D2: §7.1 adds `unit:board-spec-description`, `unit:panel-description`, `unit:panel-description-sanitise`, `unit:board-newer-values`, `unit:panel-boundary`, `unit:import-description` and `e2e:panel-description`; `itest:board-spec-old-binary` v40 |
 | 1.221-rc | 2026-12-28 | #888 part D3: §7.1 adds `unit:board-spec-legend`, `unit:legend-layout`, `unit:legend-beside`, `unit:import-legend`, `e2e:board-legend-beside` and the golden `legend-beside`; `itest:board-spec-old-binary` v41 |
 | 1.219-rc | 2026-12-28 | #877 part 2: §7.1 the tests of dragging and filtering in the board tree |

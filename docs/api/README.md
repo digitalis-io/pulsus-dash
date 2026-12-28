@@ -8,7 +8,7 @@ New here? Read [Start here](start-here.md), then [Access](access.md), then the p
 | Page | What you find there |
 |---|---|
 | [Start here](start-here.md) | The address, a first request, times, errors, saving safely, lists, limits |
-| [Access](access.md) | Who may do what, how a script signs in and out, and what is missing today |
+| [Access](access.md) | Access tokens: getting one, sending it, what it may do, refusals. The roles. Signing in with a password |
 | [Query metrics and logs](queries.md) | Ranges and single moments, log lines, labels and their values |
 | [Boards and folders](boards.md) | List, read, create, change, move, and import dashboard files |
 | [Mark deployments](annotations.md) | Put a deployment or another event on every chart |
@@ -18,8 +18,8 @@ New here? Read [Start here](start-here.md), then [Access](access.md), then the p
 
 **Two things to know first:**
 
-- **There are no access tokens and no service accounts yet.** A script signs in as a user, or sign-in is
-  off and everybody who reaches the server is an administrator. [Access](access.md) says what follows from that.
+- **A script sends an access token.** It belongs to a service account with a role, and whoever runs the server
+  [makes it with a command](../operations/access-tokens.md). [Access](access.md) says how to use it.
 - **The API has no promise of stability yet.** The path has `v1` in it, but operations and fields can still
   change with a release. After an update, run your scripts once by hand.
 

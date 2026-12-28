@@ -25,11 +25,12 @@ func BuiltinDetectors() []string { return []string{"secret", "card", "iban", "em
 
 var (
 	// secretPatterns are token shapes masked whole: AWS access key ids, GitHub tokens, Slack
-	// tokens, JWTs and PEM private keys.
+	// tokens, our own access tokens (#60), JWTs and PEM private keys.
 	secretPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`AKIA[0-9A-Z]{16}`),
 		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{36,255}`),
 		regexp.MustCompile(`xox[bpas]-[A-Za-z0-9-]{10,}`),
+		regexp.MustCompile(`pulsus_(?:sa|pat)_[0-9A-Za-z]{49}`),
 		regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
 		regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`),
 	}
