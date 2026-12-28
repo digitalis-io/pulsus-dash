@@ -508,7 +508,7 @@ func TestAreaConfirm(t *testing.T) {
 					t.Errorf("a board without rules to %s: %v", to, err)
 				}
 			}
-			if err := svc(all, true).MoveBoard(ctx, e.user, alone, core.BoardMove{Folder: root}); err != nil {
+			if err := svc(all, true).MoveBoard(ctx, e.user, alone, core.BoardMove{Folder: root, Shares: shows(1)}); err != nil {
 				t.Errorf("sharing, once people sign in: %v", err)
 			}
 			if _, err := s.UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &personal, Confirm: true}); err != nil {
