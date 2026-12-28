@@ -52,6 +52,8 @@ import {
   rankOf,
   type MinStep,
   type VarPlans,
+  titleText,
+  type TitleVariables,
 } from './queries';
 import type { SourcePanel } from './read';
 import { quoteRegex } from './regex';
@@ -84,7 +86,10 @@ export type Draft =
 export interface ConvertedPanel {
   /** The kind in the source. */
   readonly kind: string;
+  /** The title of the source, as are those of the drafts, until `titledPanel`. */
   readonly title: string;
+  /** The variables whose values its queries have for good. */
+  readonly pinned: ReadonlySet<string>;
   readonly drafts: readonly Draft[];
   /** The fewest rows its kind can be read in. */
   readonly min: number;
@@ -537,6 +542,28 @@ function choosing(raw: Rec): Rec {
   };
 }
 
+/** `p` with the titles that it has on a board with the variables `v`; several panels of one are numbered. */
+export function titledPanel(p: ConvertedPanel, at: string, v: TitleVariables): ConvertedPanel {
+  const { text: title, left } = titleText(p.title, v, p.pinned);
+  const count = p.drafts.length;
+  return {
+    ...p,
+    title,
+    drafts: p.drafts.map((d, i) => {
+      const own1 = titleText(d.title, v, p.pinned).text;
+      const part = ` (${String(i + 1)}/${String(count)})`;
+      return {
+        ...d,
+        title: count === 1 ? own1 : line(`${Array.from(own1).slice(0, 190).join('')}${part}`, 200),
+      };
+    }),
+    notes:
+      left.length === 0
+        ? p.notes
+        : ordered([...p.notes, note('titleVariable', at, { names: left.join(', ') })]),
+  };
+}
+
 export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPanel {
   const n = new Notes(source.at);
   // Before anything is read: no credential of a link gets into the board or the report. The queries are for
@@ -556,13 +583,13 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
   const uses = new Set<string>();
   const queries = new Set<string>();
   let narrow: readonly string[] = [];
-  const named = fillIn(clean(text(raw, 'title')), c.plans, (v) => v.fixed);
-  let title = line(named.text, 200);
-  if (named.left.length > 0) n.say('titleVariable', { names: [...new Set(named.left)].join(', ') });
+  const title = clean(text(raw, 'title'));
+  let pinned: ReadonlySet<string> = new Set();
   general(raw, n);
   const done = (drafts: readonly Draft[], shown: string): ConvertedPanel => ({
     kind: kind === '' ? 'unknown' : kind,
     title,
+    pinned,
     drafts,
     min: minRows(shown),
     notes: ordered(n.all),
@@ -581,7 +608,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     return done(
       [
         asText(
-          title || line(name, 200),
+          title.trim() || name,
           `This panel was the shared panel "${line(name, 200)}" of the source.`,
           [],
           false,
@@ -756,7 +783,8 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       'text',
     );
   }
-  retitle();
+  const stay = new Set(ready.flatMap((q) => referencedVariables(q.text)));
+  pinned = new Set([...uses].filter((name) => !stay.has(c.plans.get(name)?.name ?? name)));
 
   const known = Object.hasOwn(KINDS, m.type);
   const first: DataVisKind = KINDS[m.type] ?? 'table';
@@ -835,36 +863,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     const lang = qs[0]?.source.lang === 'logql' ? 'logql' : 'promql';
     return build(qs, lang, groups.size > 1 ? [] : math);
   });
-  const count = drafts.length;
-  return done(
-    count === 1
-      ? drafts
-      : drafts.map((d, i) => ({
-          ...d,
-          title: line(
-            `${Array.from(title).slice(0, 190).join('')} (${String(i + 1)}/${String(count)})`,
-            200,
-          ),
-        })),
-    as,
-  );
-
-  /** The title with the values that stand in the queries for good; a variable that stays one can still change. */
-  function retitle(): void {
-    const stay = new Set(ready.flatMap((q) => referencedVariables(q.text)));
-    const got = fillIn(
-      clean(text(raw, 'title')),
-      new Map([...c.plans].filter(([name]) => uses.has(name))),
-      (v) => v.fixed || !stay.has(v.name),
-    );
-    // Constants that no query uses are filled in already.
-    const whole1 = fillIn(got.text, c.plans, (v) => v.fixed);
-    title = line(whole1.text, 200);
-    const at = n.all.findIndex((x) => x.code === 'titleVariable');
-    if (at < 0) return;
-    const left = [...new Set(whole1.left)].join(', ');
-    n.all.splice(at, 1, ...(left === '' ? [] : [note('titleVariable', p.at, { names: left })]));
-  }
+  return done(drafts, as);
 
   function lostTransformations(): void {
     for (const t of list(raw, 'transformations')) {

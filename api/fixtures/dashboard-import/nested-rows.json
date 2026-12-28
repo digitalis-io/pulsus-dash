@@ -393,7 +393,7 @@
           },
           {
             "id": "s2",
-            "title": "For each $pod",
+            "title": "For each p1",
             "collapsed": true,
             "panels": [
               {
@@ -481,7 +481,7 @@
         "look": 3,
         "board": [
           {
-            "code": "titleVariable",
+            "code": "sectionTitle",
             "level": "look",
             "at": "/spec/layout/spec/rows/1",
             "args": {

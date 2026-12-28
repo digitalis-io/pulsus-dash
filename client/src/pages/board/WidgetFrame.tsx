@@ -10,6 +10,7 @@ import { forwardRef, useContext, useId, useState } from 'react';
 import { useCan } from '../../app/can';
 import { MenuTrigger, type ButtonProps } from 'react-aria-components';
 import type { WidgetPanelSpec } from '../../api/types';
+import { usePanelTitle } from '../../boards/useShownTitle';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import { IconButton } from '../../kit/IconButton';
@@ -20,13 +21,7 @@ import { TABLE_WIDGETS } from '../../widgets/spec';
 import { WidgetBody } from '../../widgets/WidgetBody';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
-import {
-  keyOp,
-  PanelHeader,
-  PanelLayoutTool,
-  panelTitle,
-  type PanelFrameProps,
-} from './PanelFrame';
+import { keyOp, PanelHeader, PanelLayoutTool, type PanelFrameProps } from './PanelFrame';
 
 export type WidgetFrameProps = Omit<PanelFrameProps, 'panel'> & { panel: WidgetPanelSpec };
 
@@ -40,7 +35,7 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
   const editing = useContext(BoardModeContext) === 'edit';
   const [table, setTable] = useState(false);
   const tabled = TABLE_WIDGETS.has(panel.vis.kind);
-  const title = panelTitle(panel);
+  const title = usePanelTitle(panel);
   const g = panel.grid;
   const onLayoutKey = (e: Parameters<NonNullable<ButtonProps['onKeyDown']>>[0]): void => {
     const op = keyOp(e);

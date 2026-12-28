@@ -131,7 +131,7 @@ function warm(hex: string, turn: number): Ground {
  */
 export function groundOf(
   c: ThemeColours,
-  spec: Pick<StatSpec, 'colourMode' | 'title'>,
+  spec: Pick<StatSpec, 'colourMode' | 'title' | 'colourOf'>,
   x: StatTile,
   single: boolean,
 ): Ground | null {
@@ -139,14 +139,16 @@ export function groundOf(
   if (x.state === 'watch') return warm(c.state.watch, -6);
   if (x.state === 'degraded') return warm(c.state.degraded, -10);
   if (x.state === 'failing') return deep(c.state.failing, TURN / 2);
-  const hex = x.state === null ? ownColour(c, spec.title, x, single) : c.state[x.state];
+  const hex =
+    x.state === null ? ownColour(c, spec.colourOf ?? spec.title, x, single) : c.state[x.state];
   return hex === '' ? null : deep(hex, TURN);
 }
 
 /** The light of a tile without a ground: its state's hue, else its own; empty without a value. */
 export function lightOf(c: ThemeColours, spec: StatSpec, x: StatTile, single: boolean): string {
   const state = spec.colourMode === 'none' ? null : x.state;
-  const hex = state === null ? ownColour(c, spec.title, x, single) : c.state[state];
+  const hex =
+    state === null ? ownColour(c, spec.colourOf ?? spec.title, x, single) : c.state[state];
   return hex === '' ? '' : neon(hex, isLight(c.background));
 }
 

@@ -666,7 +666,7 @@
             }
           },
           {
-            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*ab+.*\"}",
+            "title": "Uses up{a=~\"a.*|b\", team=\"$team\", path=~\"[$team]x\", s=~\".*ab+.*\"}",
             "query": {
               "lang": "promql",
               "text": "(up{a=~\"a.*|b\", team=\"$team\", path=~\"[shop]x\", s=~\".*ab+.*\"}\n)"
@@ -736,7 +736,7 @@
             }
           },
           {
-            "title": "Uses up{a=\"$__bad\"}",
+            "title": "Uses up{a=\"$v_bad\"}",
             "query": {
               "lang": "promql",
               "text": "(up{a=\"$v_bad\"}\n)"
@@ -1043,14 +1043,6 @@
                 "args": {
                   "name": "filters"
                 }
-              },
-              {
-                "code": "titleVariable",
-                "level": "look",
-                "at": "/panels/0",
-                "args": {
-                  "names": "namespace, pod"
-                }
               }
             ]
           },
@@ -1086,14 +1078,6 @@
                 "args": {
                   "name": "filters"
                 }
-              },
-              {
-                "code": "titleVariable",
-                "level": "look",
-                "at": "/panels/1",
-                "args": {
-                  "names": "node, namespace"
-                }
               }
             ]
           },
@@ -1120,14 +1104,6 @@
                 "at": "/panels/2",
                 "args": {
                   "name": "filters"
-                }
-              },
-              {
-                "code": "titleVariable",
-                "level": "look",
-                "at": "/panels/2",
-                "args": {
-                  "names": "cluster"
                 }
               }
             ]
@@ -1162,7 +1138,7 @@
                 "level": "look",
                 "at": "/panels/3",
                 "args": {
-                  "names": "disk, window"
+                  "names": "disk"
                 }
               }
             ]
@@ -1191,20 +1167,12 @@
                 "args": {
                   "name": "filters"
                 }
-              },
-              {
-                "code": "titleVariable",
-                "level": "look",
-                "at": "/panels/4",
-                "args": {
-                  "names": "size, instance, env"
-                }
               }
             ]
           },
           {
             "source": "6",
-            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*ab+.*\"}",
+            "title": "Uses up{a=~\"a.*|b\", team=\"$team\", path=~\"[$team]x\", s=~\".*ab+.*\"}",
             "kind": "timeseries",
             "target": [
               "p6"
@@ -1335,7 +1303,7 @@
                 "level": "look",
                 "at": "/panels/7",
                 "args": {
-                  "names": "undefined, pod"
+                  "names": "undefined"
                 }
               }
             ],
@@ -1345,7 +1313,7 @@
           },
           {
             "source": "9",
-            "title": "Uses up{a=\"$__bad\"}",
+            "title": "Uses up{a=\"$v_bad\"}",
             "kind": "timeseries",
             "target": [
               "p9"
@@ -1358,14 +1326,6 @@
                 "at": "/panels/8",
                 "args": {
                   "name": "filters"
-                }
-              },
-              {
-                "code": "titleVariable",
-                "level": "look",
-                "at": "/panels/8",
-                "args": {
-                  "names": "__bad"
                 }
               },
               {

@@ -8,7 +8,7 @@ import { parseVariableQuery } from '../boards/variableQuery';
 import { VARIABLE_NAME } from '../boards/variableRefs';
 import { capture, compileCapture } from '../vis/regexVm';
 import { flag, line, list, number, own, rec, text, type Rec } from './json';
-import { convertRefs, durationMs, oneForm, type VarPlan } from './queries';
+import { convertRefs, durationMs, oneForm, saidOf, type VarPlan } from './queries';
 import { MAX_QUERY_BYTES } from '../boards/spec';
 import type { SourceVariable } from './read';
 import { quoteBody, scan } from './refs';
@@ -249,7 +249,7 @@ class Planner {
     const done = (def: BoardVariable | null, uses: readonly string[] = []): void => {
       this.variables.push({ source: name, at, def, notes, uses });
     };
-    const asText = (value: string | null, fixed: boolean): void => {
+    const asText = (value: string | null, fixed: boolean, said?: string): void => {
       this.plans.set(name, {
         as: 'text',
         name,
@@ -258,6 +258,7 @@ class Planner {
         bare: false,
         empty: false,
         fixed,
+        ...(said === undefined ? {} : { said }),
       });
       done(null);
     };
@@ -399,11 +400,15 @@ class Planner {
     if (inline || (odd && (hidden || values.length === 1))) {
       // The source writes such a text into a regular expression as it is.
       const none = cur.values.length === 0;
-      const picked =
-        cur.all || (chosen.all && none) ? values : none ? values.slice(0, 1) : cur.values;
+      const whole = cur.all || (chosen.all && none);
+      const picked = whole ? values : none ? values.slice(0, 1) : cur.values;
       if (inline) to.say('varTooMany', { value: picked.join(' | ') });
       else to.say('varRegexWritten', { value: picked.join(' | ') });
-      to.asText(picked.length === 1 ? (picked[0] ?? '') : `(${picked.join('|')})`, !inline);
+      to.asText(
+        picked.length === 1 ? (picked[0] ?? '') : `(${picked.join('|')})`,
+        !inline,
+        saidOf(whole, picked),
+      );
       return;
     }
     if (odd) to.say('varRegexValues');
@@ -508,6 +513,7 @@ class Planner {
         bare: false,
         empty: custom === null,
         fixed: false,
+        said: 'All',
         ...(got.label === '' ? {} : { label: got.label }),
       });
       to.done(
@@ -563,16 +569,17 @@ class Planner {
     const picked = whole ? values : cur.values.length > 0 ? cur.values : values.slice(0, 1);
     to.say('varTooMany', { value: picked.join(' | ') });
     const own1 = text(raw, 'allValue');
-    if (whole && own1 !== '') to.asText(own1, false);
+    const said = saidOf(whole, picked);
+    if (whole && own1 !== '') to.asText(own1, false, said);
     else if (picked.length === 0) to.asText(null, false);
     else if (!multi && !all) to.asText(picked[0] ?? null, false);
     else {
       const joined = picked.map(quoteRegex).join('|');
       const group = picked.length === 1 ? joined : `(${joined})`;
-      if (bytes(group) <= MAX_ALL_BYTES) to.asText(group, false);
+      if (bytes(group) <= MAX_ALL_BYTES) to.asText(group, false, said);
       else {
         to.say('varAllWide');
-        to.asText('.+', false);
+        to.asText('.+', false, said);
       }
     }
   }
@@ -757,6 +764,7 @@ class Planner {
       bare: values !== null && values.length > 0 && values.every((v) => BARE.test(v)),
       empty: false,
       fixed: false,
+      ...(chosenAll || some.length > 0 ? { said: saidOf(chosenAll, some) } : {}),
       ...(chosenAll && EMPTY_TOO.test(allValue ?? '-') ? { wide: true } : {}),
     });
     to.done(def, uses);
@@ -788,7 +796,7 @@ type Body =
       readonly all: boolean;
     };
 interface Ways {
-  readonly asText: (value: string | null, fixed: boolean) => void;
+  readonly asText: (value: string | null, fixed: boolean, said?: string) => void;
   readonly open: () => void;
   readonly done: (def: BoardVariable | null, uses?: readonly string[]) => void;
   readonly say: (code: NoteCode, args?: Record<string, string | number>) => void;

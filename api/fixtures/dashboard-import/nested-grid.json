@@ -537,14 +537,6 @@
                 "args": {
                   "name": "pod"
                 }
-              },
-              {
-                "code": "titleVariable",
-                "level": "look",
-                "at": "/spec/elements/panel-1",
-                "args": {
-                  "names": "pod"
-                }
               }
             ]
           },

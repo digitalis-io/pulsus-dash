@@ -8,9 +8,12 @@
  * query hash (T16-032). Promotion makes one such rule per display threshold step.
  */
 import type { DataPanelSpec, VarValue } from '../api/types';
+import type { ShownState } from '../boards/boardRunContext';
 import { displayedSource } from '../boards/mergeRuns';
 import type { PanelOutcome } from '../boards/panelRun';
 import { panelQueries, primaryQuery, type QueryRef } from '../boards/panelQueries';
+import { cutText, shownTitle } from '../boards/shownTitle';
+import { MAX_TITLE } from '../boards/spec';
 import { referencedVariables } from '../boards/variableRefs';
 import { specFromDraft, type DraftQuery, type RuleDraft, type Severity } from './draft';
 import { closure, queryHash } from './links/hash';
@@ -23,7 +26,7 @@ export type AddAlertBlock = 'unsaved' | 'logs' | 'variables';
 /** The panel an alert is made from, as the board shows it now. */
 export interface PanelSource {
   readonly board: { readonly uid: string; readonly title: string; readonly version: number };
-  /** The saved panel (`savedPanel`): the link's queries and hash are its. */
+  /** The saved panel (`savedPanel`), titled as shown (`shownPanel`): the link's queries and hash are its. */
   readonly panel: DataPanelSpec;
   /** The panel's run step; null before a run (the rule then plans at its interval). */
   readonly stepMs: number | null;
@@ -33,6 +36,18 @@ export interface PanelSource {
   readonly filters: readonly { readonly label: string; readonly value: string }[];
   /** The board is in Personal (#879): the rule takes the panel's queries and stands alone. */
   readonly unlinked?: boolean;
+}
+
+/**
+ * `panel` titled as the board shows it now (#888 A3c): its alert windows, and the rules made in them, are called
+ * by that. A rule binds the same values (ALR-098), so its title stays true whatever is picked later.
+ */
+export function shownPanel(
+  panel: DataPanelSpec,
+  states: ReadonlyMap<string, ShownState>,
+): DataPanelSpec {
+  const title = shownTitle(panel.title, states);
+  return title === panel.title ? panel : { ...panel, title };
 }
 
 /** A display threshold step offered for promotion. */
@@ -50,17 +65,22 @@ export const MIN_PLAN_STEP_MS = 1000;
 
 /**
  * Why Add alert is refused for `panel`, or null: the panel differs from the saved board (`saved`
- * null), it is a log list, or a variable it references is not ready.
+ * null), it is a log list, a variable of its queries is not ready, or one that its title shows still loads
+ * (`states`): the rule keeps the title it is made with.
  */
 export function addAlertBlock(
   panel: DataPanelSpec,
   saved: DataPanelSpec | null,
   vars: ReadonlyMap<string, VarValue>,
+  states: ReadonlyMap<string, ShownState>,
 ): AddAlertBlock | null {
   if (saved === null) return 'unsaved';
   if (panel.vis.kind === 'logs' && primaryQuery(panel).lang === 'logql') return 'logs';
   for (const q of panelQueries(panel)) {
     if (referencedVariables(q.text).some((n) => !vars.has(n))) return 'variables';
+  }
+  if (referencedVariables(panel.title).some((n) => states.get(n)?.kind === 'loading')) {
+    return 'variables';
   }
   return null;
 }
@@ -224,13 +244,17 @@ const SEVERITY: Readonly<Record<PromoteRow['state'], Severity>> = {
   watch: 'SEV4',
 };
 
-/** A promoted rule's title: "‹panel› · ‹label or state› ‹above|below› ‹value›". */
+/**
+ * A promoted rule's title: "‹panel› · ‹label or state› ‹above|below› ‹value›", the panel's part cut where the
+ * whole would be longer than a title may be.
+ */
 export function promoteTitle(
   panel: DataPanelSpec,
   row: PromoteRow,
   format: (v: number) => string,
 ): string {
-  return `${titleOf(panel)} · ${row.label === '' ? row.state : row.label} ${row.direction} ${format(row.value)}`;
+  const step = ` · ${row.label === '' ? row.state : row.label} ${row.direction} ${format(row.value)}`;
+  return cutText(titleOf(panel), MAX_TITLE - Array.from(step).length) + step;
 }
 
 /** One linked rule per row (ALR-090): the row's comparison and value on `ref`, for `forText`. */

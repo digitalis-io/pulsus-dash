@@ -35,12 +35,12 @@ import {
   type Layout,
 } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
+import { usePanelTitle } from '../../boards/useShownTitle';
 import type { PanelSpec } from '../../api/types';
 import type { LayoutItem } from '../../boards/editorState';
 import { COLS, GAP, GRID_LIMITS, gridHeightCss, placeable, ROW, rowsPx } from '../../boards/layout';
 import { createVisibilityTracker, type VisibilityTracker } from '../../boards/visibility';
 import { contentWidth } from '../../explore/useElementWidth';
-import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import styles from './Board.module.css';
 
@@ -113,6 +113,7 @@ function PanelPlaceholder({
   attach: (el: HTMLElement | null) => void;
 }) {
   const id = useId();
+  const title = usePanelTitle(panel);
   return (
     <section
       ref={attach}
@@ -130,7 +131,7 @@ function PanelPlaceholder({
             id={id}
             className={cx(styles['title'], panel.title === '' ? styles['untitled'] : undefined)}
           >
-            {panel.title === '' ? t('panel.untitled') : panel.title}
+            {title}
           </h3>
         </div>
       </div>

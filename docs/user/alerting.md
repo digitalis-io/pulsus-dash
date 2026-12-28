@@ -2217,7 +2217,8 @@ and its list without marks; a stat shows neither.
   and the rule on the right. The rule starts as the panel: every query (A, B, C = `A / B` …) at the
   panel's step, the board's variables as they are set now (a value, values, or **All**) and the
   board's filters, with a threshold just above the largest value the panel shows (rounded to two
-  significant digits) on its expression, else its first query. The title is the panel's; the owner
+  significant digits) on its expression, else its first query. The title is the panel's as you see it: where that has a
+  variable, "Errors of checkout", or "Errors of All". It keeps that name, as it keeps the values, whatever is picked later. The owner
   team is the one you last used in this browser. The chip at the top names the board, the panel,
   the queries and the board version the alert links to; when you edit a rule it also says the
   link's state, with **Compare** and **Re-sync…** when it drifted.

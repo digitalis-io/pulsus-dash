@@ -13,7 +13,7 @@ import { shown } from './json';
 import { scrub } from './links';
 
 /** Raised when the output of the converter changes; stored with each import. */
-export const CONVERTER = 2;
+export const CONVERTER = 3;
 
 export type NoteLevel = 'info' | 'look' | 'approximated' | 'missing';
 export type Verdict = 'exact' | 'approximated' | 'missing';
@@ -55,6 +55,7 @@ export const NOTES = {
   panelLinks: 'look',
   panelAlert: 'look',
   titleVariable: 'look',
+  sectionTitle: 'look',
   transformation: 'approximated',
   repeat: 'approximated',
   repeatTotal: 'approximated',

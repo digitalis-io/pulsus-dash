@@ -315,14 +315,6 @@
         "look": 0,
         "board": [
           {
-            "code": "titleVariable",
-            "level": "look",
-            "at": "/panels/0",
-            "args": {
-              "names": "team"
-            }
-          },
-          {
             "code": "repeatCopy",
             "level": "info",
             "at": "/panels/5",
@@ -365,14 +357,6 @@
                 "at": "/panels/1",
                 "args": {
                   "name": "team"
-                }
-              },
-              {
-                "code": "titleVariable",
-                "level": "look",
-                "at": "/panels/1",
-                "args": {
-                  "names": "team"
                 }
               }
             ]

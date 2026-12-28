@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, VarValue } from '../api/types';
+import type { ShownState } from '../boards/boardRunContext';
 import { emptyDraft, specFromDraft } from './draft';
 import {
   addAlertBlock,
@@ -9,6 +10,7 @@ import {
   promoteRows,
   promoteSpecs,
   ruleVarsOf,
+  shownPanel,
   suggestThreshold,
   type PanelSource,
 } from './fromPanel';
@@ -73,15 +75,17 @@ function source(panel: DataPanelSpec, stepMs: number | null): PanelSource {
 const seed = (threshold: number | null): AlertSeed => ({ window: WINDOW, threshold });
 const base = () => emptyDraft('demo', 'demo', 'payments');
 
+const NONE: ReadonlyMap<string, ShownState> = new Map();
+
 describe('addAlertBlock (ALR-089)', () => {
   it('unsaved, a log list, an unready variable, else none', () => {
-    expect(addAlertBlock(P99, null, VARS)).toBe('unsaved');
-    expect(addAlertBlock(LOGS, LOGS, VARS)).toBe('logs');
-    expect(addAlertBlock(P99, P99, new Map<string, VarValue>([['env', { all: '.*' }]]))).toBe(
+    expect(addAlertBlock(P99, null, VARS, NONE)).toBe('unsaved');
+    expect(addAlertBlock(LOGS, LOGS, VARS, NONE)).toBe('logs');
+    expect(addAlertBlock(P99, P99, new Map<string, VarValue>([['env', { all: '.*' }]]), NONE)).toBe(
       'variables',
     );
-    expect(addAlertBlock(P99, P99, VARS)).toBeNull();
-    expect(addAlertBlock(CPU, CPU, new Map())).toBeNull();
+    expect(addAlertBlock(P99, P99, VARS, NONE)).toBeNull();
+    expect(addAlertBlock(CPU, CPU, new Map(), NONE)).toBeNull();
   });
 });
 
@@ -240,4 +244,43 @@ describe('the seed op (#673 §3.6; VIZ-059)', () => {
     const above = draftFromPanel(base(), src, { window: { fromMs: 0, toMs: 1 }, threshold: 1.7 });
     expect(above.condition.op).toBe('above');
   });
+});
+
+describe('a rule’s title (#888 A3c, ALR-098)', () => {
+  const errors: DataPanelSpec = {
+    ...CPU,
+    title: 'Errors of $svc',
+    query: { lang: 'promql', text: 'sum(errors{service="$svc"})' },
+  };
+  const states = new Map([
+    ['svc', { kind: 'ready', selection: { values: ['checkout'] } } as const],
+  ]);
+
+  it('is the title as shown, and the rest of the panel is the saved one', () => {
+    const shown = shownPanel(errors, states);
+    expect(shown).toEqual({ ...errors, title: 'Errors of checkout' });
+    expect(shownPanel(CPU, states)).toBe(CPU);
+    const src = source(shown, 60_000);
+    expect(draftFromPanel(base(), src, seed(1)).title).toBe('Errors of checkout');
+    const f = (v: number): string => String(v);
+    expect(promoteSpecs(base(), src, 'A', '5m', promoteRows(shown), f).map((r) => r.title)).toEqual(
+      ['Errors of checkout · watch above 80', 'Errors of checkout · failing above 95'],
+    );
+  });
+
+  it('a long one leaves room for the threshold', () => {
+    const src = source({ ...CPU, title: 'x'.repeat(200) }, 60_000);
+    const [first] = promoteSpecs(base(), src, 'A', '5m', promoteRows(CPU), String);
+    expect(first?.title).toBe(`${'x'.repeat(182)}… · watch above 80`);
+  });
+});
+
+it('Add alert waits for a variable that only the title has, while it loads (#888 A3c)', () => {
+  const p: DataPanelSpec = { ...CPU, title: 'CPU of $svc' };
+  const block = (kind: string) => addAlertBlock(p, p, new Map(), new Map([['svc', { kind }]]));
+  expect(block('loading')).toBe('variables');
+  expect(block('ready')).toBeNull();
+  // One without a value never comes: the title stays as written.
+  expect(block('unset')).toBeNull();
+  expect(addAlertBlock(p, p, new Map(), new Map())).toBeNull();
 });

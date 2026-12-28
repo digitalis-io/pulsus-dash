@@ -4,7 +4,8 @@
  * board runs every panel with All and no "Set a value"; a pick in the picker adds `var-node` and
  * redraws only the three `$node` panels with the picked value; Back returns to All. The window is
  * the one of the `variables-*` transcripts. `e2e:board-variables-editor` (#300) defines the same
- * `node` variable on a board without variables in Edit mode, saves it, and reloads to "Node: All".
+ * `node` variable on a board without variables in Edit mode, saves it, and reloads to "Node: All". A title with
+ * `$node` shows what is picked (#888, SRF-080).
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -138,6 +139,94 @@ test.describe('e2e:board-variables (fake)', () => {
     await page.goBack();
     await expect(page.getByRole('button', { name: 'Variable Node: All' })).toBeVisible();
     await expect(page).not.toHaveURL(/var-node=/);
+  });
+
+  test('e2e:board-variables a title shows what is picked, also after a reload (#888)', async ({
+    page,
+    request,
+  }, info) => {
+    test.setTimeout(120_000);
+    const created = await request.post(BOARDS_API, {
+      data: {
+        spec: {
+          title: `V4 ${info.project.name} ${crypto.randomUUID()}`,
+          variables: [
+            {
+              name: 'node',
+              label: 'Node',
+              kind: 'query',
+              query: { lang: 'promql', text: 'label_values(vars_uptime, instance)' },
+              multi: true,
+              includeAll: true,
+              allValue: '.+',
+              default: ['$__all'],
+              sort: 'alphaAsc',
+              refresh: 'timeChange',
+            },
+          ],
+          panels: [
+            panelSpec({
+              id: 'p-1',
+              title: 'Uptime of $node',
+              text: 'sum(vars_targets)',
+              grid: [0, 0, 6, 6],
+              vis: { kind: 'line' },
+            }),
+          ],
+          sections: [
+            {
+              id: 's-1',
+              title: 'About ${node}',
+              collapsed: false,
+              panels: [
+                panelSpec({
+                  id: 'p-2',
+                  title: 'Up beside $node',
+                  text: 'sum(vars_up)',
+                  grid: [0, 0, 6, 6],
+                  vis: { kind: 'line' },
+                }),
+              ],
+            },
+          ],
+        },
+      },
+    });
+    expect(created.status()).toBe(201);
+    uid = ((await created.json()) as { uid: string }).uid;
+
+    const shows = async (picked: string): Promise<void> => {
+      for (const title of [`Uptime of ${picked}`, `Up beside ${picked}`]) {
+        await expect(panel(page, title).locator('[data-frame-ready="true"]')).toHaveCount(1);
+      }
+      await expect(
+        page.getByRole('button', { name: `About ${picked}`, exact: true }),
+      ).toBeVisible();
+    };
+    await page.goto(boardUrl(uid));
+    await shows('All');
+    await page.getByRole('button', { name: 'Variable Node: All' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Variable Node' });
+    await dialog.getByRole('option', { name: 'n1', exact: true }).click();
+    await dialog.getByRole('option', { name: 'n2', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Apply' }).click();
+    await shows('n1, n2');
+    await page.reload();
+    await shows('n1, n2');
+
+    // The full screen has the same name; the editor has the text, and says what it shows.
+    await page.getByRole('button', { name: 'Full screen: Uptime of n1, n2' }).click();
+    const full = page.getByRole('dialog', { name: 'Uptime of n1, n2' });
+    await expect(full.locator('[data-frame-ready="true"]')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(full).toBeHidden();
+    await page.getByRole('button', { name: 'Panel menu: Uptime of n1, n2' }).click();
+    await page.getByRole('menuitem', { name: 'Edit panel' }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit panel' });
+    const field = editor.getByRole('textbox', { name: 'Title', exact: true });
+    await expect(field).toHaveValue('Uptime of $node');
+    await expect(field).toHaveAccessibleDescription('Shows: Uptime of n1, n2');
+    await expect(editor.locator('[data-preview-title]')).toHaveText('Uptime of n1, n2');
   });
 
   test('e2e:board-variables a refused list is asked for again (#826)', async ({

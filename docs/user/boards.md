@@ -1073,11 +1073,18 @@ The filter bar (**Board filters**) sits left of the toolbar, in both modes:
   where it is referenced, and nothing is sent. In the address the values are `var-<name>`, one per
   value; `var-node=$__all` is All.
 - **One chip per other variable.** Each `$name` or `${name}` in the board's queries, and then in its
-  Markdown Text panels, is a variable (the `$__…` macros, such as `$__rate_interval`, are not). Its chip reads "Variable `name`: `value`", or
+  Markdown Text panels, is a variable (one that stands in a title only has no chip; the `$__…` macros, such as `$__rate_interval`, are not). Its chip reads "Variable `name`: `value`", or
   "not set". Pressing it opens **Variable `name`** with a **Value** field: **Apply** sets the value
   (an empty value clears it), **Clear** removes it. The value is kept in the address as
   `var-<name>=<value>`. A chip follows the queries as you edit them; a value stays in the address
   when its last reference goes, and returns with the chip.
+- **Variables in titles.** `$name` or `${name}` in the title of a panel or section shows what is picked: "Memory of $service"
+  reads "Memory of checkout", with several values "Memory of checkout, payments, web +4", with All "Memory of All". While the
+  variable's list loads it is "…", and without a value the title stays as written. Every place that names the panel says the
+  same: tooltips, the Inspector, full screen, its alert windows, copied values and the names of exported files. A long
+  value is cut at 60 characters, a title at 200. Another value changes the titles at once, and nothing in the saved board. The
+  Inspector keeps the title it was opened with, since it shows the values of that moment. The board's own title takes no
+  variables. An alert's page and the board list know no picked value: they show the title as written.
 - **`+ Filter`** opens **Add filter** with a **Label** and a **Value**: **Add** adds the filter
   `label=value` (adding a label that is already there replaces its value), **Cancel** closes. Each
   filter is a chip "Filter `label`: `value`"; pressing it lets you change the value (**Apply**) or
@@ -1180,7 +1187,7 @@ Each section's heading row adds:
 
 | Control | What it does |
 |---|---|
-| **Section `n` title** | The section's title, at most 200 characters |
+| **Section `n` title** | The section's title, at most 200 characters. A `$name` in it [shows what is picked](#the-filter-bar) |
 | **Add panel** (**Add panel to `<section>`**) | Adds a 6 × 8 panel in the section's first free place, opens it in the panel editor, and expands the section if it was collapsed |
 | **Add widget** (**Add widget to `<section>`**) | The same widget menu; the widget goes into the section, which expands if it was collapsed |
 | **Remove section** (**Remove section `<section>`**) | Removes the section and its panels |
@@ -1225,7 +1232,7 @@ The fields:
 
 | Field | Values |
 |---|---|
-| **Title** | at most 200 characters; empty shows "Untitled panel" |
+| **Title** | at most 200 characters; empty shows "Untitled panel". A `$name` in it [shows what is picked](#the-filter-bar): the field keeps the text, with "Shows: …" under it |
 | **Query language** | PromQL or LogQL |
 | **Query** | the query text, at most 16 384 bytes; the PromQL editor of Explore › Metrics, or the LogQL editor of Explore › Logs (below) |
 | **Visualisation** | **Auto (`<vis>`)**, naming what auto-vis picked for the current result (see [PromQL panels](#promql-panels); a LogQL panel's reads **Auto (Logs)** for log lines and **Auto (Line)** for a metric query), Line, Bars, Heatmap, Stat or Logs |
@@ -1497,7 +1504,7 @@ size as the panel editor. It has:
 
 | Field | What it does |
 |---|---|
-| **Title** | at most 200 characters; empty shows "Untitled panel" |
+| **Title** | at most 200 characters; empty shows "Untitled panel"; `$name` as in any panel |
 | **Preview** ("Preview: `<title>`") | the panel as the board will show it, updated as you type |
 | **Format** | **Markdown** or **Code**. Switching to Code starts at Plain text; switching back to Markdown drops the language |
 | **Language** | in Code only: Plain text, JSON, YAML, SQL, PromQL, LogQL, Go or Shell |

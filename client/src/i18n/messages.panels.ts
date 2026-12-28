@@ -12,6 +12,8 @@ export const panelMessages = {
   'board.conflictNewer':
     'It uses settings of a newer version, which yours would remove. Reload the page to save changes.',
   'board.keepEditing': 'Keep editing',
+  // Under the title field in the editors, when the title has a variable.
+  'editor.title.shows': 'Shows: {title}',
   // The columns of a table (board spec v36).
   'unit.group.date': 'Date and time',
   'unit.id.dateTime': 'Date from milliseconds',

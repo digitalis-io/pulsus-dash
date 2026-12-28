@@ -18,6 +18,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElemen
 import type { WidgetPanelSpec } from '../../api/types';
 import { fieldMessage } from '../../boards/fieldMessages';
 import { widgetVisErrors } from '../../boards/spec';
+import { usePanelTitle } from '../../boards/useShownTitle';
 import { t } from '../../i18n/t';
 import { useInspector } from '../../inspector/host';
 import { cx } from '../../kit/cx';
@@ -78,7 +79,7 @@ function BoardListCore(p: CoreProps): ReactElement {
   if (BENCH) performance.mark(RENDER_MARK);
   const { panel, table, onTable, options, q, field, typed } = p;
   const { tenant, uid } = useShellRoute();
-  const title = panel.title === '' ? t('panel.untitled') : panel.title;
+  const title = usePanelTitle(panel);
   const model = useBoardList({ tenant, currentUid: uid ?? null, title, options, q });
   const rootRef = useRef<HTMLDivElement>(null);
   const { text: live, announce } = useListAnnouncer();

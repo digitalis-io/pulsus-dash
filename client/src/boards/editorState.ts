@@ -86,10 +86,10 @@ export type BoardAction =
     }
   | { type: 'updateWidget'; id: string; patch: WidgetPatch }
   | { type: 'removePanel'; id: string }
-  | { type: 'duplicatePanel'; id: string }
+  | { type: 'duplicatePanel'; id: string; shown?: Shown }
   | { type: 'select'; id: string | null }
   | { type: 'layout'; grid: GridRef; items: LayoutItem[] }
-  | { type: 'keyOp'; id: string; op: LayoutOp }
+  | { type: 'keyOp'; id: string; op: LayoutOp; shown?: Shown }
   | { type: 'setTime'; time: TimeRangeSpec | null }
   /** The refresh and zone the board opens with (board spec v13, #294); null removes both. */
   | {
@@ -189,10 +189,24 @@ function gridOf(spec: BoardSpec, id: string): GridRef | null {
   return allPanels(spec).find((x) => x.panel.id === id)?.grid ?? null;
 }
 
+/**
+ * A title as the board shows it when an announcement is made (#888 A3c); absent: as stored. The page gives it, since
+ * this module is in the initial JS and `shownTitle` isn't.
+ */
+type Shown = (title: string) => string;
+
+/** A panel's name in an announcement: its title as the board shows it then. */
+const nameOf = (p: PanelSpec, shown: Shown | undefined): string =>
+  p.title === '' ? t('panel.untitled') : (shown?.(p.title) ?? p.title);
+
 /** `{title}: column {x}, row {y}, {w} × {h}` (1-based column and row). */
-function position(id: 'panel.moved' | 'panel.blocked', p: PanelSpec): string {
+function position(
+  id: 'panel.moved' | 'panel.blocked',
+  p: PanelSpec,
+  shown: Shown | undefined,
+): string {
   return t(id, {
-    title: p.title === '' ? t('panel.untitled') : p.title,
+    title: nameOf(p, shown),
     x: p.grid.x + 1,
     y: p.grid.y + 1,
     w: p.grid.w,
@@ -207,8 +221,8 @@ function copyTitle(title: string): string {
 }
 
 /** The live-region text of a refused pointer drop or keyboard step. */
-export function blockedText(p: PanelSpec): string {
-  return position('panel.blocked', p);
+export function blockedText(p: PanelSpec, shown?: Shown): string {
+  return position('panel.blocked', p, shown);
 }
 
 const EDITS: ReadonlySet<BoardAction['type']> = new Set([
@@ -414,9 +428,7 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       return {
         ...edited(s, withPanels(s.draft, grid, [...panelsOf(s.draft, grid), copy])),
         held: heldWith(s.held, copy.id, s.held[p.id] ?? null),
-        announce: t('panel.duplicated', {
-          title: copy.title === '' ? t('panel.untitled') : copy.title,
-        }),
+        announce: t('panel.duplicated', { title: nameOf(copy, a.shown) }),
       };
     }
     case 'select':
@@ -441,10 +453,10 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       const r = applyOp(panelsOf(s.draft, grid), a.id, a.op);
       const p = r.panels.find((x) => x.id === a.id);
       if (p === undefined) return s;
-      if (!r.moved) return { ...s, announce: position('panel.blocked', p) };
+      if (!r.moved) return { ...s, announce: position('panel.blocked', p, a.shown) };
       return {
         ...edited(s, withPanels(s.draft, grid, r.panels)),
-        announce: position('panel.moved', p),
+        announce: position('panel.moved', p, a.shown),
       };
     }
     case 'setTime': {
