@@ -106,6 +106,8 @@ egress:
 bootstrap:
   org_slug: default
   org_name: Default organisation
+  sign_in: true                 # a new installation starts with sign-in on (docs/operations/sign-in.md); an
+                                # existing one isn't changed by it. An older release refuses this key
 
 log:
   level: info                   # debug, info, warn, error

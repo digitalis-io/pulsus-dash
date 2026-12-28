@@ -68,7 +68,7 @@ database. A superuser runs it once per cluster. It sets no passwords: set them w
 
 | Role | Attributes | Used by | Privileges |
 |---|---|---|---|
-| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `pulsus-dash migrate`, the [`users` commands](sign-in.md#the-commands) | owns the database (so it may create objects in `public`) and every object; the audit partition function runs with its rights |
+| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `pulsus-dash migrate`, the [`users` and `sign-in` commands](sign-in.md#the-commands) | owns the database (so it may create objects in `public`) and every object; the audit partition function runs with its rights |
 | `pulsus_app` | the same | `pulsus-dash serve` | `USAGE` on `public`; DML on the tenant tables, as narrow as each needs (for example `SELECT, INSERT` only on `board_versions` and `audit_events`); `SELECT` on `install_state` and `goose_db_version`; `USAGE` on `tenant_binding_scope_seq`; `EXECUTE` on the three audit partition functions. Nothing else |
 | `pulsus_maint` | the same, but `BYPASSRLS` | the `pulsus-dash secrets` commands ([rotating the KEK](secrets-kek.md#rotating-the-kek)); future maintenance jobs | `USAGE` on `public`; `SELECT` on `install_state` and `goose_db_version`; `SELECT` on `data_keys` without the wrapped keys; `EXECUTE` on `secrets_data_keys` and `secrets_kek_census` |
 
@@ -109,7 +109,8 @@ by `_`. The ones a deployment sets:
 | `server.listen` | `PULSUS_DASH_SERVER_LISTEN` | `serve` | `host:port`, default `0.0.0.0:8080` |
 | `server.admin_listen` | `PULSUS_DASH_SERVER_ADMIN_LISTEN` | optional | the admin listener, `GET` and `HEAD /metrics` only: `host:port`, default `127.0.0.1:9090`; `""` disables it. Never expose it through the proxy or ingress ([scraping](alerting.md#scraping)) |
 | `server.public_url` | `PULSUS_DASH_SERVER_PUBLIC_URL` | optional | the URL users open, for the [proxy self-check](#tls-and-the-reverse-proxy) and as the base of notification and push links; without a [path](#tls-and-the-reverse-proxy), a query or a fragment; at most 40 characters ([push links](alerting.md#serverpublic_url-and-push-links)) |
-| `server.trusted_proxies` | `PULSUS_DASH_SERVER_TRUSTED_PROXIES` | signing in, later | the CIDRs of the proxies in front, or an empty list for none ([sign-in](sign-in.md#servertrusted_proxies)) |
+| `server.trusted_proxies` | `PULSUS_DASH_SERVER_TRUSTED_PROXIES` | signing in | the CIDRs of the proxies in front, or an empty list for none ([sign-in](sign-in.md#servertrusted_proxies)) |
+| `bootstrap.sign_in` | `PULSUS_DASH_BOOTSTRAP_SIGN_IN` | the first `migrate`, optional | `true` by default: a new installation starts with [sign-in](sign-in.md) on. An installation that exists isn't changed by it, and an older release refuses it |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
 | `pulsusdb.alerting_concurrency` | `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY` | optional | alert rule queries in flight per tenant binding, in a lane of their own beside the board queries' `pulsusdb.tenant_concurrency`: 1 to 1024, default `32` ([sizing](../server/alert-query-source.md#the-alerting-lane)) |
@@ -250,8 +251,8 @@ same host).
   `http`, the log warns with `origin_host_mismatch`, and once sign-in is on every board query and every write is refused
   ([what the proxy must do](sign-in.md#what-the-proxy-must-do)).
 - **Addresses.** Tell the proxy to add the client's address to `X-Forwarded-For`, and set `server.trusted_proxies` to
-  the proxy's exact addresses, so that sign-in can be turned on later ([sign-in](sign-in.md#servertrusted_proxies)).
-- Sign-in is off in this release: restrict who can reach the URL at the proxy or the network.
+  the proxy's exact addresses: nobody can sign in without it ([sign-in](sign-in.md#servertrusted_proxies)).
+- While [sign-in](sign-in.md) is off, restrict who can reach the URL at the proxy or the network.
 
 ## Health endpoints
 
@@ -318,6 +319,10 @@ this release, also while sign-in is off:
 
 Migration 49 (#888) adds one empty table for imported boards. Replicas of both releases serve side by side; import
 dashboards once all of them run this release, since the older one refuses it.
+
+Migration 50 (#60) prepares for sign-in: [row security by viewer](../server/database.md#schema-migration-50). It is metadata only and no row changes. On a busy
+database it may end with a lock timeout, as migration 47: run it again. **Sign-in stays off, and people notice nothing.** Replicas of both releases serve side by side. Once all of them run
+this release you can [turn sign-in on](sign-in.md#turning-it-on), whenever you like.
 
 Upgrade one release at a time. A binary refuses a schema more than one version ahead
 (`database schema version N is newer than this binary supports`), and `migrate` refuses to touch

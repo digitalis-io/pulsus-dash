@@ -88,9 +88,11 @@ password in its place.
 | `POST /api/dash/v1/users` | `{"email", "name", "role"}` | 201 `{"user", "temporaryPassword"}` |
 | `PATCH /api/dash/v1/users/{id}` | `{"name"?, "role"?, "active"?}` | 200, the user after it |
 | `POST /api/dash/v1/users/{id}/password` | none | 200 `{"user", "temporaryPassword"}` |
+| `POST /api/dash/v1/users/{id}/boards/share` | none | 200 `{"user", "boards", "folder"?, "title"?}`: the Personal area of a disabled user is one folder in Shared now |
+| `DELETE /api/dash/v1/users/{id}/boards` | none | 200 `{"user", "boards"}`: what was in it is deleted |
 
 A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporary` or `expired`), `temporaryUntil`, `createdAt`,
-`lastSignInAt`, `etag`, and `kept`: why the caller can't take this user's access away, `last_admin` or `self`.
+`lastSignInAt`, `personalBoards` (how many, absent for none), `etag`, and `kept`: why the caller can't take this user's access away, `last_admin` or `self`.
 
 | Refusal | Status | `hint.reason` |
 |---|---|---|
@@ -99,6 +101,7 @@ A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporar
 | No active administrator with a password of their own would be left | 409 | `users.last_admin` |
 | The caller's own role, state or password | 409 | `users.self` |
 | The e-mail is taken | 409 | `users.exists` |
+| The boards of a user who isn't disabled; more than 10,000 at once | 409 | `users.active`; `users.boards` |
 | A malformed e-mail or name, or an unknown role | 400 | none; `users.email`, `users.name`, `users.role` at the field |
 | No `If-Match`; a malformed one | 428; 400 | none |
 | The caller is no active administrator any more | 403 | `user.manage` |
@@ -190,9 +193,32 @@ are dropped, and an answer asked for before is not used. Every node deletes what
 background (`Watch`), so a change holds within 2 s and no request waits for it. When the database doesn't answer, it
 keeps what it knew. `pulsus_app` can't write it.
 
+**A process can't go on with an old value.** The middleware puts the caller's id into the context (`store.WithViewer`), the binding of each
+transaction names it, and while the switch is on the database refuses the local principal (`PD401`, `core.ErrSignInOn`): 401 from the board
+and data routes, 503 from the others, until the process has read the switch itself.
+
 It also shuts out releases that know no sign-in: see [migration 48](database.md#schema-migration-48). A process
-declares `sessions_v1` in its `members` row, and `trusted_proxies` when that key is set.
+declares `sessions_v1` and `sign_in_v1` in its `members` row, and `trusted_proxies` when that key is set. `Service.Stats` adds to its
+heartbeat the ids of its KEKs and when requests last came that point at a wrong proxy
+([the members row](alerting-leader.md#members)).
 
-## Not in this part
+### Turning it
 
-Turning the switch, what becomes of a disabled user's boards, and Personal areas that are private in the database (E). `core.PersonalPrivate` stays false. OIDC comes after.
+`internal/auth/switch.go`, for the commands [`sign-in on` and `off`](../operations/sign-in.md#turning-it-on), which connect as the owner.
+`SwitchPlan` reads what would happen and what is in the way (`Nodes.Faults`: refused; `Nodes.Warnings`: asked). `TurnOn` does all of the
+following in one transaction, or nothing:
+
+1. The locks: changes of users, the active administrators, the folder tree, the switch. The plan is made again under them.
+2. `boards.Service.ShareLocalArea`: the local principal's Personal area becomes a folder in Shared, through `pulsus_share_area`
+   ([migration 50](database.md#schema-migration-50)), and the rule links to its boards are computed anew. `shared_version` isn't touched: those boards
+   were never private, so their versions and import records stay everybody's.
+3. Every session is deleted, the switch set, and `sign_in.on` goes to the audit log, with the folder and the number of boards.
+
+A request that began as the local principal's may still be under way. So the first write to its Personal area makes the area's root under the tree
+lock and only while the switch is off: no root can appear after step 2 (`TestSignInOnRace`).
+
+`TurnOff` deletes the sessions and clears the switch. A new database gets the switch from `bootstrap.sign_in` when it is seeded.
+
+## Not built
+
+OIDC and a second factor, which comes with it.

@@ -757,7 +757,8 @@ The engine suite ([below](#the-engine-in-the-browser-part-c1)) proves the defaul
 3. For the specs with sign-in on (`sign-in`, `session-ends`, `users-page`, `golden-sign-in`, `golden-users`; #60) set `E2E_PG_SIGNIN_APP_URL` and
    `E2E_PG_SIGNIN_OWNER_URL` to a second, empty database of the same cluster, since the switch is the database's. Without
    them these specs skip. `serve.sh signin 4178` runs the http build on it, adds three people and turns sign-in on
-   by SQL (`server/internal/store/e2esignin`); a second dev server listens on 5175.
+   by SQL (`server/internal/store/e2esignin`); a second dev server listens on 5175. `sign-in-switch` runs the real commands, so it has
+   a server of its own (`serve.sh switch 4179`) on a third empty database: `E2E_PG_SWITCH_APP_URL` and `E2E_PG_SWITCH_OWNER_URL`.
 
 `tools/e2e/serve.sh MODE PORT` runs from the repository root. It needs the binary (else `run make
 e2e-build first`) and both variables (else `E2E_PG_APP_URL and E2E_PG_OWNER_URL must be set`). It

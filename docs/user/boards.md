@@ -84,8 +84,16 @@ your own, for drafts and copies. Both are in the menu under **Boards**: Shared w
 and violet folders. While you scroll, the row of the area you are in stays at the top, and Personal at the bottom until you reach it;
 click it to go there. Personal opens by itself once something is in it.
 
-**Personal is not private yet.** Until people sign in, everyone who can open this site sees the same Personal area.
-The ⓘ beside Personal says so, and so does every dialog that puts something there.
+**Who sees Personal** depends on whether people sign in on your server:
+
+- **You sign in:** only you. Nobody else finds, opens or links to your personal boards, administrators included; they see how many you have.
+  Moving a shared board to Personal takes it from everybody else, so you are asked first.
+- **Nobody signs in:** everyone who can open this site sees the same Personal area. The ⓘ beside Personal says so, and so does every dialog
+  that puts something there.
+
+**When signing in is turned on,** the Personal area that everybody shared until then becomes a folder in Shared, **Personal, before sign-in**.
+Nothing is lost and every link holds. Move what is yours from there to your own Personal area; everybody else then loses sight of it.
+Stars and recent boards start empty.
 
 - Move a board or a folder between the areas at any time with **Move to…**. Its link and its versions stay.
 - A small person after a board's name marks a personal board in Starred, Recent, the board list and board list panels.

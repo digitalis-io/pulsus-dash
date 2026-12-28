@@ -119,16 +119,16 @@ func TestAlertingWithoutSession(t *testing.T) {
 			ids := storetest.QueryRows(t, db.SuperURL, "SELECT id::text, email, display_name FROM users")
 			storetest.Exec(t, db.SuperURL, "DELETE FROM sessions")
 			storetest.Exec(t, db.SuperURL, "UPDATE users SET active = false, role = 'viewer'")
+			waitUntil(t, 10*time.Second, "the end of the sessions", func() bool {
+				code, _, _ := do(t, s, "GET", "/api/dash/v1/alerting/rules", nil, "Cookie", edie)
+				return code == 401
+			})
 			// From here on nobody signs in, so whatever opens a transaction is a loop of the server, and says so (part E).
 			storetest.Exec(t, db.SuperURL, `CREATE OR REPLACE FUNCTION public.pulsus_bind_org(org uuid, audit_floor timestamptz, caps text, viewer text) RETURNS void
 				LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
 				IF viewer IS DISTINCT FROM 'system' THEN RAISE EXCEPTION 'a transaction for nobody'; END IF;
 				PERFORM public.pulsus_bind_settings(org, audit_floor);
 				PERFORM set_config('pulsus.caps', coalesce(caps, ''), true), set_config('pulsus.viewer', viewer, true); END $$`)
-			waitUntil(t, 10*time.Second, "the end of the sessions", func() bool {
-				code, _, _ := do(t, s, "GET", "/api/dash/v1/alerting/rules", nil, "Cookie", edie)
-				return code == 401
-			})
 			since, n := time.Now(), answered.Load()
 			waitUntil(t, 60*time.Second, "an evaluation without users", func() bool { return answered.Load() > n })
 			if hook.Count() != 0 {

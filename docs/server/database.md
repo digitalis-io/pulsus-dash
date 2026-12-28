@@ -1431,7 +1431,7 @@ is off.
   `auth_close_user_sessions` work in the bound organisation only. `auth_lookup_session`, `auth_touch_session`,
   `auth_close_session` and `auth_prune` need none.
 - **Lock order:** the advisory lock of changes to users (one administrator's change at a time), counters by key, users by id, the password, sessions, devices, the audit chain.
-- **Binding.** This release binds with `pulsus_bind_org(org, audit_floor, caps, viewer)`; the viewer is null until part E.
+- **Binding.** This release binds with `pulsus_bind_org(org, audit_floor, caps, viewer)`; the viewer is null until migration 50.
   The form with two arguments, which earlier releases call, works as before while sign-in is off and raises **`PD401`**
   while it is on.
 - **The alerting lease.** The lease statements bind no organisation, so the trigger `job_leases_sign_in_bar` guards them:
@@ -1454,6 +1454,27 @@ release at schema 48 serves this schema; it never touches the table, and refuses
   `boards.shared_version`, or if they wrote that version.
 - There is no Down section; the reverse drops the table.
 
+## Schema (migration 50)
+
+Row security by viewer, and the day sign-in is turned on (#60 part E). Policies and functions only: no row is read or rewritten. A release at
+schema 49 serves this schema (`TestSignInOldBinary`).
+
+| Object | What it does |
+|---|---|
+| Policy `viewer`, `RESTRICTIVE`, for `pulsus_app` | On `folders`: no owner, or the viewer's own, or the system. On `boards`: its folder is visible; on `board_versions` and `board_imports`: the board is |
+| `pulsus_viewer()` | `pulsus.viewer`, which the binding sets: a user's id or `system`. When it is empty: `system` while sign-in is off, nobody while it is on |
+| `pulsus_bind_org(org, audit_floor, caps, viewer)` | Also raises `PD401` for the local principal while sign-in is on |
+| `pulsus_share_area(owner, title)` | Turns a Personal area into a folder at the top of Shared. The owner alone may call it |
+| `personal_board_counts()` | How many live boards each user has in Personal |
+| `leaver_share_area(user, title)`, `leaver_delete_area(user)` | For a disabled user of the organisation; for anybody else they do nothing |
+
+- **The order in `pulsus_share_area` matters.** The trigger of [migration 47](#schema-migration-47) gives a folder the owner of its root. So the root
+  first loses its owner, then gets its parent, and then every folder below is touched. The function fails if one still has an owner.
+- A schema-49 release names no viewer. While sign-in is on it sees shared boards only, and its writes to Personal are refused.
+- The policies look at `folders` by its primary key for each board, or once for all, as the planner likes
+  ([cost](#cost-of-the-viewer-policies)).
+- There is no Down section; the reverse drops the policies and functions and restores migration 48's `pulsus_bind_org`.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):
@@ -1473,7 +1494,8 @@ lint). `Db.Tx(ctx, org, fn)` is the only way to get a transaction:
 
 1. The zero organisation is refused with `ErrNoOrg` before a connection is taken.
 2. It begins a `READ COMMITTED` transaction.
-3. It runs `SELECT public.pulsus_bind_org($1, $2)` (see [retention floor](#retention-floor)). The
+3. It runs `SELECT public.pulsus_bind_org($1, $2, $3, $4)`: the organisation, the audit floor (see [retention floor](#retention-floor)), the
+   binary's capabilities and the [viewer](authorization.md#boards-and-folders-who-a-statement-is-for) of the context. The
    settings are transaction-local, so a pooled connection carries no organisation, class or floor
    after commit or rollback. Any error of `pulsus_bind_org` fails the transaction before `fn`
    runs; there is no fallback. (Integration tests that migrate to a schema before migration 25 opt

@@ -1445,8 +1445,11 @@ are in `boards/areas.go`.
   existed: status, headers and body, before an ETag is compared. It is in no list, count, search, cut or
   clash of names. A star or a recent view of it is kept but not shown, and returns if the board is shared again;
   unstarring it is 204 without effect.
-- **Until people sign in** everyone is the one local principal, so everyone sees the same Personal area. `private` in the
-  tree says so: `false` until then. A client must not call the area private while it is.
+- **While sign-in is off** everyone is the one local principal, so everyone sees the same Personal area. `private` in the
+  tree follows the [switch](authentication.md#the-switch): `false` while it is off. A client must not call the area private then.
+- **When sign-in is turned on**, that area becomes the ordinary folder "Personal, before sign-in" in Shared. It may hold a sixth level or
+  pass the limits below; what is there stays, and only a change that goes deeper or adds a folder is refused.
+- **The area of a disabled user** can be moved to Shared as one folder, or deleted ([users](authentication.md#users)).
 - **Limits.** Five levels, 500 folders and the tree's 2,000 boards count within one area.
 - **Size of a move.** A folder with over 10,000 boards, deleted ones too, can't change area as a whole
   (`folders.move.tooLarge`): each board takes a lock, and PostgreSQL at its defaults has room for some 12,000 in all.

@@ -95,6 +95,18 @@ test.describe('e2e:users-page', () => {
     await hers.reload();
     await expect(row(hers, mail)).toContainText('You');
 
+    // A board of her own, which Ada learns the number of and nothing else.
+    const made = await context.request.post('/api/dash/v1/boards', {
+      data: {
+        spec: { title: `Hers ${name}`, panels: [], sections: [] },
+        folder: 'personal',
+      },
+    });
+    expect(made.status()).toBe(201);
+    const { uid } = (await made.json()) as { uid: string };
+    expect((await page.request.get(`/api/dash/v1/boards/${uid}`)).status()).toBe(404);
+    await page.reload();
+
     await choose(page, name, 'Disable…');
     await page
       .getByRole('dialog', { name: 'Disable user' })
@@ -107,6 +119,16 @@ test.describe('e2e:users-page', () => {
     await hers.reload();
     await expect(hers.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await context.close();
+
+    await expect(row(page, mail)).toContainText('1 Personal board');
+    await choose(page, name, 'Move their boards to Shared…');
+    const move = page.getByRole('dialog', { name: 'Move boards to Shared' });
+    await axe(page);
+    await move.getByRole('button', { name: 'Move to Shared' }).click();
+    await expect(page.getByText(`in the folder “From ${name}”`)).toBeVisible();
+    await expect(row(page, mail)).not.toContainText('Personal board');
+    await page.goto(`/t/demo/board/${uid}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Hers ${name}`);
     // The refused save is an answer, not an error of the page.
     expect(errors.filter((e) => !/status of 409/.test(e))).toEqual([]);
   });

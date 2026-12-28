@@ -278,9 +278,10 @@ dev-db:
 
 # The order is in the recipes, not in sibling prerequisites, so it holds under make -j: dev-env
 # first (a missing settings file stops before anything starts), then each step in turn.
+# A new dev database starts without sign-in, unlike a real installation (#60); an old one stays as it is.
 dev-migrate: dev-env
 	$(MAKE) server-build
-	$(LOAD_ENV) && PULSUS_DASH_DATASOURCE_URL="$${PULSUS_DASH_DATASOURCE_URL:-http://localhost:$(DEV_PULSUS_FAKE_PORT)}" build/pulsus-dash migrate
+	$(LOAD_ENV) && PULSUS_DASH_DATASOURCE_URL="$${PULSUS_DASH_DATASOURCE_URL:-http://localhost:$(DEV_PULSUS_FAKE_PORT)}" PULSUS_DASH_BOOTSTRAP_SIGN_IN="$${PULSUS_DASH_BOOTSTRAP_SIGN_IN:-false}" build/pulsus-dash migrate
 
 # Postgres (healthy), the PulsusDB fake (running, built on first use), migrations, then the server
 # in the foreground: Ctrl-C stops it, the containers keep running. server-build has no embedded

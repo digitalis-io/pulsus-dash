@@ -192,14 +192,17 @@ has warned. The row is removed
 on shutdown. `stats` is built on every beat (NULL when empty):
 
 ```json
-{"querySourceWedged": true, "pulsusdb": {"okAtMs": 1767229200000, "failingSinceMs": 1767229140000}, "hostMismatchAtMs": 1767229190000}
+{"querySourceWedged": true, "pulsusdb": {"okAtMs": 1767229200000, "failingSinceMs": 1767229140000}, "hostMismatchAtMs": 1767229190000,
+ "forwardedMissingAtMs": 1767229190000, "forwardedUnlistedAtMs": 1767229190000, "kekPrimary": "file#0123456789abcdef", "kekExtra": []}
 ```
 
 - `querySourceWedged`: set once the process abdicates. `Candidate.Abdicate(ctx, reason)` (called by
   the evaluator when its query source is wedged) refuses the lease and beats at once. The process
   keeps serving the API; a restart clears it.
-- `hostMismatchAtMs` (#60): when a request last came to this process whose `Origin` wasn't its `Host`; `sign-in status`
-  reads it ([sign-in](../operations/sign-in.md#what-the-proxy-must-do)). Leadership doesn't depend on it.
+- `hostMismatchAtMs`, `forwardedMissingAtMs`, `forwardedUnlistedAtMs` (#60): when a request last came to this process whose `Origin` wasn't
+  its `Host`, that came from a listed proxy without `X-Forwarded-For`, or had it from an address that isn't listed. `kekPrimary` and `kekExtra`: the
+  ids of its key-encryption keys, which say nothing of the keys. `sign-in status` and `sign-in on`
+  read them ([sign-in](../operations/sign-in.md#turning-it-on)). Leadership doesn't depend on them.
 - `pulsusdb`: the [prober's](alert-query-source.md#the-prober) object while candidacy lasts (never
   after an abdication or a session refusal: such a process cannot lead, so no leader may yield to
   it). `okAtMs` is the latest probe answer and `failingSinceMs` the start of the health window's

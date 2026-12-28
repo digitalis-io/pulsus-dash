@@ -8,11 +8,10 @@ server integration tests on PostgreSQL 15 and 16
 ([ADR-0015](../../designs/adr/0015-go-bff.md)), and the `ci:dev-stack` smoke test
 ([T05 §7.1](../../designs/technical/T05-testing-and-performance.md)).
 
-There is no identity provider in the stack. Authentication is deferred (decision D12 in
-[the designs index](../../designs/README.md)): until M-UI6, the server serves a fixed local
-principal ("Local user", role admin) of the bootstrap organisation
-([T06](../../designs/technical/T06-bff-architecture.md) §4.11). An IdP joins `dev/compose.yaml`
-with sign-in.
+There is no identity provider in the stack, and sign-in is off: `make dev-migrate` seeds a new database with
+`bootstrap.sign_in: false`, so the server serves the fixed local principal ("Local user", role admin). To work with sign-in, set
+`PULSUS_DASH_SERVER_TRUSTED_PROXIES=` (empty) and a [KEK](../operations/secrets-kek.md) in `dev/local.env`, start the server, add an
+administrator and [turn it on](../operations/sign-in.md#turning-it-on). Browsers treat `localhost` as secure, so the cookies work there.
 
 ## Prerequisites
 

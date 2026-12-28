@@ -745,8 +745,8 @@ A refusal says which permission is missing and whom to ask (the rule's owner tea
 Each rule version records who saved it by name, so a detach by a board editor shows as theirs in the
 rule's history.
 
-Until sign-in arrives, everyone uses the app as the one local user, who holds every permission: no
-action is refused today.
+While sign-in is off, everyone uses the app as the one local user, who holds every permission: no
+action is refused then.
 
 ## Contact points and notifications
 
