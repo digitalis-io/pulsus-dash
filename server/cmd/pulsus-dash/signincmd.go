@@ -145,12 +145,16 @@ func (u *usersEnv) signInOn(ctx context.Context, e runEnv, yes, despite bool) er
 	}
 	out("Turning sign-in on for the organisation %q (%s) does this, on every node within 2 seconds:", p.Org.Name, p.Org.Slug)
 	out("- Everyone has to sign in. People who can: %d. Administrators among them, with a password of their own: %d.", p.People, p.Admins)
+	if !p.HTTPS {
+		out("- People have to open the site with https://. Over plain http:// browsers don't keep them signed in, except on localhost.")
+	}
 	out("- Pages that are open now ask for it too, and keep their unsaved changes.")
 	if p.LocalBoards > 0 {
 		out("- The Personal area that everybody shares now (%s) becomes a folder in Shared, \"Personal, before sign-in\".", boardsText(p.LocalBoards))
 		out("  Everybody still sees those boards, their earlier versions included, and can move their own to their new Personal area.")
 	}
-	out("- From then on each person has a Personal area that nobody else can open, administrators included.")
+	out("- From then on each person has a Personal area that nobody else can open.")
+	out("  Administrators can't open it either, but they can give somebody a new password and sign in as them, or disable them and share their boards. Both are in the audit log.")
 	if p.Personal > 0 {
 		out("- %s that people had in Personal when sign-in was on before are theirs again.", boardsText(p.Personal))
 	}
@@ -237,15 +241,15 @@ func switchErr(err error) error {
 	case errors.As(err, &refused):
 		return err
 	case errors.As(err, &folder):
-		return errors.New("the Personal area holds more than 10,000 boards, deleted ones too: move folders of it to Shared first; nothing was changed")
+		return errors.New("the Personal area holds more than 10,000 boards, too many to move at once: move some of its folders or boards to Shared, or delete boards, and try again; nothing was changed")
 	case store.SQLState(err) == "55P03":
 		return errors.New("the boards' folders are being changed right now; nothing was changed, try again")
 	}
 	return fmt.Errorf("%w; ask \"pulsus-dash sign-in status\" how it is now", err)
 }
 
-func signInOptions(db *store.Db, org core.OrgID, ring *secrets.Keyring, logger *slog.Logger, reg prometheus.Registerer) auth.Options {
-	o := auth.Options{DB: db, Org: org, Logger: logger, Registerer: reg, DeviceKeys: ring.Derive(auth.DeviceKeyLabel)}
+func signInOptions(db *store.Db, org core.OrgID, publicURL string, ring *secrets.Keyring, logger *slog.Logger, reg prometheus.Registerer) auth.Options {
+	o := auth.Options{DB: db, Org: org, PublicURL: publicURL, Logger: logger, Registerer: reg, DeviceKeys: ring.Derive(auth.DeviceKeyLabel)}
 	if ring != nil {
 		o.KEK, o.ExtraKEKs = ring.CurrentID(), ring.ExtraIDs()
 	}

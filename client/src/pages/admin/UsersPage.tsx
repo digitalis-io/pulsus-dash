@@ -9,6 +9,7 @@ import { Input, MenuTrigger, SearchField } from 'react-aria-components';
 import type { User } from '../../api/users';
 import { isApiError } from '../../api/types';
 import { useApi, useSession } from '../../app/providers';
+import { invalidateMoved } from '../../boards/queries';
 import { formatDate, formatMoment, formatTime } from '../../i18n/format';
 import { tu } from '../../i18n/messages.users';
 import { t } from '../../i18n/t';
@@ -174,12 +175,12 @@ export function UsersPage(): JSX.Element {
     setNotice('');
     setOpen(d);
   };
-  const onChanged = (user: User, said: string): void => {
+  const onChanged = (user: User, said: string, shared = false): void => {
     client.setQueryData<readonly User[]>(KEY, (was) =>
       was === undefined ? was : [...was.filter((u) => u.id !== user.id), user],
     );
     setNotice(said);
-    if (!user.active) void client.invalidateQueries({ queryKey: ['boardTree'] }); // their boards may be in Shared
+    if (shared) void invalidateMoved(client, true);
     reread(); // who else is the last administrator may have changed with it
     if (user.id === self) void client.invalidateQueries({ queryKey: ['session'] });
   };

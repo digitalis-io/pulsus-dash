@@ -72,3 +72,13 @@ func TestForwarding(t *testing.T) {
 		}
 	}
 }
+
+// Where browsers keep the Secure cookies: https, and the computer they run on.
+func TestPlainHTTP(t *testing.T) {
+	for public, want := range map[string]bool{"": false, "https://dash.example.org": false, "http://dash.example.org": true, "http://10.0.0.5:8080": true, "http://localhost:8080": false,
+		"http://LOCALHOST": false, "http://dash.localhost": false, "http://127.0.0.1:8080": false, "http://[::1]:8080": false, "http://localhost.example.org": true} {
+		if got := PlainHTTP(public); got != want {
+			t.Errorf("%q: %v", public, got)
+		}
+	}
+}

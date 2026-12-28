@@ -263,7 +263,9 @@ describe('unit:users-page', () => {
         '2 Personal boards are in Shared now, in the folder “From Dora Lind”.',
       ),
     ).toBeInTheDocument();
-    expect(tree).toHaveBeenCalledWith({ queryKey: ['boardTree'] });
+    for (const key of ['boardTree', 'boards', 'starred', 'recent', 'alertRules']) {
+      expect(tree).toHaveBeenCalledWith({ queryKey: [key] });
+    }
     expect(row('Dora')).not.toHaveTextContent('Personal');
     await user.click(screen.getByRole('button', { name: 'Actions for Dora Lind' }));
     expect(await screen.findByRole('menuitem', { name: 'Enable…' })).toBeInTheDocument();
@@ -287,6 +289,21 @@ describe('unit:users-page', () => {
     await again.user.click(within(d).getByRole('button', { name: 'Delete' }));
     expect(await within(d).findByText(/the boards are theirs/)).toBeInTheDocument();
     expect((await other.list()).find((u) => u.id === 'u-dora')?.personalBoards).toBe(2);
+  });
+
+  it('somebody else was faster: the dialog says that nothing is left, and offers nothing', async () => {
+    const store = new StubUsers(() => T, 'u-ada');
+    const { user } = await open(store);
+    await choose(user, 'Dora Lind', 'Move their boards to Shared…');
+    await store.deleteBoards('u-dora', '1');
+    const d = await dialog();
+    await user.click(within(d).getByRole('button', { name: 'Move to Shared' }));
+    expect(await within(d).findByText(/no Personal boards any more/)).toBeInTheDocument();
+    expect(within(d).getByRole('button', { name: 'Move to Shared' })).toBeDisabled();
+    expect(d).not.toHaveTextContent('0 Personal boards');
+    await expect(store.shareBoards('u-dora', '2')).rejects.toMatchObject({
+      detail: { hint: { reason: 'users.no_boards' } },
+    });
   });
 
   it('only a busy server has certainly done nothing', () => {

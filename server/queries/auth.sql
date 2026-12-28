@@ -86,7 +86,7 @@ DELETE FROM known_devices WHERE org_id = $1 AND user_id = $2;
 
 -- LiveMembers is the live processes with what sign-in asks of them. A stamp in stats that isn't a number reads as none.
 -- name: LiveMembers :many
-SELECT name, version, capabilities, coalesce(stats->>'kekPrimary', '')::text AS kek_primary,
+SELECT name, version, capabilities, coalesce(stats->>'kekPrimary', '')::text AS kek_primary, coalesce(stats->>'publicURL', '')::text AS public_url,
        ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(stats->'kekExtra') = 'array' THEN stats->'kekExtra' ELSE '[]' END))::text[] AS kek_extra,
        (CASE WHEN jsonb_typeof(stats->'hostMismatchAtMs') = 'number' THEN (stats->>'hostMismatchAtMs')::numeric ELSE 0 END
          > extract(epoch FROM now()) * 1000 - sqlc.arg(seen_ms)::bigint)::boolean AS host_mismatch,

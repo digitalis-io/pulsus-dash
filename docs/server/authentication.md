@@ -101,7 +101,7 @@ A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporar
 | No active administrator with a password of their own would be left | 409 | `users.last_admin` |
 | The caller's own role, state or password | 409 | `users.self` |
 | The e-mail is taken | 409 | `users.exists` |
-| The boards of a user who isn't disabled; more than 10,000 at once | 409 | `users.active`; `users.boards` |
+| The boards of a user who isn't disabled; who has none; more than 10,000 at once | 409 | `users.active`; `users.no_boards`; `users.boards` |
 | A malformed e-mail or name, or an unknown role | 400 | none; `users.email`, `users.name`, `users.role` at the field |
 | No `If-Match`; a malformed one | 428; 400 | none |
 | The caller is no active administrator any more | 403 | `user.manage` |

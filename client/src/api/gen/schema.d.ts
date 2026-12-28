@@ -212,7 +212,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Moves the Personal area of a disabled user to Shared, as one folder named after them, when If-Match equals the etag. Without such an area nothing is written. No body. Hand-written handler; excluded from server generation. */
+        /** @description Moves the Personal area of a disabled user to Shared, as one folder named after them, when If-Match equals the etag.  No body. Hand-written handler; excluded from server generation. */
         post: operations["shareUserBoards"];
         delete?: never;
         options?: never;
@@ -6836,7 +6836,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Changed since it was read (UserConflict, hint.reason users.changed), or hint.reason users.active (only a disabled user's), users.boards (too many at once) or sign_in.off */
+            /** @description Changed since it was read (UserConflict, hint.reason users.changed), or hint.reason users.active (only a disabled user's), users.no_boards (nothing is left), users.boards (too many at once) or sign_in.off */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6914,7 +6914,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Changed since it was read (UserConflict, hint.reason users.changed), or hint.reason users.active (only a disabled user's), users.boards (too many at once) or sign_in.off */
+            /** @description Changed since it was read (UserConflict, hint.reason users.changed), or hint.reason users.active (only a disabled user's), users.no_boards (nothing is left), users.boards (too many at once) or sign_in.off */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -137,6 +138,9 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 	return nil
 }
 
+// bindHook is the itests' hook in bindOrg, with who the transaction is for.
+var bindHook atomic.Pointer[func(viewer *string)]
+
 // sqlstateSignInOn is raised for the local principal while sign-in is on (migrations 48 and 50).
 const sqlstateSignInOn = "PD401"
 
@@ -154,6 +158,9 @@ const sqlstateSignInOn = "PD401"
 // sign-in is on. The last argument is who the transaction is for (viewer.go); for the local principal it fails while
 // sign-in is on, whatever this process still believes.
 func bindOrg(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
+	if h := bindHook.Load(); h != nil {
+		(*h)(viewerOf(ctx))
+	}
 	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0)
 	if _, err := tx.Exec(ctx, "SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz, $3::text, $4::text)",
 		org.String(), floor, core.CapWebhookAuthV1, viewerOf(ctx)); SQLState(err) == sqlstateSignInOn {

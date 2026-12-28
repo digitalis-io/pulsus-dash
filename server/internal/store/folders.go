@@ -125,13 +125,39 @@ func (t *OrgTx) EmptyAndDeleteFolder(ctx context.Context, f FolderRow, parent uu
 }
 
 // ShareFolder is the id of a live folder the viewer may see and that is no root, held FOR SHARE until
-// COMMIT, so that a delete or move of it waits, and whether it is personal; or core.ErrNotFound.
+// COMMIT, so that a delete or move of it waits, and whether it is personal; or core.ErrNotFound, also when the folder went to the
+// other area while this waited: what was meant for Personal doesn't land in Shared.
 func (t *OrgTx) ShareFolder(ctx context.Context, viewer uuid.UUID, uid string) (uuid.UUID, bool, error) {
+	before, err := t.q.FolderIsPersonal(ctx, dbgen.FolderIsPersonalParams{OrgID: pgUUID(t.org), Uid: uid, Viewer: pgUUID(viewer)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.UUID{}, false, core.ErrNotFound
+	}
+	if err != nil {
+		return uuid.UUID{}, false, folderErr("folder's area", err)
+	}
 	r, err := t.q.ShareFolder(ctx, dbgen.ShareFolderParams{OrgID: pgUUID(t.org), Uid: uid, Viewer: pgUUID(viewer)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.UUID{}, false, core.ErrNotFound
 	}
+	if err == nil && r.Personal != before {
+		return uuid.UUID{}, false, core.ErrNotFound
+	}
 	return uuid.UUID(r.ID.Bytes), r.Personal, folderErr("share folder", err)
+}
+
+// HoldPersonalRoot is EnsurePersonalRoot for a board write: the root is held FOR SHARE until COMMIT, so that the whole area isn't
+// shared before the board is in it, which would forget that the board was private. A root that was shared meanwhile is made anew.
+func (t *OrgTx) HoldPersonalRoot(ctx context.Context, viewer uuid.UUID, newUID func() (string, error)) (uuid.UUID, error) {
+	for range personalRootAttempts {
+		if _, err := t.EnsurePersonalRoot(ctx, viewer, newUID); err != nil {
+			return uuid.UUID{}, err
+		}
+		id, err := t.q.HoldPersonalRoot(ctx, dbgen.HoldPersonalRootParams{OrgID: pgUUID(t.org), Viewer: pgUUID(viewer)})
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.UUID(id.Bytes), folderErr("hold personal root", err)
+		}
+	}
+	return uuid.UUID{}, folderErr("hold personal root", pgx.ErrNoRows)
 }
 
 // personalRootAttempts bounds EnsurePersonalRoot when a new uid is taken.

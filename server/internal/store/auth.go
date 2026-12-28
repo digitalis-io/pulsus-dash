@@ -136,7 +136,7 @@ func (t *OrgTx) UpdateUser(ctx context.Context, u core.User) error {
 	return authErr("update user", err)
 }
 
-// TouchUser moves the etag of a user whose password was replaced.
+// TouchUser moves the etag of a user of whom something else changed: the password, or their boards.
 func (t *OrgTx) TouchUser(ctx context.Context, id uuid.UUID) error {
 	return authErr("touch user", t.q.TouchUser(ctx, dbgen.TouchUserParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}))
 }

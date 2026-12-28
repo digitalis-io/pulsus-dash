@@ -193,7 +193,8 @@ on shutdown. `stats` is built on every beat (NULL when empty):
 
 ```json
 {"querySourceWedged": true, "pulsusdb": {"okAtMs": 1767229200000, "failingSinceMs": 1767229140000}, "hostMismatchAtMs": 1767229190000,
- "forwardedMissingAtMs": 1767229190000, "forwardedUnlistedAtMs": 1767229190000, "kekPrimary": "file#0123456789abcdef", "kekExtra": []}
+ "forwardedMissingAtMs": 1767229190000, "forwardedUnlistedAtMs": 1767229190000, "kekPrimary": "file#0123456789abcdef", "kekExtra": [],
+ "publicURL": "secure"}
 ```
 
 - `querySourceWedged`: set once the process abdicates. `Candidate.Abdicate(ctx, reason)` (called by
@@ -201,7 +202,7 @@ on shutdown. `stats` is built on every beat (NULL when empty):
   keeps serving the API; a restart clears it.
 - `hostMismatchAtMs`, `forwardedMissingAtMs`, `forwardedUnlistedAtMs` (#60): when a request last came to this process whose `Origin` wasn't
   its `Host`, that came from a listed proxy without `X-Forwarded-For`, or had it from an address that isn't listed. `kekPrimary` and `kekExtra`: the
-  ids of its key-encryption keys, which say nothing of the keys. `sign-in status` and `sign-in on`
+  ids of its key-encryption keys, which say nothing of the keys. `publicURL`: `http` when `server.public_url` is one over which browsers keep no session, `secure` for any other, absent without one. `sign-in status` and `sign-in on`
   read them ([sign-in](../operations/sign-in.md#turning-it-on)). Leadership doesn't depend on them.
 - `pulsusdb`: the [prober's](alert-query-source.md#the-prober) object while candidacy lasts (never
   after an abdication or a session refusal: such a process cannot lead, so no leader may yield to

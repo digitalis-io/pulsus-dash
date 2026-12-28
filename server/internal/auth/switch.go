@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -48,6 +50,12 @@ func (s *Service) Stats() map[string]any {
 	if len(s.o.ExtraKEKs) > 0 {
 		m["kekExtra"] = s.o.ExtraKEKs
 	}
+	if s.o.PublicURL != "" {
+		m["publicURL"] = "secure"
+		if PlainHTTP(s.o.PublicURL) {
+			m["publicURL"] = "http"
+		}
+	}
 	for k, v := range map[string]int64{"hostMismatchAtMs": s.hostMismatch.Load(), "forwardedMissingAtMs": s.forwardedMissing.Load(),
 		"forwardedUnlistedAtMs": s.forwardedUnlisted.Load()} {
 		if v > 0 {
@@ -55,6 +63,18 @@ func (s *Service) Stats() map[string]any {
 		}
 	}
 	return m
+}
+
+// PlainHTTP reports a public URL over which nobody could sign in: browsers keep the cookies, which are Secure, only from https and
+// from the computer they run on.
+func PlainHTTP(public string) bool {
+	u, err := url.Parse(public)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	ip, err := netip.ParseAddr(host)
+	return host != "localhost" && !strings.HasSuffix(host, ".localhost") && (err != nil || !ip.IsLoopback())
 }
 
 // Nodes are the live nodes.
@@ -111,6 +131,7 @@ func (ns Nodes) Faults() []string {
 	}
 	add(ns.lacking(core.CapSignInV1), "these nodes run an older release: %s. Update them first; one that was stopped counts for a minute")
 	add(ns.WithoutProxies(), "server.trusted_proxies is not set on %s. Set it there, as an empty list when no proxy is in front, and restart")
+	add(ns.where(func(n core.LiveMember) bool { return n.PublicURL == "http" }), "server.public_url is http:// on %s, and nobody can sign in over plain http: browsers don't keep the cookies, except on localhost. Put HTTPS in front, set the https:// URL there and restart")
 	if none := ns.lacking(core.CapSignInV1); none == "" { // an older release doesn't tell its keys
 		add(ns.WithoutKEK(), "no key-encryption key (KEK) on %s, so strangers could keep people out on their own browsers. Make one with \"openssl rand -base64 32\", give every node the same one with kek.provider: file and kek.key_ref, and restart")
 		add(ns.OtherKEK(), "not every node has the same key-encryption key (KEK): %s lack another node's. Give all of them the same kek.key_ref, or list the other key in kek.extra_key_refs, and restart")
@@ -153,6 +174,8 @@ type SwitchPlan struct {
 	// LocalBoards is the live boards in the area that everybody shares while it is off, Personal those of all users.
 	LocalBoards, Personal int64
 	Warnings              []string
+	// HTTPS: every live node's server.public_url says that people come over it, or are on localhost.
+	HTTPS bool
 	// Faults keep it from being turned on.
 	Faults []string
 }
@@ -194,8 +217,12 @@ func (s *Service) switchPlan(ctx context.Context, tx *store.OrgTx) (SwitchPlan, 
 		return p, err
 	}
 	p.Warnings = Nodes(members).Warnings()
+	p.HTTPS = Nodes(members).where(func(n core.LiveMember) bool { return n.PublicURL != "secure" }) == ""
 	if p.Admins == 0 {
 		p.Faults = append(p.Faults, "no active administrator has a password of their own: add one with \"pulsus-dash users add --email … --name … --role admin\"")
+	}
+	if PlainHTTP(s.o.PublicURL) {
+		p.Faults = append(p.Faults, "server.public_url in this configuration is http://, and nobody can sign in over plain http: browsers don't keep the cookies, except on localhost. Put HTTPS in front and set the https:// URL")
 	}
 	p.Faults = append(p.Faults, Nodes(members).Faults()...)
 	return p, nil

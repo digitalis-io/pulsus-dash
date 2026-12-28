@@ -55,7 +55,7 @@ func openUsers(ctx context.Context, e runEnv, path string) (*usersEnv, error) {
 		db.Close()
 		return nil, err
 	}
-	svc, err := auth.New(auth.Options{DB: db, Org: install.BootstrapOrg, Logger: logger})
+	svc, err := auth.New(auth.Options{DB: db, Org: install.BootstrapOrg, Logger: logger, PublicURL: cfg.Server.PublicURL})
 	if err != nil {
 		db.Close()
 		return nil, err

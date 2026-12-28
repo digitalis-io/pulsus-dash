@@ -33,10 +33,12 @@ nothing stands in the way of "pulsus-dash sign-in on"
 $ pulsus-dash sign-in on --config pulsus.yaml
 Turning sign-in on for the organisation "Default organisation" (default) does this, on every node within 2 seconds:
 - Everyone has to sign in. People who can: 4. Administrators among them, with a password of their own: 1.
+- People have to open the site with https://. Over plain http:// browsers don't keep them signed in, except on localhost.
 - Pages that are open now ask for it too, and keep their unsaved changes.
 - The Personal area that everybody shares now (12 boards) becomes a folder in Shared, "Personal, before sign-in".
   Everybody still sees those boards, their earlier versions included, and can move their own to their new Personal area.
-- From then on each person has a Personal area that nobody else can open, administrators included.
+- From then on each person has a Personal area that nobody else can open.
+  Administrators can't open it either, but they can give somebody a new password and sign in as them, or disable them and share their boards. Both are in the audit log.
 - Starred and recent boards start empty for everybody.
 - Scripts that call the API without signing in stop: there are no access tokens yet.
 - Alert rules and notifications go on as before.
@@ -57,6 +59,7 @@ One run on any host serves every node. In a script use `--yes`.
 | "`server.trusted_proxies` is not set on …" | Set it there, and restart |
 | "no key-encryption key (KEK) on …" | Set the same key as on the other nodes, and restart |
 | "not every node has the same key-encryption key (KEK)" | Give all the same `kek.key_ref`, or list the other key in `kek.extra_key_refs` |
+| "`server.public_url` is http://" | Browsers don't keep the cookies over plain `http`, except on `localhost`. Put HTTPS in front and set the `https://` URL. Without a `server.public_url` the command can't know, and says so before it asks |
 | "no server is running" | Start them: their settings are read from what they report |
 | "the database is at schema version …" | Run `migrate` of this release |
 
@@ -78,7 +81,9 @@ it before you answer. Anybody can cause these with a made-up request, so they ar
 | Who signs in first | Nobody has a session: everybody signs in |
 
 **Personal is private then**, and the database sees to it as well as the server: no list, search, link, alert, export or import record
-shows a Personal board to anybody but its owner. An administrator sees only how many each person has. When somebody leaves, an administrator
+shows a Personal board to anybody but its owner. An administrator sees only how many each person has.
+**An administrator can't open it, but can get in as that person:** by giving them a new temporary password and signing in with it, or can
+disable them and move their boards to Shared. Both are in the audit log, and the person notices. When somebody leaves, an administrator
 can [move their boards to Shared or delete them](../user/users.md#the-boards-of-somebody-who-left).
 
 ## Turning it off again

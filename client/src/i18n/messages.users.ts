@@ -83,7 +83,7 @@ export const usersMessages = {
   'users.shareConfirm': 'Move to Shared',
   'users.deleteTitle': 'Delete boards',
   'users.deleteBody':
-    '{boards} of {name} are deleted, with the folders they are in. Nobody else can open them, and nobody can bring them back here.',
+    '{boards} of {name} are deleted, with the folders they are in. Only their owner could open them, and nobody can bring them back here.',
   'users.deleteConfirm': 'Delete',
   'users.enableTitle': 'Enable user',
   'users.enableBody': '{name} can sign in again as {role}, with the password from before.',
@@ -120,6 +120,7 @@ export const usersMessages = {
     'Not done: no other active administrator has a password of their own, so nobody could manage users any more.',
   'users.error.self': 'Not done: another administrator has to do this to your account.',
   'users.error.active': 'Not done: they are enabled, so the boards are theirs.',
+  'users.error.no_boards': 'They have no Personal boards any more: there is nothing left to do.',
   'users.error.boards': 'Not done: there are too many boards to move at once.',
   'users.error.changed':
     'Not done: somebody else has just changed this user. {what} Look again, then repeat it if you still want to.',
@@ -137,6 +138,8 @@ export const usersMessages = {
   'users.now.enabled': 'They are enabled now.',
   'users.now.disabled': 'They are disabled now.',
   'users.now.own': 'They have a password of their own now.',
+  'users.now.noBoards': 'They have no Personal boards any more.',
+  'users.now.boards': 'They have {boards} now.',
   'users.now.temporary': 'They have another temporary password now.',
 } as const;
 

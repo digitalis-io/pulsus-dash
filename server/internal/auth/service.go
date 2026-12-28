@@ -34,6 +34,8 @@ type Options struct {
 	// KEK and ExtraKEKs are the ids of the keys they were made from, for the other nodes to compare (Stats).
 	KEK       string
 	ExtraKEKs []string
+	// PublicURL is server.public_url; the other nodes learn only whether browsers keep a session there (Stats).
+	PublicURL string
 	// Registerer takes dash_sign_ins_total; nil registers nothing.
 	Registerer prometheus.Registerer
 	// Now is the clock of the counters and of temporary passwords; nil is the database's, which all nodes share.

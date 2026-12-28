@@ -174,12 +174,6 @@ const (
 	leaverNameMax = 85
 )
 
-// LocalAreaBoards is how many live boards the area that everybody shares before sign-in holds.
-func LocalAreaBoards(ctx context.Context, tx *store.OrgTx) (int64, error) {
-	n, err := tx.PersonalBoards(ctx)
-	return n[core.LocalPrincipalID], err
-}
-
 // ShareLocalArea makes the area that everybody shares before sign-in an ordinary folder in Shared, with all it holds; false when
 // there is none. Alert rules find its boards again. Their versions and import records stay everybody's, since they
 // were never private: shared_version isn't touched.
@@ -228,16 +222,24 @@ func (s *Service) areaShared(ctx context.Context, tx *store.OrgTx, a store.Share
 	if err != nil {
 		return core.AreaShared{}, err
 	}
-	if len(boards) > s.moveMax {
-		return core.AreaShared{}, refuse("", core.FolderMoveTooLarge)
-	}
 	out := core.AreaShared{Folder: strings.Trim(a.Path, "/"), Title: a.Title}
-	ids, uids := make([]uuid.UUID, 0, len(boards)), make([]string, 0, len(boards))
+	ids, dead, uids := make([]uuid.UUID, 0, len(boards)), []string{}, make([]string, 0, len(boards))
 	for _, b := range boards {
-		ids, uids = append(ids, b.ID), append(uids, b.UID)
+		ids = append(ids, b.ID)
 		if b.Live {
 			out.Boards++
+			uids = append(uids, b.UID)
+		} else {
+			dead = append(dead, b.UID)
 		}
+	}
+	// A deleted board needs a lock only for the rules that link to it. Without this, boards that were deleted long ago, and that
+	// nobody can move or remove, could keep an area from ever being shared.
+	if dead, err = tx.LinkedBoards(ctx, dead); err != nil {
+		return core.AreaShared{}, err
+	}
+	if uids = append(uids, dead...); len(uids) > s.moveMax {
+		return core.AreaShared{}, refuse("", core.FolderMoveTooLarge)
 	}
 	locks, err := tx.LockLinkBoards(ctx, uids)
 	if err != nil {

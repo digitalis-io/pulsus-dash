@@ -371,9 +371,11 @@ bench-leader:
 	  -v ./cmd/pulsus-dash/
 
 # The BFF budgets (plan #62 §8.1, T05-006). bench-bff runs the two time budgets: under
-# REFERENCE_LAB=1 they fail over their thresholds, elsewhere they skip (reference lab only).
+# REFERENCE_LAB=1 they fail over their thresholds, elsewhere they skip (reference lab only). With
+# DASH_ITEST_PG_URLS set, also the board list under row security (#60).
 bench-bff:
 	go -C server test -count=1 -run '^TestBudget' -v ./internal/gateway
+	@test -z "$${DASH_ITEST_PG_URLS:-}" || go -C server test -tags itest -count=1 -run '^TestBudgetBoardList$$' -v ./internal/gateway
 
 # bench:cpu-instr: instruction counts of the BFF workloads under cachegrind; more than +3 % over
 # the committed baseline fails (needs valgrind). cpu-instr-update rewrites the baseline: it is run

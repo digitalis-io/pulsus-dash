@@ -96,9 +96,11 @@ var ErrNoPersonalBoards = errors.New("the user has no Personal boards")
 // HostMismatch, an Origin that wasn't the Host; ForwardedMissing, a listed proxy without X-Forwarded-For;
 // ForwardedUnlisted, that header from an address that isn't listed.
 type LiveMember struct {
-	Name, Version                                     string
-	Capabilities                                      []string
-	KEK                                               string
-	ExtraKEKs                                         []string
+	Name, Version string
+	Capabilities  []string
+	KEK           string
+	ExtraKEKs     []string
+	// PublicURL: "secure" for https or localhost, "http" where nobody could sign in, "" when it isn't set.
+	PublicURL                                         string
 	HostMismatch, ForwardedMissing, ForwardedUnlisted bool
 }

@@ -211,7 +211,7 @@ func (q *Queries) ListUsers(ctx context.Context, orgID pgtype.UUID) ([]ListUsers
 }
 
 const liveMembers = `-- name: LiveMembers :many
-SELECT name, version, capabilities, coalesce(stats->>'kekPrimary', '')::text AS kek_primary,
+SELECT name, version, capabilities, coalesce(stats->>'kekPrimary', '')::text AS kek_primary, coalesce(stats->>'publicURL', '')::text AS public_url,
        ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(stats->'kekExtra') = 'array' THEN stats->'kekExtra' ELSE '[]' END))::text[] AS kek_extra,
        (CASE WHEN jsonb_typeof(stats->'hostMismatchAtMs') = 'number' THEN (stats->>'hostMismatchAtMs')::numeric ELSE 0 END
          > extract(epoch FROM now()) * 1000 - $1::bigint)::boolean AS host_mismatch,
@@ -232,6 +232,7 @@ type LiveMembersRow struct {
 	Version           string
 	Capabilities      []string
 	KekPrimary        string
+	PublicUrl         string
 	KekExtra          []string
 	HostMismatch      bool
 	ForwardedMissing  bool
@@ -253,6 +254,7 @@ func (q *Queries) LiveMembers(ctx context.Context, arg LiveMembersParams) ([]Liv
 			&i.Version,
 			&i.Capabilities,
 			&i.KekPrimary,
+			&i.PublicUrl,
 			&i.KekExtra,
 			&i.HostMismatch,
 			&i.ForwardedMissing,

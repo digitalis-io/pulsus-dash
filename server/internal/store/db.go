@@ -744,7 +744,7 @@ func liveMembers(ctx context.Context, q *dbgen.Queries, live, seen time.Duration
 	}
 	out := make([]core.LiveMember, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, core.LiveMember{Name: r.Name, Version: r.Version, Capabilities: r.Capabilities, KEK: r.KekPrimary, ExtraKEKs: r.KekExtra,
+		out = append(out, core.LiveMember{Name: r.Name, Version: r.Version, Capabilities: r.Capabilities, KEK: r.KekPrimary, ExtraKEKs: r.KekExtra, PublicURL: r.PublicUrl,
 			HostMismatch: r.HostMismatch, ForwardedMissing: r.ForwardedMissing, ForwardedUnlisted: r.ForwardedUnlisted})
 	}
 	return out, nil

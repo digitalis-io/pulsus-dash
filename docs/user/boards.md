@@ -87,6 +87,8 @@ click it to go there. Personal opens by itself once something is in it.
 **Who sees Personal** depends on whether people sign in on your server:
 
 - **You sign in:** only you. Nobody else finds, opens or links to your personal boards, administrators included; they see how many you have.
+  **An administrator can't open it, but can get in as you:** by giving you a new temporary password and signing in with it, or can
+  disable you and move your boards to Shared. Both are in the audit log, and you notice, since you are signed out.
   Moving a shared board to Personal takes it from everybody else, so you are asked first.
 - **Nobody signs in:** everyone who can open this site sees the same Personal area. The ⓘ beside Personal says so, and so does every dialog
   that puts something there.

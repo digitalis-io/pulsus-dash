@@ -265,6 +265,8 @@ func (a *userRoutes) fail(w http.ResponseWriter, r *http.Request, op string, err
 		kept("users.self", "another administrator has to do this to your account")
 	case errors.Is(err, core.ErrUserActive):
 		conflict("users.active", core.ErrUserActive.Error())
+	case errors.Is(err, core.ErrNoPersonalBoards):
+		conflict("users.no_boards", core.ErrNoPersonalBoards.Error())
 	case errors.As(err, &folder): // too many at once
 		conflict("users.boards", "there are too many boards to move at once")
 	case errors.Is(err, core.ErrUserExists):

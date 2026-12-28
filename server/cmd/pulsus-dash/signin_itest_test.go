@@ -97,6 +97,9 @@ func TestSignInCommand(t *testing.T) {
 				t.Fatalf("a board in Personal: %d %s", code, x)
 			}
 			want("nothing in the way", cli(t, good, env, nil, "", "sign-in", "status"), 0, "nothing stands in the way", "")
+			plain, _ := dbConfig(t, db, seedYAML+"server:\n  public_url: http://dash.example.org\n")
+			want("plain http", cli(t, plain, env, nil, "", "sign-in", "on", "--yes"), 1, "", "nobody can sign in over plain http")
+			want("HTTPS is named", cli(t, good, env, []string{"no"}, "", "sign-in", "on"), 1, "People have to open the site with https://.", "not confirmed")
 			want("no terminal", cli(t, good, env, nil, "", "sign-in", "on"), 2, "", "use --yes")
 			want("no", cli(t, good, env, []string{"y"}, "", "sign-in", "on"), 1, "(1 board) becomes a folder in Shared", "not confirmed; nothing was changed")
 			// A proxy that sends its own Host, and one that isn't listed.

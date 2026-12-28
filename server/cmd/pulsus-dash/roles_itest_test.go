@@ -7,9 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,8 +22,73 @@ import (
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
+
+// serverLoops are the packages whose loops in serve open transactions (#60 part E).
+var serverLoops = []string{"alerting/backlog", "alerting/contacts", "alerting/dispatch", "alerting/eval", "alerting/feed", "alerting/incidents", "alerting/leader",
+	"alerting/watchdog", "linkstate", "notify", "rca", "retention"}
+
+// bindings notes who each transaction is for, by the packages that opened it.
+type bindings struct {
+	mu sync.Mutex
+	by map[string]map[string]bool
+}
+
+const ourPackages = "github.com/digitalis-io/pulsus-dash/server/internal/"
+
+func (b *bindings) note(viewer *string) {
+	who := "nobody"
+	if viewer != nil {
+		who = *viewer
+	}
+	pcs := make([]uintptr, 64)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
+	var pkgs []string
+	for {
+		f, more := frames.Next()
+		if p, ok := strings.CutPrefix(f.Function, ourPackages); ok {
+			dir, name := path.Split(p)
+			p = dir + strings.SplitN(name, ".", 2)[0]
+			if p != "store" && !slices.Contains(pkgs, p) {
+				pkgs = append(pkgs, p)
+			}
+		}
+		if !more {
+			break
+		}
+	}
+	if slices.Contains(pkgs, "gateway") {
+		return // a request
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, p := range pkgs {
+		if b.by[p] == nil {
+			b.by[p] = map[string]bool{}
+		}
+		b.by[p][who] = true
+	}
+}
+
+func (b *bindings) of(pkg string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.Join(slices.Sorted(maps.Keys(b.by[pkg])), ", ")
+}
+
+func (b *bindings) others() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []string
+	for p, who := range b.by {
+		if len(who) != 1 || !who["system"] {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, ", ")
+}
 
 // itest:alerting-without-session (#60, T06-023): with sign-in on, alert rules are evaluated and notifications sent
 // whoever is there and whatever they may do. An editor makes a rule; then every user is disabled and every session
@@ -67,6 +136,8 @@ func TestAlertingWithoutSession(t *testing.T) {
 			}
 			storetest.Exec(t, db.SuperURL, "UPDATE install_state SET sign_in_since = now()")
 
+			bound := &bindings{by: map[string]map[string]bool{}}
+			store.SetBindHook(bound.note)
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
@@ -81,6 +152,7 @@ func TestAlertingWithoutSession(t *testing.T) {
 				_ = ln.Close()
 			})
 			s.waitReady(t)
+			defer store.SetBindHook(nil)
 			defer s.stop(t)
 
 			var cookies []string
@@ -123,12 +195,6 @@ func TestAlertingWithoutSession(t *testing.T) {
 				code, _, _ := do(t, s, "GET", "/api/dash/v1/alerting/rules", nil, "Cookie", edie)
 				return code == 401
 			})
-			// From here on nobody signs in, so whatever opens a transaction is a loop of the server, and says so (part E).
-			storetest.Exec(t, db.SuperURL, `CREATE OR REPLACE FUNCTION public.pulsus_bind_org(org uuid, audit_floor timestamptz, caps text, viewer text) RETURNS void
-				LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-				IF viewer IS DISTINCT FROM 'system' THEN RAISE EXCEPTION 'a transaction for nobody'; END IF;
-				PERFORM public.pulsus_bind_settings(org, audit_floor);
-				PERFORM set_config('pulsus.caps', coalesce(caps, ''), true), set_config('pulsus.viewer', viewer, true); END $$`)
 			since, n := time.Now(), answered.Load()
 			waitUntil(t, 60*time.Second, "an evaluation without users", func() bool { return answered.Load() > n })
 			if hook.Count() != 0 {
@@ -148,8 +214,13 @@ func TestAlertingWithoutSession(t *testing.T) {
 			waitUntil(t, 2*time.Minute, "the resolved notification", func() bool { ps := hook.Posts(); return status(ps[len(ps)-1]) == "resolved" })
 			beat.WaitArrival(t, since, 90*time.Second)
 
-			if log := s.stdout.String() + s.stderr.String(); strings.Contains(log, "a transaction for nobody") {
-				t.Errorf("a loop doesn't say that it is the server's own work: %.2000s", log[strings.Index(log, "a transaction for nobody"):])
+			for _, l := range serverLoops {
+				if got := bound.of(l); got != "system" {
+					t.Errorf("%s opens transactions for %q, want system alone", l, got)
+				}
+			}
+			if got := bound.others(); got != "" {
+				t.Errorf("transactions for nobody or a person outside a request: %s", got)
 			}
 			mu.Lock()
 			defer mu.Unlock()

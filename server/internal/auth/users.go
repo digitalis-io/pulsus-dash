@@ -532,12 +532,12 @@ type Leavers interface {
 }
 
 // ShareBoards moves the Personal area of a disabled user to Shared as one folder. etag is of the user as they were read. Its
-// refusals are EditUser's, and core.ErrUserActive.
+// refusals are EditUser's, core.ErrUserActive and core.ErrNoPersonalBoards.
 func (s *Service) ShareBoards(ctx context.Context, by core.Actor, l Leavers, id uuid.UUID, etag int64, requestID string) (core.UserView, core.AreaShared, error) {
 	var a core.AreaShared
 	v, err := s.leaver(ctx, by, id, etag, func(ctx context.Context, tx *store.OrgTx, u core.User) error {
 		var err error
-		if a, err = l.ShareLeaver(ctx, tx, u); err != nil || a.Folder == "" {
+		if a, err = l.ShareLeaver(ctx, tx, u); err != nil {
 			return err
 		}
 		return audit(ctx, tx, by, "user.boards_share", u.ID, requestID, map[string]any{"folder": a.Folder, "boards": a.Boards})
@@ -574,7 +574,16 @@ func (s *Service) leaver(ctx context.Context, by core.Actor, id uuid.UUID, etag 
 		if u.Active {
 			return core.ErrUserActive
 		}
+		if n, err := tx.PersonalBoards(ctx); err != nil {
+			return err
+		} else if n[id] == 0 {
+			return core.ErrNoPersonalBoards
+		}
 		if err := f(ctx, tx, u); err != nil {
+			return err
+		}
+		// Whoever has an older list open is told that these boards have gone.
+		if err := tx.TouchUser(ctx, id); err != nil {
 			return err
 		}
 		out, err = s.view(ctx, tx, by, id)

@@ -330,6 +330,9 @@ func TestSignInOnRefuses(t *testing.T) {
 			len(p.Faults) != 1 || !strings.Contains(p.Faults[0], "(KEK): n1 lack") {
 			t.Errorf("the plan: %+v, %v", p, err)
 		}
+		if p.HTTPS {
+			t.Error("HTTPS is taken for granted without a public URL")
+		}
 		storetest.Exec(t, tdb.SuperURL, "UPDATE goose_db_version SET is_applied = false WHERE version_id = 50")
 		if _, err := owner.SwitchPlan(itestCtx(t)); err == nil || !strings.Contains(err.Error(), "run \"pulsus-dash migrate\"") {
 			t.Errorf("an older schema: %v", err)
