@@ -69,6 +69,8 @@ async function fixture(
     panel?: readonly RuleQuery[];
     next?: readonly RuleQuery[];
     refs?: readonly string[];
+    /** What the rule binds. */
+    vars?: Pick<AlertRuleSpec, 'vars' | 'varAll'>;
   } = {},
 ): Promise<Fixture> {
   const api = new StubApi();
@@ -91,6 +93,7 @@ async function fixture(
     interval: '1m',
     for: '5m',
     severity: 'SEV2',
+    ...o.vars,
     links: [
       {
         board: b.uid,
@@ -259,6 +262,23 @@ describe('a data interval of an added query (ADR-0092)', () => {
         'Data interval becomes 1m',
       );
     });
+  });
+
+  it('every value of a variable where the panel no longer allows it: said in Compare, no Confirm (#888)', async () => {
+    const q = (text: string): RuleQuery => ({ ref: 'A', lang: 'promql', text });
+    const f = await fixture({
+      rule: [q('x{pod=~"$pod"}')],
+      panel: [q('x{pod=~"$pod"}')],
+      refs: ['A'],
+      next: [q('x{pod!~"$pod"}')],
+      vars: { vars: { pod: [] }, varAll: { pod: '.+' } },
+    });
+    const r = await renderDialog(f);
+    expect(
+      await within(r.dialog).findByText(/watches every value of a variable.*Make the alert again/),
+    ).toBeInTheDocument();
+    await r.user.click(within(r.dialog).getByRole('button', { name: 'Re-sync…' }));
+    expect(confirmOf(r.dialog)).toBeDisabled();
   });
 
   it('a variable that the rule has no value for: says what to do, and no Confirm', async () => {

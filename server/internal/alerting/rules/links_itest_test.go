@@ -486,6 +486,40 @@ func TestResyncRefusals(t *testing.T) {
 				t.Errorf("unbound variable wrote")
 			}
 
+			// The rule watches every value of a variable (.+): refused where a query it would have uses the
+			// variable otherwise than as the whole value of =~, else re-synced. Another pattern is as before.
+			for _, tc := range []struct {
+				name, all, text string
+				refused         bool
+			}{
+				{"a negative matcher", ".+", `rate(x{svc!~"$svc"}[1m])`, true},
+				{"a part of a value", ".+", `rate(x{svc=~"$svc:1"}[1m])`, true},
+				{"an equal", ".+", `rate(x{svc="$svc"}[1m])`, true},
+				{"still whole", ".+", `rate(x{svc=~"$svc"}[1m])`, false},
+				{"not used", ".+", `rate(x[1m])`, false},
+				{"another pattern", "a.*", `rate(x{svc!~"$svc"}[1m])`, false},
+			} {
+				be := e.boardAt(t, e.org, 42)
+				ue := e.linkedRule(t, be, func(m map[string]any) {
+					m["vars"], m["varAll"] = map[string]any{"svc": []string{}}, map[string]any{"svc": tc.all}
+				})
+				e.saveBoard(t, be, boardJSON(t, "Checkout 43", []any{panelJSON("p-1", tc.text)}, nil))
+				was := e.writes(t)
+				r := resync(h, ue, be, e.etagOf(t, ue))
+				if !tc.refused {
+					if r.status != http.StatusOK {
+						t.Errorf("%s: %d %s, want 200", tc.name, r.status, r.raw)
+					}
+					continue
+				}
+				if r.status != http.StatusBadRequest || !slices.Equal(fieldsOf(r), []string{"/queries/0/text rule.resync.var.every"}) {
+					t.Errorf("%s: %d %s, want 400 /queries/0/text rule.resync.var.every", tc.name, r.status, r.raw)
+				}
+				if e.writes(t) != was {
+					t.Errorf("%s: the refusal wrote", tc.name)
+				}
+			}
+
 			// The panel's A becomes LogQL while the rule's B stays PromQL.
 			b4 := e.boardAt(t, e.org, 42)
 			uid4 := e.linkedRule(t, b4, func(m map[string]any) {

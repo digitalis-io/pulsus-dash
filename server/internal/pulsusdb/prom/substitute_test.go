@@ -238,8 +238,8 @@ func TestVarUses(t *testing.T) {
 		q    string
 		want []VarUse
 	}{
-		{`x{l="$v"}`, []VarUse{{Offset: 5, Whole: true}}},
-		{`x{l=~"${v}"} / y{m="$v", n!="$v"}`, []VarUse{{Offset: 6, Whole: true}, {Offset: 20, Whole: true}, {Offset: 29, Whole: false}}},
+		{`x{l="$v"}`, []VarUse{{Offset: 5, Whole: true, Op: "="}}},
+		{`x{l=~"${v}"} / y{m="$v", n!="$v"}`, []VarUse{{Offset: 6, Whole: true, Op: "=~"}, {Offset: 20, Whole: true, Op: "="}, {Offset: 29, Whole: false}}},
 		{`x{l="p$v"} + $v # $v`, []VarUse{{Offset: 6, Whole: false}, {Offset: 13, Whole: false}, {Offset: 18, Whole: false}}},
 		{`x{l="$vv"}`, nil},
 		{`x{l="\$v"}`, nil},
