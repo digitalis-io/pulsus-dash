@@ -268,3 +268,47 @@ describe('unit:bargauge-canvas seam (ADR-0047)', () => {
     expect(h.layer().ops.some((o) => o.fillStyle === colours.state.failing)).toBe(true);
   });
 });
+
+// #565 part C (T22-028): a row on a scale of its own, and one the panel's thresholds do not judge.
+describe('unit:bargauge-canvas own scales', () => {
+  const mem = host(3, 2 ** 31, false);
+  const own = (judged: boolean): Partial<BargaugeSpec> => ({
+    fieldFormat: { [mem.key]: { unit: { kind: 'bytes' }, decimals: 1, noValue: null } },
+    tileScale: { [mem.key]: { scale: { min: 0, max: 2 ** 32 }, ranges: [], judged } },
+  });
+  const hues = (h: Harness): unknown[] =>
+    h
+      .layer()
+      .ops.filter((o) => o.op === 'fill' || o.op === 'fillRect')
+      .map((o) => o.fillStyle);
+
+  it.each(['basic', 'gradient', 'lcd'] as const)('%s: neutral, no ticks, and it says so', (mode) => {
+    const h = harness(Canvas2DEngine);
+    show(h, spec({ mode, ...own(false) }), cats([mem]));
+    const got = hues(h);
+    for (const c of [...Object.values(colours.state), ...colours.series])
+      expect(got).not.toContain(c);
+    if (mode !== 'gradient') expect(got).toContain(colours.axisText);
+    expect(texts(h)).toContain('2.0 GiB');
+    expect(texts(h)).toContain('No thresholds');
+  });
+
+  it('each row fills its own range, and its tooltip stands at the end of its fill', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, spec({ mode: 'lcd', ...own(true) }), cats([host(1, 40), mem]));
+    const lit = (y0: number, y1: number): number =>
+      h
+        .layer()
+        .calls('fillRect')
+        .filter(
+          (o) =>
+            o.args[2] === LCD_SEGMENT &&
+            Number(o.args[1]) >= y0 &&
+            Number(o.args[1]) < y1 &&
+            o.fillStyle !== colours.chip,
+        ).length;
+    const [first, second] = [lit(0, 48), lit(48, 240)];
+    expect(second / first).toBeGreaterThan(1.1);
+    expect(second / first).toBeLessThan(1.4);
+  });
+});

@@ -53,24 +53,36 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v38, the all-listed version,
-// SRF-017), whose first variable has the newest shape, an allMode; oldRefusal is the previous release's
-// first field error for it (a v37 binary knows no allMode, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v39, the tile-fields version,
+// T28 §6), whose first panel has the newest shape, a gauge's vis.fields; oldRefusal is the previous
+// release's first field error for it (a v38 binary takes no fields on a gauge, T05 §7.1).
 const (
-	newFixture = "v38-all-listed.json"
-	oldRefusal = "/variables/0/allMode board.json.unknownKey"
+	newFixture = "v39-tile-fields.json"
+	oldRefusal = "/panels/0/vis/fields board.json.unknownKey"
 )
 
-// withNewestKind is spec with a variable of the newest version's shape (its All is the values it lists) added after its own.
+// withNewestKind is spec with a panel of the newest version's shape (a pie with a named slice) added below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
 	if err := json.Unmarshal(raw, &s); err != nil {
 		t.Fatal(err)
 	}
-	vars, _ := s["variables"].([]any)
-	s["variables"] = append(vars, map[string]any{"name": "newest", "label": "Newest", "kind": "custom",
-		"values": []string{"a", "b"}, "multi": true, "includeAll": true, "allMode": "listed", "sort": "none"})
+	panels, _ := s["panels"].([]any)
+	bottom := 0.0
+	for _, p := range panels {
+		m, _ := p.(map[string]any)
+		g, _ := m["grid"].(map[string]any)
+		y, _ := g["y"].(float64)
+		h, _ := g["h"].(float64)
+		bottom = max(bottom, y+h)
+	}
+	s["panels"] = append(panels, map[string]any{"id": "pie-newest", "title": "Pie",
+		"grid":  map[string]any{"x": 0, "y": bottom, "w": 6, "h": 8},
+		"query": map[string]any{"lang": "promql", "text": "up"},
+		"vis": map[string]any{"kind": "pie", "fields": map[string]any{"overrides": []any{map[string]any{
+			"match": map[string]any{"by": "name", "name": "api"},
+			"set":   map[string]any{"displayName": "Gateway"}}}}}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +199,7 @@ func TestBoardSpecOldBinary(t *testing.T) {
 				t.Errorf("N get V = %d %s, want schema_version %d and V's canonical spec", code, b, spec.BoardSchemaVersion)
 			}
 			if code, _, b := do(t, n, "PUT", boardsURL+"/"+vUID, []byte(`{"spec":`+string(withNewestKind(t, canonV))+`}`), "If-Match", `"1"`); code != 200 {
-				t.Errorf("N save V with an allMode = %d %s, want 200", code, b)
+				t.Errorf("N save V with a named slice = %d %s, want 200", code, b)
 			}
 			if code, _, b := doAt(t, old, "GET", boardsURL+"/"+vUID, nil); code != 503 || errMsg(t, b) != tooNew {
 				t.Errorf("old get V = %d %s, want 503 %s", code, b, tooNew)

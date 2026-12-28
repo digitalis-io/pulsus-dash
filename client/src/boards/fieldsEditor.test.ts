@@ -110,6 +110,12 @@ describe('unit:fields-editor-model', () => {
     expect(propsOf('bars', 'override')).toEqual([]);
     expect(propsOf('table', 'override')).toEqual(['unit', 'decimals', 'noValue', 'displayName']);
     expect(propsOf('table', 'defaults')).toEqual(['decimals', 'noValue']);
+    for (const kind of ['gauge', 'bullet', 'bargauge'] as const) {
+      expect(propsOf(kind, 'override')).toEqual(propsOf('stat', 'override'));
+      expect(propsOf(kind, 'defaults')).toEqual(['decimals', 'noValue']);
+    }
+    for (const kind of ['barchart', 'pie'] as const)
+      expect(propsOf(kind, 'override')).toEqual(['decimals', 'noValue', 'displayName']);
   });
 
   it('errors name the property and the limits', () => {

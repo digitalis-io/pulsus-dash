@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { Board, BoardSpec, DataPanelSpec, FieldOverride, FieldProps } from '../api/types';
 import { panel } from '../test/boardTestKit';
 import { allPanels, boardReducer, initialState, type BoardPageState } from './editorState';
+import { FIELD_PROPS } from './fieldsEditor';
 import { changeKind, heldProps, joinFields, moveHeld, putHeld, takeHeld } from './heldFields';
 
 type Vis = DataPanelSpec['vis'];
@@ -79,6 +80,26 @@ describe('unit:held-fields', () => {
     const back = changeKind(dated, null, 'line');
     expect(back.vis.fields?.overrides).toEqual([over('a', { displayName: 'A' })]);
     expect(changeKind(back.vis, back.held, 'table')).toEqual({ vis: dated, held: null });
+  });
+
+  it('a gauge as a bar chart and back is the gauge it was (#565 part C)', () => {
+    const gauge: Vis = {
+      kind: 'gauge',
+      fields: {
+        defaults: { decimals: 1 },
+        overrides: [
+          over('a', { unit: { id: 'bytes' }, max: 10, displayName: 'A' }),
+          over('b', { min: 1 }),
+        ],
+      },
+    };
+    const bars = changeKind(gauge, null, 'barchart');
+    expect(bars.vis.fields).toEqual({
+      defaults: { decimals: 1 },
+      overrides: [over('a', { displayName: 'A' })],
+    });
+    expect(heldProps(bars.held ?? { overrides: [] }, FIELD_PROPS)).toEqual(['unit', 'min', 'max']);
+    expect(changeKind(bars.vis, bars.held, 'gauge')).toEqual({ vis: gauge, held: null });
   });
 
   it('a newer value wins, whatever the matcher is by now', () => {
