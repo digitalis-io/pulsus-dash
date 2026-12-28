@@ -74,12 +74,16 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 	// A browser can't send a header with an upgrade, so the page says in the query whom it was loaded for.
 	page := r.URL.Query().Get("user")
 	// again asks once more with what opened the feed.
+	cookie := cookieToken(r, sessionCookie)
 	again := func(ctx context.Context, page string) (caller, *reqError) {
-		if program {
-			c, _, e := identifyToken(ctx, a.d.Auth, bearerFrom(r.Context()).secret, a.d.Auth.Proxies().Client(r), page)
+		return identify(ctx, a.d.Auth, cookie, page)
+	}
+	if program {
+		secret, from := bearerFrom(ctx).secret, a.d.Auth.Proxies().Client(r)
+		again = func(ctx context.Context, page string) (caller, *reqError) {
+			c, _, e := identifyToken(ctx, a.d.Auth, secret, from, page)
 			return c, e
 		}
-		return identify(ctx, a.d.Auth, cookieToken(r, sessionCookie), page)
 	}
 	if a.d.Auth != nil && page != "" {
 		if _, e := again(ctx, page); e != nil {
