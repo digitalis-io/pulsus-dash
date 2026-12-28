@@ -199,7 +199,9 @@ test.describe('e2e:board-variables (fake)', () => {
       for (const title of [`Uptime of ${picked}`, `Up beside ${picked}`]) {
         await expect(panel(page, title).locator('[data-frame-ready="true"]')).toHaveCount(1);
       }
-      await expect(page.getByRole('button', { name: `About ${picked}`, exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('button', { name: `About ${picked}`, exact: true }),
+      ).toBeVisible();
     };
     await page.goto(boardUrl(uid));
     await shows('All');
