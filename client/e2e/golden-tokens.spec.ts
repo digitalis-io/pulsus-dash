@@ -105,8 +105,15 @@ async function open(page: Page, theme: string, size: { width: number; height: nu
   await page.getByRole('table').waitFor();
   await page.evaluate(() => document.fonts.ready);
 }
-const shot = (page: Page, name: string) =>
-  expect(page).toHaveScreenshot(`${name}.png`, { caret: 'hide' });
+async function shot(page: Page, name: string): Promise<void> {
+  // A click scrolls the page as far as it needs to, not always the same; a dialog's own scroll is part of the picture.
+  await page.evaluate(() => {
+    for (const x of document.querySelectorAll('*')) {
+      if (x.scrollTop > 0 && x.closest('[role="dialog"]') === null) x.scrollTop = 0;
+    }
+  });
+  await expect(page).toHaveScreenshot(`${name}.png`, { caret: 'hide' });
+}
 async function choose(page: Page, name: string, item: string): Promise<void> {
   await page.getByRole('button', { name: `Actions for ${name}` }).click();
   await page.getByRole('menuitem', { name: item }).click();
