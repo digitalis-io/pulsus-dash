@@ -4,6 +4,7 @@
  */
 import type {
   FieldConfig,
+  FieldOverride,
   DataPanelSpec,
   DataVisKind,
   FieldMatcher,
@@ -560,6 +561,21 @@ function drawnAs(kind: DataVisKind, qs: readonly Ready[]): DataVisKind {
   return kind;
 }
 
+/** Takes the stacks out of a panel whose series are now in several; whether it had any. */
+function unstacked(options: Options, overrides: readonly FieldOverride[] = []): boolean {
+  let any = options.stack !== undefined;
+  delete options.stack;
+  delete options.stackGroup;
+  for (const { set } of overrides) {
+    const style: Options | undefined = set.style;
+    if (style?.stack === undefined || style.stack === 'none') continue;
+    any = true;
+    style.stack = 'none';
+    delete style.stackGroup;
+  }
+  return any;
+}
+
 const minRows = (kind: string): number => (['stat', 'text', 'gauge'].includes(kind) ? 2 : 3);
 
 /** The members of a panel but those that are only read by people. */
@@ -767,7 +783,9 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       n.say('lineOption', { what: `maxLines ${String(lines)}` });
     if (lang === 'logql' && text(q.raw, 'direction') === 'forward')
       n.say('lineOption', { what: 'direction forward' });
-    if (lang === 'promql' && flag(q.raw, 'exemplar')) n.say('lineOption', { what: 'exemplar' });
+    // The source has them on a time chart and a heatmap, of a query over time.
+    const over = ['timeseries', 'heatmap'].includes(m.type) && !q.instant;
+    if (lang === 'promql' && over && flag(q.raw, 'exemplar')) n.say('exemplars');
     if (text(q.raw, 'timeShift') !== '')
       n.say('settingValues', { what: `${q.ref}: timeShift ${text(q.raw, 'timeShift')}` });
     for (const x of [q.own, q.panels]) for (const u of x?.uses ?? []) uses.add(u);
@@ -1147,11 +1165,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     switch (as) {
       case 'line': {
         options = lineOptions(raw, to);
-        if (split && options.stack !== undefined) {
-          delete options.stack;
-          delete options.stackGroup;
-          to.say('unstacked');
-        }
+        if (split && unstacked(options, field.vis.fields?.overrides)) to.say('unstacked');
         legend = legendOf(rec(raw, 'options'), to);
         const style = text(defaults, 'custom', 'thresholdsStyle', 'mode');
         if (own1 !== null) steps = own1;
@@ -1159,6 +1173,16 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
           steps = fieldThresholds(defaults, true);
           if (style !== 'line') to.say('lineOption', { what: `thresholdsStyle ${style}` });
         }
+        // A step there is where such a series is drawn; here it judges the value itself.
+        const mirrored = [options, ...(field.vis.fields?.overrides ?? []).map((o) => o.set.style)];
+        if (
+          mirrored.some((x) => x?.transform === 'negativeY') &&
+          steps.thresholds?.steps.some((x) => x.value < 0) === true
+        )
+          to.say('overrideValues', {
+            count: 1,
+            what: 'thresholds below zero of mirrored series',
+          });
         break;
       }
       case 'stat':

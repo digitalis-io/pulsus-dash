@@ -210,7 +210,7 @@ describe('a mirrored series', () => {
     key: a,
     labels: { a },
     timestamps: Float64Array.of(0, 15_000),
-    values: Float64Array.of(k + 1, k + 1),
+    values: Float64Array.of(k === 1 ? 0 : k + 1, k + 1),
   }));
   const result: ExploreResult = {
     kind: 'series',
@@ -243,11 +243,13 @@ describe('a mirrored series', () => {
     const view = panelView({ ...BASE, text: 'x', outcome }, p.vis, p.title);
     if (view.kind !== 'frame' || view.data.kind !== 'series') throw new Error(view.kind);
     const out = drawnOf(view.data.series, view.spec);
+    const first = (xs: readonly { values: Float64Array }[]) => xs.map((s) => s.values[0]);
     const last = (xs: readonly { values: Float64Array }[]) => xs.map((s) => s.values.at(-1));
     return {
       p,
       report: got?.report,
       names: view.data.series.map((s) => s.name ?? s.labels['a']),
+      starts: first(out.series),
       tops: last(out.series),
       read: out.raw.map((r) => r.at(-1)),
       legend: last(view.data.series),
@@ -266,6 +268,8 @@ describe('a mirrored series', () => {
   it('is stacked downwards from zero', async () => {
     const got = await drawn({ stack: true });
     expect(got.tops).toEqual([1, -2, -5]);
+    // One that is zero is at zero, not on top of the others.
+    expect(got.starts.map((v) => (v ?? NaN) + 0)).toEqual([1, 0, -3]);
     expect(got.read).toEqual([1, 2, 3]);
     expect(got.report?.verdict).toBe('exact');
   });

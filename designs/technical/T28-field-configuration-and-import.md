@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.7-rc · 2026-12-28 |
+| **Version** | 1.8-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -198,6 +198,7 @@ back when the kind returns; saving drops it.
 | mappings value / range / regex / special | T28-005 kinds | icons without a glyph |
 | links | `links` (unsafe scheme dropped) | "link removed: scheme" |
 | custom.* (time series style) | T27 keys (T27 §4.5) | — |
+| custom.* of one series (line) | the override's `style` (v34) by the same mapping, a default written out; a group of its own where the source stacks apart: another draw style or shape, or below zero | what v34 has no key for; into or out of a percent stack; a threshold below zero beside a mirrored series |
 | overrides byName, byRegexp, byType, byFrameRefID, byValue | `name`, `regex`, `type`, `query`, `value` | other matchers dropped |
 
 **Thresholds (#888).** The source has the state of a step from `v ≥ step` on; ours are crossed at `v ≥ value` (above) or `v ≤ value`
@@ -407,3 +408,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.5-rc | 2026-12-27 | #888: a table's columns are fields (v36): T28-002 the names a column has, T28-003 date units, T28-006 the header alone; §4.2 names and formats set at the column; §6 `FIELD_KIND_PROPS`; §11 F-1d, from #565's part D |
 | 1.6-rc | 2026-12-28 | #565 part C: gauge, bullet, bar gauge, bar chart and pie (v39): T28-001 an override sets what its kind takes; T28-003 one unit per shared axis, a tile's own scale, where the panel's thresholds, target and limits apply; T28-006 a renamed mark keeps key, place and colour; §4.2 and §6 |
 | 1.7-rc | 2026-12-28 | #565: §6 the kinds without fields, and why; §11 F-1b ends with part C, as F-1d has the table |
+| 1.8-rc | 2026-12-28 | #888 part D1: §4.3 the style of single series |

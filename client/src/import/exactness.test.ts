@@ -821,7 +821,7 @@ describe('20: what a query itself says', () => {
     expect((await one('rate(x[5m])', { interval: '$foo' })).verdict).toBe('exact');
     expect(await one('sum(x)', { exemplar: true })).toMatchObject({
       verdict: 'exact',
-      codes: ['lineOption'],
+      codes: ['exemplars'],
     });
   });
   it('the text of a value', async () => {
@@ -851,7 +851,7 @@ it('22: the notes of every part', async () => {
   const targets = 'ABCDE'.split('').map((r) => target(r, `sum(${r})`));
   const o = {
     matcher: { id: 'byFrameRefID', options: 'E' },
-    properties: [{ id: 'custom.transform', value: 'negative-Y' }],
+    properties: [{ id: 'custom.transform', value: 'constant' }],
   };
   expect((await convert(panel('timeseries', targets, field({}, [o])))).codes).toContain(
     'overrideValues',

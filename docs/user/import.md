@@ -131,6 +131,11 @@ whole if it may hold one: the report then names only the type of its source. Loo
 the same. The report also stays with the
 board on the server ([boards API](../server/boards-api.md#imported-boards)).
 
+Series that the source draws below zero, such as traffic sent under traffic received, are below zero here too. Their tooltip, legend and
+alerts have the real value, without the minus sign. Widths, dashes, fills, points and stacks of single series are kept as well; you find them
+in the panel editor under **Overrides**. "Exemplars are not drawn" is no lost detail: the source's editor turns them on by itself, and most stores
+have none.
+
 The most common reasons for "approximated", and what to do:
 
 | It says | Meaning | What you can do |

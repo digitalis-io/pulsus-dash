@@ -551,7 +551,8 @@ describe('quiet settings', () => {
     const on = { exemplar: true };
     expect(await notes('timeseries', {}, on)).toEqual(['exact', 'info exemplars']);
     expect(await notes('timeseries', {}, { exemplar: false })).toEqual(['exact']);
-    expect(await notes('stat', {}, on)).toEqual(['exact']);
+    expect(await notes('piechart', {}, on)).toEqual(await notes('piechart', {}));
+    expect(await notes('timeseries', {}, { ...on, instant: true })).not.toContain('info exemplars');
   });
 });
 

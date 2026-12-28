@@ -183,11 +183,11 @@ describe('never exact when unsure', () => {
     ],
     ['a date', 'unitTime', panel('timeseries', x, custom({}, { unit: 'dateTimeAsIso' }))],
     [
-      'a series out of the stack',
+      'a series out of the shares of a stack',
       'overrideValues',
       panel('timeseries', x, {
         fieldConfig: {
-          defaults: {},
+          defaults: { custom: { stacking: { mode: 'percent' } } },
           overrides: [
             {
               matcher: { id: 'byName', options: 'a' },
@@ -639,7 +639,7 @@ describe('settings of single tiles and bars', () => {
 // #888 part D1: the series overrides of the old graph as styles that v34 holds.
 describe('an old graph: the styles of its series', () => {
   const graph = async (more: object) => {
-    const { spec, report } = await convert(panel('graph', [target('A', 'x')], more));
+    const { spec, report } = await convert(panel('graph', [target('A', 'sum(x)')], more));
     const { fields, axes, options } = spec.panels[0]?.vis ?? {};
     return { fields, axes, options, notes: report.panels[0]?.notes ?? [] };
   };
@@ -658,7 +658,7 @@ describe('an old graph: the styles of its series', () => {
     [{ dashes: false }, { dashes: true }, { lineStyle: 'solid' }],
     [{ points: true, pointradius: 3 }, {}, { showPoints: 'always', pointSize: 6 }],
     [{ bars: true, lines: false }, {}, { drawStyle: 'bars', fillOpacity: 100, lineWidth: 0 }],
-    [{ lines: true }, { lines: false, points: true }, { drawStyle: 'line', lineWidth: 1 }],
+    [{ lines: true }, { lines: false }, { drawStyle: 'line', lineWidth: 1 }],
   ])('%j', async (o, more, style) => {
     expect(await own(o, more)).toEqual([style]);
   });
@@ -671,6 +671,21 @@ describe('an old graph: the styles of its series', () => {
   it('an override without a name is none', async () => {
     const got = await graph({ seriesOverrides: [{ alias: '', transform: 'negative-Y' }] });
     expect([got.fields?.overrides, got.notes]).toEqual([undefined, []]);
+  });
+
+  it('no series is stacked in a chart that was split', async () => {
+    const { spec, report } = await convert(
+      panel(
+        'graph',
+        'ABCDE'.split('').map((r) => target(r, `sum(${r})`)),
+        { seriesOverrides: [{ alias: 'a', stack: true, transform: 'negative-Y' }] },
+      ),
+    );
+    expect(spec.panels.map((p) => p.vis.fields?.overrides?.[0]?.set.style)).toEqual([
+      { stack: 'none', transform: 'negativeY' },
+      { stack: 'none', transform: 'negativeY' },
+    ]);
+    expect(codes(report)).toEqual(['split', 'unstacked']);
   });
 
   it('dashes of the panel', async () => {

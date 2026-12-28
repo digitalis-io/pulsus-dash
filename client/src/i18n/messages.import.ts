@@ -142,6 +142,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   languageGuess: 'The file does not say what the query {ref} asks: it may be of logs or of metrics',
   otherSource: 'It reads another source of metrics than most panels: {name}',
   stepFactor: 'The step factor is not kept, and the query text uses the step',
+  exemplars: 'Exemplars are not drawn',
   bareSelector:
     'The query is in parentheses, so that a counter is shown as it is and not as a rate',
   instantOnLine: 'A query for one moment is shown over time',

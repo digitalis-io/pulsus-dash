@@ -397,10 +397,10 @@ describe('styles of one series', () => {
       set: [{ transform: 'negativeY', stackGroup: 'A mirrored' }],
       notes: [],
     });
-    // Without shares both piles start at zero anyway.
+    // Without shares, too: its zeros belong at zero, not on the pile above.
     expect(
       styles(STACKED, over('byName', 'a', prop('custom.transform', 'negative-Y'))).set,
-    ).toEqual([{ transform: 'negativeY' }]);
+    ).toEqual([{ transform: 'negativeY', stackGroup: 'A mirrored' }]);
   });
 
   it('groups that depend on two overrides of one series are not certain', () => {
@@ -411,6 +411,17 @@ describe('styles of one series', () => {
     );
     expect(got.notes).toEqual([
       ['approximated', 'overrideValues', { count: 1, what: 'custom.stacking' }],
+    ]);
+  });
+
+  it('nor is a gradient on a fill of another override', () => {
+    const got = styles(
+      {},
+      over('byName', 'a', prop('custom.fillOpacity', 50)),
+      over('byRegexp', '/a/', prop('custom.gradientMode', 'hue')),
+    );
+    expect(got.notes).toEqual([
+      ['look', 'overrideDropped', { count: 1, what: 'custom.gradientMode' }],
     ]);
   });
 

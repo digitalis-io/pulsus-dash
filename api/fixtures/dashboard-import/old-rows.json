@@ -383,6 +383,18 @@
                           },
                           "min": 0
                         }
+                      },
+                      {
+                        "match": {
+                          "by": "regex",
+                          "pattern": ".*tx.*"
+                        },
+                        "set": {
+                          "style": {
+                            "transform": "negativeY",
+                            "stackGroup": "A stepAfter mirrored"
+                          }
+                        }
                       }
                     ]
                   },
@@ -530,15 +542,6 @@
             ],
             "verdict": "approximated",
             "notes": [
-              {
-                "code": "overrideValues",
-                "level": "approximated",
-                "at": "/rows/1/panels/0",
-                "args": {
-                  "count": 1,
-                  "what": "custom.transform"
-                }
-              },
               {
                 "code": "thresholdBand",
                 "level": "approximated",
