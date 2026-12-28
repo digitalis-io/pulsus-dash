@@ -391,10 +391,15 @@ func (s *Service) ServiceAccount(ctx context.Context, by core.Actor, id uuid.UUI
 	return core.ServiceAccount{}, core.ErrServiceAccountNotFound
 }
 
-// ServiceAccountByName finds the one service account that a name can mean (nameKey), or returns core.ErrServiceAccountNotFound.
+// ServiceAccountByName finds the one service account that a name can mean (nameKey), or returns core.ErrServiceAccountNotFound, or ErrAccountName
+// for what no account can be called.
 func (s *Service) ServiceAccountByName(ctx context.Context, by core.Actor, name string) (core.ServiceAccount, error) {
 	var out core.ServiceAccount
-	err := s.reading(ctx, by, func(ctx context.Context, tx *store.OrgTx) error {
+	name, err := visibleName(name, 100, ErrAccountName)
+	if err != nil {
+		return out, err
+	}
+	err = s.reading(ctx, by, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		out, err = tx.ServiceAccountByKey(ctx, nameKey(name))
 		return err

@@ -8723,7 +8723,7 @@ type OrgInfo struct {
 	Slug string `json:"slug"`
 }
 
-// OwnPassword The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does
+// OwnPassword The password of the caller, not of the user or account that is changed. Needed (400 password.required) for whatever gives somebody else access or more of it, or takes an administrator's away: adding or enabling somebody, a higher role, a new password, and lowering or disabling an administrator. A wrong one is 400 password.wrong and counts as a failed sign-in does
 type OwnPassword = string
 
 // PagerDutyCustomDetail A static custom detail sent in the event's custom_details (#754): the key unique, 1 to 64 bytes, not text, firing, resolved, labels, reason or incident (contact.customDetails.key.invalid); the value at most 1024 bytes (contact.customDetails.value.invalid). Both pass the redaction policy.
@@ -8847,8 +8847,8 @@ type PasswordChange struct {
 
 // PasswordReset defines model for PasswordReset.
 type PasswordReset struct {
-	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does
-	Password *OwnPassword `json:"password,omitempty"`
+	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for whatever gives somebody else access or more of it, or takes an administrator's away: adding or enabling somebody, a higher role, a new password, and lowering or disabling an administrator. A wrong one is 400 password.wrong and counts as a failed sign-in does
+	Password OwnPassword `json:"password"`
 }
 
 // PasswordSignIn defines model for PasswordSignIn.
@@ -9957,7 +9957,7 @@ type ServiceAccountEdit struct {
 	Active *bool   `json:"active,omitempty"`
 	Name   *string `json:"name,omitempty"`
 
-	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does
+	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for whatever gives somebody else access or more of it, or takes an administrator's away: adding or enabling somebody, a higher role, a new password, and lowering or disabling an administrator. A wrong one is 400 password.wrong and counts as a failed sign-in does
 	Password *OwnPassword `json:"password,omitempty"`
 	Role     *UserRole    `json:"role,omitempty"`
 }
@@ -10394,8 +10394,14 @@ type User struct {
 	// Password own: chosen by the user. temporary: made by the server, until temporaryUntil. expired: it opens nothing any more
 	Password UserPassword `json:"password"`
 
+	// PasswordResetAt When somebody else last gave them a new password, as far back as the audit log goes; absent for never
+	PasswordResetAt *time.Time `json:"passwordResetAt,omitempty"`
+
 	// PersonalBoards How many boards they have in Personal, all that anybody else learns of them; absent for none
-	PersonalBoards *int64   `json:"personalBoards,omitempty"`
+	PersonalBoards *int64 `json:"personalBoards,omitempty"`
+
+	// ResetWhileAway That was while they were disabled, as they are now, or since they were last an administrator, which they are not now. Absent for no
+	ResetWhileAway *bool    `json:"resetWhileAway,omitempty"`
 	Role           UserRole `json:"role"`
 
 	// TemporaryUntil Absent with an own password
@@ -10429,7 +10435,7 @@ type UserEdit struct {
 	Active *bool   `json:"active,omitempty"`
 	Name   *string `json:"name,omitempty"`
 
-	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does
+	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for whatever gives somebody else access or more of it, or takes an administrator's away: adding or enabling somebody, a higher role, a new password, and lowering or disabling an administrator. A wrong one is 400 password.wrong and counts as a failed sign-in does
 	Password *OwnPassword `json:"password,omitempty"`
 	Role     *UserRole    `json:"role,omitempty"`
 }
@@ -10444,9 +10450,9 @@ type UserNew struct {
 	Email string `json:"email"`
 	Name  string `json:"name"`
 
-	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does
-	Password *OwnPassword `json:"password,omitempty"`
-	Role     UserRole     `json:"role"`
+	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for whatever gives somebody else access or more of it, or takes an administrator's away: adding or enabling somebody, a higher role, a new password, and lowering or disabling an administrator. A wrong one is 400 password.wrong and counts as a failed sign-in does
+	Password OwnPassword `json:"password"`
+	Role     UserRole    `json:"role"`
 }
 
 // UserRole defines model for UserRole.

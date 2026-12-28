@@ -185,7 +185,7 @@ func TestMyTokens(t *testing.T) {
 			t.Errorf("their own new password leaves %d", live())
 		}
 		u := e.userAsSeen(ada, e.vic.ID)
-		e.want("an administrator's", e.send(ada, "POST", usersRoute+"/"+u.ID+"/password", "", "If-Match", `"`+u.ETag+`"`), 200, "")
+		e.want("an administrator's", e.send(ada, "POST", usersRoute+"/"+u.ID+"/password", `{"password":"`+adaPass+`"}`, "If-Match", `"`+u.ETag+`"`), 200, "")
 		if live() != 0 {
 			t.Errorf("an administrator's new password leaves %d", live())
 		}
@@ -565,12 +565,16 @@ func TestStolenSessionWaitsForRepair(t *testing.T) {
 			if !atField(a, "/password", "password.required") {
 				t.Errorf("a new password for him, after %s: %d %s", away, a.status, a.raw)
 			}
-			if a.status == 200 { // go on as far as it leads
-				in, _ := json.Marshal(map[string]string{"email": mail, "password": readAs[temporaryPasswordJSON](t, a).TemporaryPassword, "new_password": "the thief's own words"})
-				e.send(nil, "POST", authPasswordPath, string(in))
+			chosen := func() { // the thief goes on as far as it leads
+				if a.status == 200 {
+					in, _ := json.Marshal(map[string]string{"email": mail, "password": readAs[temporaryPasswordJSON](t, a).TemporaryPassword, "new_password": "the thief's own words"})
+					e.send(nil, "POST", authPasswordPath, string(in))
+				}
 			}
+			chosen()
 			back := `{"active":true,"role":"admin","password":"` + adaPass + `"}`
 			e.want("the repair", change(ada, "PATCH", "", back), 200, "")
+			chosen()
 			if a := e.send(nil, "POST", authPasswordPath, signInBody(mail, "the thief's own words")); a.status == 200 {
 				t.Errorf("after the repair of %s the thief is an administrator", away)
 			}

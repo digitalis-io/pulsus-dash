@@ -27,7 +27,7 @@ func TestUsersRoutes(t *testing.T) {
 		}
 	}
 	authClusters(t, func(e *authEnv) {
-		newCleo := `{"email":"Cleo@example.org","name":"Cleo Marsh","role":"editor"}`
+		newCleo := `{"email":"Cleo@example.org","name":"Cleo Marsh","role":"editor","password":"` + adaPass + `"}`
 		routes := [][3]string{{"GET", usersRoute, ""}, {"POST", usersRoute, newCleo}, {"PATCH", usersRoute + "/" + e.vic.ID.String(), `{"role":"admin"}`},
 			{"POST", usersRoute + "/" + e.vic.ID.String() + "/password", ""}, {"POST", usersRoute + "/" + e.vic.ID.String() + "/boards/share", ""},
 			{"DELETE", usersRoute + "/" + e.vic.ID.String() + "/boards", ""}}
@@ -99,6 +99,7 @@ func TestUsersRoutes(t *testing.T) {
 		}
 		var u userJSON
 		read(edited, &u)
+		mine := `{"password":"` + adaPass + `"}`
 		for _, body := range []string{`{"password":1}`, `{"x":"y"}`, "null", "x"} {
 			e.want("a body that is none of it: "+body, e.send(ada, "POST", path+"/password", body, "If-Match", `"`+u.ETag+`"`), 400, "")
 		}
@@ -111,7 +112,7 @@ func TestUsersRoutes(t *testing.T) {
 		if w.Code != 409 {
 			t.Errorf("an empty body of unknown length: %d %s", w.Code, w.Body)
 		}
-		reset := e.send(ada, "POST", path+"/password", "", "If-Match", `"`+u.ETag+`"`)
+		reset := e.send(ada, "POST", path+"/password", mine, "If-Match", `"`+u.ETag+`"`)
 		var again withPassword
 		read(reset, &again)
 		e.want("a new password", reset, 200, "")
@@ -120,7 +121,7 @@ func TestUsersRoutes(t *testing.T) {
 		e.want("she tries it", e.send(first, "POST", authPasswordPath, signInBody("cleo@example.org", again.TemporaryPassword)), 401, "sign_in.failed")
 
 		own := usersRoute + "/" + e.ada.ID.String()
-		e.want("the last administrator", e.send(ada, "PATCH", own, `{"active":false}`, "If-Match", `"1"`), 409, "users.last_admin")
+		e.want("the last administrator", e.send(ada, "PATCH", own, `{"active":false,"password":"`+adaPass+`"}`, "If-Match", `"1"`), 409, "users.last_admin")
 		e.want("her password", e.send(ada, "POST", own+"/password", "", "If-Match", `"1"`), 409, "users.last_admin")
 		for _, id := range []string{"x", "00000000-0000-0000-0000-000000000001", strings.ToUpper(e.vic.ID.String()), "%7B" + e.vic.ID.String() + "%7D"} {
 			if a := e.send(ada, "PATCH", usersRoute+"/"+id, `{"role":"admin"}`, "If-Match", `"1"`); a.status != 404 {
@@ -209,7 +210,7 @@ func TestLeaverRoutes(t *testing.T) {
 			t.Errorf("shared: %d %s", shared.status, shared.raw)
 		}
 		e.want("Ada opens it now", e.send(ada, "GET", one, ""), 200, "")
-		e.want("enabled", change("PATCH", "", `{"active":true}`), 200, "")
+		e.want("enabled", change("PATCH", "", `{"active":true,"password":"`+adaPass+`"}`), 200, "")
 		e.want("Vic is back", e.send(vic, "POST", authPasswordPath, signInBody(vicMail, vicPass)), 200, "")
 		two := board("Two")
 		e.want("disabled again", change("PATCH", "", `{"active":false}`), 200, "")

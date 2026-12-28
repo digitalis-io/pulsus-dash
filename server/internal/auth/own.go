@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -79,51 +80,63 @@ func (p *proof) holds(ctx context.Context, tx *store.OrgTx) (bool, error) {
 	return found && pw.Active && pw.TemporaryUntil == nil && pw.Version == p.version, err
 }
 
-// reach is who can do what an administrator can: the active administrators, each with the end of a temporary password or nil for one of their
-// own, and the live tokens that act as one.
-type reach struct {
-	users  map[uuid.UUID]*time.Time
-	tokens map[uuid.UUID]bool
+// access is what everybody may do: each person, and each live token, whose own role and its owner's count together.
+type access struct {
+	people map[uuid.UUID]person
+	tokens map[uuid.UUID]int // by the lower role, as its place in core.Roles
 }
 
-func reachOf(ctx context.Context, tx *store.OrgTx) (reach, error) {
-	r := reach{users: map[uuid.UUID]*time.Time{}, tokens: map[uuid.UUID]bool{}}
+type person struct {
+	role   int // its place in core.Roles
+	active bool
+	until  *time.Time // of a temporary password
+}
+
+func accessOf(ctx context.Context, tx *store.OrgTx) (access, error) {
+	x := access{people: map[uuid.UUID]person{}, tokens: map[uuid.UUID]int{}}
 	us, err := tx.Users(ctx)
 	if err != nil {
-		return r, err
+		return x, err
 	}
 	until, err := tx.TemporaryPasswords(ctx)
 	if err != nil {
-		return r, err
+		return x, err
 	}
 	for _, u := range us {
-		if u.Active && u.Role == core.RoleAdmin {
-			r.users[u.ID] = nil
-			if t, ok := until[u.ID]; ok {
-				r.users[u.ID] = &t
-			}
+		p := person{role: slices.Index(core.Roles, u.Role), active: u.Active}
+		if t, ok := until[u.ID]; ok {
+			p.until = &t
 		}
+		x.people[u.ID] = p
 	}
 	ts, err := tx.Tokens(ctx)
 	for _, v := range ts {
-		if v.State == core.TokenLive && v.EffectiveRole == core.RoleAdmin {
-			r.tokens[v.ID] = true
+		if v.State == core.TokenLive {
+			x.tokens[v.ID] = slices.Index(core.Roles, v.EffectiveRole)
 		}
 	}
-	return r, err
+	return x, err
 }
 
-// grewSince reports an administrator, or a token that acts as one, who wasn't there before, or one who got a new temporary password since. A password
-// of somebody's own is no growth: people choose theirs at any time, beside this change.
-func (r reach) grewSince(before reach) bool {
-	for id, until := range r.users {
-		was, there := before.users[id]
-		if !there || until != nil && (was == nil || !was.Equal(*until)) {
+// asks is the rule: whether what was done since before gives somebody access or more of it, or takes an administrator's away.
+//
+// Taking it away counts, since whoever repairs that gives it back: with a stolen session somebody could disable an administrator, or lower them,
+// and wait. A temporary password is a new one for somebody else, while an own one is what its owner chose, at any time, beside this change.
+func (now access) asks(before access) bool {
+	admin := slices.Index(core.Roles, core.RoleAdmin)
+	for id, p := range now.people {
+		was, there := before.people[id]
+		switch {
+		case !there, p.role > was.role, p.active && !was.active:
+			return true
+		case p.until != nil && (was.until == nil || !was.until.Equal(*p.until)):
+			return true
+		case was.role == admin && (p.role != admin || was.active && !p.active):
 			return true
 		}
 	}
-	for id := range r.tokens {
-		if !before.tokens[id] {
+	for id, role := range now.tokens {
+		if was, there := before.tokens[id]; !there || role > was {
 			return true
 		}
 	}
@@ -133,8 +146,8 @@ func (r reach) grewSince(before reach) bool {
 // changing is the one way to change users, service accounts and tokens: one at a time in the organisation, so that administrators who change
 // each other don't end in a deadlock. The lock comes before all others.
 //
-// It holds the one rule of what needs the caller's own password: whatever leaves somebody else with an administrator's access who had none, or gives
-// an administrator a new password (ErrPasswordRequired). It compares what f has done with what there was, so no caller has to remember it, and
+// It holds the one rule of what needs the caller's own password: whatever gives somebody else access or more of it, or takes an administrator's
+// away (ErrPasswordRequired). It compares what f has done with what there was, so no caller has to remember it, and
 // a new one can't forget it. Commands are free of it: whoever runs one has the database. With p the password has to be the same still
 // when f has run, which holds the row of its user (admins, OrgTx.AddToken).
 func (s *Service) changing(ctx context.Context, by core.Actor, p *proof, f func(context.Context, *store.OrgTx) error) error {
@@ -146,15 +159,15 @@ func (s *Service) changing(ctx context.Context, by core.Actor, p *proof, f func(
 			return f(ctx, tx)
 		}
 		if p == nil {
-			before, err := reachOf(ctx, tx)
+			before, err := accessOf(ctx, tx)
 			if err != nil {
 				return err
 			}
 			if err := f(ctx, tx); err != nil {
 				return err
 			}
-			after, err := reachOf(ctx, tx)
-			if err == nil && after.grewSince(before) {
+			after, err := accessOf(ctx, tx)
+			if err == nil && after.asks(before) {
 				err = ErrPasswordRequired
 			}
 			return err

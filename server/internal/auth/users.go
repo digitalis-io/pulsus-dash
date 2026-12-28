@@ -182,6 +182,14 @@ func (s *Service) views(ctx context.Context, tx *store.OrgTx, by core.Actor) ([]
 	if err != nil {
 		return nil, err
 	}
+	events, err := tx.UserEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	of := map[uuid.UUID][]store.UserEvent{}
+	for _, e := range events {
+		of[e.User] = append(of[e.User], e)
+	}
 	own := make(map[uuid.UUID]bool, len(ids))
 	for _, id := range ids {
 		own[id] = true
@@ -189,6 +197,7 @@ func (s *Service) views(ctx context.Context, tx *store.OrgTx, by core.Actor) ([]
 	out, able := make([]core.UserView, 0, len(us)), 0
 	for _, u := range us {
 		v := core.UserView{User: u, Password: core.PasswordExpired, Boards: boards[u.ID]}
+		v.PasswordResetAt, v.ResetWhileAway = resetOf(u, of[u.ID])
 		if t, ok := until[u.ID]; ok {
 			v.TemporaryUntil = &t
 			if now.Before(t) {
@@ -212,6 +221,37 @@ func (s *Service) views(ctx context.Context, tx *store.OrgTx, by core.Actor) ([]
 		}
 	}
 	return out, nil
+}
+
+// resetOf reads core.UserView's PasswordResetAt and ResetWhileAway from a user's events, the newest first. It goes back from how they are now.
+func resetOf(u core.User, events []store.UserEvent) (*time.Time, bool) {
+	var reset, disabled, admin time.Time // admin: when they stopped being an active administrator
+	isAdmin := func(role string, active bool) bool { return active && role == core.RoleAdmin }
+	role, active := u.Role, u.Active
+	for _, e := range events {
+		if e.Reset && reset.IsZero() {
+			reset = e.At
+		}
+		wasRole, wasActive := role, active
+		if e.OldRole != "" {
+			wasRole = e.OldRole
+		}
+		if e.Active != nil {
+			wasActive = !*e.Active
+			if wasActive && !u.Active && disabled.IsZero() {
+				disabled = e.At
+			}
+		}
+		if admin.IsZero() && !isAdmin(u.Role, u.Active) && isAdmin(wasRole, wasActive) {
+			admin = e.At
+		}
+		role, active = wasRole, wasActive
+	}
+	if reset.IsZero() {
+		return nil, false
+	}
+	// Without the event of the disabling it is older than the log, and so than the reset.
+	return &reset, !u.Active && reset.After(disabled) || !admin.IsZero() && reset.After(admin)
 }
 
 // view is one user, as views has them.

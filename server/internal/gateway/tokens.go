@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -151,17 +152,33 @@ func (a *tokenRoutes) id(w http.ResponseWriter, r *http.Request, missing error) 
 	return id, true
 }
 
+// onlyQuery reads the query, or answers 400 for a parameter that isn't among names or comes twice: a program that mistypes one mustn't take the
+// whole list for what it looked for.
+func onlyQuery(w http.ResponseWriter, r *http.Request, names ...string) (url.Values, bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	for k, vs := range q {
+		if len(vs) > 1 || !slices.Contains(names, k) {
+			err = errors.New("unknown or twice")
+		}
+	}
+	if err != nil {
+		WriteError(w, http.StatusBadRequest, api.Invalid, "a query parameter is unknown, malformed or there twice")
+		return nil, false
+	}
+	return q, true
+}
+
 // accounts lists them all, or with ?name= the one that the name means, if there is one.
 func (a *tokenRoutes) accounts(w http.ResponseWriter, r *http.Request) {
 	by, ok := a.caller(w, r)
 	if !ok {
 		return
 	}
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(q["name"]) > 1 {
-		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
+	q, ok := onlyQuery(w, r, "name")
+	if !ok {
 		return
 	}
+	var err error
 	var as []core.ServiceAccount
 	if q.Has("name") {
 		var one core.ServiceAccount
@@ -310,6 +327,9 @@ func (a *tokenRoutes) all(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, ok := onlyQuery(w, r); !ok {
+		return
+	}
 	vs, err := a.d.Auth.Tokens(r.Context(), by)
 	if err != nil {
 		a.fail(w, r, "list tokens", err)
@@ -321,6 +341,9 @@ func (a *tokenRoutes) all(w http.ResponseWriter, r *http.Request) {
 func (a *tokenRoutes) mine(w http.ResponseWriter, r *http.Request) {
 	by, ok := a.caller(w, r)
 	if !ok {
+		return
+	}
+	if _, ok := onlyQuery(w, r); !ok {
 		return
 	}
 	vs, err := a.d.Auth.MyTokens(r.Context(), by)

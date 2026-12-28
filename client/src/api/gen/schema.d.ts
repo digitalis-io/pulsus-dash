@@ -181,7 +181,7 @@ export interface paths {
         put?: never;
         /**
          * Add a user with a temporary password
-         * @description Adds an active user with a temporary password, valid 72 h, which is in this one answer only. For an administrator the caller's own password is needed. Hand-written handler; excluded from server generation.
+         * @description Adds an active user with a temporary password, valid 72 h, which is in this one answer only. The caller's own password is needed. Hand-written handler; excluded from server generation.
          */
         post: operations["addUser"];
         delete?: never;
@@ -205,7 +205,7 @@ export interface paths {
         head?: never;
         /**
          * Change a user's name or role, or disable them
-         * @description Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. When it makes the user an active administrator the caller's own password is needed. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
+         * @description Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. The caller's own password is needed for a higher role, for enabling somebody, and for lowering or disabling an administrator. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
          */
         patch: operations["editUser"];
         trace?: never;
@@ -221,7 +221,7 @@ export interface paths {
         put?: never;
         /**
          * Give a user a new temporary password
-         * @description Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions, revokes their own access tokens and forgets their failed sign-ins. For an active administrator the caller's own password is needed; else there need be no body. Hand-written handler; excluded from server generation.
+         * @description Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions, revokes their own access tokens and forgets their failed sign-ins. The caller's own password is needed. Hand-written handler; excluded from server generation.
          */
         post: operations["resetUserPassword"];
         delete?: never;
@@ -313,7 +313,7 @@ export interface paths {
         head?: never;
         /**
          * Change a service account, or disable it
-         * @description Changes the name, the role or whether it is active, when If-Match equals the etag; what is absent stays. An account is never deleted: disabling it revokes its tokens for good, and it keeps its name. Enabling it brings back no token. The caller's own password is needed to make it an administrator while it has a live token with that role. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
+         * @description Changes the name, the role or whether it is active, when If-Match equals the etag; what is absent stays. An account is never deleted: disabling it revokes its tokens for good, and it keeps its name. Enabling it brings back no token. The caller's own password is needed when that lets a live token of it do more. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
          */
         patch: operations["editServiceAccount"];
         trace?: never;
@@ -2289,6 +2289,13 @@ export interface components {
              * @description How many boards they have in Personal, all that anybody else learns of them; absent for none
              */
             personalBoards?: number;
+            /**
+             * Format: date-time
+             * @description When somebody else last gave them a new password, as far back as the audit log goes; absent for never
+             */
+            passwordResetAt?: string;
+            /** @description That was while they were disabled, as they are now, or since they were last an administrator, which they are not now. Absent for no */
+            resetWhileAway?: boolean;
             /** @description The value of If-Match without its quotes */
             etag: string;
         };
@@ -2307,7 +2314,7 @@ export interface components {
             email: string;
             name: string;
             role: components["schemas"]["UserRole"];
-            password?: components["schemas"]["OwnPassword"];
+            password: components["schemas"]["OwnPassword"];
         };
         UserEdit: {
             name?: string;
@@ -2316,7 +2323,7 @@ export interface components {
             password?: components["schemas"]["OwnPassword"];
         };
         PasswordReset: {
-            password?: components["schemas"]["OwnPassword"];
+            password: components["schemas"]["OwnPassword"];
         };
         TemporaryPassword: {
             user: components["schemas"]["User"];
@@ -2324,7 +2331,7 @@ export interface components {
             /** @description After a new password: the live tokens that this person made for service accounts. They go on working; absent for none */
             madeTokens?: components["schemas"]["Token"][];
         };
-        /** @description The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does */
+        /** @description The password of the caller, not of the user or account that is changed. Needed (400 password.required) for whatever gives somebody else access or more of it, or takes an administrator's away: adding or enabling somebody, a higher role, a new password, and lowering or disabling an administrator. A wrong one is 400 password.wrong and counts as a failed sign-in does */
         OwnPassword: string;
         ServiceAccount: {
             /**
@@ -7349,7 +7356,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["PasswordReset"];
             };
@@ -7608,7 +7615,7 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceAccountList"];
                 };
             };
-            /** @description A malformed query */
+            /** @description A malformed or unknown query parameter, or service_accounts.name for what no account can be called */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8010,6 +8017,15 @@ export interface operations {
                     "application/json": components["schemas"]["TokenList"];
                 };
             };
+            /** @description There is a query parameter; these lists take none */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token */
             403: {
                 headers: {
@@ -8111,6 +8127,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenList"];
+                };
+            };
+            /** @description There is a query parameter; these lists take none */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description There is no session */

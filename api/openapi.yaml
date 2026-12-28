@@ -133,7 +133,7 @@ paths:
       x-permission: user.manage
       security: [{ session: [] }]
       tags: [users]
-      description: 'Adds an active user with a temporary password, valid 72 h, which is in this one answer only. For an administrator the caller''s own password is needed. Hand-written handler; excluded from server generation.'
+      description: 'Adds an active user with a temporary password, valid 72 h, which is in this one answer only. The caller''s own password is needed. Hand-written handler; excluded from server generation.'
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UserNew' } } } }
       responses:
         '201': { description: Added, headers: { ETag: { description: Strong entity tag, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/TemporaryPassword' } } } }
@@ -150,7 +150,7 @@ paths:
       x-permission: user.manage
       security: [{ session: [] }]
       tags: [users]
-      description: Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. When it makes the user an active administrator the caller's own password is needed. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
+      description: Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. The caller's own password is needed for a higher role, for enabling somebody, and for lowering or disabling an administrator. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: If-Match, in: header, required: false, schema: { type: string } }
@@ -172,11 +172,11 @@ paths:
       x-permission: user.manage
       security: [{ session: [] }]
       tags: [users]
-      description: Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions, revokes their own access tokens and forgets their failed sign-ins. For an active administrator the caller's own password is needed; else there need be no body. Hand-written handler; excluded from server generation.
+      description: Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions, revokes their own access tokens and forgets their failed sign-ins. The caller's own password is needed. Hand-written handler; excluded from server generation.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: If-Match, in: header, required: false, schema: { type: string } }
-      requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordReset' } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordReset' } } } }
       responses:
         '200': { description: The user and the password, headers: { ETag: { description: Strong entity tag, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/TemporaryPassword' } } } }
         '400': { description: 'Malformed, a malformed If-Match, or password.required or password.wrong at /password', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -238,7 +238,7 @@ paths:
         - { name: name, in: query, required: false, schema: { type: string } }
       responses:
         '200': { description: 'The accounts', content: { application/json: { schema: { $ref: '#/components/schemas/ServiceAccountList' } } } }
-        '400': { description: 'A malformed query', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'A malformed or unknown query parameter, or service_accounts.name for what no account can be called', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'The database doesn''t answer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -279,7 +279,7 @@ paths:
       x-permission: user.manage
       security: [{ session: [] }]
       tags: [tokens]
-      description: 'Changes the name, the role or whether it is active, when If-Match equals the etag; what is absent stays. An account is never deleted: disabling it revokes its tokens for good, and it keeps its name. Enabling it brings back no token. The caller''s own password is needed to make it an administrator while it has a live token with that role. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.'
+      description: 'Changes the name, the role or whether it is active, when If-Match equals the etag; what is absent stays. An account is never deleted: disabling it revokes its tokens for good, and it keeps its name. Enabling it brings back no token. The caller''s own password is needed when that lets a live token of it do more. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.'
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: If-Match, in: header, required: false, schema: { type: string } }
@@ -326,6 +326,7 @@ paths:
       description: 'Every token of people and service accounts by expiry; one that ended stays for 90 days. The secrets aren''t stored. Hand-written handler; excluded from server generation.'
       responses:
         '200': { description: 'The tokens', content: { application/json: { schema: { $ref: '#/components/schemas/TokenList' } } } }
+        '400': { description: 'There is a query parameter; these lists take none', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'The database doesn''t answer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -356,6 +357,7 @@ paths:
       description: 'The tokens of the signed-in person by expiry; one that ended stays for 90 days. Hand-written handler; excluded from server generation.'
       responses:
         '200': { description: 'The tokens', content: { application/json: { schema: { $ref: '#/components/schemas/TokenList' } } } }
+        '400': { description: 'There is a query parameter; these lists take none', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '401': { description: 'There is no session', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'hint.reason token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -2155,6 +2157,8 @@ components:
         createdAt: { type: string, format: date-time }
         lastSignInAt: { type: string, format: date-time, description: Absent before the first sign-in }
         personalBoards: { type: integer, format: int64, description: 'How many boards they have in Personal, all that anybody else learns of them; absent for none' }
+        passwordResetAt: { type: string, format: date-time, description: 'When somebody else last gave them a new password, as far back as the audit log goes; absent for never' }
+        resetWhileAway: { type: boolean, description: 'That was while they were disabled, as they are now, or since they were last an administrator, which they are not now. Absent for no' }
         etag: { type: string, description: The value of If-Match without its quotes }
     UserBoards:
       type: object
@@ -2169,13 +2173,13 @@ components:
     UserNew:
       type: object
       additionalProperties: false
-      required: [email, name, role]
+      required: [email, name, role, password]
       properties: { email: { type: string }, name: { type: string }, role: { $ref: '#/components/schemas/UserRole' }, password: { $ref: '#/components/schemas/OwnPassword' } }
     UserEdit:
       type: object
       additionalProperties: false
       properties: { name: { type: string }, role: { $ref: '#/components/schemas/UserRole' }, active: { type: boolean }, password: { $ref: '#/components/schemas/OwnPassword' } }
-    PasswordReset: { type: object, additionalProperties: false, properties: { password: { $ref: '#/components/schemas/OwnPassword' } } }
+    PasswordReset: { type: object, additionalProperties: false, required: [password], properties: { password: { $ref: '#/components/schemas/OwnPassword' } } }
     TemporaryPassword:
       type: object
       additionalProperties: false
@@ -2184,7 +2188,7 @@ components:
         user: { $ref: '#/components/schemas/User' }
         temporaryPassword: { type: string }
         madeTokens: { type: array, items: { $ref: '#/components/schemas/Token' }, description: 'After a new password: the live tokens that this person made for service accounts. They go on working; absent for none' }
-    OwnPassword: { type: string, description: 'The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does' }
+    OwnPassword: { type: string, description: 'The password of the caller, not of the user or account that is changed. Needed (400 password.required) for whatever gives somebody else access or more of it, or takes an administrator''s away: adding or enabling somebody, a higher role, a new password, and lowering or disabling an administrator. A wrong one is 400 password.wrong and counts as a failed sign-in does' }
     ServiceAccount:
       type: object
       additionalProperties: false
