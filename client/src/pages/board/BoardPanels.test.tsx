@@ -131,6 +131,9 @@ describe('panel runs', () => {
         expect(panelOf(title), title).toHaveAttribute('data-panel-vis', kind);
       });
     }
+    // A stat writes its value with the unit, so its title has the room (a line's axis hasn't).
+    expect(within(panelOf('Counter')).getByText('in /s')).toBeInTheDocument();
+    expect(within(panelOf('Counter stat')).queryByText('in /s')).toBeNull();
     await waitFor(() => {
       expect(lastData(t, 'Histogram')?.kind).toBe('heatmap');
     });

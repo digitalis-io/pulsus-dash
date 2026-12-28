@@ -598,7 +598,7 @@ discarded the drawing while the tile was off screen does not leave it blank. Wit
 - a **state chip** in the panel's header: the state of the value (OK when it crosses no threshold,
   Unknown when there is no value);
 - the **threshold text** under it: the threshold the value crossed, in its state's colour, or else
-  the next threshold it would reach, muted.
+  the next threshold it would reach, muted. A tile too low for it leaves it out.
 
 The number and its trend shine in one colour: the state's with thresholds, else the panel's own. **Colour**
 in the panel editor's stat options chooses how it is used:
