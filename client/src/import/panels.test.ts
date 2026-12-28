@@ -635,3 +635,63 @@ describe('settings of single tiles and bars', () => {
     expect(said(report)).toEqual([['overrideDropped', 'displayName']]);
   });
 });
+
+// #888 part D1: the series overrides of the old graph as styles that v34 holds.
+describe('an old graph: the styles of its series', () => {
+  const graph = async (more: object) => {
+    const { spec, report } = await convert(panel('graph', [target('A', 'x')], more));
+    const { fields, axes, options } = spec.panels[0]?.vis ?? {};
+    return { fields, axes, options, notes: report.panels[0]?.notes ?? [] };
+  };
+  const own = async (o: object, more: object = {}) => {
+    const got = await graph({ ...more, seriesOverrides: [{ alias: 'a', ...o }] });
+    return [got.fields?.overrides?.[0]?.set.style, ...got.notes.map((n) => n.code)];
+  };
+
+  it.each<[object, object, object]>([
+    [{ transform: 'negative-Y' }, {}, { transform: 'negativeY' }],
+    [{ stack: false }, { stack: true }, { stack: 'none' }],
+    [{ stack: 'B' }, {}, { stack: 'normal', stackGroup: 'B' }],
+    [{ fill: 0 }, {}, { fillOpacity: 0 }],
+    [{ fill: 3, linewidth: 2 }, {}, { fillOpacity: 30, lineWidth: 2 }],
+    [{ dashes: true, spaceLength: 4 }, {}, { lineStyle: 'dash', dash: [10, 4] }],
+    [{ dashes: false }, { dashes: true }, { lineStyle: 'solid' }],
+    [{ points: true, pointradius: 3 }, {}, { showPoints: 'always', pointSize: 6 }],
+    [{ bars: true, lines: false }, {}, { drawStyle: 'bars', fillOpacity: 100, lineWidth: 0 }],
+    [{ lines: true }, { lines: false, points: true }, { drawStyle: 'line', lineWidth: 1 }],
+  ])('%j', async (o, more, style) => {
+    expect(await own(o, more)).toEqual([style]);
+  });
+
+  it('what the source has no place for stays named', async () => {
+    expect(await own({ zindex: 3 })).toEqual([undefined, 'overrideDropped']);
+    expect(await own({ transform: 'constant' })).toEqual([undefined, 'overrideValues']);
+  });
+
+  it('an override without a name is none', async () => {
+    const got = await graph({ seriesOverrides: [{ alias: '', transform: 'negative-Y' }] });
+    expect([got.fields?.overrides, got.notes]).toEqual([undefined, []]);
+  });
+
+  it('dashes of the panel', async () => {
+    const got = await graph({ dashes: true, dashLength: 5 });
+    expect(got.options).toMatchObject({ lineStyle: 'dash', dash: [5, 10] });
+    expect(got.notes).toEqual([]);
+  });
+
+  it('decimals of an axis: its own, and of the values where the panel has none', async () => {
+    const yaxes = [
+      { format: 'short', decimals: 0 },
+      { format: 'short', decimals: 3 },
+    ];
+    const one = await graph({ yaxes });
+    expect([one.axes, one.fields]).toEqual([
+      { left: { decimals: 0 } },
+      { defaults: { decimals: 0 } },
+    ]);
+    const two = await graph({ yaxes, decimals: 2, seriesOverrides: [{ alias: 'a', yaxis: 2 }] });
+    expect(two.axes).toEqual({ left: { decimals: 0 }, right: { decimals: 3 } });
+    expect(two.fields?.defaults).toEqual({ decimals: 2 });
+    expect(two.notes).toEqual([]);
+  });
+});

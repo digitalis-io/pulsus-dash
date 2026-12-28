@@ -8,10 +8,13 @@ import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, PanelSpec, PlannedQuery } from '../api/types';
 import { logPanelPath } from '../boards/logPath';
 import { panelQueries } from '../boards/panelQueries';
-import { panelView } from '../boards/panelRun';
+import { panelView, type PanelOutcome } from '../boards/panelRun';
 import type { PanelStream } from '../boards/panelRun';
 import type { PanelRun } from '../boards/usePanelRun';
+import { draftFromPanel, visibleValues } from '../alerts/fromPanel';
+import { emptyDraft } from '../alerts/draft';
 import type { ExploreResult } from '../vis/autovis';
+import { drawnOf } from '../vis/style';
 import { convertBoard, type Answers } from './convert';
 import { promShape } from './promShape';
 import { readSource } from './read';
@@ -197,5 +200,113 @@ describe('every kind of the source with every kind of answer', () => {
     expect(got?.p.vis.kind).toBe('logs');
     expect(got?.report?.verdict).toBe('approximated');
     expect(got?.report?.notes.map((n) => n.code)).toContain('kindChanged');
+  });
+});
+
+/** #888 part D1: what the source mirrors below zero is there here too, and is read as it is. */
+describe('a mirrored series', () => {
+  const completeness1 = completeness;
+  const series = ['in', 'sent a', 'sent b'].map((a, k) => ({
+    key: a,
+    labels: { a },
+    timestamps: Float64Array.of(0, 15_000),
+    values: Float64Array.of(k + 1, k + 1),
+  }));
+  const result: ExploreResult = {
+    kind: 'series',
+    source: 'range',
+    series,
+    stepMs: 15_000,
+    completeness: completeness1,
+  };
+  const outcome = { key: [], planned, result } as unknown as PanelOutcome;
+
+  async function drawn(more: object) {
+    const [got] = await panels({
+      title: 'T',
+      schemaVersion: 39,
+      panels: [
+        {
+          id: 1,
+          title: 'P',
+          type: 'graph',
+          datasource: { type: 'prometheus' },
+          targets: [{ refId: 'A', expr: 'sum by (a) (x)', legendFormat: '{{a}}' }],
+          legend: { show: true, values: true, current: true },
+          tooltip: { shared: true },
+          seriesOverrides: [{ alias: '/sent/', transform: 'negative-Y' }],
+          ...more,
+        },
+      ],
+    });
+    const p = got?.p as DataPanelSpec;
+    const view = panelView({ ...BASE, text: 'x', outcome }, p.vis, p.title);
+    if (view.kind !== 'frame' || view.data.kind !== 'series') throw new Error(view.kind);
+    const out = drawnOf(view.data.series, view.spec);
+    const last = (xs: readonly { values: Float64Array }[]) => xs.map((s) => s.values.at(-1));
+    return {
+      p,
+      report: got?.report,
+      names: view.data.series.map((s) => s.name ?? s.labels['a']),
+      tops: last(out.series),
+      read: out.raw.map((r) => r.at(-1)),
+      legend: last(view.data.series),
+    };
+  }
+
+  it('is below zero, with its own value in the tooltip and the legend', async () => {
+    const got = await drawn({});
+    expect(got.tops).toEqual([1, -2, -3]);
+    expect(got.read).toEqual([1, 2, 3]);
+    expect(got.legend).toEqual([1, 2, 3]);
+    expect(got.report?.verdict).toBe('exact');
+    expect(got.report?.notes).toEqual([]);
+  });
+
+  it('is stacked downwards from zero', async () => {
+    const got = await drawn({ stack: true });
+    expect(got.tops).toEqual([1, -2, -5]);
+    expect(got.read).toEqual([1, 2, 3]);
+    expect(got.report?.verdict).toBe('exact');
+  });
+
+  it('has shares of its own: 100 % on each side of zero', async () => {
+    const got = await drawn({ stack: true, percentage: true });
+    expect(got.tops).toEqual([100, -40, -100]);
+    expect(got.report?.verdict).toBe('exact');
+  });
+
+  it('a limit of the axis is that of the drawn values, as in the source', async () => {
+    const got = await drawn({ yaxes: [{ format: 'short', min: '0', max: '9' }, {}] });
+    expect(got.p.vis.fields?.defaults).toEqual({ min: 0, max: 9 });
+    expect(got.report?.verdict).toBe('exact');
+  });
+
+  it('a threshold below zero is about a mirrored series: said', async () => {
+    const at = (value: number) => ({
+      thresholds: [{ value, op: 'gt', colorMode: 'critical', line: true }],
+    });
+    const said = async (v: number) =>
+      (await drawn(at(v))).report?.notes.map((n) => n.args?.['what']);
+    expect(await said(-5)).toContain('thresholds below zero of mirrored series');
+    expect(await said(5)).not.toContain('thresholds below zero of mirrored series');
+  });
+
+  it('an alert made from it watches the real value', async () => {
+    const { p } = await drawn({});
+    expect(visibleValues(outcome, 'A', 'sent b')).toEqual([3, 3]);
+    const draft = draftFromPanel(
+      emptyDraft('demo', 'demo', 'payments'),
+      {
+        board: { uid: 'u', title: 'T', version: 1 },
+        panel: p,
+        stepMs: 15_000,
+        vars: new Map(),
+        filters: [],
+      },
+      { window: { fromMs: 0, toMs: 1 }, threshold: 3 },
+    );
+    expect(draft.queries.map((q) => q.text)).toEqual(['sum by (a) (x)']);
+    expect(draft.condition).toMatchObject({ op: 'above', value: '3' });
   });
 });
