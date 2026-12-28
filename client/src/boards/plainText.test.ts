@@ -5,7 +5,7 @@ import { plainText } from './plainText';
 describe('unit:panel-description plain text', () => {
   it.each([
     ['# Errors', 'Errors'],
-    ['###### Six\n####### seven', 'Six ####### seven'],
+    ['###### Six\n####### seven', 'Six\n####### seven'],
     ['> > quoted\n>so', 'quoted so'],
     ['> # both', 'both'],
     ['#1 cause of C# errors', '#1 cause of C# errors'],
@@ -18,8 +18,14 @@ describe('unit:panel-description plain text', () => {
     ['![chart](https://a.test/x.png)', 'chart'],
     ['[![chart](x.png)](https://a.test)', 'chart'],
     ['[r](<https://a.test/a b>)', 'r'],
-    ['Run\n```sh\nmake *all*\n```\nthen', 'Run make all then'],
-    ['one\r\ntwo\rthree\n\nfour', 'one two three four'],
+    ['Run\n```sh\nmake *all*\n```\nthen', 'Run\nmake all\nthen'],
+    ['one\r\ntwo\rthree\n\nfour', 'one two three\nfour'],
+    [
+      'Above:\n- `300 ms`: [runbook](https://a.test)\n  * 1 s: page\n    somebody\n\n> later',
+      'Above:\n• 300 ms: runbook\n• 1 s: page somebody\nlater',
+    ],
+    ['1. one\n2) two', '1. one\n2) two'],
+    ['# Errors\nof checkout\n> and\n> more\nend', 'Errors\nof checkout\nand more\nend'],
   ])('%j is %j', (md, text) => {
     expect(plainText(md)).toBe(text);
   });

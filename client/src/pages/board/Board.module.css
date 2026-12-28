@@ -572,6 +572,10 @@
   overflow-wrap: anywhere;
 }
 
+.aboutText[data-about-text='plain'] {
+  white-space: pre-line;
+}
+
 .aboutText:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: calc(0px - var(--size-focus-ring));

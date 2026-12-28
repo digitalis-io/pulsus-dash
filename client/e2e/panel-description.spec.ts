@@ -156,7 +156,7 @@ test.describe('e2e:panel-description (fake)', () => {
       // Pointer: the hint, then the text.
       await button.hover();
       const hint = page.getByRole('tooltip');
-      await expect(hint).toHaveText('The 95th percentile, see runbook - over 300 ms: look');
+      await expect(hint).toHaveText('The 95th percentile, see runbook • over 300 ms: look');
       expect((await hint.boundingBox())?.width ?? 999).toBeLessThanOrEqual(320);
       expect(await topmost(button), mode).toBe(true);
       await button.click();

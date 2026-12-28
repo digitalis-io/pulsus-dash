@@ -26,6 +26,7 @@
   max-width: calc(var(--space-16) * 5);
   line-height: var(--space-4);
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 /* Beside a list: a sentence or a long path in short lines. */
