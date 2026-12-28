@@ -151,7 +151,10 @@ white, grey and black are none. A series' colour is an override; neighbours that
 escaped pattern for each of our colours, or several where 200 characters don't hold them. An old graph's colours by series name go before its overrides,
 which win in the source too. One colour for a whole panel is a stat's `defaults.colour`, and on a line, bar gauge, bar chart and pie an override of all numbers; a stat whose
 figures are in the text's colour has `colourMode: 'none'`. Said and not written: a colour without a hue, a scheme, a red, orange or yellow on a stat, and
-every colour where thresholds are in force on tiles, bars or slices, since a state wins here. Several colours of the source that are
+every colour where thresholds are in force on tiles, bars or slices, since a state wins here. An override that puts a field back on thresholds, a scheme or a colour with no
+place here takes away what was given to it before, the panel's one colour included, since no override here can (`mayMeet`); the states that
+thresholds would give it are lost, which is `overrideValues` (`color thresholds`) on every kind. Names are joined only where ours are the source's: on a line, or with a legend name, and never a
+name in label form. Over 32 overrides the colours go first, and are counted (`cutOverrides`). Several colours of the source that are
 one of ours are said once for each panel (`coloursShared`).
 
 **The legend** (`options.ts`). A time chart's (`chartLegendOf`): the place, the values as `columns`, and `sort`; what a board has by default isn't

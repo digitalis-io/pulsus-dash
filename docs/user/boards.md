@@ -1439,8 +1439,10 @@ only; other panels keep the series' usual colour.
 
 A choice from the legend is an override of that series by its name. Where two series have the same name, it goes by their labels.
 
-**Thresholds win.** With thresholds a tile, bar or slice has the colour of its state, green when it is healthy, so its own colour doesn't show. The editor says so
-under the colours. A line keeps its colour. When you set a line chart to be coloured by value or by thresholds, the lines follow that.
+**Thresholds win.** With thresholds a tile, bar or slice has the colour of its state, green when it is healthy, so its own colour doesn't show. On a stat whose
+colour is **None** only the trend line shows it. The editor says so
+under the colours. A line keeps its colour. When you set a line chart to be coloured by value or by thresholds, the lines follow that; only
+those on a second axis keep their colour.
 
 **On a Stat** there are five of the eight: Ochre, Coral and Olive would read as a warning over a whole tile. When you change a line panel to a stat, such
 a colour is set aside and comes back if you change back before you save.

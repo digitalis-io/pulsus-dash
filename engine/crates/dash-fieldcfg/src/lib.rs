@@ -476,8 +476,10 @@ fn placement(v: &Value) -> Option<AxisPlacement> {
 
 /// The index, 0..7, of a stored colour (T28-004): its token is `series-1` to `series-8`.
 fn colour_index(c: &Value) -> Option<u8> {
-    let n: u8 = c["token"].as_str()?.strip_prefix("series-")?.parse().ok()?;
-    (1..=8).contains(&n).then(|| n - 1)
+    let n = c["token"].as_str()?.strip_prefix("series-")?;
+    // One digit, as the validators take it: neither `01` nor `+1`.
+    let at = ["1", "2", "3", "4", "5", "6", "7", "8"].iter().position(|x| *x == n)?;
+    u8::try_from(at).ok()
 }
 
 /// Every field's resolved properties (TS `resolveFields`, T28-001): see the crate comment. `vis`

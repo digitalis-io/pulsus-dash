@@ -162,6 +162,7 @@ The most common reasons for "approximated", and what to do:
 Alert rules, permissions, snapshots, links and annotation queries of the board. Queries in SQL and of traces and profiles become
 text panels. Colours of single series come along as the nearest of the eight series
 colours ([A colour of its own](boards.md#a-colour-of-its-own)). The source has more colours than that: when several of them are one of ours, the report says how many and which.
-White, grey and black are not carried over.
+White, grey and black are not carried over. Where single series are coloured by thresholds
+and the rest of the panel isn't, those states are lost, and the panel counts as approximated.
 
 A panel's description comes along. The report says so when it had HTML, which isn't drawn, or was over 2,000 characters and is cut.

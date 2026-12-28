@@ -199,7 +199,7 @@ back when the kind returns; saving drops it.
 |---|---|---|
 | unit | `PanelUnit` (table below); unknown → `custom` with the source symbol (≤ 16 code points) or `none` | "unit X shown as Y" |
 | decimals, min, max, noValue, displayName | same keys (displayName's field variables → `{{label}}`) | unsupported variables |
-| colour fixed / named / hex | the series token nearest in hue (OKLab, either theme); the names of one token in one anchored pattern; white, grey and black: none | how many colours of the source share one of ours; one without a hue; on tiles under thresholds; red, orange and yellow on a stat |
+| colour fixed / named / hex | the series token nearest in hue (OKLab, either theme); the names of one token in one anchored pattern; white, grey and black: none | how many colours of the source share one of ours; one without a hue; on tiles under thresholds; red, orange and yellow on a stat; an override back on thresholds: no colour for its fields, its states lost (approximated) |
 | colour palette-classic, thresholds, scheme gradients | `palette`, `thresholds`, nearest `scheme` | the scheme used |
 | thresholds absolute / percentage | `vis.thresholds`, by the rules below; percentage → values when min and max are known or the unit is a percent, until `mode` percent (F-2) | a colour without a state; an edge of 0; steps left out |
 | mappings value / range / regex / special | T28-005 kinds | icons without a glyph |

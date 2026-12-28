@@ -259,8 +259,11 @@ test.describe('e2e:series-colour (fake)', () => {
     await d.getByRole('button', { name: 'Automatic' }).click();
     await expect.poll(() => rowColour(p, 'search')).toBe(own);
     await d.locator('[data-token="series-4"]').click();
-    await page.keyboard.press('Escape');
+    // The picker and the focus survive a save.
     await save(page);
+    await expect(d.getByRole('radio', { name: 'Magenta' })).toBeFocused();
+    await expect(d.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await page.keyboard.press('Escape');
     expect(await saved(request, 2)).toEqual({
       overrides: [
         {
@@ -269,6 +272,41 @@ test.describe('e2e:series-colour (fake)', () => {
         },
       ],
     });
+  });
+
+  test('a scrolled table: its header stays over the buttons', async ({ page, request }, info) => {
+    const names = Array.from({ length: 30 }, (_, i) => `pod-${String(i)}`);
+    await answerWith(page, () => ({ names, scale: 1 }));
+    await deleteBoard(request, uid);
+    uid = await createBoard(request, `Scroll ${info.project.name} ${crypto.randomUUID()}`, [
+      line('p-1', 'Below', [0, 0, 6, 9], { mode: 'table' }),
+      line('p-2', 'Beside', [6, 0, 6, 9], { mode: 'table', placement: 'right' }),
+    ]);
+    await page.goto(boardUrl(uid));
+    await drawn(page, 2);
+    await page.getByRole('button', { name: 'Edit board' }).click();
+    for (const title of ['Below', 'Beside']) {
+      const p = panel(page, title);
+      await expect(p.getByRole('button', { name: 'Colour of pod-0', exact: true })).toHaveCount(1);
+      const over = await p.getByRole('region').evaluate((wrap) => {
+        const head = wrap.querySelector('th')?.getBoundingClientRect();
+        const tops: (string | null)[] = [];
+        // Rows pass under the header a few pixels at a time.
+        for (let y = 4; y < 80; y += 4) {
+          wrap.scrollTop = y;
+          for (const b of wrap.querySelectorAll('[data-colour-of]')) {
+            const r = b.getBoundingClientRect();
+            const mid = r.y + r.height / 2;
+            if (head === undefined || mid < head.top + 1 || mid > head.bottom - 1) continue;
+            const at = document.elementFromPoint(r.x + r.width / 2, mid);
+            tops.push(at?.closest('th') ? 'header' : (at?.tagName ?? null));
+          }
+        }
+        return tops;
+      });
+      expect(over.length, title).toBeGreaterThan(5);
+      expect(new Set(over), title).toEqual(new Set(['header']));
+    }
   });
 
   test('in the panel editor: two rows where it is narrow, and where a colour does not show', async ({

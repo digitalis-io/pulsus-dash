@@ -157,7 +157,7 @@ in a stat's defaults. `COLOUR_TOKENS` are all of them, `tokensOf(kind)` those th
 
 | Where | How it gets there |
 |---|---|
-| A line | `applyLine` writes `seriesStyle[key].colour` on the seam, never into the data, so a change uploads no samples ([ADR-0094](../../designs/adr/0094-a-series-own-colour-is-on-the-seam.md)). It makes no style group, no second axis and no shape of a swatch |
+| A line | `applyLine` writes `seriesStyle[key].colour` on the seam, never into the data, so a change uploads no samples; a configuration of colours alone writes nothing else, no unit, format or side ([ADR-0094](../../designs/adr/0094-a-series-own-colour-is-on-the-seam.md)). It makes no style group, no second axis and no shape of a swatch |
 | Everything that draws or names a line's series | `seriesColourOf(spec, series)` (`engine/canvas2d/seriesColour.ts`): the given colour, else the level's or the key's. Canvas 2D's strokes, fills, points, bars, axis texts and hover rows; `legendRows(result, format, spec)` for the table, list and chips |
 | The GPU engine | `LineSpec.colours` (`SeriesColours`), read once from `seriesStyle`; every mark, right-axis text and hover row, in 2D, in the lanes and for a comparison's layers, asks `colours.of(series)` |
 | Tiles, bars, slices | `shownAs` (`vis/tileFields.ts`) sets `Mark.colourIndex`. A pie's chosen colours are given first, and its other slices choose among those left (`vis/pieColours.ts`) |
@@ -169,7 +169,7 @@ the colour. A gauge, a bullet and a table have no colour of their own.
 
 **From the legend.** In Edit mode, and in the editor's preview, `LegendSwatch` lies over each swatch of a time chart's legend: 24 px to press, a sibling of the
 row's button, placed by `--swatch-x`, so nothing moves between the modes. What it opens (`SeriesColourPicker`) is a chunk of its own, asked for as an edit starts. It is out of the tab order: the left arrow goes to it from its row, the right
-arrow back (`rowColourKeys`). Its popover changes the draft at once; Undo puts back the fields that the panel had when it opened. `seriesTarget` picks the
+arrow back (`rowColourKeys`). A save leaves it and its picker where they are. Its popover changes the draft at once; Undo puts back the fields that the panel had when it opened. `seriesTarget` picks the
 name that the override is stored under: the shown name; where another series has that, the label text; else it says why there is none (too long for a
 matcher, or another query's series with the same labels). `formatCards` stores it, as it does a table column's settings, after any
 override that would win over it. The colours' names are in `i18n/colourNames.ts`.
