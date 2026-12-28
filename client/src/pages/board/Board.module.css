@@ -641,6 +641,11 @@
   }
 }
 
+/* Lines of whole pixels, so that what stands under the field starts on one. */
+.descriptionField {
+  line-height: var(--space-4);
+}
+
 .descriptionHint {
   display: flex;
   justify-content: space-between;

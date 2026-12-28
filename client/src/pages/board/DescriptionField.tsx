@@ -30,7 +30,7 @@ export function DescriptionField(p: {
   const id = useId();
   const n = Array.from(p.value ?? '').length;
   return (
-    <div className={cx(styles['titleField'])}>
+    <div className={cx(styles['titleField'], styles['descriptionField'])}>
       <TextArea
         label={tp('editor.description')}
         value={p.value ?? ''}
