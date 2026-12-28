@@ -42,3 +42,8 @@
   color: var(--text);
   font-size: var(--font-size-sm);
 }
+
+.description {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}

@@ -24,13 +24,14 @@ it('sends the etag and only what changes', async () => {
     '"2"',
     '{"role":"viewer"}',
   ]);
-  await users.reset('u-ben', '3');
+  await users.reset('u-ben', '3', 'mine');
   const x = fetch.mock.lastCall?.[0];
   expect([x?.method, x?.url, x?.headers.get('If-Match')]).toEqual([
     'POST',
     'http://x.test/api/dash/v1/users/u-ben/password',
     '"3"',
   ]);
+  expect(await x?.text()).toBe('{"password":"mine"}');
   await users.shareBoards('u-ben', '4');
   await users.deleteBoards('u-ben', '5');
   expect(
@@ -44,7 +45,7 @@ it('sends the etag and only what changes', async () => {
 it('a stale etag brings the user as they are now; any other conflict its reason', async () => {
   const error = { code: 'conflict', message: 'x', hint: { reason: 'users.changed' } };
   const stale = api(409, { error, current: ben }).users;
-  await expect(stale.reset('u-ben', '1')).rejects.toBeInstanceOf(UserChangedError);
+  await expect(stale.reset('u-ben', '1', 'mine')).rejects.toBeInstanceOf(UserChangedError);
   await expect(stale.edit('u-ben', '1', {})).rejects.toMatchObject({ current: ben });
   const last = api(409, { error: { ...error, hint: { reason: 'users.last_admin' } } }).users;
   const e: unknown = await last.edit('u-ben', '1', {}).catch((x: unknown) => x);

@@ -180,6 +180,7 @@ func New(d Deps) http.Handler {
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
 	(&authRoutes{d: d}).mount(r)
 	(&userRoutes{d: d, deny: r.deny}).mount(r)
+	(&tokenRoutes{userRoutes{d: d, deny: r.deny}}).mount(r)
 	(&annotationRoutes{d: d}).mount(r)
 	(&ruleRoutes{d: d}).mount(r)
 	hr := &historyRoutes{d: d}

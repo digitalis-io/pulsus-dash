@@ -55,8 +55,8 @@ func sameOrigin(r *http.Request) bool {
 	return err == nil && u.Host != "" && u.Host == r.Host
 }
 
-// upgrade answers the upgrade: 503 without a hub, 403 feed.origin, 403 scope.restricted, 503
-// feed.full; else 101 and the socket.
+// upgrade answers the upgrade: 503 without a hub, 403 feed.origin, 429 token.feeds, 403 scope.restricted,
+// 503 feed.full; else 101 and the socket.
 func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 	if a.d.AlertFeed == nil || a.d.Org.IsZero() {
 		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
@@ -90,6 +90,15 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 			writeReqError(w, e)
 			return
 		}
+	}
+	if program {
+		leave, ok := a.d.Auth.EnterFeed(opened.token.ID)
+		if !ok {
+			a.d.Auth.TokenResult(ctx, "token.feeds", opened.token.ID, a.d.Auth.Proxies().Client(r), rcFrom(ctx).RequestID)
+			writeReqError(w, errTokenFeeds)
+			return
+		}
+		defer leave() // the socket is served until this returns
 	}
 	sess, err := a.d.AlertFeed.Open(ruleRC(ctx))
 	switch {

@@ -669,7 +669,7 @@ func TestAuthAudit(t *testing.T) {
 		s := node(t, tdb.AppURL, Options{})
 		x := mustSignIn(t, s, adaMail, adaPass)
 		_, _ = signIn(t, s, adaMail, wrong, home, "")
-		temporary, err := s.ResetPassword(itestCtx(t), core.Actor{Kind: core.ActorUser, ID: ada.ID}, ben, "req-1")
+		_, temporary, _, err := s.ResetUser(itestCtx(t), as(ada), own(ada, adaPass), ben.ID, viewOf(t, s, ada, ben.ID).Etag, "req-1")
 		if err != nil {
 			t.Fatal(err)
 		}

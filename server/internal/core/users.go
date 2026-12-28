@@ -79,6 +79,12 @@ type UserView struct {
 	Kept           string
 	// Boards is how many live boards they have in Personal: all an administrator learns of them.
 	Boards int64
+	// PasswordResetAt is when somebody else last gave them a new password, nil for never, as far back as the audit log goes. ResetWhileAway:
+	// that was while they were disabled as they are now, or since they were last an active administrator, who they aren't now.
+	PasswordResetAt *time.Time
+	ResetWhileAway  bool
+	// ResetByCaller: whoever asks did it.
+	ResetByCaller bool
 }
 
 // ErrSignInOn is a write for the local principal after sign-in was turned on; nothing was written.

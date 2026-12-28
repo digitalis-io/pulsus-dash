@@ -84,7 +84,7 @@ that had no answer is asked once more when the board is imported.
   isn't in the board or the report at all. False alarms are meant to happen. A secret in a link's path, or a short one without any sign,
   isn't recognised.
 - At most 500 variables are read (`variablesCut`).
-- Arguments of notes, and what the command prints, have no control characters. The command takes the cookie out of every message, and
+- Arguments of notes, and what the command prints, have no control characters. The command takes the cookie and whatever looks like an access token out of every message, and
   refuses one that no header can hold before it sends anything.
 - Text goes through `convertImportedText`, and is drawn by the sanitising renderer like any text panel.
 - `convert.fuzz.test.ts` changes the fixtures at random 5,000 times: each gives a valid board with every panel.

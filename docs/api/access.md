@@ -2,8 +2,8 @@
 
 Who may use the API, and how a script gets in. This is how it is today.
 
-**In short:** a script sends an access token with every request. Whoever runs the server makes one with a
-[command](../operations/access-tokens.md).
+**In short:** a script sends an access token with every request. An administrator makes one, over the API ([below](#make-service-accounts-and-tokens)) or with a
+[command](../operations/access-tokens.md) on the server. With sign-in on, everybody can also [make tokens of their own](#a-token-of-your-own).
 
 ## Which case is yours
 
@@ -26,7 +26,7 @@ The person who runs the server can turn sign-in on at any time. **Scripts withou
 
 ## Use an access token
 
-Ask whoever runs the server for a **service account** for your script, with the [lowest role](#roles) that is enough, and a token of it.
+Ask an administrator for a **service account** for your script, with the [lowest role](#roles) that is enough, and a token of it.
 They give you two things: the token, which begins with `pulsus_sa_`, and the id of the service account.
 
 Put both into a file that only you can read, as the two headers that every request sends. `api` from [Start here](start-here.md) reads it:
@@ -80,6 +80,7 @@ The [list of all operations](reference.md) says for each whether a token may cal
 | 403 | `token.not_allowed` | No token may do this | |
 | 403 | a permission such as `board.write` | The role doesn't allow it; `hint.request_access.role` names the one that does | Ask for a higher role |
 | 429 | `token.busy` | More than 20 requests with this token at once | Wait for `Retry-After` seconds, and send fewer at once |
+| 429 | `token.feeds` | 10 live feeds are open with this token on the server | Close one, or use another token |
 | 429 | `token.throttled` | Too many unknown tokens came from your address | Wait for `Retry-After` seconds |
 | 431 | `authorization.too_long` | `Authorization` has more than 66,000 characters | Look at the file |
 | 503 | none | The server can't check the token now | Wait for `Retry-After` seconds, or a few |
@@ -156,7 +157,130 @@ From now on `-b "$JAR"` sends the session. Send it instead of the file with the 
 curl -sS --fail-with-body -b "$JAR" "$PULSUSIX/api/dash/v1/version"
 ```
 
-**Sign out at the end.** Otherwise the session stays open for days, and the file opens it:
+### Make service accounts and tokens
+
+An administrator who is signed in can do this, with sign-in on. **No access token can**, whatever its role: whoever stole one could make more. So a job that runs by itself uses tokens, and a person makes them.
+The examples go on with the session from above:
+
+```sh
+me() { curl -sS --fail-with-body -b "$JAR" -H 'Content-Type: application/json' "$@"; }
+
+ACCOUNT=$(me "$PULSUSIX/api/dash/v1/service-accounts" --data-binary '{"name": "nightly report", "role": "viewer"}' | jq -r .id)
+```
+
+Find it again by its name, or read it by its id. Case makes no difference in a name:
+
+```sh
+me -G "$PULSUSIX/api/dash/v1/service-accounts" --data-urlencode 'name=Nightly report'
+me "$PULSUSIX/api/dash/v1/service-accounts/$ACCOUNT"
+```
+
+```json
+{"items": [{"id": "0197c1f0-5d1e-7a53-8f0b-2f6d3f1f9a01", "name": "nightly report", "role": "viewer", "active": true, "createdAt": "2026-12-28T12:00:00Z", "etag": "1"}]}
+{"id": "0197c1f0-5d1e-7a53-8f0b-2f6d3f1f9a01", "name": "nightly report", "role": "viewer", "active": true, "createdAt": "2026-12-28T12:00:00Z", "etag": "1"}
+```
+
+**A token needs your password once more**, though you are signed in: a stolen session must not become a token that lives for months. The answer has the token as `secret`, this once.
+This writes it straight into a file with the two headers, for the program:
+
+```sh
+read -rsp 'Your password: ' PASSWORD; echo
+printf '%s' "$PASSWORD" | jq -Rs '{name: "production", role: "viewer", expiresInDays: 30, password: .}' |
+  me "$PULSUSIX/api/dash/v1/service-accounts/$ACCOUNT/tokens" --data-binary @- |
+  jq -r '"Authorization: Bearer \(.secret)\nX-Pulsus-User: \(.token.owner.id)"' > report.headers
+unset PASSWORD
+curl -sS --fail-with-body -H @report.headers "$PULSUSIX/api/dash/v1/bootstrap" | jq .principal
+```
+
+```json
+{"id": "0197c1f0-5d1e-7a53-8f0b-2f6d3f1f9a01", "name": "nightly report", "email": "", "role": "viewer"}
+```
+
+- `expiresInDays` is 90 when it is missing, and 366 at most. The list of tokens says both numbers, as `defaultDays` and `maxDays`.
+- `role` is the most the token may do, and never above the account's. `effectiveRole` is what it may do now.
+
+See everybody's tokens, and end one:
+
+```sh
+TOKEN_ID=$(me "$PULSUSIX/api/dash/v1/tokens" | jq -r --arg a "$ACCOUNT" '.items[] | select(.owner.id == $a and .state == "live") | .id')
+me "$PULSUSIX/api/dash/v1/tokens" | jq --arg id "$TOKEN_ID" '.items[] | select(.id == $id)'
+me -X DELETE "$PULSUSIX/api/dash/v1/tokens/$TOKEN_ID"
+```
+
+```json
+{"id": "0197c1f0-8a00-7b11-9c3d-0f3b0a6b2f11", "name": "production", "owner": {"kind": "service_account", "id": "0197c1f0-5d1e-7a53-8f0b-2f6d3f1f9a01", "name": "nightly report"},
+ "role": "viewer", "effectiveRole": "viewer", "last4": "x7Qf", "createdAt": "2026-12-28T12:00:00Z",
+ "createdBy": {"kind": "user", "id": "01a2b6d4-3d35-7c43-9b0e-0f3b0a6b2f11", "name": "Ada Okafor"}, "expiresAt": "2027-01-27T12:00:00Z",
+ "lastUsedAt": "2026-12-28T12:00:01Z", "lastUsedIp": "192.0.2.10", "state": "live"}
+```
+
+Revoking holds within 2 seconds and for good, and doing it twice is no error. The secret is in no list: if it is lost, make another token and revoke this one.
+
+**Change an account** with its `etag` in `If-Match`. Only what you send changes. `"active": false` ends all its tokens for good:
+
+```sh
+ETAG=$(me "$PULSUSIX/api/dash/v1/service-accounts/$ACCOUNT" | jq -r .etag)
+me -X PATCH "$PULSUSIX/api/dash/v1/service-accounts/$ACCOUNT" -H "If-Match: \"$ETAG\"" --data-binary '{"active": false}' | jq '{active}'
+```
+
+```json
+{"active": false}
+```
+
+#### For Terraform and the like
+
+| The tool wants to | Do |
+|---|---|
+| Create | `POST`. The answer has `id` and `etag`; `Location` is its address |
+| Read | `GET` by id. 404: it never was there |
+| Find it by name (import) | `GET …?name=`: one item or none. 400 for a name that no account can have, and for any other parameter |
+| Update | `PATCH` with `If-Match` |
+| Delete | **There is no deletion.** So a destroy disables: `PATCH` with `{"active": false}`. The account stays, so that boards and the audit log keep its name, and **the name stays taken** |
+| Create it again after that | `POST` answers 409 `service_accounts.exists`, with the disabled account as `current`. Enable that one: `PATCH` its `id` with its `etag` and `{"active": true}`, and the role you want. Its old tokens stay ended |
+| A token | It can't be changed: make a second one, then revoke the first. After a request without an answer look in the list for its name, revoke that one and make another: its secret is lost |
+
+| Status | `hint.reason`, or the key in `fields` | Meaning |
+|---|---|---|
+| 400 | `service_accounts.name`, `service_accounts.role`; `tokens.name`, `tokens.role`, `tokens.expiry` | At the field that `pointer` names. `tokens.role` is also a role above the owner's |
+| 400 | `password.required`, `password.wrong` | Your own password is missing or wrong. **Five wrong ones hold back your next tries, as at signing in.** Don't repeat it |
+| 401 | `signed_out` | Your session has ended, or your password was changed meanwhile |
+| 403 | `token.not_allowed` | You sent an access token |
+| 404 | none | No such account or token |
+| 409 | `service_accounts.exists`, `service_accounts.changed` | The name is taken; or somebody changed the account since you read it. `current` in the answer is whose name it is, or how it is now |
+| 409 | `service_accounts.disabled` | A disabled account gets no token |
+| 409 | `service_accounts.many`, `tokens.many` | 100 active accounts, or 10 live tokens of one owner |
+| 409 | `tokens.nodes` | A server of an older release still runs. Try again after the update |
+| 409 | `sign_in.off` | Nobody has to sign in, so tokens are made by [command](../operations/access-tokens.md) only |
+| 428 | none | `If-Match` is missing |
+| 429 | `sign_in.throttled` | Too many wrong passwords. Wait for `Retry-After` seconds |
+
+**A `PATCH` needs your password too, as `password`, when a live token of the account may do more by it:** with a higher role. The same goes for whatever gives [people](../user/users.md#when-it-asks-for-your-password)
+access or more of it, or takes an administrator's away: adding or enabling somebody, a higher role, a new password.
+
+### A token of your own
+
+A program that acts for you, such as an assistant that opens your boards, takes a token of yours. It begins with `pulsus_pat_`, does what your role allows and no more than its own, and **sees your Personal boards**.
+Everybody who is signed in can make one:
+
+```sh
+read -rsp 'Your password: ' PASSWORD; echo
+MINE=$(printf '%s' "$PASSWORD" | jq -Rs '{name: "laptop", role: "viewer", password: .}' |
+  me "$PULSUSIX/api/dash/v1/me/tokens" --data-binary @- | jq -r .token.id)      # a program would keep .secret
+unset PASSWORD
+me "$PULSUSIX/api/dash/v1/me/tokens" | jq '{defaultDays, maxDays, items: [.items[] | {name, state, expiresAt}]}'
+me -X DELETE "$PULSUSIX/api/dash/v1/me/tokens/$MINE"
+```
+
+```json
+{"defaultDays": 90, "maxDays": 366, "items": [{"name": "laptop", "state": "live", "expiresAt": "2027-03-28T12:00:00Z"}]}
+```
+
+- You see and end your own only. Administrators see that it exists, with its name and last use, and can end it; nobody can see the secret.
+- Your own new password leaves your tokens; end them there if somebody knew the old one. A new password from an administrator ends them, and so does disabling you.
+
+### Sign out
+
+**At the end, always.** Otherwise the session stays open for days, and the file opens it:
 
 ```sh
 curl -sS --fail-with-body -b "$JAR" -X POST "$PULSUSIX/auth/logout"

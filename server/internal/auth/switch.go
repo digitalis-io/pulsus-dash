@@ -272,7 +272,7 @@ var ErrSwitched = errors.New("the switch is so already")
 // (*RefusedError), makes the local principal's Personal area a shared folder and ends every session. The service's Db is the owner's.
 func (s *Service) TurnOn(ctx context.Context, by core.Actor, areas Area) (core.AreaShared, error) {
 	var out core.AreaShared
-	err := s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.changing(ctx, by, nil, func(ctx context.Context, tx *store.OrgTx) error {
 		// The administrators stay who they are until this commits.
 		if _, err := admins(ctx, tx, by); err != nil {
 			return err
@@ -307,7 +307,7 @@ func (s *Service) TurnOn(ctx context.Context, by core.Actor, areas Area) (core.A
 
 // TurnOff lets everybody in as the local principal again, and ends every session. Users, passwords and what they have stay.
 func (s *Service) TurnOff(ctx context.Context, by core.Actor) error {
-	return s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+	return s.changing(ctx, by, nil, func(ctx context.Context, tx *store.OrgTx) error {
 		if since, err := tx.LockSignInSwitch(ctx); err != nil {
 			return err
 		} else if since == nil {

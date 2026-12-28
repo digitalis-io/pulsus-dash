@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Proposed |
 | **Amends** | [ADR-0089](0089-local-users-beside-oidc.md) (who a request comes from: a third way beside a session and, while sign-in is off, the local principal) |
-| **Source** | #60, access tokens part A; takes service accounts and tokens out of #392 |
+| **Source** | #60, access tokens parts A and B; takes service accounts and tokens out of #392 |
 | **See** | [T06](../technical/T06-bff-architecture.md) §4.11, T06-023; [T11](../technical/T11-postgres-schema.md) §4.2, T11-027; [T18](../technical/T18-security.md) §4.1; [11](../product/11-enterprise.md) ENT-002, ENT-015, ENT-017 |
 
 ## Context
@@ -33,7 +33,13 @@ programs tokens before sign-in is turned on, or that day stops all of them.
 8. **Revoking holds within 2 s, whatever anybody sends.** A process keeps an answer for 2 s. The last answer goes on for up to 60 s only while the database was asked and
    didn't answer. A question that got no turn is 503. Asking again about a known token has a place that unknown ones can't take. The same rule holds for sessions now.
 9. **It expires**, after 90 days unless chosen, 366 at most (`core/tokens.go`; SQL holds no maximum).
-10. **Tokens are made by a command** as the owner of the database until the pages can do it (part B and C). None is made while a live node of an older release would ignore it.
+10. **Tokens are made by a command** as the owner of the database, or over the API by somebody who is signed in, never while sign-in is off: everybody would be an administrator then. None is made while a live node of an older release would ignore it.
+11. **Over the API every new token needs the maker's own password**, through the counters of signing in, and its version is compared when the token is written. So a stolen session gets no token.
+   Raising or enabling a service account needs it too when a live token of it may do more by that ([ADR-0089](0089-local-users-beside-oidc.md) item 11).
+12. **People make tokens of their own**, see and end those only, and no administrator can make one for them. Administrators see all, without the secret, and can end them. A new password that an administrator gives ends the person's own, and
+   its answer lists the live ones that the person made for service accounts.
+13. **Service accounts are disabled, never deleted**, and keep their names. The refusal of a taken name brings the account that has it, so a program can enable it again.
+14. **One token holds 10 live feeds at most on a node**, apart from its 20 requests at once.
 
 ## Consequences
 

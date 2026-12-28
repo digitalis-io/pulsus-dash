@@ -34,6 +34,8 @@ var (
 	ErrServiceAccountNotFound = errors.New("no such service account")
 	ErrServiceAccountExists   = errors.New("a service account with this name exists")
 	ErrServiceAccountMany     = errors.New("there are 100 active service accounts already")
+	// ErrServiceAccountChanged is a change of an account that isn't any more as the caller read it.
+	ErrServiceAccountChanged = errors.New("the service account was changed since it was read")
 	// ErrTokenOwner is a token for somebody who doesn't exist or is disabled.
 	ErrTokenOwner = errors.New("the owner of the token doesn't exist or is disabled")
 	// ErrTokenRole is a token that may do more than its owner.
@@ -45,6 +47,18 @@ var (
 	// ErrTokenNotFound is a token that the organisation doesn't have.
 	ErrTokenNotFound = errors.New("no such token")
 )
+
+// AccountConflictError refuses a change of service accounts and says whose the name is (ErrServiceAccountExists), or how the account is now
+// (ErrServiceAccountChanged).
+type AccountConflictError struct {
+	Why     error
+	Current ServiceAccount
+}
+
+func (e *AccountConflictError) Error() string { return e.Why.Error() }
+
+// Unwrap is why.
+func (e *AccountConflictError) Unwrap() error { return e.Why }
 
 // TokenState says whether a token works.
 type TokenState string

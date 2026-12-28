@@ -42,6 +42,9 @@ signed in
 	DELETE /api/dash/v1/me/starred-boards/{uid}
 	GET /api/dash/v1/me/recent-boards
 	PUT /api/dash/v1/me/recent-boards/{uid}
+	GET /api/dash/v1/me/tokens
+	POST /api/dash/v1/me/tokens
+	DELETE /api/dash/v1/me/tokens/{id}
 viewer
 	POST /api/dash/v1/query/promql/range
 	POST /api/dash/v1/query/promql/instant
@@ -150,6 +153,13 @@ admin
 	POST /api/dash/v1/redaction-policy/test
 	GET /api/dash/v1/retention
 	PUT /api/dash/v1/retention/{domain}
+	GET /api/dash/v1/service-accounts
+	POST /api/dash/v1/service-accounts
+	GET /api/dash/v1/service-accounts/{id}
+	PATCH /api/dash/v1/service-accounts/{id}
+	POST /api/dash/v1/service-accounts/{id}/tokens
+	GET /api/dash/v1/tokens
+	DELETE /api/dash/v1/tokens/{id}
 `
 
 const (
