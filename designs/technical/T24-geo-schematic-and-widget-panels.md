@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.61-rc · 2026-12-28 |
+| **Version** | 1.62-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1393,6 +1393,7 @@ gate whatever its number).
 | tile-fields version | `vis.fields` on a `gauge`, `bullet`, `bargauge`, `barchart` and `pie` ([T28](T28-field-configuration-and-import.md) §6) | #565 part C | v39 |
 | description version | the `description` of a panel, data or widget: Markdown of 1 to 2,000 code points, no control character but tab and line feed ([05](../product/05-visualisation-catalogue.md) VIZ-152; rule `board.panel.description.invalid`) | #888 | v40 |
 | legend-table version | a legend table's `placement` and `columns`, and the `sort` of a table or a list ([T22](T22-value-categorical-and-table-panels.md) T22-019, §6.4.1) | #888 | v41 |
+| field-colour version | `vis.fields`' `colour` of a `line`, `stat`, `bargauge`, `barchart` and `pie` ([T28](T28-field-configuration-and-import.md) T28-004, §6; rule `board.fields.colour.invalid`) | #888 | v42 |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
 | stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
 | state-timeline version | the kind `stateTimeline` and its `vis.options` `mappings`, `showValues`, `rowHeight`, `perPage` ([T21](T21-time-and-distribution-panels.md) §5) | #170, landed | v18 |
@@ -3343,3 +3344,4 @@ None.
 | 1.59-rc | 2026-12-28 | #565 part C: §5.0 gains the tile-fields version, v39 ([T28](T28-field-configuration-and-import.md) §6); the pending versions are the next free from v40 |
 | 1.60-rc | 2026-12-28 | #888: T24-018 the policy `note` for a panel's description (VIZ-152); §5.0 gains the description version, v40; the pending versions are the next free from v41 |
 | 1.61-rc | 2026-12-28 | #888: §5.0 gains the legend-table version, v41; the pending versions are the next free from v42 |
+| 1.62-rc | 2026-12-28 | #888: §5.0 gains the field-colour version, v42; the pending versions are the next free from v43 |

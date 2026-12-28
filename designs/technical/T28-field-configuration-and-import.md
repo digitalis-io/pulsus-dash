@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.8-rc · 2026-12-28 |
+| **Version** | 1.9-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -108,11 +108,18 @@ mirror `dash-units`, byte for byte on `format.json` with the decimals cases.
 
 #### T28-004 — Colour modes
 **MUST** — `colour.mode`: `palette` (default; T02-005, stable per series key), `fixed` (a token: `series-1`
-to `series-8`, a health state, or `text-muted`), `thresholds` (the state of the field's value: the line,
+to `series-8`, never a health state nor `text-muted`: a line in the failing red reads as an alarm, VL-003), `thresholds` (the state of the field's value: the line,
 fill or tile takes the step's state colour per point, T27-003 `scheme`, and its glyph per T02-003), or
 `scheme` with a `scheme` id (`blues`, `greens`, `reds`, `oranges`, `purples`, `health`, `diverging`) over
 `min`..`max` (else the drawn range), by `last` value on tiles and per point on lines and bars. Colours
 come only from tokens (T02-004); every scheme passes the palette check in both themes.
+
+**`fixed` (#888, v42).** The last matching override's colour goes before a level's and the key's (T02-005), in its own panel only. A stat takes `series-1`, `3`, `4`, `5` and `7`
+alone, in its defaults too: the grounds of the others mean a warning or a failure (T22-023). A gauge, a bullet and a table take none.
+A state MUST win over it, `ok` included: with thresholds every value has a state, so a tile, bar or slice shows no colour of its own, and the editor
+MUST say so at the field, as it does for a line coloured by value. A pie gives the chosen colours first, and the other slices choose among those left (T22-004). The
+chart, legend, tooltip, Inspector, lanes and comparison layers MUST have the same colour. A change of kind holds back a colour that the new kind doesn't take, by its
+value too (§4.7). Only `fixed` needs a `token`: a mode without one MUST be refused for its mode alone, so that a page of this version knows a later mode by it (T11-016).
 
 #### T28-005 — Value mappings
 **MUST** — `mappings` (≤ 32) are tried in order and the first match wins: `value` (number equal),
@@ -192,7 +199,7 @@ back when the kind returns; saving drops it.
 |---|---|---|
 | unit | `PanelUnit` (table below); unknown → `custom` with the source symbol (≤ 16 code points) or `none` | "unit X shown as Y" |
 | decimals, min, max, noValue, displayName | same keys (displayName's field variables → `{{label}}`) | unsupported variables |
-| colour fixed / named / hex | nearest token (OKLab) | "colour #hex shown as series-3" |
+| colour fixed / named / hex | the series token nearest in hue (OKLab, either theme); the names of one token in one anchored pattern; white, grey and black: none | how many colours of the source share one of ours; one without a hue; on tiles under thresholds; red, orange and yellow on a stat; an override back on thresholds, or mappings with a colour: no colour for their fields, the states lost (approximated); colours cut over 32 (approximated) |
 | colour palette-classic, thresholds, scheme gradients | `palette`, `thresholds`, nearest `scheme` | the scheme used |
 | thresholds absolute / percentage | `vis.thresholds`, by the rules below; percentage → values when min and max are known or the unit is a percent, until `mode` percent (F-2) | a colour without a state; an edge of 0; steps left out |
 | mappings value / range / regex / special | T28-005 kinds | icons without a glyph |
@@ -220,6 +227,12 @@ about overrides: its header's menu, in the preview and on a board in Edit mode, 
 **Decimals…**, which open one small form at the header, live; and each row of the Columns list has **Name and
 format…**, which goes to the column's card or to a new one. All of them store one override by the column's id.
 A value set on a column MUST be what shows: one that a later override would replace goes after that override.
+
+**Colour (#888, v42)**: one row of the kind's swatches, 24 px each, one tab stop, the arrows choose; each has a name true in both themes, and the chosen one
+a ring and a tick (VIZ-067). In Edit mode and in the preview a time chart's legend swatches are buttons that open the same row at the series, with Automatic and Undo.
+The button is a sibling of the row's own, at least 24 px, moves nothing, and is reached from the row with the left arrow, so a series stays one tab stop. The choice is
+one override by the shown name, or by the label text where two series share the name; where neither names the series alone, fits a matcher or has room, it says which
+and stores nothing.
 
 **Tiles, bars and slices (#565 part C, v39)**: the section speaks of tiles, bars or slices, after Thresholds. A card whose
 unit takes its tiles from the panel's thresholds, target or limits MUST say which of them do not apply, and in what
@@ -288,7 +301,8 @@ axes. **v36** (#888) gives a table's
 columns the date units (T28-003). **v39** (#565 part C) gives
 `gauge`, `bullet` and `bargauge` a stat's properties, and `barchart` and `pie` `defaults` `{ decimals, noValue }` and `set`
 `{ decimals, noValue, displayName }`. Which kind takes which property is one table on each side, `FIELD_KIND_PROPS`
-and Go `fieldKindProps`. Later parts add their keys (F-2 `Thresholds.mode`), each a version.
+and Go `fieldKindProps`. **v42** (#888 part D4) gives the `set` of a `line`, `stat`, `bargauge`, `barchart` and `pie`, and a stat's `defaults`, `colour` `{ mode: 'fixed', token }`
+(T28-004; rule `board.fields.colour.invalid`). Later parts add their keys (F-2 `Thresholds.mode`), each a version.
 
 **Kinds without fields.** The other data kinds take no `vis.fields`. They MUST refuse it, as the widgets do
 (`board.json.unknownKey`), and MUST NOT ignore it: the editor offers no Overrides section there, and a change of kind to one
@@ -409,3 +423,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.6-rc | 2026-12-28 | #565 part C: gauge, bullet, bar gauge, bar chart and pie (v39): T28-001 an override sets what its kind takes; T28-003 one unit per shared axis, a tile's own scale, where the panel's thresholds, target and limits apply; T28-006 a renamed mark keeps key, place and colour; §4.2 and §6 |
 | 1.7-rc | 2026-12-28 | #565: §6 the kinds without fields, and why; §11 F-1b ends with part C, as F-1d has the table |
 | 1.8-rc | 2026-12-28 | #888 part D1: §4.3 the style of single series |
+| 1.9-rc | 2026-12-28 | #888 part D4: T28-004 `fixed` with the series tokens alone, a state wins; §4.2 the swatches, in the editor and in the legend; §4.3 colours by hue; §6 v42, the field-colour version; #422 keeps schemes, thresholds and percent |

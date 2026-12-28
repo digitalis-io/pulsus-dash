@@ -29,6 +29,7 @@ import { unitOf } from '../vis/units';
 import { isLegendFormat } from '../vis/legendFormat';
 import { panelApplies } from '../vis/tileFields';
 import { importBoardList } from './boardList';
+import { fixedColourOf, nearColour } from './colours';
 import { importFieldConfig, type RefPlace } from './fieldConfig';
 import { clean, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { modernise, type Modern } from './legacy';
@@ -1207,24 +1208,40 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
   }
 
   function visOf(part: Part, instant: boolean, split: boolean, to: Notes): DataPanelSpec['vis'] {
+    const defaults = rec(raw, 'fieldConfig', 'defaults');
+    const coloured = ['stat', 'gauge', 'bargauge'].includes(as);
+    const mode = text(defaults, 'color', 'mode');
+    const own1 = m.thresholds ?? null;
+    // A stat's one colour without a hue: its figures are in the text's, and it has no ground here (T28-004).
+    const said = as === 'stat' ? fixedColourOf(own(defaults, 'color')) : null;
+    const plain = said !== null && nearColour(said) === 'none';
+    const paints = as !== 'stat' || (!plain && text(raw, 'options', 'colorMode') !== 'none');
+    /** The steps that colour the tiles; there they aren't in force under a colour of its own. */
+    const tileSteps: ThresholdResult | null =
+      coloured && paints && (mode === '' || mode === 'thresholds')
+        ? (own1 ?? fieldThresholds(defaults, false))
+        : coloured
+          ? own1
+          : null;
     const field = importFieldConfig(
       fieldsOf(to),
       as,
       part.where,
       p.at,
       as === 'barchart' && bars(part) !== null,
+      {
+        // A state wins here over a colour of its own; there the colour does.
+        none: plain || tileSteps?.thresholds !== undefined,
+        named: part.refs.every((r) => r.legendFormat !== undefined),
+      },
     );
     to.all.push(...field.notes);
-    const defaults = rec(raw, 'fieldConfig', 'defaults');
     const single =
       part.refs.length === 1 &&
       (flag(raw, 'options', 'single') || promShape(part.refs[0]?.text ?? '').labels?.length === 0);
     let options: Options = {};
     let legend: PanelVis['legend'];
     let steps: ThresholdResult = { codes: [] };
-    const coloured = ['stat', 'gauge', 'bargauge'].includes(as);
-    const mode = text(defaults, 'color', 'mode');
-    const own1 = m.thresholds ?? null;
     switch (as) {
       case 'line': {
         const own2 = (field.vis.fields?.overrides ?? []).map((o) => o.set.style);
@@ -1251,6 +1268,11 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       }
       case 'stat':
         options = statOptions(raw, single, instant, to);
+        if (plain) {
+          options.colourMode = 'none';
+          if (text(raw, 'options', 'colorMode').startsWith('background'))
+            to.say('lineOption', { what: `color ${mode} ${said}` });
+        }
         break;
       case 'gauge':
         options = gaugeOptions(raw, instant, to);
@@ -1304,10 +1326,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       );
       if (table) to.say('tableRows');
     }
-    const paints = as !== 'stat' || options.colourMode !== 'none';
-    if (coloured && paints && (mode === '' || mode === 'thresholds'))
-      steps = own1 ?? fieldThresholds(defaults, false);
-    else if (coloured && own1 !== null) steps = own1;
+    if (tileSteps !== null) steps = tileSteps;
     for (const code of steps.codes) to.say(code);
     // Steps in percent are a share of each series' own limits there; here they are values, of the panel's.
     const shares = steps.codes.some((x) => x === 'thresholdsPercent' || x === 'thresholdsAssumed');

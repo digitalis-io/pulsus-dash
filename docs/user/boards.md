@@ -1397,7 +1397,7 @@ series in bits on the right axis beside two in bytes.
    **matches 0 series** is not an error: the override waits for such a series. Selecting always uses the
    series' own name, not one an override gives it.
 2. **Add property** adds a control for **Unit**, **Decimals**, **Min**, **Max**, **No value**,
-   **Display name** and, on a line, **Axis** (Left, Right or Hidden) and **Style** ([a style per
+   **Display name**, **Colour** ([a colour of its own](#a-colour-of-its-own)) and, on a line, **Axis** (Left, Right or Hidden) and **Style** ([a style per
    series](#a-style-per-series)). A property changes nothing until you
    give it a value; the cross beside it removes it.
 
@@ -1411,7 +1411,7 @@ applied when another edit allows it, for example once you raise **Max**.
 A card with a dashed edge is not saved yet: it says what it still needs. If you close the editor
 with such a card, the editor stays open once and points at it; close again to drop the card.
 Changing the visualisation keeps the overrides. What the new one does not have
-(only a line has an axis and a style, only a table has dates, a table, a bar chart and a pie have no limits, a bar chart and a pie
+(only a line has an axis and a style, only a table has dates, a gauge, a bullet and a table have no colour of their own, a table, a bar chart and a pie have no limits, a bar chart and a pie
 no unit of a series' own, and other visualisations have no overrides) is set aside, and the editor
 says so: change back before you save, and it returns. Saving the board drops it.
 
@@ -1424,6 +1424,30 @@ The other visualisations have no Overrides section, and the server refuses a boa
 - **Bars**: the bars share one axis and unit. A **Line** panel with the **Bars** draw style takes overrides.
 - **Heatmap**: a cell counts all series together.
 - **Map** and **Logs**: a map has one unit and names its marks as the legend does, and log lines have no values.
+
+### A colour of its own
+
+Every series gets one of eight colours by itself, the same on every board. On a **Line**, **Stat**, **Bar gauge**, **Bar chart** or **Pie** panel you
+can choose another of the eight for a series, tile, bar or slice: Blue, Ochre, Green, Magenta, Teal, Coral, Violet or Olive. The choice holds in this panel
+only; other panels keep the series' usual colour.
+
+- **From the legend.** In Edit mode the small squares in the legend of a line chart have a fine ring. Press one, choose a colour, and the chart, the legend and
+  the tooltip change at once. **Undo** goes back to how it was when you opened the choice, and **Automatic** takes the colour away. With the
+  keyboard, press the left arrow on a row of the legend. It works in the table, in the list and on the chips, and in the preview of the panel editor.
+- **In the panel editor.** Under [Overrides](#overrides-per-series), **Add property**, **Colour**, for one series or for all that a pattern matches. A **Stat**
+  also has it under **All tiles**.
+
+A choice from the legend is an override of that series by its name. Where two series have the same name, it goes by their labels.
+
+**Thresholds win.** With thresholds a tile, bar or slice has the colour of its state, green when it is healthy, so its own colour doesn't show. On a stat whose
+colour is **None** only the trend line shows it. The editor says so
+under the colours. A line keeps its colour. When you set a line chart to be coloured by value or by thresholds, the lines follow that; only
+those on a second axis keep their colour.
+
+**On a Stat** there are five of the eight: Ochre, Coral and Olive would read as a warning over a whole tile. When you change a line panel to a stat, such
+a colour is set aside and comes back if you change back before you save.
+
+A server that does not know colours yet refuses the save with "This server does not support a colour of its own yet".
 
 ### A unit or a range per tile
 

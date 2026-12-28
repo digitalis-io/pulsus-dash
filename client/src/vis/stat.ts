@@ -6,7 +6,7 @@
  * main thread; the engine draws the `stats` frame it gives.
  */
 import type { VisOptions } from '../api/types';
-import { fieldFormatOf, resolveFields, tileFieldInfos } from './fields';
+import { coloursOnly, fieldFormatOf, resolveFields, tileFieldInfos } from './fields';
 import { statOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import { MAX_STAT_TILES, type Coverage, type Reducer, type StatTile } from '../data/frames';
@@ -36,7 +36,7 @@ import {
   type Sort,
 } from './reduce';
 import { stateOf, type Thresholds } from './thresholds';
-import { isPlainFormat, type PlanFields } from './tileFields';
+import { isPlainFormat, shownAs, type PlanFields } from './tileFields';
 import { baselineSpec } from './statDelta';
 
 export { statTextMode } from '../engine/canvas2d/statLayout';
@@ -165,7 +165,7 @@ function autoRange(vs: readonly number[]): ValueRange {
 
 /**
  * A stat's fields (#421; T28-002, T28-003, T28-006): its tiles resolved (`tileFieldInfos`, then
- * `resolveFields`), each renamed to its display name; the formats that differ from the panel's
+ * `resolveFields`), each renamed to its display name and in its own colour (T28-004); the formats that differ from the panel's
  * (`unit`, three digits, no text); and the range of each tile whose override set min or max
  * (`resolveBounds` over its own samples). Null formats or ranges: none.
  */
@@ -182,10 +182,11 @@ function statFields(
   const overrides = fields.vis.fields?.overrides ?? [];
   const formats: Record<string, FieldFormat> = {};
   const ranges: Record<string, ValueRange> = {};
+  const plain = coloursOnly(fields.vis.fields);
   const out = tiles.map((x, i) => {
     const r = resolved[i];
     if (r === undefined) return x;
-    if (!isPlainFormat(fieldFormatOf(r), unit)) formats[x.key] = fieldFormatOf(r);
+    if (!plain && !isPlainFormat(fieldFormatOf(r), unit)) formats[x.key] = fieldFormatOf(r);
     const bounded = r.matchedBy.some((k) => {
       const set = overrides[k]?.set;
       return set?.min !== undefined || set?.max !== undefined;
@@ -197,7 +198,7 @@ function statFields(
         autoRange(sampled([x])),
       );
     }
-    return r.displayName === x.name ? x : { ...x, name: r.displayName };
+    return shownAs(x, r);
   });
   return {
     tiles: out,

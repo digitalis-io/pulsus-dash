@@ -235,7 +235,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     (i: ScaleInput) => gaugeScale(i.values, i),
     gaugeBands,
   );
-  const all = f === null ? set.tiles : judgedOnly(set.tiles, scales).map(f.named);
+  const all = f === null ? set.tiles : judgedOnly(set.tiles, scales).map(f.shown);
   const capped = capTiles(all);
   const drawn = capped.drawn;
   const scale = gaugeScale(

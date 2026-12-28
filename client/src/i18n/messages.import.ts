@@ -78,6 +78,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   thresholdBand: 'The band of a threshold may be drawn up to its edge',
   rightPlain:
     'A series on the right axis is a plain line here, without the fill, points or dashes of the others',
+  coloursShared: '{count} colours of the source share {tokens} of ours',
   lineOption: 'This setting is not kept: {what}',
   settingValues: 'These settings are not kept, so what is shown may differ: {what}',
   thresholdsUnread: 'This kind is not coloured by thresholds here',

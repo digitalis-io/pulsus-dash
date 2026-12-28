@@ -1682,6 +1682,57 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for FieldColourMode.
+const (
+	FieldColourModeFixed FieldColourMode = "fixed"
+)
+
+// Valid indicates whether the value is a known member of the FieldColourMode enum.
+func (e FieldColourMode) Valid() bool {
+	switch e {
+	case FieldColourModeFixed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FieldColourToken.
+const (
+	Series1 FieldColourToken = "series-1"
+	Series2 FieldColourToken = "series-2"
+	Series3 FieldColourToken = "series-3"
+	Series4 FieldColourToken = "series-4"
+	Series5 FieldColourToken = "series-5"
+	Series6 FieldColourToken = "series-6"
+	Series7 FieldColourToken = "series-7"
+	Series8 FieldColourToken = "series-8"
+)
+
+// Valid indicates whether the value is a known member of the FieldColourToken enum.
+func (e FieldColourToken) Valid() bool {
+	switch e {
+	case Series1:
+		return true
+	case Series2:
+		return true
+	case Series3:
+		return true
+	case Series4:
+		return true
+	case Series5:
+		return true
+	case Series6:
+		return true
+	case Series7:
+		return true
+	case Series8:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FieldMatcherBy.
 const (
 	FieldMatcherByName  FieldMatcherBy = "name"
@@ -7647,6 +7698,18 @@ type ExploreAlertOverlays struct {
 	To EpochMs `json:"to"`
 }
 
+// FieldColour defines model for FieldColour.
+type FieldColour struct {
+	Mode  FieldColourMode   `json:"mode"`
+	Token *FieldColourToken `json:"token,omitempty"`
+}
+
+// FieldColourMode defines model for FieldColour.Mode.
+type FieldColourMode string
+
+// FieldColourToken defines model for FieldColour.Token.
+type FieldColourToken string
+
 // FieldConfig defines model for FieldConfig.
 type FieldConfig struct {
 	Defaults  *FieldDefaults   `json:"defaults,omitempty"`
@@ -7655,10 +7718,11 @@ type FieldConfig struct {
 
 // FieldDefaults defines model for FieldDefaults.
 type FieldDefaults struct {
-	Decimals *float32 `json:"decimals,omitempty"`
-	Max      *float32 `json:"max,omitempty"`
-	Min      *float32 `json:"min,omitempty"`
-	NoValue  *string  `json:"noValue,omitempty"`
+	Colour   *FieldColour `json:"colour,omitempty"`
+	Decimals *float32     `json:"decimals,omitempty"`
+	Max      *float32     `json:"max,omitempty"`
+	Min      *float32     `json:"min,omitempty"`
+	NoValue  *string      `json:"noValue,omitempty"`
 }
 
 // FieldError defines model for FieldError.
@@ -7694,6 +7758,7 @@ type FieldOverride struct {
 // FieldProps defines model for FieldProps.
 type FieldProps struct {
 	AxisPlacement *FieldPropsAxisPlacement `json:"axisPlacement,omitempty"`
+	Colour        *FieldColour             `json:"colour,omitempty"`
 	Decimals      *float32                 `json:"decimals,omitempty"`
 	DisplayName   *string                  `json:"displayName,omitempty"`
 	Max           *float32                 `json:"max,omitempty"`

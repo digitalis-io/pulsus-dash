@@ -18,10 +18,9 @@ import type {
   FieldOverride,
   FieldProps,
 } from '../api/types';
-import { splitFields, type HeldFields, type HeldOverride } from './fields';
-import { withKind } from './options';
+import { splitFields, withKind, type HeldFields, type HeldOverride } from './kindChange';
 
-export type { HeldFields, HeldOverride } from './fields';
+export type { HeldFields, HeldOverride } from './kindChange';
 
 type Vis = DataPanelSpec['vis'];
 

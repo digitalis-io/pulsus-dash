@@ -43,7 +43,7 @@ import {
   strokeBanded,
   type SchemeBand,
 } from './fill';
-import { seriesColourIndex, withAlpha } from './palette';
+import { seriesColourOf, withAlpha } from './palette';
 import { matchedKeys } from './selection';
 import { lowerBound } from './summary';
 import { thresholdDirectionOf, thresholdsOf } from './thresholdMark';
@@ -338,7 +338,7 @@ export function drawLineMarks(i: LayerInput, m: LineMarks): void {
     i.selection,
     shown.map((s) => s.key),
   );
-  const colourOf = (s: SeriesFrame): string => i.colours.series[seriesColourIndex(s)] ?? '';
+  const colourOf = (s: SeriesFrame): string => i.colours.series[seriesColourOf(i.spec, s)] ?? '';
   const groups = groupsOf(i.spec, st);
   const primary = groups[0]?.side ?? 'left';
   // On modelled axes (T27-006) the bands' rows are the thresholds in scale units, the ramp's rows

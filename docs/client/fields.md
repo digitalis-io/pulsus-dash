@@ -5,12 +5,12 @@ of a stat, gauge or bullet, one bar of a bar gauge or bar chart, one slice of a 
 ([its columns](tables.md#the-columns-own-names-and-formats-v36)). The panel stores defaults for every field and an ordered list of overrides; each
 override selects fields with a matcher and sets their unit, decimals, min and max, no-value text,
 display name and (on a line) axis placement. This is the first part (F-1, issue #421) of
-[T28](../../designs/technical/T28-field-configuration-and-import.md); colours, mappings, the value
+[T28](../../designs/technical/T28-field-configuration-and-import.md); a [colour of its own](#a-colour-of-its-own-v42) came with v42; colours by value, mappings, the value
 matcher, hiding, links and import are later parts.
 
 | | |
 |---|---|
-| Board spec | v31, the field-config version ([boards API](../server/boards-api.md#field-configuration-v31)); a table's from v36 ([boards API](../server/boards-api.md#a-tables-columns-v36)); a gauge's, bullet's, bar gauge's, bar chart's and pie's from v39 ([boards API](../server/boards-api.md#tiles-bars-and-slices-v39)) |
+| Board spec | v31, the field-config version ([boards API](../server/boards-api.md#field-configuration-v31)); a table's from v36 ([boards API](../server/boards-api.md#a-tables-columns-v36)); a gauge's, bullet's, bar gauge's, bar chart's and pie's from v39 ([boards API](../server/boards-api.md#tiles-bars-and-slices-v39)); a colour of its own from v42 ([boards API](../server/boards-api.md#a-colour-of-its-own-v42)) |
 | Kinds | `line`, `stat`, `table`, `gauge`, `bullet`, `bargauge`, `barchart`, `pie`, with what each takes: `FIELD_KIND_PROPS` (`boards/fields.ts`) and Go `fieldKindProps`, one table on each side ([below](#what-each-kind-takes)); a new kind is a row in both. Any other kind refuses `vis.fields` |
 | Resolver | `client/src/vis/fields.ts` (`resolveFields`, main thread) |
 | Format | `client/src/vis/fieldFormat.ts` (`formatField`, `formatOf`; also exported by `fields.ts`) |
@@ -149,6 +149,31 @@ transform and missing data. `own` is there whenever an override sets a `style`, 
 nothing. The renderers never see option keys or overrides; how they draw it is in
 [Charts](charts.md#a-style-per-series).
 
+## A colour of its own (v42)
+
+`colour: { mode: 'fixed', token }` (#888, T28-004) is one of the eight series colours, in an override of a line, stat, bar gauge, bar chart or pie and
+in a stat's defaults. `COLOUR_TOKENS` are all of them, `tokensOf(kind)` those that a kind takes: a stat's tile only the five of
+`CALM_SERIES`. `resolveFields` gives `ResolvedField.colour`, 0 to 7; the last override that sets one wins.
+
+| Where | How it gets there |
+|---|---|
+| A line | `applyLine` writes `seriesStyle[key].colour` on the seam, never into the data, so a change uploads no samples; a configuration of colours alone writes nothing else, no unit, format or side ([ADR-0094](../../designs/adr/0094-a-series-own-colour-is-on-the-seam.md)). It makes no style group, no second axis and no shape of a swatch |
+| Everything that draws or names a line's series | `seriesColourOf(spec, series)` (`engine/canvas2d/seriesColour.ts`): the given colour, else the level's or the key's. Canvas 2D's strokes, fills, points, bars, axis texts and hover rows; `legendRows(result, format, spec)` for the table, list and chips |
+| The GPU engine | `LineSpec.colours` (`SeriesColours`), read once from `seriesStyle`; every mark, right-axis text and hover row, in 2D, in the lanes and for a comparison's layers, asks `colours.of(series)` |
+| Tiles, bars, slices | `shownAs` (`vis/tileFields.ts`) sets `Mark.colourIndex`. A pie's chosen colours are given first, and its other slices choose among those left (`vis/pieColours.ts`) |
+| The Inspector | `InspectOrigin.colours`, by key, for the accent of a point or a value; a mark carries its own |
+
+**A state always wins**, `ok` included. With thresholds every value has a state, so a tile or bar never shows its own colour. `colourNote(vis)` is the sentence
+that the editor and the legend's picker show then; there is one for a line coloured by value, and one for a stat with colour None, where only the trend has
+the colour. A gauge, a bullet and a table have no colour of their own.
+
+**From the legend.** In Edit mode, and in the editor's preview, `LegendSwatch` lies over each swatch of a time chart's legend: 24 px to press, a sibling of the
+row's button, placed by `--swatch-x`, so nothing moves between the modes. What it opens (`SeriesColourPicker`) is a chunk of its own, asked for as an edit starts. It is out of the tab order: the left arrow goes to it from its row, the right
+arrow back (`rowColourKeys`). A save leaves it and its picker where they are. Its popover changes the draft at once; Undo puts back the fields that the panel had when it opened. `seriesTarget` picks the
+name that the override is stored under: the shown name; where another series has that, the label text; else it says why there is none (too long for a
+matcher, or another query's series with the same labels). `formatCards` stores it, as it does a table column's settings, after any
+override that would win over it. The colours' names are in `i18n/colourNames.ts`.
+
 ## Formats on every surface
 
 A field's value text is `formatField(v, format, missing)`: a missing value (no sample, `NaN`) is
@@ -281,6 +306,9 @@ has them too ([Tables](tables.md#setting-them-in-the-editor)).
 
 ### Held over a change of kind
 
+A property is held where the new kind doesn't take it, and also where it doesn't take its **value** (`refusedValues`): a date off a table, a
+colour on a stat that would read as a warning.
+
 `changeKind` (`boards/heldFields.ts`) splits `fields` (`splitFields`) into what the new kind takes and
 the rest. The rest is `held` in the board page's editor state, by panel, set in the same action as the
 panel's change and undone with it; `joinFields` (in `changeKind`) puts it back when the kind returns, and the editor says
@@ -308,6 +336,8 @@ client (`fields.parity.test.ts`, `fields.test.ts`), the server (`TestRegexCorpus
 | `unit:tile-fields`, `unit:field-surfaces` | `vis/tileFields.test.ts`, `charts/fieldSurfaces.test.tsx`, `boards/panelRun.fields.test.ts`, the own scales in `engine/canvas2d/gauge.test.ts` and `bargauge.test.ts` |
 | `unit:board-spec-tile-fields` | `boards/spec.test.ts`, `server/internal/spec/tilefields_test.go`, the `tilefields-*` rows of `invalid.json` |
 | `e2e:tile-fields` | `e2e/tile-fields.spec.ts` (Chromium) |
+| `unit:series-colour`, `unit:legend-swatch`, `unit:board-spec-colour`, `unit:series-colour-engine` | `boards/seriesColour.test.ts`, `pages/board/LegendSwatch.test.tsx`, `boards/spec.test.ts` and `server/internal/spec/colour_test.go` with the `colour-v42-*` rows of `invalid.json`, `dash-scene/tests/mixed.rs` |
+| `e2e:series-colour`, `golden:series-colour` | `e2e/series-colour.spec.ts`, `e2e/golden-series-colour.spec.ts` (Chromium) |
 | `unit:number-format` | the zero time with decimals in `i18n/format.test.ts` and `dash-units` |
 | `bench:field-resolve` | `vis/fields.bench.test.ts` (1 000 fields × 32 overrides, median ≤ 2 ms main-thread CPU time per call; the Vitest `perf` project). The steady state is measured (`src/test/steady.ts`): up to 10 rounds of 9 samples, each the mean of a batch of 10 calls, and the best round's median counts; a slower resolver is slower in every round, so it still fails. Once more with a `style` in a third of the overrides |
 | `e2e:panel-field-overrides` | `e2e/board-field-overrides.spec.ts` (Chromium); its style case also in the engine suite, on each engine tier |
@@ -316,7 +346,7 @@ client (`fields.parity.test.ts`, `fields.test.ts`), the server (`TestRegexCorpus
 ## Design references
 
 [T28](../../designs/technical/T28-field-configuration-and-import.md) T28-001, T28-002, T28-003,
-T28-006, T28-008 and §6;
+T28-004, T28-006, T28-008 and §6;
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-006;
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md) T22-016, T22-017, T22-018, T22-028, T22-032, T22-033;
 [ADR-0071](../../designs/adr/0071-field-formats-on-the-chart-seam.md);

@@ -1,0 +1,275 @@
+/**
+ * The colours of a source's series, tiles and bars as ours (#888 D4; T28-009, T28 §4.3): each becomes the series
+ * colour that is nearest in hue in either theme. White, grey and black are no colour here. Pure.
+ */
+import type {
+  DataVisKind,
+  FieldColour,
+  FieldMatcher,
+  FieldOverride,
+  FieldProps,
+} from '../api/types';
+import { COLOUR_TOKENS, tokensOf, type ColourToken } from '../boards/fields';
+import { colourName } from '../i18n/colourNames';
+import { seriesPalette } from '../styles/tokens';
+import { oklabOf } from '../vis/colourBy';
+import { MAX_SUBJECT, normaliseName, portableRegexIssue } from '../vis/fields';
+import { compileRegex, fullMatch } from '../vis/regexVm';
+import { text } from './json';
+import { quoteRegex } from './regex';
+import { channels } from './thresholds';
+
+/** A colour of a file: one of ours, `none` for one without a hue, null for text that isn't one. */
+export type NearColour = ColourToken | 'none' | null;
+
+/** The names a file can have for a hue, whatever its shade. */
+const NAMED: Readonly<Record<string, NearColour>> = {
+  red: 'series-6',
+  orange: 'series-2',
+  yellow: 'series-8',
+  green: 'series-3',
+  blue: 'series-1',
+  purple: 'series-4',
+  text: 'none',
+  white: 'none',
+  black: 'none',
+  gray: 'none',
+  grey: 'none',
+  transparent: 'none',
+};
+
+/** Below this chroma (OKLab) a colour is a grey to the eye. */
+const GREY = 0.035;
+const degrees = (a: number, b: number): number => (Math.atan2(b, a) * 180) / Math.PI;
+const apart = (x: number, y: number): number => Math.abs(((x - y + 900) % 360) - 180);
+
+/** The hues of each of our colours, in both themes. */
+const HUES = COLOUR_TOKENS.map((_, i) =>
+  [seriesPalette.dark[i], seriesPalette.light[i]].flatMap((hex) => {
+    if (hex === undefined) return [];
+    const [, a, b] = oklabOf(hex);
+    return [degrees(a, b)];
+  }),
+);
+
+const byte = (v: number): string => Math.min(255, v).toString(16).padStart(2, '0');
+
+export function nearColour(colour: string): NearColour {
+  const c = colour.trim().toLowerCase();
+  const name = c.replace(/^(super-light|semi-dark|light|dark)-/, '');
+  if (Object.hasOwn(NAMED, name)) return NAMED[name] ?? null;
+  const rgb = channels(c);
+  if (rgb === null) return null;
+  const [, a, b] = oklabOf(`#${rgb.map(byte).join('')}`);
+  if (Math.hypot(a, b) < GREY) return 'none';
+  const hue = degrees(a, b);
+  const far = HUES.map((of) => Math.min(...of.map((h) => apart(hue, h))));
+  return COLOUR_TOKENS[far.indexOf(Math.min(...far))] ?? null;
+}
+
+/** The text of a fixed colour: of a property's value, an old file's bare one too; null for a scheme. */
+export function fixedColourOf(v: unknown): string | null {
+  if (typeof v === 'string') return v;
+  const mode = text(v, 'mode');
+  return mode === 'fixed' || mode === 'shades' ? text(v, 'fixedColor') : null;
+}
+
+/** `colour` as a field's own on a panel of `kind`; null where there is none like it. */
+export function ownColour(colour: string, kind: DataVisKind): FieldColour | null {
+  const token = nearColour(colour);
+  if (token === null || token === 'none' || !tokensOf(kind).includes(token)) return null;
+  return { mode: 'fixed', token };
+}
+
+/** An override as it is read, with what of it is known of the source. */
+export interface Read {
+  readonly match: FieldMatcher;
+  set: FieldProps;
+  /** The colour of the source that `set.colour` is of. */
+  readonly source?: string | undefined;
+}
+
+/** What takes away, in the source, the colour that came before: another colour, or a scheme. Null: of no known series. */
+export type Clear = FieldMatcher | null;
+
+/** Whether some field can be matched by both; true where that isn't known. */
+export function mayMeet(a: Clear, b: Clear): boolean {
+  if (a === null || b === null) return true;
+  if (a.by === 'query' && b.by === 'query') return a.ref === b.ref;
+  if (a.by === 'regex' && b.by === 'name') return mayMeet(b, a);
+  if (a.by !== 'name' || a.name === undefined) return true;
+  const name = normaliseName(a.name);
+  if (b.by === 'name') {
+    const other = normaliseName(b.name ?? '');
+    // One series can be named by its shown name and by its labels.
+    return name === other || isPlainName(name) !== isPlainName(other);
+  }
+  return b.by !== 'regex' || !isPlainName(name) || (patternTakes(b.pattern, name) ?? true);
+}
+
+/** Whether `pattern` takes `name`; null where that isn't known. */
+function patternTakes(pattern: string | undefined, name: string): boolean | null {
+  if (pattern === undefined || portableRegexIssue(pattern)) return null;
+  if (Array.from(name).length > MAX_SUBJECT) return null;
+  const program = compileRegex(pattern);
+  return program === null ? null : fullMatch(program, name);
+}
+
+/** Whether `a` matches every field that `b` does, as far as the two say. */
+export function surelyCovers(a: FieldMatcher, b: FieldMatcher): boolean {
+  if (a.by === 'type' && a.type === 'number') return true;
+  if (b.by !== 'name') return JSON.stringify(a) === JSON.stringify(b);
+  const name = normaliseName(b.name ?? '');
+  if (a.by === 'name') return normaliseName(a.name ?? '') === name;
+  return a.by === 'regex' && isPlainName(name) && patternTakes(a.pattern, name) === true;
+}
+
+/** `r` without its colour. */
+export const uncoloured = ({ match, set }: Read): Read => {
+  const rest = { ...set };
+  delete rest.colour;
+  return { match, set: rest };
+};
+
+/** The colours of the source that look the same here: `{count, tokens}`; null when each has one of its own. */
+export function sharedColours(
+  painted: readonly { readonly token: ColourToken; readonly source: string }[],
+): { readonly count: number; readonly tokens: string } | null {
+  // A name and its shades are colours of their own in the source.
+  const of = (token: ColourToken): number =>
+    new Set(painted.filter((x) => x.token === token).map((x) => x.source.trim().toLowerCase()))
+      .size;
+  const shared = COLOUR_TOKENS.filter((x) => of(x) > 1);
+  if (shared.length === 0) return null;
+  return {
+    count: shared.reduce((n, x) => n + of(x), 0),
+    tokens: shared.map((x) => colourName(x).toLowerCase()).join(', '),
+  };
+}
+
+/** An override to write, and how many series of the file only get their colour from it. */
+export interface Joined {
+  readonly override: FieldOverride;
+  /** 0: it sets more than a colour. */
+  readonly colours: number;
+  readonly painted: readonly { readonly token: ColourToken; readonly source: string }[];
+}
+
+const patternOf = (names: readonly string[]): string =>
+  `^(${names.map((n) => quoteRegex(normaliseName(n))).join('|')})$`;
+
+/** Whether `name` can go into a pattern: a set of labels is matched by a name alone, which reads the labels too. */
+const isPlainName = (name: string): boolean => !/[{}]/.test(name);
+
+/**
+ * `reads` with the names that only get a colour together (`join`: the names here are the source's), those of one
+ * colour in one anchored, escaped pattern, or in several where they don't fit in one, so none takes a name that
+ * contains one. Only neighbours are joined, so what wins stays the same.
+ */
+export function joinColours(reads: readonly Read[], join: boolean): Joined[] {
+  const out: Joined[] = [];
+  let run = new Map<string, Read>();
+  const paintedOf = (of: readonly Read[]): Joined['painted'] =>
+    of.flatMap(({ set: { colour }, source }) =>
+      colour?.token === undefined || source === undefined ? [] : [{ token: colour.token, source }],
+    );
+  const close = (): void => {
+    const all = [...run];
+    run = new Map();
+    for (const token of new Set(all.map(([, r]) => r.set.colour?.token))) {
+      if (token === undefined) continue;
+      const groups: [string, Read][][] = [];
+      for (const x of all.filter(([, r]) => r.set.colour?.token === token)) {
+        const last = groups.at(-1);
+        const names = [...(last ?? []), x].map(([name]) => name);
+        if (last !== undefined && !portableRegexIssue(patternOf(names))) last.push(x);
+        else groups.push([x]);
+      }
+      for (const g of groups) {
+        const names = g.map(([name]) => name);
+        const match: FieldMatcher =
+          names.length === 1
+            ? { by: 'name', name: names[0] ?? '' }
+            : { by: 'regex', pattern: patternOf(names) };
+        const set: FieldProps = { colour: { mode: 'fixed', token } };
+        out.push({
+          override: { match, set },
+          colours: g.length,
+          painted: paintedOf(g.map(([, r]) => r)),
+        });
+      }
+    }
+  };
+  for (const r of reads) {
+    const alone = Object.keys(r.set).length === 1 && r.set.colour !== undefined;
+    const { name } = r.match;
+    if (join && alone && r.match.by === 'name' && name !== undefined && isPlainName(name)) {
+      // The later one of a name wins.
+      run.set(name, r);
+      continue;
+    }
+    close();
+    out.push({
+      override: { match: r.match, set: r.set },
+      colours: alone ? 1 : 0,
+      painted: paintedOf([r]),
+    });
+  }
+  close();
+  return out;
+}
+
+/**
+ * `all` cut to `max`: what only gives a colour goes first, the earliest of it first, then the last of the rest. An
+ * earlier colour that would come out where one is cut goes as well, so a field has the colour that it should or none.
+ * `free`: the first is the panel's own and takes no room. `colours`: how many series lost theirs; `cut`: the
+ * overrides left out.
+ */
+export function cutOverrides(
+  all: readonly Joined[],
+  max: number,
+  free = false,
+): {
+  readonly kept: readonly Joined[];
+  /** Whether the first of `all` is still there. */
+  readonly first: boolean;
+  readonly colours: number;
+  readonly cut: number;
+} {
+  const items: (Joined | null)[] = [...all];
+  let colours = 0;
+  let cut = 0;
+  /** Takes away the colours before `at` that show where `match` had one. */
+  const uncover = (at: number, match: FieldMatcher): void => {
+    for (let j = at - 1; j >= 0; j--) {
+      const e = items[j];
+      if (e == null || e.override.set.colour === undefined) continue;
+      if (!mayMeet(match, e.override.match)) continue;
+      colours += Math.max(e.colours, 1);
+      const { set } = uncoloured(e.override);
+      items[j] =
+        Object.keys(set).length === 0
+          ? null
+          : { override: { match: e.override.match, set }, colours: 0, painted: [] };
+      uncover(j, e.override.match);
+    }
+  };
+  const from = free ? 1 : 0;
+  const room = (): number => items.filter((x, i) => x !== null && i >= from).length;
+  while (room() > max) {
+    const only = items.findIndex((x, i) => i >= from && x !== null && x.colours > 0);
+    const at = only >= 0 ? only : items.findLastIndex((x) => x !== null);
+    const e = items[at];
+    if (e == null) break;
+    items[at] = null;
+    cut += 1;
+    colours += e.colours;
+    if (e.override.set.colour !== undefined) uncover(at, e.override.match);
+  }
+  return {
+    kept: items.filter((x) => x !== null),
+    first: items[0] != null,
+    colours,
+    cut,
+  };
+}

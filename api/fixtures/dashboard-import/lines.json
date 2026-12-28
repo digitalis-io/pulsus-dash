@@ -317,7 +317,11 @@
                       "unit": {
                         "id": "perSecond"
                       },
-                      "axisPlacement": "right"
+                      "axisPlacement": "right",
+                      "colour": {
+                        "mode": "fixed",
+                        "token": "series-1"
+                      }
                     }
                   },
                   {
@@ -518,15 +522,6 @@
                 "at": "/dashboard/panels/0",
                 "args": {
                   "matcher": "byRegexp /(?=x)/"
-                }
-              },
-              {
-                "code": "overrideDropped",
-                "level": "look",
-                "at": "/dashboard/panels/0",
-                "args": {
-                  "count": 1,
-                  "what": "color"
                 }
               },
               {

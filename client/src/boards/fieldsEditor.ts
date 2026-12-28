@@ -20,9 +20,9 @@ import { fieldsKindOf, normaliseName, resolveFields, type FieldInfo } from '../v
 import { overStyle } from '../vis/overStyle';
 import { plainOptions } from '../vis/style';
 import { panelApplies } from '../vis/tileFields';
-import { dateOf } from '../vis/units';
 import { fieldMessage } from './fieldMessages';
 import { FIELD_KIND_PROPS } from './fields';
+import { refusedValues } from './kindChange';
 import { lineSides } from './panelFields';
 import { canonicalJson } from './spec';
 import { GROUP_KEYS, OWN_GROUPS, visErrors } from './styleEditor';
@@ -40,11 +40,12 @@ export const FIELD_PROPS: readonly FieldPropId[] = [
   'noValue',
   'displayName',
   'axisPlacement',
+  'colour',
   'style',
 ];
 
 /** `defaults` in the order shown: what a value looks like, then its limits. */
-const DEFAULT_PROPS = ['decimals', 'noValue', 'min', 'max'] as const;
+const DEFAULT_PROPS = ['decimals', 'noValue', 'min', 'max', 'colour'] as const;
 
 /** The properties a panel of `kind` takes in its defaults or in an override, in order. */
 export function propsOf(kind: PanelVisKind, at: 'defaults' | 'override'): readonly FieldPropId[] {
@@ -122,9 +123,9 @@ export const newerProps = (set: FieldProps): readonly string[] =>
  */
 export function fitCard(c: FieldCard, kind: PanelVisKind): FieldCard {
   const taken = propsOf(kind, 'override');
-  const dated = kind !== 'table' && dateOf(c.set.unit) !== null;
+  const refused: readonly string[] = refusedValues(kind, c.set);
   const kept = Object.entries(c.set).filter(
-    ([k]) => !isKnown(k) || (taken.includes(k as FieldPropId) && !(dated && k === 'unit')),
+    ([k]) => !isKnown(k) || (taken.includes(k as FieldPropId) && !refused.includes(k)),
   );
   return kept.length === Object.keys(c.set).length ? c : { ...c, set: Object.fromEntries(kept) };
 }

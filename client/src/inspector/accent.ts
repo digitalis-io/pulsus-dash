@@ -8,7 +8,7 @@
 import type { LogLevel } from '../data/logFrame';
 import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import type { State } from '../theme/stateColours';
-import type { InspectorTarget } from './types';
+import type { InspectOrigin, InspectorTarget } from './types';
 
 export type InspectorAccent =
   | { readonly kind: 'level'; readonly level: LogLevel }
@@ -30,9 +30,13 @@ const series = (
 
 /**
  * The accent of `target`; `primaryState` is the model's crossed-threshold state, which wins over a
- * series colour (the value is drawn in it).
+ * series colour (the value is drawn in it); `colours` the ones given to its panel's series (T28-004).
  */
-export function accentOf(target: InspectorTarget, primaryState: State | null): InspectorAccent {
+export function accentOf(
+  target: InspectorTarget,
+  primaryState: State | null,
+  colours: InspectOrigin['colours'] = {},
+): InspectorAccent {
   if (target.type === 'logLine') {
     // An unknown level has no meaning to carry: the neutral accent.
     return target.level === 'unknown' ? NO_ACCENT : { kind: 'level', level: target.level };
@@ -40,9 +44,11 @@ export function accentOf(target: InspectorTarget, primaryState: State | null): I
   if (primaryState !== null) return { kind: 'state', state: primaryState };
   switch (target.type) {
     case 'point':
-      return series(target.key, target.labels);
+      return series(target.key, target.labels, colours[target.key]);
     case 'value':
-      return target.key === null ? NO_ACCENT : series(target.key, target.labels);
+      return target.key === null
+        ? NO_ACCENT
+        : series(target.key, target.labels, colours[target.key]);
     case 'mark': {
       // Drawn in its state's colour when it has one, else its series colour, or the one its pie gave
       // it (T22-004).

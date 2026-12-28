@@ -82,7 +82,13 @@ import {
   type DimScratch,
   type LineReveal,
 } from './lineMarks';
-import { rampIndex, seriesColourIndex, withAlpha, type ThemeColours } from './palette';
+import {
+  rampIndex,
+  seriesColourIndex,
+  seriesColourOf,
+  withAlpha,
+  type ThemeColours,
+} from './palette';
 import {
   barStats,
   extent,
@@ -211,6 +217,8 @@ export type PickModel =
       readonly series: readonly SeriesFrame[];
       /** Each series' own values on its drawn times when stacked (the rows' `value`); absent = none stacked. */
       readonly raw?: readonly Float64Array[];
+      /** The colour index each is drawn in; absent: its key's or level's. */
+      readonly colourOf?: (s: SeriesFrame) => number;
       readonly y: (v: number) => number;
     }
   | {
@@ -546,7 +554,7 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
       return negatedExtent(withThresholds(ls.min, ls.max, thresholdsOf(i.spec)), negates(list));
     },
     thresholds: thresholdsOf(i.spec),
-    colourOf: (s) => i.colours.series[seriesColourIndex(s)] ?? '',
+    colourOf: (s) => i.colours.series[seriesColourOf(i.spec, s)] ?? '',
     measure: (l) => labelWidth(i.ctx, l),
     leftTexts: (ticks, decimals) => {
       // A held band's texts are today's compact ones (the engine's `held_labels`).
@@ -670,6 +678,7 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   });
   const pick: PickModel = {
     kind: 'line',
+    colourOf: (s) => seriesColourOf(i.spec, s),
     ref: picked[0]?.timestamps ?? new Float64Array(0),
     series: picked,
     ...(stackedRaw === undefined

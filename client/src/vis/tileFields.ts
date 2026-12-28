@@ -14,6 +14,7 @@ import type { PanelVis } from '../api/types';
 import type { Labels } from '../data/frames';
 import type { FieldFormat, FieldFormats, TileScales, Unit, ValueRange } from '../engine/api';
 import {
+  coloursOnly,
   fieldFormatOf,
   fieldsActive,
   fieldsKindOf,
@@ -34,6 +35,7 @@ export interface PlanFields {
 }
 
 interface Markable {
+  readonly colourIndex?: number;
   readonly key: string;
   readonly labels: Labels;
   readonly name: string;
@@ -43,8 +45,14 @@ export interface MarkFields {
   readonly byKey: ReadonlyMap<string, ResolvedField>;
   /** The formats that differ from `unit` at three digits; undefined when none does. */
   readonly formats: FieldFormats | undefined;
-  /** `m` under its display name. */
-  readonly named: <M extends Markable>(m: M) => M;
+  /** `m` under its display name and in its own colour (T28-004). */
+  readonly shown: <M extends Markable>(m: M) => M;
+}
+
+/** `m` with the display name and the colour of `f`; `m` itself when neither differs. */
+export function shownAs<M extends Markable>(m: M, f: ResolvedField): M {
+  if (f.colour === undefined) return f.displayName === m.name ? m : { ...m, name: f.displayName };
+  return { ...m, name: f.displayName, colourIndex: f.colour };
 }
 
 /** Whether `f` is the default format: `unit`, three digits, the surface's own no-value text. */
@@ -64,17 +72,18 @@ export function markFields(
   const { vis, sources } = fields;
   const byKey = new Map<string, ResolvedField>();
   const formats: Record<string, FieldFormat> = {};
+  const plain = coloursOnly(vis.fields);
   for (const f of resolveFields(vis, fieldsKindOf(vis.kind), tileFieldInfos(marks, sources))) {
     byKey.set(f.key, f);
     const format = fieldFormatOf(f);
-    if (!isPlainFormat(format, unit)) formats[f.key] = format;
+    if (!plain && !isPlainFormat(format, unit)) formats[f.key] = format;
   }
   return {
     byKey,
     formats: Object.keys(formats).length === 0 ? undefined : formats,
-    named: (m) => {
-      const name = byKey.get(m.key)?.displayName;
-      return name === undefined || name === m.name ? m : { ...m, name };
+    shown: (m) => {
+      const f = byKey.get(m.key);
+      return f === undefined ? m : shownAs(m, f);
     },
   };
 }

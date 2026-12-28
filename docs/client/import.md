@@ -146,6 +146,20 @@ its bars: only the decimals and the no-value text of all of them are carried. A 
 settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-value text and overrides are each said (`decimals`,
 `noValue`, `overrideDropped`, `overrideValues`).
 
+**Colours** (`colours.ts`, converter 10). A name, a hex or an `rgb()` text becomes the series colour that is nearest **in hue** (OKLab), in either theme;
+white, grey and black are none. A series' colour is an override; neighbours that only colour a name are joined (`joinColours`) into one anchored,
+escaped pattern for each of our colours, or several where 200 characters don't hold them. An old graph's colours by series name go before its overrides,
+which win in the source too. One colour for a whole panel is a stat's `defaults.colour`, and on a line, bar gauge, bar chart and pie an override of all numbers; a stat whose
+figures are in the text's colour has `colourMode: 'none'`. Said and not written: a colour without a hue, a scheme, a red, orange or yellow on a stat, and
+every colour where thresholds are in force on tiles, bars or slices, since a state wins here. **What the source can paint in a state's colour never gets a
+colour here:** a field that an override puts back on thresholds or on a scale by value, one whose value mappings have a colour, in any order, and a red, orange or yellow
+that has no place here. Whatever may be such a field counts (`mayMeet`), the panel's one colour included, since no override here can take it back. Lost states are
+`overrideValues` (`color thresholds`, `color` for a matcher by value) or `mappings`, so the panel isn't exact. Another colour without a place here, or a scheme, takes away only what it surely covers
+(`surelyCovers`). Names are joined only where ours are the source's: on a line, or with a legend name, and never a
+name in label form. Over 32 overrides the colours go first, the earliest of them first, with any earlier colour that would come out in their place
+(`cutOverrides`), so a series has its colour or none; that is `overridesCut` too. Several colours of the source that are
+one of ours are said once for each panel (`coloursShared`).
+
 **The legend** (`options.ts`). A time chart's (`chartLegendOf`): the place, the values as `columns`, and `sort`; what a board has by default isn't
 written. A table without any of our four values is a list of names at the same place. The source sorts only its table, by a column that the table
 shows: any other sort is said, as is a value we lack, such as a total (`legendValues`). An old graph's sort goes through the current form (`graphSort`);
@@ -167,7 +181,7 @@ something else perhaps; `settle` then works out what follows from several overri
   and whose meeting would be drawn otherwise than in the source, are said: `stackUnsure`, and `gradientUnsure` for the fill that a gradient is of.
 - **The right axis.** A series there beside left ones is a plain line here (T27-010), so the look of the panel is lost on it: `rightPlain`.
 - **Still said:** a series that leaves a stack in percent or enters one (one axis there, two here), `constant` as the transform, a band between two
-  series, colours, a series hidden from the chart, legend or tooltip. A style of series that can't be found is a lost look, unless it moves them.
+  series, colours without one like it here, a series hidden from the chart, legend or tooltip. A style of series that can't be found is a lost look, unless it moves them.
 - **An old graph's axis decimals** are `axes.left.decimals` and `axes.right.decimals`, and those of the values of each side when the panel has none.
 
 **A kind that draws the answer.** The board decides by the language and the answer what a kind can draw, and shows a message for the rest. The

@@ -57,6 +57,7 @@ const SAMPLES: Record<string, Sample> = {
   'd.mappings': [[], MAPPING],
   'd.displayName': ['a', 'b'],
   'd.color.mode': ['continuous-a', 'continuous-b'],
+  'd.color.fixedColor': ['red', 'blue', { 'd.color.mode': 'fixed' }],
   'd.links': [[], [{ title: 'l', url: '/x' }]],
   'd.color.seriesBy': ['min', 'max'],
   'd.displayNameFromDS': ['a', 'b'],

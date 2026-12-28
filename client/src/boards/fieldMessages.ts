@@ -48,6 +48,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (groupedBarsUnsupported(spec, f)) return t('board.save.groupedBarsUnsupported');
   if (fieldsUnsupported(f)) return t('board.save.fieldsUnsupported');
   if (fieldStyleUnsupported(f)) return t('board.save.fieldStyleUnsupported');
+  if (fieldColourUnsupported(f)) return tp('board.save.fieldColourUnsupported');
   if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
   if (styleUnsupported(f)) return t('board.save.styleUnsupported');
@@ -354,6 +355,11 @@ const FIELD_STYLE_POINTER =
  */
 export function fieldStyleUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && FIELD_STYLE_POINTER.test(f.pointer);
+}
+
+/** Whether `f` is an older server's refusal (before v42, the field-colour version, #888) of a colour of its own. */
+export function fieldColourUnsupported(f: FieldError): boolean {
+  return f.messageKey === 'board.json.unknownKey' && /\/vis\/fields\/.+\/colour$/.test(f.pointer);
 }
 
 const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;

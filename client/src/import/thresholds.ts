@@ -41,7 +41,8 @@ function hueOf(r: number, g: number, b: number): number | null {
   return (h * 60 + 360) % 360;
 }
 
-function channels(c: string): [number, number, number] | null {
+/** The red, green and blue of a hex or `rgb()` text; null for another one, or one that can't be seen. */
+export function channels(c: string): [number, number, number] | null {
   const hex = /^#([0-9a-f]{3,8})$/.exec(c)?.[1];
   if (hex !== undefined) {
     const wide = hex.length <= 4 ? Array.from(hex, (x) => x + x).join('') : hex;

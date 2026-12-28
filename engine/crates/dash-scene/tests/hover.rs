@@ -101,6 +101,7 @@ fn snap_of(r: &Value) -> PickSnap {
         }
     };
     PickSnap {
+        colours: Default::default(),
         chunk: Arc::new(chunk),
         shown: r["shown"].as_u64().unwrap_or(0) as u32,
         view: Range64 {
@@ -328,6 +329,7 @@ fn two_lines() -> PickSnap {
         assert!(b.push_series(meta, Some(&ts), &vs).is_ok());
     }
     PickSnap {
+        colours: Default::default(),
         chunk: Arc::new(b.finish()),
         shown: 2,
         view: Range64 {

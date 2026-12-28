@@ -38,6 +38,7 @@ import { tableData } from '../../boards/tableData';
 import {
   fieldMessage,
   descriptionUnsupported,
+  fieldColourUnsupported,
   fieldStyleUnsupported,
   fieldsUnsupported,
   INSTANT_V29_KINDS,
@@ -92,6 +93,7 @@ import { BargaugeOptionsField } from './BargaugeOptionsField';
 import { BulletOptionsField, GaugeOptionsField } from './GaugeOptionsField';
 import { useAfterFirstFrame } from './afterFirstFrame';
 import styles from './Board.module.css';
+import { propName } from './FieldControls';
 import { FieldsSection, type FieldsSectionProps } from './FieldsSection';
 import { PanelPreview } from './PanelFrame';
 import { TableOptionsField } from './TableOptionsField';
@@ -441,6 +443,7 @@ const VisExtras = memo(function VisExtras({
       if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
       if (fieldsUnsupported(f)) return t('board.save.fieldsUnsupported');
       if (fieldStyleUnsupported(f)) return t('board.save.fieldStyleUnsupported');
+      if (fieldColourUnsupported(f)) return tp('board.save.fieldColourUnsupported');
       if (styleUnsupported(f)) return t('board.save.styleUnsupported');
       if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
       if (legendTableRefused(vis, f)) return tp('board.save.legendTableUnsupported');
@@ -703,9 +706,7 @@ export interface PanelEditorProps {
 
 /** What is held of the overrides, and until when. */
 function heldText(held: HeldFields): string {
-  const names = heldProps(held, FIELD_PROPS)
-    .map((id) => t(`editor.fields.${id}`))
-    .join(', ');
+  const names = heldProps(held, FIELD_PROPS).map(propName).join(', ');
   const n = held.overrides.length;
   return n === 0
     ? t('editor.fields.held', { names })
@@ -856,7 +857,7 @@ export function PanelEditor({
     [setCards],
   );
   // A table column's settings, from its header in the preview or its row in the Columns list (#888).
-  const { onColumn, onColumnCard, goTo, onWent } = useColumnFormat({
+  const { onColumn, onColour, onColumnCard, goTo, onWent } = useColumnFormat({
     cards,
     setCards,
     infos,
@@ -958,7 +959,7 @@ export function PanelEditor({
                 badSteps={badSteps}
                 wide={wide}
                 bodyRef={previewBody}
-                {...(readOnly ? {} : { onColumn })}
+                {...(readOnly ? {} : { onColumn, onColour })}
               />
             </div>
             <SplitHandle

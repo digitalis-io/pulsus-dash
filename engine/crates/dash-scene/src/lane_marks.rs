@@ -46,6 +46,8 @@ pub fn mark_parts(style: &LineStyle) -> Parts {
 pub struct MarksIn<'a> {
     pub style: &'a LineStyle,
     pub frame: LaneFrame,
+    /// The colours given to series (T28-004).
+    pub colours: &'a crate::spec::SeriesColours,
     pub theme: dash_tokens::Theme,
 }
 
@@ -155,11 +157,7 @@ pub fn lane_marks(
             }
         }
         // The series' own colour (the colour sources' input, T30-004).
-        let meta = &chunk.series[s];
-        let colour = pal[usize::from(dash_colour::series_colour_index(
-            meta.key_hash,
-            &meta.labels,
-        )) % 8];
+        let colour = pal[usize::from(m.colours.of(&chunk.series[s])) % 8];
         let dim = matched.is_some_and(|mm| !mm.get(s).copied().unwrap_or(false));
         let mul = if dim {
             dash_tokens::opacity::DIMMED

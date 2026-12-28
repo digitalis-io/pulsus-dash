@@ -43,6 +43,7 @@ const SAMPLE: Readonly<Record<FieldPropId, unknown>> = {
   noValue: 'n/a',
   displayName: 'In',
   axisPlacement: 'right',
+  colour: { mode: 'fixed', token: 'series-1' },
   style: { drawStyle: 'bars' },
 };
 
@@ -111,11 +112,14 @@ describe('unit:fields-editor-model', () => {
     expect(propsOf('table', 'override')).toEqual(['unit', 'decimals', 'noValue', 'displayName']);
     expect(propsOf('table', 'defaults')).toEqual(['decimals', 'noValue']);
     for (const kind of ['gauge', 'bullet', 'bargauge'] as const) {
-      expect(propsOf(kind, 'override')).toEqual(propsOf('stat', 'override'));
+      // Their colour is a state; a bar of a bar gauge can have its own.
+      expect(propsOf(kind, 'override')).toEqual(
+        propsOf('stat', 'override').filter((id) => id !== 'colour' || kind === 'bargauge'),
+      );
       expect(propsOf(kind, 'defaults')).toEqual(['decimals', 'noValue']);
     }
     for (const kind of ['barchart', 'pie'] as const)
-      expect(propsOf(kind, 'override')).toEqual(['decimals', 'noValue', 'displayName']);
+      expect(propsOf(kind, 'override')).toEqual(['decimals', 'noValue', 'displayName', 'colour']);
   });
 
   it('errors name the property and the limits', () => {

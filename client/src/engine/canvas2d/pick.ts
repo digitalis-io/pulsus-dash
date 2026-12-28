@@ -78,13 +78,14 @@ export function hoverRows(
   const tMs = pick.kind === 'bars' ? barTime(pick, i) : (pick.ref[i] ?? NaN);
   const rows: HoverRow[] = [];
   switch (pick.kind) {
-    case 'line':
+    case 'line': {
+      const colourOf = pick.colourOf ?? seriesColourIndex;
       pick.series.forEach((s, k) => {
         const j = nearestIndex(s.timestamps, tMs);
         if (j < 0 || Math.abs((s.timestamps[j] ?? NaN) - tMs) > halfStep(s.timestamps)) return;
         const drawn = s.values[j] ?? NaN;
         if (!Number.isFinite(drawn)) return;
-        const row = { key: s.key, name: seriesName(s.labels), colourIndex: seriesColourIndex(s) };
+        const row = { key: s.key, name: seriesName(s.labels), colourIndex: colourOf(s) };
         // A stacked series (T27-004): its own value, drawn at its top.
         const raw = pick.raw?.[k];
         rows.push(
@@ -92,6 +93,7 @@ export function hoverRows(
         );
       });
       break;
+    }
     case 'bars':
       for (const s of pick.series) {
         const value = s.values[i] ?? NaN;

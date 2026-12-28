@@ -98,7 +98,7 @@ describe('fieldsUnsupported', () => {
     }
     // A later part's key under fields is its own refusal.
     const f = {
-      pointer: '/panels/0/vis/fields/overrides/0/set/colour',
+      pointer: '/panels/0/vis/fields/overrides/0/set/later',
       messageKey: 'board.json.unknownKey',
     };
     expect(saveFieldMessage(spec(false), f)).toBe(fieldMessage('board.json.unknownKey'));

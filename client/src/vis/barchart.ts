@@ -193,9 +193,9 @@ export function barchartModel(
     legendFormat: o.legendFormat ?? null,
     exclude: b.groupBy,
   });
-  // A new name comes after the sort: it moves no bar and changes no colour (T28-006).
+  // A new name comes after the sort: it moves no bar and changes no colour (T28-006), unless one is chosen (T28-004).
   const f = markFields(c.rows, o.fields, unit);
-  const rows = f === null ? c.rows : c.rows.map(f.named);
+  const rows = f === null ? c.rows : c.rows.map(f.shown);
   return {
     // An instant answer and a scalar aren't reduced.
     single: SINGLE.includes(b.reducer) || r.kind !== 'series' || r.source === 'instant',

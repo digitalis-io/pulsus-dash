@@ -24,7 +24,7 @@ import {
 } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import type { DataPanelSpec, FieldMatcher, FieldProps, VisOptions } from '../../api/types';
-import { MAX_FIELD_OVERRIDES } from '../../boards/fields';
+import { MAX_FIELD_OVERRIDES, tokensOf } from '../../boards/fields';
 import {
   moveHeld,
   putHeld,
@@ -66,13 +66,15 @@ import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { Select } from '../../kit/Select';
 import { SuggestField } from '../../kit/SuggestField';
-import { fieldsKindOf, type FieldInfo, type FieldsKind } from '../../vis/fields';
+import { fieldsKindOf, resolveFields, type FieldInfo, type FieldsKind } from '../../vis/fields';
+import { withPartColours } from '../../vis/pieColours';
 import type { TileScales, ValueRange } from '../../engine/api';
 import { unitLabel } from '../../i18n/format';
 import { rated, unitOf, type PanelUnit } from '../../vis/units';
 import { unitName } from './UnitField';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './FieldsSection.module.css';
+import { colourNote } from './colourNote';
 import { PropControl, propName, usePropEdits } from './FieldControls';
 import { TextControl } from './StyleFields';
 import { OwnStyle } from './OwnStyle';
@@ -161,8 +163,14 @@ function apartText(vis: Vis, set: FieldProps, matched: readonly FieldInfo[] | nu
 }
 
 /** The colours of `fields` in the chart (1 to 8), each once, in order. */
-function huesOf(fields: readonly FieldInfo[]): readonly number[] {
-  return [...new Set(fields.map((f) => seriesColourIndex(f) + 1))].slice(0, MAX_HUES);
+function huesOf(
+  fields: readonly FieldInfo[],
+  given: ReadonlyMap<string, number>,
+): readonly number[] {
+  return [...new Set(fields.map((f) => (given.get(f.key) ?? seriesColourIndex(f)) + 1))].slice(
+    0,
+    MAX_HUES,
+  );
 }
 
 /** Says that a newer version set something here, as an error once a save was refused for it. */
@@ -274,6 +282,8 @@ function Card(p: {
   readonly vis: Vis;
   /** The preview's fields this card selects; null before a result. */
   readonly matched: readonly FieldInfo[] | null;
+  /** The colours of their own that the fields have, 0..7 by key (T28-004). */
+  readonly given: ReadonlyMap<string, number>;
   /** The chart colours its fields by series. */
   readonly bySeries: boolean;
   /** What its series are drawn with without it (`inheritedStyles`). */
@@ -324,7 +334,7 @@ function Card(p: {
       : only === undefined
         ? null
         : (p.scales.own?.[only.key]?.scale ?? p.scales.all);
-  const hues = matched === null || !p.bySeries ? [] : huesOf(matched);
+  const hues = matched === null || !p.bySeries ? [] : huesOf(matched, p.given);
   const onMatch = (match: FieldMatcher, typing: boolean): void => {
     const ok = matchError(vis, match) === null;
     const last = typing && matchText(match) === '' ? (before.current ?? card.valid) : card.valid;
@@ -448,13 +458,20 @@ function Card(p: {
           {fields.map((id) => (
             <div
               key={id}
-              className={cx(styles['prop'], id === 'axisPlacement' && styles['fit'])}
+              className={cx(
+                styles['prop'],
+                id === 'axisPlacement' && styles['fit'],
+                id === 'colour' && styles['wide'],
+              )}
               data-part={id}
             >
               <PropControl
                 id={id}
                 set={card.set}
                 column={kind === 'table'}
+                {...(id === 'colour'
+                  ? { tokens: tokensOf(vis.kind), note: colourNote(vis, apart !== null) }
+                  : {})}
                 {...(kind === 'table' && id === 'displayName'
                   ? { placeholder: only?.shownName ?? '' }
                   : {})}
@@ -672,6 +689,19 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     () => (fields === null ? null : matchedFields(vis, cards, fields)),
     [vis, cards, fields],
   );
+  const given = useMemo(() => {
+    const all = resolveFields(vis, kind, fields ?? []).map(({ key, colour }, i) => ({
+      key,
+      labels: fields?.[i]?.labels ?? {},
+      ...(colour === undefined ? {} : { colourIndex: colour }),
+      state: null,
+    }));
+    // The slices beside a chosen colour give way to it, as they are drawn.
+    const drawn = kind === 'slices' ? withPartColours(all) : all;
+    return new Map(
+      drawn.flatMap((x) => (x.colourIndex === undefined ? [] : [[x.key, x.colourIndex] as const])),
+    );
+  }, [vis, kind, fields]);
   const inherited = useMemo(() => inheritedStyles(vis, cards, fields), [vis, cards, fields]);
   // A scale or a state colours the chart then, not the series.
   const bySeries =
@@ -767,6 +797,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
         count={cards.length}
         vis={vis}
         matched={card.valid === null ? null : (matched?.[i] ?? null)}
+        given={given}
         bySeries={bySeries}
         inherited={inherited[i] ?? []}
         implicitNulls={p.implicitNulls}
@@ -866,14 +897,39 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
               {propsOf(vis.kind, 'defaults').map(
                 (id) =>
                   id !== 'style' && (
-                    <div key={id} className={cx(styles['prop'])}>
+                    <div
+                      key={id}
+                      className={cx(styles['prop'], id === 'colour' && styles['wide'])}
+                      data-part={id}
+                    >
                       <PropControl
                         id={id}
                         set={defaults}
+                        {...(id === 'colour'
+                          ? {
+                              tokens: tokensOf(vis.kind),
+                              note: colourNote(vis) ?? tp('colour.tiles'),
+                            }
+                          : {})}
                         error={allEdits.errorOf(id) ?? p.errorAt(`/defaults/${id}`)}
                         readOnly={readOnly}
                         onCommit={allEdits.commit}
                       />
+                      {id === 'colour' && defaults.colour !== undefined && (
+                        <IconButton
+                          icon="x"
+                          aria-label={t('editor.fields.removeProperty', { name: propName(id) })}
+                          className={cx(styles['drop'])}
+                          isDisabled={readOnly}
+                          onPress={() => {
+                            allEdits.commit('colour', null, false);
+                            // Its button goes with the colour.
+                            root.current
+                              ?.querySelector<HTMLElement>('[data-part="colour"] input')
+                              ?.focus();
+                          }}
+                        />
+                      )}
                     </div>
                   ),
               )}

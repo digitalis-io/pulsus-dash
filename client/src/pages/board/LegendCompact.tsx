@@ -91,7 +91,8 @@ export function LegendCompact({
             </>
           );
           return (
-            <li key={r.key} {...rowHover(table, r.key)}>
+            <li key={r.key} className={cx(styles['legendEntry'])} {...rowHover(table, r.key)}>
+              {table.onIsolate !== null && table.swatchEdit?.button(r)}
               {table.onIsolate === null ? (
                 <span
                   className={cx(styles['legendItem'])}
@@ -104,6 +105,8 @@ export function LegendCompact({
                 <button
                   type="button"
                   className={cx(styles['legendItem'])}
+                  {...table.swatchEdit?.rowKeys}
+                  data-row-button=""
                   data-legend-item=""
                   data-series={r.colourIndex === null ? undefined : r.colourIndex + 1}
                   aria-pressed={r.key === table.isolatedKey}
