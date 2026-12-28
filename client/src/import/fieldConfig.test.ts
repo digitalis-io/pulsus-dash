@@ -360,16 +360,20 @@ describe('styles of one series', () => {
       { lineStyle: 'solid' },
     ],
     [
-      'points, as large as the panel says',
+      'points, whose size is the panel’s to say',
       { pointSize: 9 },
       [['showPoints', 'always']],
-      { showPoints: 'always', pointSize: 9 },
+      { showPoints: 'always' },
     ],
     ['points of a size', {}, [['pointSize', 7]], { pointSize: 7 }],
     [
       'bars',
-      { barWidthFactor: 0.5, barAlignment: 1 },
-      [['drawStyle', 'bars']],
+      {},
+      [
+        ['drawStyle', 'bars'],
+        ['barWidthFactor', 0.5],
+        ['barAlignment', 1],
+      ],
       { drawStyle: 'bars', barWidth: 0.5, barAlignment: 'after' },
     ],
     ['a line among bars', { drawStyle: 'bars' }, [['drawStyle', 'line']], { drawStyle: 'line' }],
@@ -397,31 +401,87 @@ describe('styles of one series', () => {
       set: [{ transform: 'negativeY', stackGroup: 'A mirrored' }],
       notes: [],
     });
-    // Without shares, too: its zeros belong at zero, not on the pile above.
+    // Without shares both piles start at zero anyway.
     expect(
       styles(STACKED, over('byName', 'a', prop('custom.transform', 'negative-Y'))).set,
-    ).toEqual([{ transform: 'negativeY', stackGroup: 'A mirrored' }]);
+    ).toEqual([{ transform: 'negativeY' }]);
   });
 
-  it('groups that depend on two overrides of one series are not certain', () => {
-    const got = styles(
-      PERCENT,
-      over('byName', 'a', prop('custom.transform', 'negative-Y')),
-      over('byRegexp', '/a/', prop('custom.drawStyle', 'bars')),
+  it('a group follows from all overrides of a series, where they can be judged', () => {
+    const MIRROR = prop('custom.transform', 'negative-Y');
+    const BARS = prop('custom.drawStyle', 'bars');
+    const STACK = prop('custom.stacking', { mode: 'normal', group: 'A' });
+    const groups = (custom: object, ...own: ReturnType<typeof over>[]) => {
+      const got = styles(custom, ...own);
+      return [got.set?.map((x) => x?.stackGroup), got.notes];
+    };
+    // By name: the pattern of the other is asked whether it finds it.
+    const stacked = over('byRegexp', '/x/', STACK);
+    expect(groups({}, stacked, over('byName', 'rx', BARS))).toEqual([[undefined, 'A bars'], []]);
+    expect(groups({}, over('byName', 'rx', BARS), stacked)).toEqual([['A bars', undefined], []]);
+    expect(groups({}, stacked, over('byName', 'free', BARS))).toEqual([[undefined, undefined], []]);
+    // What `/tx/` finds `/x/` finds.
+    expect(groups({}, stacked, over('byRegexp', '/tx/', BARS))).toEqual([
+      [undefined, 'A bars'],
+      [],
+    ]);
+    // A later one that takes the mirror back.
+    expect(
+      groups(
+        PERCENT,
+        over('byRegexp', '/tx/', MIRROR),
+        over('byName', 'tx1', prop('custom.transform', '')),
+      ),
+    ).toEqual([['A mirrored', 'A'], []]);
+    // The later pattern sets another group than the name needs: one more override after both.
+    expect(
+      groups(PERCENT, over('byName', 'tx', MIRROR, BARS), over('byRegexp', '/x/', MIRROR)),
+    ).toEqual([['A bars mirrored', 'A mirrored', 'A bars mirrored'], []]);
+    // Nobody can tell whether these two find the same series.
+    const unsure = [['approximated', 'overrideValues', { count: 1, what: 'custom.stacking' }]];
+    expect(groups({}, over('byRegexp', '/^a/', STACK), over('byRegexp', '/b$/', BARS))[1]).toEqual(
+      unsure,
     );
-    expect(got.notes).toEqual([
-      ['approximated', 'overrideValues', { count: 1, what: 'custom.stacking' }],
+    expect(
+      groups(PERCENT, over('byRegexp', '/^a/', MIRROR), over('byRegexp', '/b$/', BARS))[1],
+    ).toEqual(unsure);
+    // Nothing depends on it.
+    expect(
+      groups({}, over('byRegexp', '/^a/', STACK), over('byRegexp', '/b$/', MIRROR))[1],
+    ).toEqual([]);
+    expect(groups({}, over('byRegexp', '/^a/', MIRROR), over('byRegexp', '/b$/', BARS))[1]).toEqual(
+      [],
+    );
+  });
+
+  it('a gradient is of the fill that the series has', () => {
+    const fill = over('byName', 'a', prop('custom.fillOpacity', 50));
+    const HUE = prop('custom.gradientMode', 'hue');
+    expect(styles({ fillOpacity: 20 }, fill, over('byRegexp', '/a/', HUE))).toEqual({
+      set: [{ fillOpacity: 50 }, { fillOpacity: 20, gradientMode: 'hue' }, { fillOpacity: 50 }],
+      notes: [],
+    });
+    const other = over('byRegexp', '/^a/', prop('custom.fillOpacity', 50));
+    expect(styles({ fillOpacity: 20 }, other, over('byRegexp', '/b$/', HUE)).notes).toEqual([
+      ['look', 'overrideDropped', { count: 1, what: 'custom.gradientMode' }],
     ]);
   });
 
-  it('nor is a gradient on a fill of another override', () => {
-    const got = styles(
-      {},
-      over('byName', 'a', prop('custom.fillOpacity', 50)),
-      over('byRegexp', '/a/', prop('custom.gradientMode', 'hue')),
-    );
-    expect(got.notes).toEqual([
-      ['look', 'overrideDropped', { count: 1, what: 'custom.gradientMode' }],
+  it('a size of one override stays when another draws the points or bars', () => {
+    expect(
+      styles(
+        { pointSize: 9 },
+        over('byName', 'a', prop('custom.pointSize', 4), prop('custom.barAlignment', -1)),
+        over(
+          'byRegexp',
+          '/a/',
+          prop('custom.showPoints', 'always'),
+          prop('custom.drawStyle', 'bars'),
+        ),
+      ).set,
+    ).toEqual([
+      { pointSize: 4, barAlignment: 'before' },
+      { drawStyle: 'bars', showPoints: 'always' },
     ]);
   });
 

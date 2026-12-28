@@ -206,11 +206,12 @@ describe('every kind of the source with every kind of answer', () => {
 /** #888 part D1: what the source mirrors below zero is there here too, and is read as it is. */
 describe('a mirrored series', () => {
   const completeness1 = completeness;
-  const series = ['in', 'sent a', 'sent b'].map((a, k) => ({
+  // The one in the middle of the pile is idle at first.
+  const series = ['in', 'sent a', 'sent b', 'sent c'].map((a, k) => ({
     key: a,
     labels: { a },
     timestamps: Float64Array.of(0, 15_000),
-    values: Float64Array.of(k === 1 ? 0 : k + 1, k + 1),
+    values: Float64Array.of(k === 2 ? 0 : k + 1, k + 1),
   }));
   const result: ExploreResult = {
     kind: 'series',
@@ -258,26 +259,40 @@ describe('a mirrored series', () => {
 
   it('is below zero, with its own value in the tooltip and the legend', async () => {
     const got = await drawn({});
-    expect(got.tops).toEqual([1, -2, -3]);
-    expect(got.read).toEqual([1, 2, 3]);
-    expect(got.legend).toEqual([1, 2, 3]);
+    expect(got.tops).toEqual([1, -2, -3, -4]);
+    expect(got.read).toEqual([1, 2, 3, 4]);
+    expect(got.legend).toEqual([1, 2, 3, 4]);
     expect(got.report?.verdict).toBe('exact');
     expect(got.report?.notes).toEqual([]);
   });
 
   it('is stacked downwards from zero', async () => {
     const got = await drawn({ stack: true });
-    expect(got.tops).toEqual([1, -2, -5]);
-    // One that is zero is at zero, not on top of the others.
-    expect(got.starts.map((v) => (v ?? NaN) + 0)).toEqual([1, 0, -3]);
-    expect(got.read).toEqual([1, 2, 3]);
+    expect(got.tops).toEqual([1, -2, -5, -9]);
+    // One that is zero stays on its pile.
+    expect(got.starts).toEqual([1, -2, -2, -6]);
+    expect(got.read).toEqual([1, 2, 3, 4]);
     expect(got.report?.verdict).toBe('exact');
   });
 
   it('has shares of its own: 100 % on each side of zero', async () => {
     const got = await drawn({ stack: true, percentage: true });
-    expect(got.tops).toEqual([100, -40, -100]);
+    expect(got.tops.map((v) => Math.round(v ?? NaN))).toEqual([100, -22, -56, -100]);
+    expect(got.starts.map((v) => Math.round(v ?? NaN))).toEqual([100, -33, -33, -100]);
     expect(got.report?.verdict).toBe('exact');
+  });
+
+  it('stacked by one override and mirrored or drawn as bars by another', async () => {
+    const two = (o: object) =>
+      drawn({ lines: true, seriesOverrides: [{ alias: '/n/', stack: true }, o] });
+    const mirrored = await two({ alias: '/sent/', transform: 'negative-Y' });
+    expect(mirrored.tops).toEqual([1, -2, -5, -9]);
+    expect(mirrored.starts).toEqual([1, -2, -2, -6]);
+    expect(mirrored.report?.verdict).toBe('exact');
+    // The source stacks bars apart from lines.
+    const bars = await two({ alias: 'in', bars: true });
+    expect(bars.tops).toEqual([1, 2, 5, 9]);
+    expect(bars.report?.verdict).toBe('exact');
   });
 
   it('a limit of the axis is that of the drawn values, as in the source', async () => {
@@ -298,7 +313,7 @@ describe('a mirrored series', () => {
 
   it('an alert made from it watches the real value', async () => {
     const { p } = await drawn({});
-    expect(visibleValues(outcome, 'A', 'sent b')).toEqual([3, 3]);
+    expect(visibleValues(outcome, 'A', 'sent b')).toEqual([0, 3]);
     const draft = draftFromPanel(
       emptyDraft('demo', 'demo', 'payments'),
       {
