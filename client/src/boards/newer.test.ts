@@ -1,7 +1,8 @@
 /** unit:board-newer-values (#888, T11-016): a value that this version doesn't know is a newer board's. */
 import { describe, expect, it } from 'vitest';
-import type { BoardSpec, PanelSpec } from '../api/types';
+import type { BoardSpec, DataVisKind, PanelSpec } from '../api/types';
 import { boardFixtures, LATER, newerCases } from '../test/newerBoards';
+import { FIELD_KIND_PROPS } from './fields';
 import { listed, unlistedIn } from './listed';
 import { drawnBoard, drawnRefresh, isCutPanel, isNewerBoard, isNewerPanel } from './newer';
 import { OPTION_VALUES } from './options';
@@ -219,16 +220,121 @@ describe('unit:board-newer-values: what is drawn', () => {
       vis: {
         kind: 'stat',
         unit: { id: 'bytes' },
-        options: { textMode: 'name' },
-        thresholds: {
-          direction: 'above',
-          steps: [
-            { value: 1, state: 'unknown', label: 'new' },
-            { value: 2, state: 'failing', label: '' },
-          ],
-        },
+        // It lost settings that may change what its values mean: none is judged.
+        options: { textMode: 'name', colourMode: 'none' },
         fields: { overrides: [] },
       },
+    });
+  });
+
+  describe('a cut panel judges nothing', () => {
+    const steps = [{ value: 80, state: 'failing', label: '' }];
+    const thresholds = { direction: 'above', steps };
+    const colour = { mode: 'fixed', token: 'series-3' };
+    const other = { match: { by: 'name', name: 'b' }, set: { decimals: 1 } };
+    const only = { match: { by: 'name', name: 'a' }, set: { colour } };
+    const base = (kind: string) => {
+      const takes = FIELD_KIND_PROPS[kind as DataVisKind];
+      return {
+        kind,
+        options: {},
+        thresholds,
+        fields: {
+          defaults: {
+            decimals: 1,
+            ...(takes?.defaults.includes('colour') === true ? { colour } : {}),
+          },
+          overrides: [...(takes?.set.includes('colour') === true ? [only] : []), other],
+        },
+      };
+    };
+    type Vis = ReturnType<typeof base>;
+    const later = { later: 1 };
+    const PLACES: [string, (vis: Vis) => object][] = [
+      ['the panel', (vis) => ({ ...later, vis })],
+      ['the query', (vis) => ({ query: { lang: 'promql', text: 'up', ...later }, vis })],
+      ['vis', (vis) => ({ vis: { ...vis, ...later } })],
+      ['the options', (vis) => ({ vis: { ...vis, options: later } })],
+      [
+        'the defaults',
+        (vis) => ({
+          vis: {
+            ...vis,
+            fields: { ...vis.fields, defaults: { ...vis.fields.defaults, ...later } },
+          },
+        }),
+      ],
+      [
+        'an override',
+        (vis) => ({
+          vis: {
+            ...vis,
+            fields: {
+              ...vis.fields,
+              overrides: [
+                ...vis.fields.overrides,
+                { match: { by: 'name', name: 'c' }, set: { decimals: 2, ...later } },
+              ],
+            },
+          },
+        }),
+      ],
+      ['the thresholds', (vis) => ({ vis: { ...vis, thresholds: { ...thresholds, ...later } } })],
+      [
+        'a step',
+        (vis) => ({
+          vis: { ...vis, thresholds: { ...thresholds, steps: [{ ...steps[0], ...later }] } },
+        }),
+      ],
+    ];
+    const KINDS = ['stat', 'gauge', 'bargauge', 'pie', 'table'];
+    const cases = KINDS.flatMap((k) => PLACES.map(([name, of]) => [k, name, of] as const));
+
+    it.each(cases)('%s, an unknown key in %s', (kind, _name, of) => {
+      const vis = base(kind);
+      // Without the key it is a board of this version, with the thresholds where the kind has them.
+      const whole = one({ vis });
+      const takesSteps = checkBoardSpec(whole).length === 0;
+      if (!takesSteps) Reflect.deleteProperty(vis, 'thresholds');
+      expect(checkBoardSpec(one({ vis }))).toEqual([]);
+      const p = drawnBoard(one(of(vis))).panels[0] as PanelSpec;
+      expect(isCutPanel(p)).toBe(true);
+      expect(checkBoardSpec({ title: 'B', panels: [p], sections: [] })).toEqual([]);
+      expect(p.vis).not.toHaveProperty('thresholds');
+      expect(JSON.stringify(p.vis)).not.toContain('series-3');
+      expect(p.vis.options?.colourMode).toBe(kind === 'stat' ? 'none' : undefined);
+      // What is no judgement stays; an override of a colour alone goes with it.
+      expect(p.vis.fields?.defaults).toEqual({ decimals: 1 });
+      expect(p.vis.fields?.overrides?.[0]).toEqual(other);
+    });
+
+    it('a line keeps its lines, and its colours', () => {
+      const vis = {
+        kind: 'line',
+        thresholds,
+        fields: { overrides: [only] },
+      };
+      expect(drawnBoard(one({ vis: { ...vis, later: 1 } })).panels[0]?.vis).toEqual(vis);
+    });
+
+    it('a state timeline has no mapping left, unless the key is a mapping’s own', () => {
+      const mapping = {
+        match: { kind: 'value', value: 0 },
+        text: 'Up',
+        colour: { role: 'state', state: 'ok' },
+      };
+      const of = (vis: object, m: object = mapping) =>
+        drawnBoard(
+          one({ vis: { kind: 'stateTimeline', options: { mappings: [m, mapping] }, ...vis } }),
+        ).panels[0]?.vis.options?.mappings;
+      expect(of({ later: 1 })).toBeUndefined();
+      expect(of({}, { ...mapping, icon: 'x' })).toEqual([mapping, mapping]);
+      const unknown = { ...mapping, colour: { role: 'state', state: 'unknown' } };
+      expect(of({}, { ...mapping, colour: { ...mapping.colour, later: 1 } })).toEqual([
+        unknown,
+        mapping,
+      ]);
+      expect(of({}, { ...mapping, match: { ...mapping.match, later: 1 } })).toEqual([]);
     });
   });
 

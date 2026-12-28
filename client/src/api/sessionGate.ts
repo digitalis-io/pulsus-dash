@@ -67,6 +67,8 @@ export interface GateEvents {
   readonly onShut: (why: SessionEnd) => void;
   /** The page belongs to this user. */
   readonly onUser: (user: string) => void;
+  /** The commit of the server that answered; null when it didn't say. */
+  readonly onVersion?: (commit: string | null) => void;
 }
 
 export function createSessionGate(

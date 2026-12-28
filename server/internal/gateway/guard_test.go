@@ -439,6 +439,38 @@ func TestGuardRefusal(t *testing.T) {
 	}
 }
 
+// unit:version-header (#423, T18-002): every answer to a caller who is known names the build's commit, a refusal too, so
+// that an open page learns of an update; nobody else hears it, and a build without a commit doesn't say.
+func TestVersionHeader(t *testing.T) {
+	viewer, nobody := core.Principal{ID: "u", Role: core.RoleViewer}, core.Principal{}
+	as := func(p core.Principal, a core.Actor) func(*http.Request) (core.Principal, core.Actor) {
+		return func(*http.Request) (core.Principal, core.Actor) { return p, a }
+	}
+	program := core.Actor{Kind: core.ActorServiceAccount, Token: uuid.New()}
+	for _, x := range []struct {
+		name, commit, method, path string
+		who                        func(*http.Request) (core.Principal, core.Actor)
+		status                     int
+		want                       string
+	}{
+		{"signed in", "abc", "GET", "/api/dash/v1/version", as(viewer, core.Actor{}), 200, "abc"},
+		{"a role that may not", "abc", "PUT", "/api/dash/v1/boards/b1", as(viewer, core.Actor{}), 403, "abc"},
+		{"a route closed to tokens", "abc", "GET", "/api/dash/v1/me/tokens", as(viewer, program), 403, "abc"},
+		{"sign-in off", "abc", "GET", "/api/dash/v1/version", nil, 200, "abc"},
+		{"nobody", "abc", "GET", "/api/dash/v1/version", as(nobody, core.Actor{}), 401, ""},
+		{"a public route", "abc", "GET", "/healthz", as(viewer, core.Actor{}), 200, ""},
+		{"a build without a commit", "unknown", "GET", "/api/dash/v1/version", as(viewer, core.Actor{}), 200, ""},
+		{"no build", "", "GET", "/api/dash/v1/version", as(viewer, core.Actor{}), 200, ""},
+	} {
+		h := New(Deps{Logger: slog.New(slog.DiscardHandler), Identify: x.who, Build: core.BuildInfo{Version: "1.2.3", Commit: x.commit}})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(x.method, x.path, nil))
+		if got := w.Header().Values("X-Pulsus-Version"); w.Code != x.status || strings.Join(got, "|") != x.want {
+			t.Errorf("%s: %d with %q, want %d with %q", x.name, w.Code, got, x.status, x.want)
+		}
+	}
+}
+
 // oneOnly holds one permission.
 type oneOnly struct {
 	authz.Roles
