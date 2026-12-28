@@ -231,6 +231,24 @@ describe('unit:all-listed: loading, failed, empty', () => {
     expect(reqs(t).at(-1)?.vars).toEqual({ pod: { values: ['a'] } });
   });
 
+  it('a text says All, whatever the list does', async () => {
+    lists(() => new Promise(() => undefined));
+    const text = {
+      id: 'p-text',
+      title: 'About',
+      grid: { x: 6, y: 0, w: 6, h: 4 },
+      vis: { kind: 'text', options: { mode: 'markdown', content: 'Pods: $pod' } },
+    } as const;
+    openBoard([], {
+      seed: seedWith({
+        boards: [
+          stubBoard('b-1', { title: 'Board', variables: [POD], panels: [text], sections: [] }),
+        ],
+      }),
+    });
+    expect(await screen.findByText('Pods: All')).toBeInTheDocument();
+  });
+
   it('failed: asks for a value, and never the pattern', async () => {
     lists(() => Promise.reject(new ApiError('unavailable', 'down')));
     const t = await open([panel('Up', 'up{pod=~"$pod"}')]);

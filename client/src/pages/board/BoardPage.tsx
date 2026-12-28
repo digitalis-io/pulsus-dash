@@ -103,7 +103,7 @@ import { contextSearchString } from '../../state/contextSearch';
 import { FollowGate, FollowGateContext } from '../../state/followGate';
 import { useBoardParams } from '../../state/useBoardParams';
 import { useIsLeaving } from '../../state/useLeaving';
-import type { VarState } from '../../boards/resolveVariables';
+import { displayOf, type VarState } from '../../boards/resolveVariables';
 import { shownTitle } from '../../boards/shownTitle';
 import { useVariableLists } from '../../boards/useVariableLists';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
@@ -831,8 +831,9 @@ function BoardEditor({
     const vars = new Map<string, VarValue>();
     const displayVars = new Map<string, string>();
     for (const [n, st] of variables.states) {
-      // A text shows All of an empty list too; nothing is sent for it.
-      if (st.kind === 'empty') displayVars.set(n, t('variables.all'));
+      // A text says All of a listed All that loads or is empty too; nothing is sent for it.
+      if ((st.kind === 'empty' || st.kind === 'loading') && st.selection !== undefined)
+        displayVars.set(n, displayOf(st.selection));
       if (st.kind !== 'ready') continue;
       vars.set(n, st.value);
       displayVars.set(n, st.display);

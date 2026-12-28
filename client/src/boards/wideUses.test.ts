@@ -22,6 +22,8 @@ describe('unit:all-listed: the whole value of a =~ matcher', () => {
     ['promql', 'up # $pod', false],
     ['promql', 'topk($pod, up)', false],
     ['logql', '{pod=~"$pod"} |= "x"', true],
+    ['logql', 'label_values({pod=~"$pod"}, c)', true],
+    ['logql', 'label_values({pod!~"$pod"}, c)', false],
     ['logql', '{pod!~"$pod"}', false],
     ['logql', '{a="1"} |~ "$pod"', false],
     ['logql', '{a="1"} | json | pod=~"$pod"', false],
