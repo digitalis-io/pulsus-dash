@@ -209,6 +209,12 @@ tr[data-disabled] .ownerName {
   color: var(--text-muted);
 }
 
+.item[data-ended] [data-role] {
+  --role: var(--text-muted);
+
+  color: var(--text-muted);
+}
+
 .goOn {
   display: flex;
   flex-direction: column;

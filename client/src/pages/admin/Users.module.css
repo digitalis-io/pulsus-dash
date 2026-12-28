@@ -15,6 +15,10 @@
   gap: var(--space-3) var(--space-4);
 }
 
+.views > :first-child {
+  justify-self: start;
+}
+
 .views > :not(:first-child, .toolbar) {
   grid-column: 1 / -1;
 }
