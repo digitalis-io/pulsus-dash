@@ -1,12 +1,11 @@
 /**
- * Where a colour of its own doesn't show on a panel (#888 D4; T28-004), in words; null where it does. `set`: what
- * the override of the colour sets, whose unit can take its bars from the panel's thresholds (T28-003).
+ * Where a colour of its own doesn't show on a panel (#888 D4; T28-004), in words; null where it does. `apart`: the
+ * unit of the colour's override takes its bars from the panel's thresholds (`apartFrom`, T28-003).
  */
-import type { DataPanelSpec, FieldProps } from '../../api/types';
-import { apartFrom } from '../../boards/fieldsEditor';
+import type { DataPanelSpec } from '../../api/types';
 import { tp } from '../../boards/t';
 
-export function colourNote(vis: DataPanelSpec['vis'], set: FieldProps = {}): string | null {
+export function colourNote(vis: DataPanelSpec['vis'], apart = false): string | null {
   const o = vis.options;
   if (vis.kind === 'line')
     return o?.colourBy === 'value' || o?.colourBy === 'thresholds' ? tp('colour.byValue') : null;
@@ -16,7 +15,6 @@ export function colourNote(vis: DataPanelSpec['vis'], set: FieldProps = {}): str
       o.graphMode === 'none' || o.queryType === 'instant' ? 'colour.nowhere' : 'colour.trendOnly',
     );
   // With thresholds in force every value has a state, a healthy one too.
-  if (vis.thresholds === undefined || apartFrom(vis, set, false).includes('thresholds'))
-    return null;
+  if (vis.thresholds === undefined || apart) return null;
   return tp('colour.byThresholds');
 }

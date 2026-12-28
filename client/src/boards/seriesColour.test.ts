@@ -278,8 +278,8 @@ describe('unit:series-colour, tiles, bars and slices', () => {
       expect(none(o)).toBe('This panel’s colour is None: this colour doesn’t show.');
     // A bar whose unit isn't the panel's isn't judged by the panel's thresholds.
     const bar = { kind: 'bargauge', unit: { id: 'percent' }, thresholds } as const;
-    expect(colourNote(bar, { unit: { id: 'bytes' } })).toBeNull();
-    expect(colourNote(bar, { unit: { id: 'percent' } })).toBe(states);
+    expect(colourNote(bar, true)).toBeNull();
+    expect(colourNote(bar)).toBe(states);
   });
 });
 

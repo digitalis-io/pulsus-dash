@@ -470,7 +470,7 @@ function Card(p: {
                 set={card.set}
                 column={kind === 'table'}
                 {...(id === 'colour'
-                  ? { tokens: tokensOf(vis.kind), note: colourNote(vis, card.set) }
+                  ? { tokens: tokensOf(vis.kind), note: colourNote(vis, apart !== null) }
                   : {})}
                 {...(kind === 'table' && id === 'displayName'
                   ? { placeholder: only?.shownName ?? '' }
