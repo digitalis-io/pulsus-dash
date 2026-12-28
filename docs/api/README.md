@@ -1,0 +1,27 @@
+# The HTTP API of PulsusIX
+
+For anybody who wants a script or another program to work with PulsusIX: query metrics and logs, make
+and change boards, mark deployments, work with alerts. The web pages of PulsusIX use the same API.
+
+New here? Read [Start here](start-here.md), then [Access](access.md), then the page of your task.
+
+| Page | What you find there |
+|---|---|
+| [Start here](start-here.md) | The address, a first request, times, errors, saving safely, lists, limits |
+| [Access](access.md) | Who may do what, how a script signs in and out, and what is missing today |
+| [Query metrics and logs](queries.md) | Ranges and single moments, log lines, labels and their values |
+| [Boards and folders](boards.md) | List, read, create, change, move, and import dashboard files |
+| [Mark deployments](annotations.md) | Put a deployment or another event on every chart |
+| [Alerts and alert rules](alerts.md) | What fires, acknowledging, pausing for maintenance, rules as YAML, history, incidents |
+| [Contact points](contact-points.md) | Where alert messages go, and test messages |
+| [All operations](reference.md) | Every operation with its role and its schema |
+
+**Two things to know first:**
+
+- **There are no access tokens and no service accounts yet.** A script signs in as a user, or sign-in is
+  off and everybody who reaches the server is an administrator. [Access](access.md) says what follows from that.
+- **The API has no promise of stability yet.** The path has `v1` in it, but operations and fields can still
+  change with a release. After an update, run your scripts once by hand.
+
+The examples are for `bash`, `curl` (7.76 or newer) and [`jq`](https://jqlang.org). They are run against a
+server as part of the project's tests.
