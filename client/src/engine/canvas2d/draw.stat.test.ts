@@ -262,10 +262,10 @@ describe('unit:stat-grid-draw', () => {
       return texts(h);
     };
 
-    it('the value alone, whole and off the edges; a glyph where its value has no room beside it', () => {
+    it('the value alone, whole and off the edges; that of a problem in its shortest form', () => {
       const all = at(230, 110, { unit: { kind: 'percent' } });
-      expect(all).toHaveLength(24);
-      expect(all).toEqual(expect.arrayContaining(['10 %', '33 %', '◐']));
+      expect(all).toHaveLength(25);
+      expect(all).toEqual(expect.arrayContaining(['10 %', '33 %', '◐', '16%']));
       expect(all.some((x) => x.includes('…') || x.startsWith('dev'))).toBe(false);
     });
 
