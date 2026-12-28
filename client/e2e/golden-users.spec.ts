@@ -81,14 +81,6 @@ for (const theme of ['dark', 'light'] as const) {
       const at = `${size}-${theme}`;
       await open(page, theme, SIZES[size]);
       await shot(page, `list-${at}`);
-      if (size === 'phone') {
-        // Beside the open menu there is little left of a phone, and still nothing lies over anything else.
-        await page.getByRole('button', { name: 'Expand sidebar' }).click();
-        await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
-        await shot(page, `list-${at}-menu-open`);
-        await page.getByRole('button', { name: 'Collapse sidebar' }).click();
-        await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
-      }
 
       await page.getByRole('button', { name: 'Actions for Ada Okafor' }).click();
       await expect(page.getByRole('menuitem', { name: 'Edit…' })).toBeVisible();
@@ -140,6 +132,14 @@ for (const theme of ['dark', 'light'] as const) {
       await page.getByRole('button', { name: 'Make password' }).click();
       await expect(page.getByLabel('Temporary password of Ben Falk')).toBeVisible();
       await shot(page, `password-${at}`);
+      if (size === 'phone') {
+        await page.getByRole('button', { name: 'Done' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        // Beside the open menu there is little left of a phone, and still nothing lies over anything else.
+        await page.getByRole('button', { name: 'Expand sidebar' }).click();
+        await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
+        await shot(page, `list-${at}-menu-open`);
+      }
     });
   }
 }

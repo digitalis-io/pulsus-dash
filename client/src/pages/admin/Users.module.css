@@ -497,12 +497,17 @@
 
 /* By the page's own width: the menu beside it may be open or folded away. */
 @container users (max-width: 760px) {
+  .nameLine {
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+  }
+
   .table .colLast {
     display: none;
   }
 }
 
-@container users (max-width: 560px) {
+@container users (max-width: 640px) {
   .table .colRole,
   .table .colStatus {
     display: none;
@@ -510,11 +515,6 @@
 
   .table td {
     padding-block: var(--space-2);
-  }
-
-  .nameLine {
-    flex-wrap: wrap;
-    gap: 0 var(--space-2);
   }
 
   .narrow {
