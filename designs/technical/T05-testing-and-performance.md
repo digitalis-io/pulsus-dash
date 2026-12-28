@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.216-rc · 2026-12-28 |
+| **Version** | 1.217-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -2047,7 +2047,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
-| 1.216-rc | 2026-12-28 | #60 part E: §7.1 adds the gates of the day sign-in is turned on, `itest:signin-local-personal` to `e2e:switch-while-editing` |
+| 1.217-rc | 2026-12-28 | #60 part E: §7.1 adds the gates of the day sign-in is turned on, `itest:signin-local-personal` to `e2e:switch-while-editing` |
 | 1.215-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): §7.1 adds `unit:board-spec-min-step`, `unit:min-step` and `unit:import-min-step`; `e2e:board-one-level` a panel with a data interval; `itest:board-spec-old-binary` v37; `itest:rule-link-lifecycle` the data interval in a re-sync's added query and in a pin's new panel |
 | 1.216-rc | 2026-12-28 | #888 part A3f: §7.1 adds `unit:board-spec-all-listed` and `unit:all-listed`; `e2e:board-variables` a listed All; `itest:board-spec-old-binary` v38 |
 | 1.214-rc | 2026-12-28 | #888 part A3c: §7.1 adds `unit:shown-title` and `unit:board-titles`; `e2e:board-variables` a title with the variable |
