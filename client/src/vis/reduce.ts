@@ -20,12 +20,13 @@ import {
   type State,
   type StatTile,
 } from '../data/frames';
-import type { SummaryFacts, ThresholdState, ValueRange } from '../engine/api';
+import type { FieldFormats, SummaryFacts, ThresholdState, ValueRange } from '../engine/api';
 import { pieShare, pieWhole } from '../engine/canvas2d/pieLayout';
-import { browserTimeZone, formatValue, type Unit } from '../i18n/format';
+import { browserTimeZone, type Unit } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { groupCoverageText } from './barGroups';
+import { formatField, formatMark, formatOf } from './fieldFormat';
 import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat } from './legendFormat';
 import { compensatedMean } from './mean';
@@ -631,15 +632,16 @@ function extreme(all: readonly Mark[], dir: 1 | -1): Mark | null {
 }
 
 /** The `tooSmall` notice (T22-006): `too small: N bars (min <name> <v>, max <name> <v>[, K <state>])`. */
-export function tooSmallText(all: readonly Mark[], unit: Unit): string {
+export function tooSmallText(all: readonly Mark[], unit: Unit, formats?: FieldFormats): string {
+  const text = (m: Mark): string => formatField(m.value, formatOf(formats, m.key, unit));
   const parts: string[] = [];
   const min = extreme(all, 1);
   const max = extreme(all, -1);
   if (min !== null) {
-    parts.push(t('category.min', { name: min.name, value: formatValue(min.value, unit) }));
+    parts.push(t('category.min', { name: min.name, value: text(min) }));
   }
   if (max !== null) {
-    parts.push(t('category.max', { name: max.name, value: formatValue(max.value, unit) }));
+    parts.push(t('category.max', { name: max.name, value: text(max) }));
   }
   const worst = worstOf(all);
   if (worst !== null) parts.push(`${count(all.filter((m) => m.state === worst).length)} ${worst}`);
@@ -727,6 +729,7 @@ export interface PanelRows extends TableView {
     readonly drawn: boolean;
     readonly shownAs: string;
     readonly cells: readonly string[];
+    readonly csv?: readonly string[];
   }[];
 }
 
@@ -772,20 +775,36 @@ export const numberCell = (v: number | null): string =>
   v === null || Number.isNaN(v) ? '' : String(v);
 
 /**
+ * A row's cells of `raw`, whose numbers are as they are. Where the panel's marks have formats of their own
+ * (#565) the view shows them as the marks do, and only the CSV keeps the numbers: a mixed column of
+ * bytes and percents would not say which is which.
+ */
+export function rowCells(
+  raw: readonly (string | number | null)[],
+  format: ((v: number, column: number) => string) | null,
+): { readonly cells: readonly string[]; readonly csv?: readonly string[] } {
+  const plain = raw.map((c) => (typeof c === 'string' ? c : numberCell(c)));
+  if (format === null) return { cells: plain };
+  return {
+    cells: raw.map((c, i) => (typeof c === 'number' ? format(c, i) : (plain[i] ?? ''))),
+    csv: plain,
+  };
+}
+
+/**
  * The table view's rows (T22-013): one per mark of `all` (real marks only), in order. `drawn` may
  * hold aggregates; a member of a drawn aggregate is drawn and shown as the aggregate's name, a
  * drawn key as its own name; any other row is not drawn and `shown as` is empty. The cells hold
- * numbers as `String(v)` (NaN or null empty) and states by name, so they do not depend on
- * `unit`, which the view formats with (Part 3).
+ * numbers as `String(v)` (NaN or null empty) and states by name; with `formats` (`rowCells`) as the marks
+ * show them.
  */
 export function panelRows(
   // The geomap's rows are `vis/geo/rows.ts`'s (`geoTable`), the bar gauge's `bargaugeRows`.
   kind: 'barchart' | 'stat' | 'pie',
   all: readonly Mark[],
   drawn: readonly (CategoryRow | StatTile)[],
-  // The view's unit; the cells are raw numbers (T22-013), so this kind needs none.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   unit: Unit,
+  formats?: FieldFormats,
 ): PanelRows {
   const shownAs = new Map<string, string>();
   for (const d of drawn) {
@@ -806,16 +825,25 @@ export function panelRows(
       mark,
       drawn: as !== undefined,
       shownAs: as ?? '',
-      cells: [
-        mark.name,
-        numberCell(mark.value),
-        kind === 'pie' ? numberCell(percent(mark.value)) : numberCell(mark.baseline),
-        // A stat lists its delta (T22 §4.3), unqualified: the meter says when the run is incomplete.
-        ...(kind === 'stat' ? [deltaText(mark.value, mark.baseline) ?? ''] : []),
-        mark.state ?? '',
-        as === undefined ? 'no' : 'yes',
-        as ?? '',
-      ],
+      ...rowCells(
+        [
+          mark.name,
+          mark.value,
+          kind === 'pie' ? percent(mark.value) : mark.baseline,
+          // A stat lists its delta (T22 §4.3), unqualified: the meter says when the run is incomplete.
+          ...(kind === 'stat' ? [deltaText(mark.value, mark.baseline) ?? ''] : []),
+          mark.state ?? '',
+          as === undefined ? 'no' : 'yes',
+          as ?? '',
+        ],
+        formats === undefined
+          ? null
+          : (v, i) =>
+              // A pie's third column is a share, in percent by its name.
+              kind === 'pie' && i === 2
+                ? numberCell(v)
+                : formatMark(v, formatOf(formats, mark.key, unit), ''),
+      ),
     };
   });
   return { columns: TABLE_COLUMNS[kind], rows };
@@ -885,19 +913,21 @@ export function summaryFacts(
   all: readonly Mark[],
   unit: Unit,
   baseline: Completeness | null,
+  formats?: FieldFormats,
 ): SummaryFacts {
   // A stat's single tile is the only mark, so the worst-state focus is it (T22-014).
   const focus = focusOf(all);
   if (focus === null) {
     return { subject: title, current: null, change: null, extent: null, baselineRatio: null };
   }
+  const format = formatOf(formats, focus.key, unit);
   let change: SummaryFacts['change'] = null;
   if (r.kind === 'series' && r.source === 'range') {
     const s = mergeDuplicates(r.series, 'range').series.find((x) => x.key === focus.key);
     const c = s === undefined ? null : largestChange(s);
     if (c !== null) {
-      const from = formatValue(c.from, unit);
-      change = { series: focus.name, from, to: formatValue(c.to, unit), atMs: c.atMs };
+      const from = formatField(c.from, format);
+      change = { series: focus.name, from, to: formatField(c.to, format), atMs: c.atMs };
     }
   }
   let min = Infinity;
@@ -912,7 +942,7 @@ export function summaryFacts(
   const ratio = complete && b !== null && Number.isFinite(b) && b !== 0 ? focus.value / b : null;
   return {
     subject: title,
-    current: { text: formatValue(focus.value, unit), series: focus.name },
+    current: { text: formatField(focus.value, format), series: focus.name },
     change,
     extent: { min, max },
     baselineRatio: ratio,

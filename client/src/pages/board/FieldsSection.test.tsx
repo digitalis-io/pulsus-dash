@@ -3,8 +3,9 @@
  * until they set something, a property stores nothing until it has a value, invalid values are shown
  * and not applied, the chip counts the preview's fields, and focus after every action has a place.
  */
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { FieldMatcher } from '../../api/types';
 import { fieldMessage } from '../../boards/fieldMessages';
 import { t } from '../../i18n/t';
 import { info, mountFields, type Vis } from '../../test/fieldsSectionKit';
@@ -523,5 +524,157 @@ describe('Overrides section (#565)', () => {
     expect(m.card(2)).toHaveTextContent('say which tiles it is for');
     await m.user.type(within(m.card(2)).getByRole('combobox', { name: 'Name' }), 'zz');
     expect(m.card(2)).toHaveTextContent('matches 0 tiles');
+  });
+});
+
+// #565 part C: tiles, bars and slices.
+describe('Overrides section on the tile and category kinds', () => {
+  const steps = [{ value: 80, state: 'failing' as const, label: '' }];
+  const hosts = ['cpu', 'mem'].map(info);
+  const mem = (set: object): NonNullable<Vis['fields']> => ({
+    overrides: [{ match: { by: 'name', name: 'mem' }, set }],
+  });
+
+  it('speaks of tiles, bars and slices', () => {
+    for (const [kind, all, using] of [
+      ['gauge', 'All tiles', 'Tiles with'],
+      ['bullet', 'All tiles', 'Tiles with'],
+      ['bargauge', 'All bars', 'Bars with'],
+      ['barchart', 'All bars', 'Bars with'],
+      ['pie', 'All slices', 'Slices with'],
+    ] as const) {
+      const m = mountFields({ kind, fields: mem({ decimals: 1 }) }, { fields: hosts });
+      expect(screen.getByRole('group', { name: all })).toBeInTheDocument();
+      expect(
+        within(m.card(1)).getByRole('button', { name: new RegExp(`${using}$`) }),
+      ).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it('a gauge’s card stores a unit and a range of its own', async () => {
+    const m = mountFields({ kind: 'gauge', unit: { id: 'percent' } }, { fields: hosts });
+    await m.add();
+    await m.property(1, 'Unit');
+    await m.choose(m.card(1), /^(?!Remove).*Unit$/, /^Bytes \(IEC\)/);
+    await m.property(1, 'Max');
+    await m.user.type(within(m.card(1)).getByRole('textbox', { name: 'Max' }), '1e9');
+    expect(m.last()?.overrides?.[0]?.set).toEqual({ unit: { id: 'bytes' }, max: 1e9 });
+  });
+
+  it('says which of the panel’s settings do not apply to a tile of another unit', () => {
+    const text = (vis: Vis): string => {
+      const m = mountFields(vis, { fields: hosts });
+      const note = m.card(1).querySelector('[data-unit-apart]')?.textContent ?? '';
+      cleanup();
+      return note;
+    };
+    const bytes = mem({ unit: { id: 'bytes' } });
+    const thresholds = { direction: 'above' as const, steps };
+    const unit = { id: 'percent' };
+    expect(text({ kind: 'gauge', unit, thresholds, fields: bytes })).toBe(
+      'The panel’s thresholds are in %, so they don’t apply here.',
+    );
+    expect(text({ kind: 'bullet', unit, options: { target: 90 }, fields: bytes })).toBe(
+      'The panel’s target is in %, so it doesn’t apply here.',
+    );
+    expect(
+      text({ kind: 'bullet', unit, thresholds, options: { target: 90, max: 95 }, fields: bytes }),
+    ).toBe('The panel’s thresholds, target and limits are in %, so they don’t apply here.');
+    // A limit of the tile's own is not missed.
+    expect(
+      text({
+        kind: 'gauge',
+        unit,
+        options: { max: 95 },
+        fields: mem({ unit: { id: 'bytes' }, max: 9 }),
+      }),
+    ).toBe('');
+    // Of one dimension, on a panel without a unit, and with nothing to miss: nothing to say.
+    expect(text({ kind: 'gauge', unit: { id: 'bytesSI' }, thresholds, fields: bytes })).toBe('');
+    expect(text({ kind: 'gauge', thresholds, fields: bytes })).toBe('');
+    expect(text({ kind: 'gauge', unit: { id: 'none' }, thresholds, fields: bytes })).toBe('');
+    expect(text({ kind: 'gauge', unit, fields: bytes })).toBe('');
+  });
+
+  it('compares the units at the rate of the query, as the drawing does (code review C1, 2)', () => {
+    const thresholds = { direction: 'above' as const, steps };
+    const note = (panelUnit: string, own: string, ...rates: boolean[]): string => {
+      const fields = rates.map((rateApplied, i) => ({
+        ...info(`m${String(i)}`, i),
+        source: { ref: 'A' as const, rateApplied },
+      }));
+      const m = mountFields(
+        {
+          kind: 'gauge',
+          unit: { id: panelUnit },
+          thresholds,
+          fields: {
+            overrides: [{ match: { by: 'type', type: 'number' }, set: { unit: { id: own } } }],
+          },
+        },
+        { fields },
+      );
+      const text = m.card(1).querySelector('[data-unit-apart]')?.textContent ?? '';
+      cleanup();
+      return text;
+    };
+    for (const [a, b] of [
+      ['bytesPerSecond', 'bytes'],
+      ['bytes', 'bytesPerSecond'],
+      ['perSecond', 'count'],
+      ['bitsPerSecond', 'bits'],
+    ] as const) {
+      expect(note(a, b, true), `${a} ${b}`).toBe('');
+      expect(note(a, b, false), `${a} ${b}`).toContain('don’t apply here');
+    }
+    expect(note('bytes', 'percent', true)).toBe(
+      'The panel’s thresholds are in B/s, so they don’t apply here.',
+    );
+    // A tile of a rated query and one of another.
+    expect(note('bytes', 'bytesPerSecond', true, false)).toBe(
+      'The panel’s thresholds are in B, so they don’t apply to some of these tiles.',
+    );
+  });
+
+  it('a bar chart has one unit: Unit is there, off, and the section says why', async () => {
+    for (const [kind, why] of [
+      ['barchart', /^These bars share one axis, so they have one unit\. Set it under Unit\.$/],
+      ['pie', /^These slices share one whole, so they have one unit\. Set it under Unit\.$/],
+    ] as const) {
+      const m = mountFields({ kind }, { fields: hosts });
+      await m.add();
+      expect(screen.getByText(why)).toBeInTheDocument();
+      await m.user.click(within(m.card(1)).getByRole('button', { name: 'Add property' }));
+      expect(await screen.findByRole('menuitem', { name: 'Unit' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      cleanup();
+    }
+  });
+
+  it('Min and Max show the range their one tile has now', async () => {
+    const scales = {
+      all: { min: 0, max: 100 },
+      own: {
+        [hosts[1]?.key ?? '']: { scale: { min: 0, max: 5e9 }, ranges: [], judged: true },
+      },
+    };
+    const place = async (match: FieldMatcher): Promise<string | null> => {
+      const m = mountFields(
+        { kind: 'gauge', fields: { overrides: [{ match, set: { decimals: 1 } }] } },
+        { fields: hosts, scales },
+      );
+      await m.property(1, 'Max');
+      const got = within(m.card(1))
+        .getByRole('textbox', { name: 'Max' })
+        .getAttribute('placeholder');
+      cleanup();
+      return got;
+    };
+    expect(await place({ by: 'name', name: 'mem' })).toBe('5000000000');
+    expect(await place({ by: 'name', name: 'cpu' })).toBe('100');
+    expect(await place({ by: 'type', type: 'number' })).toBe('');
   });
 });

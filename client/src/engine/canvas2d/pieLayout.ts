@@ -3,11 +3,11 @@
  * (`charts/PieWedges.tsx`) lay a pie out with it, so a hit path covers its wedge exactly. No CSS
  * modules, so the e2e specs can read it.
  */
-import { formatValue, type Unit } from '../../i18n/format';
+import { formatField } from '../../vis/fieldFormat';
 import { t } from '../../i18n/t';
 import { space } from '../../styles/tokens';
 import type { CategoryRow } from '../../data/frames';
-import type { PieStyle } from '../api';
+import type { FieldFormat, PieStyle } from '../api';
 import { CATEGORY_PATTERNS, OTHER_PATTERN } from '../patterns';
 
 /** A drawn wedge: its row's key, its angles (radians, clockwise from 12 o'clock) and its pattern. */
@@ -99,17 +99,20 @@ export function pieSum(values: readonly number[]): { value: number; atLeast: boo
   return Number.isFinite(value) ? { value, atLeast: false } : { value: w.max, atLeast: true };
 }
 
+/** The key of the aggregate `other (n)` (T22-004); the total takes its format. */
+export const OTHER_PIE_KEY = 'other:pie';
+
 /** A wedge's value as text: an aggregate whose sum overflows reads `≥ ‹its largest member›`. */
-export function pieValueText(row: CategoryRow, unit: Unit): string {
-  const text = formatValue(row.value, unit);
+export function pieValueText(row: CategoryRow, format: FieldFormat): string {
+  const text = formatField(row.value, format);
   if (row.members === null || !pieSum(row.members.map((m) => m.value)).atLeast) return text;
   return t('pie.atLeast', { value: text });
 }
 
 /** The parts' total as text: `≥ ‹the largest part›` when it overflows. */
-export function pieTotalText(rows: readonly CategoryRow[], unit: Unit): string {
+export function pieTotalText(rows: readonly CategoryRow[], format: FieldFormat): string {
   const s = pieSum(rows.flatMap(partsOf));
-  const text = formatValue(s.value, unit);
+  const text = formatField(s.value, format);
   return s.atLeast ? t('pie.atLeast', { value: text }) : text;
 }
 

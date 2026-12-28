@@ -213,7 +213,7 @@ describe('unit:bargauge-plan LCD (T22-030)', () => {
 describe('unit:bargauge-plan table view and options (T22-030, §4.7.8)', () => {
   it('name, value, min, max, state, drawn', () => {
     const all = [row(1, 95, 'failing'), row(2, NaN, 'unknown')];
-    const t = bargaugeRows(all, [all[0] as CategoryRow], { min: 0, max: 100 });
+    const t = bargaugeRows(all, [all[0] as CategoryRow], model(instant([]), { max: 100 }).spec);
     expect(t.columns).toEqual(['name', 'value', 'min', 'max', 'state', 'drawn']);
     expect(t.rows.map((r) => r.cells)).toEqual([
       ['h1', '95', '0', '100', 'failing', 'yes'],

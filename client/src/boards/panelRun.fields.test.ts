@@ -14,7 +14,8 @@ import type { AxisSpec, VisSpec } from '../engine/api';
 import { keyHash } from '../dev/keyHash';
 import { fromRange } from '../vis/autovis';
 import { axisUnitOf, swatchShapes } from '../vis/style';
-import { lineSides } from './panelFields';
+import { panelHealth } from '../pages/board/PanelFrame';
+import { fieldInfosOf, lineSides } from './panelFields';
 import { C0, R_A, T0 } from '../test/rangeFixtures';
 import {
   legendRows,
@@ -531,4 +532,98 @@ describe('a style per series', () => {
       expect(axis(v, 'left')?.unit).toBeUndefined();
     },
   );
+});
+
+// #565 part C: the plans of the tile and category kinds are cached, by their fields too.
+describe('unit:tile-fields panel plan', () => {
+  const KINDS = ['gauge', 'bullet', 'bargauge', 'barchart', 'pie'] as const;
+  const TWO = [S('rx0', [40]), S('tx0', [60])];
+  const over = (set: Override['set']): Vis['fields'] => ({
+    overrides: [{ match: name('rx0'), set }],
+  });
+  const planOf = (v: PanelView): object => {
+    if (v.kind === 'frame') return v.data;
+    if (v.kind === 'category' || v.kind === 'pie' || v.kind === 'bargauge') return v.model;
+    throw new Error(v.kind);
+  };
+  const specOf = (v: PanelView): VisSpec => {
+    if (v.kind === 'frame') return v.spec;
+    if (v.kind === 'category' || v.kind === 'pie' || v.kind === 'bargauge') return v.model.spec;
+    throw new Error(v.kind);
+  };
+
+  it.each(KINDS)('plan cache of a %s', (kind) => {
+    const run = { ...BASE, outcome: outcome(TWO) };
+    const at = (fields?: Vis['fields']): PanelView =>
+      panelView(
+        run,
+        { kind, legendFormat: '{{iface}}', ...(fields === undefined ? {} : { fields }) },
+        'T',
+      );
+    const one = planOf(at(over({ decimals: 1 })));
+    const two = planOf(at(over({ decimals: 2 })));
+    expect(two).not.toBe(one);
+    expect(planOf(at(over({ decimals: 2 })))).toBe(two);
+    expect(specOf(at(over({ decimals: 2 })))).toMatchObject({
+      fieldFormat: { [K('rx0')]: { decimals: 2 } },
+    });
+    // Without a configuration, and with an empty one, the plan is the one of before.
+    expect(planOf(at({}))).toBe(planOf(at()));
+    expect(specOf(at())).not.toHaveProperty('fieldFormat');
+    expect(specOf(at())).not.toHaveProperty('tileScale');
+  });
+
+  it.each(KINDS)('the fields of a %s are its tiles, bars or slices before any new name', (kind) => {
+    const run = { ...BASE, outcome: outcome(TWO) };
+    const v = panelView(run, { kind, legendFormat: '{{iface}}' }, 'T');
+    expect(
+      fieldInfosOf(v)
+        ?.map((f) => f.shownName)
+        .sort(),
+    ).toEqual(['rx0', 'tx0']);
+  });
+
+  it('several queries: a field knows its own', () => {
+    const o = outcome(TWO);
+    const sources = {
+      all: { ref: 'A' as const, rateApplied: false },
+      byKey: new Map([[K('tx0'), { ref: 'B' as const, rateApplied: true }]]),
+    };
+    for (const kind of KINDS.slice(0, 3)) {
+      const v = panelView(
+        { ...BASE, outcome: { ...o, sources } },
+        {
+          kind,
+          unit: { id: 'percent' },
+          fields: {
+            overrides: [{ match: { by: 'query', ref: 'B' }, set: { unit: { id: 'bytes' } } }],
+          },
+        },
+        'T',
+      );
+      expect(specOf(v)).toMatchObject({
+        fieldFormat: { [K('tx0')]: { unit: { kind: 'bytes', perSecond: true } } },
+      });
+    }
+  });
+
+  it('the header’s chip does not judge a tile that the thresholds do not', () => {
+    const health = (series: readonly SeriesFrame[], set: Override['set']): string | null =>
+      panelHealth(
+        panelView(
+          { ...BASE, outcome: outcome(series) },
+          {
+            kind: 'gauge',
+            unit: { id: 'percent' },
+            thresholds: { direction: 'above', steps: [{ value: 30, state: 'failing', label: '' }] },
+            fields: { overrides: [{ match: { by: 'type', type: 'number' }, set }] },
+          },
+          'T',
+        ),
+      );
+    expect(health([S('rx0', [40])], { decimals: 1 })).toBe('failing');
+    expect(health([S('rx0', [40])], { unit: { id: 'bytes' } })).toBeNull();
+    expect(health(TWO, { unit: { id: 'bytes' } })).toBeNull();
+    expect(health(TWO, { decimals: 1 })).toBe('failing');
+  });
 });

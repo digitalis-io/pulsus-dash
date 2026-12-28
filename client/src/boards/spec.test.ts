@@ -2427,3 +2427,46 @@ describe('unit:board-spec-all-listed (TS)', () => {
     ).toBe('This server does not support All as the values in the list yet');
   });
 });
+
+// unit:board-spec-tile-fields (T28 §6, T28-008, T11-016): board spec v39, the tile-fields version.
+describe('unit:board-spec-tile-fields (TS)', () => {
+  it("the v39 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v39-tile-fields.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (tilefields_test.go v39CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '98435c6013cecc214bdd6cf4106091e44a79b7b5bc24ec9bded2b2505d4ec6eb',
+    );
+    expect(checkBoardSpec(fixture('v38-all-listed.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('every cell of the property table matches the server', () => {
+    const rows = cases.filter((c) => c.name.startsWith('tilefields-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'tilefields-gauge',
+      'tilefields-bullet',
+      'tilefields-bargauge',
+      'tilefields-barchart',
+      'tilefields-pie',
+      'tilefields-date',
+      'tilefields-limits',
+      'tilefields-bad-unit-on-bars',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+    }
+  });
+
+  it('the save text: an old server refuses the fields of a gauge', () => {
+    expect(
+      saveFieldMessage(fixture('v39-tile-fields.json') as BoardSpec, {
+        pointer: '/panels/0/vis/fields',
+        messageKey: 'board.json.unknownKey',
+      }),
+    ).toBe('This server does not support field overrides yet');
+  });
+});

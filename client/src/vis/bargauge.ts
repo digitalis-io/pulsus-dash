@@ -27,9 +27,8 @@ import {
   capMarks,
   categoryCoverage,
   categoryRows,
-  numberCell,
-  outsideCount,
   resolveBounds,
+  rowCells,
   summaryFacts,
   TABLE_COLUMNS,
   tooSmallText,
@@ -37,7 +36,11 @@ import {
   type PanelRows,
 } from './reduce';
 import { niceMax } from './scale';
+import { formatValue } from '../i18n/format';
+import { tileSpec, unjudgedText } from '../engine/canvas2d/gaugeTiles';
+import { formatMark, formatOf } from './fieldFormat';
 import { stateOf, thresholdLines, type Thresholds } from './thresholds';
+import { judgedOnly, markFields, outsideOwn, ownScales, type PlanFields } from './tileFields';
 
 /** The most rows a bar gauge draws (T22-029): virtualised; past it `capMarks` keeps the signal. */
 export const BARGAUGE_CAP = 2000;
@@ -114,7 +117,7 @@ export function sortWorst(rows: readonly CategoryRow[]): CategoryRow[] {
  * leaves no span (min ≥ max) keeps min and takes max = min + 1.
  */
 export function bargaugeScale(
-  rows: readonly CategoryRow[],
+  rows: readonly { readonly value: number }[],
   thresholds: Thresholds | null,
   unit: Unit,
   bounds: { readonly min: number | undefined; readonly max: number | undefined },
@@ -143,6 +146,8 @@ export function bargaugeModel(
     readonly options: VisOptions | undefined;
     readonly thresholds: Thresholds | null;
     readonly legendFormat?: string | null;
+    /** The panel's field settings (#565); absent: none. */
+    readonly fields?: PlanFields | undefined;
   },
 ): BargaugeModel {
   const b = bargaugeOptions(o.options);
@@ -153,8 +158,21 @@ export function bargaugeModel(
     thresholds: o.thresholds,
     legendFormat: o.legendFormat ?? null,
   });
-  const all = b.sort === 'worst' ? sortWorst(c.rows) : c.rows;
   const th = o.thresholds;
+  // The rows on a scale of their own leave the shared one (#565); a new name moves no row.
+  const f = markFields(c.rows, o.fields, o.unit);
+  const scales = ownScales(
+    c.rows,
+    f,
+    o.fields,
+    { min: b.min, max: b.max, target: null, thresholds: th },
+    (i) => bargaugeScale([{ value: i.values[0] ?? NaN }], i.thresholds, i.unit, i),
+    () => [],
+  );
+  const rows = scales === undefined ? c.rows : judgedOnly(c.rows, scales);
+  const sorted = b.sort === 'worst' ? sortWorst(rows) : rows;
+  const all = f === null ? sorted : sorted.map(f.named);
+  const shared = all.filter((r) => scales?.[r.key] === undefined);
   const spec: BargaugeSpec = {
     kind: 'bargauge',
     title: o.title,
@@ -162,10 +180,12 @@ export function bargaugeModel(
     orientation: b.orientation,
     mode: b.mode,
     track: b.track,
-    scale: bargaugeScale(all, th, o.unit, { min: b.min, max: b.max }),
+    scale: bargaugeScale(shared, th, o.unit, { min: b.min, max: b.max }),
     ...(th === null || th.steps.length === 0
       ? {}
       : { thresholds: thresholdLines(th, o.unit), direction: th.direction }),
+    ...(f?.formats === undefined ? {} : { fieldFormat: f.formats }),
+    ...(scales === undefined ? {} : { tileScale: scales }),
   };
   return {
     spec,
@@ -182,26 +202,40 @@ export function bargaugeModel(
 
 /**
  * The table view's and CSV's rows (T22-030): `name, value, min, max, state, drawn`, one per row of
- * `all` in order; the numbers raw (`String(v)`, NaN empty) as T22-013 has them.
+ * `all` in order, each with its own scale; the numbers raw (`String(v)`, NaN empty) as T22-013 has them, or
+ * as the bars show them where they have formats of their own (`rowCells`).
  */
 export function bargaugeRows(
   all: readonly CategoryRow[],
   drawn: readonly CategoryRow[],
-  scale: ValueRange,
+  spec: BargaugeSpec,
 ): PanelRows {
   const shown = new Set(drawn.map((d) => d.key));
-  const min = numberCell(scale.min);
-  const max = numberCell(scale.max);
+  const formatted = spec.fieldFormat !== undefined || spec.tileScale !== undefined;
   return {
     columns: TABLE_COLUMNS.bargauge,
     rows: all.map((mark) => {
       const on = shown.has(mark.key);
+      const { scale, unit } = tileSpec(spec, mark.key);
+      const format = formatOf(spec.fieldFormat, mark.key, spec.unit);
       return {
         key: mark.key,
         mark,
         drawn: on,
         shownAs: on ? mark.name : '',
-        cells: [mark.name, numberCell(mark.value), min, max, mark.state ?? '', on ? 'yes' : 'no'],
+        ...rowCells(
+          [
+            mark.name,
+            mark.value,
+            scale.min,
+            scale.max,
+            unjudgedText(spec, mark.key) ?? mark.state ?? '',
+            on ? 'yes' : 'no',
+          ],
+          !formatted
+            ? null
+            : (v, i) => (i === 1 ? formatMark(v, format, '') : formatValue(v, unit)),
+        ),
       };
     }),
   };
@@ -222,26 +256,26 @@ export function fitBargauge(
   measure: Measure,
 ): BargaugeFit {
   const { width, height } = size;
-  const { scale, unit, title } = m.spec;
+  const { scale, unit, title, fieldFormat, tileScale } = m.spec;
   const n = m.all.length;
   const cap = gaugeCap(m.spec, width);
-  const facts = summaryFacts('bargauge', title, m.result, m.all, unit, null);
+  const facts = summaryFacts('bargauge', title, m.result, m.all, unit, null, fieldFormat);
   const coverageOf = (drawn: Capped<CategoryRow>): Coverage =>
     categoryCoverage({
       all: m.all,
       capped: drawn,
       query: m.query,
       baseline: null,
-      outside: outsideCount(drawn.drawn, scale),
+      outside: outsideOwn(drawn.drawn, scale, tileScale),
       duplicates: m.duplicates,
       conflicts: m.conflicts,
     });
   const tooSmall = (): BargaugeFit => ({
     notice: 'tooSmall',
     cap,
-    text: tooSmallText(m.all, unit),
+    text: tooSmallText(m.all, unit, fieldFormat),
     coverage: coverageOf({ drawn: [], kept: NOTHING_KEPT }),
-    rows: bargaugeRows(m.all, [], scale),
+    rows: bargaugeRows(m.all, [], m.spec),
     facts,
   });
   const horizontal = m.spec.orientation === 'horizontal';
@@ -263,7 +297,7 @@ export function fitBargauge(
     spec,
     data: { kind: 'categories', categories: drawn, coverage },
     coverage,
-    rows: bargaugeRows(m.all, drawn, scale),
+    rows: bargaugeRows(m.all, drawn, m.spec),
     facts,
   };
 }

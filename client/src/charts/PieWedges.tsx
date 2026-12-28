@@ -29,6 +29,7 @@ import {
 } from '../engine/canvas2d/pieLayout';
 import { rimOutline, wedgeOutline } from '../engine/canvas2d/pieOutline';
 import { formatValue } from '../i18n/format';
+import { formatOf } from '../vis/fieldFormat';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
@@ -60,7 +61,9 @@ export function percentText(row: CategoryRow, whole: PieWhole): string {
 
 /** A wedge option's text: name, value, percent and the state. */
 function optionText(spec: PieSpec, row: CategoryRow, whole: PieWhole): string {
-  const value = Number.isFinite(row.value) ? pieValueText(row, spec.unit) : '';
+  const value = Number.isFinite(row.value)
+    ? pieValueText(row, formatOf(spec.fieldFormat, row.key, spec.unit))
+    : '';
   const percent = percentText(row, whole);
   return row.state === null
     ? t('pie.wedge', { name: row.name, value, percent })
@@ -246,7 +249,9 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
         row={row}
         unit={spec.unit}
         ghost={false}
-        {...(row === undefined ? {} : { valueText: pieValueText(row, spec.unit) })}
+        {...(row === undefined
+          ? {}
+          : { valueText: pieValueText(row, formatOf(spec.fieldFormat, row.key, spec.unit)) })}
         {...(tipLines === undefined ? {} : { lines: tipLines })}
       />
     </>

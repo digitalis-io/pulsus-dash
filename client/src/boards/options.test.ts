@@ -299,8 +299,8 @@ describe('unit:board-spec-grouped (keep)', () => {
 });
 
 // unit:board-spec-fields (#421; T28 §6, §4.3 of the plan): a kind change keeps `vis.fields` between
-// line and stat, minus what a stat refuses (axisPlacement, defaults.min and max) and any override
-// left with nothing to set; every other kind drops it.
+// the kinds that take it, minus what the new one refuses and any override left with nothing to set;
+// every other kind drops it.
 describe('unit:board-spec-fields (keep)', () => {
   const fields = {
     defaults: { decimals: 2, min: 0, max: 10, noValue: 'n/a' },
@@ -327,8 +327,19 @@ describe('unit:board-spec-fields (keep)', () => {
     });
   });
 
+  it('the tile and category kinds keep what they take (#565 part C)', () => {
+    expect(withKind({ kind: 'line', fields }, 'gauge').fields).toEqual({
+      defaults: { decimals: 2, noValue: 'n/a' },
+      overrides: [{ match: { by: 'regex', pattern: '^tx.*' }, set: { unit: { id: 'bits' } } }],
+    });
+    // One axis, one unit: nothing is left of the override.
+    expect(withKind({ kind: 'line', fields }, 'barchart').fields).toEqual({
+      defaults: { decimals: 2, noValue: 'n/a' },
+    });
+  });
+
   it('another kind drops it', () => {
-    expect(withKind({ kind: 'line', fields }, 'barchart')).toEqual({ kind: 'barchart' });
+    expect(withKind({ kind: 'line', fields }, 'histogram')).toEqual({ kind: 'histogram' });
     expect(withKind({ kind: 'stat', fields }, 'bars')).toEqual({ kind: 'bars' });
   });
 });

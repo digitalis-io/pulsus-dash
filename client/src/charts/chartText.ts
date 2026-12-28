@@ -276,14 +276,17 @@ export function summaryLabel(spec: VisSpec, s: FrameSummary, tz: string): string
   const base =
     spec.kind === 'barchart'
       ? t('chart.bar.label', { title: spec.title, count: s.seriesShown })
-      : spec.kind === 'bargauge'
-        ? t('chart.gauge.label', {
-            title: spec.title,
-            count: s.seriesShown,
-            min: formatValue(spec.scale.min, spec.unit),
-            max: formatValue(spec.scale.max, spec.unit),
-          })
-        : summaryBase(spec, s, tz);
+      : spec.kind === 'bargauge' && spec.tileScale !== undefined
+        ? // No one range holds the rows (#565).
+          t('chart.gauge.labelOwn', { title: spec.title, count: s.seriesShown })
+        : spec.kind === 'bargauge'
+          ? t('chart.gauge.label', {
+              title: spec.title,
+              count: s.seriesShown,
+              min: formatValue(spec.scale.min, spec.unit),
+              max: formatValue(spec.scale.max, spec.unit),
+            })
+          : summaryBase(spec, s, tz);
   const th = thresholdsText(spec);
   const withThresholds = th === '' ? base : `${base} ${th}`;
   let count = 0;
@@ -308,7 +311,28 @@ function summaryBase(
   tz: string,
 ): string {
   const unit = valueUnit(spec);
-  const v = (x: number | null): string => (x === null ? '—' : formatValue(x, unit));
+  // Tiles can have formats of their own (#565): one that they all share is the label's too, and several in
+  // one unit read in that unit. Tiles of several units have no common min and max; their buttons have the values.
+  const own =
+    spec.kind === 'stat' || spec.kind === 'gauge' || spec.kind === 'bullet'
+      ? Object.values(spec.fieldFormat ?? {})
+      : [];
+  const plain: FieldFormat = { unit, decimals: null, noValue: null };
+  const all = own.length < s.seriesTotal || own.length === 0 ? [...own, plain] : own;
+  const several = (xs: readonly unknown[]): boolean =>
+    new Set(xs.map((x) => JSON.stringify(x))).size > 1;
+  const first = all[0] ?? plain;
+  const format = several(all) ? { ...plain, unit: first.unit } : first;
+  const v = (x: number | null): string => (x === null ? '—' : formatField(x, format));
+  if (several(all.map((f) => f.unit))) {
+    return t('chart.summaryOwn', {
+      title: spec.title,
+      kind: t(KIND[spec.kind]),
+      count: s.seriesTotal,
+      noun: t('chart.noun.series'),
+      range: formatRangeShort(s.fromMs, s.toMs, tz),
+    });
+  }
   const text = t('chart.summary', {
     title: spec.title,
     kind: t(KIND[spec.kind]),

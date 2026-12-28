@@ -14,7 +14,12 @@ import type {
   PanelVis,
 } from '../api/types';
 import { AXIS_LABEL_MAX, AXIS_LIMIT } from '../boards/axes';
-import { MAX_FIELD_NAME, MAX_FIELD_OVERRIDES, MAX_NO_VALUE } from '../boards/fields';
+import {
+  FIELD_KIND_PROPS,
+  MAX_FIELD_NAME,
+  MAX_FIELD_OVERRIDES,
+  MAX_NO_VALUE,
+} from '../boards/fields';
 import { at as path, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
@@ -79,14 +84,20 @@ export const decimalsOf = (o: Rec): number | null => {
 /** The members of `custom` that put something else on the chart, not only another look. */
 const VALUE_STYLES = new Set(['custom.stacking', 'custom.transform', 'custom.hideFrom']);
 
-/** One override's properties as ours, and what of them has no place. */
-function propsOf(xs: readonly unknown[], line1: boolean, notes: Note[], at: string) {
+/** One override's properties as ours, for a panel of `kind`, and what of them has no place there. */
+function propsOf(xs: readonly unknown[], kind: DataVisKind, notes: Note[], at: string) {
+  const takes = FIELD_KIND_PROPS[kind]?.set ?? [];
   const set: FieldProps = {};
   const lost = { look: [] as string[], values: [] as string[] };
   for (const p of xs) {
     const id = text(p, 'id');
     const v = own(p, 'value');
     const holder = { v };
+    // Bars on one axis and slices of one whole have the panel's unit and limits.
+    if ((id === 'unit' || id === 'min' || id === 'max') && !takes.includes(id)) {
+      (id === 'unit' ? lost.values : lost.look).push(id);
+      continue;
+    }
     switch (id) {
       case 'unit': {
         const u = importUnit(typeof v === 'string' ? v : '');
@@ -115,7 +126,10 @@ function propsOf(xs: readonly unknown[], line1: boolean, notes: Note[], at: stri
         break;
       }
       case 'custom.axisPlacement':
-        if (line1 && (v === 'left' || v === 'right' || v === 'hidden')) set.axisPlacement = v;
+        if (!takes.includes('axisPlacement')) {
+          // A stat has no axis in the source either.
+          if (kind !== 'stat') lost.look.push(id);
+        } else if (v === 'left' || v === 'right' || v === 'hidden') set.axisPlacement = v;
         break;
       case 'custom.hideFrom':
         // Hidden in the legend or tooltip only: a look. Hidden in the chart: here it is drawn.
@@ -168,7 +182,7 @@ const count = (xs: readonly string[]): string =>
     })
     .join(', ');
 
-/** The overrides of a line or a stat, all of them: the caller cuts them to what a panel holds. */
+/** The overrides of a kind with fields but a table, all of them: the caller cuts them to what a panel holds. */
 export function importOverrides(
   xs: readonly unknown[],
   kind: DataVisKind,
@@ -183,7 +197,7 @@ export function importOverrides(
     const props = list(o, 'properties');
     if (props.length === 0) continue;
     const here: Note[] = [];
-    const { set, lost } = propsOf(props, kind === 'line', here, at);
+    const { set, lost } = propsOf(props, kind, here, at);
     const match = matcherOf(own(o, 'matcher'), refOf);
     if (match === 'elsewhere') continue;
     look.push(...lost.look);
@@ -249,12 +263,17 @@ function axisOf(custom: Rec, notes: Note[], at: string): PanelAxis | null {
 
 const NUMBERS: FieldMatcher = { by: 'type', type: 'number' };
 
-/** `importFieldConfig`'s defaults for every kind; the overrides only on a line and a stat (a table's: `tables.ts`). */
+/**
+ * A panel's field configuration as one of `kind`: what the kind takes of it (`FIELD_KIND_PROPS`), and a note
+ * for the rest. A table's overrides are its columns', which `tables.ts` reads. `rows`: the bars are the rows of
+ * a table, whose fields are its columns: an override or a name of one is of no bar.
+ */
 export function importFieldConfig(
   source: unknown,
   kind: DataVisKind,
   refOf: RefPlace,
   at: string,
+  rows = false,
 ): FieldResult {
   const notes: Note[] = [];
   const say = (code: NoteCode, args?: Record<string, string | number>): void => {
@@ -264,9 +283,9 @@ export function importFieldConfig(
   const custom = rec(d, 'custom');
   const vis: { -readonly [K in keyof FieldResult['vis']]: FieldResult['vis'][K] } = {};
   const isLine = kind === 'line';
-  const takes = isLine || kind === 'stat';
-  // A table's overrides are its columns', which `tables.ts` reads.
   const table = kind === 'table';
+  const some = FIELD_KIND_PROPS[kind] !== undefined;
+  const takes = some && !table && !rows;
 
   const u = importUnit(text(d, 'unit'));
   if (u.unit !== undefined) vis.unit = u.unit;
@@ -277,7 +296,7 @@ export function importFieldConfig(
   const decimals = decimalsOf(d);
   const mapped = mappingsOf(list(d, 'mappings'));
   const noValue = text(d, 'noValue') || (mapped.noValue ?? '');
-  if (takes || table) {
+  if (some) {
     if (decimals !== null) defaults.decimals = decimals;
     if (noValue !== '') defaults.noValue = cps(noValue, MAX_NO_VALUE);
   } else {
@@ -349,6 +368,6 @@ export function importFieldConfig(
     ...(Object.keys(defaults).length === 0 ? {} : { defaults }),
     ...(overrides.length === 0 ? {} : { overrides }),
   };
-  if ((takes || table) && Object.keys(fields).length > 0) vis.fields = fields;
+  if (some && Object.keys(fields).length > 0) vis.fields = fields;
   return { vis, notes };
 }

@@ -10,14 +10,23 @@ import type { VisOptions } from '../api/types';
 import { isChartSort } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import type { CategoryMember, CategoryRow, Coverage, Mark } from '../data/frames';
-import type { PieSpec, PieStyle, SummaryFacts, Unit } from '../engine/api';
-import { pieArcRadius, pieShare, pieSum, pieWhole } from '../engine/canvas2d/pieLayout';
+import type { FieldFormat, PieSpec, PieStyle, SummaryFacts, Unit } from '../engine/api';
+import {
+  OTHER_PIE_KEY,
+  pieArcRadius,
+  pieShare,
+  pieSum,
+  pieWhole,
+} from '../engine/canvas2d/pieLayout';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { barchartModel, type BarchartModel } from './barchart';
 import { withPartColours } from './pieColours';
 import { categoryCoverage, categoryRows, panelRows, summaryFacts, type PanelRows } from './reduce';
+import { isPlainFormat, markFields, type PlanFields } from './tileFields';
 import type { Thresholds } from './thresholds';
+
+export { OTHER_PIE_KEY } from '../engine/canvas2d/pieLayout';
 
 type NonString = Exclude<ExploreResult, { kind: 'string' }>;
 
@@ -27,8 +36,6 @@ export const PIE_MAX_PARTS = 6;
 export const MIN_ARC_PX = 6;
 /** The styles, in the order the editor lists them; the default is `dial` (owner decision 2026-12-27). */
 export const PIE_STYLES: readonly PieStyle[] = ['clean', 'dial', 'raised', '3d'];
-/** The aggregate's key (T22-004). */
-export const OTHER_PIE_KEY = 'other:pie';
 
 export type PieGuard =
   { readonly kind: 'pie' } | { readonly kind: 'bars'; readonly notice: string };
@@ -95,6 +102,8 @@ export function piePlan(
     readonly options: VisOptions | undefined;
     readonly thresholds: Thresholds | null;
     readonly legendFormat: string | null;
+    /** The panel's field settings (#565); absent: none. */
+    readonly fields?: PlanFields | undefined;
   },
 ): PiePlan {
   const p = pieOptions(o.options);
@@ -114,9 +123,24 @@ export function piePlan(
       thresholds: o.thresholds,
       legendFormat: o.legendFormat,
       base: null,
+      fields: o.fields,
     });
     return { kind: 'bars', model, notice: guard.notice };
   }
+  // Names after the order and the colours: a renamed slice keeps both (T28-006).
+  const f = markFields(c.rows, o.fields, o.unit);
+  const all = withPartColours(c.rows);
+  // `other (n)` and the total are no fields: they take what is set for all slices.
+  const d = o.fields?.vis.fields?.defaults;
+  const rest: FieldFormat = {
+    unit: o.unit,
+    decimals: d?.decimals ?? null,
+    noValue: d?.noValue ?? null,
+  };
+  const formats = {
+    ...f?.formats,
+    ...(f === null || isPlainFormat(rest, o.unit) ? {} : { [OTHER_PIE_KEY]: rest }),
+  };
   return {
     kind: 'pie',
     model: {
@@ -129,8 +153,9 @@ export function piePlan(
         labels: p.labels,
         ghost: false,
         anomaly: false,
+        ...(Object.keys(formats).length === 0 ? {} : { fieldFormat: formats }),
       },
-      all: withPartColours(c.rows),
+      all: f === null ? all : all.map(f.named),
       label: c.label,
       duplicates: c.duplicates,
       conflicts: c.conflicts,
@@ -217,7 +242,15 @@ export function fitPie(
     radius,
     data: { kind: 'categories', categories, coverage },
     coverage,
-    rows: panelRows('pie', m.all, categories, m.spec.unit),
-    facts: summaryFacts('pie', m.spec.title, m.result, m.all, m.spec.unit, null),
+    rows: panelRows('pie', m.all, categories, m.spec.unit, m.spec.fieldFormat),
+    facts: summaryFacts(
+      'pie',
+      m.spec.title,
+      m.result,
+      m.all,
+      m.spec.unit,
+      null,
+      m.spec.fieldFormat,
+    ),
   };
 }

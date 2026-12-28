@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v38
+## Board spec v39
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 38. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 39. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -76,7 +76,8 @@ to a table, whose fields are its columns, and the date units of a column ([a tab
 columns](#a-tables-columns-v36)); version 37, the min-step version (#888), adds a query's `dataInterval`
 and a data panel's `minStep` ([minimum step and data interval](#minimum-step-and-data-interval-v37));
 version 38, the all-listed version (#888), adds a variable's `allMode` ([board
-variables](#board-variables-v9)).
+variables](#board-variables-v9)); version 39, the tile-fields version (#565), adds `vis.fields` to the kinds
+`gauge`, `bullet`, `bargauge`, `barchart` and `pie` ([tiles, bars and slices](#tiles-bars-and-slices-v39)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -487,7 +488,7 @@ checked here by `portableRegexIssue`: the rules, then Go's `regexp.Compile("^(?:
 
 | Condition | Pointer | `message_key` |
 |---|---|---|
-| `fields` on a kind other than `line`, `stat` or (from v36) `table` | `…/vis/fields` | `board.json.unknownKey` |
+| `fields` on a kind other than `line`, `stat`, (from v36) `table` or (from v39) `gauge`, `bullet`, `bargauge`, `barchart` and `pie` | `…/vis/fields` | `board.json.unknownKey` |
 | more than 32 overrides | `…/vis/fields/overrides` | `board.fields.overrides.count` |
 | a `set` with no member | `…/overrides/<i>/set` | `board.fields.set.count` |
 | `by` unlisted | `…/match/by` | `board.fields.match.invalid` |
@@ -504,7 +505,7 @@ checked here by `portableRegexIssue`: the rules, then Go's `regexp.Compile("^(?:
 | a key of a later part (`colour`, `mappings`, `links`, `hideFrom`, `thresholds`) | the key | `board.json.unknownKey` |
 
 The defaults are checked first, then the override count, then each override's matcher and its
-properties in member order. A kind change in the client keeps `fields` between line, stat and table
+properties in member order. A kind change in the client keeps `fields` between these kinds
 (without what the new kind refuses) and drops it for any other kind.
 
 #### A style per series (v34)
@@ -556,6 +557,26 @@ since 1970) and `dateTimeSeconds` (seconds).
 | `min`, `max`, `axisPlacement` or `style` in `set`; `min` or `max` in `defaults` | the member | `board.json.unknownKey` |
 | `dateTime` or `dateTimeSeconds` as the panel's `vis.unit`, or in an override of a line or stat | `…/unit/id` | `board.unit.id.invalid` |
 | a `suffix` beside a date unit | `…/set/unit/suffix` | `board.unit.suffix.invalid` |
+
+#### Tiles, bars and slices (v39)
+
+A `gauge`, `bullet`, `bargauge`, `barchart` and `pie` may hold `vis.fields` too (#565, [T28
+§6](../../designs/technical/T28-field-configuration-and-import.md)). A field is a tile, a bar or a slice, by the
+name it is drawn with.
+
+| Kind | `defaults` | `set` |
+|---|---|---|
+| `gauge`, `bullet`, `bargauge` | `decimals`, `noValue` | `unit`, `decimals`, `min`, `max`, `noValue`, `displayName`, as a stat |
+| `barchart`, `pie` | `decimals`, `noValue` | `decimals`, `noValue`, `displayName`: bars share one axis and slices one whole, so the unit is the panel's |
+
+```json
+{ "kind": "gauge", "unit": { "id": "percent" }, "fields": { "overrides": [
+  { "match": { "by": "name", "name": "mem" },
+    "set": { "unit": { "id": "bytes" }, "max": 4294967296, "displayName": "Memory" } } ] } }
+```
+
+Any other property is `board.json.unknownKey` at the member. How the client draws them is in [Field
+configuration](../client/fields.md#tiles-bars-and-slices).
 
 #### Minimum step and data interval (v37)
 
@@ -1149,8 +1170,9 @@ with a line in `single` mode, one sorted `asc` and one `hidden` in draw order, a
 `prev` baseline, `v34-field-style.json` with lines whose overrides set styles,
 `v35-pie-style.json` with a raised donut and a full 3D pie, `v36-table-fields.json` with a joined
 table whose columns have names, units, a date and no-value texts, and one with a date in seconds, `v37-min-step.json` with durations and variables on a query, on refs
-and on a log query, and `v38-all-listed.json` with a custom and a query variable whose All is the values they
-list, beside one whose All is a pattern), the option table `option-keys.json`, the unit ids
+and on a log query, `v38-all-listed.json` with a custom and a query variable whose All is the values they
+list, beside one whose All is a pattern, and `v39-tile-fields.json` with field settings on a gauge, a bullet, a
+bar gauge, a bar chart and a pie), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1174,24 +1196,25 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 38 is the current
-version; a version 1 to 37 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 38 decode unchanged; a one-query panel keeps its `query`). Every write stores version 38. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 39 is the current
+version; a version 1 to 38 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 39 decode unchanged; a one-query panel keeps its `query`). Every write stores version 39. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v37 row | Reads a v38 row | Writes |
+| Server | Reads a v1 to v38 row | Reads a v39 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 38 |
-| the previous release (v37), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 37 |
+| this release | unchanged | parsed | `schema_version` 39 |
+| the previous release (v38), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 38 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v38 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with an `allMode` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/variables/<i>/allMode`, so nothing is written. The web
-client shows that refusal as "This server does not support All as the values in the list yet"
-(`allModeUnsupported`), and the editor keeps the last good spec. The v37 → v36 upgrade behaved the same way
+v39 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with `vis.fields` on a gauge, bullet, bar gauge, bar chart or pie sent to the previous release (`POST`, or `PUT` over a
+board it can read) is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/fields`, so nothing is written. The
+web client shows that refusal as "This server does not support field overrides yet" (`fieldsUnsupported`), and the editor
+keeps the last good spec. The v38 → v37 upgrade behaved the same way for a variable's `allMode`, at
+`/variables/<i>/allMode` ("This server does not support All as the values in the list yet", `allModeUnsupported`). The v37 → v36 upgrade behaved the same way
 for a `minStep` or a `dataInterval`, at `/panels/<i>/minStep` or `/panels/<i>/query/dataInterval` ("This server does
 not support a minimum step or a data interval yet", `stepUnsupported`). The v36 → v35
 upgrade behaved the same way for a table's `vis.fields`, at `/panels/<i>/vis/fields`; the v35 → v34
@@ -1664,7 +1687,8 @@ board spec v35 (the pie-style version, §6.5.3; gates `unit:board-spec-pie-style
 field-config version, §6, T28-008; gates `unit:board-spec-fields`, `itest:board-spec-old-binary`)
 in [T28](../../designs/technical/T28-field-configuration-and-import.md), as are board spec v34 (the
 series-style version, #565; the same gates) and v36 (the table-fields version, #888; gates
-`unit:board-spec-table-fields`, `itest:board-spec-old-binary`); board spec v37 (the min-step version, #888;
+`unit:board-spec-table-fields`, `itest:board-spec-old-binary`) and v39 (the tile-fields version, #565; gates
+`unit:board-spec-tile-fields`, `itest:board-spec-old-binary`); board spec v37 (the min-step version, #888;
 gates `unit:board-spec-min-step`, `itest:board-spec-old-binary`) in
 [ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md); board spec v38 (the all-listed
 version, SRF-017, #888; gates `unit:board-spec-all-listed`, `itest:board-spec-old-binary`) in

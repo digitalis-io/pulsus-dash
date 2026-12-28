@@ -160,7 +160,7 @@ describe('importFieldConfig', () => {
         defaults: { decimals: 1, noValue: '-', mappings: [{ type: 'value', options: { 1: {} } }] },
         overrides: [over('byName', 'a', prop('unit', 's'), prop('color', {}))],
       },
-      'gauge',
+      'heatmap',
     );
     expect(got.vis).toEqual({});
     expect(got.notes.map((n) => n[1])).toEqual([
@@ -258,4 +258,60 @@ it('units: the catalogue, a suffix, or the id with a note', () => {
     ['constructor', 'constructor', 'unit'],
   ];
   for (const [id, shown, code] of table) expect(of(id), id).toEqual([shown, code]);
+});
+
+// #565 part C (board spec v39): the tile and category kinds.
+describe('importFieldConfig on tiles, bars and slices', () => {
+  const defaults = {
+    unit: 'percent',
+    decimals: 1,
+    noValue: '-',
+    displayName: '${__field.labels.a}',
+  };
+  const own = [
+    over('byName', 'a', prop('unit', 'bytes'), prop('min', 0), prop('max', 9), prop('decimals', 2)),
+  ];
+
+  it.each(['gauge', 'bargauge'] as const)('a %s takes all of them', (kind) => {
+    const got = run({ defaults: { ...defaults, min: 0, max: 5 }, overrides: own }, kind);
+    expect(got.vis.fields).toEqual({
+      defaults: { decimals: 1, noValue: '-' },
+      overrides: [
+        { match: { by: 'type', type: 'number' }, set: { displayName: '{{a}}' } },
+        {
+          match: { by: 'name', name: 'a' },
+          set: { unit: { id: 'bytes' }, decimals: 2, min: 0, max: 9 },
+        },
+      ],
+    });
+    expect(got.notes).toEqual([]);
+  });
+
+  it.each(['barchart', 'pie'] as const)('a %s has one unit and one axis, and says so', (kind) => {
+    const got = run({ defaults, overrides: own }, kind);
+    expect(got.vis.fields?.overrides?.at(-1)).toEqual({
+      match: { by: 'name', name: 'a' },
+      set: { decimals: 2 },
+    });
+    expect(got.notes).toEqual([
+      ['look', 'overrideDropped', { count: 2, what: 'min, max' }],
+      ['approximated', 'overrideValues', { count: 1, what: 'unit' }],
+    ]);
+  });
+
+  it('the bars of a table’s rows are not its columns: their overrides stay out', () => {
+    const got = importFieldConfig(
+      { defaults: { decimals: 1, displayName: 'x' }, overrides: own },
+      'barchart',
+      () => null,
+      '/p',
+      true,
+    );
+    expect(got.vis.fields).toEqual({ defaults: { decimals: 1 } });
+    expect(got.notes.map((n) => n.code)).toEqual([
+      'legendName',
+      'overrideDropped',
+      'overrideValues',
+    ]);
+  });
 });

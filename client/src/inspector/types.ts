@@ -6,6 +6,7 @@
 import type { LogLevel } from '../data/logFrame';
 import type { CategoryRow, Mark } from '../data/frames';
 import type {
+  FieldFormat,
   FieldFormats,
   FrameSelection,
   PartFacts,
@@ -50,12 +51,16 @@ export interface InspectTarget {
   readonly mark: Mark;
   readonly members: CategoryRow['members'];
   readonly unit: Unit;
+  /** The mark's own format (#565, ADR-0071); absent = `unit` at 3 digits. */
+  readonly format?: FieldFormat;
   readonly window: TimeWindow;
   readonly query: { readonly lang: 'promql' | 'logql'; readonly text: string } | null;
   /** A gauge's or bullet's (T22-034, #431): the bullet's target (null: none); absent elsewhere. */
   readonly target?: number | null;
   /** A gauge's or bullet's scale (T22-034); absent elsewhere. */
   readonly scale?: ValueRange;
+  /** In the state's place: why the panel does not judge the mark (`unjudgedText`); null or absent: it does. */
+  readonly unjudged?: string | null;
 }
 
 /**

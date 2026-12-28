@@ -2415,8 +2415,9 @@ components:
         # (left and right) and the heatmap's value axis (left, its scale only). Server rules
         # (board.axes.<key>.invalid, board.json.unknownKey on any other kind).
         axes: { $ref: '#/components/schemas/Axes' }
-        # Board spec v31, the field-config version (#421, T28 §6, T28-001): line and stat panels'
-        # field defaults and ordered overrides (any other kind: board.json.unknownKey). Server
+        # Board spec v31, the field-config version (#421, T28 §6, T28-001): the field defaults
+        # and ordered overrides of a line and a stat, from v36 of a table, and from v39 of a gauge, bullet,
+        # bargauge, barchart and pie (any other kind: board.json.unknownKey). Server
         # rules (board.fields.<key>.invalid, board.fields.overrides.count, board.fields.set.count).
         fields: { $ref: '#/components/schemas/FieldConfig' }
     # Board spec v31 (#421, T28 §6): defaults for every field, then overrides in list order (at
@@ -2429,7 +2430,9 @@ components:
         overrides: { type: array, items: { $ref: '#/components/schemas/FieldOverride' } }
     # Board spec v36, the table-fields version (#888): a table takes fields too, its columns. Which kind
     # takes which property, and the units dateTime and dateTimeSeconds of a table's override, are server
-    # rules.
+    # rules. From v39, the tile-fields version (#565): a gauge, a bullet and a bargauge take a stat's
+    # properties; a barchart and a pie the decimals, noValue and displayName of a category (the unit is
+    # the panel's, as the bars share one axis).
     # The panel defaults' field properties (T28-003): decimals an integer 0 to 10; min and max
     # |v| <= 1e15 and min < max, line only (a stat's home is options.min and max); noValue at most
     # 64 code points.

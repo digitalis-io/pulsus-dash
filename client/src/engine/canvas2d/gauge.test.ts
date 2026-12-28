@@ -6,7 +6,7 @@
  * single tile's 5-tick axis; and the frame data rules.
  */
 import { describe, expect, it } from 'vitest';
-import type { BulletSpec, FrameData, FrameSummary, GaugeSpec, StatTile } from '../api';
+import type { BulletSpec, FrameData, FrameSummary, GaugeSpec, StatTile, TileScale } from '../api';
 import { validateFrameData } from '../../data/frames';
 import { barFillOf } from '../../test/barFills';
 import { fkey } from '../../test/categoryFixtures';
@@ -16,7 +16,7 @@ import { EMPTY_COVERAGE } from '../../data/frames';
 import { lighten } from './barFill';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { splitValue } from './gauge';
-import { arcStroke } from './gaugeTiles';
+import { arcStroke, GAUGE_START, GAUGE_SWEEP } from './gaugeTiles';
 import { themeColours, withAlpha } from './palette';
 
 const W = { fromMs: 0, toMs: 60_000 };
@@ -337,5 +337,74 @@ describe('unit:gauge-canvas frame data (ADR-0057)', () => {
     const many = Array.from({ length: 65 }, (_, i) => tile(i + 1, i, null));
     expect(validateFrameData(gauge(), stats(many))).toEqual({ code: 'cap', count: 65, max: 64 });
     expect(validateFrameData(gauge(), { kind: 'series', series: [] })).toEqual({ code: 'kind' });
+  });
+});
+
+// #565 part C (T22-032, T22-033): a tile on a scale of its own, and one the panel's thresholds do not judge.
+describe('unit:gauge-canvas own scales', () => {
+  const GIB = 2 ** 30;
+  const mem = { ...tile(2, 2 * GIB, null), name: 'mem' };
+  const own = (o: Partial<TileScale> = {}) => ({
+    fieldFormat: {
+      [mem.key]: { unit: { kind: 'bytes' } as const, decimals: null, noValue: 'n/a' },
+    },
+    tileScale: { [mem.key]: { scale: { min: 0, max: 4 * GIB }, ranges: [], judged: false, ...o } },
+  });
+
+  it('an unjudged gauge is neutral, without glow or bands, and says why', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, gauge(own()), stats([mem]));
+    const st = strokes(h);
+    const stroke = arcStroke({ x: 0, y: 0, width: 300, height: 200 });
+    const arc = st.find((o) => o.strokeStyle === colours.axisText && o.lineWidth === stroke);
+    expect(arc).toBeDefined();
+    expect(st.every((o) => o.shadowBlur === 0)).toBe(true);
+    for (const c of [colours.state.watch, colours.state.failing, ...colours.series])
+      expect(st.some((o) => o.strokeStyle === c)).toBe(false);
+    expect(texts(h)).toEqual(expect.arrayContaining(['2', 'GiB', '0 B', '4 GiB']));
+    expect(texts(h)).toContain('No thresholds');
+  });
+
+  it('in a grid the words stand beside the name; the judged tile keeps its state', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, gauge(own()), stats([tile(1, 87, 'watch'), mem]), 700, 260);
+    expect(texts(h)).toContain('No thresholds');
+    expect(texts(h)).toContain('mem');
+    expect(strokes(h).some((o) => o.strokeStyle === colours.state.watch)).toBe(true);
+  });
+
+  it('the arc is of the tile’s own range', () => {
+    const at = (o: Partial<GaugeSpec>): number[] => {
+      const h = harness(Canvas2DEngine);
+      show(h, gauge(o), stats([mem]));
+      return h
+        .layer()
+        .calls('arc')
+        .map((c) => Number(c.args[4]));
+    };
+    const half = GAUGE_START + GAUGE_SWEEP / 2;
+    expect(at(own({ judged: true })).some((a) => Math.abs(a - half) < 1e-6)).toBe(true);
+    // On the shared scale of 0 to 100 it would be full.
+    expect(at({}).some((a) => Math.abs(a - half) < 1e-6)).toBe(false);
+  });
+
+  it('a bullet without the panel’s target: neutral, no line, “No target” in its place', () => {
+    const h = harness(Canvas2DEngine);
+    const { thresholds, direction, ...rest } = bullet({ ranges: [], ...own() });
+    expect([thresholds?.length, direction]).toEqual([1, 'below']);
+    show(h, rest, stats([mem]));
+    expect(texts(h)).toContain('No target');
+    expect(texts(h).some((x) => x.includes('vs target'))).toBe(false);
+    const fills = h
+      .layer()
+      .ops.filter((o) => o.op === 'fill' || o.op === 'fillRect')
+      .map((o) => o.fillStyle);
+    for (const c of colours.series) expect(fills).not.toContain(c);
+  });
+
+  it('a missing value reads its own text', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, gauge(own()), stats([{ ...mem, value: NaN }]));
+    expect(texts(h)).toContain('n/a');
   });
 });

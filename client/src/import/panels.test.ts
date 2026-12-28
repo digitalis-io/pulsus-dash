@@ -527,3 +527,111 @@ it('old kinds: a label shown as a value, a limit that is no number, texts of a t
   );
   expect(codes(table.report)).toEqual(['mappings', 'columnOption', 'columnOption']);
 });
+
+// #565 part C (board spec v39): what the settings of single tiles and bars become, end to end.
+describe('settings of single tiles and bars', () => {
+  const own = (options: string, ...properties: object[]) => ({
+    matcher: { id: 'byName', options },
+    properties,
+  });
+  const steps = {
+    mode: 'absolute',
+    steps: [
+      { value: null, color: 'green' },
+      { value: 80, color: 'red' },
+    ],
+  };
+  const gauge = (unit: string, more: object = {}) =>
+    panel('gauge', [target('A', 'x', { legendFormat: '{{a}}' })], {
+      fieldConfig: {
+        defaults: { unit, decimals: 1, thresholds: steps, ...more },
+        overrides: [own('mem', { id: 'unit', value: 'bytes' })],
+      },
+    });
+  const said = (r: ImportReport) =>
+    (r.panels[0]?.notes ?? [])
+      .filter((n) => n.code.startsWith('override') || n.code === 'decimals')
+      .map((n) => [n.code, n.args?.['what']]);
+
+  it('a gauge keeps decimals and a unit of its own', async () => {
+    const { spec, report } = await convert(gauge('short'));
+    expect(spec.panels[0]?.vis.fields).toEqual({
+      defaults: { decimals: 1 },
+      overrides: [{ match: { by: 'name', name: 'mem' }, set: { unit: { id: 'bytes' } } }],
+    });
+    expect(said(report)).toEqual([]);
+  });
+
+  it('thresholds and limits that do not reach a tile of another unit are said', async () => {
+    const { report } = await convert(gauge('percent', { max: 90 }));
+    expect(said(report)).toEqual([
+      ['overrideValues', 'thresholds of another unit'],
+      ['overrideDropped', 'limits of another unit'],
+    ]);
+    expect(report.panels[0]?.verdict).toBe('approximated');
+    expect(said((await convert(gauge('decbytes', { max: 90 }))).report)).toEqual([]);
+  });
+
+  it.each(['gauge', 'bargauge', 'stat'])(
+    'thresholds in percent of a series’ own limits on a %s are said (code review C1, 1)',
+    async (type) => {
+      const of = async (mode: string, ...properties: object[]) =>
+        (
+          await convert(
+            panel(type, [target('A', 'x', { legendFormat: '{{a}}' })], {
+              fieldConfig: {
+                defaults: { unit: 'percent', min: 0, max: 100, thresholds: { ...steps, mode } },
+                overrides: [own('b', ...properties)],
+              },
+            }),
+          )
+        ).report;
+      const report = await of('percentage', { id: 'max', value: 1000 });
+      expect(said(report)).toEqual([['overrideValues', 'thresholds in percent of its own limits']]);
+      expect(report.panels[0]?.verdict).toBe('approximated');
+      expect(said(await of('percentage', { id: 'min', value: 10 }))).toHaveLength(1);
+      // Steps that are values, and a series without limits of its own, are kept as they are.
+      expect(said(await of('absolute', { id: 'max', value: 1000 }))).toEqual([]);
+      expect(said(await of('percentage', { id: 'decimals', value: 1 }))).toEqual([]);
+    },
+  );
+
+  it('and on a line, where its thresholds are drawn (code review C2, 2)', async () => {
+    const of = async (style: string, mode: string) =>
+      (
+        await convert(
+          panel('timeseries', [target('A', 'x', { legendFormat: '{{a}}' })], {
+            fieldConfig: {
+              defaults: {
+                unit: 'percent',
+                min: 0,
+                max: 100,
+                thresholds: { ...steps, mode },
+                custom: { thresholdsStyle: { mode: style } },
+              },
+              overrides: [own('b', { id: 'max', value: 1000 })],
+            },
+          }),
+        )
+      ).report;
+    const lost = ['overrideValues', 'thresholds in percent of its own limits'];
+    expect(said(await of('line', 'percentage'))).toEqual([lost]);
+    expect((await of('line', 'percentage')).panels[0]?.verdict).toBe('approximated');
+    expect(said(await of('line', 'absolute'))).toEqual([]);
+    expect(said(await of('off', 'percentage'))).toEqual([]);
+  });
+
+  it('the bars of a table’s rows keep the decimals of all, and drop what is of a column', async () => {
+    const { spec, report } = await convert(
+      panel('barchart', [target('A', 'sum by (a) (x)', { format: 'table', instant: true })], {
+        options: { xField: 'a' },
+        fieldConfig: {
+          defaults: { decimals: 2 },
+          overrides: [own('Value', { id: 'displayName', value: 'Total' })],
+        },
+      }),
+    );
+    expect(spec.panels[0]?.vis.fields).toEqual({ defaults: { decimals: 2 } });
+    expect(said(report)).toEqual([['overrideDropped', 'displayName']]);
+  });
+});

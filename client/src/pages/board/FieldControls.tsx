@@ -219,7 +219,7 @@ export function PropControl(p: {
           value={set[id] ?? null}
           format={String}
           parse={parseNumberText}
-          placeholder={t('editor.style.auto')}
+          placeholder={p.placeholder ?? t('editor.style.auto')}
           onCommit={(v: Parsed<number>) => {
             commit(v, true);
           }}

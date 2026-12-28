@@ -29,6 +29,7 @@ import { formatValue } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { statDelta } from '../../vis/statDelta';
+import { formatMark, formatOf } from '../../vis/fieldFormat';
 import type { BulletSpec, FrameSummary, GaugeSpec, PlotRect } from '../api';
 import { darken, fillBar, grooveFill, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
@@ -43,6 +44,8 @@ import {
   FOOT_GAP,
   SMALL_LINE,
   TILE_PAD,
+  tileSpec,
+  unjudgedText,
   valueAngle,
   type ArcGeometry,
 } from './gaugeTiles';
@@ -118,8 +121,12 @@ type NonOk = 'watch' | 'degraded' | 'failing';
 const nonOk = (s: StatTile['state']): s is NonOk =>
   s === 'watch' || s === 'degraded' || s === 'failing';
 
-/** The colour of a tile's value mark: its state's, or its series colour without one. */
-function markColour(i: LayerInput, x: StatTile): string {
+/**
+ * The colour of a tile's value mark: its state's, or its series colour without one; muted when the
+ * panel's thresholds do not judge it (#565), so that it does not look healthy.
+ */
+function markColour(i: LayerInput, x: StatTile, unjudged: boolean): string {
+  if (unjudged) return i.colours.axisText;
   if (x.state !== null && x.state !== 'unknown') return i.colours.state[x.state];
   return i.colours.series[seriesColourIndex(x)] ?? i.colours.text;
 }
@@ -178,7 +185,7 @@ const UNIT_SHARE = 0.5;
 function valueText(
   i: LayerInput,
   x: StatTile,
-  unit: GaugeSpec['unit'],
+  text: string,
   cx: number,
   cy: number,
   room: number,
@@ -186,7 +193,6 @@ function valueText(
   withGlyph = true,
 ): number {
   const { ctx } = i;
-  const text = Number.isFinite(x.value) ? formatValue(x.value, unit) : '–';
   const { figures, unit: tail } = splitValue(text);
   const glyph = withGlyph && nonOk(x.state) ? StateEncoding[x.state].glyph : null;
   const widths = (px: number) => {
@@ -295,11 +301,13 @@ function valueArc(
   at: number,
   colour: string,
   state: StatTile['state'],
+  /** False: no light of its own (an unjudged tile). */
+  lit: boolean,
 ): void {
   const { ctx } = i;
   const plain = i.plain === true;
   ctx.save();
-  if (!plain) {
+  if (!plain && lit) {
     ctx.shadowColor = withAlpha(
       nonOk(state) ? i.colours.state[state] : colour,
       nonOk(state) ? haloAlpha(i, state) : haloAlpha(i, 'watch') * CALM_HALO,
@@ -338,7 +346,7 @@ function valueArc(
     tube.addColorStop(1, withAlpha(deep, 0.5 * shade));
     strokeArc(ctx, g, g.radius, GAUGE_START, at, tube, g.stroke);
   }
-  bead(i, g, at, colour);
+  if (lit) bead(i, g, at, colour);
 }
 
 /** The value's bead: a white-hot point in its own glow at the arc's end, where the eye should land. */
@@ -515,24 +523,40 @@ function baselineMark(i: LayerInput, g: ArcGeometry, a: number): void {
 }
 
 /**
- * A non-OK state's caption, `◐ Watch`, centred at (x, y) in its state's text colour: the glyph
- * named, so the state never rests on colour alone (VIZ-067).
+ * A non-OK state's name with its glyph, `◐ Watch`, so the state never rests on colour alone (VIZ-067).
  */
-function stateCaption(i: LayerInput, state: NonOk, x: number, y: number, room: number): boolean {
+const stateName = (state: NonOk): string =>
+  `${StateEncoding[state].glyph} ${t(StateEncoding[state].label)}`;
+
+/** A single gauge's caption, its state's name or why it has none, centred at (x, y) in `ink`. */
+function stateCaption(
+  i: LayerInput,
+  text: string,
+  ink: string,
+  x: number,
+  y: number,
+  room: number,
+): boolean {
   const { ctx } = i;
-  const text = `${StateEncoding[state].glyph} ${t(StateEncoding[state].label)}`;
   ctx.font = CAPTION_FONT;
   if (ctx.measureText(text).width > room) return false;
-  ctx.fillStyle = i.colours.stateText[state];
+  ctx.fillStyle = ink;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, x, y);
   return true;
 }
 
-/** One gauge tile in `r`. */
-function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, grid: boolean): void {
+/** A tile's value in its field's format, `–` or its own text without one. */
+const tileText = (spec: GaugeSpec | BulletSpec, x: StatTile): string =>
+  formatMark(x.value, formatOf(spec.fieldFormat, x.key, spec.unit), '–');
+
+/** One gauge tile in `r`, of the frame's spec `all`. */
+function gaugeTile(i: LayerInput, all: GaugeSpec, x: StatTile, r: PlotRect, grid: boolean): void {
   const { ctx } = i;
+  const spec = tileSpec(all, x.key);
+  const why = unjudgedText(all, x.key);
+  const main = tileText(spec, x);
   if (grid) card(i, r);
   const ring = spec.bands && spec.ranges.length > 0;
   const g = arcGeometry(r, { named: grid, ring });
@@ -543,7 +567,7 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
   if (g === null) {
     // The small-tile rule (T22-032): the value and glyph, the name under them in a grid.
     const cy = r.y + r.height / 2 - (grid ? SMALL_LINE / 2 : 0);
-    const px = valueText(i, x, spec.unit, r.x + r.width / 2, cy, r.width - 4, r.height * 0.42);
+    const px = valueText(i, x, main, r.x + r.width / 2, cy, r.width - 4, r.height * 0.42);
     if (grid) {
       small(
         ctx,
@@ -578,8 +602,9 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
   ticks(i, spec, g);
   const at = valueAngle(g, spec.scale, x.value);
   if (Number.isFinite(x.value) && at > GAUGE_START) {
-    if (i.plain !== true) wash(i, g, x, markColour(i, x));
-    valueArc(i, g, at, markColour(i, x), x.state);
+    const colour = markColour(i, x, why !== null);
+    if (i.plain !== true && why === null) wash(i, g, x, colour);
+    valueArc(i, g, at, colour, x.state, why === null);
   }
   if (d !== null && x.baseline !== null && Number.isFinite(x.baseline))
     baselineMark(i, g, valueAngle(g, spec.scale, x.baseline));
@@ -593,7 +618,7 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
   const px = valueText(
     i,
     x,
-    spec.unit,
+    main,
     g.cx,
     vy,
     inner * VALUE_SHARE,
@@ -601,9 +626,11 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
     false,
   );
   // A single tile names a non-OK state above the value (a grid tile beside its name, below).
-  if (!grid && nonOk(x.state)) {
+  const caption = nonOk(x.state) ? stateName(x.state) : why;
+  if (!grid && caption !== null) {
     const cy = vy - px * 0.36 - space['2'] - SMALL_LINE / 2;
-    if (cy - SMALL_LINE / 2 >= g.cy - ri * 0.8) stateCaption(i, x.state, g.cx, cy, 1.4 * ri);
+    const ink = nonOk(x.state) ? i.colours.stateText[x.state] : i.colours.axisText;
+    if (cy - SMALL_LINE / 2 >= g.cy - ri * 0.8) stateCaption(i, caption, ink, g.cx, cy, 1.4 * ri);
   }
   if (d !== null && spec.baselineOffset !== undefined) {
     const text = t('gauge.deltaAgo', { delta: d, offset: t(`stat.offset.${spec.baselineOffset}`) });
@@ -635,8 +662,12 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
   const hw = ctx.measureText(hi).width;
   const named = grid && x.name !== '';
   ctx.font = BAR_FONT;
-  // A non-OK name carries its glyph before it.
-  const nameText = nonOk(x.state) ? `${StateEncoding[x.state].glyph} ${x.name}` : x.name;
+  // A non-OK name carries its glyph before it, an unjudged one the reason after it.
+  const nameText = nonOk(x.state)
+    ? `${StateEncoding[x.state].glyph} ${x.name}`
+    : why === null
+      ? x.name
+      : `${x.name} ${why}`;
   const nw = named ? ctx.measureText(nameText).width : 0;
   const between = g.cx - dx - hw / 2 - (g.cx + dx + lw / 2) - 2 * space['2'];
   const ends =
@@ -647,6 +678,16 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
   }
   if (named) {
     const room = ends ? between : r.width - 2 * TILE_PAD;
+    if (why !== null && nw <= room) {
+      const start = g.cx - nw / 2;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = i.colours.text;
+      ctx.fillText(x.name, start, footY);
+      ctx.fillStyle = i.colours.axisText;
+      ctx.fillText(why, start + ctx.measureText(`${x.name} `).width, footY);
+      return;
+    }
     if (!nonOk(x.state)) {
       small(ctx, x.name, g.cx, footY, room, i.colours.text, 'center');
       return;
@@ -693,11 +734,12 @@ interface BulletColumns {
 }
 
 /** The widths of `x`'s name and of its value (with its glyph) or `vs target`, whichever is wider. */
-function bulletWidths(i: LayerInput, spec: BulletSpec, x: StatTile, named: boolean): BulletColumns {
+function bulletWidths(i: LayerInput, all: BulletSpec, x: StatTile, named: boolean): BulletColumns {
   const { ctx } = i;
-  const main = Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : '–';
+  const spec = tileSpec(all, x.key);
+  const main = tileText(spec, x);
   const glyph = nonOk(x.state) ? StateEncoding[x.state].glyph : null;
-  const vs = vsText(spec, x);
+  const vs = underValue(all, spec, x);
   ctx.font = valueFont(font.size.md);
   const valueW = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
   ctx.font = BAR_FONT;
@@ -708,7 +750,7 @@ function bulletWidths(i: LayerInput, spec: BulletSpec, x: StatTile, named: boole
 
 function bulletTile(
   i: LayerInput,
-  spec: BulletSpec,
+  all: BulletSpec,
   x: StatTile,
   r: PlotRect,
   single: boolean,
@@ -716,11 +758,13 @@ function bulletTile(
   cols: BulletColumns,
 ): void {
   const { ctx } = i;
+  const spec = tileSpec(all, x.key);
+  const ink = markColour(i, x, unjudgedText(all, x.key) !== null);
   const horizontal = spec.orientation === 'horizontal';
   const pad = TILE_PAD;
-  const main = Number.isFinite(x.value) ? formatValue(x.value, spec.unit) : '–';
+  const main = tileText(spec, x);
   const glyph = nonOk(x.state) ? StateEncoding[x.state].glyph : null;
-  const vs = vsText(spec, x);
+  const vs = underValue(all, spec, x);
   ctx.font = BAR_FONT;
   const axisH = single ? SMALL_LINE + 4 : 0;
   let bar: PlotRect;
@@ -808,7 +852,7 @@ function bulletTile(
         ctx,
         { x: x0, y: bar.y + third, w: Math.abs(tip - base), h: third },
         tip >= base ? 'right' : 'left',
-        markColour(i, x),
+        ink,
         2,
         i.plain === true,
       );
@@ -819,7 +863,7 @@ function bulletTile(
         ctx,
         { x: bar.x + thirdW, y: y0, w: thirdW, h: Math.abs(tip - base) },
         tip <= base ? 'top' : 'bottom',
-        markColour(i, x),
+        ink,
         2,
         i.plain === true,
       );
@@ -850,6 +894,12 @@ function vsText(spec: BulletSpec, x: StatTile): { text: string; arrowState: NonO
   const bad = spec.direction === 'below' ? x.value < t : x.value > t;
   const arrowState = bad && spec.thresholds !== undefined && nonOk(x.state) ? x.state : null;
   return { text: `${arrow} ${formatValue(Math.abs(d), { kind: 'none' })} % vs target`, arrowState };
+}
+
+/** What stands under a bullet's value: `vs target`, or why the panel does not judge it (#565). */
+function underValue(all: BulletSpec, spec: BulletSpec, x: StatTile): ReturnType<typeof vsText> {
+  const why = unjudgedText(all, x.key);
+  return why === null ? vsText(spec, x) : { text: why, arrowState: null };
 }
 
 /** `vs target` at (x, y): the arrow in its state colour when on the bad side, the rest muted. */
@@ -957,8 +1007,8 @@ export function drawGaugeTiles(i: LayerInput, spec: GaugeSpec | BulletSpec): Lay
   const tiles = i.data.kind === 'stats' ? i.data.tiles : [];
   const n = tiles.length;
   const rects = gaugeTileRects(spec, n, i.cssW, i.cssH);
-  // A bullet grid's columns: one name and one value width for every tile, so the bars align on
-  // the shared scale (T22-033).
+  // A bullet grid's columns: one name and one value width for every tile, so the bars align
+  // (T22-033).
   let cols: BulletColumns = { name: 0, right: 0 };
   if (spec.kind === 'bullet') {
     for (const x of tiles) {

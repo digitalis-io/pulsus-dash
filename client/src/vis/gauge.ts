@@ -19,16 +19,16 @@ import type {
   Unit,
   ValueRange,
 } from '../engine/api';
-import { bandAt } from '../engine/canvas2d/gaugeTiles';
+import { bandAt, tileSpec, unjudgedText } from '../engine/canvas2d/gaugeTiles';
 import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { State } from '../theme/stateEncoding';
 import type { ExploreResult } from './autovis';
 import {
   categoryCoverage,
-  numberCell,
-  outsideCount,
+  focusOf,
   resolveBounds,
+  rowCells,
   summaryFacts,
   TABLE_COLUMNS,
   type PanelRows,
@@ -37,7 +37,16 @@ import {
 import { niceMax } from './scale';
 import { capTiles, tilesOf } from './stat';
 import { baselineSpec, deltaText } from './statDelta';
+import { formatField, formatMark, formatOf } from './fieldFormat';
 import { stateOf, thresholdLines, type Thresholds } from './thresholds';
+import {
+  judgedOnly,
+  markFields,
+  outsideOwn,
+  ownScales,
+  type PlanFields,
+  type ScaleInput,
+} from './tileFields';
 
 export { bandAlpha, bandAt } from '../engine/canvas2d/gaugeTiles';
 
@@ -186,6 +195,8 @@ interface PlanInput {
   readonly base: NonString | null;
   /** Without `base`: the baseline run is still out, or failed (#828). */
   readonly comparison?: GaugeSpecBase['comparison'];
+  /** The panel's field settings (#565); absent: none. */
+  readonly fields?: PlanFields | undefined;
 }
 
 interface Common {
@@ -212,12 +223,23 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     thresholds: th,
     legendFormat: o.legendFormat,
   });
-  const all = set.tiles;
+  // The tiles on a scale of their own leave the shared one (#565).
+  const f = markFields(set.tiles, o.fields, o.unit);
+  const panel = { min: c.min, max: c.max, target: c.target, thresholds: th };
+  const scales = ownScales(
+    set.tiles,
+    f,
+    o.fields,
+    panel,
+    (i: ScaleInput) => gaugeScale(i.values, i),
+    gaugeBands,
+  );
+  const all = f === null ? set.tiles : judgedOnly(set.tiles, scales).map(f.named);
   const capped = capTiles(all);
   const drawn = capped.drawn;
   const scale = gaugeScale(
-    all.map((x) => x.value),
-    { unit: o.unit, min: c.min, max: c.max, target: c.target, thresholds: th },
+    all.filter((x) => scales?.[x.key] === undefined).map((x) => x.value),
+    { unit: o.unit, ...panel },
   );
   const bands = gaugeBands(th, scale);
   const several = all.length > 1;
@@ -227,7 +249,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     capped,
     query: r.completeness,
     baseline,
-    outside: outsideCount(drawn, scale),
+    outside: outsideOwn(drawn, scale, scales),
     duplicates: set.duplicates,
     conflicts: set.conflicts,
   });
@@ -242,61 +264,74 @@ function planOf<S extends GaugeSpec | BulletSpec>(
       ? {}
       : { thresholds: thresholdLines(steps, o.unit), direction: steps.direction }),
     ...baselineSpec(c.baselineOffset, o.base !== null, o.comparison),
+    ...(f?.formats === undefined ? {} : { fieldFormat: f.formats }),
+    ...(scales === undefined ? {} : { tileScale: scales }),
   });
   return {
     spec,
     bands,
     data: { kind: 'stats', tiles: drawn, coverage },
-    tiles: drawn.map((tile) => ({
-      tile,
-      band: bandAt(bands, tile.value),
-      vsTarget: vsTarget(tile.value, c.target, th),
-    })),
+    tiles: drawn.map((tile) => {
+      const own = scales?.[tile.key];
+      const judged = own?.judged !== false;
+      return {
+        tile,
+        band: bandAt(own?.ranges ?? bands, tile.value),
+        vsTarget: judged ? vsTarget(tile.value, c.target, th) : null,
+      };
+    }),
     all,
     layout,
     notice: c.layout === 'single' && several ? t('stat.grid', { n: all.length }) : null,
     coverage,
     baseline,
-    rows: gaugeRows(all, drawn, scale, c.target, o.unit),
-    facts: gaugeFacts(r, o, all, c.target, baseline),
+    rows: gaugeRows(all, drawn, spec, c.target),
+    facts: gaugeFacts(r, o, all, spec, c.target, baseline),
   };
 }
 
 /**
  * The table view's and CSV's rows (T22-034): `name, value, target, min, max, state, baseline,
- * delta, drawn`, one per tile before the cap; numbers raw (`String(v)`, NaN and none empty) as
- * T22-013 has them; the delta the unqualified `deltaText`.
+ * delta, drawn`, one per tile before the cap, each with its own scale; numbers raw (`String(v)`, NaN and
+ * none empty) as T22-013 has them, or as the tiles show them where they have formats of their own
+ * (`rowCells`); the delta the unqualified `deltaText`; the state of an unjudged tile says why it has none.
  */
 export function gaugeRows(
   all: readonly StatTile[],
   drawn: readonly StatTile[],
-  scale: ValueRange,
+  spec: GaugeSpec | BulletSpec,
   target: number | null,
-  // The view's unit; the cells are raw numbers (T22-013), so the rows need none.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  unit: Unit,
 ): PanelRows {
   const shown = new Set(drawn.map((d) => d.key));
+  const formatted = spec.fieldFormat !== undefined || spec.tileScale !== undefined;
   return {
     columns: TABLE_COLUMNS.gauge,
     rows: all.map((mark) => {
       const on = shown.has(mark.key);
+      const { scale, unit } = tileSpec(spec, mark.key);
+      const why = unjudgedText(spec, mark.key);
+      const format = formatOf(spec.fieldFormat, mark.key, spec.unit);
       return {
         key: mark.key,
         mark,
         drawn: on,
         shownAs: on ? mark.name : '',
-        cells: [
-          mark.name,
-          numberCell(mark.value),
-          target === null ? '' : numberCell(target),
-          numberCell(scale.min),
-          numberCell(scale.max),
-          mark.state ?? '',
-          mark.baseline === null ? '' : numberCell(mark.baseline),
-          deltaText(mark.value, mark.baseline) ?? '',
-          on ? 'yes' : 'no',
-        ],
+        ...rowCells(
+          [
+            mark.name,
+            mark.value,
+            why === null ? target : null,
+            scale.min,
+            scale.max,
+            why ?? mark.state ?? '',
+            mark.baseline,
+            deltaText(mark.value, mark.baseline) ?? '',
+            on ? 'yes' : 'no',
+          ],
+          !formatted
+            ? null
+            : (v, i) => (i === 3 || i === 4 ? formatValue(v, unit) : formatMark(v, format, '')),
+        ),
       };
     }),
   };
@@ -307,14 +342,17 @@ function gaugeFacts(
   r: NonString,
   o: PlanInput,
   all: readonly StatTile[],
+  spec: GaugeSpec | BulletSpec,
   target: number | null,
   baseline: Completeness | null,
 ): SummaryFacts {
-  const f = summaryFacts('stat', o.title, r, all, o.unit, baseline);
-  if (target === null || f.current === null) return f;
+  const f = summaryFacts('stat', o.title, r, all, o.unit, baseline, spec.fieldFormat);
+  const focus = focusOf(all);
+  if (target === null || f.current === null || focus === null) return f;
+  if (unjudgedText(spec, focus.key) !== null) return f;
   const text = t('gauge.currentTarget', {
     value: f.current.text,
-    target: formatValue(target, o.unit),
+    target: formatField(target, formatOf(spec.fieldFormat, focus.key, o.unit)),
   });
   return { ...f, current: { ...f.current, text } };
 }

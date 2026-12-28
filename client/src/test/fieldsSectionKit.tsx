@@ -6,7 +6,7 @@ import { useState } from 'react';
 import type { DataPanelSpec } from '../api/types';
 import type { HeldFields } from '../boards/heldFields';
 import { useFieldCards } from '../boards/useFieldCards';
-import { FieldsSection } from '../pages/board/FieldsSection';
+import { FieldsSection, type FieldsSectionProps } from '../pages/board/FieldsSection';
 import type { FieldInfo } from '../vis/fields';
 
 export type Vis = DataPanelSpec['vis'];
@@ -27,6 +27,7 @@ export interface MountOpts {
   readonly readOnly?: boolean;
   readonly held?: HeldFields;
   readonly implicitNulls?: 'gap' | 'zero';
+  readonly scales?: FieldsSectionProps['scales'];
 }
 
 /** The section on `vis`; every `onVis` call is recorded and applied. */
@@ -57,6 +58,7 @@ export function mountFields(vis: Vis, o: MountOpts = {}) {
         asked={asked}
         held={held}
         implicitNulls={o.implicitNulls ?? 'gap'}
+        scales={o.scales ?? null}
         onVis={(next, x) => {
           if (x?.held !== undefined) {
             helds.push(x.held);

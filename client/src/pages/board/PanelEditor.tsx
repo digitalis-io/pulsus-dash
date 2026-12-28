@@ -87,7 +87,7 @@ import { BargaugeOptionsField } from './BargaugeOptionsField';
 import { BulletOptionsField, GaugeOptionsField } from './GaugeOptionsField';
 import { useAfterFirstFrame } from './afterFirstFrame';
 import styles from './Board.module.css';
-import { FieldsSection } from './FieldsSection';
+import { FieldsSection, type FieldsSectionProps } from './FieldsSection';
 import { PanelPreview } from './PanelFrame';
 import { TableOptionsField } from './TableOptionsField';
 import { useColumnFormat } from './useColumnFormat';
@@ -233,6 +233,8 @@ interface VisExtrasProps {
   lang: QueryLang;
   /** A gauge's or bullet's scale as the preview resolved it: Min's and Max's placeholders. */
   drawnScale: ValueRange | null;
+  /** The scales of its tiles or bars, own ones too (#565); null for another kind. */
+  scales: FieldsSectionProps['scales'];
   /** The panel's refs (a table's Join by, #414). */
   refs: readonly string[];
   unit: Unit;
@@ -401,6 +403,7 @@ const VisExtras = memo(function VisExtras({
   rateApplied,
   drawnKind,
   drawnScale,
+  scales,
   implicitNulls,
   drawnLeftScale,
   rightDrawn,
@@ -450,7 +453,7 @@ const VisExtras = memo(function VisExtras({
   // Stable, so a change of the query's language draws neither section again.
   const styleErrorAt = useCallback((suffix: string) => errorAt(`/vis${suffix}`), [errorAt]);
   const fieldsErrorAt = useCallback((suffix: string) => errorAt(`/vis/fields${suffix}`), [errorAt]);
-  // After Style on a line, after Thresholds on a stat, after the columns of a table (T28 §4.2).
+  // After Style on a line, after the columns of a table, after Thresholds on the others (T28 §4.2).
   const overrides = FIELD_KINDS.includes(vis.kind) && (
     <AfterFirstFrame frames={2}>
       <div className={cx(styles['editorWide'])}>
@@ -461,6 +464,7 @@ const VisExtras = memo(function VisExtras({
           fields={infos}
           refs={refs}
           implicitNulls={implicitNulls}
+          scales={scales}
           held={held}
           errorAt={fieldsErrorAt}
           readOnly={readOnly}
@@ -526,7 +530,7 @@ const VisExtras = memo(function VisExtras({
           />
         </div>
       )}
-      {vis.kind === 'stat' && overrides}
+      {vis.kind !== 'line' && vis.kind !== 'table' && overrides}
       {vis.kind === 'geomap' || vis.kind === 'stateTimeline' ? null : vis.kind === 'histogram' ? (
         <div className={cx(styles['editorWide'])}>
           <HistogramOptionsField
@@ -740,32 +744,36 @@ export function PanelEditor({
   const outcome = run.outcome;
   const visFields = useAfterFirstFrame();
   // The preview frame's unit, for the threshold label placeholders.
-  const { unit, drawnKind, drawnScale, implicitNulls, drawnLeftScale, rightDrawn } = useMemo(() => {
-    const v = panelView(run, panel.vis, '', 'preview');
-    if (v.kind !== 'frame') {
+  const { unit, drawnKind, drawnScale, scales, implicitNulls, drawnLeftScale, rightDrawn } =
+    useMemo(() => {
+      const v = panelView(run, panel.vis, '', 'preview');
+      if (v.kind !== 'frame') {
+        const bars = v.kind === 'bargauge' ? v.model.spec : null;
+        return {
+          unit: NO_UNIT,
+          drawnKind: null,
+          drawnScale: null,
+          scales: bars === null ? null : { all: bars.scale, own: bars.tileScale },
+          implicitNulls: null,
+          drawnLeftScale: 'linear' as const,
+          rightDrawn: null,
+        };
+      }
+      const tiles = v.spec.kind === 'gauge' || v.spec.kind === 'bullet' ? v.spec : null;
+      // The query's own missing-data default (#411 §4.2), never the stored `nulls`; and the left
+      // axis's scale as drawn, so the editor names VIZ-014's auto log.
       return {
-        unit: NO_UNIT,
-        drawnKind: null,
-        drawnScale: null,
-        implicitNulls: null,
-        drawnLeftScale: 'linear' as const,
-        rightDrawn: null,
+        unit: v.spec.unit,
+        drawnKind: v.vis,
+        drawnScale: tiles?.scale ?? null,
+        scales: tiles === null ? null : { all: tiles.scale, own: tiles.tileScale },
+        implicitNulls: implicitNullsOf(v.result),
+        drawnLeftScale: drawnScaleOf(v.spec),
+        rightDrawn:
+          v.spec.kind === 'line' &&
+          Object.values(v.spec.seriesStyle ?? {}).some((s) => s.axis === 'right'),
       };
-    }
-    const sc = v.spec.kind === 'gauge' || v.spec.kind === 'bullet' ? v.spec.scale : null;
-    // The query's own missing-data default (#411 §4.2), never the stored `nulls`; and the left
-    // axis's scale as drawn, so the editor names VIZ-014's auto log.
-    return {
-      unit: v.spec.unit,
-      drawnKind: v.vis,
-      drawnScale: sc,
-      implicitNulls: implicitNullsOf(v.result),
-      drawnLeftScale: drawnScaleOf(v.spec),
-      rightDrawn:
-        v.spec.kind === 'line' &&
-        Object.values(v.spec.seriesStyle ?? {}).some((s) => s.axis === 'right'),
-    };
-  }, [run, panel.vis]);
+    }, [run, panel.vis]);
   // The Overrides section (#565): its cards, and the preview's fields before any display name.
   const [cards, setCards] = useFieldCards(panel.vis);
   const { kind: visKind, legendFormat, options } = panel.vis;
@@ -864,6 +872,7 @@ export function PanelEditor({
   // render after that one, so the two are never one task (#864). Any other edit shows at once.
   const formKind = useDeferredValue(visKind);
   const stableUnit = useStable(unit);
+  const stableScales = useStable(scales);
   const labels = useStable(
     useMemo(() => (outcome === null ? [] : resultLabelNames(outcome.result)), [outcome]),
   );
@@ -1003,6 +1012,7 @@ export function PanelEditor({
                 rateApplied={outcome?.planned.rateApplied === true}
                 drawnKind={drawnKind}
                 drawnScale={drawnScale}
+                scales={stableScales}
                 implicitNulls={implicitNulls}
                 drawnLeftScale={drawnLeftScale}
                 rightDrawn={rightDrawn}

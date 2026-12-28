@@ -104,6 +104,7 @@ import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import { nextSort, problemRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
+import { unjudgedText } from '../../engine/canvas2d/gaugeTiles';
 import { marksTime } from '../../engine/canvas2d/layout';
 import { themeColours } from '../../engine/canvas2d/palette';
 import { panelGround } from '../../engine/canvas2d/statGround';
@@ -311,7 +312,13 @@ const isTileVis = (v: string): boolean => v === 'stat' || v === 'gauge' || v ===
 
 export function panelHealth(view: PanelView): State | null {
   if (view.kind !== 'frame' || !isTileVis(view.vis) || view.thresholds === null) return null;
-  if (view.stat !== undefined && view.stat.all.length > 1) return worstTile(view.stat.all);
+  const { spec, stat } = view;
+  // The panel's thresholds are in another unit than every tile here (#565): there is no state to show.
+  if (spec.kind === 'gauge' || spec.kind === 'bullet') {
+    const all = stat?.all ?? [];
+    if (all.length > 0 && all.every((x) => unjudgedText(spec, x.key) !== null)) return null;
+  }
+  if (stat !== undefined && stat.all.length > 1) return worstTile(stat.all);
   return statState(view.thresholds, view).chip;
 }
 

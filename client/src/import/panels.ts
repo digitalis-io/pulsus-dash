@@ -7,13 +7,14 @@ import type {
   DataPanelSpec,
   DataVisKind,
   FieldMatcher,
+  FieldProps,
   PanelQueryRef,
   PanelSpec,
   PanelVis,
   QueryLang,
   VisOptions,
 } from '../api/types';
-import { MAX_FIELD_OVERRIDES } from '../boards/fields';
+import { FIELD_KINDS, MAX_FIELD_OVERRIDES } from '../boards/fields';
 import { MAX_QUERY_BYTES } from '../boards/spec';
 import { logPanelPath } from '../boards/logPath';
 import { referencedVariables } from '../boards/variableRefs';
@@ -23,6 +24,7 @@ import { ladderUp, LOG_LADDER_MS, PROM_LADDER_MS } from '../data/step';
 import { convertImportedText } from '../security/sanitise/importText';
 import { portableRegexIssue } from '../vis/fields';
 import { isLegendFormat } from '../vis/legendFormat';
+import { panelApplies } from '../vis/tileFields';
 import { importBoardList } from './boardList';
 import { importFieldConfig, type RefPlace } from './fieldConfig';
 import { clean, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
@@ -825,7 +827,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
   const first: DataVisKind = KINDS[m.type] ?? 'table';
   /** The kind of the panels that are made now: `drawnAs` of the queries at hand. */
   let as = first;
-  if (first === 'line' || first === 'stat') raw = named1(raw);
+  if (first !== 'table' && FIELD_KINDS.includes(first)) raw = named1(raw);
   if (!known) n.say('otherKind', { kind: shown });
   if (m.lost.length > 0) {
     // Small slices joined into one are another set of slices; nulls read as zero are other numbers.
@@ -1124,7 +1126,13 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
   }
 
   function visOf(part: Part, instant: boolean, split: boolean, to: Notes): DataPanelSpec['vis'] {
-    const field = importFieldConfig(fieldsOf(to), as, part.where, p.at);
+    const field = importFieldConfig(
+      fieldsOf(to),
+      as,
+      part.where,
+      p.at,
+      as === 'barchart' && bars(part) !== null,
+    );
     to.all.push(...field.notes);
     const defaults = rec(raw, 'fieldConfig', 'defaults');
     const single =
@@ -1213,6 +1221,28 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       steps = own1 ?? fieldThresholds(defaults, false);
     else if (coloured && own1 !== null) steps = own1;
     for (const code of steps.codes) to.say(code);
+    // Steps in percent are a share of each series' own limits there; here they are values, of the panel's.
+    const shares = steps.codes.some((x) => x === 'thresholdsPercent' || x === 'thresholdsAssumed');
+    const bounded = (field.vis.fields?.overrides ?? []).filter(
+      (o) => (coloured || as === 'line') && (o.set.min !== undefined || o.set.max !== undefined),
+    );
+    if (shares && bounded.length > 0 && steps.thresholds !== undefined)
+      to.say('overrideValues', {
+        count: bounded.length,
+        what: 'thresholds in percent of its own limits',
+      });
+    // The source judges a value of any unit by them; here one of another unit than the panel's isn't.
+    const tiles = as === 'gauge' || as === 'bargauge';
+    const apart = (field.vis.fields?.overrides ?? []).filter(
+      (o) => tiles && o.set.unit !== undefined && !panelApplies(field.vis.unit, o.set.unit),
+    );
+    if (apart.length > 0 && steps.thresholds !== undefined)
+      to.say('overrideValues', { count: apart.length, what: 'thresholds of another unit' });
+    const limited = (o: { readonly set: FieldProps }): boolean =>
+      (options.min === undefined || o.set.min !== undefined) &&
+      (options.max === undefined || o.set.max !== undefined);
+    const cut = apart.filter((o) => !limited(o)).length;
+    if (cut > 0) to.say('overrideDropped', { count: cut, what: 'limits of another unit' });
     const instantKind = ['stat', 'gauge', 'barchart', 'pie', 'bargauge', 'histogram'].includes(as);
     if (instantKind && instant) options.queryType = 'instant';
     else if (

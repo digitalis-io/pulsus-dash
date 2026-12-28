@@ -39,6 +39,34 @@ export const panelMessages = {
   'editor.fields.with.table': 'Columns with',
   'editor.fields.matchesNone.table': 'matches 0 columns',
   'editor.fields.draftMatch.table': 'Not saved yet: say which columns it is for',
+  // A gauge's and a bullet's tiles have a stat's texts; the bars and slices (board spec v39) their own.
+  'editor.fields.empty.bars': 'Give chosen bars decimals, a name or a no-value text of their own.',
+  'editor.fields.all.bars': 'All bars',
+  'editor.fields.with.bars': 'Bars with',
+  'editor.fields.matchesNone.bars': 'matches 0 bars',
+  'editor.fields.draftMatch.bars': 'Not saved yet: say which bars it is for',
+  'editor.fields.closingMatch.bars': 'This override has no bars yet. Close again to drop it.',
+  'editor.fields.empty.slices': 'Give chosen slices decimals or a name of their own.',
+  'editor.fields.all.slices': 'All slices',
+  'editor.fields.with.slices': 'Slices with',
+  'editor.fields.matchesNone.slices': 'matches 0 slices',
+  'editor.fields.draftMatch.slices': 'Not saved yet: say which slices it is for',
+  'editor.fields.closingMatch.slices': 'This override has no slices yet. Close again to drop it.',
+  'editor.fields.oneUnit.bars':
+    'These bars share one axis, so they have one unit. Set it under Unit.',
+  'editor.fields.oneUnit.slices':
+    'These slices share one whole, so they have one unit. Set it under Unit.',
+  'editor.fields.apart.thresholds': 'thresholds',
+  'editor.fields.apart.target': 'target',
+  'editor.fields.apart.limits': 'limits',
+  'editor.fields.apart.two': '{a} and {b}',
+  'editor.fields.apart.three': '{a}, {b} and {c}',
+  'editor.fields.apart.one': 'The panel’s {what} is in {unit}, so it doesn’t apply here.',
+  'editor.fields.apart.many': 'The panel’s {what} are in {unit}, so they don’t apply here.',
+  'editor.fields.apart.oneSome':
+    'The panel’s {what} is in {unit}, so it doesn’t apply to some of these tiles.',
+  'editor.fields.apart.manySome':
+    'The panel’s {what} are in {unit}, so they don’t apply to some of these tiles.',
   // The minimum step of a panel and the data interval of its queries (board spec v37).
   'step.min': 'Minimum step',
   'step.min.hint': 'Auto',

@@ -10,10 +10,11 @@
  */
 import { forwardRef } from 'react';
 import type { BarchartSpec, BargaugeSpec, FrameData } from '../engine/api';
-import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
+import { unjudgedText } from '../engine/canvas2d/gaugeTiles';
 import { cx } from '../kit/cx';
 import { StateEncoding } from '../theme/stateEncoding';
+import { formatMark, formatOf } from '../vis/fieldFormat';
 import styles from './ChartFrame.module.css';
 
 const COUNT = new Intl.NumberFormat('en-GB');
@@ -56,10 +57,17 @@ export const BarList = forwardRef<HTMLDivElement, BarListProps>(function BarList
         data-bar-list=""
       >
         {data.categories.map((r, i) => {
-          const value = Number.isFinite(r.value)
-            ? formatValue(r.value, spec.unit)
-            : t('chart.bar.noData');
-          const state = r.state === null ? null : t(StateEncoding[r.state].label);
+          const value = formatMark(
+            r.value,
+            formatOf(spec.fieldFormat, r.key, spec.unit),
+            t('chart.bar.noData'),
+          );
+          const state =
+            r.state !== null
+              ? t(StateEncoding[r.state].label)
+              : spec.kind === 'bargauge'
+                ? unjudgedText(spec, r.key)
+                : null;
           return (
             <div
               key={r.key}

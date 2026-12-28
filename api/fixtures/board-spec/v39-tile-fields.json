@@ -1,0 +1,220 @@
+{
+  "title": "Tiles, bars and slices",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Hosts",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "host_usage"
+      },
+      "vis": {
+        "kind": "gauge",
+        "thresholds": {
+          "direction": "above",
+          "steps": [
+            {
+              "value": 80,
+              "state": "watch",
+              "label": ""
+            }
+          ]
+        },
+        "unit": {
+          "id": "percent"
+        },
+        "fields": {
+          "defaults": {
+            "decimals": 1,
+            "noValue": "n/a"
+          },
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "mem"
+              },
+              "set": {
+                "unit": {
+                  "id": "bytes"
+                },
+                "decimals": 2,
+                "min": 0,
+                "max": 4294967296,
+                "noValue": "-",
+                "displayName": "Memory of {{host}}"
+              }
+            },
+            {
+              "match": {
+                "by": "type",
+                "type": "number"
+              },
+              "set": {
+                "displayName": "{{host}}"
+              }
+            }
+          ]
+        },
+        "options": {
+          "layout": "grid",
+          "max": 100
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Latency",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "latency_ms"
+      },
+      "vis": {
+        "kind": "bullet",
+        "unit": {
+          "id": "milliseconds"
+        },
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "regex",
+                "pattern": "^p9.*"
+              },
+              "set": {
+                "max": 500
+              }
+            }
+          ]
+        },
+        "options": {
+          "target": 250
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Disks",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "lang": "promql",
+          "text": "disk_used"
+        },
+        {
+          "ref": "B",
+          "lang": "promql",
+          "text": "inodes_used"
+        }
+      ],
+      "vis": {
+        "kind": "bargauge",
+        "unit": {
+          "id": "bytes"
+        },
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "query",
+                "ref": "B"
+              },
+              "set": {
+                "unit": {
+                  "id": "percentUnit"
+                },
+                "min": 0,
+                "max": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "By service",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (service) (up)"
+      },
+      "vis": {
+        "kind": "barchart",
+        "fields": {
+          "defaults": {
+            "decimals": 0
+          },
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "api"
+              },
+              "set": {
+                "decimals": 3,
+                "noValue": "none",
+                "displayName": "Gateway"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-5",
+      "title": "Share",
+      "grid": {
+        "x": 0,
+        "y": 16,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (service) (up)"
+      },
+      "vis": {
+        "kind": "pie",
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "api"
+              },
+              "set": {
+                "decimals": 2,
+                "displayName": "Gateway"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "sections": []
+}

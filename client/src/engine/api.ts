@@ -208,6 +208,25 @@ export interface FieldFormat {
 /** Field formats by series or tile key. */
 export type FieldFormats = Readonly<Record<string, FieldFormat>>;
 
+/** A threshold band on a gauge's or bullet's scale (ADR-0057, T22-032): `ok` below the steps. */
+export interface GaugeRange {
+  readonly from: number;
+  readonly to: number;
+  readonly state: 'ok' | ThresholdState;
+}
+
+/** A tile or bar on a scale of its own (#565, T22-028, T22-032): a unit, a min or a max of its own. */
+export interface TileScale {
+  /** Finite, min < max. */
+  readonly scale: ValueRange;
+  /** Its threshold bands, in order; a bar gauge has none (its steps are ticks). */
+  readonly ranges: readonly GaugeRange[];
+  /** False: the panel has thresholds or a target, in a unit that this value isn't in. It has no state. */
+  readonly judged: boolean;
+}
+/** Own scales by tile or row key; a key that is absent is on the spec's `scale`. */
+export type TileScales = Readonly<Record<string, TileScale>>;
+
 export interface AxisSpec {
   readonly side: 'left' | 'right';
   /** The tick labels' unit (ADR-0071, #421); absent = the spec's `unit`. */
@@ -260,6 +279,11 @@ export interface PieSpec {
   /** n/a on a pie (T22 §4.3): accepted and drawn as nothing. */
   readonly ghost: boolean;
   readonly anomaly: boolean;
+  /**
+   * Each slice's format by key (#565, ADR-0071), and under the aggregate's key (`other:pie`) that of
+   * `other (n)` and of the total; absent, or a key absent, = `unit`, 3 digits.
+   */
+  readonly fieldFormat?: FieldFormats;
 }
 
 /**
@@ -316,6 +340,8 @@ export interface BarchartSpec {
   readonly ghost: boolean;
   /** Nothing is drawn until Epic #9. */
   readonly anomaly: boolean;
+  /** Each bar's format by key (#565, ADR-0071); absent, or a key absent, = `unit`, 3 digits. */
+  readonly fieldFormat?: FieldFormats;
 }
 
 /**
@@ -344,13 +370,10 @@ export interface BargaugeSpec {
   readonly names?: 'hidden';
   /** 20 px rows instead of 24 (the board's compact density). */
   readonly density?: 'compact';
-}
-
-/** A threshold band on a gauge's or bullet's scale (ADR-0057, T22-032): `ok` below the steps. */
-export interface GaugeRange {
-  readonly from: number;
-  readonly to: number;
-  readonly state: 'ok' | ThresholdState;
+  /** Each row's format by key (#565, ADR-0071); absent, or a key absent, = `unit`, 3 digits. */
+  readonly fieldFormat?: FieldFormats;
+  /** The rows on a scale of their own (#565); absent = every one is on `scale`. */
+  readonly tileScale?: TileScales;
 }
 
 /** What a gauge and a bullet share (ADR-0057, T22 §4.8): the scale, ranges, steps and baseline. */
@@ -369,6 +392,10 @@ interface TileGaugeSpec {
   readonly baselineOffset?: '1h' | '1d' | '7d' | '28d';
   /** The baseline run is still out, or failed (#828). */
   readonly comparison?: 'out' | 'failed';
+  /** Each tile's format by key (#565, ADR-0071); absent, or a key absent, = `unit`, 3 digits. */
+  readonly fieldFormat?: FieldFormats;
+  /** The tiles on a scale of their own (#565); absent = every one is on `scale`. */
+  readonly tileScale?: TileScales;
 }
 
 /**

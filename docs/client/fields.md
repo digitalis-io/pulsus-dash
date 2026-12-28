@@ -1,7 +1,8 @@
 # Field configuration (F-1)
 
-A line, stat or table panel can set properties per *field*: a field is one series of a line, one tile
-of a stat or one column of a table ([its columns](tables.md#the-columns-own-names-and-formats-v36)). The panel stores defaults for every field and an ordered list of overrides; each
+A panel can set properties per *field*: a field is one series of a line, one tile
+of a stat, gauge or bullet, one bar of a bar gauge or bar chart, one slice of a pie, or one column of a table
+([its columns](tables.md#the-columns-own-names-and-formats-v36)). The panel stores defaults for every field and an ordered list of overrides; each
 override selects fields with a matcher and sets their unit, decimals, min and max, no-value text,
 display name and (on a line) axis placement. This is the first part (F-1, issue #421) of
 [T28](../../designs/technical/T28-field-configuration-and-import.md); colours, mappings, the value
@@ -9,13 +10,14 @@ matcher, hiding, links and import are later parts.
 
 | | |
 |---|---|
-| Board spec | v31, the field-config version ([boards API](../server/boards-api.md#field-configuration-v31)); a table's from v36 ([boards API](../server/boards-api.md#a-tables-columns-v36)) |
-| Kinds | `line`, `stat`, `table`, with what each takes: `FIELD_KIND_PROPS` (`boards/fields.ts`) and Go `fieldKindProps`, one table on each side; a new kind is a row in both. Any other kind refuses `vis.fields` |
+| Board spec | v31, the field-config version ([boards API](../server/boards-api.md#field-configuration-v31)); a table's from v36 ([boards API](../server/boards-api.md#a-tables-columns-v36)); a gauge's, bullet's, bar gauge's, bar chart's and pie's from v39 ([boards API](../server/boards-api.md#tiles-bars-and-slices-v39)) |
+| Kinds | `line`, `stat`, `table`, `gauge`, `bullet`, `bargauge`, `barchart`, `pie`, with what each takes: `FIELD_KIND_PROPS` (`boards/fields.ts`) and Go `fieldKindProps`, one table on each side; a new kind is a row in both. Any other kind refuses `vis.fields` |
 | Resolver | `client/src/vis/fields.ts` (`resolveFields`, main thread) |
 | Format | `client/src/vis/fieldFormat.ts` (`formatField`, `formatOf`; also exported by `fields.ts`) |
 | Rules | `client/src/boards/fields.ts` (`checkFields`), `server/internal/spec/fields.go` (`fieldConfig`) |
 | Line plan | `client/src/boards/panelFields.ts` (`withFields`, `renamedInput`) |
 | Stat plan | `client/src/vis/stat.ts` (`statPlan` with `fields`) |
+| Tiles, bars and slices | `client/src/vis/tileFields.ts` (`markFields`, `ownScales`), used by `gauge.ts`, `bargauge.ts`, `barchart.ts` and `pie.ts` |
 | Regex matcher | `client/src/vis/regexVm.ts` (Pike VM), Go `regexp`, Rust `regex` |
 | Engine mirror | `engine/crates/dash-fieldcfg` (`resolve_fields`, `format_field`) |
 | Seam | [ADR-0071](../../designs/adr/0071-field-formats-on-the-chart-seam.md): `fieldFormat`, `AxisSpec.unit`, `tileRange` |
@@ -39,7 +41,7 @@ matcher, hiding, links and import are later parts.
 }
 ```
 
-- `defaults`: `decimals`, `min`, `max` (a line's only; a stat's home is `options.min`/`max`) and
+- `defaults`: `decimals`, `min`, `max` (a line's only; the home of a stat, gauge, bullet and bar gauge is `options.min`/`max`) and
   `noValue`.
 - `overrides`: up to 32, each `{ match, set }`. `match.by` is `name`, `regex`, `type` or `query`,
   with exactly its member (`name`, `pattern`, `type`, `ref`). `set` holds 1 to 24 of `unit` (a
@@ -52,9 +54,9 @@ matcher, hiding, links and import are later parts.
   field (for example `{"defaults": {"decimals": 2}}` formats every series with two decimals).
 
 The panel editor's [Overrides section](#the-panel-editors-overrides-section) edits it, or the
-board's JSON through the [boards API](../server/boards-api.md) (`POST` or `PUT`). A kind change keeps it between line, stat and table,
+board's JSON through the [boards API](../server/boards-api.md) (`POST` or `PUT`). A kind change keeps it between the kinds with fields,
 without what the new kind refuses (`axisPlacement` and `style` but on a line, a table's date units on any
-other kind) and any override left empty, and drops it for any other kind (`keepFields`). What it leaves out is held in the editor's state
+other kind, a unit and limits on a bar chart or pie) and any override left empty, and drops it for any other kind (`keepFields`). What it leaves out is held in the editor's state
 ([below](#held-over-a-change-of-kind)).
 
 ## Matchers
@@ -63,7 +65,7 @@ Names are compared *normalised*: line feed, carriage return, U+2028 and U+2029 r
 
 | `by` | Selects a field when |
 |---|---|
-| `name` | its shown name (the legend name, T22-018; a stat tile's name, T22-004; a table column's built-in header, and its id) or its label text (`seriesName(labels)`, `scalar` for a scalar) equals `name` |
+| `name` | its shown name (the legend name, T22-018; a tile's, bar's or slice's name, T22-004; a table column's built-in header, and its id) or its label text (`seriesName(labels)`, `scalar` for a scalar) equals `name` |
 | `regex` | `pattern` fully matches its shown name (as `^(?:pattern)$`) |
 | `type` | its type equals `type` (`number`, `string`, `time`, `boolean`; series and tiles are `number`) |
 | `query` | the ref that produced it (`A` to `D`) equals `ref`; a one-query panel's fields are `A`, a multi-query panel's each its own part's |
@@ -104,7 +106,7 @@ Lowest first, each property replaced whole (T28-001):
 |---|---|---|---|
 | unit | `vis.unit` (`panelUnits`), rated per the field's own ref when the planner rated it (T22-017) | — | `set.unit`, rated the same way |
 | decimals, noValue | none | yes | yes |
-| min, max | none; a stat's `options.min`/`max` | a line's only | yes |
+| min, max | none; a stat's `options.min`/`max` | a line's only | yes, but on a bar chart, a pie and a table |
 | displayName | the shown name | — | `set.displayName`, its `{{label}}`s rendered on the field's labels |
 | axisPlacement | `left` | — | a line's only |
 | style | the panel's `vis.options` | — | a line's only |
@@ -162,11 +164,39 @@ A stat's fields are its tiles (`tileFieldInfos`). The tile range is the panel's 
 unless an override sets `min` or `max`: then that tile's sparkline axis is `resolveBounds` of its
 own samples (`tileRange`), and the coverage meter counts each tile's values outside its own range.
 
+## Tiles, bars and slices
+
+Board spec v39 (#565 part C). The plan of each kind takes `fields` (`PlanFields`: the panel's `vis` and the source of each
+field) and resolves the marks by the names they have before any display name. The spec carries the formats
+that differ from the panel's (`fieldFormat`, as on a line) and, for a gauge, bullet and bar gauge, `tileScale`.
+Without field settings a spec has neither key and is what it was.
+
+**A scale of its own** (`ownScales`). A tile or bar has one when an override sets its min or max, or gives it a unit of
+another dimension than the panel's (`unitDimension`, compared at the rate of the mark's own query). Its value then
+leaves the shared scale. `tileScale[key]` is `{ scale, ranges, judged }`; `tileSpec(spec, key)`
+(`engine/canvas2d/gaugeTiles.ts`) is the spec as that mark is drawn, and every surface reads it: the canvas, the
+buttons, the tooltip, the table view, the CSV and the Inspector.
+
+| | Rule |
+|---|---|
+| Range | the kind's own rule (`gaugeScale`, `bargaugeScale`) over that one value, in its unit, with its min and max |
+| What the panel sets: thresholds, target, min and max | applies when the panel has no unit (none, `none` or `count`) or the mark's unit is of the panel's dimension (`panelApplies`); the mark's own min and max always win. A target or a step that applies is an input of the range |
+| Where it does not apply | the mark is *unjudged* (`judged: false`) if the panel has thresholds or a target: no state, bands, ticks or target, in `text-muted` without light. `unjudgedText` says "No thresholds" ("No target" where the panel has only that) in the place of the state: on the mark, in its accessible name, tooltip, Inspector, table view and CSV. The header has no state when every tile is unjudged |
+| Alerts | the lines and states of alert rules are the rules' own and do not change |
+
+**Names.** A display name is given after the order, the states and the colours, so a renamed bar or slice keeps its key,
+place and colour. A pie's `other (n)` and its total are no fields: they take `defaults`, under the key `other:pie`.
+
+**Formats.** A value, its baseline and a target are in the mark's unit and decimals; the ends of a scale and axis
+ticks in its unit alone. The table view shows them so where a panel has formats or scales of its own, and the
+CSV keeps the raw numbers (`rowCells`); on any other panel the view's cells are the raw numbers, as before. The rows
+stay in the order of the raw values.
+
 ## Limits and errors
 
 | Rule | Key |
 |---|---|
-| `fields` on a kind other than `line`, `stat` or `table` | `board.json.unknownKey` at `…/vis/fields` |
+| `fields` on a kind that is not in `FIELD_KIND_PROPS` | `board.json.unknownKey` at `…/vis/fields` |
 | more than 32 overrides | `board.fields.overrides.count` |
 | a `set` with no member | `board.fields.set.count` |
 | `by` unlisted or its member absent; `name` empty or over 256; `type` or `ref` unlisted | `board.fields.match.invalid` |
@@ -176,7 +206,7 @@ own samples (`tileRange`), and the coverage meter counts each tile's values outs
 | `min` or `max` beyond ±1e15; `min ≥ max` in one object (at `max`) | `board.fields.min.invalid`, `board.fields.max.invalid` |
 | `noValue` over 64; `displayName` empty or over 256 | `board.fields.noValue.invalid`, `board.fields.displayName.invalid` |
 | `axisPlacement` unlisted | `board.fields.axisPlacement.invalid` |
-| a property the kind does not take (`FIELD_KIND_PROPS`): `axisPlacement`, `defaults.min` or `defaults.max` on a stat; those, `min` and `max` on a table | `board.json.unknownKey` |
+| a property the kind does not take (`FIELD_KIND_PROPS`): `axisPlacement`, `defaults.min` or `defaults.max` on a stat; those, `min` and `max` on a table; those and `unit` on a bar chart or pie | `board.json.unknownKey` |
 | `set.unit` | the `vis.unit` keys (`board.unit.id.invalid`, `board.unit.suffix.invalid`); a date unit (`DATE_UNIT_IDS`) is an unknown id but on a table |
 | `style` on a stat or in `defaults`; `tooltip`, `colourBy` or an unknown key in it | `board.json.unknownKey` |
 | a `style` without a key | `board.fields.style.invalid` |
@@ -184,12 +214,12 @@ own samples (`tileRange`), and the coverage meter counts each tile's values outs
 
 A server before v31 refuses `vis.fields` with `board.json.unknownKey` at `…/vis/fields`; the client
 shows "This server does not support field overrides yet" (`fieldsUnsupported`); so does one before v36 for a
-table's. One before v34 refuses
+table's, and one before v39 for a gauge's, bullet's, bar gauge's, bar chart's or pie's. One before v34 refuses
 `style` the same way ("This server does not support a style per series yet", `fieldStyleUnsupported`).
 
 ## The panel editor's Overrides section
 
-`pages/board/FieldsSection.tsx` (#565; T28 §4.2) on `line`, `stat` and `table`, over the pure model of
+`pages/board/FieldsSection.tsx` (#565; T28 §4.2) on every kind with fields, over the pure model of
 `boards/fieldsEditor.ts`. The controls of the properties are in `FieldControls.tsx`: a column's own popover
 has them too ([Tables](tables.md#setting-them-in-the-editor)).
 
@@ -200,6 +230,10 @@ has them too ([Tables](tables.md#setting-them-in-the-editor)).
   loses no draft, and `reconcile` takes in a stored list changed elsewhere (undo, discard).
 - **Closing with a draft** asks once: `PanelEditor` keeps the window open, sets `asked`, and the
   section focuses what the first draft lacks. The next close drops it.
+- **What a kind does not have.** On a bar chart and a pie **Unit** is in the list of properties, off, and the section says
+  why: the marks share one axis, or one whole. A card that gives tiles a unit of another dimension says which of the panel's
+  thresholds, target and limits do not apply to them (`apartFrom`), by the rate of each tile's query as the drawing does.
+- **Min and Max** of a card that matches one tile or bar show the range it is drawn on; with several, or none, nothing.
 - **Another version's keys** stay: `fitCard` drops only properties it knows the kind refuses, a card
   keeps the unknown members of its override (`other`), and `propError` judges known keys only. An
   unknown kind of matcher is shown as such and stored again as it was. Such a card (and All series, for a default)
@@ -249,6 +283,9 @@ client (`fields.parity.test.ts`, `fields.test.ts`), the server (`TestRegexCorpus
 | `unit:field-config` | `vis/fields.test.ts`, `vis/regexVm.test.ts` (its time budgets: `vis/regexVm.perf.test.ts`), `boards/panelRun.fields.test.ts`, `boards/mergeRuns.test.ts`, `vis/stat.test.ts`, the surface tests |
 | `unit:field-format-parity` | `vis/fields.parity.test.ts`, `scripts/field-config-fixtures.test.ts`, `dash-fieldcfg` |
 | `unit:board-spec-fields` | `boards/spec.test.ts`, `server/internal/spec/fields_test.go`, the `fields-*` rows of `invalid.json` |
+| `unit:tile-fields`, `unit:field-surfaces` | `vis/tileFields.test.ts`, `charts/fieldSurfaces.test.tsx`, `boards/panelRun.fields.test.ts`, the own scales in `engine/canvas2d/gauge.test.ts` and `bargauge.test.ts` |
+| `unit:board-spec-tile-fields` | `boards/spec.test.ts`, `server/internal/spec/tilefields_test.go`, the `tilefields-*` rows of `invalid.json` |
+| `e2e:tile-fields` | `e2e/tile-fields.spec.ts` (Chromium) |
 | `unit:number-format` | the zero time with decimals in `i18n/format.test.ts` and `dash-units` |
 | `bench:field-resolve` | `vis/fields.bench.test.ts` (1 000 fields × 32 overrides, median ≤ 2 ms main-thread CPU time per call; the Vitest `perf` project). The steady state is measured (`src/test/steady.ts`): up to 10 rounds of 9 samples, each the mean of a batch of 10 calls, and the best round's median counts; a slower resolver is slower in every round, so it still fails. Once more with a `style` in a third of the overrides |
 | `e2e:panel-field-overrides` | `e2e/board-field-overrides.spec.ts` (Chromium); its style case also in the engine suite, on each engine tier |
@@ -259,7 +296,7 @@ client (`fields.parity.test.ts`, `fields.test.ts`), the server (`TestRegexCorpus
 [T28](../../designs/technical/T28-field-configuration-and-import.md) T28-001, T28-002, T28-003,
 T28-006, T28-008 and §6;
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-006;
-[T22](../../designs/technical/T22-value-categorical-and-table-panels.md) T22-016, T22-017, T22-018;
+[T22](../../designs/technical/T22-value-categorical-and-table-panels.md) T22-016, T22-017, T22-018, T22-028, T22-032, T22-033;
 [ADR-0071](../../designs/adr/0071-field-formats-on-the-chart-seam.md);
 [ADR-0043](../../designs/adr/0043-line-spec-style.md), [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md).
 Requirements VIZ-140, VIZ-144, VIZ-057, VL-012.

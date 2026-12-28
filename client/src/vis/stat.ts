@@ -5,8 +5,8 @@
  * fixed value axis (`resolveBounds`), the coverage, the table rows and the summary facts. Pure, the
  * main thread; the engine draws the `stats` frame it gives.
  */
-import type { PanelVis, VisOptions } from '../api/types';
-import { fieldFormatOf, resolveFields, tileFieldInfos, type FieldSources } from './fields';
+import type { VisOptions } from '../api/types';
+import { fieldFormatOf, resolveFields, tileFieldInfos } from './fields';
 import { statOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import { MAX_STAT_TILES, type Coverage, type Reducer, type StatTile } from '../data/frames';
@@ -36,6 +36,7 @@ import {
   type Sort,
 } from './reduce';
 import { stateOf, type Thresholds } from './thresholds';
+import { isPlainFormat, type PlanFields } from './tileFields';
 import { baselineSpec } from './statDelta';
 
 export { statTextMode } from '../engine/canvas2d/statLayout';
@@ -170,7 +171,7 @@ function autoRange(vs: readonly number[]): ValueRange {
  */
 function statFields(
   tiles: readonly StatTile[],
-  fields: { readonly vis: PanelVis; readonly sources: FieldSources },
+  fields: PlanFields,
   unit: Unit,
 ): {
   readonly tiles: StatTile[];
@@ -184,7 +185,7 @@ function statFields(
   const out = tiles.map((x, i) => {
     const r = resolved[i];
     if (r === undefined) return x;
-    if (!sameFormat(fieldFormatOf(r), unit)) formats[x.key] = fieldFormatOf(r);
+    if (!isPlainFormat(fieldFormatOf(r), unit)) formats[x.key] = fieldFormatOf(r);
     const bounded = r.matchedBy.some((k) => {
       const set = overrides[k]?.set;
       return set?.min !== undefined || set?.max !== undefined;
@@ -203,13 +204,6 @@ function statFields(
     formats: Object.keys(formats).length === 0 ? null : formats,
     ranges: Object.keys(ranges).length === 0 ? null : ranges,
   };
-}
-
-/** Whether `f` is the panel's default format: `unit`, three digits, the surface's no-value text. */
-function sameFormat(f: FieldFormat, unit: Unit): boolean {
-  return (
-    f.decimals === null && f.noValue === null && JSON.stringify(f.unit) === JSON.stringify(unit)
-  );
 }
 
 /**
@@ -231,7 +225,7 @@ export function statPlan(
     /** Without `base`: the baseline run is still out, or failed (#828). */
     readonly comparison?: StatSpec['comparison'];
     /** The panel's field configuration and its fields' sources (#421); absent = none. */
-    readonly fields?: { readonly vis: PanelVis; readonly sources: FieldSources };
+    readonly fields?: PlanFields;
   },
 ): StatPlan {
   const so = statOptions(o.options);
@@ -242,6 +236,7 @@ export function statPlan(
     legendFormat: o.legendFormat,
   });
   const f = o.fields === undefined ? null : statFields(t3.tiles, o.fields, o.unit);
+  const formats = f?.formats ?? undefined;
   const all = f?.tiles ?? t3.tiles;
   const capped = capTiles(all);
   const drawn = capped.drawn;
@@ -289,7 +284,7 @@ export function statPlan(
     orientation: so.orientation,
     ...(valueRange === undefined ? {} : { valueRange }),
     ...baselineSpec(so.baselineOffset, o.base !== null, o.comparison),
-    ...(f === null || f.formats === null ? {} : { fieldFormat: f.formats }),
+    ...(formats === undefined ? {} : { fieldFormat: formats }),
     ...(tileRange === null ? {} : { tileRange }),
   };
   return {
@@ -299,8 +294,8 @@ export function statPlan(
     layout: several ? 'grid' : 'single',
     notice,
     coverage,
-    rows: panelRows('stat', all, drawn, o.unit),
-    facts: summaryFacts('stat', o.title, r, all, o.unit, baseline),
+    rows: panelRows('stat', all, drawn, o.unit, formats),
+    facts: summaryFacts('stat', o.title, r, all, o.unit, baseline, formats),
     baseline,
   };
 }
