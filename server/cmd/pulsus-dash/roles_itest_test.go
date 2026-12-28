@@ -27,8 +27,8 @@ import (
 )
 
 // serverLoops are the packages whose loops in serve open transactions (#60 part E).
-var serverLoops = []string{"alerting/backlog", "alerting/contacts", "alerting/dispatch", "alerting/eval", "alerting/feed", "alerting/incidents", "alerting/leader",
-	"alerting/watchdog", "linkstate", "notify", "rca", "retention"}
+var serverLoops = []string{"alerting/backlog", "alerting/dispatch", "alerting/eval", "alerting/feed", "alerting/incidents", "alerting/leader",
+	"alerting/provision", "alerting/watchdog", "linkstate", "notify", "rca", "retention"}
 
 // bindings notes who each transaction is for, by the packages that opened it.
 type bindings struct {
@@ -136,6 +136,19 @@ func TestAlertingWithoutSession(t *testing.T) {
 			}
 			storetest.Exec(t, db.SuperURL, "UPDATE install_state SET sign_in_since = now()")
 
+			// Work for the loops that run at the start: a retention class, and a link that nobody has looked at, of a paused rule.
+			for _, sql := range []string{
+				`INSERT INTO folders (org_id, id, uid, title, path) VALUES ($1, gen_random_uuid(), 'root', 'Root', '/') ON CONFLICT DO NOTHING`,
+				`INSERT INTO retention_policies (org_id, domain, rclass, changed_at) VALUES ($1, 'alert_history', 13, now())`,
+				`INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard, paused)
+					SELECT $1, gen_random_uuid(), 'gone', f.id, gen_random_uuid(), 'Gone', 'threshold', 1, 1, 0, true FROM folders f WHERE f.org_id = $1`,
+				`INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source)
+					SELECT $1, r.id, 1, '{}', 1, sha256('x'), 'local', 'ui' FROM alert_rules r WHERE r.org_id = $1`,
+				`INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash)
+					SELECT $1, r.id, 'b', 'p', '{A}', true, 1, sha256('x'), sha256('x') FROM alert_rules r WHERE r.org_id = $1`,
+			} {
+				storetest.Exec(t, db.SuperURL, sql, org)
+			}
 			bound := &bindings{by: map[string]map[string]bool{}}
 			store.SetBindHook(bound.note)
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
