@@ -12,7 +12,10 @@ import { LegendField } from './LegendField';
 type Vis = DataPanelSpec['vis'];
 afterEach(cleanup);
 
-function open(first: Vis, o: { below?: boolean; readOnly?: boolean; error?: string } = {}) {
+function open(
+  first: Vis,
+  o: { below?: 'width' | 'height'; readOnly?: boolean; error?: string } = {},
+) {
   const seen: Vis[] = [];
   function Host() {
     const [vis, setVis] = useState(first);
@@ -21,7 +24,7 @@ function open(first: Vis, o: { below?: boolean; readOnly?: boolean; error?: stri
         vis={vis}
         errorAt={(at) => (at === o.error ? `wrong ${at}` : null)}
         readOnly={o.readOnly ?? false}
-        below={o.below ?? false}
+        below={o.below ?? null}
         onVis={(next) => {
           seen.push(next);
           setVis(next);
@@ -98,15 +101,28 @@ describe('unit:legend-field', () => {
     expect(screen.queryByRole('radio')).toBeNull();
   });
 
+  it('a table has its values again after a look at the list', async () => {
+    const { user, last, choose } = open({ kind: 'line' });
+    await user.click(box('Mean'));
+    await choose(/Legend$/, 'List');
+    await choose(/Legend$/, 'Table');
+    expect(last()).toEqual({ mode: 'table', columns: ['max', 'last'] });
+  });
+
   it('says that a legend at the right is below in a panel that is too narrow', async () => {
-    const { user } = open({ kind: 'line' }, { below: true });
-    const note = 'Shown below: beside the chart it needs a wider panel.';
+    const { user } = open({ kind: 'line' }, { below: 'width' });
+    const note = 'Shown below on the board: beside the chart it needs a wider panel.';
     expect(screen.queryByText(note)).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Right' }));
     expect(screen.getByText(note)).toBeInTheDocument();
     cleanup();
-    open({ kind: 'line', legend: { mode: 'list', placement: 'right' } }, { below: true });
+    open({ kind: 'line', legend: { mode: 'list', placement: 'right' } }, { below: 'width' });
     expect(screen.getByText(note)).toBeInTheDocument();
+    cleanup();
+    open({ kind: 'line', legend: { mode: 'table', placement: 'right' } }, { below: 'height' });
+    expect(
+      screen.getByText('Shown below on the board: beside the chart it needs a higher panel.'),
+    ).toBeInTheDocument();
     cleanup();
     open({ kind: 'line', legend: { mode: 'table', placement: 'right' } });
     expect(screen.queryByText(note)).toBeNull();

@@ -1212,11 +1212,12 @@ row's `title`. Over the Last column the hovered time stands alone, without the s
 whole "Value at hh:mm". It has no Select toggles (T25-016); the row of a selected series is highlighted. `useHeightLock` isn't used beside.
 
 **The sort.** `PanelChart` keeps what was pressed on a header with the stored sort it was pressed over; once the stored one is another,
-the press is dropped. Nothing is written.
+the press is dropped. Nothing is written. `useHeldOrder` keeps the rows in their places while the pointer, or focus that is
+`:focus-visible`, is in the legend (table, list, chips and their popover): a refresh changes only the values. New series
+come last until then.
 
 **The editor.** `LegendField` offers Placement, Values and Sort by for `auto`, `line` and `bars`; `storedLegend` leaves defaults out. A change
-between Table and List keeps the place and the sort. "Shown below…" is decided by the panel's width on the board (`usePanelWidth`),
-else the preview's. A pie, a bar chart and a histogram ignore the three.
+between Table and List keeps the place and the sort. "Shown below…" is `belowBy`: the panel's width on the board (`usePanelWidth`, else the preview's) and its rows. A pie, a bar chart and a histogram ignore the three.
 
 **An older server** answers `board.json.unknownKey` at `columns`, `sort`, or the `placement` of a table: "This server does not
 support this legend setting yet" (`legendTableUnsupported`, `legendTableRefused`).

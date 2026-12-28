@@ -12,15 +12,19 @@ import { RowSwatch } from '../../charts/Swatch';
 import type { LegendValue } from '../../boards/legend';
 import { cx } from '../../kit/cx';
 import { LastValue } from './LegendCompact';
+import type { HoldOrder } from './useHeldOrder';
 import styles from './LegendList.module.css';
 
 export function LegendList({
   table,
+  hold,
   right,
   value,
   ref,
 }: {
   readonly table: SeriesTableProps;
+  /** Keeps the rows in their places while the legend is used. */
+  readonly hold: HoldOrder;
   /** At the right of the plot, whose width the panel sets; else at the bottom. */
   readonly right: boolean;
   readonly value: LegendValue;
@@ -34,6 +38,7 @@ export function LegendList({
       className={cx(styles['list'])}
       data-panel-legend="list"
       data-placement={right ? 'right' : 'bottom'}
+      {...hold}
     >
       <ul className={cx(styles['items'])} aria-label={table.caption}>
         {rows.map((r) => {

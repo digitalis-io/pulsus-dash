@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec } from '../api/types';
-import { legendLayout, panelLegend, type LegendColumn, type PanelLegend } from './legend';
+import { belowBy, legendLayout, panelLegend, type LegendColumn, type PanelLegend } from './legend';
 
 type Legend = NonNullable<DataPanelSpec['vis']['legend']>;
 const of = (legend?: Legend): PanelLegend =>
@@ -115,6 +115,17 @@ describe('unit:legend-layout', () => {
     expect(at(list, 360)).toEqual({ place: 'beside', width: 118 });
     expect(at(list, 564, 60)).toEqual({ place: 'beside', width: 186 });
     expect(at(of({ mode: 'list' }), 900)).toEqual(TABLE);
+  });
+
+  it('why it is below on the board: the width first, then a panel of three rows', () => {
+    expect(belowBy(551, 3, table(1))).toBe('width');
+    expect(belowBy(552, 3, table(1))).toBe('height');
+    expect(belowBy(552, 4, table(1))).toBeNull();
+    // A list has no least height, and what stands at the bottom needs no reason.
+    expect(belowBy(360, 3, of({ mode: 'list', placement: 'right' }))).toBeNull();
+    expect(belowBy(359, 8, of({ mode: 'list', placement: 'right' }))).toBe('width');
+    expect(belowBy(300, 3, of())).toBeNull();
+    expect(belowBy(null, 3, table(1))).toBeNull();
   });
 
   it('on a phone always below', () => {

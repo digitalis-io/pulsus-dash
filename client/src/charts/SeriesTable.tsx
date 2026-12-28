@@ -152,7 +152,13 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
   const cell = (r: SeriesRow, c: ValueColumn): number | null =>
     c === 'last' && hovered !== null ? (hovered.values.get(r.key) ?? null) : r[c];
   const title = (r: SeriesRow): string =>
-    [r.name, ...p.columns.map((c) => `${columnLabel(c)} ${num(r[c], r.key)}`)].join('\n');
+    [
+      r.name,
+      ...p.columns.map((c) => {
+        const label = c === 'last' && hovered !== null ? hovered.label : columnLabel(c);
+        return `${label} ${num(cell(r, c), r.key)}`;
+      }),
+    ].join('\n');
   return (
     <>
       {/* A scrolling region must be reachable by keyboard (WCAG 2.1.1). */}

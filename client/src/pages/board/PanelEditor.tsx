@@ -55,7 +55,7 @@ import { FIELD_PROPS, isDraft, type FieldCard } from '../../boards/fieldsEditor'
 import { changeKind, heldProps, type HeldFields } from '../../boards/heldFields';
 import { PENDING_KINDS, runsInstant } from '../../boards/options';
 import { fieldInfosOf } from '../../boards/panelFields';
-import { besideWidth, panelLegend } from '../../boards/legend';
+import { belowBy, panelLegend } from '../../boards/legend';
 import { usePanelWidth } from '../../boards/panelWidths';
 import { onPhone } from '../../boards/useLegendLayout';
 import {
@@ -253,8 +253,8 @@ interface VisExtrasProps {
   fields: readonly FieldError[];
   pointer: string;
   readOnly: boolean;
-  /** The panel is too narrow on the board for its legend to stand beside the chart (#888). */
-  legendBelow: boolean;
+  /** Why the panel's legend, set to the right, is below on the board (#888); null: it isn't. */
+  legendBelow: ReturnType<typeof belowBy>;
   onVis: VisEdit;
 }
 
@@ -743,9 +743,11 @@ export function PanelEditor({
   const [previewBody, ownWidth] = useElementWidth<HTMLDivElement>();
   const shared = usePanelWidth(panel.id);
   const legendWidth = shared ?? ownWidth;
-  const legendBelow =
-    legendWidth !== null &&
-    (onPhone() || besideWidth(legendWidth, panelLegend(panel.vis)) === null);
+  const legendBelow = belowBy(
+    legendWidth !== null && onPhone() ? 0 : legendWidth,
+    panel.grid.h,
+    panelLegend(panel.vis),
+  );
   const { run, refs, ranks, badSteps, wide } = usePanelRuns({
     tenant,
     panel,

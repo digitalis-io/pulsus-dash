@@ -5,7 +5,7 @@
  * differs from the defaults: no legend for a table below with mean, max and last, `{ mode: 'list' }` for a list at
  * the bottom with the last value.
  */
-import { useId, type JSX } from 'react';
+import { useId, useState, type JSX } from 'react';
 import type { DataPanelSpec } from '../../api/types';
 import {
   DEFAULT_COLUMNS,
@@ -179,13 +179,16 @@ export function LegendField({
   /** The error under `…/vis/legend<suffix>`, or null. */
   readonly errorAt: (suffix: string) => string | null;
   readonly readOnly: boolean;
-  /** The panel is too narrow on the board for this legend to stand at the right. */
-  readonly below: boolean;
+  /** Why this legend, set to the right, is below on the board; null: it isn't. */
+  readonly below: 'width' | 'height' | null;
   readonly onVis: (next: Vis) => void;
 }): JSX.Element {
   const l = panelLegend(vis);
   const chart = CHARTS.includes(vis.kind);
+  // The values chosen here, for a table that comes back after a look at the list.
+  const [chosen, setChosen] = useState(l.mode === 'table' ? l.columns : DEFAULT_COLUMNS);
   const set = (next: PanelLegend): void => {
+    if (next.mode === 'table') setChosen(next.columns);
     onVis(withLegend(vis, storedLegend(next)));
   };
   /** The other mode with the place and the sort that this one had. */
@@ -197,7 +200,7 @@ export function LegendField({
         : { placement: l.placement, sort: l.sort };
     return mode === 'list'
       ? { mode, ...kept, value: 'last' }
-      : { mode, ...kept, columns: DEFAULT_COLUMNS };
+      : { mode, ...kept, columns: chart ? chosen : DEFAULT_COLUMNS };
   };
   const placement = (shown: Shown): JSX.Element => (
     <SegmentedControl
@@ -224,7 +227,7 @@ export function LegendField({
         isDisabled={readOnly}
       />
       {l.mode === 'table' && chart && (
-        <div className={cx(styles['legendListOptions'])}>
+        <>
           {placement(l)}
           <ValuesField
             columns={l.columns}
@@ -233,7 +236,7 @@ export function LegendField({
               set({ ...l, columns });
             }}
           />
-        </div>
+        </>
       )}
       {l.mode === 'list' && (
         <div className={cx(styles['legendListOptions'])}>
@@ -249,9 +252,9 @@ export function LegendField({
           </Checkbox>
         </div>
       )}
-      {l.mode !== 'hidden' && chart && l.placement === 'right' && below && (
+      {l.mode !== 'hidden' && chart && l.placement === 'right' && below !== null && (
         <p role="status" className={cx(styles['unitHint'])} data-legend-below="">
-          {tp('editor.legend.below')}
+          {tp(`editor.legend.below.${below}`)}
         </p>
       )}
       {l.mode !== 'hidden' && chart && (

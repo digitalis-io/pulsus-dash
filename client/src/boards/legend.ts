@@ -7,6 +7,7 @@
 import type { DataPanelSpec } from '../api/types';
 import type { SortState } from '../explore/seriesRows';
 import { size } from '../styles/tokens';
+import { rowsPx } from './layout';
 import { LEGEND_COLUMNS } from './spec';
 
 type Stored = NonNullable<DataPanelSpec['vis']['legend']>;
@@ -113,4 +114,21 @@ export function legendLayout(box: LegendBox, legend: PanelLegend): LegendLayout 
       return { place: 'beside', width: beside };
   }
   return { place: 'below', compact: height !== null && height < size['board-legend-table-min'] };
+}
+
+/** What a panel's header and the padding of its body take of its height. */
+const CHROME = 48;
+
+/**
+ * Why `legend`, set to the right, is below in a panel of the board that is `width` px wide and `rows` high; null: it
+ * isn't, or the width isn't known.
+ */
+export function belowBy(
+  width: number | null,
+  rows: number,
+  legend: PanelLegend,
+): 'width' | 'height' | null {
+  if (width === null || legend.mode === 'hidden' || legend.placement !== 'right') return null;
+  if (besideWidth(width, legend) === null) return 'width';
+  return legend.mode === 'table' && rowsPx(rows) - CHROME < MIN_PLOT.height ? 'height' : null;
 }

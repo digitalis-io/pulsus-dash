@@ -31,7 +31,8 @@ export function useLegendLayout(
       if (el === null) return;
       const set = (w: number, h: number): void => {
         const height = h > 0 ? h : null;
-        const width = right && w > 0 ? w : null;
+        // In whole px, as the width that the editor reads.
+        const width = right && w > 0 ? Math.round(w) : null;
         const phone = right && onPhone();
         setM((prev) =>
           prev.attached && prev.height === height && prev.width === width && prev.phone === phone

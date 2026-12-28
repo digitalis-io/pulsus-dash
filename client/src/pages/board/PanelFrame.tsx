@@ -161,6 +161,7 @@ import { AlertLayer, type PanelChartAlerts } from './AlertLayer';
 import { usePanelAlertModel } from './usePanelAlertModel';
 import { LegendCompact } from './LegendCompact';
 import { LegendList } from './LegendList';
+import { useHeldOrder } from './useHeldOrder';
 import { panelCard } from './panelCard';
 import { PanelFullScreen } from './PanelFullScreen';
 import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
@@ -608,6 +609,10 @@ const PanelChart = memo(function PanelChart({
   // T27-009 (c): the problem series lead the legend's ties and show ⚠.
   const problem = kind === 'line' ? alerted?.model.problemKeys : undefined;
   const sorted = useMemo(() => problemRows(rows, sort, problem), [rows, sort, problem]);
+  const [ordered, hold] = useHeldOrder(
+    sorted,
+    sort === null ? '' : `${sort.column} ${sort.direction}`,
+  );
   // A stat's value target carries its chip's state (plan #192 §3).
   const baseInspect = inspect?.onInspect;
   const onInspect = useMemo<ChartFrameProps['onInspect']>(() => {
@@ -735,7 +740,7 @@ const PanelChart = memo(function PanelChart({
     unit: spec.unit,
     // Each row in its field format (#421, ADR-0071).
     formats: spec.kind === 'line' ? (spec.fieldFormat ?? null) : null,
-    rows: sorted,
+    rows: ordered,
     total: rows.length,
     isolatedKey: isolation,
     hovered,
@@ -762,6 +767,7 @@ const PanelChart = memo(function PanelChart({
           <LegendList
             ref={legendRef}
             table={table}
+            hold={hold}
             right={beside !== null}
             value={view.legend.value}
           />
@@ -771,15 +777,16 @@ const PanelChart = memo(function PanelChart({
             className={cx(styles['legend'])}
             data-panel-legend="table"
             data-placement="right"
+            {...hold}
           >
             <SeriesTable {...table} beside />
           </div>
         ) : layout.place === 'below' && !layout.compact ? (
-          <div ref={legendRef} className={cx(styles['legend'])} data-panel-legend="table">
+          <div ref={legendRef} className={cx(styles['legend'])} data-panel-legend="table" {...hold}>
             <SeriesTable {...table} />
           </div>
         ) : (
-          <LegendCompact ref={legendRef} table={table} />
+          <LegendCompact ref={legendRef} table={table} hold={hold} />
         ))}
     </div>
   );

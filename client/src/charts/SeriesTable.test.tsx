@@ -167,6 +167,11 @@ describe('unit:legend-beside: the table beside a chart', () => {
     const header = screen.getByRole('button', { name: 'Value at 14:05' });
     expect(header.querySelector('[data-hovered-label]')).toHaveTextContent(/^14:05$/);
     expect(header.querySelector('[data-hovered-label]')).toHaveAttribute('aria-hidden', 'true');
+    // The title says what the cells do: no value there.
+    expect(screen.getAllByRole('row')[2]).toHaveAttribute(
+      'title',
+      'up{job="1"}\nMin -1\nValue at 14:05 —',
+    );
     // No arrow: the time has the column to itself. The column is sorted all the same.
     const arrow = '[aria-hidden]:not([data-hovered-label])';
     expect(header.querySelector(arrow)).toBeNull();

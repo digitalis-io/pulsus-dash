@@ -1753,6 +1753,10 @@ li[data-hovered] > .legendItem {
   align-items: end;
 }
 
+.legendField > [role='radiogroup'] {
+  align-self: start;
+}
+
 .legendValues {
   min-width: 0;
 }

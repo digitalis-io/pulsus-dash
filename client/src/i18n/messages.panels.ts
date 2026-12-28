@@ -104,7 +104,9 @@ export const panelMessages = {
   'legend.min': 'Min',
   'editor.legend.values': 'Values',
   'editor.legend.values.one': 'A table shows at least one value',
-  'editor.legend.below': 'Shown below: beside the chart it needs a wider panel.',
+  'editor.legend.below.width': 'Shown below on the board: beside the chart it needs a wider panel.',
+  'editor.legend.below.height':
+    'Shown below on the board: beside the chart it needs a higher panel.',
   'editor.legend.sort': 'Sort by',
   'editor.legend.sort.none': 'As answered',
   'editor.legend.sort.series': 'Name',

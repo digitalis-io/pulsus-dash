@@ -35,6 +35,20 @@ const PANELS: PanelInput[] = [
   line('p-2', 'List', [6, 0, 6, 6], { mode: 'list', placement: 'right' }),
   line('p-3', 'Wide', [0, 6, 12, 7], { ...RIGHT, columns: ['min', 'mean', 'max', 'last'] }),
   line('p-4', 'Narrow', [0, 13, 4, 8], { ...RIGHT, columns: ['last'] }),
+  // Judged values that are longer than their cells.
+  {
+    id: 'p-5',
+    title: 'Judged',
+    grid: [4, 13, 8, 6],
+    text: 'load_p_5',
+    vis: {
+      kind: 'line',
+      legendFormat: '{{pod}}',
+      unit: { id: 'custom', suffix: 'transactions/min' },
+      thresholds: { direction: 'above', steps: [{ value: 1, state: 'failing', label: '' }] },
+      legend: { ...RIGHT, columns: ['max', 'last'], sort: { by: 'last', order: 'desc' } },
+    },
+  },
 ];
 
 const table = (p: Locator): Locator => p.locator('[data-panel-legend="table"]');
@@ -90,7 +104,7 @@ test.describe('e2e:board-legend-beside (fake)', () => {
 
   test('nothing moves: at rest, hovered, longer values, more series', async ({ page }) => {
     await page.goto(boardUrl(uid ?? ''));
-    await drawn(page, 4);
+    await drawn(page, 5);
     const charts = ['Table', 'List', 'Wide'].map((title) => panel(page, title));
     for (const p of charts)
       await expect(p.locator('[data-legend]')).toHaveAttribute('data-legend-placement', 'right');
@@ -137,11 +151,44 @@ test.describe('e2e:board-legend-beside (fake)', () => {
     await expect(row).toHaveAttribute('title', /^checkout-worker-\d+-7d9f8b6c5d-x2x9z\nLast \d/);
   });
 
+  test('long judged values bring no scrollbar; rows keep their places under the pointer', async ({
+    page,
+  }) => {
+    await page.goto(boardUrl(uid ?? ''));
+    await drawn(page, 5);
+    const judged = table(panel(page, 'Judged'));
+    await expect(judged).toHaveAttribute('data-placement', 'right');
+    const cell = judged.locator('td[data-state="failing"]').last();
+    // Cut, or this proves nothing.
+    expect(await cell.evaluate((c) => c.scrollWidth > c.clientWidth)).toBe(true);
+    const region = judged.getByRole('region');
+    expect(
+      await region.evaluate((r) => [
+        r.scrollWidth - r.clientWidth,
+        r.offsetHeight - r.clientHeight,
+      ]),
+    ).toEqual([0, 0]);
+    const order = (): Promise<string[]> =>
+      judged
+        .locator('tbody tr')
+        .evaluateAll((all) => all.map((r) => /worker-(\d+)/.exec(r.textContent)?.[1] ?? ''));
+    expect(await order()).toEqual(['5', '4', '3', '2', '1', '0']);
+    await judged.locator('tbody tr').nth(1).hover();
+    const before = (await cell.textContent()) ?? '';
+    // The values turn round: the last is now the highest.
+    now = { names: pods(6), scale: -1 };
+    await page.getByRole('button', { name: 'Refresh now' }).dispatchEvent('click');
+    await expect(judged.locator('tbody tr').last()).not.toContainText(before);
+    expect(await order()).toEqual(['5', '4', '3', '2', '1', '0']);
+    await page.mouse.move(2, 2);
+    await expect.poll(order).toEqual(['0', '1', '2', '3', '4', '5']);
+  });
+
   test('sorted, isolated and selected by keyboard; full screen has its own place', async ({
     page,
   }) => {
     await page.goto(boardUrl(uid ?? ''));
-    await drawn(page, 4);
+    await drawn(page, 5);
     const wide = panel(page, 'Wide');
     const names = (): Promise<string[]> =>
       table(wide)
@@ -174,7 +221,9 @@ test.describe('e2e:board-legend-beside (fake)', () => {
     ).toBeVisible();
     const slider = wide.getByRole('slider').first();
     await slider.focus();
-    await page.keyboard.press('ArrowRight');
+    const idle = (await slider.getAttribute('aria-valuetext')) ?? '';
+    await page.keyboard.press('ArrowLeft');
+    await expect(slider).not.toHaveAttribute('aria-valuetext', idle);
     await page.keyboard.press('Enter');
     await expect(table(wide).locator('tr[data-row-selected]')).toHaveCount(1);
 
@@ -196,14 +245,14 @@ test.describe('e2e:board-legend-beside (fake)', () => {
     request,
   }) => {
     await page.goto(boardUrl(uid ?? ''));
-    await drawn(page, 4);
+    await drawn(page, 5);
     const edit = async (title: string): Promise<Locator> => {
       await panel(page, title).hover();
       await page.getByRole('button', { name: `Panel menu: ${title}` }).click();
       await page.getByRole('menuitem', { name: 'Edit panel' }).click();
       return page.getByRole('dialog', { name: 'Edit panel' });
     };
-    const note = 'Shown below: beside the chart it needs a wider panel.';
+    const note = 'Shown below on the board: beside the chart it needs a wider panel.';
     let d = await edit('Table');
     const values = d.getByRole('group', { name: 'Values' });
     await expect(values.getByRole('checkbox', { name: 'Last' })).toBeDisabled();
@@ -232,7 +281,7 @@ test.describe('e2e:board-legend-beside (fake)', () => {
       sort: { by: 'series', order: 'desc' },
     });
     await page.reload();
-    await drawn(page, 4);
+    await drawn(page, 5);
     const legend = table(panel(page, 'Table'));
     await expect(legend).toHaveAttribute('data-placement', 'right');
     await expect(legend.locator('th')).toHaveText(['Series', 'Max']);
@@ -243,7 +292,7 @@ test.describe('e2e:board-legend-beside (fake)', () => {
 
   test('no serious accessibility problem in either theme', async ({ page }) => {
     await page.goto(boardUrl(uid ?? ''));
-    await drawn(page, 4);
+    await drawn(page, 5);
     for (const theme of ['dark', 'light']) {
       await page.evaluate((t) => {
         document.documentElement.dataset['theme'] = t;
@@ -257,7 +306,7 @@ test.describe('e2e:board-legend-beside (fake)', () => {
     test.use({ viewport: { width: 440, height: 1500 }, hasTouch: true });
     test('every legend is below its chart', async ({ page }) => {
       await page.goto(boardUrl(uid ?? ''));
-      await drawn(page, 4);
+      await drawn(page, 5);
       const wide = panel(page, 'Wide');
       const box = await shape(wide);
       expect(box.legend[1] ?? 0).toBeGreaterThan((box.chart[1] ?? 0) + (box.chart[3] ?? 0));

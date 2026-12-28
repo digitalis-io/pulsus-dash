@@ -27,11 +27,11 @@ The boards are in two areas, **Shared** and **Personal** ([below](#shared-and-pe
 dashboards…** makes boards of dashboard files from another tool: see [Importing dashboards](import.md). Everything else is in the menu of
 a row: point at the row and press **…**, right-click it, or hold it on a touch screen.
 
-| Row | Menu |
-|---|---|
-| Shared, Personal | **New board here**, **New folder here**, **Import dashboards here…** |
-| Folder | **New board here**, **New folder here**, **Import dashboards here…**, **Rename**, **Move to…**, **Delete…** |
-| Board | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Delete…**; **Import report** if it was imported |
+| Row              | Menu                                                                                                                     |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Shared, Personal | **New board here**, **New folder here**, **Import dashboards here…**                                                     |
+| Folder           | **New board here**, **New folder here**, **Import dashboards here…**, **Rename**, **Move to…**, **Delete…**              |
+| Board            | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Delete…**; **Import report** if it was imported |
 
 - **Moving** a board keeps its link, its versions, its stars and its alert rules. **Move to…** shows all folders of both areas; one that
   can't take it says why ("Too deep", "Name in use"). **Undo** shows for 8 seconds after a move, longer while you point at it.
@@ -52,18 +52,18 @@ only the first 100 of each area are listed; type more letters. **Move to…** ha
 
 **With the keyboard** the tree is one Tab stop:
 
-| Key | What it does |
-|---|---|
-| **↑** **↓**, **Home**, **End** | The row above or below, the first, the last |
-| **→** | Opens an area or a folder; on an open one, goes to its first row |
-| **←** | Closes an area or a folder; else goes to the folder or area around the row |
-| **Enter** | Opens the board, or opens or closes the folder. With Ctrl (⌘), the board opens in a new tab |
-| **Space** | As Enter |
-| A letter, or several | The next row whose name starts so; a space typed right after a letter is part of the name |
-| **\*** | Opens all folders beside this one |
-| **F2**, **Delete** | Rename, delete |
-| **↑** on the first row, **Escape** | While you filter: back to the field; closes the filter |
-| **Shift+F10** or the menu key | The row's menu |
+| Key                                | What it does                                                                                |
+| ---------------------------------- | ------------------------------------------------------------------------------------------- |
+| **↑** **↓**, **Home**, **End**     | The row above or below, the first, the last                                                 |
+| **→**                              | Opens an area or a folder; on an open one, goes to its first row                            |
+| **←**                              | Closes an area or a folder; else goes to the folder or area around the row                  |
+| **Enter**                          | Opens the board, or opens or closes the folder. With Ctrl (⌘), the board opens in a new tab |
+| **Space**                          | As Enter                                                                                    |
+| A letter, or several               | The next row whose name starts so; a space typed right after a letter is part of the name   |
+| **\***                             | Opens all folders beside this one                                                           |
+| **F2**, **Delete**                 | Rename, delete                                                                              |
+| **↑** on the first row, **Escape** | While you filter: back to the field; closes the filter                                      |
+| **Shift+F10** or the menu key      | The row's menu                                                                              |
 
 In **Move to…**, the arrows choose a folder and **Enter** moves.
 
@@ -138,11 +138,11 @@ Panels sit on a grid of **12 columns** with rows of 40 px and gaps of 16 px.
 has a unit, a subtitle such as "in rps". The panel tools appear when you point at the panel or move
 the keyboard focus into it (they are always reachable with Tab):
 
-| Tool | What it does |
-|---|---|
-| **Open in Explore: `<panel>`** | Opens Metrics (PromQL) or Logs (LogQL) with the same time range and the panel's query (see [Open in Explore](#open-in-explore)) |
-| **Full screen: `<panel>`** | Shows the panel over most of the window; **Close** or Escape returns to the board |
-| **Panel menu: `<panel>`** | **Edit panel** (opens the panel editor on that panel; from View mode the board stays in View mode, see [The panel editor](#the-panel-editor)), **Duplicate**, **Remove**, **Open in Explore** and **Copy query** (copies the query to the clipboard) |
+| Tool                           | What it does                                                                                                                                                                                                                                         |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Open in Explore: `<panel>`** | Opens Metrics (PromQL) or Logs (LogQL) with the same time range and the panel's query (see [Open in Explore](#open-in-explore))                                                                                                                      |
+| **Full screen: `<panel>`**     | Shows the panel over most of the window; **Close** or Escape returns to the board                                                                                                                                                                    |
+| **Panel menu: `<panel>`**      | **Edit panel** (opens the panel editor on that panel; from View mode the board stays in View mode, see [The panel editor](#the-panel-editor)), **Duplicate**, **Remove**, **Open in Explore** and **Copy query** (copies the query to the clipboard) |
 
 **What a panel shows.** A panel whose maker described it has an **ⓘ** at the end of its header (**About: `<panel>`**).
 Point at it, or move the keyboard focus to it, for the text; press it for the text with its formatting and links. Escape or a
@@ -297,19 +297,19 @@ colour per series, close marks gathered into clusters); you can set thresholds.
 
 Point at a chart's plot (the area with the lines or bars) and:
 
-| Do this | What happens |
-|---|---|
-| Scroll the wheel, or pinch on a trackpad | Zoom the time range in or out around the pointer |
-| **Shift** + wheel | Zoom the value (Y) axis around the pointer |
-| **Alt** + wheel, or **⌘** + wheel | Zoom both axes around the pointer |
-| Swipe sideways with two fingers | Move the time range earlier or later |
-| Drag (left or middle button) | Move the time range; the chart follows the pointer |
-| Right drag, or **Alt** + drag | Zoom into the time span you dragged across; over bars, into whole bars |
-| Drag on the time axis (below the plot) | Move the time range |
-| Drag on the value axis (left of the plot) | Move the value range |
-| Double-click the plot | Zoom out: twice the time range, around its centre |
-| Double-click the value axis | Return the value axis to automatic |
-| **Reset Y axis** (top left of the plot) | Return the value axis to automatic |
+| Do this                                   | What happens                                                           |
+| ----------------------------------------- | ---------------------------------------------------------------------- |
+| Scroll the wheel, or pinch on a trackpad  | Zoom the time range in or out around the pointer                       |
+| **Shift** + wheel                         | Zoom the value (Y) axis around the pointer                             |
+| **Alt** + wheel, or **⌘** + wheel         | Zoom both axes around the pointer                                      |
+| Swipe sideways with two fingers           | Move the time range earlier or later                                   |
+| Drag (left or middle button)              | Move the time range; the chart follows the pointer                     |
+| Right drag, or **Alt** + drag             | Zoom into the time span you dragged across; over bars, into whole bars |
+| Drag on the time axis (below the plot)    | Move the time range                                                    |
+| Drag on the value axis (left of the plot) | Move the value range                                                   |
+| Double-click the plot                     | Zoom out: twice the time range, around its centre                      |
+| Double-click the value axis               | Return the value axis to automatic                                     |
+| **Reset Y axis** (top left of the plot)   | Return the value axis to automatic                                     |
 
 - **Time changes apply to the whole board.** When you stop scrolling (after about a third of a
   second) or let go of the mouse, the new time range is set for every panel and the time range
@@ -360,17 +360,17 @@ and what the server makes of it:
 
 What a panel shows:
 
-| State | What you see |
-|---|---|
-| no query | "Add a query" |
-| a variable it uses has no value | "Set a value for `$name` to run this panel" (no request is made) |
-| waiting for its first result, or for the values of a variable it uses | "Loading" |
-| fetching again (new time range, refresh, a resize) | the previous chart stays, and a thin bar moves along the top of the panel after 300 ms |
-| an error | "Something went wrong" and the error; a query error adds where it is, "(line 1, column 7)"; when the time range is too wide, **Narrow the time range** halves it around its centre |
-| the server is busy | the panel's request is sent again up to three times while the panel is on screen, usually within a few seconds; only then is it an error. On a board with many panels, or when the server asks for longer waits, it can take a minute or more. A comparison with an earlier time is asked for again the same way while the panel already shows its value |
-| partial data | a **Partial data** badge in the header (or **Warnings** when the result is complete but the data source warned); pressing it lists the notices and, for partial data, offers **Narrow the time range** |
-| visualisation **Logs** | "A metric query has no log lines. Choose Auto or a chart." (Logs draws [LogQL panels](#logql-panels)) |
-| PromQL support failed to load | "PromQL support could not be loaded. Reload the page." |
+| State                                                                 | What you see                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| no query                                                              | "Add a query"                                                                                                                                                                                                                                                                                                                                            |
+| a variable it uses has no value                                       | "Set a value for `$name` to run this panel" (no request is made)                                                                                                                                                                                                                                                                                         |
+| waiting for its first result, or for the values of a variable it uses | "Loading"                                                                                                                                                                                                                                                                                                                                                |
+| fetching again (new time range, refresh, a resize)                    | the previous chart stays, and a thin bar moves along the top of the panel after 300 ms                                                                                                                                                                                                                                                                   |
+| an error                                                              | "Something went wrong" and the error; a query error adds where it is, "(line 1, column 7)"; when the time range is too wide, **Narrow the time range** halves it around its centre                                                                                                                                                                       |
+| the server is busy                                                    | the panel's request is sent again up to three times while the panel is on screen, usually within a few seconds; only then is it an error. On a board with many panels, or when the server asks for longer waits, it can take a minute or more. A comparison with an earlier time is asked for again the same way while the panel already shows its value |
+| partial data                                                          | a **Partial data** badge in the header (or **Warnings** when the result is complete but the data source warned); pressing it lists the notices and, for partial data, offers **Narrow the time range**                                                                                                                                                   |
+| visualisation **Logs**                                                | "A metric query has no log lines. Choose Auto or a chart." (Logs draws [LogQL panels](#logql-panels))                                                                                                                                                                                                                                                    |
+| PromQL support failed to load                                         | "PromQL support could not be loaded. Reload the page."                                                                                                                                                                                                                                                                                                   |
 
 **Only panels on screen query.** A panel queries when it scrolls into view, and panels in a
 collapsed section do not query at all. A panel that has shown a result for the current time range
@@ -411,10 +411,10 @@ Rates need at least two samples in their window. The step follows the width of t
 arrived every 15 seconds. If yours arrives once a minute, a chart of one hour has gaps or stays empty. Two settings in the panel editor
 help:
 
-| Setting | What it does |
-|---|---|
+| Setting                       | What it does                                                                                                                                          |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Data interval**, on a query | How often this data arrives, for example `1m`. The panel's points are never closer than that, and `$__rate_interval` spans at least four of it (`4m`) |
-| **Minimum step**, on a panel | The points are never closer than this. The rate windows only follow the step |
+| **Minimum step**, on a panel  | The points are never closer than this. The rate windows only follow the step                                                                          |
 
 Enter a time from `15s` to `1d` (`30s`, `1m`, `1h`), or a variable such as `$res`. Leave the field empty for the automatic step. All queries
 of a panel have one step, the longest that any of them asks for. It is taken from a fixed list, so `45s` gives one point per minute; beside
@@ -432,11 +432,11 @@ A panel with the visualisation **Bars** shows its query's values as bars over ti
 step that ends at the value. So the newest bar reaches up to now. The tooltip, the keyboard's crosshair and the Inspector name that
 time, as **12:00:00 – 14:00:00**; the newest bar's step can end a little after now.
 
-| Query | Bars |
-|---|---|
-| All its windows are `$__interval` or `$__rate_interval`, in a function that reads all of them, as `rate(x_total[$__rate_interval])` or `max_over_time(temperature[$__interval])` | one bar per time step. The steps are long enough for bars that can be told apart (15 minutes over 24 hours on a half-width panel), and the window covers the whole step, so nothing is skipped |
+| Query                                                                                                                                                                                                                                                                       | Bars                                                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| All its windows are `$__interval` or `$__rate_interval`, in a function that reads all of them, as `rate(x_total[$__rate_interval])` or `max_over_time(temperature[$__interval])`                                                                                            | one bar per time step. The steps are long enough for bars that can be told apart (15 minutes over 24 hours on a half-width panel), and the window covers the whole step, so nothing is skipped                                                                                                                                                        |
 | Any other: a gauge such as `temperature`, a window of your own as `[5m]`, a bare counter, several queries of both kinds, and functions that read only a sample or two of their window or compare its ends (`irate`, `idelta`, `delta`, `last_over_time`, `first_over_time`) | the time steps of a line, and each bar is the **highest** of the steps it covers. The panel's header says so after the title, for example **Each bar is the highest of 14 steps** (in Explore, the row above the chart). So a short peak is seen, as on a line. In a narrow panel the header says **highest of 14**, with the sentence in its tooltip |
-| The log volume | one bar per time step, with the lines counted in it |
+| The log volume                                                                                                                                                                                                                                                              | one bar per time step, with the lines counted in it                                                                                                                                                                                                                                                                                                   |
 
 A bar that is the highest of several steps is the value as it was at that moment, with all its series, never a mixture; low values
 between can't be seen, so use a line for those. The tooltip has the step of that value.
@@ -460,13 +460,13 @@ over the range** (or **Bottom 3 per group by last value** for `bottomk by (…)`
 
 Choose how to rank in the panel editor, under the query: **Rank series by**
 
-| Choice | Ranks each series by |
-|---|---|
-| Mean over the range (default) | its average over the range |
-| Max over the range | its highest value |
-| p95 over the range | its 95th percentile |
-| Last value | its latest value |
-| Per step (raw PromQL) | nothing: the query runs exactly as written, a new top k at every step |
+| Choice                        | Ranks each series by                                                  |
+| ----------------------------- | --------------------------------------------------------------------- |
+| Mean over the range (default) | its average over the range                                            |
+| Max over the range            | its highest value                                                     |
+| p95 over the range            | its 95th percentile                                                   |
+| Last value                    | its latest value                                                      |
+| Per step (raw PromQL)         | nothing: the query runs exactly as written, a new top k at every step |
 
 It applies to line, bar, heatmap, state timeline and Auto panels. The query you wrote is saved
 unchanged; the choice is saved with the panel (Mean is the default and is not stored).
@@ -484,12 +484,12 @@ The top-k may sit under `sort(…)`, `sort_desc(…)`, a minus sign or arithmeti
 example `100 - topk(5, …)` or `topk(5, …) / 1e3`). When Dash cannot rank, the query runs per step
 and the note says why:
 
-| Note | Why |
-|---|---|
-| Per step: k must be a number from 1 to 1000 | `k` is a variable expression, a fraction or over 1000 |
-| Per step: this query shape is ranked at each step | the top-k is inside another function, compared or combined with another query |
-| Too many series to rank over this range (577+); showing per step | the series behind the top-k did not fit in one answer; narrow the range |
-| A: Per step: used by expression B | the query is used by an expression ref, which is computed per step, so its source is too |
+| Note                                                             | Why                                                                                      |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Per step: k must be a number from 1 to 1000                      | `k` is a variable expression, a fraction or over 1000                                    |
+| Per step: this query shape is ranked at each step                | the top-k is inside another function, compared or combined with another query            |
+| Too many series to rank over this range (577+); showing per step | the series behind the top-k did not fit in one answer; narrow the range                  |
+| A: Per step: used by expression B                                | the query is used by an expression ref, which is computed per step, so its source is too |
 
 On a refresh the set is chosen again for the new window; when it changes, the old lines fade out
 as the new ones come in, and a series that stays keeps its colour. Alert rules and their backtests
@@ -502,12 +502,12 @@ you wrote it, with the values of the board variables it uses, which the server p
 draws depends on its **visualisation** and on the answer, a log query (such as
 `{app="checkout"} |= "error"`) or a metric query (such as `rate({app="checkout"}[1m])`):
 
-| Visualisation | A log query | A metric query |
-|---|---|---|
-| **Auto** | the log lines | a line chart, one line per series |
-| **Logs** | the log lines | "A metric query has no log lines. Choose Auto or a chart." |
-| **Bars** | the log volume: lines per time step, stacked by level | a bar chart of the series |
-| **Line**, **Heatmap**, **Stat** | "Line, Heatmap and Stat draw metric queries. Choose Auto, Logs or Bars for log lines." | that chart of the series |
+| Visualisation                   | A log query                                                                            | A metric query                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| **Auto**                        | the log lines                                                                          | a line chart, one line per series                          |
+| **Logs**                        | the log lines                                                                          | "A metric query has no log lines. Choose Auto or a chart." |
+| **Bars**                        | the log volume: lines per time step, stacked by level                                  | a bar chart of the series                                  |
+| **Line**, **Heatmap**, **Stat** | "Line, Heatmap and Stat draw metric queries. Choose Auto, Logs or Bars for log lines." | that chart of the series                                   |
 
 **The log lines** are the list of Explore › Logs ([Explore: logs](explore-logs.md#the-log-lines)),
 named "Log lines: `<panel>`", **newest first**:
@@ -591,7 +591,8 @@ are more).
   always stand in this order.
 - **Sort by.** The order that the legend, a list too, has for everybody: by **Name** or by a value, shown or not, **High first** or
   **Low first**. A header that you choose goes before it until the board's own sort changes. **As answered** is the order in
-  which the data source returned the series.
+  which the data source returned the series. While the pointer or the keyboard is in the legend the rows keep their
+  places through a refresh, so none moves away under a press; they take their order when you leave.
 - **Select.** The round toggle before a name selects the series on every panel
   ([Inspect and select](#inspect-and-select)).
 - **Click to isolate.** Choose a series name to draw that series alone; choose it again to show all
@@ -627,7 +628,7 @@ panels to itself this way: one value fits beside it from a panel about 580 px wi
 - **When it fits.** Each value takes 96 px and a name at least 120 px; the chart keeps at least 280 px, and the values and names take
   at most 56 % of the width. So one value needs 552 px of chart and legend, two need 648, three 793 and four 965. In a
   narrower panel, and always on a phone, the legend is below the chart, as if you had chosen **Bottom**; the editor then
-  says "Shown below: beside the chart it needs a wider panel." Full screen decides by its own size.
+  says "Shown below on the board: beside the chart it needs a wider panel." A panel of three rows is too low for a table beside. Full screen decides by its own size.
 - **Nothing moves.** Only the panel's size and the number of values decide the place and the widths, never a name or a value. So
   the chart keeps its size when the board refreshes, when you hover, and when a series comes or goes.
 - **Long texts.** A name or value that is too long ends in "…"; hover the row to read it whole.
@@ -644,13 +645,13 @@ By default a series is named by all its labels, such as `up{instance="n1:9000", 
 Set **Legend name** in the panel editor to name it by a template instead: each `{{label}}` is
 replaced by that series' value of the label.
 
-| Legend name | Series `{instance="n1:9000", job="clickhouse"}` reads |
-|---|---|
-| `{{instance}}` | `n1:9000` |
-| `{{instance}} select` | `n1:9000 select` |
-| `{{ job }} / {{instance}}` | `clickhouse / n1:9000` |
-| `{{pod}} select` (no such label) | ` select` |
-| `{instance}` or `{{}}` | written as it is |
+| Legend name                      | Series `{instance="n1:9000", job="clickhouse"}` reads |
+| -------------------------------- | ----------------------------------------------------- |
+| `{{instance}}`                   | `n1:9000`                                             |
+| `{{instance}} select`            | `n1:9000 select`                                      |
+| `{{ job }} / {{instance}}`       | `clickhouse / n1:9000`                                |
+| `{{pod}} select` (no such label) | ` select`                                             |
+| `{instance}` or `{{}}`           | written as it is                                      |
 
 - The name is used everywhere the panel names a series: the legend table and compact legend, the
   tooltip, the crosshair's spoken text, the Inspector, a bar chart's or map's names, bar list,
@@ -708,11 +709,11 @@ discarded the drawing while the tile was off screen does not leave it blank. Wit
 The number and its trend shine in one colour: the state's with thresholds, else the panel's own. **Colour**
 in the panel editor's stat options chooses how it is used:
 
-| Colour | A healthy value | Watch, Degraded, Failing |
-|---|---|---|
-| **Value** | coloured number and trend | the same, in the state's colour |
-| **Background** (the default) | the whole tile is filled with the colour, header included | the same: yellow, orange or red |
-| **None** | plain number, coloured trend | plain number with the state's glyph |
+| Colour                       | A healthy value                                           | Watch, Degraded, Failing            |
+| ---------------------------- | --------------------------------------------------------- | ----------------------------------- |
+| **Value**                    | coloured number and trend                                 | the same, in the state's colour     |
+| **Background** (the default) | the whole tile is filled with the colour, header included | the same: yellow, orange or red     |
+| **None**                     | plain number, coloured trend                              | plain number with the state's glyph |
 
 ### Pies
 
@@ -1074,12 +1075,12 @@ status line, as for any panel.
 A **Board list** lists other boards as links, so a board can be the place a team starts from. Its
 **Show** setting picks what it lists:
 
-| Show | Lists |
-|---|---|
-| **Starred** | your starred boards, by title ("No starred boards. Star a board with ☆ in its header" when none) |
-| **Recent** | the boards you opened most recently, newest first |
-| **Search** | the boards whose title contains the search text, or that carry it as a tag; a search field on the list lets you change it |
-| **Tag** | the boards with one tag, such as `team:payments` ([board tags](#board-tags)) |
+| Show        | Lists                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **Starred** | your starred boards, by title ("No starred boards. Star a board with ☆ in its header" when none)                          |
+| **Recent**  | the boards you opened most recently, newest first                                                                         |
+| **Search**  | the boards whose title contains the search text, or that carry it as a tag; a search field on the list lets you change it |
+| **Tag**     | the boards with one tag, such as `team:payments` ([board tags](#board-tags))                                              |
 
 Each row opens its board with the current time range; with ⌘ or Ctrl it opens in a new tab. The
 board you are on says ", this board". Search and Tag rows also show up to three of the board's tags
@@ -1249,18 +1250,18 @@ not load recent boards". A deleted board drops out of both lists.
 **Edit board** or **Shift+E** switches to **Edit** mode. The page title shows "(editing)" and the
 toolbar becomes:
 
-| Control | What it does |
-|---|---|
-| **Add panel** | Adds an empty 6 × 8 panel in the first free place (top to bottom, left to right) and opens it in the panel editor |
-| **Add widget** | A menu of the widgets you can add: **Text** and **Board list**. A Text panel is 6 × 6 and starts empty in Markdown; a Board list is 4 × 8 and starts on Starred. Each goes in the first free place and opens in its editor |
-| **Add section** | Adds an empty, expanded section at the end, named "Untitled section" until you give it a title |
-| **Tags** ("Tags (2)" with two) | The board's tags ([below](#board-tags)) |
-| **Variables** ("Variables (2)" with two) | The board's variable definitions ([below](#board-variables-in-edit-mode)) |
-| **Save current time range** | Checked when the board has a saved time range. Checking saves the current one with the board; unchecking removes it |
-| **Save refresh and time zone** | Checked when the board has a saved auto-refresh interval and time zone. Checking saves the current interval and zone with the board (the browser's zone is saved as "the viewer's own"); unchecking removes them |
-| **Discard** | Throws away the unsaved changes: reloads the board and returns to View mode. While it reloads, the board cannot be edited or saved |
-| **Save** (**⌘S** on macOS, **Ctrl+S** elsewhere) | Saves the changes as a new version. Disabled when there is nothing to save |
-| **Done** (or **Shift+E**) | Returns to View mode; with unsaved changes it asks first |
+| Control                                          | What it does                                                                                                                                                                                                               |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Add panel**                                    | Adds an empty 6 × 8 panel in the first free place (top to bottom, left to right) and opens it in the panel editor                                                                                                          |
+| **Add widget**                                   | A menu of the widgets you can add: **Text** and **Board list**. A Text panel is 6 × 6 and starts empty in Markdown; a Board list is 4 × 8 and starts on Starred. Each goes in the first free place and opens in its editor |
+| **Add section**                                  | Adds an empty, expanded section at the end, named "Untitled section" until you give it a title                                                                                                                             |
+| **Tags** ("Tags (2)" with two)                   | The board's tags ([below](#board-tags))                                                                                                                                                                                    |
+| **Variables** ("Variables (2)" with two)         | The board's variable definitions ([below](#board-variables-in-edit-mode))                                                                                                                                                  |
+| **Save current time range**                      | Checked when the board has a saved time range. Checking saves the current one with the board; unchecking removes it                                                                                                        |
+| **Save refresh and time zone**                   | Checked when the board has a saved auto-refresh interval and time zone. Checking saves the current interval and zone with the board (the browser's zone is saved as "the viewer's own"); unchecking removes them           |
+| **Discard**                                      | Throws away the unsaved changes: reloads the board and returns to View mode. While it reloads, the board cannot be edited or saved                                                                                         |
+| **Save** (**⌘S** on macOS, **Ctrl+S** elsewhere) | Saves the changes as a new version. Disabled when there is nothing to save                                                                                                                                                 |
+| **Done** (or **Shift+E**)                        | Returns to View mode; with unsaved changes it asks first                                                                                                                                                                   |
 
 A line under the toolbar says how the save went: "Saving", "Saved", "Could not save. Your changes
 are kept." (try **Save** again), "This board was deleted elsewhere. Your changes are not saved.",
@@ -1272,12 +1273,12 @@ reload the board; you can keep editing, save, or try again), or "Problems to fix
 
 Each section's heading row adds:
 
-| Control | What it does |
-|---|---|
-| **Section `n` title** | The section's title, at most 200 characters. A `$name` in it [shows what is picked](#the-filter-bar) |
-| **Add panel** (**Add panel to `<section>`**) | Adds a 6 × 8 panel in the section's first free place, opens it in the panel editor, and expands the section if it was collapsed |
-| **Add widget** (**Add widget to `<section>`**) | The same widget menu; the widget goes into the section, which expands if it was collapsed |
-| **Remove section** (**Remove section `<section>`**) | Removes the section and its panels |
+| Control                                             | What it does                                                                                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Section `n` title**                               | The section's title, at most 200 characters. A `$name` in it [shows what is picked](#the-filter-bar)                            |
+| **Add panel** (**Add panel to `<section>`**)        | Adds a 6 × 8 panel in the section's first free place, opens it in the panel editor, and expands the section if it was collapsed |
+| **Add widget** (**Add widget to `<section>`**)      | The same widget menu; the widget goes into the section, which expands if it was collapsed                                       |
+| **Remove section** (**Remove section `<section>`**) | Removes the section and its panels                                                                                              |
 
 The heading button collapses or expands the section; this is saved with the board. A board can have
 at most 50 sections ("A board can have at most 50 sections").
@@ -1317,19 +1318,19 @@ then scrolls. Long lines wrap. Drag the editor's bottom-right corner to make it 
 
 The fields:
 
-| Field | Values |
-|---|---|
-| **Title** | at most 200 characters; empty shows "Untitled panel". A `$name` in it [shows what is picked](#the-filter-bar): the field keeps the text, with "Shows: …" under it |
-| **Description** | what the panel shows, at most 2,000 characters, or nothing: the **ⓘ** in its header. Markdown as in a text panel (bold, lists, links), without images; a `$name` in it shows what is picked. A count shows from 1,800 characters on |
-| **Query language** | PromQL or LogQL |
-| **Query** | the query text, at most 16 384 bytes; the PromQL editor of Explore › Metrics, or the LogQL editor of Explore › Logs (below) |
-| **Minimum step** | the points are never closer than this, `15s` to `1d` or a variable ([data that arrives less often](#data-that-arrives-less-often)); beside it the step that the panel has now |
-| **Data interval** | how often the query's data arrives, the same times; one field per query |
-| **Visualisation** | **Auto (`<vis>`)**, naming what auto-vis picked for the current result (see [PromQL panels](#promql-panels); a LogQL panel's reads **Auto (Logs)** for log lines and **Auto (Line)** for a metric query), Line, Bars, Heatmap, Stat or Logs |
-| **Unit** | **Auto** or a unit of the catalogue, and **Suffix** for **Custom** (see [Choosing a unit](#choosing-a-unit)); not on a Logs panel |
-| **Thresholds** | **Add threshold** (up to 8; "Up to 8 thresholds" when full), then per threshold **Value**, **State** and **Label**, and **Remove threshold n**; **Worse when** sets the direction (see [Thresholds](#thresholds)) |
-| **Legend** | **Table** (the default), **List** with its **Legend placement** (Bottom or Right) and **Last value**, or **Hidden** (see [Legends](#legends)) |
-| **Legend name** | a template such as `{{instance}} select` that names each series (see [Legend names](#legend-names)); not on a Heatmap or Logs panel |
+| Field              | Values                                                                                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Title**          | at most 200 characters; empty shows "Untitled panel". A `$name` in it [shows what is picked](#the-filter-bar): the field keeps the text, with "Shows: …" under it                                                                           |
+| **Description**    | what the panel shows, at most 2,000 characters, or nothing: the **ⓘ** in its header. Markdown as in a text panel (bold, lists, links), without images; a `$name` in it shows what is picked. A count shows from 1,800 characters on         |
+| **Query language** | PromQL or LogQL                                                                                                                                                                                                                             |
+| **Query**          | the query text, at most 16 384 bytes; the PromQL editor of Explore › Metrics, or the LogQL editor of Explore › Logs (below)                                                                                                                 |
+| **Minimum step**   | the points are never closer than this, `15s` to `1d` or a variable ([data that arrives less often](#data-that-arrives-less-often)); beside it the step that the panel has now                                                               |
+| **Data interval**  | how often the query's data arrives, the same times; one field per query                                                                                                                                                                     |
+| **Visualisation**  | **Auto (`<vis>`)**, naming what auto-vis picked for the current result (see [PromQL panels](#promql-panels); a LogQL panel's reads **Auto (Logs)** for log lines and **Auto (Line)** for a metric query), Line, Bars, Heatmap, Stat or Logs |
+| **Unit**           | **Auto** or a unit of the catalogue, and **Suffix** for **Custom** (see [Choosing a unit](#choosing-a-unit)); not on a Logs panel                                                                                                           |
+| **Thresholds**     | **Add threshold** (up to 8; "Up to 8 thresholds" when full), then per threshold **Value**, **State** and **Label**, and **Remove threshold n**; **Worse when** sets the direction (see [Thresholds](#thresholds))                           |
+| **Legend**         | **Table** (the default), **List** with its **Legend placement** (Bottom or Right) and **Last value**, or **Hidden** (see [Legends](#legends))                                                                                               |
+| **Legend name**    | a template such as `{{instance}} select` that names each series (see [Legend names](#legend-names)); not on a Heatmap or Logs panel                                                                                                         |
 
 For PromQL the **Query** field is the editor of Explore › Metrics, with highlighting, completion
 and the **Metric** picker above it ([Explore: metrics](explore-metrics.md)). What you type goes into
@@ -1485,30 +1486,30 @@ The section stores only what differs from the defaults.
 
 **Shape** sets several keys at once:
 
-| Shape | Sets |
-|---|---|
-| **Line** | the defaults (clears the keys the other shapes set) |
-| **Area** | fill opacity 35 and an opacity gradient |
-| **Stacked** | fill opacity 60, stacked |
-| **100 %** | fill opacity 70, stacked as shares of 100 % |
-| **Bars** | the bars draw style |
-| **Points** | the points draw style |
-| **Step** | step-after interpolation |
+| Shape       | Sets                                                |
+| ----------- | --------------------------------------------------- |
+| **Line**    | the defaults (clears the keys the other shapes set) |
+| **Area**    | fill opacity 35 and an opacity gradient             |
+| **Stacked** | fill opacity 60, stacked                            |
+| **100 %**   | fill opacity 70, stacked as shares of 100 %         |
+| **Bars**    | the bars draw style                                 |
+| **Points**  | the points draw style                               |
+| **Step**    | step-after interpolation                            |
 
 The selected shape shows as long as you change nothing else; any other change deselects it.
 
 The groups:
 
-| Group | Controls |
-|---|---|
-| **Graph** | **Draw style** (Line, Bars, Points); with Bars, **Bar width** (0.1–1) and **Bar alignment** (Before, Centre, After); **Negative Y** draws the values below the axis |
-| **Line** | **Interpolation** (Linear, Smooth, Step before, Step after); **Width** (0–10 in steps of 0.5); with the line draw style, **Line style** (Solid, Dash, Dot), and with Dash its **Dash** and **Gap** lengths (1–64 px; 8 and 4 when blank). Not shown for Points |
-| **Fill** | **Fill opacity** (0–100) as a number or a slider; blank is **Auto**, the standard area under a single line. **Gradient** (None, Opacity, Hue, Scheme) needs an opacity first |
-| **Stack** | **Stacking** (None, Normal, 100 %); **Stack group** names the stack a panel's series join (A when blank) |
-| **Points** | **Show points** (Auto, Always, Never) and **Point size** (1–40). Not shown for Bars |
-| **Missing data** | **Missing values**: **Gaps** leaves a gap, **Connect** joins across it, **Connect below** joins only gaps shorter than its duration, **Zero** draws 0. **Break above** always breaks the line across a gap longer than its duration (blank: never) |
-| **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10; an axis whose steps are finer than that shows as many more as it needs) |
-| **Tooltip** | **Mode**: **All** (the default) lists every series at the crosshair's time; **Single** shows only the series under the pointer, or the one drawn nearest it; **Hidden** shows no card. **Sort**: **Descending** (the default) puts the highest value first, **Ascending** the lowest, **None** keeps the legend's order |
+| Group            | Controls                                                                                                                                                                                                                                                                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Graph**        | **Draw style** (Line, Bars, Points); with Bars, **Bar width** (0.1–1) and **Bar alignment** (Before, Centre, After); **Negative Y** draws the values below the axis                                                                                                                                                               |
+| **Line**         | **Interpolation** (Linear, Smooth, Step before, Step after); **Width** (0–10 in steps of 0.5); with the line draw style, **Line style** (Solid, Dash, Dot), and with Dash its **Dash** and **Gap** lengths (1–64 px; 8 and 4 when blank). Not shown for Points                                                                    |
+| **Fill**         | **Fill opacity** (0–100) as a number or a slider; blank is **Auto**, the standard area under a single line. **Gradient** (None, Opacity, Hue, Scheme) needs an opacity first                                                                                                                                                      |
+| **Stack**        | **Stacking** (None, Normal, 100 %); **Stack group** names the stack a panel's series join (A when blank)                                                                                                                                                                                                                          |
+| **Points**       | **Show points** (Auto, Always, Never) and **Point size** (1–40). Not shown for Bars                                                                                                                                                                                                                                               |
+| **Missing data** | **Missing values**: **Gaps** leaves a gap, **Connect** joins across it, **Connect below** joins only gaps shorter than its duration, **Zero** draws 0. **Break above** always breaks the line across a gap longer than its duration (blank: never)                                                                                |
+| **Axes**         | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10; an axis whose steps are finer than that shows as many more as it needs) |
+| **Tooltip**      | **Mode**: **All** (the default) lists every series at the crosshair's time; **Single** shows only the series under the pointer, or the one drawn nearest it; **Hidden** shows no card. **Sort**: **Descending** (the default) puts the highest value first, **Ascending** the lowest, **None** keeps the legend's order           |
 
 Each group's name shows a dot while it holds a change, and its **Reset** returns it to the
 defaults: its fields show the defaults again and lose their messages, while the other groups keep
@@ -1559,13 +1560,13 @@ The **Unit** field sets how a panel's numbers read: on the value axis, in the le
 tile, in tooltips, in the Inspector and in the "in …" chip under the title. Each option shows an
 example in its unit:
 
-| Group | Units |
-|---|---|
-| General | **Count (SI)** · 1.2k, **None** · 2026 (no prefix), **Custom** (your own suffix) |
-| Time | **Seconds** · 7.77 d, **Milliseconds** · 2.84 s, **Microseconds** · 1.5 ms, **Nanoseconds** · 2.5 µs |
-| Data | **Bytes (IEC)** · 1.5 MiB, **Bytes (SI)** · 1.5 MB, **Bits (SI)** · 1.25 Gb, **Bits (IEC)** · 1 Mib |
-| Rate | **Per second** · 12.5 /s, **Requests/s** · 1.2k req/s, **Bytes/s (IEC)** · 1.5 KiB/s, **Bytes/s (SI)** · 1.5 kB/s, **Bits/s (SI)** · 1.25 Gb/s, **Bits/s (IEC)** · 1 Mib/s |
-| Percent | **Percent (0–100)** · 38 %, **Percent (0–1)** · 38 % |
+| Group   | Units                                                                                                                                                                      |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| General | **Count (SI)** · 1.2k, **None** · 2026 (no prefix), **Custom** (your own suffix)                                                                                           |
+| Time    | **Seconds** · 7.77 d, **Milliseconds** · 2.84 s, **Microseconds** · 1.5 ms, **Nanoseconds** · 2.5 µs                                                                       |
+| Data    | **Bytes (IEC)** · 1.5 MiB, **Bytes (SI)** · 1.5 MB, **Bits (SI)** · 1.25 Gb, **Bits (IEC)** · 1 Mib                                                                        |
+| Rate    | **Per second** · 12.5 /s, **Requests/s** · 1.2k req/s, **Bytes/s (IEC)** · 1.5 KiB/s, **Bytes/s (SI)** · 1.5 kB/s, **Bits/s (SI)** · 1.25 Gb/s, **Bits/s (IEC)** · 1 Mib/s |
+| Percent | **Percent (0–100)** · 38 %, **Percent (0–1)** · 38 %                                                                                                                       |
 
 Pick the unit the query's values are in: a counter of bytes is **Bytes**, a duration in seconds is
 **Seconds**. The panel then scales the numbers for you (`671000` seconds reads `7.77 d`,
@@ -1603,7 +1604,7 @@ runs when you run it (**Run query**, **Shift+Enter**, or leaving the field; an e
   name ends with its letter (`{job="api"} · A`), even when the two names are legend names you set.
 - An expression names only queries: `B / C` where C is an expression does not run, and neither
   does a letter the panel has no query for. The panel says which (`Expression C: B is not a query of
-  this panel`).
+this panel`).
 - An expression is sent as one more query: a panel with A, B and `A / B` makes three requests.
 - A log panel has one query, so **Logs** is not offered with two or more.
 - With LogQL on **Auto**, several metric queries (`count_over_time`, `rate`) draw one line chart;
@@ -1619,15 +1620,15 @@ support multiple queries yet".
 **Edit panel** on a Text panel, or adding one, opens the **Edit text panel** window: the same
 size as the panel editor. It has:
 
-| Field | What it does |
-|---|---|
-| **Title** | at most 200 characters; empty shows "Untitled panel"; `$name` as in any panel |
-| **Description** | as in any panel |
-| **Preview** ("Preview: `<title>`") | the panel as the board will show it, updated as you type |
-| **Format** | **Markdown** or **Code**. Switching to Code starts at Plain text; switching back to Markdown drops the language |
-| **Language** | in Code only: Plain text, JSON, YAML, SQL, PromQL, LogQL, Go or Shell |
-| **Content** | the text, at most 65 536 bytes |
-| **Not shown in the panel** | what the panel leaves out, one line each, by kind and line number only, for example "Line 1: a link with an unsupported address is shown as text." or "Line 3: HTML isn't shown." |
+| Field                              | What it does                                                                                                                                                                      |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Title**                          | at most 200 characters; empty shows "Untitled panel"; `$name` as in any panel                                                                                                     |
+| **Description**                    | as in any panel                                                                                                                                                                   |
+| **Preview** ("Preview: `<title>`") | the panel as the board will show it, updated as you type                                                                                                                          |
+| **Format**                         | **Markdown** or **Code**. Switching to Code starts at Plain text; switching back to Markdown drops the language                                                                   |
+| **Language**                       | in Code only: Plain text, JSON, YAML, SQL, PromQL, LogQL, Go or Shell                                                                                                             |
+| **Content**                        | the text, at most 65 536 bytes                                                                                                                                                    |
+| **Not shown in the panel**         | what the panel leaves out, one line each, by kind and line number only, for example "Line 1: a link with an unsupported address is shown as text." or "Line 3: HTML isn't shown." |
 
 Every change goes into the board draft at once, and the panel behind follows. A Content value the
 save would refuse shows its reason under **Content** ("Use at most 65 536 bytes."), and the preview
@@ -1644,13 +1645,13 @@ renderer cannot load, the panel says "This text couldn't be shown. Reload the pa
 window. At the top, **Preview** shows the list as the board will, about a quarter of a second after
 you stop typing; it is only a picture: its rows are not links and take no keys. Below it:
 
-| Field | What it does |
-|---|---|
-| **Show** | **Starred**, **Recent**, **Search** or **Tag** ([what each lists](#board-lists)). Leaving Search drops the search text; leaving Tag drops the tag |
-| **Search text** | in Search only: the text to look for in titles and tags, at most 100 characters, no control characters. Empty lists every board |
-| **Tag** | in Tag only: one tag, such as `team:payments`. Until you enter one, the field says "Use one valid tag, in tag mode only." |
-| **Rows** | how many boards the list shows before **Show more**: a whole number from 1 to 50 |
-| **Order** | **Default**, or **Use during incidents**. Ranking by use during incidents comes with investigations (M-UI4), so for now the list keeps the default order and says so under the field and on the list |
+| Field           | What it does                                                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Show**        | **Starred**, **Recent**, **Search** or **Tag** ([what each lists](#board-lists)). Leaving Search drops the search text; leaving Tag drops the tag                                                    |
+| **Search text** | in Search only: the text to look for in titles and tags, at most 100 characters, no control characters. Empty lists every board                                                                      |
+| **Tag**         | in Tag only: one tag, such as `team:payments`. Until you enter one, the field says "Use one valid tag, in tag mode only."                                                                            |
+| **Rows**        | how many boards the list shows before **Show more**: a whole number from 1 to 50                                                                                                                     |
+| **Order**       | **Default**, or **Use during incidents**. Ranking by use during incidents comes with investigations (M-UI4), so for now the list keeps the default order and says so under the field and on the list |
 
 Every valid change goes into the board draft at once. A Search text with a control character, or
 over 100 characters, and a Rows value that is not a whole number from 1 to 50, stay in their field
@@ -1692,20 +1693,20 @@ variables**. On the left are the board's variables in their order, each as its l
 
 On the right is the selected variable's form. Only the fields its kind takes are shown:
 
-| Field | Kinds | What it is |
-|---|---|---|
-| **Name** | all | The `$name` the queries use: a letter or `_`, then letters, digits and `_`, at most 64 characters, not starting with `__`, used once on the board |
-| **Label** | all | The chip's text, at most 100 characters; empty shows the name |
-| **Kind** | all | **Query** (values from a query), **Custom** (values you type) or **Constant** (one fixed value; it has no chip) |
-| **Query language** and **Values query** | Query | PromQL or LogQL, and `label_values(label)` or `label_values(selector, label)`, such as `label_values(up{job="node"}, instance)`. The selector can use earlier variables |
-| **Values** | Custom | One value per line, each at most 200 characters, at most 200, each once |
-| **Value** | Constant | The one value |
-| **Several values** | Query, Custom | The chip takes several values (a query then needs `=~`) |
-| **Include All** and **All value** | Query, Custom | Offer **All**, sent as the **All value** regex; empty sends `.*` |
-| **All means** | Query, Custom | With **Include All**: **Any value** (the **All value** pattern) or **The values in the list** ([below](#what-all-means)) |
-| **Default to All** and **Default** | Query, Custom | What the board shows with no choice in the address: All, or the values you type (one per line with **Several values**). Empty: the first listed value. For a Custom variable each default must be one of its values. Type values as they are: a value starting with `$` is stored escaped |
-| **Sort** | Query, Custom | **As listed**, **A to Z**, **Z to A**, **0 to 9** or **9 to 0** (numbers first, then the other values A to Z) |
-| **Refresh** | Query | **On load** (the list is read once per visit) or **On time change** (read again when the time range changes; an auto-refresh tick or **Refresh now** keeps the list, and the values you see stay while a new list loads) |
+| Field                                   | Kinds         | What it is                                                                                                                                                                                                                                                                                |
+| --------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Name**                                | all           | The `$name` the queries use: a letter or `_`, then letters, digits and `_`, at most 64 characters, not starting with `__`, used once on the board                                                                                                                                         |
+| **Label**                               | all           | The chip's text, at most 100 characters; empty shows the name                                                                                                                                                                                                                             |
+| **Kind**                                | all           | **Query** (values from a query), **Custom** (values you type) or **Constant** (one fixed value; it has no chip)                                                                                                                                                                           |
+| **Query language** and **Values query** | Query         | PromQL or LogQL, and `label_values(label)` or `label_values(selector, label)`, such as `label_values(up{job="node"}, instance)`. The selector can use earlier variables                                                                                                                   |
+| **Values**                              | Custom        | One value per line, each at most 200 characters, at most 200, each once                                                                                                                                                                                                                   |
+| **Value**                               | Constant      | The one value                                                                                                                                                                                                                                                                             |
+| **Several values**                      | Query, Custom | The chip takes several values (a query then needs `=~`)                                                                                                                                                                                                                                   |
+| **Include All** and **All value**       | Query, Custom | Offer **All**, sent as the **All value** regex; empty sends `.*`                                                                                                                                                                                                                          |
+| **All means**                           | Query, Custom | With **Include All**: **Any value** (the **All value** pattern) or **The values in the list** ([below](#what-all-means))                                                                                                                                                                  |
+| **Default to All** and **Default**      | Query, Custom | What the board shows with no choice in the address: All, or the values you type (one per line with **Several values**). Empty: the first listed value. For a Custom variable each default must be one of its values. Type values as they are: a value starting with `$` is stored escaped |
+| **Sort**                                | Query, Custom | **As listed**, **A to Z**, **Z to A**, **0 to 9** or **9 to 0** (numbers first, then the other values A to Z)                                                                                                                                                                             |
+| **Refresh**                             | Query         | **On load** (the list is read once per visit) or **On time change** (read again when the time range changes; an auto-refresh tick or **Refresh now** keeps the list, and the values you see stay while a new list loads)                                                                  |
 
 <a id="what-all-means"></a>
 
@@ -1717,12 +1718,12 @@ On the right is the selected variable's form. Only the fields its kind takes are
   **New values show after you reload the page**, or, with **Refresh** set to **On time change**, when you pick another time range. An auto-refresh and
   **Refresh now** keep the list, so a board that stays open goes on with the values it read.
 
-| The list | What the panels do |
-|---|---|
-| has up to 200 values | They show those values. A query that uses a list of long values several times can become too long: the panel then says so and names the variable |
+| The list                  | What the panels do                                                                                                                                                                                                                        |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| has up to 200 values      | They show those values. A query that uses a list of long values several times can become too long: the panel then says so and names the variable                                                                                          |
 | has more, or is very long | A panel that uses the variable only as `label=~"$pod"` takes every value of the label, and its header says so: "Every value of Pod". Point at it to see why. Any other panel says "Too many values selected for Pod" and asks for nothing |
-| is empty | "No data", with "Pod has no values in this time range" |
-| could not be loaded | They ask for a value. Use **Retry** in the picker |
+| is empty                  | "No data", with "Pod has no values in this time range"                                                                                                                                                                                    |
+| could not be loaded       | They ask for a value. Use **Retry** in the picker                                                                                                                                                                                         |
 
 If the query of another variable uses such an All and the list is too long for it, that list is read for every value of the label, or not at
 all where that would mean something else. Its picker says so.
@@ -1776,22 +1777,22 @@ If their version has settings of a newer version of the app, yours can't be save
 
 ## Keys
 
-| Key | Where | What it does |
-|---|---|---|
-| **Shift+E** | a board, not while typing | Edit mode on; in Edit mode, Done |
-| **Shift+T** | a Board list, not in its search field | Show the rows as a table, and back |
-| **Return**, **Backspace** | **Add a tag** | Add the typed tags; in an empty field, remove the last tag |
-| **⌘S** / **Ctrl+S** | a board in Edit mode, anywhere | Save |
-| Arrows, **Shift**+arrows | **Move or resize** button | Move, resize |
-| **[**, **]**, **-**, **=** | anywhere but text fields and menus | Step the time window back and forward, zoom out and in |
-| **Escape** | a chart's crosshair, while dragging on the chart | Cancel the drag: the chart returns to where it was |
-| **Enter**, **Space** | a chart's crosshair, a focused log line, a stat's **Inspect** | [Inspect](#inspect-and-select) it |
-| **Escape** | anywhere on the board but text fields, menus and dialogs | Clear the selection, then close the Inspector |
-| **Shift+Enter**, **⌘/Ctrl+Enter** | the panel editor's PromQL or LogQL query | Run the query |
-| **Escape** | the panel editor's PromQL or LogQL query | Move to **Run query**; again: close the panel editor |
-| Arrows, then **Space** | a log panel's order options | Move between **Newest first** and **Oldest first**, then choose |
-| **Escape** | a log panel's **Filter lines** with text | Clear the filter; the focus stays in the field |
-| **Enter**, **Space** | a log panel's **Previous error**, **Next error** | Go to the error before or after the top of the list |
+| Key                               | Where                                                         | What it does                                                    |
+| --------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------- |
+| **Shift+E**                       | a board, not while typing                                     | Edit mode on; in Edit mode, Done                                |
+| **Shift+T**                       | a Board list, not in its search field                         | Show the rows as a table, and back                              |
+| **Return**, **Backspace**         | **Add a tag**                                                 | Add the typed tags; in an empty field, remove the last tag      |
+| **⌘S** / **Ctrl+S**               | a board in Edit mode, anywhere                                | Save                                                            |
+| Arrows, **Shift**+arrows          | **Move or resize** button                                     | Move, resize                                                    |
+| **[**, **]**, **-**, **=**        | anywhere but text fields and menus                            | Step the time window back and forward, zoom out and in          |
+| **Escape**                        | a chart's crosshair, while dragging on the chart              | Cancel the drag: the chart returns to where it was              |
+| **Enter**, **Space**              | a chart's crosshair, a focused log line, a stat's **Inspect** | [Inspect](#inspect-and-select) it                               |
+| **Escape**                        | anywhere on the board but text fields, menus and dialogs      | Clear the selection, then close the Inspector                   |
+| **Shift+Enter**, **⌘/Ctrl+Enter** | the panel editor's PromQL or LogQL query                      | Run the query                                                   |
+| **Escape**                        | the panel editor's PromQL or LogQL query                      | Move to **Run query**; again: close the panel editor            |
+| Arrows, then **Space**            | a log panel's order options                                   | Move between **Newest first** and **Oldest first**, then choose |
+| **Escape**                        | a log panel's **Filter lines** with text                      | Clear the filter; the focus stays in the field                  |
+| **Enter**, **Space**              | a log panel's **Previous error**, **Next error**              | Go to the error before or after the top of the list             |
 
 ## Limits
 

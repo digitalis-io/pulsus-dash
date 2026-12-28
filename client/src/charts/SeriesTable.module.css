@@ -222,6 +222,8 @@
 .beside {
   flex: 1 1 0;
   max-height: none;
+  /* The hidden name of a state stands past a value that is cut: no reason to scroll. */
+  overflow-x: hidden;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
@@ -232,6 +234,12 @@
 
 .beside th.numeric {
   width: calc(var(--space-12) * 2);
+}
+
+/* The label ends over the values' ends; the arrow is before it. */
+.beside .numeric .sortButton {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
 }
 
 .beside .seriesCell {
