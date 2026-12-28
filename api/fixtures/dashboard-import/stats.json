@@ -446,7 +446,6 @@
               "mode": "thresholds"
             },
             "thresholds": {
-              "mode": "absolute",
               "steps": [
                 {
                   "color": "blue",
