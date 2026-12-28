@@ -392,6 +392,47 @@ func TestSharedAreaLinks(t *testing.T) {
 	}
 }
 
+// Deleted boards that no rule links to don't count against what one move may take: nobody could get rid of them.
+func TestSharedAreaDeletedBoards(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newAreaEnv(t, c)
+			e.user = e.rc()
+			owner, err := store.Open(linkCtx(t), e.tdb.OwnerURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(owner.Close)
+			for i := range 4 {
+				uid := e.board(t, fmt.Sprint("b", i), core.PersonalFolder)
+				if i > 1 {
+					if err := e.boards.DeleteBoard(linkCtx(t), e.user, uid, 1); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			share := func(most int) (core.AreaShared, error) {
+				s := boards.New(owner, nil)
+				s.SetMoveMax(most)
+				var a core.AreaShared
+				err := owner.Tx(linkCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+					var err error
+					a, _, err = s.ShareLocalArea(ctx, tx)
+					return err
+				})
+				return a, err
+			}
+			var fe *core.FolderError
+			if _, err := share(1); !errors.As(err, &fe) || fe.Key != core.FolderMoveTooLarge {
+				t.Errorf("two live boards of one allowed: %v", err)
+			}
+			if a, err := share(2); err != nil || a.Boards != 2 {
+				t.Errorf("two live and two deleted boards of two allowed: %+v, %v", a, err)
+			}
+		})
+	}
+}
+
 // oneTeam reads the rules of one team; it may do everything else.
 type oneTeam struct {
 	authz.Roles

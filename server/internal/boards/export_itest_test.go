@@ -22,3 +22,6 @@ func (s *Service) SetNewUID(fn func() (string, error)) { s.newUID = fn }
 
 // SetAfterInsert sets the hook CreateBoard runs after its insert, before the link recompute (#579).
 func (s *Service) SetAfterInsert(fn func()) { s.afterInsert = fn }
+
+// SetMoveMax lowers what one move between the areas may take.
+func (s *Service) SetMoveMax(n int) { s.moveMax = n }

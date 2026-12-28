@@ -306,6 +306,8 @@ func TestSignInOnRefuses(t *testing.T) {
 		refused("two KEKs", "(KEK): n1, n2 lack another node's")
 		setNodes(t, tdb, goodNode("n1"), with(func(n *liveNode) { n.stats = map[string]any{"kekPrimary": "file#b", "kekExtra": []string{"file#a"}} }))
 		refused("one knows both", "(KEK): n1 lack another node's")
+		setNodes(t, tdb, goodNode("n1"), with(func(n *liveNode) { n.stats["publicURL"] = "http" }))
+		refused("people come over plain http", "server.public_url is http:// on n2")
 		setNodes(t, tdb, goodNode("n1"))
 		until := time.Now().Add(time.Hour)
 		for _, u := range []core.User{ada, ben} {
@@ -431,8 +433,15 @@ func TestLeaverBoards(t *testing.T) {
 		if got := storetest.QueryString(t, tdb.SuperURL, "SELECT actor_id::text || ' ' || request_id || ' ' || (diff->>'boards') || ' ' || (diff->>'folder') FROM audit_events WHERE action = 'user.boards_share' AND resource_id = $1", cleo.ID.String()); got != ada.ID.String()+" req-7 2 "+a.Folder {
 			t.Errorf("audit: %s", got)
 		}
-		if _, again, err := s.ShareBoards(itestCtx(t), as(ada), b, cleo.ID, off.Etag, ""); err != nil || again.Folder != "" {
-			t.Errorf("again: %+v %v", again, err)
+		// Somebody whose list is old is told, and with a new one that nothing is left; neither writes anything.
+		before = state()
+		if v.Etag == off.Etag {
+			t.Error("the user reads as before their boards went")
+		}
+		refuse("a second administrator with an old list", ada, cleo.ID, off.Etag, nil)
+		refuse("again", ada, cleo.ID, v.Etag, core.ErrNoPersonalBoards)
+		if after := state(); after != before {
+			t.Error("a second share or delete wrote something")
 		}
 
 		// Another comes back, works on, and leaves for good.
@@ -443,10 +452,12 @@ func TestLeaverBoards(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, n, err := s.DeleteBoards(itestCtx(t), as(ada), b, dora.ID, off.Etag, ""); err != nil || n != 1 {
-			t.Fatalf("delete: %d, %v", n, err)
+		gone, n, err := s.DeleteBoards(itestCtx(t), as(ada), b, dora.ID, off.Etag, "")
+		if err != nil || n != 1 || gone.Etag == off.Etag {
+			t.Fatalf("delete: %d, etag %d after %d, %v", n, gone.Etag, off.Etag, err)
 		}
-		if _, err := s.EditUser(itestCtx(t), as(ada), dora.ID, off.Etag, UserEdit{Active: ptr(true)}, ""); err != nil {
+		refuse("deleted again", ada, dora.ID, gone.Etag, core.ErrNoPersonalBoards)
+		if _, err := s.EditUser(itestCtx(t), as(ada), dora.ID, gone.Etag, UserEdit{Active: ptr(true)}, ""); err != nil {
 			t.Fatal(err)
 		}
 		if got := titles(treeOf(t, b, dctx, drc)); strings.Contains(got, "secret") || strings.Contains(got, "Mine") {
@@ -458,6 +469,60 @@ func TestLeaverBoards(t *testing.T) {
 		}
 		if n := storetest.QueryInt(t, tdb.SuperURL, "SELECT count(*) FROM audit_events WHERE action = 'user.boards_delete' AND diff->>'boards' = '1'"); n != 1 {
 			t.Errorf("%d audit events of the deletion", n)
+		}
+	})
+}
+
+// Boards that a leaver's last requests make while their area is being shared: each is in the shared folder with its earlier versions
+// remembered as private, or in an area of their own again. None is in Shared as if it always had been.
+func TestLeaverShareRace(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, ada, _ core.User) {
+		s := node(t, tdb.AppURL, Options{On: true})
+		b := boards.New(s.o.DB, nil)
+		setSwitch(t, tdb, true)
+		cleo := addUser(t, s, "cleo@example.org", "Cleo", core.RoleEditor, adaPass)
+		ctx, rc := request(t, s.o.Org, cleo)
+		storetest.Exec(t, tdb.SuperURL, "UPDATE users SET active = false WHERE id = $1", cleo.ID)
+		shared, made := 0, 0
+		for round := range 40 {
+			sub := folderIn(t, b, ctx, rc, "Sub", core.PersonalFolder)
+			boardIn(t, b, ctx, rc, "first", sub)
+			var wg sync.WaitGroup
+			errs := make([]error, 6)
+			for i := range errs {
+				wg.Go(func() {
+					time.Sleep(time.Duration(i*round%12) * time.Millisecond)
+					to := core.PersonalFolder
+					if i%2 == 0 {
+						to = sub
+					}
+					_, errs[i] = b.CreateBoardIn(ctx, rc, fmt.Appendf(nil, `{"title":"late %d","panels":[],"sections":[]}`, i), to)
+				})
+			}
+			time.Sleep(time.Duration(round%7) * time.Millisecond)
+			if _, a, err := s.ShareBoards(itestCtx(t), as(ada), b, cleo.ID, viewOf(t, s, ada, cleo.ID).Etag, ""); err != nil {
+				t.Fatalf("round %d: %v", round, err)
+			} else {
+				shared += int(a.Boards)
+			}
+			wg.Wait()
+			for i, err := range errs {
+				var fe *core.FolderError
+				switch {
+				case err == nil:
+					made++
+				case i%2 != 0 || !errors.As(err, &fe):
+					t.Fatalf("round %d: %v", round, err)
+				}
+			}
+			// One made in the folder once that is shared is a shared board from the start: its audit event says what it holds.
+			if n := storetest.QueryInt(t, tdb.SuperURL, `SELECT count(*) FROM boards b JOIN folders f ON f.id = b.folder_id WHERE f.owner_id IS NULL AND b.shared_version IS NULL
+				AND EXISTS (SELECT 1 FROM audit_events a WHERE a.action = 'board.create' AND a.resource_id = b.uid AND a.diff IS NULL)`); n != 0 {
+				t.Fatalf("round %d: %d boards made in Personal are in Shared as if they had always been", round, n)
+			}
+		}
+		if made == 0 || shared <= 40 {
+			t.Errorf("%d late boards, %d shared: nothing met", made, shared)
 		}
 	})
 }
