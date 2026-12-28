@@ -57,6 +57,10 @@ export const REQUIRED_STATES: readonly string[] = [
 
 const BOARD = '/t/:tenant/board/:uid + none ›';
 const onBoard = (k: string): string => `/t/:tenant/board/:uid + ${k}`;
+/** The stub's series: `f` of each, for the legend's swatches and their colours (#888). */
+const ofSeries = (f: (name: string) => string[]): string[] =>
+  ['0', '1', '2'].flatMap((n) => f(`stub_metric{series="${n}"}`));
+const COLOURS = ['Blue', 'Ochre', 'Green', 'Magenta', 'Teal', 'Coral', 'Violet', 'Olive'];
 
 /**
  * Keys a part's drains treat as done because an earlier part (`SINGLE_TEST_ORDER`) operates them,
@@ -212,6 +216,23 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Edit board"'),
     onBoard('none › button "Filter"'),
     onBoard('none › button "Share"'),
+    // The redundant-drain rule (#888): K7 ran past its 30-minute timeout once its drains reached the
+    // legend's swatches. It operates those on the board; their colours, those in the editor's
+    // preview and the rest here it leaves.
+    // Operated by K3.
+    ...ofSeries((n) => [
+      onBoard(`dialog "Edit panel" › button "Colour of ${n}"`),
+      ...COLOURS.map((c) => onBoard(`dialog "Colour of ${n}" › radio "${c}"`)),
+    ]),
+    onBoard('dialog "Sort by" › option "As answered"'),
+    onBoard('dialog "Unit" › option "Auto"'),
+    onBoard('dialog "Visualisation" › option "Line"'),
+    onBoard('dialog "Visualisation" › option "Stat"'),
+    onBoard('none › button "Display"'),
+    // Operated by K4 and K6.
+    onBoard('dialog "Visualisation" › option "Heatmap"'),
+    // Operated by K6.
+    onBoard('dialog "Visualisation" › option "Logs"'),
   ],
   K2: [
     // Drain failure after #67's L34 (in K3): a radio group's second option is no tab stop.
@@ -355,6 +376,8 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › checkbox "Save current time range"'),
     onBoard('none › checkbox "Save refresh and time zone"'),
     onBoard('none › textbox "Section 1 title"'),
+    // Operated by K7 (#888), whose drains open each one's colours.
+    ...ofSeries((n) => [onBoard(`none › button "Colour of ${n}"`)]),
     // Operated by K1 and K3.
     onBoard('none › link "Boards"'),
     onBoard('none › link "Open in Explore: Request rate"'),
