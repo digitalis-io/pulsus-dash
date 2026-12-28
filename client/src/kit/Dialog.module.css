@@ -199,6 +199,13 @@
   height: min(var(--size-dialog-editor-height), calc(100vh - var(--space-12)));
 }
 
+/* `sheet` (#888): a list beside its detail, 1080 × 720 px. */
+.sheetModal {
+  display: flex;
+  width: min(var(--size-dialog-editor-width) * 1.35, calc(100vw - var(--space-12)));
+  height: min(var(--size-dialog-editor-height), calc(100dvh - var(--space-12)));
+}
+
 /* `workspace` (owner decision 2026-12-01): the panel editor fills the viewport less 24 px a side
    (16 px on a small screen), at most 1600 px wide; the header and foot stay, the body takes the rest. */
 .workspaceModal {
@@ -212,12 +219,14 @@
 }
 
 @media (max-width: 719px) {
+  .sheetModal,
   .workspaceModal {
     width: calc(100vw - 2 * var(--size-dialog-workspace-inset-sm));
     max-width: none;
     height: calc(100dvh - 2 * var(--size-dialog-workspace-inset-sm));
   }
 
+  .sheetModal > .editor,
   .workspaceModal > .editor {
     padding: var(--space-4);
   }

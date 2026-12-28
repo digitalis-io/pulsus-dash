@@ -18,6 +18,7 @@ import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
+import { useFileDrop } from '../../kit/useFileDrop';
 import { usePageTitle } from '../../shell/PageTitle';
 import { PersonalMark } from '../../shell/PersonalMark';
 import { BOARD_LINK_STATE, NEW_BOARD_STATE, useBoards } from '../../shell/SidebarBoards';
@@ -42,6 +43,8 @@ const preloadDialogs = (): void => {
 
 const DIALOG_TITLES = {
   new: 'boards.newTitle',
+  import: 'boards.import',
+  report: 'boards.import',
   rename: 'boards.renameTitle',
   delete: 'boards.deleteTitle',
 } as const satisfies Record<BoardDialog['kind'], MessageId>;
@@ -71,6 +74,41 @@ export function BoardsPage() {
     void navigate(boardPath(board.uid), { state: NEW_BOARD_STATE });
   };
 
+  const add = (kind: 'new' | 'import', files?: readonly File[]): void => {
+    setNotice('');
+    const folder = { uid: ROOT_FOLDER, title: '', area: ROOT_FOLDER };
+    setOpen(kind === 'new' ? { kind, folder } : { kind, folder, ...(files && { files }) });
+  };
+  // Dashboard files that are dropped are offered for import (#888), unless a dialog is open.
+  useFileDrop((files) => {
+    if (mayWrite && document.querySelector('[role="dialog"]') === null) add('import', files);
+  });
+  const adders = mayWrite && (
+    <div className={cx(styles['header'])}>
+      <Button
+        onHoverStart={preloadDialogs}
+        onFocus={preloadDialogs}
+        onPress={() => {
+          add('import');
+        }}
+      >
+        <Icon name="import" />
+        {t('boards.import')}
+      </Button>
+      <Button
+        variant="primary"
+        onHoverStart={preloadDialogs}
+        onFocus={preloadDialogs}
+        onPress={() => {
+          add('new');
+        }}
+      >
+        <Icon name="plus" />
+        {t('boards.new')}
+      </Button>
+    </div>
+  );
+
   let body;
   if (boards.isPending)
     body = (
@@ -83,6 +121,7 @@ export function BoardsPage() {
     body = (
       <EmptyState title={t('boards.empty')}>
         <p className={cx(pages['muted'])}>{t('boards.emptyDetail')}</p>
+        {adders}
       </EmptyState>
     );
   } else {
@@ -175,22 +214,7 @@ export function BoardsPage() {
 
   return (
     <div className={cx(pages['page'])}>
-      <div className={cx(styles['header'])}>
-        {mayWrite && (
-          <Button
-            variant="primary"
-            onHoverStart={preloadDialogs}
-            onFocus={preloadDialogs}
-            onPress={() => {
-              setNotice('');
-              setOpen({ kind: 'new', folder: { uid: ROOT_FOLDER, title: '', area: ROOT_FOLDER } });
-            }}
-          >
-            <Icon name="plus" />
-            {t('boards.new')}
-          </Button>
-        )}
-      </div>
+      {boards.data?.items.length !== 0 && adders}
       <p role="status" aria-label={t('boards.status')} className={cx(styles['notice'])}>
         {notice}
       </p>
@@ -202,6 +226,7 @@ export function BoardsPage() {
         <LazyDialog
           loader={boardDialogsLoader}
           title={t(DIALOG_TITLES[open.kind])}
+          size={open.kind === 'import' ? 'sheet' : 'default'}
           failed={t('lazy.failed')}
           onClose={close}
           props={{

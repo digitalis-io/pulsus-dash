@@ -252,3 +252,7 @@
 .trash2 {
   mask-image: url('../icons/trash-2.svg');
 }
+
+.import {
+  mask-image: url('../icons/import.svg');
+}

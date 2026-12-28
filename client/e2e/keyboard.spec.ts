@@ -225,6 +225,7 @@ async function shellLoops(s: Script): Promise<void> {
       'button "Refresh now"',
       'button "Auto-refresh interval: Off"',
       'button "AA, user menu: Ada Admin"',
+      'button "Import dashboards…"',
       'button "New board"',
       'link "Service overview" #2',
     ];
@@ -988,6 +989,10 @@ async function chrome(s: Script, url: string): Promise<void> {
     await s.on('button "Cancel"');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
+  await s.menuItem('button "New board or folder"', 2);
+  await expect(page.getByRole('dialog', { name: 'Import dashboards' })).toBeVisible();
+  await s.on('button "Cancel"');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // Sidebar toggle. Collapsed: the org-initial tenant badge (named apart from the expanded
   // button). Item 0 is the current tenant, so choosing it does not navigate.

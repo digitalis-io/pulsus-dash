@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-12-26 |
+| **Version** | 1.15-rc · 2026-12-27 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -443,7 +443,9 @@ panels map to equivalents, the unknown one becomes a Table, and the report lists
 
 *As built (#888, [ADR-0091](../adr/0091-one-dashboard-converter-in-the-client.md)):* a panel is exact, approximated or missing, and one
 whose number, state or selection may differ is never exact. The report stays with the board. A second import of the same source is
-recognised; a replace never touches a board that somebody has edited since. The command line comes first, the upload screen after it.
+recognised; a replace never touches a board that somebody has edited since. The screen offers
+importing wherever a board is made, shows the report before anything is written, and can take an import back until it is closed; the command
+line has the same rules.
 
 #### SRF-026 — Board library
 **MUST** · M-UI5 · Engineer, SRE, NOC
@@ -1193,6 +1195,7 @@ release and in the team channel.
 | 1.12-rc | 2026-12-17 | #754 (owner, 2026-12-17): SRF-058 links a PagerDuty or JSM Operations incident; Opsgenie is end of sale |
 | 1.13-rc | 2026-12-25 | #847: SRF-018 and R7 name the wheel zoom's modifier over a viewport as [03](03-interaction-model.md) §4.1 does (#324) |
 | 1.14-rc | 2026-12-26 | #877: SRF-026 deleting a folder moves what it holds up |
+| 1.15-rc | 2026-12-27 | #888 part B: SRF-025 as built: the screen, offered wherever a board is made |
 
 ## Resolved during formalisation
 

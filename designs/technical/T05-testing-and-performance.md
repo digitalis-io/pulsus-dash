@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.211-rc · 2026-12-28 |
+| **Version** | 1.212-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1144,6 +1144,11 @@ the merge train), nightly (release blocker).
 | `unit:import-drawn` | #888: `import/drawn.test.ts`: every panel of the fixtures, and every kind of the source with every kind of answer, is drawn by `panelView` without a message | PR | yes |
 | `unit:import-exactness` | #888: `import/exactness.test.ts`, `import/links.test.ts`: what may differ is never exact, case by case; no credential of a link or a query in the board or the report; hostile files end in time | PR | yes |
 | `unit:import-command` | #888: `scripts/import-boards.test.ts`: a dry run writes nothing; a stopped run goes on without a board twice; replace and undo leave edited boards alone | PR | yes |
+| `unit:import-dialog` | #888: `pages/import/ImportDialog.test.tsx`: what becomes of each panel before anything is written; retry after a lost answer makes no copy; Undo and replace leave an edited board alone; a file's texts are texts; a file that takes the worker too long is given up | PR | yes |
+| `unit:import-ways-in` | #888: importing from New board with its folder, by a drop on the Boards page, and not without the right to write | PR | yes |
+| `unit:import-run` | #888: `pages/import/importRun.test.ts`: a known board only with a choice; a file counts once; the limits of a conversion; a report is read as foreign text | PR | yes |
+| `e2e:import` | #888: `e2e/import.spec.ts`: every way in; the import, Undo and the later report with the keyboard; the largest file doesn't hold up the page; axe in both themes; `e2e:import-http` the same rules through the BFF and PostgreSQL | PR | yes |
+| `golden:import` | #888: the dialog empty, with files, after the import and narrow, in both themes | PR | yes |
 | `itest:area-confirm` | #879: A move to Personal is refused with the counts, and `hidden` for rules the mover can't read; nothing is written; with `confirm` it moves; the other direction never asks | PR | yes |
 | `itest:area-history` | #879: `shared_version` is the head at the move to Shared, for a board and for a folder's boards, also beside a save | PR | yes |
 | `itest:personal-alerts` | #879: Links to personal boards are `boardMissing`, and hold again after the board's return; the rules of a moved folder go to the root with versions unchanged; import, options and export know no personal folder | PR | yes |
@@ -2025,6 +2030,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.212-rc | 2026-12-28 | #888 part B: §7.1 adds `unit:import-dialog`, `unit:import-ways-in`, `unit:import-run`, `e2e:import` and `golden:import` |
 | 1.211-rc | 2026-12-28 | #60 part D: §7.1 adds the gates of the Users page, `itest:users-api`, `unit:users-page`, `e2e:users-page` and `golden:users` |
 | 1.210-rc | 2026-12-27 | #888 part A3a: §7.1 adds `e2e:panel-no-data` |
 | 1.209-rc | 2026-12-27 | #888 part A3d: §7.1 adds `unit:rule-data-interval`, `unit:rules-skipped`, `itest:rule-spec-version` and `itest:rule-spec-old-binary`; `unit:log-step` a least step, `unit:plan-parity` the data interval |

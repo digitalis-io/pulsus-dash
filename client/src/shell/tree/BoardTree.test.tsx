@@ -167,7 +167,14 @@ describe('unit:board-tree-keys', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((x) => x.textContent),
-    ).toEqual(['New board here', 'New folder here', 'Rename', 'Move to…', 'Delete…']);
+    ).toEqual([
+      'New board here',
+      'New folder here',
+      'Import dashboards here…',
+      'Rename',
+      'Move to…',
+      'Delete…',
+    ]);
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(focused()).toBe('Shop');

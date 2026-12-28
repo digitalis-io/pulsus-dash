@@ -5,6 +5,9 @@ import type { Loss } from './moves';
 export type TreeAsk =
   | { readonly kind: 'newBoard'; readonly parent: ParentNode }
   | { readonly kind: 'newFolder'; readonly parent: ParentNode }
+  | { readonly kind: 'import'; readonly parent: ParentNode }
+  /** What an import made of the board (#888). */
+  | { readonly kind: 'importReport'; readonly node: BoardNode }
   | { readonly kind: 'renameFolder'; readonly node: FolderNode }
   | { readonly kind: 'deleteFolder'; readonly node: FolderNode }
   | { readonly kind: 'renameBoard'; readonly node: BoardNode }

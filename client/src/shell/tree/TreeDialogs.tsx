@@ -410,10 +410,26 @@ export function TreeDialogs(p: TreeDialogsProps) {
           }}
         />
       );
+    case 'import':
+      return (
+        <BoardDialogs
+          open={{ kind: 'import', folder: chosen(ask.parent) }}
+          tenant={tenant}
+          onClose={onClose}
+        />
+      );
     default:
       return (
         <BoardDialogs
-          open={{ kind: ask.kind === 'renameBoard' ? 'rename' : 'delete', board: ask.node }}
+          open={{
+            kind:
+              ask.kind === 'renameBoard'
+                ? 'rename'
+                : ask.kind === 'deleteBoard'
+                  ? 'delete'
+                  : 'report',
+            board: ask.node,
+          }}
           tenant={tenant}
           onClose={onClose}
           onGone={() => {

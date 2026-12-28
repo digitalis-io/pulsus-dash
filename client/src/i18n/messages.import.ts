@@ -5,7 +5,7 @@
 import type { NoteCode } from '../import/report';
 
 export const importMessages: Readonly<Record<NoteCode, string>> = {
-  memberType: 'The file has something else than expected at "{member}"; it was left out',
+  memberType: 'The file has something unexpected at “{member}”, which was left out',
   boardLinks: 'Links of the board are not carried over ({count}): {links}',
   linkCredentials: 'A user, a password or a token in a link was taken out',
   boardAnnotations: 'Annotation queries are not carried over ({count}): {queries}',
@@ -23,25 +23,25 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   tabs: 'Tabs became sections, one below the other',
   repeatCopy: 'A saved copy of a repeated panel was left out: {title} ({id})',
   boardPart: 'The board has more panels than one can hold; this is part {part} of {parts}',
-  boardMember: '"{member}" was refused and left out ({error})',
+  boardMember: '“{member}” was refused and left out ({error})',
 
-  otherKind: 'The kind "{kind}" does not exist here; its queries are shown as a table',
+  otherKind: 'There are no {kind} panels here, so its queries are shown as a table',
   kindChanged:
-    'A "{kind}" can’t draw what the query answers with here; the panel is of the kind "{to}", without its columns and other settings',
-  noPanel: 'The kind "{kind}" does not exist here, and the panel has no query',
-  sqlOnly: 'A "{kind}" panel of {what} queries has no equivalent; its queries are kept as text',
-  libraryPanel: 'The shared panel "{name}" is not in the file; only its name is',
-  variableMissing: 'The variable ${name} has no value to write into the query',
-  refused: 'The converted panel was refused ({error}); its queries are kept as text',
+    'A panel for {kind} can’t draw what this query answers with, so it became a panel for {to}, without its columns and other settings',
+  noPanel: 'There are no {kind} panels here, and this one has no query to keep',
+  sqlOnly: '{what} can’t run here. The query is kept as text',
+  libraryPanel: 'This is the shared panel “{name}”, and the file has only its name',
+  variableMissing: 'The variable ${name} has no value that could be written into the query',
+  refused: 'The converted panel was refused ({error}), so its queries are kept as text',
   empty: 'The panel has no query',
-  logSelector: 'The log query {ref} selects every stream now, which the store of logs refuses',
+  logSelector: 'The log query {ref} would now read every stream, which the store of logs refuses',
   languagesSplit: 'Metric and log queries of one panel became panels of their own',
-  panelTime: 'The panel’s own time ({time}) is not kept: it shows the time of the board',
+  panelTime: 'The panel has a time of its own ({time}); here it shows the time of the board',
   panelDescription: 'The description is not shown: {text}',
   panelLinks: 'Links are not carried over: {titles}',
   panelAlert: 'The alert rule of the panel is not imported: {name}',
   titleVariable: 'The title keeps the text of the variable: {names}',
-  transformation: 'The transformation "{id}" is not carried out',
+  transformation: 'The source reshapes the data with “{id}”, which is not done here',
   repeat: 'Not repeated for each value of {name}: one panel shows all that is picked',
   repeatTotal: 'The query adds up the values of {name}: it is one total instead of one per value',
   repeatSame: 'Not repeated for each value of {name}, which its queries do not use',
@@ -53,17 +53,19 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   boardList: 'Board list: {notes}',
 
   unit: 'The unit {unit} is shown as "{shown}"',
-  unitTime: 'The unit {unit} is not kept: the raw number is shown instead of a time',
+  unitTime: 'The unit {unit} doesn’t exist here, so the raw number is shown instead of a time',
   decimals: 'The number of decimals ({decimals}) is not kept on this kind',
   noValue: 'The text for no data is not kept on this kind: {text}',
-  mappings: 'Texts for values are not kept ({count}): the number is shown',
+  mappings: 'The source shows texts for some values ({count}); here the numbers are shown',
   fixedColour: 'Colours of its own are not kept',
   colourByValue: 'Colours by value are not kept ({mode})',
   thresholdColours: 'A colour that stands for no state counts as healthy',
   thresholdDefault:
-    'The file has no thresholds; some releases of the source then warn from 80 on, here nothing is coloured',
-  thresholdsConstant: 'One trouble colour for every value is not kept',
-  thresholdsMixed: 'The states do not only rise or only fall with the value: some are not shown',
+    'The file sets no thresholds. Some releases of the source then warn from 80 on; here nothing is coloured',
+  thresholdsConstant:
+    'The source shows every value in one trouble colour; here nothing is coloured',
+  thresholdsMixed:
+    'The states don’t only rise or only fall with the value, so some of them are not shown',
   thresholdsDropped:
     'The thresholds were left out: they would have shown a healthy value as trouble, or have no scale',
   thresholdsPercent: 'Thresholds in percent were turned into values',
@@ -71,10 +73,10 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   thresholdsRange: 'The thresholds were left out: a value is out of range',
   thresholdZero: 'A threshold at 0 is just below 0 here: tiny negative values may be missed',
   thresholdBand: 'The band of a threshold may be drawn up to its edge',
-  lineOption: 'Not kept: {what}',
-  settingValues: 'Not kept, and what is shown may differ: {what}',
+  lineOption: 'This setting is not kept: {what}',
+  settingValues: 'These settings are not kept, so what is shown may differ: {what}',
   thresholdsUnread: 'This kind is not coloured by thresholds here',
-  barsField: 'The bars are not laid out by the field "{field}": there is one for each series',
+  barsField: 'The source has a bar for each value of “{field}”; here there is one for each series',
   tableRows:
     'The query gives a table, of which the source may show one row; here each series has a value',
   axisOption: 'The axis setting is not kept: {what}',
@@ -85,31 +87,32 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   overrideDropped: 'Settings of single series are not kept ({count}): {what}',
   overrideValues:
     'Settings of single series that change what is shown are not kept ({count}): {what}',
-  overrideMatcher: 'Settings for series chosen by "{matcher}" are not kept',
+  overrideMatcher: 'Settings for the series chosen by “{matcher}” are not kept',
   overridesCut: 'A panel has 32 overrides at most; {count} were left out',
-  reducer: 'The calculation "{reducer}" does not exist here: the last value is shown',
-  reducerPoints: '"{reducer}" is over the points of the query, whose number depends on the step',
+  reducer: 'The source shows a value worked out as “{reducer}”; here it is the last value',
+  reducerPoints:
+    '“{reducer}” is worked out over the points of the query, and their number depends on the step',
   allValues: 'The panel showed every row; here it shows one value for each series',
-  fieldFilter: 'The panel showed only the fields "{fields}"; here it shows all',
-  statOption: 'Not kept: {what}',
+  fieldFilter: 'The source shows only the fields “{fields}”; here all are shown',
+  statOption: 'This setting is not kept: {what}',
   gaugeScale: 'The file has no minimum or maximum: the scale may differ',
   heatmapRaw:
     'A heatmap here needs series with the label "le", where the source can make the buckets itself; without them its series are lines',
   statusHistory:
     'A status history is drawn as a state timeline: neighbours of one state are joined',
   stateColours: 'States may be coloured otherwise at an edge or without a text: {what}',
-  histogramOption: 'Not kept: {what}',
+  histogramOption: 'This setting of the histogram is not kept: {what}',
   barsBySeries: 'The bars are one for each series, which the source may order or group otherwise',
-  pieOption: 'Not kept: {what}',
-  logOption: 'Not kept: {what}',
+  pieOption: 'This setting is not kept: {what}',
+  logOption: 'This setting is not kept: {what}',
 
   hiddenQuery: 'A hidden query was left out ({ref})',
   hiddenShown: 'The hidden query {ref} is shown, since an expression uses it',
-  queryDropped: 'The query {ref} ({lang}) has no place in this panel and was left out',
+  queryDropped: '{lang} can’t run in this panel, so the query {ref} was left out',
   queryCredentials:
     'A user, a password or a token in a query was taken out: it may find something else, or nothing',
   textLeftOut:
-    'A query of a source of the type {type} was left out as a whole, since it may hold a password or a token',
+    'A query of a source of the type “{type}” was left out as a whole, since it may hold a password or a token',
   settingCredentials:
     'A user, a password or a token was taken out of a setting: what it chooses by that name is not found',
   expression: 'The expression "{text}" matches the series of both sides by all their labels',
@@ -129,7 +132,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
     'The minimum step {step} is not kept: on short ranges the window differs from the source’s',
   logWindow: 'The window $__rate_interval of a log query may be another one than in the source',
   logStep: 'The step of the log query is not kept, and its text uses the step',
-  minStepUnsure: 'The minimum step "{step}" is not fixed, and the query text uses the step',
+  minStepUnsure: 'The minimum step “{step}” is not fixed, and the query uses the step',
   maxPoints:
     'The panel asks for {points} points at most, which is not kept, and the query text uses the step',
   languageGuess: 'The file does not say what the query {ref} asks: it may be of logs or of metrics',
@@ -150,7 +153,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
 
   columnNames: 'Column names are not kept: {names}',
   columnUnits: 'The columns have different units and are shown without one: {units}',
-  columnOption: 'Not kept: {what}',
+  columnOption: 'This setting is not kept: {what}',
   columnThresholds: 'Colours of single columns are not kept: {columns}',
   joinKey: 'Rows are joined by {labels}: the source joins by the first alone',
   joinLost: 'Label columns that are not shown: {labels}',
@@ -182,8 +185,8 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   varFilter: 'The filter {regex} is part of the query now',
   varFilterDropped: 'The filter {regex} can’t be carried over: the list is longer',
   varQuery: 'Lists the values of the label over the whole time range, not of one moment: {query}',
-  varForeign: 'Its values come from a source of the type {type}, which is not asked here',
-  varText: 'A text box is fixed to its saved text: "{value}"',
+  varForeign: 'Its values come from a source of the type “{type}”, which is not asked here',
+  varText: 'It was a text box, and is now fixed to its saved text “{value}”',
   varRegexValues: 'Values with characters of a regular expression match as plain text here',
   varRegexWritten: 'Its value is a regular expression and is written into the queries: {value}',
   varNames: 'The names of its values are not kept, the values are shown',
@@ -191,17 +194,70 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   varRenamed: '{name} is called {to} here',
   varTooMany: 'The board has more than 32 variables: its value is written in ({value})',
   varCut: 'The list has {count} values and was cut to {max}',
-  varKind: 'A variable of the kind "{kind}" does not exist here',
+  varKind: 'Variables of the kind “{kind}” don’t exist here',
 };
+
+/** The kinds of panels by the names that people know them by. */
+const KINDS: Readonly<Record<string, string>> = {
+  timeseries: 'lines over time',
+  graph: 'lines over time',
+  line: 'lines',
+  stat: 'single values',
+  singlestat: 'single values',
+  gauge: 'gauges',
+  bargauge: 'bar gauges',
+  barchart: 'bars',
+  histogram: 'histograms',
+  piechart: 'pies',
+  pie: 'pies',
+  table: 'tables',
+  'table-old': 'tables',
+  logs: 'log lines',
+  heatmap: 'heatmaps',
+  'state-timeline': 'states over time',
+  'status-history': 'states over time',
+  stateTimeline: 'states over time',
+};
+/** What a query is of, as the start of a sentence. */
+const QUERIES: Readonly<Record<string, string>> = {
+  promql: 'A query of metrics',
+  logql: 'A query of logs',
+  sql: 'SQL queries',
+  traces: 'Queries of traces',
+  profiles: 'Queries of profiles',
+  expression: 'Expressions over other queries',
+  other: 'Queries of this source',
+  unknown: 'Queries of a source that is not known here',
+};
+const nameIn = (names: Readonly<Record<string, string>>, k: string): string | undefined =>
+  Object.hasOwn(names, k) ? names[k] : undefined;
+
+/** An argument as it reads in a sentence. */
+function inWords(code: NoteCode, name: string, v: string | number): string {
+  const s = String(v);
+  if (code === 'kindChanged') return nameIn(KINDS, s) ?? `“${s}”`;
+  if ((code === 'otherKind' || code === 'noPanel') && name === 'kind') return `“${s}”`;
+  if ((code === 'queryDropped' && name === 'lang') || (code === 'sqlOnly' && name === 'what'))
+    return s
+      .split(', ')
+      .map((k) => nameIn(QUERIES, k) ?? 'Queries of this source')
+      .map((x, i) => (i === 0 || x.startsWith('SQL') ? x : x.charAt(0).toLowerCase() + x.slice(1)))
+      .join(' and ');
+  return s;
+}
 
 /** The text of a note. */
 export function noteText(n: {
   readonly code: NoteCode;
   readonly args?: Readonly<Record<string, string | number>>;
 }): string {
-  return importMessages[n.code].replace(/\{(\w+)\}/g, (whole, k: string) =>
-    String(n.args?.[k] ?? whole),
-  );
+  // A report of a newer version may have codes that this one doesn't know.
+  const known = Object.hasOwn(importMessages, n.code);
+  const text = known ? importMessages[n.code] : `Something differs from the file (${n.code})`;
+  return text.replace(/\{(\w+)\}/g, (whole, k: string) => {
+    const v = n.args?.[k];
+    return v === undefined ? whole : inWords(n.code, k, v);
+  });
 }
 
 /** Why a file can't be read. */

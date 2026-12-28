@@ -29,14 +29,40 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 | `links.ts` | links without users, passwords and tokens |
 | `options.ts`, `fieldConfig.ts`, `thresholds.ts`, `units.ts`, `tables.ts` | the parts of a panel |
 | `layout.ts` | 24 columns and rows of 38 px as 12 columns and rows of 52 px |
-| `convert.ts` | the board; its check and repair; `CONVERTER` |
-| `report.ts` | the notes and their ranks, verdicts, the report's limit. The texts are in `i18n/messages.import.ts` |
+| `convert.ts` | the board; its check and repair |
+| `report.ts` | `CONVERTER`; the notes and their ranks, verdicts, the report's limit. The texts are in `i18n/messages.import.ts` |
+| `jobs.ts` | from a file to the boards of a run, with the questions about variables |
+| `importer.worker.ts`, `importerClient.ts` | the converter in a worker, and the page's side of it |
 | `run.ts` | import, replace and undo against the boards API, for the command line and the screen |
 | `command.ts`, `scripts/import-boards.ts` | the command line; the script has its files and terminal |
 
 `convertBoard` never throws. What it makes passes `checkBoardSpec`: a panel that is refused becomes a text with its queries, a
 variable that is refused is given up, another member goes, each with a note. A file with more than 200 panels or 50 sections gives
 several boards, "Title (1)", "Title (2)", …; the key of the second is `<key>#2`.
+
+## The screen
+
+`pages/import/` (#888 part B) is loaded on demand by `BoardDialogs`, so every place that can open New board can open it: the dialog
+`{ kind: 'import', folder, files? }`.
+
+| Module | What it does |
+|---|---|
+| `importRun.ts` | `ImportRun`: the files, what became of each, the runs and Undo, without React |
+| `ImportDialog.tsx`, `ImportList.tsx`, `ImportDetail.tsx` | the dialog, the list, one dashboard |
+| `ImportReport.tsx`, `BoardMap.tsx` | the report and the small board, also for `BoardReportDialog.tsx` (a board's menu, `GET /boards/{uid}/import`) |
+| `text.ts`, `i18n/messages.importScreen.ts` | its words, and failures in words |
+
+**The rules are `run.ts`'s, for both.** It gives a reason as a `code` for the screen and as a text for the command line. The screen's requests go
+through `Api.raw`, so the session's gate holds them as any other call; the stub answers them in `api/stub/imports.ts`.
+
+**A run and its record.** `RunRecord` holds what a run made. `pending` is the request that is out; if it never gets an answer and the run goes on, it
+moves to `lost`. When the run is tried again, `importAll` first looks for what these made: it isn't made twice, and goes into the record as `unsure`, so
+that Undo names it. The record has the folder and version of each board: Undo keeps one where either is another now. The screen keeps the record in memory while the dialog is open; the command writes it to the run file.
+
+**The worker.** It converts one file at a time and asks the page for variables' values, so it sends no request. A file that takes it more than
+`CONVERT_MS` (30 s, without the server's time) costs that file: the worker is ended and the next file gets a new one. Its questions may take
+`ASK_ALL_MS` in all; the rest counts as not answered. A question
+that had no answer is asked once more when the board is imported.
 
 ## An untrusted file
 

@@ -33,10 +33,11 @@ export interface ModalDialogProps {
   /**
    * `wide`: most of the viewport (a full-screen panel). `editor`: a fixed-size editing window,
    * 800 × 720 px, capped to the viewport less 24 px a side; it neither moves nor resizes.
+   * `sheet`: a list beside its detail (the import dialog), 1080 × 720 px, capped the same way.
    * `workspace`: the panel editor's working window (owner decision 2026-12-01), nearly the whole
    * viewport: 24 px from each edge (16 px on a small screen), at most 1600 px wide.
    */
-  size?: 'default' | 'wide' | 'editor' | 'workspace';
+  size?: 'default' | 'wide' | 'editor' | 'sheet' | 'workspace';
   /**
    * The element the dialog zooms open from and closes back to (#282), read when it opens. Omitted:
    * the element last pressed (the trigger), else the focused one, else the viewport centre.
@@ -158,9 +159,11 @@ export function ModalDialog({
             ? styles['wideModal']
             : size === 'editor'
               ? styles['editorModal']
-              : size === 'workspace'
-                ? styles['workspaceModal']
-                : undefined,
+              : size === 'sheet'
+                ? styles['sheetModal']
+                : size === 'workspace'
+                  ? styles['workspaceModal']
+                  : undefined,
           material === 'glass' ? styles['glass'] : undefined,
         )}
       >
@@ -168,11 +171,7 @@ export function ModalDialog({
           ref={busyRef}
           className={cx(
             styles['dialog'],
-            size === 'wide'
-              ? styles['wide']
-              : size === 'editor' || size === 'workspace'
-                ? styles['editor']
-                : undefined,
+            size === 'wide' ? styles['wide'] : size === 'default' ? undefined : styles['editor'],
           )}
         >
           <Heading slot="title" className={cx(styles['title'])}>

@@ -45,6 +45,7 @@
  * anything but an array adds none. HTTP builds compile these hooks out.
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
+import type { StubImports } from './stub/imports';
 import type { StubContacts } from './stub/contacts';
 import type { StubUsers } from './stub/users';
 import type { StubEvents } from './stub/events';
@@ -527,6 +528,7 @@ export class StubApi implements Api {
   private readonly folders: StubFolders;
   private readonly now: () => number;
   private rulesStore: Promise<StubRules> | null = null;
+  private imports: Promise<StubImports> | null = null;
   private contactsStore: Promise<StubContacts> | null = null;
   private usersStore: Promise<StubUsers> | null = null;
   private routingStore: Promise<StubRouting> | null = null;
@@ -636,6 +638,14 @@ export class StubApi implements Api {
       this.folders.place(board.uid, folder);
       return structuredClone(board);
     });
+  }
+
+  /** The routes of the importer (#888), over this stub's boards. */
+  async raw(request: Request): Promise<Response> {
+    this.imports ??= import('./stub/imports').then(
+      (m) => new m.StubImports(this, this.seed.session.defaultTenant, this.now),
+    );
+    return (await this.imports).answer(request);
   }
 
   getBoardTree(tenant: string, signal?: AbortSignal): Promise<BoardTree> {

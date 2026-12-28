@@ -1,12 +1,48 @@
 # Importing dashboards
 
-You can bring dashboards from another tool to PulsusIX: export them there as JSON, and import the files here with a
-command. This page is for the person who does that. How the conversion works inside is in
+You can bring dashboards from another tool to PulsusIX: export them there as dashboard files, and import these here, on the
+screen or with a command. This page is for the person who does that. How the conversion works inside is in
 [the dashboard importer](../client/import.md).
 
 The importer reads the common open dashboard format in every age of it: files with rows, files with a grid, and the
 newest one with elements and tabs. A file may be the dashboard alone or an answer of the other tool's API, which also has
 the folder.
+
+**Is it a dashboard file?** Its name ends in `.json`, and its first lines or its end have names like `"panels"`, `"schemaVersion"`, `"templating"` and `"uid"`; the
+newest form has `"elements"` and `"layout"`. You get it from the export of a dashboard. A file that
+isn't one is named as "Not a dashboard file", and nothing happens.
+
+## On the screen
+
+**Import dashboards…** stands wherever a board is made: under **+** beside **Boards** in the menu, in the menu of an area or a folder
+(**Import dashboards here…**), beside **New board** on the Boards page, and as a line in the **New board** dialog. You can also
+drop files anywhere on the Boards page. You need the role Editor.
+
+1. **Add files.** Drop them, choose them, or paste the text of one (**Ctrl+V** anywhere in the dialog). At most 200 files and 64 MB at a time. Files that
+   lie in a folder: open the folder and choose the files in it.
+2. **Look.** On the left are the dashboards, on the right is what becomes of the chosen one: the board in small, and its panels by
+   what they will be ([reading the report](#reading-the-report)). A press on a panel in the small board goes to its line. **Nothing is written up to here.**
+3. **Choose.** **Into** is the folder; **Keep the files' folders** makes the folders that the files name in it. You can change a title, and untick what you don't want.
+4. **Import.** Boards are made one after another. **Stop** ends after the board at hand. What failed says why, and **Try again** goes on with
+   it; it first looks whether the board was made after all, so there is no second copy.
+
+**Undo import** takes back what you have imported in this dialog, until you close it. It first says what goes and what stays: a board
+that somebody has edited, moved or replaced since, or that an alert rule uses, stays, and so does a folder with something else in it. If the server
+never answered for a board and one like it is found, it is named as "May be of this import" before anything is deleted. What the server
+doesn't answer for stays and is named; press **Undo import** again to go on.
+
+**Imported before?** Such a board isn't ticked, and you choose: **Skip**, **Replace** (a new version of the board, which keeps its title, its folder and
+its earlier versions) or **Import again** (a second board). **A board that anybody has edited or moved since its import can't be
+replaced.** Shared and Personal are apart: a board in one isn't found from the other.
+
+**Import report** in a board's menu in the sidebar shows the report again later, with a line when the board has been changed since.
+
+If your session ends in the middle, sign in again on the page: the import goes on. The browser asks before you close or reload the page
+while files are ready, an import runs or can be undone.
+
+With the keyboard, the list is one Tab stop: **↑** and **↓** choose, **Space** ticks, **Enter** goes to the report and **Delete** takes a file off the list.
+
+The files are read in your browser and are not kept. The server gets the boards and their reports.
 
 ## The command
 
@@ -70,8 +106,11 @@ npm run import-boards -- --undo ~/import/import-1a2b3c4d.json        # says what
 npm run import-boards -- --undo ~/import/import-1a2b3c4d.json --yes  # does it
 ```
 
-It deletes the boards that the run made, then the folders it made that are empty. It keeps, and names, boards that were edited
+It deletes the boards that the run made, then the folders it made that are empty. It keeps, and names, boards that were edited, moved or replaced by another import
 since, boards with an alert rule (or whose rules it can't read), and boards that the run only replaced.
+
+A run file from before December 2026 doesn't say where its boards were made. Only boards in a folder that the run made are deleted
+with it; the others are kept and named, since nobody can tell whether they were moved.
 
 A directory's own output (`*.board.json`, `*.report.json`, run files) isn't read as dashboards.
 

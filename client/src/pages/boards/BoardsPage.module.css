@@ -1,7 +1,13 @@
 /* The board list (plan #61 Part B §4.5). */
 .header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.header > * {
+  flex: none;
 }
 
 .notice {
@@ -118,4 +124,18 @@ td.name {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+/* Another way to a board, below the form. */
+.instead {
+  margin: 0;
+  padding-top: var(--space-2);
+  border-top: var(--border-hairline) solid var(--hairline);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.instead > button {
+  padding: 0 var(--space-1);
+  color: var(--accent);
 }

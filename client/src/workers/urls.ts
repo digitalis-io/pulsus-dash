@@ -8,11 +8,12 @@
  * `engine/wasm/workerUrls.ts` instead, and `ci:worker-allowlist` keeps the two lists disjoint.
  */
 import backtest from '../alerts/sim/backtest.worker.ts?worker&url';
+import importer from '../import/importer.worker.ts?worker&url';
 import table from '../vis/table/table.worker.ts?worker&url';
 import histogram from '../vis/transforms/histogram.worker.ts?worker&url';
 
 /** Each application worker's script URL of this build, by name. */
-export const APP_WORKERS = { table, histogram, backtest } as const satisfies Readonly<
+export const APP_WORKERS = { table, histogram, backtest, importer } as const satisfies Readonly<
   Record<string, string>
 >;
 

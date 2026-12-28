@@ -746,6 +746,10 @@ export class HttpApi implements Api {
     return toBoard(required(b));
   }
 
+  raw(request: Request, ms?: number): Promise<Response> {
+    return this.gate === undefined ? fetch(request) : this.gate.fetch(request, ms);
+  }
+
   async getBoardTree(tenant: string, signal?: AbortSignal): Promise<BoardTree> {
     this.checkTenant(tenant);
     const init = signal === undefined ? {} : { signal };

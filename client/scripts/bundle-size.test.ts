@@ -33,6 +33,8 @@ const LAZY = [
   ['src/shell/TimeRangeDialog.tsx', 'assets/TimeRangeDialog-x.js'],
   ['src/shell/tree/BoardTree.tsx', 'assets/BoardTree-x.js'],
   ['src/shell/tree/TreeDialogs.tsx', 'assets/TreeDialogs-x.js'],
+  ['src/pages/import/ImportDialog.tsx', 'assets/ImportDialog-x.js'],
+  ['src/pages/import/BoardReportDialog.tsx', 'assets/BoardReportDialog-x.js'],
   ['src/pages/board/BoardGrid.tsx', 'assets/BoardGrid-x.js'],
   ['src/widgets/text/TextMarkdown.tsx', 'assets/TextMarkdown-x.js'],
   // The geomap host and scene (plan #234 Part 3 §4.8).

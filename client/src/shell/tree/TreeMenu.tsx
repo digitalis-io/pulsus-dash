@@ -6,6 +6,7 @@ import { Icon, type IconName } from '../../kit/Icon';
 import { Menu, MenuItem, MenuSection } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { noteZoomOrigin } from '../../kit/zoomOrigin';
+import { useQuery } from '@tanstack/react-query';
 import { useStarred } from '../SidebarBoards';
 import type { TreeAsk } from './asks';
 import { FolderGlyph } from './FolderGlyph';
@@ -39,6 +40,15 @@ export function TreeMenu({ menu, tenant, href, mayWrite, onAsk, onNote, onClose 
   const api = useApi();
   const prefs = useBoardPrefs();
   const starred = useStarred(tenant).data?.items.some((b) => b.uid === node.uid) ?? false;
+  // Its item comes last, so that an answer that is late moves no other from under the pointer.
+  const imported = useQuery({
+    queryKey: ['boardImport', node.uid],
+    queryFn: async ({ signal }) => {
+      const at = `${location.origin}/api/dash/v1/boards/${node.uid}/import`;
+      return (await api.raw(new Request(at, { signal }))).status === 200;
+    },
+    enabled: node.kind === 'board',
+  }).data;
   const anchor = useRef<Element | null>(more);
   const point = useCallback(
     (el: HTMLSpanElement | null): void => {
@@ -99,6 +109,9 @@ export function TreeMenu({ menu, tenant, href, mayWrite, onAsk, onNote, onClose 
                 {tt('newFolderHere')}
                 {full && <span className={cx(styles['reason'])}>{tt('tooDeep')}</span>}
               </MenuItem>
+              <MenuItem icon={icon('import')} onAction={ask({ kind: 'import', parent: node })}>
+                {tt('importHere')}
+              </MenuItem>
             </MenuSection>
           ) : (
             <MenuSection aria-label={node.title}>
@@ -152,6 +165,13 @@ export function TreeMenu({ menu, tenant, href, mayWrite, onAsk, onNote, onClose 
                 </MenuItem>
               </MenuSection>
             </>
+          )}
+          {imported && node.kind === 'board' && (
+            <MenuSection aria-label={tt('import.report')}>
+              <MenuItem icon={icon('import')} onAction={ask({ kind: 'importReport', node })}>
+                {tt('import.report')}
+              </MenuItem>
+            </MenuSection>
           )}
         </Menu>
       </Popover>
