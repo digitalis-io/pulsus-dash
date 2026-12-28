@@ -22,7 +22,7 @@ import type { CategoryRow, FrameData, PickEvent, View3dState } from '../../engin
 import type { ExploreAlerts } from '../../alerts/exploreAlerts';
 import type { PanelAlertModel } from '../../alerts/overlays';
 import { ExploreAlertsTool, useChartAlerts } from './ExploreAlerts';
-import { drawnColours } from '../../engine/canvas2d/statGround';
+import { drawnColours } from '../../vis/distinctColours';
 import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import {
   TABLE_ROWS,

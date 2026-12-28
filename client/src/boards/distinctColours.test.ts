@@ -5,18 +5,23 @@
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, FieldOverride } from '../api/types';
 import type { SeriesFrame } from '../data/frames';
-import { settledTiles } from '../engine/canvas2d/statGround';
 import { CALM_SERIES, seriesColourIndex, seriesColourOf } from '../engine/canvas2d/seriesColour';
 import { seriesRows } from '../explore/seriesRows';
 import { metricPlan } from '../explore/logsRun';
 import { C0, R_A, T0 } from '../test/rangeFixtures';
 import { fromRange, type ExploreResult, type VisKind } from '../vis/autovis';
-import { coloursOn } from '../vis/distinctColours';
+import { coloursOn, distinctPlan, drawnColours } from '../vis/distinctColours';
 import { resolveFields } from '../vis/fields';
-import { framePlan } from '../vis/framePlan';
 import { panelUnits } from '../vis/units';
 import { fieldInfosOf } from './panelFields';
-import { legendRows, panelFrame, panelView, seriesFrameView, type PanelView } from './panelRun';
+import {
+  colouredBy,
+  legendRows,
+  panelFrame,
+  panelView,
+  seriesFrameView,
+  type PanelView,
+} from './panelRun';
 import type { PanelRun } from './usePanelRun';
 
 type Vis = DataPanelSpec['vis'];
@@ -58,6 +63,7 @@ const viewOf = (
   vis: Vis,
   series: readonly SeriesFrame[],
   held?: readonly SeriesFrame[],
+  title = 'T',
 ): PanelView =>
   panelView(
     {
@@ -70,10 +76,15 @@ const viewOf = (
       },
     },
     vis,
-    'T',
+    title,
   );
-function frame(vis: Vis, series: readonly SeriesFrame[], held?: readonly SeriesFrame[]) {
-  const v = viewOf(vis, series, held);
+function frame(
+  vis: Vis,
+  series: readonly SeriesFrame[],
+  held?: readonly SeriesFrame[],
+  title?: string,
+) {
+  const v = viewOf(vis, series, held, title);
   if (v.kind !== 'frame') throw new Error(`not a frame: ${v.kind}`);
   return v;
 }
@@ -155,7 +166,7 @@ describe('unit:distinct-colours, a line and bars over time', () => {
 
 describe('unit:distinct-colours, Explore, a rule’s preview and an alert’s chart', () => {
   const plan = (vis: VisKind, isolatedKey: string | null = null) =>
-    framePlan(vis, answer(ALL), {
+    distinctPlan(vis, answer(ALL), {
       isolatedKey,
       title: 'T',
       units: panelUnits(undefined, vis, false),
@@ -212,23 +223,41 @@ describe('unit:distinct-colours, tiles, bars and slices', () => {
   );
 
   it('a stat: its calm colours, all told apart up to five; one alone has its title’s', () => {
-    const tiles = (series: readonly SeriesFrame[], title = 'T') => {
-      const v = frame(of('stat'), series);
-      if (v.data.kind !== 'stats') throw new Error('no tiles');
-      return settledTiles(v.data.tiles, title);
+    const colours = (series: readonly SeriesFrame[], title = 'T'): (number | undefined)[] => {
+      const v = frame(of('stat'), series, undefined, title);
+      const drawn = drawnColours(v.spec, v.data);
+      return series.map((s) => drawn?.[s.key]);
     };
     const five = [1, 2, 3, 4, 5].map((id) => S(id, 1));
-    const got = tiles(five).map((x) => x.colourIndex);
+    const got = colours(five);
     expect([...got].sort()).toEqual([...CALM_SERIES]);
-    const back = tiles([...five].reverse());
-    for (const x of tiles(five))
-      expect(back.find((y) => y.key === x.key)?.colourIndex).toBe(x.colourIndex);
+    expect(colours([...five].reverse())).toEqual([...got].reverse());
     // A level has no colour of its own here: two that would look alike don't.
-    const levels = tiles([S(1, 0, [1], { level: 'error' }), S(2, 0, [1], { level: 'info' })]);
-    expect(new Set(levels.map((x) => x.colourIndex)).size).toBe(2);
+    const levels = [S(1, 0, [1], { level: 'error' }), S(2, 0, [1], { level: 'info' })];
+    expect(new Set(colours(levels)).size).toBe(2);
     // The totals of two queries have no labels: the panel's title gives both one colour.
     const total = (id: number): SeriesFrame => ({ ...S(id, id), labels: {} });
-    expect(new Set(tiles([total(1), total(2)]).map((x) => x.colourIndex)).size).toBe(2);
-    expect(tiles([A], 'Load')[0]?.colourIndex).toBe(tiles([D], 'Load')[0]?.colourIndex);
+    expect(new Set(colours([total(1), total(2)])).size).toBe(2);
+    expect(colours([A], 'Load')).toEqual(colours([D], 'Load'));
+  });
+
+  it('a stat’s tiles are the same data from render to render, and the planned ones where none clashes', () => {
+    const five = [1, 2, 3].map((id) => S(id, 1));
+    const result = answer(five);
+    const at = (r: ExploreResult) =>
+      panelView(
+        { ...RUN, outcome: { key: ['p', 1], planned: R_A.planned, result: r } },
+        of('stat'),
+        '10.0.0.1',
+      );
+    const [v, w] = [at(result), at(result)];
+    if (v.kind !== 'frame' || w.kind !== 'frame') throw new Error('no frame');
+    expect(v.data).toBe(w.data);
+    // By the stored title, whose variable has another value: as a panel with that very title.
+    const stored = colouredBy(v, '$host');
+    if (stored.kind !== 'frame') throw new Error('no frame');
+    expect(new Set(Object.values(drawnColours(stored.spec, stored.data) ?? {})).size).toBe(3);
+    const plain = frame(of('stat'), [S(1, 0), S(2, 1)]);
+    expect(JSON.stringify(plain.data)).not.toContain('colourIndex');
   });
 });

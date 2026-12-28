@@ -5,11 +5,12 @@
  */
 import type { Mark } from '../data/frames';
 import { MAX_SERIES } from '../engine/canvas2d/limits';
-import { seriesColourIndex, settleColours } from '../engine/canvas2d/seriesColour';
+import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import type { ExploreResult } from '../vis/autovis';
 import { seriesDisplayName } from '../vis/legendFormat';
 import { SCALAR_KEY, scalarSeries } from '../vis/framePlan';
 import { compensatedMean } from '../vis/mean';
+import { settleColours } from '../vis/settleColours';
 
 export interface SeriesRow {
   readonly key: string;

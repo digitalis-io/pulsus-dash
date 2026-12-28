@@ -219,15 +219,15 @@ A series' usual colour depends only on its own labels and key:
 2. Otherwise `series-{1 + (key_hash mod 8)}`, the low three bits of the key's last hex digit.
 
 **In one chart** the series are told apart ([ADR-0095](../../designs/adr/0095-the-series-of-one-chart-are-told-apart.md)). `settleColours`
-(`engine/canvas2d/seriesColour.ts`) gives each series of a chart its colour: chosen ones and levels stay; of the others, in key order, as many as the colours left can tell
+(`vis/settleColours.ts`) gives each series of a chart its colour: chosen ones and levels stay; of the others, in key order, as many as the colours left can tell
 apart keep their usual one where it is free and else take the next free one; any beyond them have their usual one. It reads keys and labels alone, so a value, a state,
 the order of the answer, the legend and the view change nothing.
 
 | Where | How it gets there |
 |---|---|
-| A line, bars over time | `withSeriesColours(spec, shown, held)` (`vis/distinctColours.ts`) writes `seriesStyle[key].colour` or the bars' `colours`, for those alone that are not in their usual one; `spec` itself when there is none. `framePlan` calls it (Explore, a rule's preview, an alert's chart); a board panel after its fields (`frameView`, which plans with `ownColours`) |
+| A line, bars over time | `withSeriesColours(spec, shown, held)` (`vis/distinctColours.ts`) writes `seriesStyle[key].colour` or the bars' `colours`, for those alone that are not in their usual one; `spec` itself when there is none. `distinctPlan` is `framePlan` with it (Explore, a rule's preview, an alert's chart); a board panel after its fields (`frameView`) |
 | Tiles of a gauge or bullet, bars, slices | `withDistinct(marks)` sets `Mark.colourIndex`, over every mark before the cap |
-| A stat | `settledTiles(tiles, title)` (`statGround.ts`) as it is drawn, within `CALM_SERIES` |
+| A stat | `withDistinctTiles(tiles, all, title)`, within `CALM_SERIES`, on the data of its view (`statView`, `colouredBy`): its usual colour can be the title's, which the plan doesn't have |
 | A histogram's groups, a map's marks | among those drawn |
 | Legends and tables | `legendRows(result, format, spec)`, `seriesRows(result, format, marks)` |
 | The Inspector | `drawnColours(spec, data)` |

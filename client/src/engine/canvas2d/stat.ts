@@ -29,7 +29,7 @@ import { BAR_FONT, layoutPlot, SPARK_MIN_H, statHead, statValuePx, statValueY } 
 import { withAlpha } from './palette';
 import { drawFocusRing, matchedKeys } from './selection';
 import { drawSparkline, finiteInWindow } from './sparkline';
-import { groundOf, lightOf, settledTiles, tilesOf, type Ground } from './statGround';
+import { groundOf, lightOf, tilesOf, type Ground } from './statGround';
 import { statGrid, statHasTrend, statTextMode } from './statLayout';
 import { splitValue } from './gauge';
 import { frameSummary } from './summary';
@@ -512,7 +512,7 @@ function drawTile(
 export function drawStat(i: LayerInput): LayerModel {
   const spec: StatSpec =
     i.spec.kind === 'stat' ? i.spec : { kind: 'stat', title: '', unit: i.spec.unit };
-  const tiles = settledTiles(tilesOf(i.data), spec.colourOf ?? spec.title);
+  const tiles = tilesOf(i.data);
   const first = tiles[0];
   if (tiles.length <= 1 || first === undefined) return drawOne(i, spec, first ?? NO_TILE, i.data);
   const rects = statGrid(tiles.length, i.cssW, i.cssH, spec.orientation);

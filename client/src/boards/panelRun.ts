@@ -43,7 +43,7 @@ import {
   seriesSide,
   ZERO_NULLS,
 } from '../vis/style';
-import { withSeriesColours } from '../vis/distinctColours';
+import { withDistinctTiles, withSeriesColours } from '../vis/distinctColours';
 import { resolveColourBy } from '../vis/colourBy';
 import { resolveTooltip } from '../vis/tooltip';
 import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
@@ -425,7 +425,6 @@ function cachedPlan(
       units,
       perStep,
       emptyAxes,
-      ownColours: true,
     });
     byVis.set(k, plan);
   }
@@ -884,7 +883,7 @@ function statView(
   return {
     kind: 'frame',
     spec: { ...plan.spec, title },
-    data: plan.data,
+    data: tilesApart(plan, title),
     vis: 'stat',
     result: r,
     units,
@@ -901,6 +900,26 @@ function statView(
       baselineFailed: b === 'failed',
     },
   };
+}
+
+/** By the stat's plan data and the title that colours its tiles, so that a render has the same data as the one before. */
+const apart = new WeakMap<object, Map<string, StatPlan['data']>>();
+
+/** The data of a stat with its tiles told apart (ADR-0095), over every tile before the cap. */
+function tilesApart(plan: Pick<StatPlan, 'data' | 'all'>, title: string): StatPlan['data'] {
+  let byTitle = apart.get(plan.all);
+  if (byTitle === undefined) {
+    byTitle = new Map();
+    apart.set(plan.all, byTitle);
+  }
+  let data = byTitle.get(title);
+  if (data === undefined) {
+    const { tiles } = plan.data;
+    const next = withDistinctTiles(tiles, plan.all, title);
+    data = next === tiles ? plan.data : { ...plan.data, tiles: next };
+    byTitle.set(title, data);
+  }
+  return data;
 }
 
 /** The gauge and bullet plans of one result, by kind, baseline and inputs (as `statPlans`). */
@@ -1266,7 +1285,12 @@ export function histogramView(
  */
 export function colouredBy(v: PanelView, stored: string): PanelView {
   if (v.kind !== 'frame' || v.spec.kind !== 'stat' || !stored.includes('$')) return v;
-  return { ...v, spec: { ...v.spec, colourOf: stored } };
+  const spec = { ...v.spec, colourOf: stored };
+  if (v.stat === undefined || v.data.kind !== 'stats') return { ...v, spec };
+  // From the tiles as planned: those of the data are told apart by the title that is shown.
+  const planned = new Map(v.stat.all.map((x) => [x.key, x]));
+  const tiles = v.data.tiles.map((x) => planned.get(x.key) ?? x);
+  return { ...v, spec, data: tilesApart({ data: { ...v.data, tiles }, all: v.stat.all }, stored) };
 }
 
 /**

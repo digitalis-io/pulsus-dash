@@ -17,7 +17,7 @@ import {
   type State,
 } from '../../data/frames';
 import type { GeoView, ThresholdState } from '../../engine/api';
-import { settleColours } from '../../engine/canvas2d/seriesColour';
+import { settleColours } from '../settleColours';
 import { CATEGORY_PATTERNS, HEALTH_PATTERN, OTHER_PATTERN } from '../../engine/patterns';
 import { t } from '../../i18n/t';
 import { capMarks, disambiguator, mergeDuplicates, part, reduceSeries } from '../reduce';

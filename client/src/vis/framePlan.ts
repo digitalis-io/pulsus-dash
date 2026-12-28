@@ -10,7 +10,6 @@ import { MAX_STEPS } from '../data/step';
 import { MAX_SERIES } from '../engine/canvas2d/limits';
 import type { ExploreResult } from './autovis';
 import { histogramBuckets, isHistogram, isolateBucket } from './histogram';
-import { withSeriesColours } from './distinctColours';
 import type { PanelUnits } from './units';
 import { STATE_DEFAULTS } from './valueMappings';
 
@@ -112,8 +111,6 @@ export function framePlan(
     readonly perStep?: boolean;
     /** Without a series the axes are drawn all the same: an alert's chart has its lines on them. */
     readonly emptyAxes?: boolean;
-    /** The caller settles the colours, after those that its panel chose (`withSeriesColours`). */
-    readonly ownColours?: boolean;
   },
 ): FramePlan {
   // A geomap is planned by `vis/geo/plan.ts` (T24-088), never here.
@@ -133,7 +130,7 @@ export function framePlan(
   const { title } = o;
   const unit = o.units.value;
   const heat: VisSpec = { kind: 'heatmap', title, unit, countUnit: o.units.count };
-  let spec: VisSpec =
+  const spec: VisSpec =
     vis === 'bars'
       ? { kind: 'bars', title, unit, stacking: 'normal', categoryLabel: '', categoryOrder: [] }
       : vis === 'heatmap'
@@ -161,8 +158,6 @@ export function framePlan(
     o.isolatedKey === null ? undefined : r.series.find((s) => s.key === o.isolatedKey);
   if (vis !== 'heatmap') {
     const shown = isolated === undefined ? r.series : [isolated];
-    // Among all of them, so that one on its own keeps its colour.
-    if (o.ownColours !== true) spec = withSeriesColours(spec, r.series);
     const series = vis === 'bars' ? commonGrid(shown) : shown;
     if (series === null) return { spec, data: null, notice: 'tooManyTimestamps' };
     // A bar stands over the step that ends at its point (#849).

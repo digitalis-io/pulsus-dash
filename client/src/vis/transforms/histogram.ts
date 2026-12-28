@@ -5,7 +5,7 @@
  * (`fixtures/histogram.json`, shared with the engine port).
  */
 import type { SummaryFacts } from '../../engine/api';
-import { settleColours } from '../../engine/canvas2d/seriesColour';
+import { settleColours } from '../settleColours';
 import { CATEGORY_PATTERNS, LINE_DASHES, OTHER_DASH, OTHER_PATTERN } from '../../engine/patterns';
 import type { Completeness } from '../../data/decode';
 import {

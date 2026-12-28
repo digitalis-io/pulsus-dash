@@ -67,8 +67,7 @@ import { Popover } from '../../kit/Popover';
 import { Select } from '../../kit/Select';
 import { SuggestField } from '../../kit/SuggestField';
 import { fieldsKindOf, resolveFields, type FieldInfo, type FieldsKind } from '../../vis/fields';
-import { settledTiles } from '../../engine/canvas2d/statGround';
-import { withDistinct } from '../../vis/distinctColours';
+import { tileColours, withDistinct } from '../../vis/distinctColours';
 import type { TileScales, ValueRange } from '../../engine/api';
 import { unitLabel } from '../../i18n/format';
 import { rated, unitOf, type PanelUnit } from '../../vis/units';
@@ -700,8 +699,9 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
       ...(colour === undefined ? {} : { colourIndex: colour }),
     }));
     // Those beside a chosen colour give way to it, as they are drawn.
-    const drawn = kind === 'stat' ? settledTiles(all, title) : withDistinct(all);
-    return new Map(drawn.map((x) => [x.key, seriesColourIndex(x)]));
+    return kind === 'stat'
+      ? tileColours(all, title)
+      : new Map(withDistinct(all).map((x) => [x.key, seriesColourIndex(x)]));
   }, [vis, kind, fields, title]);
   const inherited = useMemo(() => inheritedStyles(vis, cards, fields), [vis, cards, fields]);
   // A scale or a state colours the chart then, not the series.

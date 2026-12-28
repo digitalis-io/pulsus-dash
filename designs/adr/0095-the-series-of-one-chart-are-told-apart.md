@@ -22,7 +22,7 @@ parts apart already (T22-004); nothing else did.
 3. **The client settles, the seam carries it.** A line has it in `SeriesStyle.colour`, bars over time in `colours`, the other kinds on their marks. The
    engine doesn't change. Only what differs from the usual colour is written, by key in order.
 4. **The time shown decides for a store-backed line.** A series that only the span held around it has goes round the colours of those shown.
-5. **A stat settles as it draws,** within its five calm colours, since the title takes part. A level has no colour of its own there.
+5. **A stat settles within its five calm colours,** after its plan, since the title takes part. A level has no colour of its own there.
 6. **Never stored.** The picker reads the field configuration, so a settled colour is Automatic.
 7. **An import does the same for the colours of a file** that are one of ours (T28-009), but never lets a trouble read as less.
 

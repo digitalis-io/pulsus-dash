@@ -12,7 +12,8 @@ import { t } from '../i18n/t';
 import type { LogPagerInput, LogPagerState } from '../logs/logPager';
 import type { StatusView } from '../pages/explore/QueryStatus';
 import type { ExploreResult } from '../vis/autovis';
-import { framePlan, type FramePlan } from '../vis/framePlan';
+import { distinctPlan } from '../vis/distinctColours';
+import type { FramePlan } from '../vis/framePlan';
 import { COUNT_STYLE } from '../vis/style';
 import { panelUnits } from '../vis/units';
 import { overQueryLimit } from './querySize';
@@ -144,11 +145,11 @@ export function metricResult(s: SeriesResult): ExploreResult {
 /** A log metric's units: no stored unit, no rate rewrite. */
 const NO_UNITS = panelUnits(undefined, 'line', false);
 
-/** `framePlan('line', {kind:'series', source:'range', series, stepMs, completeness}, {isolatedKey:
+/** `distinctPlan('line', {kind:'series', source:'range', series, stepMs, completeness}, {isolatedKey:
  *  null, title: t('explore.result.title'), units: none})`: a log metric ignores `vis.unit`. A count
  *  of log lines (`countLike`) draws a step with no sample as 0 (`COUNT_STYLE`, T27-002). */
 export function metricPlan(s: SeriesResult): FramePlan {
-  const plan = framePlan('line', metricResult(s), {
+  const plan = distinctPlan('line', metricResult(s), {
     isolatedKey: null,
     title: t('explore.result.title'),
     units: NO_UNITS,

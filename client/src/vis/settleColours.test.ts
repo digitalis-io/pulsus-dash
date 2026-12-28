@@ -3,13 +3,8 @@
  * most eight, whatever order they come in.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  CALM_SERIES,
-  levelColourIndex,
-  seriesColourIndex,
-  settleColours,
-  type Coloured,
-} from './seriesColour';
+import { CALM_SERIES, levelColourIndex, seriesColourIndex } from '../engine/canvas2d/seriesColour';
+import { settleColours, type Coloured } from './settleColours';
 
 /** A small seeded generator, so a failure can be run again. */
 function random(seed: number): () => number {
