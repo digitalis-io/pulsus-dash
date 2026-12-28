@@ -17,7 +17,10 @@ export interface TableRef {
 
 export interface TableData {
   readonly model: TableModel;
-  /** The answered queries, and whether each was rated (T22-017): the same array while nothing changes. */
+  /**
+   * The panel's queries, and whether each was rated (T22-017); one that hasn't answered was not. The same
+   * array while nothing changes.
+   */
   readonly sources: readonly ColumnSource[];
   readonly results: readonly RefResult[];
 }
@@ -63,6 +66,7 @@ export function tableData(panel: DataPanelSpec, refs: readonly TableRef[]): Tabl
   const o = modelOptions(panel.vis.options);
   // Every input by value, the results by their identity.
   const key = JSON.stringify([
+    refs.map((r) => r.ref),
     answered.map((r) => [
       r.ref,
       legends.get(r.ref) ?? null,
@@ -82,8 +86,17 @@ export function tableData(panel: DataPanelSpec, refs: readonly TableRef[]): Tabl
     result: r.outcome.result,
   }));
   const data: TableData = {
-    model: tableModel(results, null, o, { unit: NONE, thresholds, legendFormat }),
-    sources: answered.map((r) => ({ ref: r.ref, rateApplied: r.outcome.planned.rateApplied })),
+    model: tableModel(results, null, o, {
+      unit: NONE,
+      thresholds,
+      legendFormat,
+      // By the panel's queries, not by the answers so far: a column keeps its id, and its name.
+      several: refs.length > 1,
+    }),
+    sources: refs.map((r) => ({
+      ref: r.ref,
+      rateApplied: r.run.outcome?.planned.rateApplied === true,
+    })),
     results,
   };
   tables.set(first.outcome.result, [{ key, data }, ...kept].slice(0, KEPT));

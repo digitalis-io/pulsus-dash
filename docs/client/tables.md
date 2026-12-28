@@ -51,7 +51,8 @@ none.
 - **Field ids** are stable and never translated: a label key, `Value`, `Time`, `Query`, `Series`,
   `Last`…`Count`, `Value #B`, or a series name in time mode. A repeated id gets ` (2)`. The saved
   `columns`, `sort` and `filters` (#414) name these ids. `Value` or `Last` goes by the kind of the answer,
-  instant or range, so a query without series now keeps its columns' ids.
+  instant or range, so a query without series now keeps its columns' ids; ` #A` goes by the panel's
+  queries, not by the answers so far.
 - **`spark`**: the series of each series row of a range result, by row key, for the sparkline cell
   (#416).
 - **Coverage**: `total` and `drawn` are the row count; `worstState` is the worst non-OK cell;

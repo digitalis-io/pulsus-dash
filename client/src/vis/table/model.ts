@@ -102,6 +102,11 @@ export interface TableContext {
   readonly thresholds: Thresholds | null;
   /** The panel's legend name (T22-018), for `Series` cells and time columns. */
   readonly legendFormat: string | null;
+  /**
+   * The table has several queries, whether or not all have answered: the ids of its columns go by that.
+   * Absent: by the results.
+   */
+  readonly several?: boolean;
 }
 
 /** The states in code order; a non-OK code equals its `SEVERITY`. */
@@ -286,12 +291,14 @@ function zeroedSeries(s: SeriesFrame): SeriesFrame {
 }
 
 /** The rows of every ref: each ref's series merged by key (T22-003), keyed per ref (#204). */
-function collect(results: readonly RefResult[]): {
+function collect(
+  results: readonly RefResult[],
+  multi: boolean,
+): {
   rows: Row[];
   duplicates: number;
   conflicts: number;
 } {
-  const multi = results.length > 1;
   const rows: Row[] = [];
   let duplicates = 0;
   let conflicts = 0;
@@ -601,8 +608,8 @@ export function tableModel(
   o: TableOptions,
   ctx: TableContext,
 ): TableModel {
-  const { rows, duplicates, conflicts } = collect(results);
-  const multi = results.length > 1;
+  const multi = ctx.several ?? results.length > 1;
+  const { rows, duplicates, conflicts } = collect(results, multi);
   const timed = results.some(
     (r) =>
       r.result.kind === 'scalar' || (r.result.kind === 'series' && r.result.source === 'range'),
