@@ -54,7 +54,7 @@ const LINE_PROPS: KindProps = {
  * The kinds that take `vis.fields`, and what each takes of it (Go `fieldKindProps`). A stat's min and
  * max live in its options (T28-003), as a gauge's, a bullet's and a bar gauge's do (v39); a table's
  * fields are its columns (v36); the bars of a bar chart and the slices of a pie share one unit (v39).
- * Any other property is an unknown key at its place.
+ * Any other property is an unknown key at its place, as `vis.fields` is on any other kind (T28 §6 says why).
  */
 export const FIELD_KIND_PROPS: Readonly<Partial<Record<PanelVisKind, KindProps>>> = {
   line: LINE_PROPS,

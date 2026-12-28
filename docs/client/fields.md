@@ -11,7 +11,7 @@ matcher, hiding, links and import are later parts.
 | | |
 |---|---|
 | Board spec | v31, the field-config version ([boards API](../server/boards-api.md#field-configuration-v31)); a table's from v36 ([boards API](../server/boards-api.md#a-tables-columns-v36)); a gauge's, bullet's, bar gauge's, bar chart's and pie's from v39 ([boards API](../server/boards-api.md#tiles-bars-and-slices-v39)) |
-| Kinds | `line`, `stat`, `table`, `gauge`, `bullet`, `bargauge`, `barchart`, `pie`, with what each takes: `FIELD_KIND_PROPS` (`boards/fields.ts`) and Go `fieldKindProps`, one table on each side; a new kind is a row in both. Any other kind refuses `vis.fields` |
+| Kinds | `line`, `stat`, `table`, `gauge`, `bullet`, `bargauge`, `barchart`, `pie`, with what each takes: `FIELD_KIND_PROPS` (`boards/fields.ts`) and Go `fieldKindProps`, one table on each side ([below](#what-each-kind-takes)); a new kind is a row in both. Any other kind refuses `vis.fields` |
 | Resolver | `client/src/vis/fields.ts` (`resolveFields`, main thread) |
 | Format | `client/src/vis/fieldFormat.ts` (`formatField`, `formatOf`; also exported by `fields.ts`) |
 | Rules | `client/src/boards/fields.ts` (`checkFields`), `server/internal/spec/fields.go` (`fieldConfig`) |
@@ -58,6 +58,28 @@ board's JSON through the [boards API](../server/boards-api.md) (`POST` or `PUT`)
 without what the new kind refuses (`axisPlacement` and `style` but on a line, a table's date units on any
 other kind, a unit and limits on a bar chart or pie) and any override left empty, and drops it for any other kind (`keepFields`). What it leaves out is held in the editor's state
 ([below](#held-over-a-change-of-kind)).
+
+## What each kind takes
+
+| Kind | A field is | `defaults` | `set` |
+|---|---|---|---|
+| `line` | a series | `decimals`, `noValue`, `min`, `max` | `unit`, `decimals`, `noValue`, `displayName`, `min`, `max`, `axisPlacement`, `style` |
+| `stat`, `gauge`, `bullet`, `bargauge` | a tile or bar | `decimals`, `noValue` | `unit`, `decimals`, `noValue`, `displayName`, `min`, `max` |
+| `barchart`, `pie` | a bar or slice | `decimals`, `noValue` | `decimals`, `noValue`, `displayName` |
+| `table` | a column | `decimals`, `noValue` | `unit` (dates too), `decimals`, `noValue`, `displayName` |
+
+These take none. They refuse `vis.fields` (`board.json.unknownKey`) and never ignore it, the editor has no Overrides section for
+them, and a change to one of them holds the settings ([below](#held-over-a-change-of-kind)):
+
+| Kind | Why |
+|---|---|
+| `stateTimeline` | a category is a raw value over all rows, with one colour and one legend text: a unit per row would give it two texts, and decimals would give two categories the same one |
+| `histogram` | the series share one axis of bins, and the counts are whole numbers: a series has no value to format |
+| `auto` | it can draw a stat or a heatmap, which would ignore a line's settings; choose the kind first |
+| `bars` | the bars share one stacked axis and unit; a `line` with `drawStyle: bars` takes all of a line's |
+| `heatmap` | a cell counts all series, so it is of no one field |
+| `geomap` | the marks have one unit and the legend's names; no use for more is known |
+| `logs`, `text`, `clock`, `boardList` | they draw no values |
 
 ## Matchers
 

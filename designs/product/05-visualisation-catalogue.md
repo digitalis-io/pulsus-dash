@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.26-rc · 2026-12-27 |
+| **Version** | 1.27-rc · 2026-12-28 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -1353,10 +1353,13 @@ and match the source tool's formatting of the same values.
 #### VIZ-140 — Field defaults and overrides
 **MUST** · M-UI1 · Engineer, SRE
 
-Every data panel MUST offer field defaults and ordered overrides that set any field property (unit,
+Every data panel whose marks are fields (a line's series, the tiles, bars and slices of the value kinds, a
+table's columns) MUST offer field defaults and ordered overrides that set the field properties its kind takes (of unit,
 decimals, min/max, display name, colour, thresholds, mappings, links, style, axis, hide) on the fields
 a matcher selects, by name, regex, type, query or reduced value, with one precedence: panel properties,
-then defaults, then each matching override in order, the later winning per property.
+then defaults, then each matching override in order, the later winning per property. A kind MUST refuse a
+property that it does not take, never ignore it; [T28](../technical/T28-field-configuration-and-import.md) §6 lists the
+kinds, what each takes, and why the others take none.
 
 *Acceptance:* Given a panel in bytes with an override by regex `^rx` setting bits and a later override
 by name `rx0` setting a fixed colour, when it renders, then `rx0` and `rx1` show bits, only `rx0` takes
@@ -1809,6 +1812,7 @@ board.
 | 1.24-rc | 2026-12-22 | Owner decision 2026-12-22 ([08](08-visual-language.md) VL-004): VIZ-086 a 2D panel's marks may be lit in their own colour, never tilted or foreshortened; VIZ-027 a chart panel's coverage meter is hidden when nothing is missing |
 | 1.25-rc | 2026-12-27 | Owner decision 2026-12-27: VIZ-031 and VIZ-038 allow a tilted pie as a style a person chooses, never by default (T22-001) |
 | 1.26-rc | 2026-12-27 | #888: VIZ-151 a panel without data says so, in one look for every kind and Explore |
+| 1.27-rc | 2026-12-28 | #565: VIZ-140 is of the kinds whose marks are fields, each with the properties it takes; the others refuse them (T28 §6) |
 
 ## Resolved during formalisation
 

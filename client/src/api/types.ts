@@ -291,7 +291,7 @@ export type VisOptions = NonNullable<PanelVis['options']>;
 export type PanelAxes = S['Axes'];
 /** One stored value axis (board spec v24). */
 export type PanelAxis = S['Axis'];
-/** A line's or stat's field configuration (board spec v31, the field-config version, #421, T28 §6). */
+/** A panel's field configuration (board spec v31, #421), of the kinds in `FIELD_KIND_PROPS` (T28 §6). */
 export type FieldConfig = S['FieldConfig'];
 export type FieldOverride = S['FieldOverride'];
 export type FieldMatcher = S['FieldMatcher'];
