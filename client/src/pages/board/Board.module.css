@@ -1759,8 +1759,9 @@ li[data-hovered] > .legendItem {
   grid-column: 2 / -1;
 }
 
-/* Name and format…, under the column's name, beside the cell and the width: the row is no taller. */
-.tableColumn > :is(.tableHandle, .tableHandle ~ :nth-child(3), .tableHandle ~ :nth-child(4)) {
+/* Name and format…, under the column's name, beside the cell and the width: the row is no taller
+   (the two fields are its only divs). */
+.tableColumn > :is(.tableHandle, div) {
   grid-row: 1 / span 2;
 }
 

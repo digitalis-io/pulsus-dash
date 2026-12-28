@@ -135,6 +135,9 @@ test.describe('e2e:table-columns (fake)', () => {
     await expect(page.getByRole('option', { name: /^Date from seconds/ })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(form.getByRole('button', { name: /Date from seconds/ })).toBeVisible();
+    // The list gives the focus back to its button as it closes; then Escape is the form's.
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(form.getByRole('button', { name: /Unit$/ })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(form).toHaveCount(0);
     await expect(header).toBeFocused();
