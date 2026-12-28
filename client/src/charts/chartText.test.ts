@@ -7,7 +7,8 @@ import {
   crosshairText,
   emphasisKey,
   nearestLanes,
-  pointerWindowStart,
+  rowWindow,
+  tooltipGrid,
   rowValueText,
   singleRow,
   sortedRows,
@@ -124,7 +125,6 @@ describe('unit:tooltip-options chartText', () => {
   /** Draw order a = 10, b = 30, c = 20, d = NaN. */
   const R: HoverRow[] = [row('a', 10), row('b', 30), row('c', 20), row('d', NaN)];
   const keys = (rows: readonly HoverRow[]): string[] => rows.map((r) => r.key);
-  const PLOT = { x: 0, y: 0, width: 100, height: 100 };
   const at = (o: Partial<TimeHoverEvent>): TimeHoverEvent => ({
     source: 'pointer',
     tMs: FROM,
@@ -147,13 +147,32 @@ describe('unit:tooltip-options chartText', () => {
     expect(keys(sortedRows(tie, 'desc'))).toEqual(['x', 'y']);
   });
 
-  it('pointerWindowStart mirrors for ascending', () => {
-    expect(pointerWindowStart(40, 0, PLOT)).toBe(0);
-    expect(pointerWindowStart(40, 0, PLOT, 'desc')).toBe(0);
-    expect(pointerWindowStart(40, 0, PLOT, 'asc')).toBe(20);
-    expect(pointerWindowStart(40, 0, PLOT, 'none')).toBe(0);
-    expect(pointerWindowStart(40, 100, PLOT, 'desc')).toBe(20);
-    expect(pointerWindowStart(40, 100, PLOT, 'asc')).toBe(0);
+  it('columns as tall as the room beside the plot, and as many as the page has room for', () => {
+    const grid = (n: number, w: number, h: number) => {
+      const g = tooltipGrid(n, w, h);
+      return [g.columns, g.rows];
+    };
+    expect([1, 20, 21, 61, 500].map((n) => grid(n, 1600, 900))).toEqual([
+      [1, 20],
+      [1, 20],
+      [2, 20],
+      [4, 20],
+      [4, 20],
+    ]);
+    // 350 px over the plot: 12 rows.
+    expect(grid(12, 1600, 350)).toEqual([1, 12]);
+    expect(grid(20, 1600, 350)).toEqual([2, 12]);
+    expect(grid(500, 1600, 350)).toEqual([4, 12]);
+    expect(grid(500, 1600, 0)).toEqual([4, 8]);
+    expect([1152, 1151, 592, 591, 100].map((w) => grid(500, w, 900)[0])).toEqual([4, 3, 2, 1, 1]);
+  });
+
+  it('the list starts with the first row; the keyboard keeps its row in the middle', () => {
+    expect(rowWindow(12, 20, null)).toEqual([0, 12]);
+    expect(rowWindow(500, 60, null)).toEqual([0, 60]);
+    expect(rowWindow(500, 60, 0)).toEqual([0, 60]);
+    expect(rowWindow(500, 60, 100)).toEqual([70, 130]);
+    expect(rowWindow(500, 60, 499)).toEqual([440, 500]);
   });
 
   it('singleRow picks lane, then nearest, then none', () => {

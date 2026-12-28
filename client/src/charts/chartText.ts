@@ -8,7 +8,6 @@ import type {
   FrameSummary,
   HoverEvent,
   HoverRow,
-  PlotRect,
   ThresholdState,
   TimeHoverEvent,
   TooltipMode,
@@ -25,8 +24,15 @@ import { segmentText } from './stateText';
 import { formatField } from '../vis/fieldFormat';
 import { tooltipOf } from '../vis/tooltip';
 
-/** Rows the tooltip shows at once. */
+/** The most and the fewest rows in a column of the tooltip, and its most columns. */
 export const TOOLTIP_ROWS = 20;
+const TOOLTIP_MIN_ROWS = 8;
+const TOOLTIP_COLUMNS = 4;
+/** A row with the space under it, and all of the card but its rows, CSS px. */
+const ROW_HEIGHT = 19;
+const CARD_CHROME = 100;
+/** The page's width that a column needs, CSS px. */
+const COLUMN_WIDTH = 280;
 
 /** The kinds `summaryBase` names (a geomap and a histogram have their own labels). */
 const KIND: Readonly<Record<Exclude<VisSpec['kind'], 'geomap' | 'histogram'>, MessageId>> = {
@@ -188,25 +194,54 @@ export function hasCard(
   return singleRow(h, sortedRows(h.rows, sort), selected) !== null;
 }
 
-/** Keyboard: the ≤ 20-row slice centred on the selected row (clamped to the ends), as [start, end). */
-export function rowWindow(n: number, selected: number): [number, number] {
-  const start = Math.min(Math.max(0, n - TOOLTIP_ROWS), Math.max(0, selected - TOOLTIP_ROWS / 2));
-  return [start, Math.min(n, start + TOOLTIP_ROWS)];
+/** How the tooltip lays out its rows: at most `columns` × `rows` of them. */
+export interface TooltipGrid {
+  readonly columns: number;
+  readonly rows: number;
 }
 
 /**
- * Pointer: start = round(f · max(0, n − 20)), f = clamp01((yCss − plot.y)/plot.height), mirrored
- * (1 − f) for `asc`, so the window holds the rows whose values are near the pointer's height.
+ * The grid for `n` rows on a page `width` CSS px wide where the card has `height` px over or under the
+ * plot: columns as tall as that, so that the card leaves the plot free, and as many as it takes.
  */
-export function pointerWindowStart(
-  n: number,
-  yCss: number,
-  plot: PlotRect,
-  sort: TooltipSort = 'desc',
-): number {
-  const at = plot.height > 0 ? Math.min(1, Math.max(0, (yCss - plot.y) / plot.height)) : 0;
-  const f = sort === 'asc' ? 1 - at : at;
-  return Math.round(f * Math.max(0, n - TOOLTIP_ROWS));
+export function tooltipGrid(n: number, width: number, height: number): TooltipGrid {
+  const tall = Math.floor((height - 2 * space['2'] - CARD_CHROME) / ROW_HEIGHT);
+  const rows = Math.max(TOOLTIP_MIN_ROWS, Math.min(TOOLTIP_ROWS, tall));
+  const fit = Math.floor((width - 2 * space['4']) / COLUMN_WIDTH);
+  return { columns: Math.max(1, Math.min(TOOLTIP_COLUMNS, Math.ceil(n / rows), fit)), rows };
+}
+
+const ONE_LABEL = /^\{([A-Za-z_][\w.]*)="((?:[^"\\]|\\.)*)"\}$/;
+
+/**
+ * The one label that names every row, as in `{pod="a"}` and `{pod="b"}`, with each row's value of it:
+ * the card says the label once. Null when the names have anything else, or for a row alone.
+ */
+export function oneLabel(
+  rows: readonly HoverRow[],
+): { readonly label: string; readonly values: ReadonlyMap<string, string> } | null {
+  if (rows.length < 2) return null;
+  let label: string | null = null;
+  const values = new Map<string, string>();
+  for (const r of rows) {
+    const m = ONE_LABEL.exec(r.name);
+    const [name, value] = [m?.[1], m?.[2]];
+    if (name === undefined || value === undefined || value === '') return null;
+    if (label !== null && label !== name) return null;
+    label = name;
+    values.set(r.key, value);
+  }
+  return label === null ? null : { label, values };
+}
+
+/**
+ * The rows shown of `n` where `room` fit, as [start, end). The pointer's list starts with the first and
+ * never moves with the pointer; the keyboard's moves only to keep the selected row in the middle.
+ */
+export function rowWindow(n: number, room: number, selected: number | null): [number, number] {
+  const from = selected === null ? 0 : Math.max(0, selected - Math.floor(room / 2));
+  const start = Math.min(Math.max(0, n - room), from);
+  return [start, Math.min(n, start + room)];
 }
 
 /**
