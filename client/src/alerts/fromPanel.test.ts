@@ -9,6 +9,7 @@ import {
   promoteRows,
   promoteSpecs,
   ruleVarsOf,
+  shownPanel,
   suggestThreshold,
   type PanelSource,
 } from './fromPanel';
@@ -239,5 +240,34 @@ describe('the seed op (#673 §3.6; VIZ-059)', () => {
     ]);
     const above = draftFromPanel(base(), src, { window: { fromMs: 0, toMs: 1 }, threshold: 1.7 });
     expect(above.condition.op).toBe('above');
+  });
+});
+
+describe('a rule’s title (#888 A3c, ALR-098)', () => {
+  const errors: DataPanelSpec = {
+    ...CPU,
+    title: 'Errors of $svc',
+    query: { lang: 'promql', text: 'sum(errors{service="$svc"})' },
+  };
+  const states = new Map([
+    ['svc', { kind: 'ready', selection: { values: ['checkout'] } } as const],
+  ]);
+
+  it('is the title as shown, and the rest of the panel is the saved one', () => {
+    const shown = shownPanel(errors, states);
+    expect(shown).toEqual({ ...errors, title: 'Errors of checkout' });
+    expect(shownPanel(CPU, states)).toBe(CPU);
+    const src = source(shown, 60_000);
+    expect(draftFromPanel(base(), src, seed(1)).title).toBe('Errors of checkout');
+    const f = (v: number): string => String(v);
+    expect(promoteSpecs(base(), src, 'A', '5m', promoteRows(shown), f).map((r) => r.title)).toEqual(
+      ['Errors of checkout · watch above 80', 'Errors of checkout · failing above 95'],
+    );
+  });
+
+  it('a long one leaves room for the threshold', () => {
+    const src = source({ ...CPU, title: 'x'.repeat(200) }, 60_000);
+    const [first] = promoteSpecs(base(), src, 'A', '5m', promoteRows(CPU), String);
+    expect(first?.title).toBe(`${'x'.repeat(182)}… · watch above 80`);
   });
 });

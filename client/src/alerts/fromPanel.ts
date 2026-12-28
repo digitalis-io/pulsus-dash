@@ -8,6 +8,7 @@
  * query hash (T16-032). Promotion makes one such rule per display threshold step.
  */
 import type { DataPanelSpec, VarValue } from '../api/types';
+import type { ShownState } from '../boards/boardRunContext';
 import { displayedSource } from '../boards/mergeRuns';
 import type { PanelOutcome } from '../boards/panelRun';
 import { panelQueries, primaryQuery, type QueryRef } from '../boards/panelQueries';
@@ -34,6 +35,12 @@ export interface PanelSource {
   /** The board is in Personal (#879): the rule takes the panel's queries and stands alone. */
   readonly unlinked?: boolean;
 }
+
+/** Stub. */
+export const shownPanel = (
+  panel: DataPanelSpec,
+  _states: ReadonlyMap<string, ShownState>,
+): DataPanelSpec => panel;
 
 /** A display threshold step offered for promotion. */
 export interface PromoteRow {

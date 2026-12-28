@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import type { BoardVariable } from '../api/types';
+import { ApiError } from '../api/types';
+import { resolveVariables, type VariableList, type VarState } from './resolveVariables';
+import { shownTitle } from './shownTitle';
+
+const ready = (...values: string[]): VarState => ({
+  kind: 'ready',
+  value: { values },
+  display: '',
+  selection: { values },
+});
+const show = (title: string, states: Readonly<Record<string, VarState>>): string =>
+  shownTitle(title, new Map(Object.entries(states)));
+
+const POD: BoardVariable = {
+  name: 'pod',
+  label: 'Pod',
+  kind: 'query',
+  query: { lang: 'promql', text: 'label_values(up, pod)' },
+  multi: true,
+  includeAll: true,
+};
+/** The title with `$pod` picked as `raw` in the address. */
+const picked = (title: string, raw: string[] | null, list?: VariableList): string =>
+  shownTitle(
+    title,
+    resolveVariables(
+      [POD],
+      new Map(raw === null ? [] : [['pod', raw]]),
+      new Map(list === undefined ? [] : [['pod', list]]),
+    ),
+  );
+
+describe('shown titles (SRF-080)', () => {
+  it('one value, several, All', () => {
+    expect(picked('Memory of $pod', ['a'])).toBe('Memory of a');
+    expect(picked('Memory of $pod', ['a', 'b', 'c'])).toBe('Memory of a, b, c');
+    expect(picked('Memory of $pod', ['a', 'b', 'c', 'd', 'e', 'f', 'g'])).toBe(
+      'Memory of a, b, c +4',
+    );
+    expect(picked('Memory of $pod', ['$__all'])).toBe('Memory of All');
+  });
+
+  it('a list that loads, or needs no value yet', () => {
+    expect(picked('Memory of $pod', null)).toBe('Memory of …');
+    expect(
+      picked('Memory of $pod', null, { status: 'ready', values: ['a', 'b'], truncated: false }),
+    ).toBe('Memory of a');
+  });
+
+  it('as written without a value: unset, failed, waiting, too many, not the board’s', () => {
+    const gone = new ApiError('unavailable', 'x');
+    expect(picked('$pod', null, { status: 'failed', error: gone })).toBe('$pod');
+    expect(picked('$pod', null, { status: 'ready', values: [], truncated: false })).toBe('$pod');
+    const many = Array.from({ length: 201 }, (_, i) => `p${String(i)}`);
+    expect(picked('$pod', many)).toBe('$pod');
+    expect(show('$pod', { pod: { kind: 'waiting', on: 'x' } })).toBe('$pod');
+    const other = 'p99 in $__interval, $1, $other, ${other}, ${pod:csv}, US$ 5, $';
+    expect(show(other, { pod: ready('a') })).toBe(other);
+    // Nothing to read: the reference says more than a gap.
+    expect(show('$pod', { pod: ready('') })).toBe('$pod');
+    expect(show('$pod', { pod: ready(' \u0000') })).toBe('$pod');
+  });
+
+  it('names: braces, neighbours, twice', () => {
+    const s = { a: ready('1'), ab: ready('2') };
+    expect(show('${a}b $ab $a$ab-$a', s)).toBe('1b 2 12-1');
+    // A value is no reference itself.
+    expect(show('$a $ab', { a: ready('$ab'), ab: ready('$a') })).toBe('$ab $a');
+    expect(show('$a', { a: ready("$& $1 $'") })).toBe("$& $1 $'");
+  });
+
+  it('a value is one line of plain text', () => {
+    expect(show('$a', { a: ready('x\r\ny\u2028z\u0007w') })).toBe('x y z w');
+    expect(show('$a', { a: ready('ab\u202Ecd\u2066ef\u200Fg') })).toBe('ab cd ef g');
+    expect(show('$a', { a: ready('<b>x</b>') })).toBe('<b>x</b>');
+  });
+
+  it('long values and titles are cut', () => {
+    const long = 'x'.repeat(70);
+    expect(show('Of $a.', { a: ready(long) })).toBe(`Of ${'x'.repeat(59)}….`);
+    expect(show('$a', { a: ready('x'.repeat(60)) })).toBe('x'.repeat(60));
+    // The count stays: it is what the cut names don't say.
+    const several = show('$a', { a: ready(long, 'b', 'c', 'd', 'e') });
+    expect(several).toBe(`${'x'.repeat(56)}… +2`);
+    // Whole characters, not halves of them.
+    expect(show('$a', { a: ready('🚀'.repeat(70)) })).toBe(`${'🚀'.repeat(59)}…`);
+    const whole = show(`${'t'.repeat(190)} $a`, { a: ready('y'.repeat(50)) });
+    expect(Array.from(whole)).toHaveLength(200);
+    expect(whole).toBe(`${'t'.repeat(190)} ${'y'.repeat(8)}…`);
+  });
+
+  it('a title without a variable is itself', () => {
+    const plain = ' two  spaces\u202E'.repeat(20);
+    expect(show(plain, { a: ready('1') })).toBe(plain);
+  });
+});

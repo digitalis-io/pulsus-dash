@@ -269,6 +269,8 @@ export interface PieSpec {
 export interface StatSpec {
   readonly kind: 'stat';
   readonly title: string;
+  /** What a tile without a state takes its own colour from, where the title can change; absent = `title`. */
+  readonly colourOf?: string;
   readonly unit: Unit;
   /** The board option (T22 §5.1): `none` draws the value alone; absent = `sparkline`. */
   readonly graphMode?: 'sparkline' | 'none';

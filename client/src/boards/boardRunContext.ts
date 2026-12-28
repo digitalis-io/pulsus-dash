@@ -7,13 +7,20 @@
 import { createContext } from 'react';
 import type { VarValue } from '../api/types';
 import type { WidthStore } from './panelWidths';
+import type { Selection } from './resolveVariables';
 import type { VisibilityTracker } from './visibility';
+
+/** What a panel reads of a variable's state (`VarState`): what blocks it, and what a title shows. */
+export interface ShownState {
+  readonly kind: string;
+  readonly selection?: Selection;
+}
 
 export interface BoardRun {
   /** Each variable's value as a panel sends it (plan #289 §4.4): ready variables only. */
   readonly vars: ReadonlyMap<string, VarValue>;
   /** Each variable's state (`resolveVariables`): what blocks a panel that references it. */
-  readonly states: ReadonlyMap<string, { readonly kind: string }>;
+  readonly states: ReadonlyMap<string, ShownState>;
   /** Each variable's chip text (the value, `first +N` or "All"): a Markdown text's values. */
   readonly displayVars: ReadonlyMap<string, string>;
   /** Each defined variable's label ('' falls back to the name). */
