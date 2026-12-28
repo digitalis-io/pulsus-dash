@@ -8,6 +8,7 @@ import { seedWith } from '../test/seeds';
 import type { paths } from './gen/schema';
 import { HttpApi } from './HttpApi';
 import { StubApi } from './StubApi';
+import { refusal } from '../shell/tree/text';
 import type { ApiError } from './types';
 
 const json = (status: number, body: unknown): Response =>
@@ -91,6 +92,28 @@ describe('HttpApi folders', () => {
     );
     expect(e?.fields[0]?.messageKey).toBe('folders.delete.nameTaken');
     expect(e?.detail.hint).toEqual({ title: 'Kafka' });
+  });
+
+  it('a taken title is the same refusal from this server and from an older one', async () => {
+    const fields = [{ pointer: '/title', message_key: 'folders.title.taken' }];
+    for (const answer of [
+      json(400, { error: { code: 'invalid', message: 'invalid request', fields } }),
+      json(409, {
+        error: {
+          code: 'conflict',
+          message: 'a folder with this title is here already',
+          fields,
+          hint: { reason: 'title_taken', uid: 'f9' },
+        },
+      }),
+    ]) {
+      const { api } = client(answer);
+      const e = await api.createFolder('demo', 'Kafka', 'root').catch((x: unknown) => x);
+      expect(refusal(e)).toEqual({
+        at: '/title',
+        text: 'A folder with this name is already here',
+      });
+    }
   });
 });
 
