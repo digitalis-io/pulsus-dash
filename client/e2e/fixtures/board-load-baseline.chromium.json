@@ -65,7 +65,7 @@
   "GET script /assets/requestTimeout-{hash}.js": 1,
   "GET script /assets/ruleChip-{hash}.js": 1,
   "GET script /assets/stateMarks-{hash}.js": 1,
-  "GET script /assets/t-{hash}.js": 1,
+  "GET script /assets/t-{hash}.js": 2,
   "GET script /assets/text-{hash}.js": 1,
   "GET script /assets/useComparisonLayers-{hash}.js": 1,
   "GET script /assets/useCopyLink-{hash}.js": 1,
