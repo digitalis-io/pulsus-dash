@@ -545,6 +545,16 @@ second request and leave a live rule; this cannot.
   hash (as before #627), a paused one is `SHA-256(hash ‖ "\x00paused")`. The same key and spec with
   the same flag replays; with the other flag it is `422 idempotency_key_reused`, nothing written.
 
+## Ids of the caller's choice
+
+`POST …/alerting/rules` takes a `uid` beside `spec`: `^[a-z0-9-]{1,40}$`, else 400 `rule.uid.invalid` at `/uid`; `export` is a path of its own
+(`rule.uid.reserved`). A batch takes none.
+
+- **In use:** 409 `conflict`, `hint.reason` `uid_taken`, with `hint.uid` when the caller may read the rule that has it. A rule that they may not read is only "taken", live or deleted.
+- **The uid of a deleted rule** brings that rule back, as the [import](#import-and-restore) does: the same rule at its next version with the new spec, its ETag and `eval_epoch` moved
+  (`alert_rule.restore`). Unlike there it is live unless `paused=true`, and at the top level of Shared. The caller needs `alert.rule.write` on the deleted rule's team too (403).
+- The uid is part of what an [Idempotency-Key](#idempotent-create) is bound to. A create without one is hashed as before.
+
 ## Batch create
 
 `POST /api/dash/v1/alerting/rules/batch` (#527, ALR-090) creates 1 to 8 rules in one transaction,

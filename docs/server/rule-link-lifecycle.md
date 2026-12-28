@@ -36,6 +36,20 @@ The panel hash is the query hash of the panel's queries (its one `query` as ref 
 row was written by the previous release. It is the only state with no checked head, and the
 sweeper retries it.
 
+## A uid used again
+
+Once a board is deleted, a create may give its uid to a new one ([ids of the caller's choice](boards-api.md#ids-of-the-callers-choice)). A rule that was linked to the deleted board
+isn't linked to its successor by that, even if a panel has the same id:
+
+- The create marks the board's link rows (`board_gone`, migration 52) for each rule that had the link in a version from before the deletion. A marked link to a live board is
+  `unlinked` · `boardDeleted`, with that board's `(head version, false)` as its checked head. It is on no board, names none, and can't be re-synced.
+- The mark stays when the rule is saved with the same link (board, panel and source). A link taken out and added again, or with another source, is a new
+  one, and binds.
+- A link made after the deletion, or to a uid that no board had yet, is meant for the board to come and binds when that is created. So the order
+  in which a program makes its boards and rules doesn't matter. The same holds for a rule that came back after the deletion.
+
+`TestOwnUIDLinks`.
+
 ## When rows are recomputed
 
 | Writer | What it does |

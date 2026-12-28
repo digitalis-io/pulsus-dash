@@ -1510,6 +1510,20 @@ rewritten. The release at schema 50 serves this schema (`TestTokensOldBinary`).
   transaction that stays open holds others up for a moment only (`TestMigration51BesideWriter`).
 - There is no Down section; the reverse drops the triggers, the functions, the tables and the column.
 
+## Schema (migration 52)
+
+Ids of the caller's choice ([boards and folders](boards-api.md#ids-of-the-callers-choice), [rules](alert-rules-api.md#ids-of-the-callers-choice)). Additive: one column with a constant default; no row is read or rewritten. The
+release at schema 51 serves this schema (`TestOwnUIDsOldBinary`).
+
+| Object | What it is |
+|---|---|
+| `alert_rule_links.board_gone` | The link was made for a deleted board whose uid another board has now ([a uid used again](rule-link-lifecycle.md#a-uid-used-again)) |
+
+- `UNIQUE (org_id, uid)` stays on `boards`, `folders`, `alert_rules` and `contact_points`. A deleted board, folder or contact point gives its uid up by an update of its own `uid`, under its row lock.
+- The release at schema 51 doesn't know the mark: a save there of a board whose uid was used again, or of a rule linked to it, can bind an old link. The next save of the board here takes it off again; a save of the rule there drops the mark
+  for good.
+- There is no Down section; the reverse drops the column.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

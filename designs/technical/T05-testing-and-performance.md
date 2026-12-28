@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.225-rc · 2026-12-28 |
+| **Version** | 1.226-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1243,6 +1243,12 @@ the merge train), nightly (release blocker).
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
 | `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
+| `itest:own-uid-board`, `itest:own-uid-folder`, `itest:own-uid-rule` | Creates under the caller's uid, twice, and after a deletion: nothing of the deleted board or folder comes back, the rule does as its next version | PR | yes |
+| `itest:own-uid-private`, `itest:own-uid-race` | A uid that is taken out of the caller's sight tells no more, and changes nothing; of creates at once one gets it | PR | yes |
+| `itest:own-uid-links` | A rule linked to a deleted board isn't linked to the next one of its uid, whatever is saved, until the link is made anew | PR | yes |
+| `itest:contact-uid-again` | The uid of a deleted contact point: the next version, no secret, no role, and a waiting message ends undelivered | PR | yes |
+| `itest:folder-etag`, `itest:folder-if-empty-race` | A folder's ETag, a stale one, `ifEmpty` with a board, a folder and a rule, and with a board on its way | PR | yes |
+| `itest:own-uid-old-binary` | `make itest-old-binary`: the schema-51 release on schema 52, back and forth over reused uids | local | yes |
 | `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `golden:tokens` | #60: Service accounts, everybody's tokens, one's own, and their dialogs, in both themes and on a phone | PR | yes |
@@ -2115,6 +2121,7 @@ Meta-testing:
 | 1.221-rc | 2026-12-28 | #60 access tokens part A: §7.1 adds the gates `unit:token-format` to `itest:tokens-command`; `itest:api-guide` runs with a token; `itest:sign-in-places` one rule for sessions and tokens |
 | 1.222-rc | 2026-12-28 | #888 part D3: §7.1 adds `unit:board-spec-legend`, `unit:legend-layout`, `unit:legend-beside`, `unit:import-legend`, `e2e:board-legend-beside` and the golden `legend-beside`; `itest:board-spec-old-binary` v41 |
 | 1.225-rc | 2026-12-28 | #60 access tokens part C: §7.1 adds `unit:tokens-page`, `unit:my-tokens`, `unit:leave-guard`, `unit:leave-under-tokens`, `e2e:tokens` and `golden:tokens` |
+| 1.226-rc | 2026-12-28 | §7.1 the tests of the ids that callers choose |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |
 | 1.223-rc | 2026-12-28 | #60 access tokens part B: §7.1 adds `itest:token-feed-places`, `itest:me-tokens`, `itest:service-accounts-api`, `itest:own-password`, `itest:stolen-session-waits`, `itest:password-reset-told`, `itest:stolen-session-guesses` and `itest:password-changed-meanwhile` |
 | 1.219-rc | 2026-12-28 | #877 part 2: §7.1 the tests of dragging and filtering in the board tree |

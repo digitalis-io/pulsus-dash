@@ -541,7 +541,7 @@ from `api/openapi.yaml` (ADR-0014 §1, ADR-0015); requests go to the page's orig
 | `listBoards` | `GET /api/dash/v1/boards` | `updated_at` → `updatedAt`, `updated_by.name` → `updatedBy`, `truncated` |
 | `getBoard` | `GET /api/dash/v1/boards/{uid}` | 404 → `notFound` |
 | `getBoardTree` | `GET /api/dash/v1/board-tree` | `{folders, boards, truncated}` |
-| `createFolder`, `updateFolder`, `deleteFolder` | `POST /api/dash/v1/folders`, `PATCH` and `DELETE …/folders/{uid}` | the folder, or the counts of what a delete moved; 400 → `invalid`, a name clash with its title in `detail.hint` |
+| `createFolder`, `updateFolder`, `deleteFolder` | `POST /api/dash/v1/folders`, `PATCH` and `DELETE …/folders/{uid}` | the folder, or the counts of what a delete moved; 400 → `invalid`, a name clash with its title in `detail.hint`; 409 for a taken title → the same `invalid` |
 | `moveBoard` | `PUT /api/dash/v1/boards/{uid}/folder` `{folder}` | 204 |
 | `createBoard` | `POST /api/dash/v1/boards` `{spec}`, `folder` unless the top level | 201 → `Board`; 400 → `invalid` with the envelope's `fields` |
 | `saveBoard` | `PUT /api/dash/v1/boards/{uid}` `{spec}`, `If-Match: "<etag>"` | 200 → `{board, changed}`; 409 → `BoardConflictError(current)`; 400 → `invalid`; 404 → `notFound` |

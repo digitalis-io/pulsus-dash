@@ -41,7 +41,8 @@ jq '{uid, name, url: .integrations[0].settings.url}' contact.json
 
 - **A secret is written as `{"value": "…"}` and never comes back.** An answer only says that it is set, and its last four characters where that is harmless.
 - You can choose the `uid` yourself: up to 40 lower case letters, digits and `-`. If it is taken, the answer is 409 with the
-  reason `uid_taken`. **The uid of a deleted contact point stays taken for ever.** Without one the server makes it up.
+  reason `uid_taken`. The uid of a deleted contact point is free: the new one goes on
+  with the next `version`, and nothing else of the old one comes back, no secret either. Without a `uid` the server makes it up.
 - The server sends only to public `https` addresses, unless whoever runs it has
   [allowed others](../server/egress.md).
 
@@ -96,6 +97,39 @@ jq '.name = "Shop on call, day and night"' contact.json |
 ```
 
 To set a new secret, put `{"value": "…"}` in its place. An integration that you leave out is removed with its secrets.
+
+## Where alerts go
+
+The notification policy says which alerts go to which contact point. It is one document, a tree of routes; you read it, change it and save it as a whole:
+
+```sh
+POLICY="$PULSUSIX/api/dash/v1/alerting/notification-policy"
+api "$POLICY" > policy.json
+jq --arg to "$CONTACT" '.policy | .routes += [{
+  name: "Shop", matchers: [{name: "team", op: "=", value: "shop"}], receiver: $to, groupBy: ["@incident"]
+}]' policy.json > tree.json
+api -X PUT "$POLICY" -H "If-Match: $(jq .etag policy.json)" -H 'Content-Type: application/json' --data-binary @tree.json |
+  jq '{changed, version: .policy.version}'
+```
+
+```json
+{"changed": true, "version": 1}
+```
+
+- **What you send is what is stored.** The same again, with the new mark, answers `"changed": false`.
+- **A route without `groupBy` groups as the one above it, also a new one.** For one message per incident, as the page suggests for a new route, write `"groupBy": ["@incident"]`. Before December 2026 the
+  server put that into a new route by itself: a script that relied on it has to send it now.
+- All fields: [the developers' page](../server/alert-routing.md).
+
+Here the route goes out again, since it would keep the contact point from being deleted:
+
+```sh
+jq '.policy' policy.json > tree.json
+api -X PUT "$POLICY" -H "If-Match: $(api "$POLICY" | jq .etag)" -H 'Content-Type: application/json' --data-binary @tree.json | jq .changed
+until api "$POLICY" | jq -e '.version == .routedVersion' > /dev/null; do sleep 1; done
+```
+
+A saved policy is in use a moment later: `routedVersion` says which one is. Until then a contact point that only the old one names can't be deleted (409, `contact_point_in_use`).
 
 ## Delete one
 
