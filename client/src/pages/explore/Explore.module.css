@@ -213,6 +213,13 @@
   min-width: 0;
 }
 
+/* A chart's place without a chart (#888): its height stays. */
+.nothing {
+  display: grid;
+  place-items: center;
+  height: var(--size-chart);
+}
+
 /* The bar chart (#173 Part 3b §4.4): a chart's height, and the meter's line under it. */
 .bars {
   height: calc(var(--size-chart) + var(--size-control));

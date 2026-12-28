@@ -6,6 +6,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
+import { ApiError } from '../../api/types';
 import type { DataPanelSpec, InstantRequest, RangeRequest } from '../../api/types';
 import type { InstantResult, RangeResult } from '../../data/decode';
 import type { FrameData } from '../../data/frames';
@@ -42,7 +43,7 @@ import {
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
 import { F } from '../../test/fakePromSource';
-import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
+import { installResizeObserver, resizeAll, resizeOf } from '../../test/fakeResizeObserver';
 import { R_A, R_B, R_H1 } from '../../test/rangeFixtures';
 import { T } from '../../test/renderApp';
 import { LATE } from '../../test/late';
@@ -274,6 +275,123 @@ describe('panel runs', () => {
     expect(u.range).not.toHaveBeenCalled();
     expect(panelState('Broken')).toBe('langFailed');
   });
+
+  // #888 A3a (VIZ-151).
+  it('states are apart: loading, empty, an error and an unset variable; no live region', async () => {
+    const t = openBoard([
+      panel('p-1', 'Out', 'out'),
+      panel('p-2', 'Nothing', 'nothing'),
+      panel('p-3', 'Failed', 'failed'),
+      panel('p-4', 'Region', 'up{r="$region"}'),
+      panel('p-5', 'Rows', 'nothing', 'table'),
+      panel('p-6', 'Heat', 'nothing', 'heatmap'),
+    ]);
+    t.range.mockImplementation((_t, req) =>
+      req.query === 'out'
+        ? new Promise(() => undefined)
+        : req.query === 'failed'
+          ? Promise.reject(new ApiError('unavailable', 'down'))
+          : Promise.resolve({ ...R_A, series: [] }),
+    );
+    const titles = ['Out', 'Nothing', 'Failed', 'Region', 'Rows', 'Heat'];
+    await ready(...titles);
+    show(...titles);
+    const states = {
+      Out: ['loading', 'Loading'],
+      Nothing: ['noData', 'Nothing in this time range'],
+      Region: ['variable', 'Set a value for $region to run this panel'],
+      Rows: ['noData', 'Nothing in this time range'],
+      Heat: ['noData', 'Nothing in this time range'],
+    } as const;
+    for (const [title, [state, text]] of Object.entries(states)) {
+      await waitFor(() => {
+        expect(panelState(title), title).toBe(state);
+      });
+      const el = within(panelOf(title)).getByText(text);
+      expect(el.closest('[role=status], [role=alert], [aria-live]'), title).toBeNull();
+    }
+    await waitFor(() => {
+      expect(panelState('Failed')).toBe('error');
+    });
+    for (const title of ['Out', 'Failed', 'Region']) {
+      expect(within(panelOf(title)).queryByText('No data'), title).toBeNull();
+    }
+    for (const title of ['Nothing', 'Rows', 'Heat']) {
+      expect(within(panelOf(title)).getByText('No data'), title).toBeInTheDocument();
+      expect(panelOf(title).querySelector('canvas'), title).toBeNull();
+      expect(panelOf(title)).not.toHaveAttribute('data-stat-state');
+    }
+  });
+
+  it('data back in an empty panel: "No data" until the chart has drawn, then Loading is its own', async () => {
+    let now = T;
+    const t = openBoard([panel('p-1', 'Mem', 'node_memory_free_bytes', 'line')], {
+      search: REL,
+      now: () => now,
+    });
+    t.range.mockResolvedValueOnce({ ...R_A, series: [] }).mockResolvedValue(R_A);
+    await ready('Mem');
+    show('Mem');
+    await waitFor(() => {
+      expect(panelState('Mem')).toBe('noData');
+    });
+    now += 10_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(panelState('Mem')).toBe('frame');
+    });
+    const pending = panelOf('Mem').querySelector('[data-chart-pending]');
+    expect(pending).toHaveTextContent('No data');
+    expect(within(panelOf('Mem')).queryByText('Loading')).toBeNull();
+    await settled(t, 'Mem');
+    expect(within(panelOf('Mem')).queryByText('No data')).toBeNull();
+    // A resize clears the canvas: that cover is not "No data" any more.
+    const host = panelOf('Mem').querySelector('[data-chart-frame]');
+    if (host === null) throw new Error('no chart');
+    act(() => {
+      resizeOf(host, 300, 150);
+    });
+    expect(within(panelOf('Mem')).queryByText('No data')).toBeNull();
+  });
+
+  it.each(['line', 'stateTimeline', 'bars'] as const)(
+    'data back in an empty %s: its legend and lines move the chart, and "Loading" never shows',
+    async (kind) => {
+      let now = T;
+      const t = openBoard([panel('p-1', 'Mem', 'node_memory_free_bytes', kind)], {
+        search: REL,
+        now: () => now,
+      });
+      t.range.mockResolvedValueOnce({ ...R_A, series: [] }).mockResolvedValue(R_A);
+      await ready('Mem');
+      show('Mem');
+      await waitFor(() => {
+        expect(panelState('Mem')).toBe('noData');
+      });
+      now += 10_000;
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+      await settled(t, 'Mem');
+      const host = panelOf('Mem').querySelector('[data-chart-frame]');
+      if (host === null) throw new Error('no chart');
+      const cover = () => panelOf('Mem').querySelector('[data-chart-pending]')?.textContent;
+      // What the first draw tells makes a pager or a meter line, which takes height from the chart.
+      act(() => {
+        resizeOf(host, 400, 170);
+      });
+      expect(cover() ?? '').toBe('');
+      act(() => {
+        frameOf(t, 'Mem')?.draw();
+      });
+      // Later on a cover is the chart's own again.
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 1_100));
+      });
+      act(() => {
+        resizeOf(host, 300, 150);
+      });
+      expect(cover()).toBe('Loading');
+    },
+  );
 
   it('a pie panel runs its query: no kind is pending since #175', async () => {
     const t = openBoard([panel('p-2', 'Share', 'sum by (version) (up)', 'pie')]);

@@ -237,6 +237,20 @@ describe('unit:frame-plan', () => {
     expect(sc4.spec).toHaveProperty('countUnit');
   });
 
+  it('no series is `noData` on every kind; an alert’s chart keeps its axes (#888)', () => {
+    for (const vis of ['line', 'bars', 'heatmap', 'stat', 'stateTimeline', 'barchart'] as const) {
+      expect(plan(vis, ranged([])), vis).toMatchObject({ data: null, notice: 'noData' });
+    }
+    expect(
+      framePlan('line', ranged([]), {
+        isolatedKey: null,
+        title: '',
+        units: panelUnits(undefined, 'line', false),
+        emptyAxes: true,
+      }),
+    ).toMatchObject({ data: { kind: 'series', series: [] }, notice: null });
+  });
+
   it('heatmap isolation: I0–I10', () => {
     const full = { spec: HEAT(NONE), data: H1_FULL, notice: null };
     const row = (counts: number[], bounds = [0.1, 1, I]) => ({

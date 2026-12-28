@@ -311,7 +311,13 @@ describe('unit:log-stream', () => {
     void p2.start();
     const b = mount({ pager: p2 });
     await act(() => empty.resolve(0, streamsResult(logFrame([]), null)));
+    expect(screen.getByText('No data')).toBeInTheDocument();
     expect(screen.getByText('No log lines in this time range')).toBeInTheDocument();
+    // In the middle of the list, not as its row, and no live region (#888).
+    expect(document.querySelector('[data-log-rows] [data-no-data]')).toBeNull();
+    expect(
+      document.querySelector('[data-no-data]')?.closest('[role=status], [aria-live]'),
+    ).toBeNull();
     b.unmount();
 
     const metric = scriptedLogsApi();
