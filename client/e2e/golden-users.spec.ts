@@ -39,9 +39,15 @@ const people = (ada: string) => [
 ];
 
 async function open(page: Page, theme: string, size: { width: number; height: number }) {
-  await page.addInitScript((t) => {
-    localStorage.setItem('pulsus-dash.theme', t);
-  }, theme);
+  await page.addInitScript(
+    ([t, menu]) => {
+      localStorage.setItem('pulsus-dash.theme', t);
+      if (sessionStorage.getItem('menu') === null)
+        localStorage.setItem('pulsus-dash.sidebar', menu);
+      sessionStorage.setItem('menu', 'set');
+    },
+    [theme, size.width < 600 ? 'collapsed' : 'expanded'] as const,
+  );
   await signIn(page, ADA, '/t/demo/boards');
   const boot = (await (await page.request.get('/api/dash/v1/bootstrap')).json()) as {
     principal: { id: string };
@@ -75,6 +81,14 @@ for (const theme of ['dark', 'light'] as const) {
       const at = `${size}-${theme}`;
       await open(page, theme, SIZES[size]);
       await shot(page, `list-${at}`);
+      if (size === 'phone') {
+        // Beside the open menu there is little left of a phone, and still nothing lies over anything else.
+        await page.getByRole('button', { name: 'Expand sidebar' }).click();
+        await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
+        await shot(page, `list-${at}-menu-open`);
+        await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+        await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
+      }
 
       await page.getByRole('button', { name: 'Actions for Ada Okafor' }).click();
       await expect(page.getByRole('menuitem', { name: 'Edit…' })).toBeVisible();

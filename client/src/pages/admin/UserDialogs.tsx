@@ -413,19 +413,19 @@ function PasswordDialog(p: {
               <span key={i}>{part}</span>
             ))}
           </code>
-          <Button variant="primary" autoFocus onPress={copy}>
-            <Icon name={copied === 'users.copied' ? 'check' : 'copy'} />
-            {tu('users.copy')}
-          </Button>
         </div>
-        <p role="status" className={cx(styles['copied'])}>
-          {copied !== null ? tu(copied) : tried ? tu('users.passwordStay') : ''}
-        </p>
         <p className={cx(styles['hint'])}>
           {tu('users.passwordOnce', { time: formatMoment(until, p.now, p.zone) })}
         </p>
       </div>
       <div className={cx(styles['dialogActions'])}>
+        <p role="status" className={cx(styles['copied'])}>
+          {copied !== null ? tu(copied) : tried ? tu('users.passwordStay') : ''}
+        </p>
+        <Button variant="primary" autoFocus onPress={copy}>
+          <Icon name={copied === 'users.copied' ? 'check' : 'copy'} />
+          {tu('users.copy')}
+        </Button>
         <Button slot="close">{tu('users.done')}</Button>
       </div>
     </ModalDialog>

@@ -270,14 +270,15 @@ export function UsersPage(): JSX.Element {
                       <span className={cx(styles['email'])} title={u.email}>
                         {u.email}
                       </span>
-                      {/* Instead of its column, on a narrow page. */}
+                      {/* Instead of their columns, on a narrow page. */}
                       <span className={cx(styles['narrow'])}>
+                        <RoleTag role={u.role} />
                         <Status user={u} now={now} zone={timeZone} />
                       </span>
                     </span>
                   </div>
                 </td>
-                <td>
+                <td className={cx(styles['colRole'])}>
                   <RoleTag role={u.role} />
                 </td>
                 <td className={cx(styles['colStatus'])}>

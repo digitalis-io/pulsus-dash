@@ -342,7 +342,7 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               path: 'admin/users',
               lazy: () =>
                 routeModules.users().then((m) => ({
-                  Component: needs('user.manage', 'role.admin', 'nav.admin', m.UsersPage),
+                  Component: needs('user.manage', 'role.admin', 'nav.users', m.UsersPage),
                 })),
             },
             // The chart and widget galleries and the LogQL editor and log stream harnesses: dev and stub builds only. The condition is inline, so Vite's

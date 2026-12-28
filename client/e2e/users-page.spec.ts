@@ -11,6 +11,15 @@ async function choose(page: Page, name: string, item: string): Promise<void> {
   await page.getByRole('menuitem', { name: item }).click();
 }
 async function axe(page: Page): Promise<void> {
+  // What still fades in has not its own contrast yet.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ).then(() => undefined),
+  );
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
   expect(r.violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
 }
@@ -72,7 +81,8 @@ test.describe('e2e:users-page', () => {
     const menuButton = page.getByRole('button', { name: `Actions for ${name}` });
     await choose(page, name, 'Edit…');
     const edit = page.getByRole('dialog', { name: 'Edit user' });
-    await edit.getByRole('radio', { name: 'Admin' }).check({ force: true });
+    await edit.getByText('Admin', { exact: true }).click();
+    await expect(edit.getByRole('radio', { name: 'Admin' })).toBeChecked();
     await edit.getByRole('button', { name: 'Save' }).click();
     const told = edit.getByText('They have a password of their own now.');
     await expect(told.or(page.getByText(`${name} was changed.`))).toBeVisible();
@@ -104,7 +114,9 @@ test.describe('e2e:users-page', () => {
   test('not for a viewer, and no way there', async ({ page }) => {
     await signIn(page, VIC, USERS);
     await expect(page.getByText('This page needs the role Admin')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Admin' })).toHaveCount(0);
+    const menu = page.getByRole('navigation', { name: 'Main' });
+    await expect(menu.getByRole('link', { name: 'Rules' })).toBeVisible();
+    await expect(menu.getByRole('link', { name: 'Admin' })).toHaveCount(0);
   });
 });
 
