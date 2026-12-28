@@ -27,7 +27,8 @@ line is an engine contract.
    series when 1 to 4 series are shown, there is no selection at all (keys or an interval, matched
    or not) and the chart is 2D (no lanes). Each series' area runs from `opacity.chart-area` ÷ shown
    at the plot's top edge to 0 at its bottom, so the stacked tint never exceeds `chart-area`
-   (0.18). Every area of a layer is drawn before any stroke.
+   (0.18). Amended 2026-12-28 (#888): on a linear axis that reaches below 0 it runs to 0 and not to the
+   bottom, from both sides ([T27](../technical/T27-time-series-style-axes-and-overlays.md) T27-003). Every area of a layer is drawn before any stroke.
 3. **One gap rule.** The area lies under the line's joins: it starts at the first drawn point,
    ends at the last, closes straight down at each, and breaks where the line breaks. A NaN breaks
    only the join between the last finite sample before it and the first finite sample after it;

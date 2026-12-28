@@ -48,7 +48,10 @@ fn list(reveal: Option<Reveal>, area: bool) -> DrawList {
         } = i
         {
             *r = reveal;
-            *a = area.then_some(Area { alpha_top: 1.0 });
+            *a = area.then_some(Area {
+                alpha_top: 1.0,
+                floor_css: 1e6,
+            });
         }
     }
     l

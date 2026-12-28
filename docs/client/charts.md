@@ -521,18 +521,24 @@ has several, "100 %" when two stacks have one group name.
 
 **Fill** (T27-003, `canvas2d/fill.ts`). With a value, every shown series is filled (no 1–4 cap, no
 selection cut-off; under a selection the unmatched fills dim to `opacity.dimmed` with their lines)
-before any stroke. A series' band runs from its base (a stacked series' bottom, else the plot's
+before any stroke. A series' band runs from its base (a stacked series' bottom, else the fill's
 floor) to its line over each of the line's joins (ADR-0036 decision 3) and the joins across the
 plot's edges (`edgeJoins`), so it runs to the edges while a refresh glides the window. Each join is
 a trapezoid with vertical sides, split where its top crosses its base (a series changing pile),
 and clipped to the plot rectangle (so above the plot it fills from the top row and below it not at
-all, decision 4); slivers under 10⁻⁹ px² are dropped. The paint is vertical over the plot:
+all, decision 4); slivers under 10⁻⁹ px² are dropped.
+
+The **floor** of an unstacked fill (`fillEnd`, `fillFloor`; the automatic area of ADR-0036 has the same) is the row of
+0 on a linear axis that has it, else the edge of the plot nearest to 0: its bottom for positive values, its top where all
+are negative. On a logarithmic or symlog axis it is the bottom. On two axes each group has its own (`fillEndOf`). The
+paint is vertical, `top` at the plot's edge farthest from the floor and the same distance from it on the other side
+(`fillGradient`), so a mirrored series looks like its mirror image; a stack's runs over the whole plot:
 
 | `gradientMode` | Paint                                                                                              |
 | -------------- | -------------------------------------------------------------------------------------------------- |
 | `none`         | the series colour at `fillOpacity` %                                                               |
-| `opacity`      | from `fillOpacity` % at the plot's top row to 0 at its floor                                       |
-| `hue`          | at `fillOpacity` %, the series hue turned +12° at the top and −12° at the floor in OKLCH (clipped to sRGB, `hueShift`) |
+| `opacity`      | from `fillOpacity` % farthest from the floor to 0 at it                                            |
+| `hue`          | at `fillOpacity` %, the series hue turned +12° farthest from the floor and −12° at it in OKLCH (clipped to sRGB, `hueShift`) |
 | `scheme`       | each piece above a threshold row in its step's state colour (`direction` above or below, the most severe step crossed), else the series colour: breaches stand out |
 
 With `scheme` the line takes the same bands (T27-003: "each band of the line and fill in its step's

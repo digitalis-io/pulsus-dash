@@ -124,6 +124,14 @@
               {
                 "alias": "/tx.*/",
                 "transform": "negative-Y"
+              },
+              {
+                "alias": "/^t/",
+                "stack": "B"
+              },
+              {
+                "alias": "/x$/",
+                "bars": true
               }
             ],
             "aliasColors": {
@@ -145,6 +153,7 @@
               {
                 "refId": "A",
                 "expr": "rate(net_rx_bytes_total[5m])",
+                "exemplar": true,
                 "legendFormat": "rx"
               },
               {
@@ -383,6 +392,42 @@
                           },
                           "min": 0
                         }
+                      },
+                      {
+                        "match": {
+                          "by": "regex",
+                          "pattern": ".*tx.*"
+                        },
+                        "set": {
+                          "style": {
+                            "transform": "negativeY"
+                          }
+                        }
+                      },
+                      {
+                        "match": {
+                          "by": "regex",
+                          "pattern": "t.*"
+                        },
+                        "set": {
+                          "style": {
+                            "stack": "normal",
+                            "stackGroup": "B"
+                          }
+                        }
+                      },
+                      {
+                        "match": {
+                          "by": "regex",
+                          "pattern": ".*x"
+                        },
+                        "set": {
+                          "style": {
+                            "drawStyle": "bars",
+                            "fillOpacity": 100,
+                            "stackGroup": "A bars"
+                          }
+                        }
                       }
                     ]
                   },
@@ -531,13 +576,9 @@
             "verdict": "approximated",
             "notes": [
               {
-                "code": "overrideValues",
+                "code": "stackUnsure",
                 "level": "approximated",
-                "at": "/rows/1/panels/0",
-                "args": {
-                  "count": 1,
-                  "what": "custom.transform"
-                }
+                "at": "/rows/1/panels/0"
               },
               {
                 "code": "thresholdBand",
@@ -551,6 +592,16 @@
                 "args": {
                   "what": "aliasColors"
                 }
+              },
+              {
+                "code": "rightPlain",
+                "level": "look",
+                "at": "/rows/1/panels/0"
+              },
+              {
+                "code": "exemplars",
+                "level": "info",
+                "at": "/rows/1/panels/0"
               }
             ]
           },

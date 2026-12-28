@@ -174,15 +174,16 @@ fn on_times(own: &[f64], values: &[f64], times: &[f64]) -> Vec<f64> {
 }
 
 /// A series' times and values with its stack: the axis group it is on (0 left) and its mode and
-/// group. None: unstacked.
-pub type StackInput = (Vec<f64>, Vec<f64>, Option<(u8, StackStyle)>);
+/// group (None: unstacked); and whether it is negated (T27-005), its values those drawn.
+pub type StackInput = (Vec<f64>, Vec<f64>, Option<(u8, StackStyle)>, bool);
 
 /// TS `stackSeries`: each series' (times, values) with its stack (None: unstacked), in legend
-/// order; groups are (axis, mode, group), so each axis piles on its own (T27-004).
+/// order; groups are (axis, mode, group), so each axis piles on its own (T27-004). A 0 of a negated
+/// series belongs to the pile below, as TS has it.
 pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
     let mut out: Vec<StackedSeries> = series
         .iter()
-        .map(|(t, v, _)| StackedSeries {
+        .map(|(t, v, _, _)| StackedSeries {
             times: t.clone(),
             top: v.clone(),
             base: None,
@@ -190,7 +191,7 @@ pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
         })
         .collect();
     let mut groups: Vec<(&(u8, StackStyle), Vec<usize>)> = Vec::new();
-    for (i, (_, _, st)) in series.iter().enumerate() {
+    for (i, (_, _, st, _)) in series.iter().enumerate() {
         let Some(st) = st else { continue };
         match groups.iter_mut().find(|(g, _)| *g == st) {
             Some((_, idx)) => idx.push(i),
@@ -220,6 +221,7 @@ pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
         let mut neg = vec![0.0f64; n];
         for (m, &i) in idx.iter().enumerate() {
             let v = &values[m];
+            let below = series[i].3;
             let mut top = vec![f64::NAN; n];
             let mut base = vec![f64::NAN; n];
             for k in 0..n {
@@ -238,7 +240,7 @@ pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
                     x0
                 };
                 // A percent pile never passes ±100 (TS `stackSeries`).
-                if x >= 0.0 {
+                if x > 0.0 || (x == 0.0 && !below) {
                     base[k] = pos[k];
                     pos[k] += x;
                     if pct && pos[k] > 100.0 {
@@ -425,7 +427,7 @@ fn stack_styles<'a>(
             };
             let axis = axes.get(s).copied().unwrap_or(0);
             let own = style.stack.clone().filter(|_| s < shown).map(|g| (axis, g));
-            (times_of(c, s), v, own)
+            (times_of(c, s), v, own, style.negate_y)
         })
         .collect();
     let stacked = stack_series(&input);
@@ -576,6 +578,26 @@ pub(crate) fn first_at(ts: &[f64], t: f64, after: bool) -> usize {
     lo
 }
 
+/// TS `fillEnd`: the value that the fill of an unstacked series ends at, in the axis's scale units
+/// (T27-003, #888): 0 where a linear axis has it, else the end of the axis nearest to 0. Any other
+/// scale: the axis's low end.
+pub fn fill_end(domain: Range64, linear: bool) -> f64 {
+    if !linear || domain.lo >= 0.0 {
+        return domain.lo;
+    }
+    domain.hi.min(0.0)
+}
+
+/// TS `fillFloor` of [`fill_end`]: its row; the plot's floor for the axis's low end, exactly.
+pub fn fill_floor(plot: &PlotRect, domain: Range64, linear: bool) -> f64 {
+    let end = fill_end(domain, linear);
+    if end == domain.lo {
+        plot.y + plot.height
+    } else {
+        tick_y(end, domain.lo, domain.hi, plot.y, plot.height)
+    }
+}
+
 /// TS `bandPolygons`: the band polygons of one series (CSS px, clipped to the plot): `top` its
 /// drawn values, `base` its band's bottom per sample (None: the plot's floor), on `domain`, with
 /// straight joins.
@@ -587,11 +609,13 @@ pub fn band_polygons(
     plot: &PlotRect,
     domain: Range64,
 ) -> Vec<Vec<Pt>> {
-    band_polygons_in(ts, top, base, w, plot, domain, Interpolation::Linear)
+    let floor = plot.y + plot.height;
+    band_polygons_in(ts, top, base, w, plot, domain, Interpolation::Linear, floor)
 }
 
-/// TS `bandPolygons` with its `mode`: the joins bend as the line's do (T27-002, #407,
+/// TS `bandPolygons` with its `floor` (the row an unstacked band ends at) and its `mode`: the joins bend as the line's do (T27-002, #407,
 /// [`crate::interpolation::interpolate_joins`]) before they are cut into polygons.
+#[allow(clippy::too_many_arguments)]
 pub fn band_polygons_in(
     ts: &[f64],
     top: &[f64],
@@ -600,16 +624,16 @@ pub fn band_polygons_in(
     plot: &PlotRect,
     domain: Range64,
     mode: Interpolation,
+    floor: f64,
 ) -> Vec<Vec<Pt>> {
     let n = column_count(plot);
     if n == 0 || w.hi.partial_cmp(&w.lo) != Some(std::cmp::Ordering::Greater) {
         return Vec::new();
     }
-    let bottom = plot.y + plot.height;
     let y = |v: f64| tick_y(v, domain.lo, domain.hi, plot.y, plot.height);
     let finite = |i: usize| top[i].is_finite() && base.is_none_or(|b| b[i].is_finite());
     let yt = |i: usize| y(top[i]);
-    let yb = |i: usize| base.map_or(bottom, |b| y(b[i]));
+    let yb = |i: usize| base.map_or(floor, |b| y(b[i]));
     // (column, first, last, gap_lead) per drawn column.
     let mut cols: Vec<(usize, usize, usize, bool)> = Vec::new();
     let mut gap = false;
@@ -737,7 +761,7 @@ pub fn hue_shift(c: Rgba8, deg: f64) -> Rgba8 {
 /// The hue turn of the `hue` gradient, each way (TS `HUE_TURN`).
 pub const HUE_TURN: f64 = 12.0;
 
-/// TS `FillPaint`: (colour, alpha) at the plot's top row and at its floor.
+/// TS `FillPaint`: (colour, alpha) at the plot's edge farthest from the fill's floor and at the floor.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FillPaint {
     pub top: (Rgba8, f64),
@@ -849,18 +873,28 @@ fn alpha8(a: f64) -> f64 {
 }
 
 /// The triangles of `polys` (fans) with each vertex's straight-alpha sRGB colour from `paint`,
-/// linear in y from the plot's top row to its floor.
+/// linear in y from the row `floor` (the fill's; `paint.bottom`) to the plot's edge farthest from
+/// it, the same above and below (TS `fillGradient`).
 pub fn paint_triangles(
     polys: &[Vec<Pt>],
     paint: &FillPaint,
     plot: &PlotRect,
+    floor: f64,
     out: &mut Vec<dash_marks::desc::FillVertex>,
 ) {
     let top = paint.top.0.to_f32();
     let bot = paint.bottom.0.to_f32();
     let (ta, ba) = (alpha8(paint.top.1), alpha8(paint.bottom.1));
+    let low = plot.y + plot.height;
+    let reach = (floor - plot.y).max(low - floor);
+    // From 0 at `paint.top` to 1 at the floor.
     let colour_at = |y: f64| {
-        let f = ((y - plot.y) / plot.height).clamp(0.0, 1.0);
+        let f = if floor >= low {
+            (y - plot.y) / plot.height
+        } else {
+            1.0 - (y - floor).abs() / reach
+        }
+        .clamp(0.0, 1.0);
         let mix = |a: f32, b: f32| (f64::from(a) + (f64::from(b) - f64::from(a)) * f) as f32;
         [
             mix(top[0], bot[0]),

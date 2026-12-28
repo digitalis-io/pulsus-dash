@@ -7,13 +7,14 @@
  * - `missing`: the panel couldn't be converted; it is a text panel with its query.
  * - `approximated`: a number, a state's colour or a selection may differ from the source.
  * - `look`: something isn't drawn, or is drawn otherwise. The numbers are the source's.
- * - `info`: nothing differs, or only the step, which follows the chart's width in both.
+ * - `info`: nothing differs, or only the step, which follows the chart's width in both; or the file has a switch that
+ *   its editor sets by itself, and only a store that has such data would show it.
  */
 import { shown } from './json';
 import { scrub } from './links';
 
 /** Raised when the output of the converter changes; stored with each import. */
-export const CONVERTER = 6;
+export const CONVERTER = 7;
 
 export type NoteLevel = 'info' | 'look' | 'approximated' | 'missing';
 export type Verdict = 'exact' | 'approximated' | 'missing';
@@ -85,6 +86,7 @@ export const NOTES = {
   thresholdZero: 'approximated',
   thresholdBand: 'approximated',
   lineOption: 'look',
+  rightPlain: 'look',
   settingValues: 'approximated',
   thresholdsUnread: 'approximated',
   barsField: 'approximated',
@@ -97,6 +99,8 @@ export const NOTES = {
   overrideDropped: 'look',
   overrideValues: 'approximated',
   overrideMatcher: 'approximated',
+  stackUnsure: 'approximated',
+  gradientUnsure: 'look',
   overridesCut: 'approximated',
   reducer: 'approximated',
   reducerPoints: 'approximated',
@@ -139,6 +143,7 @@ export const NOTES = {
   languageGuess: 'approximated',
   otherSource: 'approximated',
   bareSelector: 'info',
+  exemplars: 'info',
   instantOnLine: 'approximated',
   instantMixed: 'approximated',
   valueWritten: 'approximated',

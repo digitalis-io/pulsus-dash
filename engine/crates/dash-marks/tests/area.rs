@@ -8,6 +8,8 @@
 //! - `area_span`, `area_gap`, `area_inner_gap`, `area_dot`: the area follows the line's joins.
 //! - `area_order`: every area draw precedes every line draw (one batch, forced batches, deferred).
 //! - `area_seam`: a flat dense line's area is uniform along a row.
+//! - `area_zero` (#888, T27-003): an area that ends at a row inside the plot fills from the line to
+//!   it on both sides, the paint below it the mirror image of the one above.
 //! - `area_cost`: one more draw per Line item, the same resources.
 mod common;
 #[path = "../../../tests-common/fixture.rs"]
@@ -52,7 +54,10 @@ fn list(chunk: Arc<Chunk>, axis: Range64, area: Option<f32>, width: f32) -> Draw
             area: a, width_css, ..
         } = i
         {
-            *a = area.map(|alpha_top| Area { alpha_top });
+            *a = area.map(|alpha_top| Area {
+                alpha_top,
+                floor_css: 1e6,
+            });
             *width_css = width;
         }
     }
@@ -341,6 +346,43 @@ fn area_seam() {
     for x in 60..340 {
         assert_eq!(img.px(x, row), p0, "column {x}");
     }
+}
+
+#[test]
+fn area_zero() {
+    let axis = Range64 {
+        lo: -100.0,
+        hi: 100.0,
+    };
+    let zero = TOP + (BOTTOM - TOP) / 2;
+    let at_zero = |ch, alpha| {
+        let mut l = list(ch, axis, Some(alpha), -2.0);
+        for i in &mut l.items {
+            if let MarkItem::Line { area: Some(a), .. } = i {
+                a.floor_css = zero as f32;
+            }
+        }
+        l
+    };
+    let up = both(&at_zero(chunk(&[samples(0..W, |_| 80.0)]), 1.0));
+    let down = both(&at_zero(chunk(&[samples(0..W, |_| -80.0)]), 1.0));
+    for y in TOP..BOTTOM {
+        let mirrored = 2 * zero - 1 - y;
+        assert_eq!(up.px(200, y), down.px(200, mirrored), "row {y}");
+        assert_eq!(up.filled(200, y), (120..=199).contains(&y), "row {y}");
+    }
+    // A join through zero: a lobe on each side, nothing between them and the other edge.
+    let cross = both(&at_zero(
+        chunk(&[samples([100, 300].into_iter(), |c| {
+            if c == 100 { 80.0 } else { -80.0 }
+        })]),
+        1.0,
+    ));
+    assert!(cross.filled(120, 160) && !cross.filled(120, 230));
+    assert!(cross.filled(280, 240) && !cross.filled(280, 170));
+    // Below the plot it runs to the lower edge.
+    let past = both(&at_zero(chunk(&[samples(0..W, |_| -500.0)]), 1.0));
+    assert!(past.filled(200, BOTTOM - 2) && !past.filled(200, zero - 2));
 }
 
 #[test]

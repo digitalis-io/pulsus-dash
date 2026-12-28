@@ -122,7 +122,7 @@ cache `build` stacks on the spot under a derived id (`source ^ 2⁶²`, `^ 2⁶�
 summary, the auto domain and the range morph's target read the tops; a percent stack's axis is in
 `percent` (and so is its minimum band). With a fill value, `build` pushes a `MarkItem::Fill` before
 the new data's Line item: the series' band polygons (`style::band_polygons`, from each base or
-the floor, clipped to the plot on the CPU) as triangle fans whose vertex colours follow the paint
+zero's row, `style::fill_floor`; `Area::floor_css` for the automatic area in 2D and 3D, clipped to the plot on the CPU) as triangle fans whose vertex colours follow the paint
 (`fill_paint`, `scheme_pieces`), the unmatched series of a selection at `opacity.dimmed`, and the
 reveal's x during the range morph's sweep. The renderer draws the guides gathered before the item
 in a pass of their own, then the item (`dash-marks::fill`, `fill.wgsl`: positions through

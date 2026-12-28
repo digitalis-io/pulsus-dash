@@ -1,6 +1,6 @@
 /**
  * The styled fill (T27-003, T27-004; #405): a band per shown series from its base (a stacked
- * series' bottom, else the plot's floor) to its line, drawn before any stroke. The engine's
+ * series' bottom, else `fillFloor`: zero, or the plot's edge nearest to it) to its line, drawn before any stroke. The engine's
  * `dash-scene::style` builds the same polygons and paints (`engine/fixtures/style-bands.json`,
  * T27-010) and draws them as triangles.
  *
@@ -21,6 +21,7 @@ import type {
   ThresholdLine,
   ThresholdState,
   TimeWindow,
+  ValueRange,
 } from '../api';
 import { interpolateJoins, type BandJoin } from '../../vis/interpolation';
 import { columnCount, columnOf } from './columns';
@@ -120,8 +121,24 @@ interface BandColumn {
 }
 
 /**
+ * The value that the fill of an unstacked series ends at, in the axis's scale units (T27-003, #888): 0 where
+ * a linear axis has it, else the end of the axis nearest to 0. Any other scale: the axis's low end.
+ */
+export function fillEnd(domain: ValueRange, linear: boolean): number {
+  if (!linear || domain.min >= 0) return domain.min;
+  return Math.min(0, domain.max);
+}
+
+/** The row of the value `end` (`fillEnd`): the plot's floor for the axis's low end, exactly. */
+export function fillFloor(end: number, plot: PlotRect, domain: ValueRange): number {
+  return end === domain.min
+    ? plot.y + plot.height
+    : tickY(end, domain.min, domain.max, plot.y, plot.height);
+}
+
+/**
  * The band polygons of one series (CSS px, clipped to the plot): `top` its drawn values, `base`
- * its band's bottom per sample (null: the plot's floor), on the axis [min, max], its joins under
+ * its band's bottom per sample (null: the row `floor`), on the axis [min, max], its joins under
  * `mode` (T27-002). A sample whose top or base is not finite is a gap.
  */
 export function bandPolygons(
@@ -132,15 +149,15 @@ export function bandPolygons(
   plot: PlotRect,
   domain: { readonly min: number; readonly max: number },
   mode: Interpolation = 'linear',
+  floor: number = plot.y + plot.height,
 ): Pt[][] {
   const n = columnCount(plot);
   if (n === 0 || !(w.toMs > w.fromMs)) return [];
-  const bottom = plot.y + plot.height;
   const y = (v: number): number => tickY(v, domain.min, domain.max, plot.y, plot.height);
   const finite = (i: number): boolean =>
     Number.isFinite(top[i] ?? NaN) && (base === null || Number.isFinite(base[i] ?? NaN));
   const yt = (i: number): number => y(top[i] ?? NaN);
-  const yb = (i: number): number => (base === null ? bottom : y(base[i] ?? NaN));
+  const yb = (i: number): number => (base === null ? floor : y(base[i] ?? NaN));
   const cols: BandColumn[] = [];
   let gap = false;
   let cur: BandColumn | null = null;
@@ -246,7 +263,7 @@ export function hueShift(hex: string, deg: number): string {
 /** The hue turn of the `hue` gradient, each way from the series hue (T27-003). */
 export const HUE_TURN = 12;
 
-/** A vertical paint: `top` at the plot's top row, `bottom` at its floor, linear between. */
+/** A vertical paint: `top` at the plot's edge farthest from the fill's floor, `bottom` at the floor. */
 export interface FillPaint {
   readonly top: { readonly colour: string; readonly alpha: number };
   readonly bottom: { readonly colour: string; readonly alpha: number };
@@ -271,6 +288,36 @@ export function fillPaint(
     };
   }
   return { top: { colour, alpha: a }, bottom: { colour, alpha: a } };
+}
+
+/** How far a row can lie from the fill's floor inside the plot, CSS px: where the paint is `top`. */
+export const fillReach = (plot: PlotRect, floor: number): number =>
+  Math.max(floor - plot.y, plot.y + plot.height - floor);
+
+/**
+ * The gradient of a fill that ends at the row `floor` (T27-003): `bottom` there and `top` at `fillReach`, the
+ * same above and below it, so a mirrored series has the mirror image of the paint.
+ */
+export function fillGradient(
+  ctx: Ctx2D,
+  plot: PlotRect,
+  floor: number,
+  top: string,
+  bottom: string,
+): CanvasGradient {
+  const low = plot.y + plot.height;
+  if (floor >= low) {
+    const g = ctx.createLinearGradient(0, plot.y, 0, low);
+    g.addColorStop(0, top);
+    g.addColorStop(1, bottom);
+    return g;
+  }
+  const d = fillReach(plot, floor);
+  const g = ctx.createLinearGradient(0, floor - d, 0, floor + d);
+  g.addColorStop(0, top);
+  g.addColorStop(0.5, bottom);
+  g.addColorStop(1, top);
+  return g;
 }
 
 const SEVERITY: Readonly<Record<ThresholdState, number>> = { watch: 1, degraded: 2, failing: 3 };
@@ -383,6 +430,8 @@ export interface SeriesFill {
   readonly colour: string;
   /** The selection's dimming of an unmatched series (ADR-0025), else 1. */
   readonly alphaMul: number;
+  /** The row that its paint fades towards: the fill's floor, or the plot's for a stacked series. */
+  readonly floor: number;
 }
 
 /** Traces `polys` as one closed path. */
@@ -432,10 +481,13 @@ export function drawFills(
     }
     const paint = fillPaint(fill, f.colour, f.alphaMul);
     tracePolys(ctx, f.polys);
-    const g = ctx.createLinearGradient(0, plot.y, 0, plot.y + plot.height);
-    g.addColorStop(0, withAlpha(paint.top.colour, paint.top.alpha));
-    g.addColorStop(1, withAlpha(paint.bottom.colour, paint.bottom.alpha));
-    ctx.fillStyle = g;
+    ctx.fillStyle = fillGradient(
+      ctx,
+      plot,
+      f.floor,
+      withAlpha(paint.top.colour, paint.top.alpha),
+      withAlpha(paint.bottom.colour, paint.bottom.alpha),
+    );
     ctx.fill();
   }
 }

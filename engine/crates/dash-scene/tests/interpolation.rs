@@ -148,6 +148,7 @@ fn interpolated_bands_equal_the_fixture() {
                 &plot_of(&r["plot"]),
                 domain_of(&r["domain"]),
                 mode,
+                fixture::num(&r["plot"]["y"]) + fixture::num(&r["plot"]["height"]),
             );
             same_lines(
                 &polys,

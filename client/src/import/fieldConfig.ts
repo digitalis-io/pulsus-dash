@@ -21,6 +21,7 @@ import {
   MAX_NO_VALUE,
 } from '../boards/fields';
 import { at as path, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
+import { changesValues, isStyle, ownStyle, settle, type Styled } from './lineStyle';
 import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
 import { importUnit } from './units';
@@ -81,17 +82,26 @@ export const decimalsOf = (o: Rec): number | null => {
   return d === null ? null : Math.min(Math.max(Math.round(d), 0), 10);
 };
 
+const CUSTOM = 'custom.';
 /** The members of `custom` that put something else on the chart, not only another look. */
 const VALUE_STYLES = new Set(['custom.stacking', 'custom.transform', 'custom.hideFrom']);
 
-/** One override's properties as ours, for a panel of `kind`, and what of them has no place there. */
-function propsOf(xs: readonly unknown[], kind: DataVisKind, notes: Note[], at: string) {
+/**
+ * One override's properties as ours, for a panel of `kind` with the `custom` members `panel`, and what of them has
+ * no place there.
+ */
+function propsOf(xs: readonly unknown[], kind: DataVisKind, panel: Rec, notes: Note[], at: string) {
   const takes = FIELD_KIND_PROPS[kind]?.set ?? [];
   const set: FieldProps = {};
   const lost = { look: [] as string[], values: [] as string[] };
+  const mine: Record<string, unknown> = {};
   for (const p of xs) {
     const id = text(p, 'id');
     const v = own(p, 'value');
+    if (takes.includes('style') && id.startsWith(CUSTOM) && isStyle(id.slice(CUSTOM.length))) {
+      mine[id.slice(CUSTOM.length)] = v;
+      continue;
+    }
     const holder = { v };
     // Bars on one axis and slices of one whole have the panel's unit and limits.
     if ((id === 'unit' || id === 'min' || id === 'max') && !takes.includes(id)) {
@@ -149,7 +159,11 @@ function propsOf(xs: readonly unknown[], kind: DataVisKind, notes: Note[], at: s
     }
   }
   if (set.min !== undefined && set.max !== undefined && set.min >= set.max) delete set.max;
-  return { set, lost };
+  const got = ownStyle(mine, panel);
+  lost.look.push(...got.look.map((k) => `${CUSTOM}${k}`));
+  lost.values.push(...got.values.map((k) => `${CUSTOM}${k}`));
+  if (Object.keys(got.style).length > 0) set.style = got.style;
+  return { set, lost, mine };
 }
 
 function matcherOf(m: unknown, refOf: RefPlace): FieldMatcher | 'elsewhere' | null {
@@ -182,10 +196,14 @@ const count = (xs: readonly string[]): string =>
     })
     .join(', ');
 
-/** The overrides of a kind with fields but a table, all of them: the caller cuts them to what a panel holds. */
+/**
+ * The overrides of a kind with fields but a table, all of them: the caller cuts them to what a panel holds.
+ * `panel`: its `custom` members.
+ */
 export function importOverrides(
   xs: readonly unknown[],
   kind: DataVisKind,
+  panel: Rec,
   refOf: RefPlace,
   at: string,
 ): { readonly overrides: FieldOverride[]; readonly notes: Note[] } {
@@ -193,17 +211,26 @@ export function importOverrides(
   const overrides: FieldOverride[] = [];
   const look: string[] = [];
   const values: string[] = [];
+  const styles: Styled[] = [];
   for (const o of xs) {
     const props = list(o, 'properties');
     if (props.length === 0) continue;
     const here: Note[] = [];
-    const { set, lost } = propsOf(props, kind, here, at);
+    const { set, lost, mine } = propsOf(props, kind, panel, here, at);
     const match = matcherOf(own(o, 'matcher'), refOf);
     if (match === 'elsewhere') continue;
     look.push(...lost.look);
     values.push(...lost.values);
     notes.push(...here);
     if (Object.keys(set).length === 0) continue;
+    const { style } = set;
+    if (match === null && style !== undefined && Object.keys(set).length === 1) {
+      // Which series it is of isn't known: a look is lost, no more.
+      if (!changesValues(style)) {
+        look.push(...Object.keys(mine).map((k) => `${CUSTOM}${k}`));
+        continue;
+      }
+    }
     if (match === null) {
       const m = path(o, 'matcher', 'options');
       notes.push(
@@ -214,7 +241,13 @@ export function importOverrides(
       continue;
     }
     overrides.push({ match, set });
+    if (style !== undefined && styles.length < MAX_FIELD_OVERRIDES)
+      styles.push({ match, mine, style });
   }
+  const done = settle(styles, panel);
+  overrides.push(...done.after.map(({ match, style }) => ({ match, set: { style } })));
+  if (done.unsure.stack) notes.push(note('stackUnsure', at));
+  if (done.unsure.gradient) notes.push(note('gradientUnsure', at));
   if (look.length > 0)
     notes.push(note('overrideDropped', at, { count: look.length, what: count(look) }));
   if (values.length > 0)
@@ -256,6 +289,9 @@ function axisOf(custom: Rec, notes: Note[], at: string): PanelAxis | null {
   }
   const label = line(text(custom, 'axisLabel'), AXIS_LABEL_MAX);
   if (label !== '') axis.label = label;
+  // Of an old graph, whose axes have decimals of their own.
+  const decimals = decimalsOf({ decimals: own(custom, 'axisDecimals') });
+  if (decimals !== null) axis.decimals = decimals;
   if (flag(custom, 'axisCenteredZero'))
     notes.push(note('axisOption', at, { what: 'axisCenteredZero' }));
   return Object.keys(axis).length === 0 ? null : axis;
@@ -317,7 +353,12 @@ export function importFieldConfig(
         say('axisOption', { what: `${k} ${String(number(d, k))}` });
     }
     Object.assign(defaults, lim);
-    if (axis !== null) vis.axes = (right ? { right: axis } : { left: axis }) satisfies PanelAxes;
+    const second = decimalsOf({ decimals: own(custom, 'axisDecimalsRight') });
+    const axes: PanelAxes = {
+      ...(axis === null ? {} : right ? { right: axis } : { left: axis }),
+      ...(second === null || right ? {} : { right: { decimals: second } }),
+    };
+    if (Object.keys(axes).length > 0) vis.axes = axes;
     if (right || text(custom, 'axisPlacement') === 'hidden') {
       first.push({ match: NUMBERS, set: { axisPlacement: right ? 'right' : 'hidden' } });
     }
@@ -347,7 +388,7 @@ export function importFieldConfig(
   const xs = list(source, 'overrides');
   let overrides: FieldOverride[] = [];
   if (takes) {
-    const got = importOverrides(xs, kind, refOf, at);
+    const got = importOverrides(xs, kind, custom, refOf, at);
     const all = [...first, ...got.overrides];
     overrides = all.slice(0, MAX_FIELD_OVERRIDES);
     notes.push(...got.notes);

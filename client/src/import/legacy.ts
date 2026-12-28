@@ -45,25 +45,77 @@ const limit = (y: unknown): Record<string, number> => ({
 
 const NULLS: Readonly<Record<string, unknown>> = { connected: true, 'null as zero': 'zero' };
 
+interface Property {
+  readonly id: string;
+  readonly value: unknown;
+}
+/** The dash of the old graph, or of one series of it: each member that is left out is the graph's, then 10. */
+const dashOf = (o: Rec, graph: Rec): Rec => ({
+  fill: (own(o, 'dashes') ?? own(graph, 'dashes')) === true ? 'dash' : 'solid',
+  dash: ['dashLength', 'spaceLength'].map((k) => number(o, k) ?? number(graph, k) ?? 10),
+});
+
+/** A member of a series override as properties of the current form; one that has none keeps its name. */
+function property(k: string, v: unknown, o: Rec, raw: Rec): Property[] {
+  const custom = (id: string, value: unknown): Property => ({ id: `custom.${id}`, value });
+  const n = number({ v }, 'v');
+  switch (k) {
+    case 'stack':
+      return [
+        custom('stacking', {
+          mode: v ? 'normal' : 'none',
+          group: typeof v === 'string' ? v : 'A',
+        }),
+      ];
+    case 'fill':
+      return [n === null ? custom(k, v) : custom('fillOpacity', n * 10)];
+    case 'linewidth':
+      return [n === null ? custom(k, v) : custom('lineWidth', n)];
+    case 'pointradius':
+      return [n === null ? custom(k, v) : custom('pointSize', n * 2)];
+    case 'points':
+      return [custom('showPoints', v === true ? 'always' : 'never')];
+    case 'bars':
+      return v === true
+        ? [custom('drawStyle', 'bars'), custom('fillOpacity', 100)]
+        : [custom('drawStyle', 'line')];
+    case 'lines': {
+      if (v !== true) return [custom('lineWidth', 0)];
+      // The lines of a graph that has none have no width yet.
+      const none =
+        own(raw, 'lines') === false && !flag(raw, 'bars') && number(o, 'linewidth') === null;
+      const width = none ? [custom('lineWidth', number(raw, 'linewidth') ?? 1)] : [];
+      return [custom('drawStyle', 'line'), ...width];
+    }
+    case 'color':
+      return [{ id: 'color', value: v }];
+    default:
+      return [custom(k, v)];
+  }
+}
+const DASHES: readonly string[] = ['dashes', 'dashLength', 'spaceLength'];
+
 /** A series override of the old graph: its matcher, and its members as properties. */
-function graphOverride(o: unknown, right: Rec): Rec {
+function graphOverride(o: unknown, right: Rec, raw: Rec): Rec {
   const alias = text(o, 'alias');
-  const properties: { id: string; value: unknown }[] = [];
-  for (const [k, v] of Object.entries(isRec(o) ? o : {})) {
-    if (k === 'alias' || k === '$$hashKey') continue;
-    if (k === 'yaxis') {
-      if (v !== 2) continue;
+  const members = isRec(o) ? o : {};
+  const properties: Property[] = [];
+  for (const [k, v] of Object.entries(members)) {
+    if (k === 'alias' || k === '$$hashKey' || DASHES.includes(k)) continue;
+    if (k !== 'yaxis') properties.push(...property(k, v, members, raw));
+    else if (v === 2) {
       properties.push({ id: 'custom.axisPlacement', value: 'right' });
       if (text(right, 'format') !== '')
         properties.push({ id: 'unit', value: text(right, 'format') });
-      for (const m of ['min', 'max'] as const) {
+      // The values have the panel's decimals here as well (`graph`).
+      const own1 = number(raw, 'decimals') === null ? ['decimals'] : [];
+      for (const m of ['min', 'max', ...own1]) {
         if (number(right, m) !== null) properties.push({ id: m, value: number(right, m) });
       }
-    } else if (k === 'stack') properties.push({ id: 'custom.stacking', value: v });
-    else if (k === 'transform') properties.push({ id: 'custom.transform', value: v });
-    else if (k === 'color') properties.push({ id: 'color', value: v });
-    else properties.push({ id: `custom.${k}`, value: v });
+    }
   }
+  if (DASHES.some((k) => Object.hasOwn(members, k)))
+    properties.push({ id: 'custom.lineStyle', value: dashOf(members, raw) });
   const re = alias.startsWith('/') && alias.lastIndexOf('/') > 0;
   return { matcher: { id: re ? 'byRegexp' : 'byName', options: alias }, properties };
 }
@@ -86,7 +138,6 @@ function graph(raw: Rec): Modern {
   if (Object.keys(rec(raw, 'aliasColors')).length > 0) lost.push('aliasColors');
   if (list(raw, 'timeRegions').length > 0) lost.push('timeRegions');
   if (bars && lines) lost.push('lines');
-  if (flag(raw, 'dashes')) lost.push('dashes');
   const onRight = list(raw, 'seriesOverrides').some((o) => own(o, 'yaxis') === 2);
   if (onRight && (text(right, 'label') !== '' || (number(right, 'logBase') ?? 1) !== 1))
     lost.push('yaxes[1]');
@@ -96,6 +147,9 @@ function graph(raw: Rec): Modern {
   }
   const fill = number(raw, 'fill') ?? 1;
   const nulls = NULLS[text(raw, 'nullPointMode')];
+  const [ticks, rightTicks] = [number(left, 'decimals'), number(right, 'decimals')];
+  // The values have the panel's decimals; without any, those of the axis.
+  const decimals = number(raw, 'decimals') ?? ticks;
   const calcs = legendOf(rec(raw, 'legend'));
   const type = mode === 'series' ? 'barchart' : mode === 'histogram' ? 'histogram' : 'timeseries';
   /** How a time chart draws; bars by series and a histogram have none of it. */
@@ -109,6 +163,9 @@ function graph(raw: Rec): Modern {
     pointSize: (number(raw, 'pointradius') ?? 2) * 2,
     spanNulls: nulls === true,
     zeroNulls: nulls === 'zero',
+    lineStyle: dashOf({}, raw),
+    axisDecimals: ticks,
+    axisDecimalsRight: onRight ? rightTicks : null,
     stacking: {
       mode: flag(raw, 'stack') ? (flag(raw, 'percentage') ? 'percent' : 'normal') : 'none',
       group: 'A',
@@ -117,7 +174,7 @@ function graph(raw: Rec): Modern {
   const defaults: Rec = {
     unit,
     ...limit(left),
-    ...(number(raw, 'decimals') === null ? {} : { decimals: number(raw, 'decimals') }),
+    ...(decimals === null ? {} : { decimals }),
     links: [...list(raw, 'fieldConfig', 'defaults', 'links'), ...list(raw, 'options', 'dataLinks')],
     color: { mode: 'palette-classic' },
     custom: {
@@ -139,8 +196,11 @@ function graph(raw: Rec): Modern {
       fieldConfig: {
         defaults,
         overrides: [
-          ...list(raw, 'seriesOverrides').map((o) => graphOverride(o, right)),
           ...list(raw, 'fieldConfig', 'overrides'),
+          // One without a name is of no series.
+          ...list(raw, 'seriesOverrides')
+            .filter((o) => text(o, 'alias') !== '')
+            .map((o) => graphOverride(o, right, raw)),
         ],
       },
       options: {

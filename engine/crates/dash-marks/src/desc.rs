@@ -686,12 +686,15 @@ pub const HOVER_DIMMED: f32 = 0.6;
 /// The hovered series' width against the item's (#535), as the 3D hover's lane.
 pub const HOVER_WIDTH_SCALE: f32 = 1.5;
 
-/// A Line item's area (ADR-0036): a vertical gradient under each join, `alpha_top` at the plot's
-/// top edge to 0 at its bottom, drawn before any stroke of the layer.
+/// A Line item's area (ADR-0036): a vertical gradient between each join and the row `floor_css`,
+/// `alpha_top` at the plot's edge farthest from that row to 0 at it, drawn before any stroke of the layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Area {
     /// `opacity.chart-area` ÷ the series shown (1–4).
     pub alpha_top: f32,
+    /// The row it ends at, CSS px (T27-003): zero's, the plot's edge nearest to it, or the plot's
+    /// floor under a stack.
+    pub floor_css: f32,
 }
 
 /// A Line item's reveal (the range morph): the item is drawn only left of `x_css`; with `head`, the
