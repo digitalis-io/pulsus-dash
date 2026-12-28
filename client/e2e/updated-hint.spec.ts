@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import { createBoard } from './boardApi.ts';
 
 const HEADER = 'x-pulsus-version';
+const REFRESH_MS = 30_000;
 
 /** A page older than the server says so after two minutes, and not before; one of the same build never (#423). */
 test.describe('e2e:updated-hint', () => {
@@ -10,26 +12,26 @@ test.describe('e2e:updated-hint', () => {
 
   test('nothing for the page of this server; after an update one line, and Reload', async ({
     page,
+    request,
   }) => {
+    test.setTimeout(60_000);
+    const uid = await createBoard(request, `Updated ${crypto.randomUUID()}`, [
+      { id: 'a', title: 'Memory', text: 'node_memory_free_bytes', grid: [0, 0, 6, 8] },
+    ]);
     await page.clock.install();
     const hint = page.getByRole('status').filter({ hasText: 'PulsusIX was updated.' });
-    /** Goes to a page and back, and gives the commits that its answers named. */
-    const goAbout = async (): Promise<Set<string>> => {
-      const named = new Set<string>();
-      for (const name of ['Rules', 'Boards']) {
-        const answer = page.waitForResponse((r) => r.url().includes('/api/dash/v1/'));
-        await page.getByRole('navigation').getByRole('link', { name, exact: true }).first().click();
-        named.add((await (await answer).allHeaders())[HEADER] ?? '');
-      }
-      return named;
+    /** Lets the board refresh, and gives the commit that its answer named. */
+    const refresh = async (): Promise<string> => {
+      const answer = page.waitForResponse((r) => r.url().includes('/api/dash/v1/query/'));
+      await page.clock.fastForward(REFRESH_MS + 1000);
+      const r = await answer;
+      await r.finished();
+      return (await r.allHeaders())[HEADER] ?? '';
     };
-    await page.goto('/');
-    await page.locator('html[data-shell-ready="true"]').waitFor();
+    await page.goto(`/t/demo/board/${uid}?from=now-1h&to=now&refresh=30s`);
+    await page.locator('[data-panel-id="a"] [data-frame-ready="true"]').waitFor();
     // The page and the server are of one commit.
-    const own = await goAbout();
-    expect([...own]).toEqual([expect.stringMatching(/^[0-9a-f]{40}$/)]);
-    await page.clock.fastForward(130_000);
-    await goAbout();
+    for (let i = 0; i < 6; i++) expect(await refresh()).toMatch(/^[0-9a-f]{40}$/);
     await expect(hint).toHaveCount(0);
 
     // The server is replaced by one of another commit.
@@ -38,10 +40,9 @@ test.describe('e2e:updated-hint', () => {
       const response = await route.fetch();
       await route.fulfill({ response, headers: { ...response.headers(), [HEADER]: other } });
     });
-    expect([...(await goAbout())]).toEqual([other]);
+    for (let i = 0; i < 3; i++) expect(await refresh()).toBe(other);
     await expect(hint).toHaveCount(0);
-    await page.clock.fastForward(125_000);
-    await goAbout();
+    for (let i = 0; i < 3; i++) await refresh();
     await expect(hint).toBeVisible();
 
     // Nothing reloads by itself; the button does.
