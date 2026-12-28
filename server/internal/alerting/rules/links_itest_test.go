@@ -913,3 +913,169 @@ func TestBatchLinkStates(t *testing.T) {
 		})
 	}
 }
+
+// ratioPanel is panel p-1 over queries, each {ref, lang, text, dataInterval}; an empty interval is none.
+func ratioPanel(queries ...[4]string) map[string]any {
+	p := panelJSON("p-1", "")
+	delete(p, "query")
+	qs := make([]any, 0, len(queries))
+	for _, q := range queries {
+		m := map[string]any{"ref": q[0], "lang": q[1], "text": q[2]}
+		if q[3] != "" {
+			m["dataInterval"] = q[3]
+		}
+		qs = append(qs, m)
+	}
+	p["queries"] = qs
+	return p
+}
+
+// itest:rule-link-lifecycle, ADR-0092: a query that a re-sync adds to the rule brings the panel's data
+// interval, as the drift answer says; one that is a variable is read where the rule binds it and
+// refused where it doesn't. A ref the rule has keeps its own.
+func TestResyncDataInterval(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			h := handler(e.svc, e.org)
+			before := [][4]string{{"A", "promql", "rate(x[5m])", ""}, {"C", "expression", "A * 2", ""}}
+			for _, tc := range []struct {
+				name, interval string
+				vars           map[string]any
+				varAll         map[string]any
+				want           any // B's scrapeMs, nil for none
+				refused        bool
+			}{
+				{"a duration", "1m", nil, nil, float64(60000), false},
+				{"the default", "15s", nil, nil, nil, false},
+				{"none", "", nil, nil, nil, false},
+				{"a bound variable", "$res", map[string]any{"res": []string{"5m"}}, nil, float64(300000), false},
+				{"in braces", "${res}", map[string]any{"res": []string{"5m"}}, nil, float64(300000), false},
+				// The panel takes nothing from these either.
+				{"bound to no duration", "$res", map[string]any{"res": []string{"auto"}}, nil, nil, false},
+				{"bound to several", "$res", map[string]any{"res": []string{"1m", "5m"}}, nil, nil, false},
+				{"bound to All", "$res", map[string]any{"res": []string{}}, map[string]any{"res": ".*"}, nil, false},
+				{"unbound", "$res", nil, nil, nil, true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					b := e.boardAt(t, e.org, 42)
+					uid := e.linkedRule(t, b, func(m map[string]any) {
+						used := "rate(x[5m])"
+						if tc.vars != nil {
+							used, m["vars"] = `rate(x{res=~"$res"}[5m])`, tc.vars
+						}
+						if tc.varAll != nil {
+							m["varAll"] = tc.varAll
+						}
+						m["queries"] = []any{map[string]any{"ref": "A", "lang": "promql", "text": used, "scrapeMs": 120000},
+							map[string]any{"ref": "C", "lang": "expression", "text": "A * 2"}}
+						m["condition"].(map[string]any)["ref"] = "C"
+						m["links"].([]any)[0].(map[string]any)["refs"] = []string{"C"}
+					})
+					qs := append([][4]string{}, before[0], [4]string{"B", "promql", "rate(y[$__rate_interval])", tc.interval},
+						[4]string{"C", "expression", "A / B", ""})
+					e.saveBoard(t, b, boardJSON(t, "Checkout 43", []any{ratioPanel(qs...)}, nil))
+
+					var drift struct {
+						Refs []struct {
+							Ref         string
+							Rule, Panel map[string]any
+						} `json:"refs"`
+					}
+					r := do(t, h, http.MethodGet, linkPath(uid, b, "p-1", "/drift"), nil, "")
+					if err := json.Unmarshal(r.raw, &drift); err != nil || len(drift.Refs) != 3 {
+						t.Fatalf("drift %d %s", r.status, r.raw)
+					}
+					side := drift.Refs[1].Panel
+					var interval any
+					if tc.interval != "" {
+						interval = tc.interval
+					}
+					if side["dataInterval"] != interval || side["scrapeMs"] != tc.want {
+						t.Errorf("drift B's panel side %v, want dataInterval %v and scrapeMs %v", side, interval, tc.want)
+					}
+					if drift.Refs[0].Rule["scrapeMs"] != float64(120000) {
+						t.Errorf("drift A's rule side %v, want scrapeMs 120000", drift.Refs[0].Rule)
+					}
+
+					writes := e.writes(t)
+					r = do(t, h, http.MethodPost, linkPath(uid, b, "p-1", "/resync"), nil, e.etagOf(t, uid))
+					if tc.refused {
+						if r.status != http.StatusBadRequest || !slices.Equal(fieldsOf(r), []string{"/queries/2/scrapeMs rule.resync.interval.unbound"}) {
+							t.Errorf("resync %d %s, want 400 /queries/2/scrapeMs rule.resync.interval.unbound", r.status, r.raw)
+						}
+						if got := e.writes(t); got != writes {
+							t.Error("the refusal wrote")
+						}
+						return
+					}
+					if r.status != http.StatusOK {
+						t.Fatalf("resync %d %s", r.status, r.raw)
+					}
+					rule, _ := r.body["rule"].(map[string]any)
+					spec, _ := rule["spec"].(map[string]any)
+					got := map[string]any{}
+					for _, q := range spec["queries"].([]any) {
+						m := q.(map[string]any)
+						got[m["ref"].(string)] = m["scrapeMs"]
+					}
+					if got["A"] != float64(120000) || got["B"] != tc.want || got["C"] != nil {
+						t.Errorf("scrapeMs after the re-sync %v, want A 120000, B %v, C none", got, tc.want)
+					}
+				})
+			}
+		})
+	}
+}
+
+// itest:rule-link-lifecycle, ADR-0092: a rule pinned as a new chart gives the chart its data intervals, in
+// whole seconds; an expression has none.
+func TestPinNewPanelDataInterval(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			h := handler(e.svc, e.org)
+			panelOf := func(uid string) map[string]any {
+				t.Helper()
+				b := e.newBoard(t, boardJSON(t, "Flat", []any{panelJSON("p-1", "up")}, nil))
+				r := do(t, h, http.MethodPost, rulesPath+"/"+uid+"/links", pinBody(t, map[string]any{"board": b, "newPanel": true}), e.etagOf(t, uid))
+				if r.status != http.StatusOK {
+					t.Fatalf("pin: %d %s", r.status, r.raw)
+				}
+				want(t, "the new link", e.linkRow(t, uid, b)[:1], []string{"inSync"})
+				cur, err := e.boards.GetBoard(itestCtx(t), e.rc(e.org), b)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var m struct {
+					Panels []map[string]any `json:"panels"`
+				}
+				if err := json.Unmarshal(cur.Spec, &m); err != nil {
+					t.Fatal(err)
+				}
+				return m.Panels[len(m.Panels)-1]
+			}
+			many := e.createRule(t, e.org, specMap(t, func(m map[string]any) {
+				for i, ms := range []int{60000, 90500, 300000} {
+					m["queries"].([]any)[i].(map[string]any)["scrapeMs"] = ms
+				}
+			}))
+			var got []any
+			for _, q := range panelOf(many)["queries"].([]any) {
+				got = append(got, q.(map[string]any)["dataInterval"])
+			}
+			if !slices.Equal(got, []any{"1m", "91s", nil}) {
+				t.Errorf("dataInterval of A, B, C: %v, want 1m, 91s, none", got)
+			}
+			one := e.createRule(t, e.org, specMap(t, func(m map[string]any) {
+				m["queries"] = []any{map[string]any{"ref": "A", "lang": "promql", "text": "up", "scrapeMs": 86400000}}
+				m["condition"] = map[string]any{"type": "threshold", "ref": "A", "op": "above", "value": 1}
+				delete(m, "vars")
+				delete(m, "varAll")
+			}))
+			if q := panelOf(one)["query"].(map[string]any); q["dataInterval"] != "1d" {
+				t.Errorf("query %v, want dataInterval 1d", q)
+			}
+		})
+	}
+}
