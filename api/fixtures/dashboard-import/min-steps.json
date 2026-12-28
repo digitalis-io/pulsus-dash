@@ -230,12 +230,30 @@
           "from": "now-6h",
           "to": "now"
         },
+        "variables": [
+          {
+            "name": "step",
+            "label": "step",
+            "kind": "custom",
+            "values": [
+              "30s",
+              "2m"
+            ],
+            "multi": false,
+            "includeAll": false,
+            "default": [
+              "2m"
+            ],
+            "sort": "none"
+          }
+        ],
         "panels": [
           {
             "title": "Query, rate window",
             "query": {
               "lang": "promql",
-              "text": "rate(x_total[4m])"
+              "text": "rate(x_total[$__rate_interval])",
+              "dataInterval": "1m"
             },
             "vis": {
               "kind": "line",
@@ -261,7 +279,8 @@
             "title": "Query, step",
             "query": {
               "lang": "promql",
-              "text": "increase(x_total[10m])"
+              "text": "increase(x_total[$__interval])",
+              "dataInterval": "10m"
             },
             "vis": {
               "kind": "line",
@@ -289,6 +308,7 @@
               "lang": "promql",
               "text": "rate(x_total[$__rate_interval])"
             },
+            "minStep": "1m",
             "vis": {
               "kind": "line",
               "legend": {
@@ -315,6 +335,7 @@
               "lang": "promql",
               "text": "increase(x_total[$__rate_interval])"
             },
+            "minStep": "1m",
             "vis": {
               "kind": "line",
               "legend": {
@@ -339,8 +360,9 @@
             "title": "Panel, step",
             "query": {
               "lang": "promql",
-              "text": "sum_over_time(x[2m])"
+              "text": "sum_over_time(x[$__interval])"
             },
+            "minStep": "$step",
             "vis": {
               "kind": "line",
               "legend": {
@@ -365,7 +387,8 @@
             "title": "Neither",
             "query": {
               "lang": "promql",
-              "text": "sum(rate(x_total[5m]))"
+              "text": "sum(rate(x_total[5m]))",
+              "dataInterval": "1m"
             },
             "vis": {
               "kind": "line",
@@ -470,17 +493,12 @@
       },
       "report": {
         "verdicts": {
-          "exact": 2,
-          "approximated": 7,
+          "exact": 7,
+          "approximated": 2,
           "missing": 0
         },
         "look": 0,
         "board": [
-          {
-            "code": "minStepDropped",
-            "level": "info",
-            "at": ""
-          },
           {
             "code": "stepFollowsWidth",
             "level": "info",
@@ -491,13 +509,7 @@
           {
             "name": "step",
             "verdict": "exact",
-            "notes": [
-              {
-                "code": "varUnused",
-                "level": "info",
-                "at": "/templating/list/0"
-              }
-            ],
+            "notes": [],
             "panels": 1
           }
         ],
@@ -509,21 +521,8 @@
             "target": [
               "p1"
             ],
-            "verdict": "approximated",
-            "notes": [
-              {
-                "code": "minStepRate",
-                "level": "approximated",
-                "at": "/panels/0",
-                "args": {
-                  "step": "1m",
-                  "window": "4m"
-                }
-              }
-            ],
-            "queries": [
-              "rate(x_total[$__rate_interval])"
-            ]
+            "verdict": "exact",
+            "notes": []
           },
           {
             "source": "2",
@@ -532,20 +531,8 @@
             "target": [
               "p2"
             ],
-            "verdict": "approximated",
-            "notes": [
-              {
-                "code": "minStepInterval",
-                "level": "approximated",
-                "at": "/panels/1",
-                "args": {
-                  "step": "10m"
-                }
-              }
-            ],
-            "queries": [
-              "increase(x_total[$__interval])"
-            ]
+            "verdict": "exact",
+            "notes": []
           },
           {
             "source": "3",
@@ -554,17 +541,8 @@
             "target": [
               "p3"
             ],
-            "verdict": "approximated",
-            "notes": [
-              {
-                "code": "minStepRateLeft",
-                "level": "approximated",
-                "at": "/panels/2",
-                "args": {
-                  "step": "1m"
-                }
-              }
-            ]
+            "verdict": "exact",
+            "notes": []
           },
           {
             "source": "4",
@@ -573,17 +551,8 @@
             "target": [
               "p4"
             ],
-            "verdict": "approximated",
-            "notes": [
-              {
-                "code": "minStepWindow",
-                "level": "approximated",
-                "at": "/panels/3",
-                "args": {
-                  "step": "1m"
-                }
-              }
-            ]
+            "verdict": "exact",
+            "notes": []
           },
           {
             "source": "5",
@@ -592,28 +561,8 @@
             "target": [
               "p5"
             ],
-            "verdict": "approximated",
-            "notes": [
-              {
-                "code": "minStepInterval",
-                "level": "approximated",
-                "at": "/panels/4",
-                "args": {
-                  "step": "2m"
-                }
-              },
-              {
-                "code": "minStepUnsure",
-                "level": "approximated",
-                "at": "/panels/4",
-                "args": {
-                  "step": "$step"
-                }
-              }
-            ],
-            "queries": [
-              "sum_over_time(x[$__interval])"
-            ]
+            "verdict": "exact",
+            "notes": []
           },
           {
             "source": "6",
@@ -661,7 +610,7 @@
             "verdict": "approximated",
             "notes": [
               {
-                "code": "minStepWindow",
+                "code": "minStepRange",
                 "level": "approximated",
                 "at": "/panels/8",
                 "args": {

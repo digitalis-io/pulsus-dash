@@ -357,6 +357,7 @@
               "lang": "promql",
               "text": "sum by (pod) (rate(cpu_total{pod=~\"$pod\", env=\"$env\"}[$__rate_interval]))"
             },
+            "minStep": "30s",
             "vis": {
               "kind": "line",
               "unit": {
@@ -514,14 +515,6 @@
             ],
             "verdict": "approximated",
             "notes": [
-              {
-                "code": "minStepRateLeft",
-                "level": "approximated",
-                "at": "/spec/elements/panel-1",
-                "args": {
-                  "step": "30s"
-                }
-              },
               {
                 "code": "repeat",
                 "level": "approximated",

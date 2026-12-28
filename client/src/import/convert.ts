@@ -271,6 +271,14 @@ function head(
   };
 }
 
+/** The minimum step and data intervals of a panel, which can follow a variable. */
+function settingsOf(d: Draft): string[] {
+  const { query, queries, minStep } = d as Pick<DataPanelSpec, 'query' | 'queries' | 'minStep'>;
+  return [minStep, query?.dataInterval, ...(queries ?? []).map((q) => q.dataInterval)].filter(
+    (x) => x !== undefined,
+  );
+}
+
 function textsOf(d: Draft): string[] {
   const { query, queries } = d as Pick<DataPanelSpec, 'query' | 'queries'>;
   return queries?.map((q) => q.text) ?? (query === undefined ? [] : [query.text]);
@@ -279,7 +287,9 @@ function textsOf(d: Draft): string[] {
 /** The planned variables that some query names, by itself or through another variable. */
 function usedVariables(plan: VariablePlan, items: readonly Item[]): Set<string> {
   const names = new Set(
-    items.flatMap((i) => i.panel.drafts.flatMap((d) => textsOf(d).flatMap(referencedVariables))),
+    items.flatMap((i) =>
+      i.panel.drafts.flatMap((d) => [...textsOf(d), ...settingsOf(d)].flatMap(referencedVariables)),
+    ),
   );
   const used = new Set<string>();
   // A variable only uses those before it.

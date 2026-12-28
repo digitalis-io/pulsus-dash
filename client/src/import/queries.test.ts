@@ -6,13 +6,13 @@ import {
   durationMs,
   fillIn,
   looksLikeLogs,
-  NO_MIN_STEP,
+  NO_EXTRAS,
   packed,
   rankOf,
-  type MinStep,
+  type StepExtras,
   type VarPlan,
 } from './queries';
-import { functionsAround, promShape } from './promShape';
+import { promShape } from './promShape';
 import { closedToValues, scan } from './refs';
 
 const plan = (over: Partial<VarPlan>): VarPlan => ({
@@ -35,16 +35,16 @@ const plans = new Map<string, VarPlan>([
   ['nums', plan({ name: 'nums', value: '5', bare: true, several: true })],
   ['old', plan({ name: 'new', value: 'x' })],
 ]);
-const conv = (q: string, lang: 'promql' | 'logql' = 'promql', min: MinStep = NO_MIN_STEP) =>
-  convertText(q, lang, plans, min, '/p');
+const conv = (q: string, lang: 'promql' | 'logql' = 'promql', extras: StepExtras = NO_EXTRAS) =>
+  convertText(q, lang, plans, extras, '/p');
 /** A matcher's conversion inside an aggregation, so that no parentheses are added. */
 const matcher = (m: string): string =>
   /^sum\(up\{(.*)\}\)$/s.exec(conv(`sum(up{${m}})`).text)?.[1] ?? '?';
 const codes = (
   q: string,
   lang: 'promql' | 'logql' = 'promql',
-  min: MinStep = NO_MIN_STEP,
-): string[] => conv(q, lang, min).notes.map((n) => n.code);
+  extras: StepExtras = NO_EXTRAS,
+): string[] => conv(q, lang, extras).notes.map((n) => n.code);
 
 describe('references', () => {
   it('in a matcher', () => {
@@ -163,44 +163,22 @@ it('a bare selector is put in parentheses, whatever its name, and a comment does
   expect(conv('{a="b"}', 'logql').text).toBe('{a="b"}');
 });
 
-describe('min steps', () => {
-  const step = (
-    q: string,
-    query: number | null,
-    panel: number | null,
-    factor = 1,
-  ): [string, string[]] => {
-    const r = conv(q, 'promql', { query, panel, factor });
-    return [r.text, r.notes.map((n) => `${n.level} ${n.code}`)];
-  };
-  const [rate, inc, int] = [
-    'rate(x[$__rate_interval])',
-    'increase(x[$__rate_interval])',
-    'rate(x[$__interval])',
-  ];
-
-  it('of a query: the source has a window of four of them', () => {
-    expect(step(rate, 60_000, null)).toEqual(['rate(x[4m])', ['approximated minStepRate']]);
-    expect(step(rate, 60_000, 30_000)).toEqual(['rate(x[4m])', ['approximated minStepRate']]);
-    // At one scrape both are the same; under it the source's is shorter.
-    expect(step(rate, 15_000, null)).toEqual([rate, []]);
-    expect(step(rate, 5_000, null)).toEqual([rate, ['approximated minStepWindow']]);
-  });
-
-  it('of a panel: the macro stays, for its window grows as the source’s does', () => {
-    expect(step(rate, null, 60_000)).toEqual([rate, ['approximated minStepRateLeft']]);
-    expect(step(rate, null, 120_000)).toEqual([rate, ['approximated minStepWindow']]);
-    expect(step(inc, null, 60_000)).toEqual([inc, ['approximated minStepWindow']]);
-    expect(step(rate, null, 15_000)).toEqual([rate, []]);
-  });
-
-  it('with $__interval it is written in; without a macro it is only a step', () => {
-    expect(step(int, null, 600_000)).toEqual(['rate(x[10m])', ['approximated minStepInterval']]);
-    expect(step(int, 90_000, 600_000)).toEqual(['rate(x[90s])', ['approximated minStepInterval']]);
-    expect(step('sum(x)', 60_000, null)).toEqual(['sum(x)', ['info minStepDropped']]);
-    expect(step(int, null, null)).toEqual([int, []]);
-    expect(step(int, null, null, 2)).toEqual([int, ['approximated stepFactor']]);
-    expect(step('sum(x)', null, null, 2)).toEqual(['sum(x)', ['info minStepDropped']]);
+describe('the step of a query', () => {
+  it('its macros stay; what has no setting is said', () => {
+    const step = (q: string, extras: StepExtras): [string, string[]] => {
+      const r = conv(q, 'promql', extras);
+      return [r.text, r.notes.map((n) => `${n.level} ${n.code}`)];
+    };
+    for (const q of ['rate(x[$__rate_interval])', 'rate(x[$__interval])']) {
+      expect(step(q, NO_EXTRAS)).toEqual([q, []]);
+      expect(step(q, { factor: 2 })).toEqual([q, ['approximated stepFactor']]);
+      expect(step(q, { factor: 1, unsure: '$a' })).toEqual([q, ['approximated minStepUnsure']]);
+    }
+    expect(step('sum(x)', { factor: 2 })).toEqual(['sum(x)', ['info minStepDropped']]);
+    expect(step('sum(x)', { factor: 1, unsure: '$a' })).toEqual([
+      'sum(x)',
+      ['info minStepDropped'],
+    ]);
   });
 
   it('durations', () => {
@@ -252,13 +230,6 @@ describe('what a text says of its result', () => {
       expect(promShape(q).scalar, q).toBe(true);
     for (const q of ['x', 'vector(1)', 'time() - x', 'sum(x) > 5'])
       expect(promShape(q).scalar, q).toBe(false);
-  });
-
-  it('the function around a range', () => {
-    const f = (q: string): string => functionsAround(q, [q.indexOf('$')])[0] ?? '';
-    expect(f('sum(increase(x{a=")("}[$__rate_interval]))')).toBe('increase');
-    expect(f('rate (x[$i])')).toBe('rate');
-    expect(f('max_over_time(rate(x[5m])[1h:$i])')).toBe('max_over_time');
   });
 
   it('whether it is of logs', () => {

@@ -18,6 +18,8 @@ import { MAX_QUERY_BYTES } from '../boards/spec';
 import { logPanelPath } from '../boards/logPath';
 import { referencedVariables } from '../boards/variableRefs';
 import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../boards/panelQueries';
+import { DEFAULT_INTERVAL_MS, intervalMs } from '../boards/stepInterval';
+import { ladderUp, LOG_LADDER_MS, PROM_LADDER_MS } from '../data/step';
 import { convertImportedText } from '../security/sanitise/importText';
 import { portableRegexIssue } from '../vis/fields';
 import { isLegendFormat } from '../vis/legendFormat';
@@ -42,15 +44,18 @@ import {
 import { promShape } from './promShape';
 import {
   convertText,
+  duration,
   durationMs,
   fillIn,
   legendParts,
   looksLikeLogs,
   MAX_LEGEND_PARTS,
   PACK_LEGEND,
+  oneForm,
   packed,
   rankOf,
-  type MinStep,
+  stepMacros,
+  type StepExtras,
   type VarPlans,
   titleText,
   type TitleVariables,
@@ -60,7 +65,7 @@ import { quoteRegex } from './regex';
 import { mayHoldSecret, safeLink, scrub, scrubAll, scrubQuery } from './links';
 import { note, ordered, type Note } from './report';
 import { catalogueOf, unread, unreadOld } from './settings';
-import { blanked, scan } from './refs';
+import { blanked, referenceAt, scan } from './refs';
 import {
   runsHere,
   sourceLang,
@@ -124,6 +129,16 @@ const FEW_POINTS = 50;
 /** Kinds that show the points over time, so that an instant query is not theirs. */
 const OVER_TIME: readonly DataVisKind[] = ['line', 'heatmap', 'stateTimeline'];
 
+/** A minimum step of the source. */
+interface MinStep {
+  /** Its value now. */
+  readonly ms: number;
+  /** As the board has it: a duration, or the variable. */
+  readonly text: string;
+  /** The source variables it follows. */
+  readonly uses: readonly string[];
+}
+
 interface Query {
   readonly ref: string;
   readonly lang: SourceLang | null;
@@ -141,9 +156,10 @@ interface Query {
   readonly hidden: boolean;
   readonly legend: string;
   readonly instant: boolean;
-  readonly min: MinStep;
-  /** The variables of its minimum step. */
-  readonly stepUses: readonly string[];
+  readonly extras: StepExtras;
+  /** Its own minimum step, and the panel's. */
+  readonly own: MinStep | null;
+  readonly panels: MinStep | null;
   readonly raw: Rec;
 }
 
@@ -193,13 +209,24 @@ function described(t: Rec, type: string): string {
 }
 
 function queriesOf(raw: Rec, kind: string, c: PanelContext): Query[] {
-  const step = (s: string): { ms: number | null; unsure?: string; uses: readonly string[] } => {
-    if (s.trim() === '') return { ms: null, uses: [] };
+  const step = (written: string): { min: MinStep | null; unsure?: string; uses: string[] } => {
+    const s = clean(written)
+      .trim()
+      .replace(/^>=?\s*/, '');
+    if (s === '') return { min: null, uses: [] };
+    // One variable that the board has, with a duration that the setting takes: it stays one.
+    const one = oneForm(s, (n) => c.plans.has(n)).text;
+    const r = one.startsWith('$') ? referenceAt(one, 0) : null;
+    const v = r !== null && r.to === one.length ? c.plans.get(r.name) : undefined;
+    const now = v?.as === 'variable' && !v.several ? intervalMs(v.value ?? '') : null;
+    if (r !== null && v !== undefined && now !== null)
+      return { min: { ms: now, text: `$${v.name}`, uses: [r.name] }, uses: [r.name] };
     const got = fillIn(s, c.plans);
     const ms = durationMs(got.text);
     return {
-      ms,
-      uses: got.filled,
+      min:
+        ms === null ? null : { ms, text: duration(Math.ceil(ms / 1000) * 1000), uses: got.filled },
+      uses: [...got.filled],
       ...(ms === null || got.filled.length + got.left.length > 0 ? { unsure: s } : {}),
     };
   };
@@ -221,7 +248,7 @@ function queriesOf(raw: Rec, kind: string, c: PanelContext): Query[] {
       if (seen.has(ref)) ref = `${ref}-${String(i)}`;
       seen.add(ref);
       const [mine, panels] = [step(text(t, 'interval')), step(text(raw, 'interval'))];
-      const unsure = mine.unsure ?? (mine.ms === null ? panels.unsure : undefined);
+      const unsure = mine.unsure ?? (mine.min === null ? panels.unsure : undefined);
       const { lang } = guessed;
       const type = typeName(sourceType(from, c.sources));
       const leftOut = readable && !runsHere(lang) && mayHoldSecret(written);
@@ -242,9 +269,7 @@ function queriesOf(raw: Rec, kind: string, c: PanelContext): Query[] {
           hidden: flag(t, 'hide'),
           legend: text(t, 'legendFormat') === '__auto' ? '' : scrub(text(t, 'legendFormat')).text,
           instant: both || text(t, 'queryType') === 'instant',
-          min: {
-            query: mine.ms,
-            panel: panels.ms,
+          extras: {
             factor: number(t, 'intervalFactor') ?? 1,
             points: number(raw, 'maxDataPoints'),
             ...(unsure === undefined ? {} : { unsure }),
@@ -252,12 +277,17 @@ function queriesOf(raw: Rec, kind: string, c: PanelContext): Query[] {
               guessed.lang === 'logql' &&
               (text(t, 'step').trim() !== '' || (number(t, 'resolution') ?? 1) !== 1),
           },
-          stepUses: [...mine.uses, ...panels.uses],
+          own: mine.min,
+          panels: panels.min,
           raw: t,
         },
       ];
     });
 }
+
+/** Whether the board's settings take it: from 15 s to 1 d. */
+const inRange = (ms: number): boolean => ms >= DEFAULT_INTERVAL_MS && ms <= 86_400_000;
+const usable = (x: MinStep | null): x is MinStep => x !== null && inRange(x.ms);
 
 /** What a query speaks whose data source the file doesn't tell. */
 function guess(t: Rec, s: string, kind: string): { lang: SourceLang | null; sure: boolean } {
@@ -382,12 +412,13 @@ function pack(qs: readonly Ready[]): Part | null {
 function queryMembers(part: Part): Pick<DataPanelSpec, 'query' | 'queries'> {
   const only = part.refs[0];
   if (part.refs.length !== 1 || only === undefined) return { queries: [...part.refs] };
-  const { text: s, lang, rankBy } = only;
+  const { text: s, lang, rankBy, dataInterval } = only;
   return {
     query: {
       lang: lang === 'logql' ? 'logql' : 'promql',
       text: s,
       ...(rankBy === undefined ? {} : { rankBy }),
+      ...(dataInterval === undefined ? {} : { dataInterval }),
     },
   };
 }
@@ -725,7 +756,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
   const ready: Ready[] = [];
   for (const q of used) {
     const lang: QueryLang = q.lang === 'logql' ? 'logql' : 'promql';
-    const got = convertText(q.text, lang, c.plans, q.min, p.at);
+    const got = convertText(q.text, lang, c.plans, q.extras, p.at);
     n.all.push(...got.notes);
     if (!q.sure) n.say('languageGuess', { ref: q.ref });
     if (q.rest.length > 0) n.say('settingValues', { what: `${q.ref}: ${q.rest.join(', ')}` });
@@ -737,7 +768,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     if (lang === 'promql' && flag(q.raw, 'exemplar')) n.say('lineOption', { what: 'exemplar' });
     if (text(q.raw, 'timeShift') !== '')
       n.say('settingValues', { what: `${q.ref}: timeShift ${text(q.raw, 'timeShift')}` });
-    if (got.notes.some((x) => x.code === 'minStepUnsure')) for (const u of q.stepUses) uses.add(u);
+    for (const x of [q.own, q.panels]) for (const u of x?.uses ?? []) uses.add(u);
     for (const u of got.uses) uses.add(u);
     if (got.missing !== null) {
       n.say('variableMissing', { name: got.missing });
@@ -783,7 +814,11 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       'text',
     );
   }
-  const stay = new Set(ready.flatMap((q) => referencedVariables(q.text)));
+  const stay = new Set(
+    ready.flatMap((q) =>
+      [q.text, q.source.own?.text ?? '', q.source.panels?.text ?? ''].flatMap(referencedVariables),
+    ),
+  );
   pinned = new Set([...uses].filter((name) => !stay.has(c.plans.get(name)?.name ?? name)));
 
   const known = Object.hasOwn(KINDS, m.type);
@@ -933,7 +968,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     if (as === 'table') return tableDrafts(qs, lang, parts);
     return parts.map((part) => {
       const vis = visOf(part, instant, parts.length > 1, n);
-      return { title, ...queryMembers(part), vis };
+      return { title, ...stepped(part, qs, lang), vis };
     });
   }
 
@@ -1012,8 +1047,60 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
         ...(Object.keys(fields).length === 0 ? {} : { fields }),
         ...(Object.keys(options).length === 0 ? {} : { options }),
       };
-      return { title, ...queryMembers(part), vis };
+      return { title, ...stepped(part, qs, lang), vis };
     });
+  }
+
+  /**
+   * The members of a part with the minimum steps of its queries (ADR-0092): a query's own is its data
+   * interval, as in the source, where it also sets the window of a rate; the panel's is the panel's, and
+   * stands only for queries without their own. Here a panel has one step and it is on the ladder: said of
+   * each query whose text would see a difference.
+   */
+  function stepped(
+    part: Part,
+    qs: readonly Ready[],
+    lang: QueryLang,
+  ): Pick<DataPanelSpec, 'query' | 'queries' | 'minStep'> {
+    // Log lines have no step.
+    if (as === 'logs') return queryMembers(part);
+    const mine = qs.filter((q) => part.sources.has(q.source.ref));
+    const ownOf = new Map<QueryRef, MinStep>();
+    for (const q of mine) {
+      const [ref, x] = [part.sources.get(q.source.ref), q.source.own];
+      if (ref !== undefined && usable(x) && x.ms > (ownOf.get(ref)?.ms ?? 0)) ownOf.set(ref, x);
+    }
+    const refs = part.refs.map((r): PanelQueryRef => {
+      const x = ownOf.get(r.ref);
+      return x === undefined ? r : { ...r, dataInterval: x.text };
+    });
+    const panels = mine.find((q) => q.source.own === null)?.source.panels ?? null;
+    const minStep = usable(panels) ? panels : null;
+    const least = Math.max(minStep?.ms ?? 0, ...[...ownOf.values()].map((x) => x.ms));
+    const used =
+      least === 0 ? 0 : (ladderUp(least, lang === 'logql' ? LOG_LADDER_MS : PROM_LADDER_MS) ?? 0);
+    const floor = lang === 'logql' ? 0 : DEFAULT_INTERVAL_MS;
+    for (const q of mine) {
+      const { ref, own: x } = q.source;
+      const min = x ?? q.source.panels;
+      const macros = stepMacros(q.text, lang);
+      // The least window is of four scrapes: a panel's minimum under one scrape doesn't change it.
+      if (!macros.step && !(macros.window && (x !== null || min === null || inRange(min.ms))))
+        continue;
+      if (min !== null && !inRange(min.ms)) n.say('minStepRange', { step: duration(min.ms) });
+      const mineRef = part.sources.get(ref);
+      const interval = mineRef === undefined ? undefined : ownOf.get(mineRef)?.ms;
+      const window =
+        macros.window &&
+        (x === null || usable(x)) &&
+        (interval ?? DEFAULT_INTERVAL_MS) !== (x?.ms ?? DEFAULT_INTERVAL_MS);
+      if (used > Math.max(min?.ms ?? 0, floor) || window)
+        n.say('minStepUsed', { ref, used: duration(used) });
+    }
+    return {
+      ...queryMembers({ ...part, refs }),
+      ...(minStep === null ? {} : { minStep: minStep.text }),
+    };
   }
 
   /** The labels of a bar chart's bars, null unless they are the rows of one table. */
