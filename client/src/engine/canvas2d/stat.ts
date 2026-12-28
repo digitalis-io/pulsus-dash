@@ -185,13 +185,12 @@ function statValueText(spec: StatSpec, key: string, v: number): string {
 }
 
 /**
- * The value of a small tile: a percentage without its decimals, unless the panel says how many it wants.
- * "60 %" fits where "59.7 %" doesn't, and the tile's button has it in full.
+ * The value of a small tile where the whole one has no room: a percentage without decimals, even where the
+ * panel asks for some. "60 %" fits where "59.7 %" doesn't, and the tile's button has it in full.
  */
 function smallValueText(spec: StatSpec, key: string, v: number): string {
   const f = formatOf(spec.fieldFormat, key, spec.unit);
-  const percent = f.unit.kind === 'percent' || f.unit.kind === 'percentunit';
-  if (!percent || f.decimals !== null) return formatField(v, f);
+  if (f.unit.kind !== 'percent' && f.unit.kind !== 'percentunit') return formatField(v, f);
   const some = f.unit.kind === 'percentunit' ? v * 100 : v;
   // Some isn't none.
   return some > 0 && some < 0.5 ? '<1 %' : formatField(v, { ...f, decimals: 0 });
@@ -437,12 +436,17 @@ function drawTile(
       ? x.name
       : (text === 'short' ? smallValueText : statValueText)(spec, x.key, x.value);
   ctx.font = valueFont(MIN_VALUE_PX);
-  // Beside its glyph a value can be too wide where the others fit: the glyph says more than a cut value.
-  if (
-    text === 'none' ||
-    (mode !== 'name' && glyph !== null && ctx.measureText(`${glyph}${gap}${main}`).width > room)
-  )
-    main = '';
+  if (text === 'none') main = '';
+  else if (mode !== 'name' && glyph !== null) {
+    // Beside its glyph a value can be too wide where the others fit: then a shorter one, else the glyph alone.
+    const f = formatOf(spec.fieldFormat, x.key, spec.unit);
+    main =
+      [
+        main,
+        smallValueText(spec, x.key, x.value),
+        formatField(x.value, { ...f, decimals: 1 }),
+      ].find((v) => ctx.measureText(`${glyph}${gap}${v}`).width <= room) ?? '';
+  }
   let px = Math.min(statValuePx(r.height), Math.floor((free - sparkH) / font.lineHeight.tight));
   ctx.font = valueFont(font.size.display);
   const written = glyph === null ? main : main === '' ? glyph : `${glyph}${gap}${main}`;

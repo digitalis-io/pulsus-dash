@@ -269,7 +269,7 @@ describe('unit:stat-grid-draw', () => {
       expect(all.some((x) => x.includes('…') || x.startsWith('dev'))).toBe(false);
     });
 
-    it('percentages round where their decimals have no room, but not where the panel asks for them', () => {
+    it('percentages round where their decimals have no room, also where the panel asks for some', () => {
       const some = hosts.map((x, n) => ({ ...x, value: n === 0 ? 0.2 : n + 0.7 }));
       const unit = { kind: 'percent' } as const;
       const draw = (o: Partial<StatSpec>) => {
@@ -281,11 +281,11 @@ describe('unit:stat-grid-draw', () => {
       const fieldFormat = Object.fromEntries(
         some.map((x) => [x.key, { unit, decimals: 1, noValue: null }]),
       );
-      expect(draw({ fieldFormat })).toEqual(['◐']);
+      expect(draw({ fieldFormat })).toEqual(expect.arrayContaining(['<1 %', '2 %', '24 %']));
     });
 
     it('no text at all where not even the values fit, but for the glyph', () => {
-      expect(at(120, 110)).toEqual(['◐']);
+      expect(at(106, 110)).toEqual(['◐']);
       expect(at(230, 80)).toEqual([]);
       expect(at(230, 110, { textMode: 'name' })).toEqual(['◐']);
     });
