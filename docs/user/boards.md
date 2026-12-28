@@ -189,8 +189,12 @@ page was open and the board has a setting the page doesn't know. The panels show
 board, **Add alert** and **Promote thresholds to alerts** are off until you reload, so no setting is lost.
 
 A panel with such a setting is drawn without it and says "Some settings need a newer version of the page": its numbers may be reduced or
-shown otherwise until you reload. A threshold with a state the page doesn't know reads **Unknown**. A panel of a kind the page doesn't know says that it isn't available yet. So does a variable, in its list, and each panel that uses
+shown otherwise until you reload. It may also have no colours: what the page doesn't know could change which values are good or bad, so it judges none. A threshold with a state the page doesn't know reads **Unknown**. A panel of a kind the page doesn't know says that it isn't available yet. So does a variable, in its list, and each panel that uses
 it: "The variable … needs a newer version of the page. Reload the page."
+
+**"PulsusIX was updated."** shows as a line under the header, on any page, a few minutes after the server was updated while your page stayed open. Press
+**Reload** when it suits you: nothing reloads by itself, and you are asked first if you have unsaved changes. A screen that
+always shows a board needs this too, since an open page keeps its old version until it is reloaded.
 
 ### Inspect and select
 

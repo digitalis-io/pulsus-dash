@@ -1261,6 +1261,9 @@ spec in this form.
 
 ### Versions and the upcaster
 
+A page that was open during an update meets boards of a later version than it knows. Each answer names the server's commit in `X-Pulsus-Version`
+([server](README.md)), and the page offers to reload.
+
 A save of a spec whose canonical form differs from the head writes version `n + 1` and moves the
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.

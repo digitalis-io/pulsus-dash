@@ -1426,12 +1426,22 @@ there is no other list of such members. `newer.test.ts` puts an unknown value in
 
 **What is drawn** is `drawnBoard(head)`: each panel without what this version's rules refuse, so nothing that draws ever meets an unknown
 value. Such a panel has the note "Some settings need a newer version of the page" (`isCutPanel`). A threshold's unknown state becomes
-`unknown`: its values are Unknown and no line, band or colour is drawn for it. So does the state or the role of a mapping's colour. **What is left out
-never makes a bad value a good one**: after a mapping that can't be read the later ones go too, and where a step, the reducer, the query type or
-a tile's own unit goes, the panel has no thresholds. A panel of an unknown kind, with a query in an unknown
+`unknown`: its values are Unknown and no line, band or colour is drawn for it. So does the colour of a mapping that has something unknown in it. **What is left out
+never makes a bad value a good one**: after a mapping whose match can't be read the later ones go too, and where a step, the reducer, the query type or
+a tile's own unit goes, the panel has no thresholds. **A cut panel judges nothing** (#423): where a key was unknown, anywhere in the panel, or anything under `vis.fields`
+or `vis.thresholds`, `judgeNothing` takes out its thresholds, the colours of its fields and a state timeline's mappings, and a stat gets
+`colourMode: 'none'`. The key may have changed what a value means, or say itself that one is bad. The figures and the note stay. A line and bars over time
+keep their lines, whose values are what they are; so does a panel where only a value was unknown, such as a stat's `graphMode`. A new setting that gives a value a state or a
+colour must be added to `judgeNothing`. This protects only pages loaded with it: a setting that judges is released after it, once open pages are reloaded. A panel of an unknown kind, with a query in an unknown
 language, or that would lose a query, has `WidgetFrame` with the text of a pending kind and runs nothing (`isNewerPanel`). A variable of an
 unknown kind is `failed` with `newer`, before its address and default are read; so is one whose list is in an unknown language or whose All
 has an unknown meaning, when it needs them. Its chip's dialog has no list and no Retry, and a panel that uses it is `variableNewer`.
+
+**The page learns of an update** (`app/serverVersion.ts`, #423). Each answer to a known user names the server's commit in `X-Pulsus-Version`; the gate
+(`api/sessionGate.ts`) passes it on. The page has its own built in (`VITE_GIT_SHA`), and `make build` takes both from one checkout. When answers have come from
+other commits for 2 minutes with none from its own, since servers are updated one after another, `UpdatedHint` shows under the header: "PulsusIX was
+updated." with **Reload**, which asks first when there are unsaved changes. An answer of its own commit takes it away. A page without a commit, as on
+the dev server, never shows it, and it makes no request of its own. Its code and texts are in the first chunk, because the server may no longer have the old page's others.
 
 When a save meets such a version (409), `BoardConflict` offers **Keep editing** in place
 of the overwrite, which would remove what this version doesn't know.
