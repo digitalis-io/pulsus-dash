@@ -2279,3 +2279,51 @@ describe('unit:board-spec-pie-style (TS)', () => {
     ).toBe('This server does not support these style options yet');
   });
 });
+
+// unit:board-spec-table-fields (T28 §6, T28-008, T11-016): board spec v36, the table-fields version.
+describe('unit:board-spec-table-fields (TS)', () => {
+  it("the v36 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v36-table-fields.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (tablefields_test.go v36CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '3971ba82fffa485e2c9beca8a725a89840bccd7a3ad6624fc9ef65703223e480',
+    );
+    expect(checkBoardSpec(fixture('v35-pie-style.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('table field rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('tablefields-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'tablefields-limits',
+      'tablefields-line-only',
+      'tablefields-defaults',
+      'tablefields-order',
+      'tablefields-date-on-line',
+      'tablefields-date-on-stat',
+      'tablefields-date-of-panel',
+      'tablefields-date-suffix',
+      'tablefields-unknown',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses the fields of a table', () => {
+    const spec = fixture('v36-table-fields.json') as BoardSpec;
+    expect(
+      saveFieldMessage(spec, {
+        pointer: '/panels/0/vis/fields',
+        messageKey: 'board.json.unknownKey',
+      }),
+    ).toBe('This server does not support field overrides yet');
+  });
+});

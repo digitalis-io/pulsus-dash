@@ -59,14 +59,15 @@ interface Slot {
 }
 
 const slots = new Map<string, Slot>();
-const modelIds = new WeakMap<TableModel, number>();
+/** By the rows: new names or formats over the same rows (`withFormats`) are the same model here. */
+const modelIds = new WeakMap<TableModel['num'], number>();
 let nextModelId = 1;
 
 function idOf(m: TableModel): number {
-  let id = modelIds.get(m);
+  let id = modelIds.get(m.num);
   if (id === undefined) {
     id = nextModelId++;
-    modelIds.set(m, id);
+    modelIds.set(m.num, id);
   }
   return id;
 }

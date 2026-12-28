@@ -9,6 +9,7 @@
 import type { State } from '../../data/frames';
 import type { VisOptions } from '../../api/types';
 import { formatLogTime, formatValue } from '../../i18n/format';
+import { formatField } from '../fieldFormat';
 import { t } from '../../i18n/t';
 import type { TimeWindow } from '../../engine/api';
 import { cellNumber, cellState, cellText, type TableField, type TableModel } from './model';
@@ -63,17 +64,33 @@ export function tableTime(ms: number, tz: string): string {
   return formatLogTime(ms, tz).slice(0, 19);
 }
 
-/** A cell's text as shown: a number in its unit, a time in the zone, a string as it is. */
+/** The moments whose year has four digits in every zone: a number outside them is no date to read. */
+const FIRST_MS = Date.parse('1000-01-02T00:00:00Z');
+const LAST_MS = Date.parse('9999-12-30T00:00:00Z');
+
+/** A number that is a time (board spec v36), in the zone; the plain number when it is out of reach. */
+function dateText(v: number, base: 'ms' | 's', tz: string): string {
+  const ms = base === 's' ? v * 1000 : v;
+  return ms >= FIRST_MS && ms <= LAST_MS ? tableTime(ms, tz) : formatValue(v, { kind: 'plain' });
+}
+
+/**
+ * A cell's text as shown: a number in its column's format, a time in the zone, a string as it is; the
+ * column's no-value text in an empty cell.
+ */
 export function displayText(m: TableModel, f: TableField, row: number, tz: string): string {
+  const none = f.format?.noValue ?? '';
   if (f.type === 'number') {
     const v = cellNumber(m, f.id, row);
-    return Number.isNaN(v) ? '' : formatValue(v, f.unit ?? { kind: 'none' });
+    if (Number.isNaN(v)) return none;
+    if (f.format === undefined) return formatValue(v, f.unit ?? { kind: 'none' });
+    return f.format.date === null ? formatField(v, f.format) : dateText(v, f.format.date, tz);
   }
   if (f.type === 'time') {
     const v = cellNumber(m, f.id, row);
-    return Number.isNaN(v) ? '' : tableTime(v, tz);
+    return Number.isNaN(v) ? none : tableTime(v, tz);
   }
-  return cellText(m, f.id, row);
+  return cellText(m, f.id, row) || none;
 }
 
 /** The inferred alignment: numbers and times right, strings left (an explicit `align` wins). */
@@ -167,7 +184,9 @@ export function cellContent(
         if (name === '__to') return ctx.window === null ? undefined : String(ctx.window.toMs);
         return m.fields.some((x) => x.id === name) ? cellText(m, name, row) : undefined;
       };
-      const href = linkHref(cell?.url ?? '', vars);
+      // A no-value text is no value to link to.
+      const missing = text !== '' && cellText(m, f.id, row) === '';
+      const href = missing ? null : linkHref(cell?.url ?? '', vars);
       const label = cell?.label === undefined ? text : labelText(cell.label, vars);
       return { kind: 'link', text: label, href, align: a };
     }

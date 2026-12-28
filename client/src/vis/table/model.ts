@@ -13,6 +13,7 @@ import type { QueryRef } from '../../boards/panelQueries';
 import type { Completeness } from '../../data/decode';
 import type { Coverage, Labels, Reducer, SeriesFrame, State } from '../../data/frames';
 import { xxh3Hex } from '../../data/xxh3';
+import type { FieldFormat } from '../../engine/api';
 import type { Unit } from '../../i18n/format';
 import { t, type MessageId } from '../../i18n/t';
 import type { ExploreResult } from '../autovis';
@@ -24,9 +25,21 @@ import { SEVERITY, stateOf, type Thresholds } from '../thresholds';
 
 export type FieldType = 'string' | 'number' | 'time' | 'json';
 
-/** A column. `id` is stable (a label key, `Value`, `Last`, `Last #A`, …); `header` is shown. */
+/** How a column's cells read (board spec v36, #888): its own unit, decimals and no-value text. */
+export interface ColumnFormat extends FieldFormat {
+  /** The number is a time, in these since 1970: the cell shows it in the board's zone. */
+  readonly date: 'ms' | 's' | null;
+}
+
+/**
+ * A column. `id` is stable (a label key, `Value`, `Last`, `Last #A`, …), and what sorts, filters,
+ * links and stored columns go by; `header` is shown: `name`, or an override's display name
+ * (`columns.ts`).
+ */
 export interface TableField {
   readonly id: string;
+  /** The built-in header, which the overrides match. */
+  readonly name: string;
   readonly header: string;
   readonly type: FieldType;
   /** The panel unit on value columns; null on labels, `Query`, `Series` and `Time`. */
@@ -35,6 +48,10 @@ export interface TableField {
   readonly ref: QueryRef | null;
   /** The reducer of a value column. */
   readonly reducer: Reducer | null;
+  /** How its cells read; absent: in `unit`, at three digits. */
+  readonly format?: ColumnFormat;
+  /** A series' own column over time: its labels. */
+  readonly labels?: Labels;
 }
 
 export interface TableModel {
@@ -85,6 +102,11 @@ export interface TableContext {
   readonly thresholds: Thresholds | null;
   /** The panel's legend name (T22-018), for `Series` cells and time columns. */
   readonly legendFormat: string | null;
+  /**
+   * The table has several queries, whether or not all have answered: the ids of its columns go by that.
+   * Absent: by the results.
+   */
+  readonly several?: boolean;
 }
 
 /** The states in code order; a non-OK code equals its `SEVERITY`. */
@@ -208,7 +230,8 @@ function unique<S extends { readonly field: TableField }>(specs: readonly S[]): 
     }
     seen.add(id);
     if (k === 1) return s;
-    return { ...s, field: { ...s.field, id, header: `${s.field.header} (${String(k)})` } };
+    const name = `${s.field.header} (${String(k)})`;
+    return { ...s, field: { ...s.field, id, name, header: name } };
   });
 }
 
@@ -216,14 +239,16 @@ const field = (
   id: string,
   header: string,
   type: FieldType,
-  extra: Partial<Pick<TableField, 'unit' | 'ref' | 'reducer'>> = {},
+  extra: Partial<Pick<TableField, 'unit' | 'ref' | 'reducer' | 'labels'>> = {},
 ): TableField => ({
   id,
+  name: header,
   header,
   type,
   unit: extra.unit ?? null,
   ref: extra.ref ?? null,
   reducer: extra.reducer ?? null,
+  ...(extra.labels === undefined ? {} : { labels: extra.labels }),
 });
 
 /** Label keys as columns: `__name__` first, then by how many rows have the key, then by key. */
@@ -266,12 +291,14 @@ function zeroedSeries(s: SeriesFrame): SeriesFrame {
 }
 
 /** The rows of every ref: each ref's series merged by key (T22-003), keyed per ref (#204). */
-function collect(results: readonly RefResult[]): {
+function collect(
+  results: readonly RefResult[],
+  multi: boolean,
+): {
   rows: Row[];
   duplicates: number;
   conflicts: number;
 } {
-  const multi = results.length > 1;
   const rows: Row[] = [];
   let duplicates = 0;
   let conflicts = 0;
@@ -304,10 +331,18 @@ function collect(results: readonly RefResult[]): {
   return { rows, duplicates, conflicts };
 }
 
-/** The value columns: `Value` when every row is an instant sample, else one per reducer. */
-function valueSpecs(rows: readonly Row[], o: TableOptions, unit: Unit, ref: QueryRef | null) {
+/**
+ * The value columns: `Value` when every answer is an instant one, else one per reducer. By the kind of
+ * the answers, not of their series: a query without any now keeps its columns' ids.
+ */
+function valueSpecs(
+  results: readonly RefResult[],
+  o: TableOptions,
+  unit: Unit,
+  ref: QueryRef | null,
+) {
   const suffix = ref === null ? '' : ` #${ref}`;
-  if (rows.every((r) => r.source === 'instant')) {
+  if (results.every(({ result: r }) => r.kind !== 'series' || r.source === 'instant')) {
     const f = field(VALUE_ID + suffix, t('table.field.value') + suffix, 'number', {
       unit,
       ref,
@@ -344,6 +379,7 @@ const valueIds = (specs: readonly Spec[]): string[] =>
 
 /** One row per series: one ref, or several after a `Query` column. */
 function seriesRows(
+  results: readonly RefResult[],
   rows: readonly Row[],
   o: TableOptions,
   ctx: TableContext,
@@ -365,7 +401,7 @@ function seriesRows(
     for (const k of labelKeys(rows.map((r) => r.s.labels)))
       head.push({ field: field(k, k, 'string'), fill: { kind: 'label', key: k } });
   }
-  const specs = unique<Spec>([...head, ...valueSpecs(rows, o, ctx.unit, null)]);
+  const specs = unique<Spec>([...head, ...valueSpecs(results, o, ctx.unit, null)]);
   for (const sp of specs) {
     const id = sp.field.id;
     const fill = sp.fill;
@@ -449,7 +485,7 @@ function joinRows(
   }));
   const perRef: { ref: QueryRef; spec: Spec }[] = refs.flatMap((ref) =>
     valueSpecs(
-      rows.filter((r) => r.ref === ref),
+      results.filter((r) => r.ref === ref),
       o,
       ctx.unit,
       ref,
@@ -518,7 +554,11 @@ function timeRows(rows: readonly Row[], ctx: TableContext, multi: boolean): Buil
     const name = (refsOf.get(base)?.size ?? 0) > 1 ? `${base} · ${r.ref}` : base;
     const id = scalar(r) && !multi ? VALUE_ID : name;
     return {
-      field: field(id, name, 'number', { unit: ctx.unit, ref: multi ? r.ref : null }),
+      field: field(id, name, 'number', {
+        unit: ctx.unit,
+        ref: multi ? r.ref : null,
+        labels: r.s.labels,
+      }),
       fill: { kind: 'value', reducer: 'last' },
     };
   });
@@ -568,8 +608,8 @@ export function tableModel(
   o: TableOptions,
   ctx: TableContext,
 ): TableModel {
-  const { rows, duplicates, conflicts } = collect(results);
-  const multi = results.length > 1;
+  const multi = ctx.several ?? results.length > 1;
+  const { rows, duplicates, conflicts } = collect(results, multi);
   const timed = results.some(
     (r) =>
       r.result.kind === 'scalar' || (r.result.kind === 'series' && r.result.source === 'range'),
@@ -579,7 +619,7 @@ export function tableModel(
     b = { fields: [], keys: [], members: [], cols: new Columns(0), spark: null, conflicts: 0 };
   else if (o.rows === 'time' && timed) b = timeRows(rows, ctx, multi);
   else if (multi && o.joinBy.length > 0) b = joinRows(results, rows, o, ctx);
-  else b = seriesRows(rows, o, ctx, multi);
+  else b = seriesRows(results, rows, o, ctx, multi);
   const n = b.keys.length;
   const coverage: Coverage = {
     total: n,

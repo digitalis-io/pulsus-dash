@@ -50,11 +50,37 @@ none.
   2, failing 3, unknown 4; `STATE_NONE` 255).
 - **Field ids** are stable and never translated: a label key, `Value`, `Time`, `Query`, `Series`,
   `Last`…`Count`, `Value #B`, or a series name in time mode. A repeated id gets ` (2)`. The saved
-  `columns`, `sort` and `filters` (#414) name these ids.
+  `columns`, `sort` and `filters` (#414) name these ids. `Value` or `Last` goes by the kind of the answer,
+  instant or range, so a query without series now keeps its columns' ids; ` #A` goes by the panel's
+  queries, not by the answers so far.
 - **`spark`**: the series of each series row of a range result, by row key, for the sparkline cell
   (#416).
 - **Coverage**: `total` and `drawn` are the row count; `worstState` is the worst non-OK cell;
   `query` is every ref's completeness merged; `baseline` is `base`'s completeness.
+
+### The columns' own names and formats (v36)
+
+`vis/table/columns.ts` makes the columns fields of [the field configuration](fields.md) (board spec v36,
+#888; T22-024, T28-001). `tableModel` gives each column its built-in header (`TableField.name`), and:
+
+- `columnInfos(model, sources)` says what the matchers read. `name` and `regex` read the built-in header, the
+  id and, over time, the label text of the series; `type` is `number`, `string` or `time`; `query` is a
+  number column's own query (the only one, or the ref of a joined or time column). A `name` that is a column's
+  id selects that column alone, also when another has it as its label text.
+- `withFormats(model, vis, sources)` gives each column its `header` and its `format`
+  (`{unit, decimals, noValue, date}`) from `vis.unit` and `vis.fields`. Only `fields` change: the rows, the
+  ids and so the stored columns, sort, filters and links stay. A name that comes out empty leaves the built-in one.
+
+A unit is per second when **the column's own query** was rated (T22-017). The one `Value` column of several
+queries' rows is per second when any of them was. `displayText` writes the cell: `formatField` for a number, a
+date (`dateTime`, `dateTimeSeconds`) as `YYYY-MM-DD HH:mm:ss` in the board's zone (a number outside the years
+1000 to 9999 stays a number), and the no-value text in every empty cell, text columns included. Sorting,
+filters, `${__value.raw}`, copy and export read the raw values, so a date is exported as its number and an empty
+cell stays empty; the header row of an export has the names shown. The Inspector names the values by their
+headers and keeps the labels under their own names, which its actions filter by.
+
+`boards/tableData.ts` builds the rows once for the panel's body and for the panel editor: a small cache by the
+first answer, keyed by what shapes the rows. A new name or format builds no rows again.
 
 Read cells with `cellNumber`, `cellText` (raw text, as the filters read it), `cellState`,
 `rowWorst` and `fieldOf`. A string result gives no rows. With one ref, `joinBy` is ignored.
@@ -89,7 +115,8 @@ tableView(m, {sort, filters, issuesOnly, groupBy}): {order, total, shown, groups
 `MAIN_THREAD_ROWS` (2 000) rows. Above that it runs in the panel's table worker:
 
 - The model's typed arrays are copied to the worker once per model. Each later query sends only
-  the query.
+  the query. New names or formats over the same rows (`withFormats`) are the same model: they send, sort and
+  filter nothing.
 - The reply transfers `order`.
 - A newer run of the panel, an abort or `disposeTableView` rejects the pending run with an
   `AbortError`. Replies of an older run are dropped.
@@ -151,6 +178,8 @@ replace the grid without an API change.
   - Shift+T shows `This panel is its own table` in the caption for 2 s.
 - **Header.** A click on the name cycles the sort through asc, desc and none. Shift+click adds or
   cycles a secondary key (at most 3), and `aria-sort` is on the first key.
+  - Where the table is edited (`formatEditor`), the menu starts with Rename…, and on a number column Unit… and
+    Decimals… ([below](#setting-them-in-the-editor)). A renamed header has its built-in name in its tooltip.
   - The menu has Sort ascending, Sort descending, Clear sort, `Filter…`, Hide, Freeze columns up
     to here (or Unfreeze), and Move left and Move right.
   - A filtered column shows a funnel. A header can also be dragged onto another; the drop line is
@@ -163,7 +192,8 @@ replace the grid without an API change.
   (±8 px, ±32 px with Shift), both from the width on screen, which it says while focused; Home and End set 48 and 800. A double click fits the header and the
   shown rows, at most 480 px.
 - **Filter popover** (`FilterPopover.tsx`). Pick the operator, enter its operands, then Apply or
-  Clear. The view's error for the column shows inline.
+  Clear. The view's error for the column shows inline. An expression names columns by their ids: while some are
+  renamed, a hint gives the id of each.
 - **Rows.** A click or Enter picks a row. Shift+click selects a range and Ctrl/Cmd+click toggles a
   row (`onSelectRows`). Rows that match the page selection (a key or a member; a time row whose
   instant is in the interval) get the `selection` background and a 2 px leading `focus` bar. The
@@ -194,7 +224,29 @@ replace the grid without an API change.
 `tableState.ts` holds the interaction state: the sort, the filters, the columns (shown order,
 widths, visibility, cells, alignment), the frozen count and `Show issues only`. `tableState`
 reads it from the stored options and the model's fields; stored entries for absent fields are kept
-but not shown. `writeOptions` writes it back, and leaves out every key at its default.
+but not shown. `writeOptions` writes it back, and leaves out every key at its default and what a board can't
+store (`storable`: an id over 256 characters, columns past the 256th).
+
+## Setting them in the editor
+
+A column's name, unit, decimals and no-value text can be set in three places. Each stores the same thing: one
+override of the column's id in `vis.fields` (`boards/columnFormat.ts`, pure).
+
+- **From the column's header**, in the panel editor's preview and on a board in Edit mode: Rename…, Unit… and
+  Decimals… open `ColumnFormatPopover` on the control asked for. Every valid edit is stored and drawn at once;
+  Reset takes back what this column has of its own. A text column has a name and a no-value text.
+- **From the Columns list** of the panel editor: *Name and format…* goes to the column's card in the Overrides
+  section, or to a new one of its id that waits for a value (`useColumnFormat`).
+- **In the Overrides section**, which speaks of columns on a table and offers the two dates among the units.
+
+`formatCards` keeps to one card for a column, matched by its id. What is set on the column is what shows: a value
+that a later card (a pattern, a type) also sets goes to a card after that one. A card with nothing left goes, and
+what another visualisation holds of an override stays with it (`moveHeld`). With 32 overrides, or an id over 256
+characters, there is no room for a new one: the popover and the Columns list say so, and a value refused for it
+stays as it was.
+
+The Columns list has the preview's columns with the names they show, at most 50 that nothing is stored of; before a
+result, what the options give.
 
 ## The issue chip (`charts/IssueChip.tsx`, `vis/issues.ts`, T22-023)
 

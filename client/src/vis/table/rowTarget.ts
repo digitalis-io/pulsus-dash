@@ -4,7 +4,15 @@
  * row its key, a joined row its members, a time row its interval [t, t + step) with no keys.
  */
 import { displayText } from './cells';
-import { cellNumber, cellState, QUERY_ID, SERIES_ID, TIME_ID, type TableModel } from './model';
+import {
+  cellNumber,
+  cellState,
+  cellText,
+  QUERY_ID,
+  SERIES_ID,
+  TIME_ID,
+  type TableModel,
+} from './model';
 
 export type { TableRowField, TableRowTarget } from './rowTargetTypes';
 import type { TableRowField, TableRowTarget } from './rowTargetTypes';
@@ -41,7 +49,10 @@ export function tableRowTarget(
   if (!timeRow) {
     for (const f of fields) {
       const def = m.fields.find((x) => x.id === f.id);
-      if (def !== undefined && isLabel(f.id, def.type) && f.text !== '') labels[f.header] = f.text;
+      if (def === undefined || !isLabel(f.id, def.type)) continue;
+      // The label's own name and value, whatever the column shows: pivots and filters go by them.
+      const value = cellText(m, f.id, row);
+      if (value !== '') labels[f.id] = value;
     }
   }
   const at = timeRow ? cellNumber(m, TIME_ID, row) : NaN;

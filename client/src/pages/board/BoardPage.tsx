@@ -58,6 +58,7 @@ import { boardKeyAction } from '../../boards/boardKeys';
 import { BoardHealthContext, useBoardHealthStore } from '../../boards/boardHealth';
 import { BoardRunProvider } from '../../boards/boardRun';
 import { boardTimeInit, isTimeReady, type TimeTarget } from '../../boards/boardTime';
+import { formatColumn } from '../../boards/columnFormat';
 import {
   allPanels,
   blockedText,
@@ -702,6 +703,24 @@ function BoardEditor({
   const onVis = useCallback((id: string, vis: DataPanelSpec['vis']) => {
     dispatch({ type: 'updatePanel', id, patch: { vis } });
   }, []);
+  // A table column's name and format from its header (#888).
+  const latestState = useRef(s);
+  useLayoutEffect(() => {
+    latestState.current = s;
+  });
+  const onColumn = useCallback<NonNullable<PanelFrameProps['onColumn']>>(
+    (id, column, patch, how) => {
+      const { draft: now, held } = latestState.current;
+      const p = allPanels(now).find((x) => x.panel.id === id)?.panel;
+      if (p === undefined || !isDataPanel(p)) return false;
+      const to = formatColumn(p.vis, held[id] ?? null, column, patch);
+      if (to === null) return false;
+      if (how !== 'check')
+        dispatch({ type: 'updatePanel', id, patch: { vis: to.vis }, held: to.held });
+      return true;
+    },
+    [],
+  );
   // The Inspector (T25-001, T25-012): it closes when its panel goes or its query or vis changes.
   const draft = s.draft;
   const originKey = useCallback(
@@ -727,6 +746,7 @@ function BoardEditor({
     onDuplicate,
     onRemove,
     onVis,
+    onColumn,
     ...(editRun?.id === p.id
       ? { runTexts: editRun.texts, runSeq: editRun.seq, runDegraded: editRun.degraded }
       : {}),

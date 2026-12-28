@@ -28,7 +28,7 @@ export interface FieldResult {
   readonly notes: readonly Note[];
 }
 
-const cps = (s: string, max: number): string => Array.from(s).slice(0, max).join('');
+export const cps = (s: string, max: number): string => Array.from(s).slice(0, max).join('');
 const within = (v: number): boolean => Math.abs(v) <= AXIS_LIMIT;
 
 /** A display name's field variables as a legend template; null when it uses another one. */
@@ -71,7 +71,7 @@ export function limits(o: Rec): { min?: number; max?: number } {
   return { ...lo, max };
 }
 
-const decimalsOf = (o: Rec): number | null => {
+export const decimalsOf = (o: Rec): number | null => {
   const d = number(o, 'decimals');
   return d === null ? null : Math.min(Math.max(Math.round(d), 0), 10);
 };
@@ -249,7 +249,7 @@ function axisOf(custom: Rec, notes: Note[], at: string): PanelAxis | null {
 
 const NUMBERS: FieldMatcher = { by: 'type', type: 'number' };
 
-/** `importFieldConfig`'s defaults for every kind; the overrides only on a line and a stat. */
+/** `importFieldConfig`'s defaults for every kind; the overrides only on a line and a stat (a table's: `tables.ts`). */
 export function importFieldConfig(
   source: unknown,
   kind: DataVisKind,
@@ -265,6 +265,8 @@ export function importFieldConfig(
   const vis: { -readonly [K in keyof FieldResult['vis']]: FieldResult['vis'][K] } = {};
   const isLine = kind === 'line';
   const takes = isLine || kind === 'stat';
+  // A table's overrides are its columns', which `tables.ts` reads.
+  const table = kind === 'table';
 
   const u = importUnit(text(d, 'unit'));
   if (u.unit !== undefined) vis.unit = u.unit;
@@ -275,7 +277,7 @@ export function importFieldConfig(
   const decimals = decimalsOf(d);
   const mapped = mappingsOf(list(d, 'mappings'));
   const noValue = text(d, 'noValue') || (mapped.noValue ?? '');
-  if (takes) {
+  if (takes || table) {
     if (decimals !== null) defaults.decimals = decimals;
     if (noValue !== '') defaults.noValue = cps(noValue, MAX_NO_VALUE);
   } else {
@@ -304,7 +306,8 @@ export function importFieldConfig(
   const name = text(d, 'displayName');
   if (name !== '') {
     const t = displayTemplate(name);
-    if (t === null || !takes) say('legendName', { name });
+    // A column of a table has no labels to name it by.
+    if (t === null || !(takes || (table && !t.includes('{{')))) say('legendName', { name });
     else first.push({ match: NUMBERS, set: { displayName: t } });
   }
   const mode = text(d, 'color', 'mode');
@@ -331,7 +334,9 @@ export function importFieldConfig(
     notes.push(...got.notes);
     if (all.length > MAX_FIELD_OVERRIDES)
       say('overridesCut', { count: all.length - MAX_FIELD_OVERRIDES });
-  } else if (kind !== 'table' && xs.length > 0) {
+  } else if (table) {
+    overrides = first;
+  } else if (xs.length > 0) {
     const ids = xs.flatMap((o) => list(o, 'properties').map((p) => text(p, 'id')));
     const units = ids.filter((x) =>
       ['unit', 'mappings', 'thresholds', 'custom.hideFrom'].includes(x),
@@ -344,6 +349,6 @@ export function importFieldConfig(
     ...(Object.keys(defaults).length === 0 ? {} : { defaults }),
     ...(overrides.length === 0 ? {} : { overrides }),
   };
-  if (takes && Object.keys(fields).length > 0) vis.fields = fields;
+  if ((takes || table) && Object.keys(fields).length > 0) vis.fields = fields;
   return { vis, notes };
 }

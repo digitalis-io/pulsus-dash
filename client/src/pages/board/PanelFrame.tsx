@@ -1172,6 +1172,7 @@ export const PanelPreview = memo(function PanelPreview({
   refs,
   ranks = NO_RANKS,
   bodyRef,
+  onColumn,
 }: {
   panel: DataPanelSpec;
   run: PanelRun;
@@ -1180,6 +1181,8 @@ export const PanelPreview = memo(function PanelPreview({
   /** The stable top-k note's entries (#543); absent: none. */
   ranks?: readonly RankEntry[];
   bodyRef?: RefCallback<HTMLDivElement>;
+  /** Sets a table column's name and format from its header (#888); absent: read only. */
+  onColumn?: PanelTableBody['onColumn'];
 }) {
   const { dispatch } = useTimeContext();
   const title = usePanelTitle(panel);
@@ -1266,6 +1269,8 @@ export const PanelPreview = memo(function PanelPreview({
                 refs: refs ?? [{ ref: 'A', run }],
                 run,
                 inspectorSource: false,
+                preview: true,
+                ...(onColumn === undefined ? {} : { onColumn }),
               }}
             />
           </BarsNoteContext.Provider>
@@ -1328,6 +1333,8 @@ export interface PanelFrameProps {
   onRemove: (id: string) => void;
   /** Writes a panel's `vis` from its body (a table's sort, filters and columns in Edit mode, #414). */
   onVis?: (id: string, vis: DataPanelSpec['vis']) => void;
+  /** Writes a table column's name and format from its header, in Edit mode (#888). */
+  onColumn?: NonNullable<PanelTableBody['onColumn']>;
   /** Added to the root's class. */
   className?: string;
 }
@@ -1382,6 +1389,7 @@ const DataPanelFrame = forwardRef<
     onDuplicate,
     onRemove,
     onVis,
+    onColumn,
     className,
   },
   ref,
@@ -1590,9 +1598,10 @@ const DataPanelFrame = forwardRef<
       run,
       inspectorSource: true,
       ...(onVis === undefined ? {} : { onVis }),
+      ...(onColumn === undefined ? {} : { onColumn }),
       ...(onInspect === undefined ? {} : { onInspect }),
     }),
-    [panel, title, refs, run, onVis, onInspect],
+    [panel, title, refs, run, onVis, onColumn, onInspect],
   );
 
   // Stable (#596): a new callback each render is detached and attached again on every commit, and

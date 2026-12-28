@@ -34,6 +34,7 @@ import type { DataPanelSpec, DataVisKind, FieldError, QueryLang } from '../../ap
 import type { PanelPatch } from '../../boards/editorState';
 import { implicitNulls as implicitNullsOf, panelView } from '../../boards/panelRun';
 import { FIELD_KINDS } from '../../boards/fields';
+import { tableData } from '../../boards/tableData';
 import {
   fieldMessage,
   fieldStyleUnsupported,
@@ -73,6 +74,8 @@ import { Select } from '../../kit/Select';
 import { TitleField } from './TitleField';
 import { autoVis, EDITOR_VIS } from '../../vis/autovis';
 import type { FieldInfo } from '../../vis/fields';
+import { columnInfos, withFormats } from '../../vis/table/columns';
+import type { TableField } from '../../vis/table/model';
 import { resultLabelNames } from '../../vis/legendFormat';
 import { BarchartOptionsField } from './BarchartOptionsField';
 import { HistogramOptionsField } from './HistogramOptionsField';
@@ -84,6 +87,7 @@ import styles from './Board.module.css';
 import { FieldsSection } from './FieldsSection';
 import { PanelPreview } from './PanelFrame';
 import { TableOptionsField } from './TableOptionsField';
+import { useColumnFormat } from './useColumnFormat';
 import { PanelQueriesField, type PanelQueriesFieldProps } from './PanelQueriesField';
 import { SplitHandle, useEditorSplits } from './EditorSplit';
 import { ThresholdsField } from './ThresholdsField';
@@ -213,6 +217,13 @@ interface VisExtrasProps {
   held: HeldFields | null;
   onCards: (next: readonly FieldCard[], kind: DataVisKind) => void;
   asked: boolean;
+  /** The table's columns as the preview shows them (#888); null before a result, or for another kind. */
+  columns: readonly TableField[] | null;
+  /** Shows the settings of a column in the Overrides section. */
+  onColumnCard: (field: string) => string | null;
+  /** The card it goes to, a new object each time. */
+  goTo: { readonly card: number } | null;
+  onWent: () => void;
   /** The panel's primary language: the Query type's Instant is PromQL's (#551). */
   lang: QueryLang;
   /** A gauge's or bullet's scale as the preview resolved it: Min's and Max's placeholders. */
@@ -368,6 +379,10 @@ const VisExtras = memo(function VisExtras({
   held,
   onCards,
   asked,
+  columns,
+  onColumnCard,
+  goTo,
+  onWent,
   pointer,
   readOnly,
   lang,
@@ -402,7 +417,7 @@ const VisExtras = memo(function VisExtras({
   // Stable, so a change of the query's language draws neither section again.
   const styleErrorAt = useCallback((suffix: string) => errorAt(`/vis${suffix}`), [errorAt]);
   const fieldsErrorAt = useCallback((suffix: string) => errorAt(`/vis/fields${suffix}`), [errorAt]);
-  // After Style on a line, after Thresholds on a stat (T28 §4.2).
+  // After Style on a line, after Thresholds on a stat, after the columns of a table (T28 §4.2).
   const overrides = FIELD_KINDS.includes(vis.kind) && (
     <AfterFirstFrame frames={2}>
       <div className={cx(styles['editorWide'])}>
@@ -417,6 +432,8 @@ const VisExtras = memo(function VisExtras({
           errorAt={fieldsErrorAt}
           readOnly={readOnly}
           asked={asked}
+          goTo={goTo}
+          onWent={onWent}
           onVis={onVis}
         />
       </div>
@@ -507,6 +524,8 @@ const VisExtras = memo(function VisExtras({
             options={vis.options}
             labels={labels}
             refs={refs}
+            columns={columns}
+            onFormat={onColumnCard}
             thresholds={(vis.thresholds?.steps.length ?? 0) > 0}
             errorAt={(key) => errorAt(`/vis/options/${key}`)}
             readOnly={readOnly}
@@ -567,6 +586,7 @@ const VisExtras = memo(function VisExtras({
           />
         </div>
       )}
+      {vis.kind === 'table' && overrides}
       {vis.kind === 'stat' && (
         <div className={cx(styles['editorWide'])}>
           <StatOptionsField
@@ -716,7 +736,14 @@ export function PanelEditor({
   // The Overrides section (#565): its cards, and the preview's fields before any display name.
   const [cards, setCards] = useFieldCards(panel.vis);
   const { kind: visKind, legendFormat, options } = panel.vis;
+  // A table's fields are its columns (#888): from the same rows as the preview's.
+  const table = useMemo(
+    () => (visKind === 'table' ? tableData(panel, refs) : null),
+    [visKind, panel, refs],
+  );
   const infos = useMemo(() => {
+    if (table !== null)
+      return table.results.length === 0 ? null : columnInfos(table.model, table.sources);
     if (!FIELD_KINDS.includes(visKind)) return null;
     const bare = {
       kind: visKind,
@@ -724,7 +751,14 @@ export function PanelEditor({
       ...(options === undefined ? {} : { options }),
     };
     return fieldInfosOf(panelView(run, bare, '', 'preview'), run.outcome?.sources);
-  }, [run, visKind, legendFormat, options]);
+  }, [table, run, visKind, legendFormat, options]);
+  const columns = useMemo(
+    () =>
+      table === null || table.results.length === 0
+        ? null
+        : withFormats(table.model, panel.vis, table.sources).fields,
+    [table, panel.vis],
+  );
   // The cards the last close asked about: a draft is never dropped in silence. Any edit asks anew.
   const [askedOf, setAskedOf] = useState<readonly FieldCard[] | null>(null);
   const closeRequest = (): boolean => {
@@ -763,6 +797,19 @@ export function PanelEditor({
     },
     [setCards],
   );
+  // A table column's settings, from its header in the preview or its row in the Columns list (#888).
+  const { onColumn, onColumnCard, goTo, onWent } = useColumnFormat({
+    cards,
+    setCards,
+    infos,
+    vis: panel.vis,
+    held,
+    onVis: (next, nextHeld, byKey) => {
+      typing.current = byKey;
+      if (nextHeld === held) onChange({ vis: next });
+      else onChange({ vis: next }, nextHeld);
+    },
+  });
   const onKind = useCallback((kind: DataVisKind) => {
     typing.current = false;
     const to = changeKind(latestVis.current, latestHeld.current, kind);
@@ -850,6 +897,7 @@ export function PanelEditor({
                 refs={refs}
                 ranks={ranks}
                 bodyRef={previewBody}
+                {...(readOnly ? {} : { onColumn })}
               />
             </div>
             <SplitHandle
@@ -927,6 +975,10 @@ export function PanelEditor({
                 held={held}
                 onCards={onCards}
                 asked={askedOf === cards}
+                columns={columns}
+                onColumnCard={onColumnCard}
+                goTo={goTo}
+                onWent={onWent}
                 labels={labels}
                 refs={refList}
                 fields={visErrors}

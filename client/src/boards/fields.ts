@@ -15,7 +15,7 @@ import type {
   PanelVisKind,
 } from '../api/types';
 import { portableRegexIssue } from '../vis/fields';
-import type { PanelUnit } from '../vis/units';
+import { dateOf, type PanelUnit } from '../vis/units';
 
 /** At most this many overrides; each sets 1 to this many properties (T28-008). */
 export const MAX_FIELD_OVERRIDES = 32;
@@ -31,15 +31,39 @@ const MATCHERS: readonly string[] = ['name', 'regex', 'type', 'query'];
 const TYPES: readonly string[] = ['number', 'string', 'time', 'boolean'];
 const REFS: readonly string[] = ['A', 'B', 'C', 'D'];
 const PLACEMENTS: readonly string[] = ['left', 'right', 'hidden'];
-/** The kinds that take `vis.fields` in this part (F-1); the others wait for F-1b. */
-export const FIELD_KINDS: readonly PanelVisKind[] = ['line', 'stat'];
+
+/** The field properties one kind takes: in its defaults, and in an override's `set`. */
+export interface KindProps {
+  readonly defaults: readonly (keyof FieldDefaults)[];
+  readonly set: readonly (keyof FieldProps)[];
+}
+const EVERY: KindProps = {
+  defaults: ['decimals', 'noValue'],
+  set: ['unit', 'decimals', 'noValue', 'displayName'],
+};
+const STAT_PROPS: KindProps = { ...EVERY, set: [...EVERY.set, 'min', 'max'] };
+const LINE_PROPS: KindProps = {
+  defaults: [...EVERY.defaults, 'min', 'max'],
+  set: [...STAT_PROPS.set, 'axisPlacement', 'style'],
+};
+/**
+ * The kinds that take `vis.fields`, and what each takes of it (Go `fieldKindProps`). A stat's min and
+ * max live in its options (T28-003); a table's fields are its columns (board spec v36). Any other
+ * property is an unknown key at its place.
+ */
+export const FIELD_KIND_PROPS: Readonly<Partial<Record<PanelVisKind, KindProps>>> = {
+  line: LINE_PROPS,
+  stat: STAT_PROPS,
+  table: EVERY,
+};
+export const FIELD_KINDS = Object.keys(FIELD_KIND_PROPS) as readonly PanelVisKind[];
 
 /** What `checkFields` reports through (the validator's collector and rules, `spec.ts`). */
 export interface FieldRules {
   readonly add: (pointer: string, key: string) => void;
   readonly str: (pointer: string, s: string, rule: (s: string) => string | null) => void;
-  /** `vis.unit`'s rules (board spec v8) at `pointer`. */
-  readonly unit: (pointer: string, u: PanelUnit) => void;
+  /** `vis.unit`'s rules (board spec v8) at `pointer`; `dates`: a date unit is one too (v36). */
+  readonly unit: (pointer: string, u: PanelUnit, dates: boolean) => void;
   /** A line's style rules (board spec v34, #565) at `pointer`. */
   readonly style: (pointer: string, s: LineStyleOptions) => void;
 }
@@ -63,15 +87,25 @@ function bounds(r: FieldRules, pointer: string, lo?: number, hi?: number): void 
   }
 }
 
-function defaults(r: FieldRules, dp: string, d: FieldDefaults, stat: boolean): void {
+/** min and max where the kind takes them (`bounds`); else each is an unknown key. */
+function limits(
+  r: FieldRules,
+  pointer: string,
+  takes: readonly string[],
+  o: { readonly min?: number; readonly max?: number },
+): void {
+  if (takes.includes('min')) bounds(r, pointer, o.min, o.max);
+  else {
+    for (const k of ['min', 'max'] as const)
+      if (o[k] !== undefined) r.add(`${pointer}/${k}`, 'board.json.unknownKey');
+  }
+}
+
+function defaults(r: FieldRules, dp: string, d: FieldDefaults, takes: readonly string[]): void {
   if (d.decimals !== undefined && !decimalsValid(d.decimals)) {
     r.add(`${dp}/decimals`, 'board.fields.decimals.invalid');
   }
-  if (stat) {
-    // A stat's min and max live in options.min and max (T28-003).
-    if (d.min !== undefined) r.add(`${dp}/min`, 'board.json.unknownKey');
-    if (d.max !== undefined) r.add(`${dp}/max`, 'board.json.unknownKey');
-  } else bounds(r, dp, d.min, d.max);
+  limits(r, dp, takes, d);
   if (d.noValue !== undefined) {
     r.str(`${dp}/noValue`, d.noValue, within('board.fields.noValue.invalid', 0, MAX_NO_VALUE));
   }
@@ -117,17 +151,23 @@ function matcher(r: FieldRules, mp: string, m: FieldMatcher): void {
   }
 }
 
-function props(r: FieldRules, sp: string, s: FieldProps, stat: boolean): void {
+function props(
+  r: FieldRules,
+  sp: string,
+  s: FieldProps,
+  takes: readonly string[],
+  dates: boolean,
+): void {
   const { unit, decimals, min, max, noValue, displayName, axisPlacement, style } = s;
   const n = [unit, decimals, min, max, noValue, displayName, axisPlacement, style].filter(
     (x) => x !== undefined,
   ).length;
   if (n === 0 || n > MAX_FIELD_PROPS) r.add(sp, 'board.fields.set.count');
-  if (s.unit !== undefined) r.unit(`${sp}/unit`, s.unit);
+  if (s.unit !== undefined) r.unit(`${sp}/unit`, s.unit, dates);
   if (s.decimals !== undefined && !decimalsValid(s.decimals)) {
     r.add(`${sp}/decimals`, 'board.fields.decimals.invalid');
   }
-  bounds(r, sp, s.min, s.max);
+  limits(r, sp, takes, s);
   if (s.noValue !== undefined) {
     r.str(`${sp}/noValue`, s.noValue, within('board.fields.noValue.invalid', 0, MAX_NO_VALUE));
   }
@@ -139,7 +179,7 @@ function props(r: FieldRules, sp: string, s: FieldProps, stat: boolean): void {
     );
   }
   if (s.axisPlacement !== undefined) {
-    if (stat) r.add(`${sp}/axisPlacement`, 'board.json.unknownKey');
+    if (!takes.includes('axisPlacement')) r.add(`${sp}/axisPlacement`, 'board.json.unknownKey');
     else {
       r.str(`${sp}/axisPlacement`, s.axisPlacement, (x) =>
         PLACEMENTS.includes(x) ? null : 'board.fields.axisPlacement.invalid',
@@ -148,7 +188,7 @@ function props(r: FieldRules, sp: string, s: FieldProps, stat: boolean): void {
   }
   // Last: a line's style (board spec v34, #565), at least one key, each by its option's rule.
   if (style !== undefined) {
-    if (stat) r.add(`${sp}/style`, 'board.json.unknownKey');
+    if (!takes.includes('style')) r.add(`${sp}/style`, 'board.json.unknownKey');
     else if (Object.keys(style).length === 0) r.add(`${sp}/style`, 'board.fields.style.invalid');
     else r.style(`${sp}/style`, style);
   }
@@ -156,18 +196,18 @@ function props(r: FieldRules, sp: string, s: FieldProps, stat: boolean): void {
 
 /**
  * The rules of a panel's `vis.fields` at `pointer` (`fields.go` `fieldConfig`), after its axes:
- * only a line or stat takes one; the defaults, then the override count, then each override's
- * matcher and properties in member order.
+ * only the kinds of `FIELD_KIND_PROPS` take one; the defaults, then the override count, then each
+ * override's matcher and properties in member order.
  */
 export function checkFields(r: FieldRules, pointer: string, vis: PanelVis): void {
   const f = vis.fields;
   if (f === undefined) return;
-  if (!FIELD_KINDS.includes(vis.kind)) {
+  const takes = FIELD_KIND_PROPS[vis.kind];
+  if (takes === undefined) {
     r.add(pointer, 'board.json.unknownKey');
     return;
   }
-  const stat = vis.kind === 'stat';
-  if (f.defaults !== undefined) defaults(r, `${pointer}/defaults`, f.defaults, stat);
+  if (f.defaults !== undefined) defaults(r, `${pointer}/defaults`, f.defaults, takes.defaults);
   const overrides = f.overrides ?? [];
   if (overrides.length > MAX_FIELD_OVERRIDES) {
     r.add(`${pointer}/overrides`, 'board.fields.overrides.count');
@@ -175,7 +215,7 @@ export function checkFields(r: FieldRules, pointer: string, vis: PanelVis): void
   overrides.forEach((o, i) => {
     const op = `${pointer}/overrides/${String(i)}`;
     matcher(r, `${op}/match`, o.match);
-    props(r, `${op}/set`, o.set, stat);
+    props(r, `${op}/set`, o.set, takes.set, vis.kind === 'table');
   });
 }
 
@@ -208,18 +248,23 @@ function cut<T extends object>(o: T | undefined, refused: readonly (keyof T)[]) 
   return { kept: part(false), held: part(true) };
 }
 
+/** The known members of `all` that `taken` leaves out; a newer version's key is no one's to refuse. */
+const refusedOf = <K extends string>(all: readonly K[], taken: readonly K[]): readonly K[] =>
+  all.filter((k) => !taken.includes(k));
+
 /**
- * A field configuration for `kind` (#421, #565): `kept`, what the kind takes, and `held`, the rest.
- * A line takes all; a stat not `axisPlacement`, `style`, `defaults.min` and `max`, nor an override
- * left with nothing to set; any other kind nothing. Undefined and null when there is none.
+ * A field configuration for `kind` (#421, #565): `kept`, what the kind takes (`FIELD_KIND_PROPS`), and
+ * `held`, the rest: the members it refuses, a table's date unit on any other kind, and an override
+ * left with nothing to set. A kind without fields keeps nothing. Undefined and null when there is none.
  */
 export function splitFields(
   kind: PanelVisKind,
   fields: FieldConfig | undefined,
 ): { readonly kept: FieldConfig | undefined; readonly held: HeldFields | null } {
-  if (fields === undefined || kind === 'line') return { kept: fields, held: null };
+  if (fields === undefined) return { kept: undefined, held: null };
   const { defaults, overrides = [], ...other } = fields;
-  if (kind !== 'stat') {
+  const takes = FIELD_KIND_PROPS[kind];
+  if (takes === undefined) {
     const held = overrides.map((override) => ({ at: 0, kept: false, override }));
     if (defaults === undefined && held.length === 0) return { kept: undefined, held: null };
     return {
@@ -227,23 +272,26 @@ export function splitFields(
       held: { ...(defaults === undefined ? {} : { defaults }), overrides: held },
     };
   }
-  const d = cut(defaults, ['min', 'max']);
+  const d = cut(defaults, refusedOf(LINE_PROPS.defaults, takes.defaults));
+  const refused = refusedOf(LINE_PROPS.set, takes.set);
   const left: FieldOverride[] = [];
   const held: HeldOverride[] = [];
   overrides.forEach((o) => {
-    const set = cut<FieldProps>(o.set, ['axisPlacement', 'style']);
+    const dated = kind !== 'table' && dateOf(o.set.unit) !== null;
+    const set = cut<FieldProps>(o.set, dated ? [...refused, 'unit'] : refused);
     const kept = set.kept !== undefined;
     if (set.held !== undefined) {
       held.push({ at: left.length, kept, override: { ...o, set: set.held } });
     }
     if (set.kept !== undefined) left.push({ ...o, set: set.kept });
   });
+  const none = d.held === undefined && held.length === 0;
+  if (none && kind === 'line') return { kept: fields, held: null };
   const kept: FieldConfig = {
     ...other,
     ...(d.kept === undefined ? {} : { defaults: d.kept }),
     ...(left.length === 0 ? {} : { overrides: left }),
   };
-  const none = d.held === undefined && held.length === 0;
   return {
     kept: Object.keys(kept).length === 0 ? undefined : kept,
     held: none ? null : { ...(d.held === undefined ? {} : { defaults: d.held }), overrides: held },

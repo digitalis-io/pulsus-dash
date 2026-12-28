@@ -123,7 +123,15 @@ describe('2: the styles of old tables', () => {
       { text: 'Current', value: 'current' },
       { text: 'Max', value: 'max' },
     ];
-    expect((await convert(old([seconds, rest], two))).codes).toContain('columnUnits');
+    const r = await convert(old([{ ...seconds, decimals: 0 }, rest], two));
+    expect(r.verdict).toBe('exact');
+    const own = (name: string, set: object) => ({ match: { by: 'name', name }, set });
+    expect(r.vis.fields).toEqual({
+      overrides: [
+        own('Last', { displayName: 'Current', unit: { id: 'seconds' }, decimals: 0 }),
+        own('Max', { unit: { id: 'count' }, decimals: 2 }),
+      ],
+    });
   });
   it('a style or an override of no column', async () => {
     const r = await convert(old([{ ...seconds, pattern: 'Gone' }, rest]));
@@ -200,7 +208,11 @@ it('4: overrides of label columns are not lost', async () => {
     'approximated',
   );
   expect((await on('thresholds', STEPS)).verdict).toBe('approximated');
-  expect((await on('displayName', 'Name')).notes).toContain('a → Name');
+  const named = await on('displayName', 'Name');
+  expect(named.vis.fields?.overrides).toEqual([
+    { match: { by: 'name', name: 'a' }, set: { displayName: 'Name' } },
+  ]);
+  expect(named.codes).not.toContain('columnNames');
   // The query doesn't say its labels, so nobody knows what the pattern hides.
   expect(
     (await on('custom.hidden', true, 'x', { id: 'byRegexp', options: '/^a.*/' })).verdict,
@@ -265,7 +277,7 @@ describe('6: settings that only some kinds read', () => {
     const table = await convert(
       panel('table', [target('A', 'sum by (a) (x)', TABLE)], field({ noValue: 'gone' })),
     );
-    expect(table.notes).toContain('gone');
+    expect(table.vis.fields).toEqual({ defaults: { noValue: 'gone' } });
   });
   it('a setting that nobody knows makes the panel approximated', async () => {
     const r = await convert(panel('timeseries', x, { options: { newFeature: { on: true } } }));

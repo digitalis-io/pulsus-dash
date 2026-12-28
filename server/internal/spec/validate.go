@@ -700,7 +700,12 @@ func (v *validator) unit(pointer string, u PanelUnit, widget bool) {
 		v.add(pointer, keyUnknownKey)
 		return
 	}
-	v.str(pointer+"/id", u.ID, oneOf(unitIDs, "board.unit.id.invalid"))
+	v.unitOf(pointer, u, unitIDs)
+}
+
+// unitOf checks unit u, whose id is one of ids: unitIDs, or a table column's columnUnitIDs (v36).
+func (v *validator) unitOf(pointer string, u PanelUnit, ids []string) {
+	v.str(pointer+"/id", u.ID, oneOf(ids, "board.unit.id.invalid"))
 	const bad = "board.unit.suffix.invalid"
 	switch {
 	case u.ID == "custom" && u.Suffix == nil:

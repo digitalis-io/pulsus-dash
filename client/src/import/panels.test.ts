@@ -340,10 +340,9 @@ describe('never exact when unsure', () => {
       panel('table', [target('A', 'sum(x)', table), target('B', 'sum(y)', table)]),
     ],
     [
-      'columns with units',
+      'units of rows that share a column',
       'columnUnits',
       panel('table', [target('A', 'sum by (a) (x)', table), target('B', 'sum by (a) (y)', table)], {
-        transformations: [{ id: 'merge' }],
         fieldConfig: {
           defaults: {},
           overrides: [

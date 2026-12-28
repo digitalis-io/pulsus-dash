@@ -108,6 +108,8 @@ describe('unit:fields-editor-model', () => {
     expect(propsOf('stat', 'override')).not.toContain('axisPlacement');
     expect(propsOf('stat', 'override')).not.toContain('style');
     expect(propsOf('bars', 'override')).toEqual([]);
+    expect(propsOf('table', 'override')).toEqual(['unit', 'decimals', 'noValue', 'displayName']);
+    expect(propsOf('table', 'defaults')).toEqual(['decimals', 'noValue']);
   });
 
   it('errors name the property and the limits', () => {

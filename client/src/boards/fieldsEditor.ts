@@ -16,11 +16,12 @@ import type {
   VisOptions,
 } from '../api/types';
 import { t } from '../i18n/t';
-import { normaliseName, resolveFields, type FieldInfo } from '../vis/fields';
+import { fieldsKindOf, normaliseName, resolveFields, type FieldInfo } from '../vis/fields';
 import { overStyle } from '../vis/overStyle';
 import { plainOptions } from '../vis/style';
+import { dateOf } from '../vis/units';
 import { fieldMessage } from './fieldMessages';
-import { FIELD_KINDS } from './fields';
+import { FIELD_KIND_PROPS } from './fields';
 import { lineSides } from './panelFields';
 import { canonicalJson } from './spec';
 import { GROUP_KEYS, OWN_GROUPS, visErrors } from './styleEditor';
@@ -29,8 +30,7 @@ type Vis = DataPanelSpec['vis'];
 
 export type FieldPropId = keyof FieldProps;
 
-/** The properties in the menu's order; the axis and the style are a line's. */
-const LINE_ONLY: readonly FieldPropId[] = ['axisPlacement', 'style'];
+/** The properties in the menu's order. */
 export const FIELD_PROPS: readonly FieldPropId[] = [
   'unit',
   'decimals',
@@ -42,15 +42,16 @@ export const FIELD_PROPS: readonly FieldPropId[] = [
   'style',
 ];
 
-/** What `defaults` takes (T28-001); a stat's min and max live in its options (T28-003). */
-const DEFAULT_PROPS: readonly FieldPropId[] = ['decimals', 'noValue', 'min', 'max'];
+/** `defaults` in the order shown: what a value looks like, then its limits. */
+const DEFAULT_PROPS = ['decimals', 'noValue', 'min', 'max'] as const;
 
 /** The properties a panel of `kind` takes in its defaults or in an override, in order. */
 export function propsOf(kind: PanelVisKind, at: 'defaults' | 'override'): readonly FieldPropId[] {
-  if (!FIELD_KINDS.includes(kind)) return [];
-  const line = kind === 'line';
-  if (at === 'defaults') return line ? DEFAULT_PROPS : DEFAULT_PROPS.slice(0, 2);
-  return line ? FIELD_PROPS : FIELD_PROPS.filter((id) => !LINE_ONLY.includes(id));
+  const takes = FIELD_KIND_PROPS[kind];
+  if (takes === undefined) return [];
+  return at === 'defaults'
+    ? DEFAULT_PROPS.filter((id) => takes.defaults.includes(id))
+    : FIELD_PROPS.filter((id) => takes.set.includes(id));
 }
 
 export interface FieldCard {
@@ -120,8 +121,9 @@ export const newerProps = (set: FieldProps): readonly string[] =>
  */
 export function fitCard(c: FieldCard, kind: PanelVisKind): FieldCard {
   const taken = propsOf(kind, 'override');
+  const dated = kind !== 'table' && dateOf(c.set.unit) !== null;
   const kept = Object.entries(c.set).filter(
-    ([k]) => !isKnown(k) || taken.includes(k as FieldPropId),
+    ([k]) => !isKnown(k) || (taken.includes(k as FieldPropId) && !(dated && k === 'unit')),
   );
   return kept.length === Object.keys(c.set).length ? c : { ...c, set: Object.fromEntries(kept) };
 }
@@ -239,11 +241,12 @@ export function matchedFields(
   const out: FieldInfo[][] = cards.map(() => []);
   // A matcher without its member selects nothing.
   const overrides = cards.map((c) => ({ match: c.valid ?? { by: 'name' as const }, set: {} }));
-  const kind = vis.kind === 'stat' ? 'stat' : 'line';
-  resolveFields({ ...vis, fields: { overrides } }, kind, fields).forEach((r, i) => {
-    const f = fields[i];
-    if (f !== undefined) for (const k of r.matchedBy) out[k]?.push(f);
-  });
+  resolveFields({ ...vis, fields: { overrides } }, fieldsKindOf(vis.kind), fields).forEach(
+    (r, i) => {
+      const f = fields[i];
+      if (f !== undefined) for (const k of r.matchedBy) out[k]?.push(f);
+    },
+  );
   return out;
 }
 

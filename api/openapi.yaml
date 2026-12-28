@@ -2371,6 +2371,9 @@ components:
       properties:
         defaults: { $ref: '#/components/schemas/FieldDefaults' }
         overrides: { type: array, items: { $ref: '#/components/schemas/FieldOverride' } }
+    # Board spec v36, the table-fields version (#888): a table takes fields too, its columns. Which kind
+    # takes which property, and the units dateTime and dateTimeSeconds of a table's override, are server
+    # rules.
     # The panel defaults' field properties (T28-003): decimals an integer 0 to 10; min and max
     # |v| <= 1e15 and min < max, line only (a stat's home is options.min and max); noValue at most
     # 64 code points.
