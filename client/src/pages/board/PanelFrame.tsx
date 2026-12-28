@@ -61,14 +61,19 @@ import {
   type PanelView,
 } from '../../boards/panelRun';
 import { useLegendLayout } from '../../boards/useLegendLayout';
-import { isNewerPanel } from '../../boards/newer';
+import { isCutPanel, isNewerPanel } from '../../boards/newer';
 import { logPanelPath, PANEL_PREFETCH_ROWS, streamMeta } from '../../boards/logPanel';
 import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns, type PanelRuns } from '../../boards/usePanelRuns';
 import type { RankEntry } from '../../boards/rank';
 import { PanelAgeNote } from './PanelAgeNote';
-import { PanelInstantNote, PanelUnitsNote, PanelStepNote } from './PanelInstantNote';
+import {
+  PanelInstantNote,
+  PanelNewerNote,
+  PanelUnitsNote,
+  PanelStepNote,
+} from './PanelInstantNote';
 import { PanelWideNote } from './PanelWideNote';
 import { BarsNote, BarsNoteContext, useBarsNote } from '../../charts/barsNote';
 import { PanelRankNote } from './PanelRankNote';
@@ -141,6 +146,7 @@ import { barAction, type BarAction, type BarContext } from '../../vis/barAction'
 import {
   crossed,
   displayText,
+  knowsStates,
   nextStep,
   SEVERITY,
   stateOf as thresholdState,
@@ -161,6 +167,7 @@ import { View3dTool } from '../../panels/View3DButton';
 import { PanelTitles } from './PanelTitles';
 import { PanelNotices } from './PanelNotices';
 import { PanelAbout } from './PanelAbout';
+import { PanelBoundary, PanelBroken } from './PanelBoundary';
 import { WidgetFrame } from './WidgetFrame';
 import { GeoMapBody } from './GeoMapBody';
 import { TablePanelBody, type PanelTableBody } from './TablePanelBody';
@@ -320,7 +327,12 @@ export function panelHealth(view: PanelView): State | null {
     const all = stat?.all ?? [];
     if (all.length > 0 && all.every((x) => unjudgedText(spec, x.key) !== null)) return null;
   }
-  if (stat !== undefined && stat.all.length > 1) return worstTile(stat.all);
+  if (stat !== undefined && stat.all.length > 1) {
+    const worst = worstTile(stat.all);
+    // A tile over a step whose state this version doesn't know: nobody can say that all is well.
+    const unsure = !knowsStates(view.thresholds) && stat.all.some((x) => x.state === 'unknown');
+    return worst === 'ok' && unsure ? 'unknown' : worst;
+  }
   return statState(view.thresholds, view).chip;
 }
 
@@ -1276,25 +1288,27 @@ export const PanelPreview = memo(function PanelPreview({
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
         <div ref={hostRef} className={cx(styles['previewHost'])} data-preview-host="">
-          <BarsNoteContext.Provider value={barsNote}>
-            <PanelBody
-              title={title}
-              view={view}
-              sizeMemo={frameSize}
-              onNarrow={onNarrow}
-              category={category}
-              geo={panelGeo(panel, run, false)}
-              table={{
-                panel,
-                title,
-                refs: refs ?? [{ ref: 'A', run }],
-                run,
-                inspectorSource: false,
-                preview: true,
-                ...(onColumn === undefined ? {} : { onColumn }),
-              }}
-            />
-          </BarsNoteContext.Provider>
+          <PanelBoundary of={view} fallback={(again) => <PanelBroken again={again} />}>
+            <BarsNoteContext.Provider value={barsNote}>
+              <PanelBody
+                title={title}
+                view={view}
+                sizeMemo={frameSize}
+                onNarrow={onNarrow}
+                category={category}
+                geo={panelGeo(panel, run, false)}
+                table={{
+                  panel,
+                  title,
+                  refs: refs ?? [{ ref: 'A', run }],
+                  run,
+                  inspectorSource: false,
+                  preview: true,
+                  ...(onColumn === undefined ? {} : { onColumn }),
+                }}
+              />
+            </BarsNoteContext.Provider>
+          </PanelBoundary>
         </div>
       </div>
     </section>
@@ -1385,10 +1399,17 @@ export const PanelFrame = memo(
     const shown = follows ? settled : props;
     const panel = shown.panel;
     // One that only a newer version can draw has the widget's frame too: it runs no query.
-    return isWidgetPanel(panel) || isNewerPanel(panel) ? (
-      <WidgetFrame {...shown} panel={panel} ref={ref} />
-    ) : (
-      <DataPanel {...shown} panel={panel} ref={ref} />
+    return (
+      <PanelBoundary
+        of={panel}
+        fallback={(again) => <WidgetFrame {...shown} panel={panel} ref={ref} again={again} />}
+      >
+        {isWidgetPanel(panel) || isNewerPanel(panel) ? (
+          <WidgetFrame {...shown} panel={panel} ref={ref} />
+        ) : (
+          <DataPanel {...shown} panel={panel} ref={ref} />
+        )}
+      </PanelBoundary>
     );
   }),
 );
@@ -1689,6 +1710,7 @@ const DataPanelFrame = forwardRef<
             <PanelNotices title={title} completeness={notices} onNarrow={onNarrow} />
           )}
           <PanelRankNote entries={ranks} />
+          <PanelNewerNote shown={isCutPanel(panel)} />
           <PanelStepNote names={badSteps} />
           <PanelWideNote all={wide} />
           <PanelInstantNote shown={instantIgnored(panel.vis, lang)} />

@@ -89,6 +89,10 @@ export const panelMessages = {
   // A variable of a kind that this version of the page doesn't know (board spec v40 on).
   'variables.newer': 'This variable needs a newer version of the page. Reload the page.',
   'panel.variableNewer': 'The variable {label} needs a newer version of the page. Reload the page.',
+  // On a panel drawn without some of its settings, and on one that failed while it was drawn.
+  'panel.cut': 'Some settings need a newer version of the page',
+  'panel.broken': 'This panel could not be drawn.',
+  'panel.broken.again': 'Try again',
   // What a panel shows, in words (board spec v40): the button in its header, and the editors' field.
   'panel.about': 'About {title}',
   'editor.description': 'Description',

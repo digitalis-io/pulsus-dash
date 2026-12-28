@@ -78,7 +78,7 @@ import {
   variablesUnsupported,
 } from '../../boards/fieldMessages';
 import type { LayoutOp } from '../../boards/layout';
-import { isNewerBoard } from '../../boards/newer';
+import { drawnBoard, drawnRefresh, isNewerBoard } from '../../boards/newer';
 import { sameRunTexts, savedRunTexts, type RunTexts } from '../../boards/panelQueries';
 import { invalidateBoardLists } from '../../boards/queries';
 import { BROWSER_ZONE, checkBoardSpec } from '../../boards/spec';
@@ -362,7 +362,7 @@ function BoardEditor({
       search: location.search,
       linkState,
       saved: latest.spec.time,
-      savedRefresh: latest.spec.refresh,
+      savedRefresh: drawnRefresh(latest.spec),
       savedZone: latest.spec.timeZone,
       nowMs: clock.anchor(),
       timeZone,
@@ -388,6 +388,8 @@ function BoardEditor({
   // understand; nothing is written from it, a board, a rule or a threshold, until the page is new.
   const headSpec = s.head.spec;
   const newer = useMemo(() => isNewerBoard(headSpec), [headSpec]);
+  // What it shows of such a board; there is no draft of one.
+  const drawn = useMemo(() => (newer ? drawnBoard(headSpec) : null), [newer, headSpec]);
   const mayEdit = useCan('board.write') && !newer;
   const mayAlert = useCan('alert.rule.write') && !newer;
   // Such a head can come in while editing (the other side of a conflict, Discard).
@@ -1039,8 +1041,8 @@ function BoardEditor({
             <div data-board-grid="" aria-busy="true" />
           ) : (
             <>
-              {(s.draft.panels.length > 0 || edit) && grid(s.draft.panels, 'top')}
-              {s.draft.sections.map((sec, j) => {
+              {(s.draft.panels.length > 0 || edit) && grid((drawn ?? s.draft).panels, 'top')}
+              {(drawn ?? s.draft).sections.map((sec, j) => {
                 const collapsed = isCollapsed(chromeMode, sec, boardParams.params.sections);
                 return (
                   <BoardSection

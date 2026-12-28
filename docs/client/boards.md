@@ -477,6 +477,12 @@ known width stays in the store when the panel remounts (a refused drop resets th
 the provider reconciles the store with the board's live panel ids (`livePanels`), so a deleted
 panel's width goes and a new panel that reuses its id starts without it.
 
+### A panel that throws
+
+Each `PanelFrame` stands in a `PanelBoundary`: an error thrown while a panel draws, in its hooks too, shows its frame with "This panel could not
+be drawn." and **Try again**, and its menu, so that it can be edited or removed. The board and the other panels stay. A new panel object is a
+new try. The editor's preview has a boundary of its own, and so have both editors, whose fallback can close or remove the panel.
+
 ## Panel states (`panelView`)
 
 First match; the text is from `messages.en-GB.ts`.
@@ -1352,15 +1358,25 @@ overrides: the old binary refuses `/panels/0/vis/fields board.json.unknownKey`, 
 ### A board of a newer server (#888)
 
 A page that was open while the server was updated can get a board with keys it doesn't know. `BoardPage`
-runs `isNewerBoard` (`boards/newer.ts`) on the head; any `board.json.unknownKey`, or a refusal of a value where the member takes one of a
-list (`NEWER`; a new such member adds its key there), puts the bar "This board uses settings of a
-newer version. Reload the page." above the panels, which draw what they can. `NoWriting` then takes
+runs `isNewerBoard` (`boards/newer.ts`) on the head: a key it doesn't know, or a value that isn't in the list its rule asks, puts the bar
+"This board uses settings of a newer version. Reload the page." above the panels. `NoWriting` then takes
 `board.write` and `alert.rule.write` from what everything on the page may do (`HeldContext`), so Edit
 board, the panel menu's edits, Shift+E, a link into Edit mode, Add alert, Promote thresholds, the
 threshold handles and the linked rules' edits are off; Edit mode ends when such a head comes in. The
-spec is kept as it came. A panel of an unknown kind, or with a query in an unknown language, has `WidgetFrame` with the text of a pending
-kind, and runs nothing (`isNewerPanel`). A variable of an unknown kind is `failed` with `newer`, before its address and default are read:
-its chip's dialog has no list and no Retry, and a panel that uses it is `variableNewer`. When a save meets such a version (409), `BoardConflict` offers **Keep editing** in place
+spec is kept as it came.
+
+**A rule with a list asks `listed(values, v)`** (`boards/listed.ts`), never `includes`: that is what makes an unknown value a newer one, and
+there is no other list of such members. `newer.test.ts` puts an unknown value in every member of the fixtures; a new free text goes to
+`FREE` in `test/newerBoards.ts`, anything else fails there until its rule asks.
+
+**What is drawn** is `drawnBoard(head)`: each panel without what this version's rules refuse, so nothing that draws ever meets an unknown
+value. Such a panel has the note "Some settings need a newer version of the page" (`isCutPanel`). A threshold's unknown state becomes
+`unknown`: its values are Unknown and no line, band or colour is drawn for it. A panel of an unknown kind, with a query in an unknown
+language, or that would lose a query, has `WidgetFrame` with the text of a pending kind and runs nothing (`isNewerPanel`). A variable of an
+unknown kind is `failed` with `newer`, before its address and default are read; so is one whose list is in an unknown language or whose All
+has an unknown meaning, when it needs them. Its chip's dialog has no list and no Retry, and a panel that uses it is `variableNewer`.
+
+When a save meets such a version (409), `BoardConflict` offers **Keep editing** in place
 of the overwrite, which would remove what this version doesn't know.
 
 ### Multi-query panels (#204)

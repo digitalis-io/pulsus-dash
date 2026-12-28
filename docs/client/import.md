@@ -132,7 +132,7 @@ board or the report must be another one. So to read a setting in one kind more, 
 
 **Descriptions** (`describe`, on the first panel that comes of one). Line feeds alone, other controls out, variables as in a title, then
 `convertImportedText` and `scrub`, as the content of a text panel. Its notes: `descriptionHtml`, `textFrames` (an embedded page became a
-link), `linkCredentials`, and `descriptionCut` over 2,000 characters. Without one of these nothing is said. Reports of converters before 7 have
+link), `linkCredentials`, and `descriptionCut` over 2,000 characters. Without one of these nothing is said. Reports of converters before 8 have
 `panelDescription`: boards had no descriptions then.
 
 **Settings of single series.** Decimals, no-value text, names, units and limits of a series become overrides of `vis.fields` on every kind that

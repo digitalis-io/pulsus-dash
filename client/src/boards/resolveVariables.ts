@@ -12,7 +12,7 @@ import type { BoardVariable, QueryLang, VariableSort, VarValue } from '../api/ty
 import { t } from '../i18n/t';
 import { decodeValue } from '../state/boardParams';
 import { referencedVariables, VARIABLE_REF } from './variableRefs';
-import { isVariableKind } from './variablesSpec';
+import { isVariableKind, isVariableLang } from './variablesSpec';
 
 /** The values a variable has selected: All, or literals in order. */
 export type Selection = { readonly all: true } | { readonly values: readonly string[] };
@@ -35,7 +35,7 @@ export type VarState =
   | { readonly kind: 'empty'; readonly selection: Selection }
   /** `tooLong`: All of `on` is too long a list for this variable's query, which can't take every value. */
   | { readonly kind: 'waiting'; readonly on: string; readonly tooLong?: true }
-  /** `newer`: a kind that only a newer version of the page knows (board spec v40 on): no value and no Retry. */
+  /** `newer`: only a newer version of the page knows its kind, or what it asks for: no value and no Retry. */
   | { readonly kind: 'failed'; readonly error: unknown; readonly newer?: true }
   | { readonly kind: 'tooMany'; readonly selection: Selection }
   | { readonly kind: 'unset' };
@@ -330,7 +330,10 @@ function resolveOne(
     ? { kind: 'loading', selection: { all: true } }
     : { kind: 'loading' };
   if (blocked !== null && blocked.kind !== 'loading') return blocked;
+  // What All means, or the language of its list: a kind that is known, but not what it asks for.
+  if (chosen !== null && 'all' in chosen && def.allMode !== undefined && !listed) return NEWER;
   if (chosen !== null && !listed) return ready(chosen, def);
+  if (def.query !== undefined && !isVariableLang(def.query.lang)) return NEWER;
   if (blocked !== null) return loading;
   const l = def.kind === 'custom' ? customList(def) : list;
   if (l === undefined || l.status === 'loading') return loading;

@@ -38,7 +38,7 @@ import { niceMax } from './scale';
 import { capTiles, tilesOf } from './stat';
 import { baselineSpec, deltaText } from './statDelta';
 import { formatField, formatMark, formatOf } from './fieldFormat';
-import { stateOf, thresholdLines, type Thresholds } from './thresholds';
+import { knowsStates, stateOf, thresholdLines, type Thresholds } from './thresholds';
 import {
   judgedOnly,
   markFields,
@@ -148,7 +148,8 @@ export function gaugeScale(
  * thresholds.
  */
 export function gaugeBands(th: Thresholds | null, scale: ValueRange): GaugeBand[] {
-  if (th === null || th.steps.length === 0) return [];
+  // A band of a state that nobody here knows would look healthy.
+  if (th === null || th.steps.length === 0 || !knowsStates(th)) return [];
   const cuts = [
     ...new Set(
       th.steps

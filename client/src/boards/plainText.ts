@@ -6,8 +6,14 @@
 
 /** Quote marks and a heading's, at the start of a line. */
 const LINE_MARKS = /^[ \t]*(?:>[ \t]?|#{1,6}[ \t]+)+/;
-/** `[a](b)` and `![a](b)`: the target has no space, but may have a title and one pair of brackets. */
-const LINK = /!?\[([^[\]]*)\]\((?:[^()\s]|\([^()\s]*\))*(?:[ \t]+"[^"]*")?\)/g;
+/** The line that opens or closes a block of code. */
+const FENCE = /^[ \t]{0,3}(?:`{3,}[^`]*|~{3,}.*)$/;
+/**
+ * `[a](b)` and `![a](b)`: the target has no space unless it is in `<>`, but may have a title and one pair of
+ * brackets.
+ */
+const LINK =
+  /!?\[([^[\]]*)\]\((?:<[^<>\n]*>|(?:[^()\s<]|\([^()\s]*\))(?:[^()\s]|\([^()\s]*\))*)?(?:[ \t]+"[^"]*")?\)/g;
 const CODE = /(`[^`]+`)/;
 const STRONG = /\*\*(?=\S)([^*]+(?:\*[^*]+)*?\*?)(?<=\S)\*\*/g;
 const STRONG_ = /(?<![\p{L}\p{N}_$])__(?=\S)([^_]+(?:_[^_]+)*?)(?<=\S)__(?![\p{L}\p{N}_])/gu;
@@ -21,6 +27,7 @@ const unmarked = (s: string): string =>
 export function plainText(md: string): string {
   let s = md
     .split(/\r\n?|\n/)
+    .filter((line) => !FENCE.test(line))
     .map((line) => line.replace(LINE_MARKS, ''))
     .join(' ');
   // Twice: an image in a link.

@@ -17,6 +17,8 @@ describe('unit:panel-description plain text', () => {
     ['[r](https://a.test/a_(b) "Title")', 'r'],
     ['![chart](https://a.test/x.png)', 'chart'],
     ['[![chart](x.png)](https://a.test)', 'chart'],
+    ['[r](<https://a.test/a b>)', 'r'],
+    ['Run\n```sh\nmake *all*\n```\nthen', 'Run make all then'],
     ['one\r\ntwo\rthree\n\nfour', 'one two three four'],
   ])('%j is %j', (md, text) => {
     expect(plainText(md)).toBe(text);

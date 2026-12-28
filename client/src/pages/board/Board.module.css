@@ -537,8 +537,10 @@
   inset-inline-end: min(var(--space-1), calc((100% - var(--size-target-min)) / 2));
 }
 
+/* Of a panel hardly wider than the button its room is all there is: no padding makes the header wider than it. */
 .panelHeader:has(> .about) {
-  padding-inline-end: calc(var(--space-2) + var(--size-target-min));
+  padding-inline: clamp(0px, 100% - var(--space-2) - var(--size-target-min), var(--space-3))
+    min(100%, var(--space-2) + var(--size-target-min));
 }
 
 .panel[data-stat-ground] .panelHeader .about {
@@ -786,6 +788,11 @@
   gap: var(--space-2);
   padding: var(--space-3);
   text-align: center;
+}
+
+.broken {
+  place-content: center;
+  height: 100%;
 }
 
 .panelErrorDetail {

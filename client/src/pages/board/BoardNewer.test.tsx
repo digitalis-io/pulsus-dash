@@ -3,7 +3,7 @@
  * knows. The bar shows and nothing can be written; what uses it says so, asks for nothing, and never says that it
  * loads; the rest of the board draws.
  */
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardSpec, BoardVariable, PanelSpec } from '../../api/types';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
@@ -15,9 +15,13 @@ import {
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
 import { F } from '../../test/fakePromSource';
-import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
+import { newerCases } from '../../test/newerBoards';
+import { BY_VERSION_Q, rangeByVersion } from '../../test/rangeFixtures';
+import * as thresholds from '../../vis/thresholds';
 import { seedWith } from '../../test/seeds';
 
+vi.mock('../../vis/thresholds', { spy: true });
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 
 beforeEach(() => {
@@ -98,6 +102,46 @@ describe('unit:board-newer-values: on a board', () => {
     await onlyRead(t, 'Another');
   });
 
+  it('a variable whose list, or whose All, only a newer version understands', async () => {
+    const list = {
+      ...later,
+      kind: 'query',
+      query: { lang: 'newql', text: 'label_values(a, b)' },
+      multi: true,
+      includeAll: true,
+      sort: 'none',
+      refresh: 'load',
+    };
+    const all = {
+      ...list,
+      name: 'all',
+      label: 'All of it',
+      query: { lang: 'promql', text: 'label_values(a, b)' },
+      allMode: 'future',
+      default: ['$__all'],
+    };
+    const drop = (v: object) =>
+      Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'pattern'));
+    const t = open(
+      [
+        panel('p-1', 'Uses it', 'sum(rate(a{q="$later"}[5m]))', 'line'),
+        panel('p-2', 'All', 'sum(rate(a{q=~"$all"}[5m]))', 'line'),
+        panel('p-3', 'Another', 'sum(rate(b[5m]))', 'line'),
+      ],
+      [drop(list), drop(all)],
+    );
+    const values = vi.spyOn(t.api, 'variableValues');
+    await ready('Uses it', 'All', 'Another');
+    show('Uses it', 'All', 'Another');
+    await settled(t, 'Another');
+    await flush();
+    expect(panelOf('Uses it')).toHaveTextContent(NEEDS);
+    expect(panelOf('All')).toHaveTextContent('The variable All of it needs a newer version');
+    expect(reqs(t).map((r) => r.query)).toEqual(['sum(rate(b[5m]))']);
+    expect(values.mock.calls.filter((c) => (c[1].lang as string) === 'newql')).toEqual([]);
+    await onlyRead(t, 'Another');
+  });
+
   it('a panel, with a query and without one', async () => {
     const kind = (p: object): PanelSpec => p as PanelSpec;
     const t = open(
@@ -130,5 +174,158 @@ describe('unit:board-newer-values: on a board', () => {
     });
     expect(reqs(t).map((r) => r.query)).toEqual(['sum(rate(b[5m]))']);
     await onlyRead(t, 'Another');
+  });
+});
+
+// The rule of T11-016 for every value that counts as newer, drawn: what one panel doesn't know never costs a board.
+describe('unit:board-newer-values: every value, on every kind that takes it', () => {
+  const cases = newerCases().filter((c) => c.panel !== null);
+  const PER_BOARD = 12;
+  const boards = Array.from({ length: Math.ceil(cases.length / PER_BOARD) }, (_, i) =>
+    cases.slice(i * PER_BOARD, (i + 1) * PER_BOARD),
+  );
+  /** The panel of a case with a query that has an answer, in a place of its own. */
+  const placed = (p: PanelSpec, i: number): PanelSpec => {
+    const text = (q: { lang: string; text: string }) => ({
+      ...q,
+      text: q.lang === 'logql' ? '{app="x"}' : q.lang === 'expression' ? 'A + 1' : BY_VERSION_Q,
+    });
+    return {
+      ...p,
+      id: `c-${String(i)}`,
+      title: `Case ${String(i)}`,
+      grid: { x: 0, y: i * 8, w: 6, h: 8 },
+      ...(p.query === undefined ? {} : { query: text(p.query) }),
+      ...(p.queries === undefined ? {} : { queries: p.queries.map(text) }),
+    } as PanelSpec;
+  };
+
+  it.each(boards.map((b, i) => [i, b] as const))('board %i', async (_i, group) => {
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const titles = [...group.map((_, i) => `Case ${String(i)}`), 'Another'];
+    const t = open(
+      [
+        ...group.map((c, i) => placed(c.panel as PanelSpec, i)),
+        { ...panel('p-9', 'Another', BY_VERSION_Q, 'line'), grid: { x: 6, y: 0, w: 6, h: 8 } },
+      ],
+      [],
+    );
+    t.range.mockImplementation(() => Promise.resolve(rangeByVersion()));
+    await ready(...titles);
+    show(...titles);
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await settled(t, 'Another');
+    await waitFor(
+      () => {
+        for (const title of titles)
+          expect(panelOf(title), title).not.toHaveAttribute('data-panel-state', 'loading');
+      },
+      { timeout: 8_000 },
+    );
+    await flush();
+    expect(screen.getByText(BAR)).toBeInTheDocument();
+    group.forEach((c, i) => {
+      const at = panelOf(`Case ${String(i)}`);
+      expect(at.querySelector('[data-panel-broken]'), c.name).toBeNull();
+      // It says that it is not whole, or that it can't be drawn.
+      const says = at.querySelector('[data-newer-note]') !== null;
+      const gone = at.getAttribute('data-panel-state') === 'kindUnavailable';
+      expect(says || gone, c.name).toBe(true);
+    });
+    expect(panelOf('Another')).toHaveAttribute('data-panel-state', 'frame');
+    const thrown = failed.mock.calls
+      .map((x) => String(x[0]))
+      .filter((x) => /Error:|TypeError/.test(x));
+    expect(thrown).toEqual([]);
+  });
+
+  it.each(['stat', 'gauge', 'bullet', 'bargauge', 'barchart', 'pie', 'table', 'line'] as const)(
+    'a value over a step of an unknown state, on a %s: neither healthy nor failing',
+    async (kind) => {
+      const steps = [{ value: 0.0001, state: 'future', label: '' }];
+      const p = panel('p-1', 'Has it', BY_VERSION_Q, kind);
+      const t = open(
+        [
+          {
+            ...p,
+            vis: { ...p.vis, thresholds: { direction: 'above', steps } },
+          } as unknown as PanelSpec,
+          panel('p-2', 'Another', BY_VERSION_Q, 'line'),
+        ],
+        [],
+      );
+      t.range.mockImplementation(() => Promise.resolve(rangeByVersion()));
+      await ready('Has it', 'Another');
+      show('Has it', 'Another');
+      act(() => {
+        resizeAll(1000, 240);
+      });
+      await settled(t, 'Another');
+      await waitFor(() => {
+        expect(panelOf('Has it')).toHaveAttribute('data-panel-state', 'frame');
+      });
+      await flush();
+      expect(panelOf('Has it').querySelector('[data-panel-broken]')).toBeNull();
+      const text = panelOf('Has it').textContent;
+      expect(text).not.toMatch(/OK|Healthy|Failing|Watch|Degraded/);
+      if (['stat', 'gauge', 'bullet'].includes(kind)) expect(text).toContain('Unknown');
+      expect(screen.getByText(BAR)).toBeInTheDocument();
+    },
+  );
+});
+
+describe('unit:panel-boundary: a panel that throws while it is drawn', () => {
+  it('says so in its place; the board, its bar and the others stay; it can be tried again and edited', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // The spies of `vi.mock` call the module's own functions until told otherwise, and again after a reset.
+    vi.mocked(thresholds.stateOf).mockImplementation(() => {
+      throw new TypeError('no such state');
+    });
+    const p = panel('p-1', 'Breaks', BY_VERSION_Q, 'stat');
+    const steps = [{ value: 1, state: 'watch' as const, label: '' }];
+    const t = open(
+      [
+        { ...p, vis: { ...p.vis, thresholds: { direction: 'above', steps } } },
+        panel('p-2', 'Another', BY_VERSION_Q, 'line'),
+      ],
+      [],
+    );
+    t.range.mockImplementation(() => Promise.resolve(rangeByVersion()));
+    await ready('Breaks', 'Another');
+    show('Breaks', 'Another');
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await settled(t, 'Another');
+    const at = await within(panelOf('Breaks')).findByRole('alert');
+    expect(at).toHaveTextContent('This panel could not be drawn.');
+    expect(panelOf('Another')).toHaveAttribute('data-panel-state', 'frame');
+    expect(screen.queryByText(BAR)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit board' })).toBeInTheDocument();
+    await t.user.click(screen.getByRole('button', { name: 'Panel menu: Breaks' }));
+    const menu = await screen.findByRole('menu', { name: 'Panel menu: Breaks' });
+    expect(within(menu).getByRole('menuitem', { name: 'Edit panel' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Remove' })).toBeInTheDocument();
+    // Its editor can't draw it either: that is said there, and the board stays.
+    await t.user.click(within(menu).getByRole('menuitem', { name: 'Edit panel' }));
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toHaveTextContent('This panel could not be drawn.');
+    });
+    await t.user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(panelOf('Another')).toHaveAttribute('data-panel-state', 'frame');
+    vi.mocked(thresholds.stateOf).mockReset();
+    await t.user.click(within(panelOf('Breaks')).getByRole('button', { name: 'Try again' }));
+    show('Breaks');
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await waitFor(() => {
+      expect(panelOf('Breaks')).toHaveAttribute('data-panel-state', 'frame');
+    });
   });
 });

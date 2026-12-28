@@ -3,6 +3,7 @@
  * `spec/variables.go`, in its order and pointer format (`unit:board-spec`, TS = Go).
  */
 import type { BoardVariable } from '../api/types';
+import { listed } from './listed';
 import { parseVariableQuery } from './variableQuery';
 import { referencedVariables, VARIABLE_NAME } from './variableRefs';
 
@@ -24,9 +25,14 @@ const ALL = '$__all';
 const KINDS = ['query', 'custom', 'constant'];
 /** Whether this version of the page knows a variable of `kind`: a newer server may have accepted others. */
 export const isVariableKind = (kind: string): boolean => KINDS.includes(kind);
+/** The same of the language of a variable's query. */
+export const isVariableLang = (lang: string): boolean => LANGS.includes(lang);
 const SORTS = ['none', 'alphaAsc', 'alphaDesc', 'numAsc', 'numDesc'];
 const REFRESH = ['load', 'timeChange'];
 const LANGS = ['promql', 'logql'];
+const ALL_MODES = ['listed'];
+/** The functions of a variable's query (`variableQuery.ts`). */
+const QUERY_FUNCTIONS = ['label_values'];
 
 const encoder = new TextEncoder();
 const runes = (s: string): number => Array.from(s).length;
@@ -130,7 +136,7 @@ function checkVariable(
   }
   str(`${p}/label`, x.label, (s) => (runes(s) > MAX_LABEL ? 'board.variable.label.tooLong' : null));
   const rules = RULES[x.kind];
-  if (!KINDS.includes(x.kind) || rules === undefined) {
+  if (!listed(KINDS, x.kind) || rules === undefined) {
     add(`${p}/kind`, 'board.variable.kind.invalid');
     return;
   }
@@ -148,8 +154,7 @@ function checkVariable(
   if (x.allMode !== undefined && !constant) {
     if (x.includeAll !== true) add(`${p}/allMode`, 'board.variable.allMode.forbidden');
     // The type has one value; the board may come from a file.
-    else if ((x.allMode as string) !== 'listed')
-      add(`${p}/allMode`, 'board.variable.allMode.invalid');
+    else if (!listed(ALL_MODES, x.allMode)) add(`${p}/allMode`, 'board.variable.allMode.invalid');
     else if (x.allValue !== undefined) add(`${p}/allMode`, 'board.variable.allMode.conflict');
   }
   if (x.values !== undefined && x.kind !== 'query') {
@@ -162,11 +167,14 @@ function checkVariable(
   if (x.query !== undefined && x.kind === 'query') {
     const q = x.query;
     if (
-      !LANGS.includes(q.lang) ||
+      !listed(LANGS, q.lang) ||
       bytes(q.text) > MAX_QUERY_BYTES ||
       nul(q.text) ||
       parseVariableQuery(q.lang, q.text) === null
     ) {
+      // Another function is a newer version's too.
+      const call = /^\s*(\w+)\s*\(/.exec(q.text)?.[1];
+      if (call !== undefined) listed(QUERY_FUNCTIONS, call);
       add(`${p}/query`, 'board.variable.query.invalid');
     } else if (
       referencedVariables(q.text).some((n) => n === x.name || later.some((l) => l.name === n))
@@ -174,10 +182,10 @@ function checkVariable(
       add(`${p}/query`, 'board.variable.query.order');
     }
   }
-  if (x.sort !== undefined && !constant && !SORTS.includes(x.sort)) {
+  if (x.sort !== undefined && !constant && !listed(SORTS, x.sort)) {
     add(`${p}/sort`, 'board.variable.sort.invalid');
   }
-  if (x.refresh !== undefined && x.kind === 'query' && !REFRESH.includes(x.refresh)) {
+  if (x.refresh !== undefined && x.kind === 'query' && !listed(REFRESH, x.refresh)) {
     add(`${p}/refresh`, 'board.variable.refresh.invalid');
   }
   if (x.default !== undefined && !constant) checkDefault(add, p, x);

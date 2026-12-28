@@ -125,6 +125,17 @@ describe('unit:panel-description: the button', () => {
     expect(await m.open()).toHaveTextContent(long);
   });
 
+  it.each([
+    ['<p>Only <b>HTML</b></p>', '<p>Only <b>HTML</b></p>'],
+    ['![](https://a.test/x.png)', '![](https://a.test/x.png)'],
+    ['<!-- $svc -->', '<!-- web -->'],
+  ])('%s has nothing to read once it is formatted: the plain text stays', async (md, text) => {
+    const m = mount(md, { svc: picked('web') });
+    const d = await m.open();
+    expect(d.textContent).toBe(text);
+    expect(d.querySelector('b, img')).toBeNull();
+  });
+
   it('without the renderer the plain text stands there, first and for good', async () => {
     let fail: (e: Error) => void = () => undefined;
     panelAboutLoader.reset(

@@ -14,7 +14,14 @@
  * `markdown:render:<bucket>` measure (`le4k`, `le16k` or `le64k` by the content's UTF-8 bytes), for
  * `bench:text-widget-render`. The condition is static, so http builds drop the measure.
  */
-import { useEffect, useId, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
+import {
+  isValidElement,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import {
@@ -106,16 +113,29 @@ export function TextContent({
   );
 }
 
-/** A panel's description; `words`: what its variables have picked, by name (`pickedWords`). */
+/** Whether `n` has something to read: a text, or a link. */
+function reads(n: ReactNode): boolean {
+  if (typeof n === 'string') return n.trim() !== '';
+  if (Array.isArray(n)) return (n as ReactNode[]).some(reads);
+  if (!isValidElement<{ children?: ReactNode }>(n)) return false;
+  return n.type === 'a' || reads(n.props.children);
+}
+
+/**
+ * A panel's description; `words`: what its variables have picked, by name (`pickedWords`). One that has nothing to
+ * read once it is formatted, HTML alone or an image without a text, stays `plain`.
+ */
 export function NoteText(p: {
   readonly text: string;
   readonly words: ReadonlyMap<string, string>;
+  readonly plain: string;
 }): ReactNode {
-  return renderMarkdown(
+  const { node } = renderMarkdown(
     p.text,
     { vars: p.words, entity: null },
     { policy: 'note', appOrigin: location.origin },
-  ).node;
+  );
+  return reads(node) ? node : <p>{p.plain}</p>;
 }
 
 export function TextRemovals({ options, vars, loading }: Props): ReactElement | null {

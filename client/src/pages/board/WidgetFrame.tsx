@@ -7,12 +7,13 @@
  * and Remove.
  *
  * A panel that only a newer version of the page can draw has this frame too (#888): it says so, and runs no query.
+ * So has a panel that threw while it was drawn (`PanelBoundary`), with its menu, so that it can be edited or removed.
  */
 import { forwardRef, useContext, useId, useState } from 'react';
 import { useCan } from '../../app/can';
 import { MenuTrigger, type ButtonProps } from 'react-aria-components';
 import type { WidgetPanelSpec } from '../../api/types';
-import { isNewerPanel } from '../../boards/newer';
+import { isCutPanel, isNewerPanel } from '../../boards/newer';
 import { usePanelTitle } from '../../boards/useShownTitle';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
@@ -20,18 +21,23 @@ import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { useWidgetDef } from '../../widgets/registry';
-import { TABLE_WIDGETS } from '../../widgets/spec';
+import { isDataPanel, TABLE_WIDGETS } from '../../widgets/spec';
 import { WidgetBody } from '../../widgets/WidgetBody';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { PanelAbout } from './PanelAbout';
+import { PanelBroken } from './PanelBoundary';
+import { PanelNewerNote } from './PanelInstantNote';
 import { keyOp, PanelHeader, PanelLayoutTool, type PanelFrameProps } from './PanelFrame';
 
 /** Any other panel than a widget is one that this version can't draw (`isNewerPanel`, #888). */
-export type WidgetFrameProps = PanelFrameProps;
+export type WidgetFrameProps = PanelFrameProps & {
+  /** The panel, of any kind, threw while it was drawn: the frame says so, and this tries again. */
+  again?: () => void;
+};
 
 export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function WidgetFrame(
-  { panel, readOnly, selected, onEdit, onKeyOp, onDuplicate, onRemove, className },
+  { panel, readOnly, selected, onEdit, onKeyOp, onDuplicate, onRemove, className, again },
   ref,
 ) {
   const headingId = useId();
@@ -63,7 +69,7 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
       data-panel-id={panel.id}
       data-grid={[g.x, g.y, g.w, g.h].join(',')}
       data-vis={panel.vis.kind}
-      data-panel-state={newer ? 'kindUnavailable' : 'widget'}
+      data-panel-state={again !== undefined ? 'broken' : newer ? 'kindUnavailable' : 'widget'}
       data-widget=""
       data-selected={selected ? '' : undefined}
     >
@@ -76,6 +82,7 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
           >
             {title}
           </h3>
+          <PanelNewerNote shown={isCutPanel(panel)} />
         </div>
         <div className={cx(styles['tools'])}>
           {(mayEdit || tabled) && (
@@ -87,7 +94,7 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
               />
               <Popover placement="bottom end">
                 <Menu aria-label={t('panel.menu', { title })}>
-                  {mayEdit && def !== undefined && (
+                  {mayEdit && (def !== undefined || (!newer && isDataPanel(panel))) && (
                     <MenuItem
                       id="edit"
                       onAction={() => {
@@ -138,7 +145,9 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
         <PanelAbout description={panel.description} title={title} />
       </PanelHeader>
       <div className={cx(styles['body'])}>
-        {newer ? (
+        {again !== undefined ? (
+          <PanelBroken again={again} />
+        ) : newer ? (
           <p className={cx(styles['message'])}>{t('panel.kindUnavailable')}</p>
         ) : (
           <WidgetBody

@@ -163,13 +163,19 @@ While a first answer is out the panel says **Loading**, and a query that fails s
 another value of a variable shows **Loading** until its answer. If the panel has a text for **No value**
 ([Overrides per series](#overrides-per-series)), that text shows instead when there are no series.
 
+### A panel that could not be drawn
+
+"This panel could not be drawn." is a fault of the app in one panel; the others go on. **Try again** draws it anew, and its menu still has
+**Edit panel** and **Remove**. Please report it.
+
 ### Boards of a newer version
 
 "This board uses settings of a newer version. Reload the page." shows when the server was updated while the
 page was open and the board has a setting the page doesn't know. The panels show what they can. Editing the
 board, **Add alert** and **Promote thresholds to alerts** are off until you reload, so no setting is lost.
 
-A panel of a kind the page doesn't know says that it isn't available yet. So does a variable, in its list, and each panel that uses
+A panel with such a setting is drawn without it and says "Some settings need a newer version of the page": its numbers may be reduced or
+shown otherwise until you reload. A threshold with a state the page doesn't know reads **Unknown**. A panel of a kind the page doesn't know says that it isn't available yet. So does a variable, in its list, and each panel that uses
 it: "The variable … needs a newer version of the page. Reload the page."
 
 ### Inspect and select

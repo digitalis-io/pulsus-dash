@@ -17,7 +17,7 @@ import type {
   ThresholdState,
 } from '../engine/api';
 import { valueRamp } from '../styles/tokens';
-import type { Thresholds } from './thresholds';
+import { knowsStates, type Thresholds } from './thresholds';
 
 export type { ColourBy, ColourSource } from '../engine/api';
 
@@ -34,7 +34,8 @@ export const LINEAR: AxisScale = Object.freeze({ kind: 'linear' });
 
 /** Whether `th` has a step beyond the base: a finite step value. */
 export function hasSteps(th: Thresholds | null): boolean {
-  return th !== null && th.steps.some((s) => Number.isFinite(s.value));
+  // A band of a state that nobody here knows would have the colour of ok.
+  return th !== null && knowsStates(th) && th.steps.some((s) => Number.isFinite(s.value));
 }
 
 /** The sources before forced colours (T30-001's table). */

@@ -1615,8 +1615,12 @@ start-up MUST check `goose_db_version` and refuse to serve if the schema is olde
 **MUST** — Every historical `schema_version` fixture MUST upcast to the current version in CI.
 
 The web client may be older than the server. For a board, it MUST take a member it doesn't know, and from board spec v40 on a value it doesn't know
-of a member with a list of values (a kind of panel or of variable, a sort, a unit), for a newer version's: it shows what it can, says so on the
-board and on what it can't draw, and writes nothing of that board (`unit:board-newer-values`).
+of a member with a list of values (a kind of panel or of variable, an option, a state, a unit), for a newer version's. A wrong type, a number out
+of its limits or a text too long is none. The rules themselves say which lists they ask (`boards/listed.ts`), so there is no second list to keep.
+For such a board the client writes nothing and draws what its own rules allow of each panel: without the setting, and with a note; a threshold's
+state that it doesn't know is Unknown, never healthy; a panel of an unknown kind, language or query, and what uses a variable that it doesn't
+understand, says so instead (`unit:board-newer-values`). On any board, a panel that throws while it is drawn MUST NOT take the board with it: it
+says so in its place (`unit:panel-boundary`).
 
 ### 4.9 Config-as-code: YAML, Git sync, Terraform
 

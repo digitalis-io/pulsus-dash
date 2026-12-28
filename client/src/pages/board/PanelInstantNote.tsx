@@ -18,6 +18,22 @@ export function PanelInstantNote({ shown }: { readonly shown: boolean }): JSX.El
   );
 }
 
+/** The header note of a panel that is drawn without settings that only a newer version knows (#888). */
+export function PanelNewerNote({ shown }: { readonly shown: boolean }): JSX.Element | null {
+  if (!shown) return null;
+  const text = tp('panel.cut');
+  return (
+    <span
+      role="note"
+      title={text}
+      className={cx(styles['panelBadge'], styles['rankNote'])}
+      data-newer-note=""
+    >
+      {text}
+    </span>
+  );
+}
+
 /**
  * The header note of a line whose fields mix units on one axis (#421, T27-006): a third unit
  * dimension stays on the left axis, so its ticks read another unit than some series. Nothing when

@@ -207,6 +207,8 @@ test.describe('e2e:panel-description (fake)', () => {
       '[Sign in](https://evil.test) **b** <img src="/probe-value.png" onerror="window.__xss=1">';
     await page.goto(board(`&var-svc=${encodeURIComponent(value)}`));
     const button = about(page, 'Notes');
+    // A pointer that comes from somewhere, as a hand's does: the first event of a page alone starts no hint.
+    await page.mouse.move(700, 700);
     await button.hover();
     await expect(page.getByRole('tooltip')).toContainText(`For ${value}: pic <img src=`);
     await button.click();

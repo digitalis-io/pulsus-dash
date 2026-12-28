@@ -34,6 +34,7 @@
  * a duplicate key, and an integer written as `1e2` or `6.0` (the server rejects those; the client
  * only ever sends `JSON.stringify` output).
  */
+import { listed } from './listed';
 import { isInterval } from './stepInterval';
 import { MAX_PANEL_QUERIES, QUERY_REFS } from './panelQueries';
 import { RANK_BY } from './rank';
@@ -58,7 +59,6 @@ import {
   PER_PAGE_MAX,
   ROW_HEIGHT_MAX,
   ROW_HEIGHT_MIN,
-  SHOW_VALUES,
 } from '../vis/valueMappings';
 import { FILTER_LABEL } from '../state/boardParams';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
@@ -562,6 +562,7 @@ function checkShape(c: Collector, pointer: string, value: unknown, t: ValueType)
 
 /** A region's country prefix: ISO 3166-1 alpha-2, upper case (the Go `countryPattern`). */
 const COUNTRY = /^[A-Z]{2}$/;
+const LOCATION_MODES: readonly string[] = ['auto', 'coords', 'geohash', 'lookup'];
 
 /**
  * Whether a geomap's location is valid (the Go `validLocation`, T24 §5.11): a listed mode with
@@ -574,6 +575,7 @@ function validLocation(l: NonNullable<VisOptions['location']>): boolean {
     present.every((k) => keys.includes(k)) &&
     keys.every((k) => k === 'country' || present.includes(k));
   const label = (v: string | undefined): boolean => v !== undefined && FILTER_LABEL.test(v);
+  if (!listed(LOCATION_MODES, l.mode)) return false;
   switch (l.mode as string) {
     case 'auto':
       return present.length === 0;
@@ -582,11 +584,11 @@ function validLocation(l: NonNullable<VisOptions['location']>): boolean {
     case 'geohash':
       return exactly('field') && label(l.field);
     case 'lookup': {
+      if (l.gazetteer !== undefined && !listed(OPTION_VALUES.gazetteer, l.gazetteer)) return false;
       const region = l.gazetteer === 'region';
       return (
         exactly('field', 'gazetteer', ...(region ? ['country'] : [])) &&
         label(l.field) &&
-        (OPTION_VALUES.gazetteer as readonly string[]).includes(l.gazetteer ?? '') &&
         (l.country === undefined || (region && COUNTRY.test(l.country)))
       );
     }
@@ -645,7 +647,7 @@ function distinct(xs: readonly string[], ok: (x: string) => boolean): boolean {
 }
 
 const has = (set: readonly string[], v: string | undefined): boolean =>
-  v !== undefined && set.includes(v);
+  v !== undefined && listed(set, v);
 
 type ColumnOption = NonNullable<VisOptions['columns']>[number];
 type CellOption = NonNullable<ColumnOption['cell']>;
@@ -685,6 +687,7 @@ export function validCell(c: CellOption): boolean {
     'pivots',
   ];
   const none = (...xs: unknown[]): boolean => xs.every((x) => x === undefined);
+  if (!listed(OPTION_VALUES.cellType, c.type)) return false;
   if (plain.includes(c.type)) return none(c.mode, c.row, c.url, c.label, c.pivot);
   switch (c.type) {
     case 'colorBackground':
@@ -720,7 +723,7 @@ export function validFilter(f: FilterOption): boolean {
   const set = [f.text, f.pattern, f.cmp, f.value, f.from, f.to, f.expr].filter(
     (x) => x !== undefined,
   ).length;
-  if (!fieldId(f.field)) return false;
+  if (!fieldId(f.field) || !listed(OPTION_VALUES.filterOp, f.op)) return false;
   switch (f.op) {
     case 'contains':
       return set === 1 && f.text !== undefined && runesIn(f.text, 0, TABLE_LIMITS.filterRunes);
@@ -767,7 +770,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
   const oneOf =
     (set: readonly string[], key: string) =>
     (s: string): string | null =>
-      set.includes(s) ? null : key;
+      listed(set, s) ? null : key;
   const id = (pointer: string, s: string): void => {
     str(pointer, s, (x) => {
       if (!ID_PATTERN.test(x)) return 'board.id.invalid';
@@ -849,7 +852,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
   const settings = (pointer: string, q: Omit<RefShape, 'ref'>): void => {
     if (q.rankBy !== undefined) {
       str(`${pointer}/rankBy`, q.rankBy, (s) =>
-        !RANK_STATS.includes(s)
+        !listed(RANK_STATS, s)
           ? 'board.query.rankBy.invalid'
           : q.lang !== 'promql'
             ? 'board.query.rankBy.lang'
@@ -891,13 +894,13 @@ function checkRules(c: Collector, b: BoardSpec): void {
     qs.forEach((x, i) => {
       const ip = `${qp}/${String(i)}`;
       str(`${ip}/ref`, x.ref, (s) => {
-        if (!(QUERY_REFS as readonly string[]).includes(s)) return 'board.queries.ref.invalid';
+        if (!listed(QUERY_REFS, s)) return 'board.queries.ref.invalid';
         if (seen.includes(s)) return 'board.queries.ref.duplicate';
         seen.push(s);
         return null;
       });
       str(`${ip}/lang`, x.lang, (s) => {
-        if (!REF_LANGS.includes(s)) return 'board.query.lang.invalid';
+        if (!listed(REF_LANGS, s)) return 'board.query.lang.invalid';
         if (s === 'expression') return null;
         if (first === null) {
           first = s;
@@ -1118,9 +1121,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
     if (o.textMode !== undefined) {
       const grid = o.layout === 'grid';
       str(`${pointer}/textMode`, o.textMode, (s) =>
-        !(OPTION_VALUES.textMode as readonly string[]).includes(s) || (grid && s === 'value')
-          ? invalid('textMode')
-          : null,
+        !listed(OPTION_VALUES.textMode, s) || (grid && s === 'value') ? invalid('textMode') : null,
       );
     }
     enumOf('graphMode', o.graphMode, OPTION_VALUES.graphMode);
@@ -1177,9 +1178,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
     const ok =
       keys.length >= 1 &&
       keys.length <= TABLE_LIMITS.sorts &&
-      keys.every(
-        (k) => fieldId(k.field) && (OPTION_VALUES.sortDir as readonly string[]).includes(k.dir),
-      );
+      keys.every((k) => fieldId(k.field) && listed(OPTION_VALUES.sortDir, k.dir));
     if (!ok) c.add(pointer, 'board.options.sort.invalid');
   };
   // A line's style in OPTION_ORDER (`validate.go` `lineStyleRules`): a panel's vis.options, or one
@@ -1197,9 +1196,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
     }
     if (o.gradientMode !== undefined) {
       str(`${pointer}/gradientMode`, o.gradientMode, (s) =>
-        fo === undefined || !(OPTION_VALUES.gradientMode as readonly string[]).includes(s)
-          ? invalid('gradientMode')
-          : null,
+        !listed(OPTION_VALUES.gradientMode, s) || fo === undefined ? invalid('gradientMode') : null,
       );
     }
     enumOf('stack', o.stack, OPTION_VALUES.stack);
@@ -1267,7 +1264,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
       rd !== undefined &&
       (rd.length < 1 ||
         rd.length > TABLE_LIMITS.reducers ||
-        !distinct(rd, (x) => (OPTION_VALUES.reducer as readonly string[]).includes(x)))
+        !distinct(rd, (x) => listed(OPTION_VALUES.reducer, x)))
     ) {
       c.add(`${pointer}/reducers`, invalid('reducers'));
     }
@@ -1324,7 +1321,11 @@ function checkRules(c: Collector, b: BoardSpec): void {
       }
     }
     if (o.showValues !== undefined) {
-      str(`${pointer}/showValues`, o.showValues, oneOf(SHOW_VALUES, invalid('showValues')));
+      str(
+        `${pointer}/showValues`,
+        o.showValues,
+        oneOf(OPTION_VALUES.showValues, invalid('showValues')),
+      );
     }
     const rh = o.rowHeight;
     if (rh !== undefined && !(rh >= ROW_HEIGHT_MIN && rh <= ROW_HEIGHT_MAX)) {
@@ -1356,9 +1357,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
     if (o.language !== undefined) {
       const code = o.mode === 'code';
       str(`${pointer}/language`, o.language, (s) =>
-        code && (OPTION_VALUES.language as readonly string[]).includes(s)
-          ? null
-          : key('language.invalid'),
+        listed(OPTION_VALUES.language, s) && code ? null : key('language.invalid'),
       );
     }
     if (o.zones !== undefined) zones(`${pointer}/zones`, o.zones);
@@ -1405,7 +1404,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
   const geomapOptions = (pointer: string, o: VisOptions, steps: boolean): void => {
     const invalid = (k: string): string => `board.options.${k}.invalid`;
     const has = (set: readonly string[], v: unknown): boolean =>
-      typeof v === 'string' && set.includes(v);
+      typeof v === 'string' && listed(set, v);
     if (o.location !== undefined && !validLocation(o.location)) {
       c.add(`${pointer}/location`, invalid('location'));
     }
@@ -1492,9 +1491,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
     }
     if (o.groupMode !== undefined) {
       str(`${pointer}/groupMode`, o.groupMode, (x) =>
-        !(OPTION_VALUES.barGroupMode as readonly string[]).includes(x) ||
-        g === undefined ||
-        g === null
+        !listed(OPTION_VALUES.barGroupMode, x) || g === undefined || g === null
           ? invalid('groupMode')
           : null,
       );

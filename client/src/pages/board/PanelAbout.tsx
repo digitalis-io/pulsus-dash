@@ -63,14 +63,18 @@ function AboutText({ text, plain }: { readonly text: string; readonly plain: str
       className={cx(styles['aboutText'])}
       data-about-text={Formatted === null ? 'plain' : 'formatted'}
     >
-      {Formatted === null ? <p>{plain}</p> : <Formatted text={text} words={words} />}
+      {Formatted === null ? <p>{plain}</p> : <Formatted text={text} words={words} plain={plain} />}
     </div>
   );
 }
 
 function About({ text, title }: { readonly text: string; readonly title: string }) {
   const { states } = use(BoardRunContext);
-  const plain = useMemo(() => shownText(plainText(text), states), [text, states]);
+  const plain = useMemo(
+    // An image without a text, say, has no plain one: then what is written.
+    () => shownText(plainText(text) || text, states),
+    [text, states],
+  );
   const label = tp('panel.about', { title });
   return (
     <DialogTrigger>
