@@ -7,6 +7,7 @@
 import type { DataPanelSpec } from '../api/types';
 import type { SortState } from '../explore/seriesRows';
 import { size } from '../styles/tokens';
+import { LEGEND_COLUMNS } from './spec';
 
 type Stored = NonNullable<DataPanelSpec['vis']['legend']>;
 export type LegendPlacement = 'bottom' | 'right';
@@ -28,8 +29,6 @@ export type PanelLegend =
       readonly sort: SortState | null;
     };
 
-/** The columns that a table may have, in the order they always stand in. */
-export const LEGEND_COLUMNS: readonly LegendColumn[] = ['min', 'mean', 'max', 'last'];
 /** The columns of a table that stores none. */
 export const DEFAULT_COLUMNS: readonly LegendColumn[] = Object.freeze(['mean', 'max', 'last']);
 

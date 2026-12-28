@@ -35,7 +35,6 @@
  * a duplicate key, and an integer written as `1e2` or `6.0` (the server rejects those; the client
  * only ever sends `JSON.stringify` output).
  */
-import { LEGEND_COLUMNS } from './legend';
 import { listed } from './listed';
 import { isInterval } from './stepInterval';
 import { MAX_PANEL_QUERIES, QUERY_REFS } from './panelQueries';
@@ -195,7 +194,9 @@ const LEGEND_MODES: readonly string[] = ['table', 'list', 'hidden'];
 /** A list legend's placements and values (board spec v11, #295; the Go `legendPlacements`, `legendValues`). */
 const LEGEND_PLACEMENTS: readonly string[] = ['bottom', 'right'];
 const LEGEND_VALUES: readonly string[] = ['last', 'none'];
-/** What a legend is sorted by, and how (board spec v41, #888; the Go `legendSorts`, `legendOrders`). */
+/** The columns of a legend table in the order they stand in, what a legend is sorted by, and how (board spec v41, #888; the
+ * Go `legendColumns`, `legendSorts`, `legendOrders`). Here, not in `legend.ts`, which loads with a board. */
+export const LEGEND_COLUMNS = ['min', 'mean', 'max', 'last'] as const;
 const LEGEND_SORTS: readonly string[] = ['series', ...LEGEND_COLUMNS];
 const LEGEND_ORDERS: readonly string[] = ['asc', 'desc'];
 /** Only Go's `unicode.IsSpace` characters (what the server's `strings.TrimSpace` trims). */

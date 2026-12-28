@@ -1,6 +1,7 @@
 /** A source panel's options as those of its kind here (#888 M3; VIZ-056, T27 §4.5, T22 §6.1). Pure. */
 import type { PanelVis, VisOptions } from '../api/types';
-import { DEFAULT_COLUMNS, LEGEND_COLUMNS } from '../boards/legend';
+import { DEFAULT_COLUMNS } from '../boards/legend';
+import { LEGEND_COLUMNS } from '../boards/spec';
 import { HIST_BINS, OPTION_VALUES } from '../boards/options';
 import { FILTER_LABEL } from '../state/boardParams';
 import type { MappedColour, ValueMapping } from '../engine/api';

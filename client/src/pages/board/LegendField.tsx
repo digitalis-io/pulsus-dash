@@ -9,12 +9,12 @@ import { useId, type JSX } from 'react';
 import type { DataPanelSpec } from '../../api/types';
 import {
   DEFAULT_COLUMNS,
-  LEGEND_COLUMNS,
   panelLegend,
   type LegendColumn,
   type LegendPlacement,
   type PanelLegend,
 } from '../../boards/legend';
+import { LEGEND_COLUMNS } from '../../boards/spec';
 import { tp } from '../../boards/t';
 import { columnLabel } from '../../charts/SeriesTable';
 import { nextSort, type SortColumn, type SortState } from '../../explore/seriesRows';
