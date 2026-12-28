@@ -823,6 +823,7 @@ export class StubApi implements Api {
         vars: req.vars ?? {},
         kind: 'range',
         stepMs: g.stepMs,
+        ...(req.scrapeMs === undefined ? {} : { scrapeMs: req.scrapeMs }),
         rate: req.rate ?? true,
         rangeMs: req.rangeMs ?? req.toMs - req.fromMs,
       },
@@ -867,6 +868,7 @@ export class StubApi implements Api {
         vars: req.vars ?? {},
         kind: 'instant',
         stepMs: req.stepMs ?? 0,
+        ...(req.scrapeMs === undefined ? {} : { scrapeMs: req.scrapeMs }),
         ...(req.rangeMs === undefined ? {} : { rangeMs: req.rangeMs }),
         rate: true,
       },
@@ -1135,13 +1137,14 @@ export class StubApi implements Api {
     }
     return settle(() => {
       this.checkTenant(tenant);
-      const g = logGrid(req.fromMs, req.toMs, req.widthPx);
+      const g = logGrid(req.fromMs, req.toMs, req.widthPx, req.minStepMs);
       if (g === null) throw new ApiError('queryInvalid', 'the range is too long for the width');
       const planned = this.planLogs({
         query: req.query,
         vars: req.vars ?? {},
         kind: 'range',
         stepMs: g.stepMs,
+        ...(req.scrapeMs === undefined ? {} : { scrapeMs: req.scrapeMs }),
         rangeMs: req.toMs - req.fromMs,
       });
       const direction = req.direction ?? 'backward';

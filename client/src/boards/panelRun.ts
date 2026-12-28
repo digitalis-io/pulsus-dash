@@ -165,6 +165,8 @@ export interface Resolved {
   readonly text: string;
   /** JSON of `panelVars(text, vars)`: `[name, value]` pairs sorted by name. */
   readonly vars: string;
+  /** The query's data interval (ADR-0092); absent: 15 s. */
+  readonly scrapeMs?: number | undefined;
 }
 
 export type PanelView =
@@ -308,15 +310,16 @@ export type PanelState =
   /** A histogram over a scalar answer (it bins series values only, T21-012), or a merge of single values. */
   | 'notSeries';
 
-/** The head: indices 0–7 (through `kind`). */
-export const PANEL_KEY_HEAD = 8;
-const RUN_KEY_LENGTH = 12;
+/** The head: indices 0–8 (through `scrapeMs`). */
+export const PANEL_KEY_HEAD = 9;
+const RUN_KEY_LENGTH = 13;
 
 /**
- * `['data', 'panel', tenant, id, text, vars, rank, kind, step, fromMs, toMs, baselineMs]`: `rank`
+ * `['data', 'panel', tenant, id, text, vars, rank, kind, scrapeMs, step, fromMs, toMs, baselineMs]`: `rank`
  * is the stable top-k statistic the run sends (null: per step, #543; `rankKey`, `last:finite` on
  * finite samples, #549), in the head, so a ranked set
- * is never the placeholder of a per-step one; `baselineMs` is the bar chart's baseline offset
+ * is never the placeholder of a per-step one; `scrapeMs` is the query's data interval (ADR-0092; null:
+ * 15 s), in the head too, since its rate windows are other values; `baselineMs` is the bar chart's baseline offset
  * (null: no baseline run, #173 Part 3b §4.2), outside the head, so a ghost toggle keeps the
  * previous outcome as the placeholder.
  */
@@ -339,6 +342,7 @@ export function panelRunKey(
     r.vars,
     rank,
     kind,
+    r.scrapeMs ?? null,
     stepMs,
     w.fromMs,
     w.toMs,
@@ -351,7 +355,7 @@ export function panelIdleKey(tenant: string, id: string, text: string): readonly
   return ['data', 'panel', tenant, id, text, null];
 }
 
-/** Equal heads (`===` per element) and both are run keys (length 12). */
+/** Equal heads (`===` per element) and both are run keys (length 13). */
 export function sameExceptWindow(a: readonly unknown[], b: readonly unknown[]): boolean {
   if (a.length !== RUN_KEY_LENGTH || b.length !== RUN_KEY_LENGTH) return false;
   for (let i = 0; i < PANEL_KEY_HEAD; i++) if (a[i] !== b[i]) return false;

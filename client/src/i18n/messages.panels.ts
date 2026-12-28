@@ -39,5 +39,20 @@ export const panelMessages = {
   'editor.fields.with.table': 'Columns with',
   'editor.fields.matchesNone.table': 'matches 0 columns',
   'editor.fields.draftMatch.table': 'Not saved yet: say which columns it is for',
+  // The minimum step of a panel and the data interval of its queries (board spec v37).
+  'step.min': 'Minimum step',
+  'step.min.hint': 'Auto',
+  'step.interval': 'Data interval',
+  'step.intervalRef': 'Data interval {ref}',
+  'step.interval.hint': '15s',
+  'step.now': 'Now one point per {step}',
+  'step.nowAt': 'Now a step of {step}',
+  'step.bad': '${name} isn’t a duration from 15 s to 1 d: the step follows the width',
+  'field.board.query.dataInterval.invalid':
+    'Enter a time from 15s to 1d, such as 30s, 1m or 1h, or one variable, such as $res',
+  'field.board.panel.minStep.invalid':
+    'Enter a time from 15s to 1d, such as 30s, 1m or 1h, or one variable, such as $res',
+  'board.save.stepUnsupported':
+    'This server does not support a minimum step or a data interval yet',
   'editor.fields.closingMatch.table': 'This override has no columns yet. Close again to drop it.',
 } as const;

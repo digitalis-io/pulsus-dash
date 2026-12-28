@@ -6,11 +6,13 @@
  * query, so each ref is one result set from the planner. `run` is the panel's run (`mergeRuns`);
  * `refs` are the refs' own runs (the editor's per-ref diagnostics).
  */
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import type { DataPanelSpec } from '../api/types';
 import { perStep } from '../data/perStep';
+import { BoardRunContext } from './boardRunContext';
 import { usePanelTime } from './heldTime';
 import { mergeRuns, type RunPart } from './mergeRuns';
+import { settingTexts, stepLimits, type StepLimits } from './minStep';
 import { runsInstant } from './options';
 import {
   isMultiQuery,
@@ -47,6 +49,11 @@ export interface PanelRuns {
    * source an expression uses that would rank, why it runs per step (§4.2).
    */
   readonly ranks: readonly RankEntry[];
+  /**
+   * The variables of the panel's minimum step and data intervals whose value is no duration from
+   * 15 s to 1 d (ADR-0092): the step follows the width.
+   */
+  readonly badSteps: readonly string[];
 }
 
 /** The slot panel of `r`: the panel with `r`'s query alone (a one-query panel is itself). */
@@ -123,6 +130,15 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
     () => refRanks(panel, refs, JSON.parse(textsKey) as RunTexts),
     [panel, refs, textsKey],
   );
+  // One least step for every slot, and each query's own data interval (ADR-0092).
+  const { vars } = useContext(BoardRunContext);
+  const settings = settingTexts(panel).join('\n');
+  const limitsKey = useMemo(
+    () => JSON.stringify(stepLimits(panel, vars, JSON.parse(textsKey) as RunTexts)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by value: `queriesKey` holds the queries
+    [queriesKey, panel.minStep, vars, textsKey],
+  );
+  const limits = useMemo(() => JSON.parse(limitsKey) as StepLimits, [limitsKey]);
   // One time for every slot: the board's, held across a tick while the panel has a request in
   // flight (refresh churn).
   const time = usePanelTime(panel.id);
@@ -139,6 +155,9 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
     rank: ranks[i]?.rank ?? null,
     rankFinite: ranks[i]?.finite ?? false,
     perStep: few,
+    minStepMs: limits.minMs,
+    scrapeMs: r === undefined ? undefined : limits.scrapeMs[r.ref],
+    settings,
     // Slot 0 always runs (a one-query panel); B–D only for a ref that can run.
     active:
       i === 0 ? r?.refused === null || r === undefined : r !== undefined && r.refused === null,
@@ -148,6 +167,7 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
   const s2 = usePanelRun(slot(p2, r2, 2));
   const s3 = usePanelRun(slot(p3, r3, 3));
   const legend = panel.vis.legendFormat ?? null;
+  const badSteps = limits.bad;
   return useMemo(() => {
     const slots = [s0, s1, s2, s3].slice(0, Math.min(refs.length, MAX_PANEL_QUERIES));
     const list = refs.map((r, i) => {
@@ -164,13 +184,13 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
         notes.push({ ref, rank: { applied: false, reason: 'expression', expr: usedBy } });
       else if (planned !== undefined && ranks[i]?.rank !== null) notes.push({ ref, rank: planned });
     });
-    if (!multi) return { run: list[0]?.run ?? s0, refs: list, primary, ranks: notes };
+    if (!multi) return { run: list[0]?.run ?? s0, refs: list, primary, ranks: notes, badSteps };
     const parts: RunPart[] = refs.map((r, i) => ({
       ref: r.ref,
       legendFormat: r.legendFormat,
       run: list[i]?.run ?? s0,
       blank: r.refused === null && r.text.trim() === '',
     }));
-    return { run: mergeRuns(parts, legend), refs: list, primary, ranks: notes };
-  }, [s0, s1, s2, s3, refs, multi, legend, panel, ranks]);
+    return { run: mergeRuns(parts, legend), refs: list, primary, ranks: notes, badSteps };
+  }, [s0, s1, s2, s3, refs, multi, legend, panel, ranks, badSteps]);
 }

@@ -23,7 +23,8 @@
  * histogram; v30, the grouped-bars version, by #434: a bar chart's `groupBy` and `groupMode`;
  * v31, the field-config version, by #421: a line's and stat's `vis.fields`; v32, the tooltip
  * version, by #583: a line's `options.tooltip`; v33, the log-patterns version, by #376: a Logs
- * panel's `mode` (lines or patterns) and `patternBaseline`): the server's validator
+ * panel's `mode` (lines or patterns) and `patternBaseline`; v37, the min-step version, by #888: a
+ * query's `dataInterval` and a panel's `minStep`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -31,6 +32,7 @@
  * a duplicate key, and an integer written as `1e2` or `6.0` (the server rejects those; the client
  * only ever sends `JSON.stringify` output).
  */
+import { isInterval } from './minStep';
 import { MAX_PANEL_QUERIES, QUERY_REFS } from './panelQueries';
 import { RANK_BY } from './rank';
 import { checkVariables } from './variablesSpec';
@@ -150,7 +152,10 @@ interface RefShape {
   readonly text: string;
   readonly legendFormat?: string;
   readonly rankBy?: string;
+  readonly dataInterval?: string;
 }
+const UNKNOWN_KEY = 'board.json.unknownKey';
+const DATA_INTERVAL = 'board.query.dataInterval.invalid';
 /** A multi-query panel's ref languages (board spec v15, the Go `refLangs`). */
 const REF_LANGS: readonly string[] = ['promql', 'logql', 'expression'];
 /** Two or more refs are `queries`; one is `query` (the Go `minPanelQueries`). */
@@ -404,7 +409,15 @@ const panelShape = [
   req('grid', obj(gridShape)),
   // Optional from board spec v5: the rules pass requires it on a data panel (plan #198 Part 1);
   // rankBy from v28 (#543).
-  opt('query', obj([req('lang', tString), req('text', tString), opt('rankBy', tString)])),
+  opt(
+    'query',
+    obj([
+      req('lang', tString),
+      req('text', tString),
+      opt('rankBy', tString),
+      opt('dataInterval', tString),
+    ]),
+  ),
   // Board spec v15 (#204): a multi-query panel's refs; the rules pass requires one of the two.
   opt('queries', {
     kind: 'array',
@@ -414,8 +427,11 @@ const panelShape = [
       req('text', tString),
       opt('legendFormat', tString),
       opt('rankBy', tString),
+      opt('dataInterval', tString),
     ]),
   }),
+  // Board spec v37 (ADR-0092).
+  opt('minStep', tString),
   req('vis', obj(visShape)),
 ];
 const tPanels: ValueType = { kind: 'array', elem: obj(panelShape) };
@@ -765,7 +781,8 @@ function checkRules(c: Collector, b: BoardSpec): void {
       else placed.push(p.grid);
       // Board spec v5 (T24-003): a widget has no query, a data panel needs one; a panel of an
       // invalid kind reports only its kind. `p` is unvalidated JSON here: the union does not hold.
-      const q: { lang: string; text: string; rankBy?: string } | undefined = p.query;
+      const q: { lang: string; text: string; rankBy?: string; dataInterval?: string } | undefined =
+        p.query;
       const qs: readonly RefShape[] | undefined = p.queries;
       const widget = isWidgetKind(p.vis.kind);
       if (q !== undefined && widget) c.add(`${pp}/query`, 'board.panel.query.forbidden');
@@ -775,8 +792,11 @@ function checkRules(c: Collector, b: BoardSpec): void {
         str(`${pp}/query/lang`, q.lang, oneOf(QUERY_LANGS, 'board.query.lang.invalid'));
         str(`${pp}/query/text`, q.text, queryText);
         rankBy(`${pp}/query/rankBy`, q.lang, q.rankBy);
+        interval(`${pp}/query/dataInterval`, q.dataInterval, DATA_INTERVAL);
       }
       if (qs !== undefined) queries(pp, qs, widget, q !== undefined, p.vis.kind);
+      // `minStep` is a data panel's: `p` is unvalidated JSON here too.
+      interval(`${pp}/minStep`, p.minStep, widget ? UNKNOWN_KEY : 'board.panel.minStep.invalid');
       str(`${pp}/vis/kind`, p.vis.kind, oneOf(VIS_KINDS, 'board.vis.kind.invalid'));
       vis(`${pp}/vis`, p.vis);
     });
@@ -814,6 +834,13 @@ function checkRules(c: Collector, b: BoardSpec): void {
           ? 'board.query.rankBy.lang'
           : null,
     );
+  };
+  // A query's data interval or a panel's minimum step (`validate.go` `stepInterval`, board spec v37,
+  // ADR-0092): a duration from 15 s to 1 d or one variable; `UNKNOWN_KEY` where it has no place.
+  const interval = (pointer: string, s: string | undefined, key: string): void => {
+    if (s === undefined) return;
+    if (key === UNKNOWN_KEY) c.add(pointer, key);
+    else str(pointer, s, (x) => (isInterval(x) ? null : key));
   };
   // A multi-query panel's refs (`validate.go` `queries`, board spec v15, #204), after query: none
   // on a widget, not beside query (each only that); 2 to 4, none on logs; per ref its ref, language
@@ -864,6 +891,11 @@ function checkRules(c: Collector, b: BoardSpec): void {
         );
       }
       rankBy(`${ip}/rankBy`, x.lang, x.rankBy);
+      interval(
+        `${ip}/dataInterval`,
+        x.dataInterval,
+        x.lang === 'expression' ? UNKNOWN_KEY : DATA_INTERVAL,
+      );
     });
     if (qs.length > 0 && qs.every((x) => x.lang === 'expression')) {
       c.add(qp, 'board.queries.expression.only');

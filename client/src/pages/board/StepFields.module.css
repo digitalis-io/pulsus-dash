@@ -1,0 +1,23 @@
+.interval {
+  width: 9rem;
+}
+
+/* On the line of the fields' boxes, beside them. */
+.now {
+  align-self: end;
+  margin: 0;
+  padding-bottom: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.now:empty {
+  display: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-3);
+}

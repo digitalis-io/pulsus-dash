@@ -11,6 +11,7 @@ import type { DataPanelSpec, VarValue } from '../api/types';
 import type { ShownState } from '../boards/boardRunContext';
 import { displayedSource } from '../boards/mergeRuns';
 import type { PanelOutcome } from '../boards/panelRun';
+import { settingTexts, stepLimits } from '../boards/minStep';
 import { panelQueries, primaryQuery, type QueryRef } from '../boards/panelQueries';
 import { cutText, shownTitle } from '../boards/shownTitle';
 import { MAX_TITLE } from '../boards/spec';
@@ -76,8 +77,9 @@ export function addAlertBlock(
 ): AddAlertBlock | null {
   if (saved === null) return 'unsaved';
   if (panel.vis.kind === 'logs' && primaryQuery(panel).lang === 'logql') return 'logs';
-  for (const q of panelQueries(panel)) {
-    if (referencedVariables(q.text).some((n) => !vars.has(n))) return 'variables';
+  // The variables of its minimum step and data intervals too (ADR-0092): the rule is planned with them.
+  for (const text of [...panelQueries(panel).map((q) => q.text), ...settingTexts(panel)]) {
+    if (referencedVariables(text).some((n) => !vars.has(n))) return 'variables';
   }
   if (referencedVariables(panel.title).some((n) => states.get(n)?.kind === 'loading')) {
     return 'variables';
@@ -161,17 +163,20 @@ const titleOf = (p: DataPanelSpec): string => (p.title === '' ? p.id : p.title);
 
 /**
  * The draft of a rule made on the panel (§3.3): `base` (a new rule's defaults) with every panel
- * ref at `max(1000, stepMs)`, a threshold `seed.op` (default above) `seed.threshold` on the seed
+ * ref at `max(1000, stepMs)` with the panel's rate windows (`scrapeMs`, ADR-0092; an expression's the
+ * largest of its inputs'), a threshold `seed.op` (default above) `seed.threshold` on the seed
  * series' ref or the default ref, the variables and the board's filters.
  */
 export function draftFromPanel(base: RuleDraft, src: PanelSource, seed: AlertSeed): RuleDraft {
   const pq = panelQueries(src.panel);
   const step = src.stepMs === null ? null : Math.max(MIN_PLAN_STEP_MS, src.stepMs);
+  const { scrapeMs } = stepLimits(src.panel, src.vars);
   const queries: DraftQuery[] = pq.map((q) => ({
     ref: q.ref,
     kind: q.lang === 'expression' ? 'expression' : 'query',
     text: q.text,
     ...(step === null ? {} : { planStepMs: step }),
+    ...(scrapeMs[q.ref] === undefined ? {} : { scrapeMs: scrapeMs[q.ref] }),
   }));
   const ref = seed.series?.ref ?? defaultConditionRef(src.panel);
   const keep = {

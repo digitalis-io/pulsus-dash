@@ -39,6 +39,7 @@ export function panelQueries(p: DataPanelSpec): readonly RefQuery[] {
       lang: q.lang,
       text: q.text,
       ...(q.rankBy === undefined ? {} : { rankBy: q.rankBy }),
+      ...(q.dataInterval === undefined ? {} : { dataInterval: q.dataInterval }),
     },
   ];
 }
@@ -55,6 +56,7 @@ export function primaryQuery(p: DataPanelSpec): PanelQuery {
         lang: q.lang,
         text: q.text,
         ...(q.rankBy === undefined ? {} : { rankBy: q.rankBy }),
+        ...(q.dataInterval === undefined ? {} : { dataInterval: q.dataInterval }),
       };
     }
   }
@@ -91,6 +93,7 @@ export function withQueries(p: DataPanelSpec, list: readonly RefQuery[]): PanelP
         lang: only.lang,
         text: only.text,
         ...(only.rankBy === undefined ? {} : { rankBy: only.rankBy }),
+        ...(only.dataInterval === undefined ? {} : { dataInterval: only.dataInterval }),
       },
       queries: undefined,
       ...(legend !== undefined && p.vis.legendFormat === undefined
