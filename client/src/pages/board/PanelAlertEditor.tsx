@@ -564,9 +564,14 @@ function AlertWindow(
                     }}
                   />
                 )}
-                <p className={cx(styles['message'], styles['muted'])}>
-                  {ta('alerts.drawer.varsBound')}
-                </p>
+                {/* ListedAllChoice says it of its own. */}
+                {vars.some(
+                  ([name]) => !isNew || src.listed?.some((l) => l.name === name) !== true,
+                ) && (
+                  <p className={cx(styles['message'], styles['muted'])}>
+                    {ta('alerts.drawer.varsBound')}
+                  </p>
+                )}
               </>
             )}
           </section>

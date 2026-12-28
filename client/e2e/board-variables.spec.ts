@@ -292,6 +292,10 @@ test.describe('e2e:board-variables (fake)', () => {
     });
     await page.reload();
     await expect(panel(page, 'Nodes').locator('[data-wide-note]')).toHaveText(
+      'Every value of Node',
+    );
+    await expect(panel(page, 'Nodes').locator('[data-wide-note]')).toHaveAttribute(
+      'title',
       'All of Node is over 200 values: this panel takes every value of the label, listed or not.',
     );
     await expect.poll(names).toEqual(['n1', 'n2', 'n3']);

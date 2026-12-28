@@ -136,8 +136,10 @@ describe('unit:all-listed: what a panel sends', () => {
     expect(load).toHaveBeenCalled();
     for (const r of reqs(w).filter((x) => x.query.includes('$pod')))
       expect(r.vars).toEqual({ pod: { all: '.+' } });
-    expect(note('Up')).toHaveTextContent(WIDE);
-    expect(note('Both')).toHaveTextContent(WIDE);
+    expect(note('Up')).toHaveTextContent(/^Every value of Pod$/);
+    expect(note('Up')).toHaveAccessibleName(WIDE);
+    expect(note('Both')).toHaveTextContent(/^Every value of Pod$/);
+    expect(note('Both')).toHaveAccessibleName(WIDE);
     expect(note('Other')).toBeNull();
   });
 
@@ -146,7 +148,9 @@ describe('unit:all-listed: what a panel sends', () => {
     const t = await open([panel('Up', 'up{pod=~"$pod"}')]);
     await settled(t, 'Up');
     expect(reqs(t)[0]?.vars).toEqual({ pod: { all: '.+' } });
-    expect(note('Up')?.textContent).toMatch(/^All of Pod is too long a list to send: this panel/);
+    expect(note('Up')?.getAttribute('title')).toMatch(
+      /^All of Pod is too long a list to send: this panel/,
+    );
   });
 
   it('201 values with a use that isn’t whole: too many, and no request', async () => {
