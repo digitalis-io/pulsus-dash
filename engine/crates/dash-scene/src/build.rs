@@ -31,8 +31,8 @@ use crate::reveal::{Phase, head_shapes, phase};
 use crate::selection::{matched, selection_band};
 use crate::spec::{AxisSide, LineSpec, VisSpec};
 use crate::style::{
-    Fill, Gradient, Stacked, band_polygons_in, fill_paint, paint_triangles, scheme_bands,
-    scheme_pieces,
+    Fill, Gradient, Stacked, band_polygons_in, fill_floor, fill_paint, paint_triangles,
+    scheme_bands, scheme_pieces,
 };
 use crate::style_groups::{has_own, plain_of, style_for, style_groups};
 use crate::summary::{Excluded, FrameSummary, ValueAxisSummary};
@@ -96,6 +96,19 @@ fn line_stats(
 /// The most series a line area is drawn under (ADR-0036).
 const MAX_AREA_SERIES: usize = 4;
 
+/// ADR-0036's area before its axis is known.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AutoArea {
+    pub alpha_top: f32,
+    /// Under a stack: it runs to the plot's floor.
+    pub stacked: bool,
+}
+
+/// Whether an axis is linear: the only one whose fills end at zero (T27-003).
+fn linear(scale: dash_axes::scale::AxisScale) -> bool {
+    scale == dash_axes::scale::AxisScale::Linear
+}
+
 /// ADR-0036: the area of a Line item: asked for by the spec (with the `auto` fill, T27-003), 1–4
 /// series shown, no selection at all (keys or an interval, matched or not) and 2D (no lanes);
 /// `opacity.chart-area` ÷ shown, so the stacked tint stays within it.
@@ -104,7 +117,7 @@ pub(crate) fn area_of(
     shown: usize,
     selection: &crate::selection::SelectionIn,
     lanes: &Option<Vec<u16>>,
-) -> Option<Area> {
+) -> Option<AutoArea> {
     auto_area(spec, shown, selection).filter(|_| lanes.is_none())
 }
 
@@ -116,12 +129,13 @@ pub(crate) fn auto_area(
     spec: &crate::spec::LineSpec,
     shown: usize,
     selection: &crate::selection::SelectionIn,
-) -> Option<Area> {
+) -> Option<AutoArea> {
     let selected =
         !selection.keys.is_empty() || selection.from_ms.is_some() || selection.to_ms.is_some();
     let auto = spec.style.fill == Fill::Auto && !replaces_stroke(&spec.style);
-    (spec.area && auto && (1..=MAX_AREA_SERIES).contains(&shown) && !selected).then(|| Area {
+    (spec.area && auto && (1..=MAX_AREA_SERIES).contains(&shown) && !selected).then(|| AutoArea {
         alpha_top: dash_tokens::opacity::CHART_AREA / shown as f32,
+        stacked: spec.style.stack.is_some(),
     })
 }
 
@@ -773,13 +787,30 @@ pub fn build_frame(v: &Viewport) -> Built {
     let line_of = |c: &Arc<Chunk>,
                    ax: &ValueAxis,
                    emphasis: Option<Emphasis>,
-                   area: Option<Area>,
+                   area: Option<AutoArea>,
                    reveal: Option<Reveal>,
                    lanes: Option<Vec<u16>>,
                    depth: LineDepth| {
         let n_shown = c.series.len().min(cap.min(MAX_LANES as usize));
         choose_encoding(c.finite.map(Range64::from), ax.domain, plot.height * dpr).map(|enc| {
             let m = axis_map(&enc, ax.domain, plot.height);
+            let of = if std::ptr::eq(ax, &axis) {
+                &primary_model
+            } else {
+                &second_model
+            };
+            let area = area.map(|a| Area {
+                alpha_top: a.alpha_top,
+                floor_css: if a.stacked {
+                    plot.y + plot.height
+                } else {
+                    fill_floor(
+                        &plot,
+                        ax.domain,
+                        of.as_ref().is_none_or(|m| linear(m.scale)),
+                    )
+                } as f32,
+            });
             MarkItem::Line {
                 chunk: c.clone(),
                 series: 0..n_shown as u32,
@@ -864,6 +895,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             window,
             plot,
             domain: axis.domain,
+            floor: fill_floor(&plot, axis.domain, linear(scale)),
         };
         // Each lane chunk's series' pattern phase at its first drawn vertex (`dash_start`).
         let starts: std::cell::RefCell<Vec<(dash_wire::ChunkId, Arc<[f32]>)>> =
@@ -1742,6 +1774,8 @@ pub(crate) struct FillCtx<'a> {
     pub(crate) plot: &'a PlotRect,
     pub(crate) window: Range64,
     pub(crate) domain: Range64,
+    /// The row its axis's unstacked fills end at (`style::fill_floor`), CSS px.
+    pub(crate) floor: f64,
     pub(crate) theme: dash_tokens::Theme,
     pub(crate) colouring: &'a Colouring,
 }
@@ -2015,7 +2049,7 @@ pub(crate) fn line_bands(
 }
 
 /// The styled fill of the first `shown` series of `chunk` (T27-003): None unless the spec fills
-/// with a value. Each series' band (from its stacked base, else the floor) in its colour, the
+/// with a value. Each series' band (from its stacked base, else zero, `c.floor`) in its colour, the
 /// unmatched ones of a selection at `opacity.dimmed`; `scheme` paints each threshold step's piece
 /// in its state colour.
 pub(crate) fn fill_item(
@@ -2035,6 +2069,7 @@ pub(crate) fn fill_item(
         window: c.window,
         plot: *c.plot,
         domain: c.domain,
+        floor: c.floor,
     };
     for s in 0..shown.min(chunk.series.len()) {
         let n = (chunk.offsets[s + 1] - chunk.offsets[s]) as usize;
@@ -2077,10 +2112,16 @@ pub(crate) fn fill_item(
             c.plot,
             c.domain,
             c.spec.style.interpolation,
+            c.floor,
         );
         if polys.is_empty() {
             continue;
         }
+        let floor = if base.is_some() {
+            c.plot.y + c.plot.height
+        } else {
+            c.floor
+        };
         // T30-004: under a colour source the fill keeps its alpha profile (`hue` and `scheme` as
         // `none`) in each band's colour, or the ramp's (the shader's, per fragment).
         let flat = crate::style::FillValue {
@@ -2096,6 +2137,7 @@ pub(crate) fn fill_item(
                 &polys,
                 &fill_paint(flat, colour, mul),
                 c.plot,
+                floor,
                 &mut vertices,
             );
             continue;
@@ -2110,7 +2152,13 @@ pub(crate) fn fill_item(
         for (poly, state) in pieces {
             let role = state.map_or(ColourRole::Ok, crate::layer::state_role);
             let col = dash_tokens::colour(c.theme, role);
-            paint_triangles(&[poly], &fill_paint(flat, col, mul), c.plot, &mut vertices);
+            paint_triangles(
+                &[poly],
+                &fill_paint(flat, col, mul),
+                c.plot,
+                floor,
+                &mut vertices,
+            );
         }
     }
     Some(MarkItem::Fill {

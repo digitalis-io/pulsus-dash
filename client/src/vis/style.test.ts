@@ -145,6 +145,8 @@ describe('unit:style-geometry stacks (S2)', () => {
       t: Nums;
       v: Nums;
       axis?: 'right';
+      /** Negated already (T27-005): the values are those drawn. */
+      negate?: true;
       stack: { mode: 'normal' | 'percent'; group: string } | null;
     }[];
     out: { t: Nums; top: Nums; base: Nums | null; raw: Nums }[];
@@ -157,7 +159,11 @@ describe('unit:style-geometry stacks (S2)', () => {
     const s = r.series.map((x, i) => series(String(i), x.t.map(Number), x.v.map(Number)));
     const f = stackSeries(
       s,
-      (k) => ({ fill: 'auto', stack: r.series[Number(k)]?.stack ?? null }),
+      (k) => ({
+        fill: 'auto',
+        stack: r.series[Number(k)]?.stack ?? null,
+        negateY: r.series[Number(k)]?.negate === true,
+      }),
       (k) => r.series[Number(k)]?.axis === 'right',
     );
     r.out.forEach((o, i) => {

@@ -27,6 +27,7 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 | `panels.ts` | one source panel as one or more of ours |
 | `settings.ts` | which settings each kind of panel reads; every other one that is in the file gets a note |
 | `links.ts` | links without users, passwords and tokens |
+| `lineStyle.ts` | the style of a time chart, of the panel and of one series, by one mapping |
 | `options.ts`, `fieldConfig.ts`, `thresholds.ts`, `units.ts`, `tables.ts` | the parts of a panel |
 | `layout.ts` | 24 columns and rows of 38 px as 12 columns and rows of 52 px |
 | `convert.ts` | the board; its check and repair |
@@ -97,13 +98,14 @@ that had no answer is asked once more when the board is imported.
 | `missing` | the panel couldn't be converted |
 | `approximated` | a number, a state's colour or a selection may differ |
 | `look` | something isn't drawn, or drawn otherwise; the numbers are the source's |
-| `info` | nothing differs, or only the step, which follows the width of the chart in both |
+| `info` | nothing differs, or only the step, which follows the width of the chart in both. Also `exemplars`: the source's editor writes that switch by itself, and only a store with exemplars would show any |
 
 A panel is exact without a note of the first two ranks. The report counts those with a `look` note apart. A variable's note stands
 once, at the variable, with the number of panels that use it; each of those panels has the note `variable`. Original
 texts of queries that were changed or dropped are in `queries`. Over 480 KiB the longest of them go first, then lesser notes, and `cut` says how many.
 
-Reports are stored for good. So a code keeps its meaning and its rank; for another output raise `CONVERTER`.
+Reports are stored for good. So a code keeps its meaning and its rank; for another output raise `CONVERTER`. A `--replace` that gives the
+same board writes nothing: that board keeps its old report and converter number, also when only the notes would differ.
 
 ## No setting without a word
 
@@ -143,6 +145,23 @@ values of the panel's here: a series with a `min` or `max` of its own has them s
 its bars: only the decimals and the no-value text of all of them are carried. A heatmap, a histogram and a state timeline take no
 settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-value text and overrides are each said (`decimals`,
 `noValue`, `overrideDropped`, `overrideValues`).
+
+**The style of single series.** On a line, each `custom` setting that the board can hold becomes `set.style` of its override (v34): the
+transform, stacking and its group, draw style, line width, dash, fill, gradient, interpolation, points, bars and nulls. `styleOf` maps a
+panel's settings and those of a series alike; `ownStyle` keeps what the override sets, with a default written out, since the panel says
+something else perhaps; `settle` then works out what follows from several overrides together. The series overrides of an old graph are rewritten first as the source itself rewrites them (`legacy.ts`).
+
+- **A mirrored series** (`negative-Y`) is drawn below zero in both. Tooltip, legend, table and alerts have its own value, in both. A threshold
+  below zero in such a panel is about the drawn value there and judges the value itself here: `overrideValues` says so.
+- **Stacks.** The source stacks bars, points and each shape of line apart, and takes the shares of what is below zero of their own sum. Here one
+  group is one stack, so such a series gets a group of its own ("A bars", "A mirrored"). A series can have its stack, its mirror and its shape
+  from different overrides: `settle` works the group out for each set of overrides that can meet, where the matchers can be judged (`within`:
+  a name against a pattern, one text inside another). If a later override would undo it, one more follows them all. Two that nobody can judge,
+  and whose meeting would be drawn otherwise than in the source, are said: `stackUnsure`, and `gradientUnsure` for the fill that a gradient is of.
+- **The right axis.** A series there beside left ones is a plain line here (T27-010), so the look of the panel is lost on it: `rightPlain`.
+- **Still said:** a series that leaves a stack in percent or enters one (one axis there, two here), `constant` as the transform, a band between two
+  series, colours, a series hidden from the chart, legend or tooltip. A style of series that can't be found is a lost look, unless it moves them.
+- **An old graph's axis decimals** are `axes.left.decimals` and `axes.right.decimals`, and those of the values of each side when the panel has none.
 
 **A kind that draws the answer.** The board decides by the language and the answer what a kind can draw, and shows a message for the rest. The
 converter asks the same rule (`logPanelPath` in `boards/logPath.ts`): a query that answers with log lines becomes a logs panel, whatever the

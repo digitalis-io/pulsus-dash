@@ -253,7 +253,10 @@ fn defer_checks_every_swept_item() {
     let mut l = two_items(GalleryLine::Line600);
     for i in &mut l.items {
         if let MarkItem::Line { area, .. } = i {
-            *area = Some(dash_marks::desc::Area { alpha_top: 0.1 });
+            *area = Some(dash_marks::desc::Area {
+                alpha_top: 0.1,
+                floor_css: 1e6,
+            });
         }
     }
     let Some(at) = l

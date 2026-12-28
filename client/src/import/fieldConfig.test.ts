@@ -134,22 +134,20 @@ describe('importFieldConfig', () => {
         over('byRegexp', '/(a+)+$/', prop('unit', 's')),
       ],
     });
-    expect(got.vis.fields).toBeUndefined();
+    expect(got.vis.fields?.overrides).toEqual([
+      { match: { by: 'name', name: 'a' }, set: { style: { lineWidth: 3, stack: 'none' } } },
+    ]);
     expect(got.notes).toEqual([
       ['look', 'legendName', { name: '${__series.name}' }],
       ['look', 'colourByValue', { mode: 'continuous-GrYlRd' }],
       ['look', 'panelLinks', { titles: 'Runbook' }],
       ['approximated', 'overrideMatcher', { matcher: 'byValue' }],
       ['approximated', 'overrideMatcher', { matcher: 'byRegexp /(a+)+$/' }],
-      [
-        'look',
-        'overrideDropped',
-        { count: 4, what: 'color, links, custom.lineWidth, custom.hideFrom' },
-      ],
+      ['look', 'overrideDropped', { count: 3, what: 'color, links, custom.hideFrom' }],
       [
         'approximated',
         'overrideValues',
-        { count: 4, what: 'custom.stacking, custom.hideFrom, thresholds, mappings' },
+        { count: 3, what: 'custom.hideFrom, thresholds, mappings' },
       ],
     ]);
   });
@@ -310,6 +308,206 @@ describe('importFieldConfig on tiles, bars and slices', () => {
     expect(got.vis.fields).toEqual({ defaults: { decimals: 1 } });
     expect(got.notes.map((n) => n.code)).toEqual([
       'legendName',
+      'overrideDropped',
+      'overrideValues',
+    ]);
+  });
+});
+
+// #888 part D1 (board spec v34 holds them): the style of single series.
+describe('styles of one series', () => {
+  const styles = (custom: object, ...own: ReturnType<typeof over>[]) => {
+    const got = run({ defaults: { custom }, overrides: own });
+    return { set: got.vis.fields?.overrides?.map((o) => o.set.style), notes: got.notes };
+  };
+  const STACKED = { stacking: { mode: 'normal', group: 'A' } };
+  const PERCENT = { stacking: { mode: 'percent', group: 'A' } };
+
+  it.each<[string, object, [string, unknown][], object]>([
+    ['mirrored', {}, [['transform', 'negative-Y']], { transform: 'negativeY' }],
+    ['not mirrored', { transform: 'negative-Y' }, [['transform', '']], { transform: 'none' }],
+    ['out of the stack', STACKED, [['stacking', { mode: 'none' }]], { stack: 'none' }],
+    [
+      'a stack of its own',
+      STACKED,
+      [['stacking', { mode: 'normal', group: 'b/c' }]],
+      { stack: 'normal', stackGroup: 'b_c' },
+    ],
+    ['no fill', { fillOpacity: 20 }, [['fillOpacity', 0]], { fillOpacity: 0 }],
+    [
+      'a gradient needs the fill it is of',
+      { fillOpacity: 20 },
+      [['gradientMode', 'hue']],
+      { fillOpacity: 20, gradientMode: 'hue' },
+    ],
+    ['a width', {}, [['lineWidth', 2.2]], { lineWidth: 2 }],
+    [
+      'a dash',
+      {},
+      [['lineStyle', { fill: 'dash', dash: [4, 6] }]],
+      { lineStyle: 'dash', dash: [4, 6] },
+    ],
+    [
+      'the dash that the source has without one',
+      { lineStyle: { fill: 'dash', dash: [2, 3] } },
+      [['lineStyle', { fill: 'dash' }]],
+      { lineStyle: 'dash', dash: [10, 10] },
+    ],
+    [
+      'solid',
+      { lineStyle: { fill: 'dash' } },
+      [['lineStyle', { fill: 'solid' }]],
+      { lineStyle: 'solid' },
+    ],
+    [
+      'points, whose size is the panel’s to say',
+      { pointSize: 9 },
+      [['showPoints', 'always']],
+      { showPoints: 'always' },
+    ],
+    ['points of a size', {}, [['pointSize', 7]], { pointSize: 7 }],
+    [
+      'bars',
+      {},
+      [
+        ['drawStyle', 'bars'],
+        ['barWidthFactor', 0.5],
+        ['barAlignment', 1],
+      ],
+      { drawStyle: 'bars', barWidth: 0.5, barAlignment: 'after' },
+    ],
+    ['a line among bars', { drawStyle: 'bars' }, [['drawStyle', 'line']], { drawStyle: 'line' }],
+    ['steps', {}, [['lineInterpolation', 'stepAfter']], { lineInterpolation: 'stepAfter' }],
+    ['nulls joined', {}, [['spanNulls', 60_000]], { nulls: 'connect', connectBelowMs: 60_000 }],
+    ['nulls not joined', { spanNulls: true }, [['spanNulls', false]], { nulls: 'gap' }],
+    ['a gap', {}, [['insertNulls', 5000]], { gapAboveMs: 5000 }],
+  ])('%s', (_what, custom, own, style) => {
+    const got = styles(
+      custom,
+      over('byRegexp', '/sent/', ...own.map(([k, v]) => prop(`custom.${k}`, v))),
+    );
+    expect(got).toEqual({ set: [style], notes: [] });
+  });
+
+  it('the source stacks bars, lines and shapes apart: so do groups here', () => {
+    expect(styles(STACKED, over('byName', 'a', prop('custom.drawStyle', 'bars'))).set).toEqual([
+      { drawStyle: 'bars', stackGroup: 'A bars' },
+    ]);
+    expect(
+      styles(STACKED, over('byName', 'a', prop('custom.lineInterpolation', 'smooth'))).set,
+    ).toEqual([{ lineInterpolation: 'smooth', stackGroup: 'A smooth' }]);
+    // Its own shares of 100 %, below zero.
+    expect(styles(PERCENT, over('byName', 'a', prop('custom.transform', 'negative-Y')))).toEqual({
+      set: [{ transform: 'negativeY', stackGroup: 'A mirrored' }],
+      notes: [],
+    });
+    // Without shares both piles start at zero anyway.
+    expect(
+      styles(STACKED, over('byName', 'a', prop('custom.transform', 'negative-Y'))).set,
+    ).toEqual([{ transform: 'negativeY' }]);
+  });
+
+  it('a group follows from all overrides of a series, where they can be judged', () => {
+    const MIRROR = prop('custom.transform', 'negative-Y');
+    const BARS = prop('custom.drawStyle', 'bars');
+    const STACK = prop('custom.stacking', { mode: 'normal', group: 'A' });
+    const groups = (custom: object, ...own: ReturnType<typeof over>[]) => {
+      const got = styles(custom, ...own);
+      return [got.set?.map((x) => x?.stackGroup), got.notes];
+    };
+    // By name: the pattern of the other is asked whether it finds it.
+    const stacked = over('byRegexp', '/x/', STACK);
+    expect(groups({}, stacked, over('byName', 'rx', BARS))).toEqual([[undefined, 'A bars'], []]);
+    expect(groups({}, over('byName', 'rx', BARS), stacked)).toEqual([['A bars', undefined], []]);
+    expect(groups({}, stacked, over('byName', 'free', BARS))).toEqual([[undefined, undefined], []]);
+    // What `/tx/` finds `/x/` finds.
+    expect(groups({}, stacked, over('byRegexp', '/tx/', BARS))).toEqual([
+      [undefined, 'A bars'],
+      [],
+    ]);
+    // A later one that takes the mirror back.
+    expect(
+      groups(
+        PERCENT,
+        over('byRegexp', '/tx/', MIRROR),
+        over('byName', 'tx1', prop('custom.transform', '')),
+      ),
+    ).toEqual([['A mirrored', 'A'], []]);
+    // The later pattern sets another group than the name needs: one more override after both.
+    expect(
+      groups(PERCENT, over('byName', 'tx', MIRROR, BARS), over('byRegexp', '/x/', MIRROR)),
+    ).toEqual([['A bars mirrored', 'A mirrored', 'A bars mirrored'], []]);
+    // Nobody can tell whether these two find the same series.
+    const unsure = [['approximated', 'stackUnsure', undefined]];
+    expect(groups({}, over('byRegexp', '/^a/', STACK), over('byRegexp', '/b$/', BARS))[1]).toEqual(
+      unsure,
+    );
+    expect(
+      groups(PERCENT, over('byRegexp', '/^a/', MIRROR), over('byRegexp', '/b$/', BARS))[1],
+    ).toEqual(unsure);
+    // Nothing depends on it.
+    expect(
+      groups({}, over('byRegexp', '/^a/', STACK), over('byRegexp', '/b$/', MIRROR))[1],
+    ).toEqual([]);
+    expect(groups({}, over('byRegexp', '/^a/', MIRROR), over('byRegexp', '/b$/', BARS))[1]).toEqual(
+      [],
+    );
+  });
+
+  it('a gradient is of the fill that the series has', () => {
+    const fill = over('byName', 'a', prop('custom.fillOpacity', 50));
+    const HUE = prop('custom.gradientMode', 'hue');
+    expect(styles({ fillOpacity: 20 }, fill, over('byRegexp', '/a/', HUE))).toEqual({
+      set: [{ fillOpacity: 50 }, { fillOpacity: 20, gradientMode: 'hue' }, { fillOpacity: 50 }],
+      notes: [],
+    });
+    const other = over('byRegexp', '/^a/', prop('custom.fillOpacity', 50));
+    expect(styles({ fillOpacity: 20 }, other, over('byRegexp', '/b$/', HUE)).notes).toEqual([
+      ['look', 'gradientUnsure', undefined],
+    ]);
+  });
+
+  it('a size of one override stays when another draws the points or bars', () => {
+    expect(
+      styles(
+        { pointSize: 9 },
+        over('byName', 'a', prop('custom.pointSize', 4), prop('custom.barAlignment', -1)),
+        over(
+          'byRegexp',
+          '/a/',
+          prop('custom.showPoints', 'always'),
+          prop('custom.drawStyle', 'bars'),
+        ),
+      ).set,
+    ).toEqual([
+      { pointSize: 4, barAlignment: 'before' },
+      { drawStyle: 'bars', showPoints: 'always' },
+    ]);
+  });
+
+  it('what still differs keeps its note', () => {
+    const notes = (custom: object, id: string, v: unknown) =>
+      styles(custom, over('byName', 'a', prop(`custom.${id}`, v))).notes;
+    const values = (what: string) => [['approximated', 'overrideValues', { count: 1, what }]];
+    const look = (what: string) => [['look', 'overrideDropped', { count: 1, what }]];
+    expect(notes({}, 'transform', 'constant')).toEqual(values('custom.transform'));
+    // Shares and values on one axis; here they get one each.
+    expect(notes(PERCENT, 'stacking', { mode: 'none' })).toEqual(values('custom.stacking'));
+    expect(notes({}, 'drawStyle', 'wave')).toEqual(look('custom.drawStyle'));
+    expect(notes({}, 'fillBelowTo', 'b')).toEqual(look('custom.fillBelowTo'));
+    expect(notes({ insertNulls: 5000 }, 'insertNulls', false)).toEqual(look('custom.insertNulls'));
+  });
+
+  it('a series that can not be found: only a look, or what is shown', () => {
+    const of = (id: string, v: unknown) =>
+      styles({}, over('byValue', {}, prop(`custom.${id}`, v))).notes.map((n) => n[1]);
+    expect(of('lineWidth', 3)).toEqual(['overrideDropped']);
+    expect(of('transform', 'negative-Y')).toEqual(['overrideMatcher']);
+  });
+
+  it('a kind that draws no lines keeps the note', () => {
+    const own = over('byName', 'a', prop('custom.fillOpacity', 0), prop('custom.stacking', {}));
+    expect(run({ overrides: [own] }, 'barchart').notes.map((n) => n[1])).toEqual([
       'overrideDropped',
       'overrideValues',
     ]);

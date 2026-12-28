@@ -183,11 +183,11 @@ describe('never exact when unsure', () => {
     ],
     ['a date', 'unitTime', panel('timeseries', x, custom({}, { unit: 'dateTimeAsIso' }))],
     [
-      'a series out of the stack',
+      'a series out of the shares of a stack',
       'overrideValues',
       panel('timeseries', x, {
         fieldConfig: {
-          defaults: {},
+          defaults: { custom: { stacking: { mode: 'percent' } } },
           overrides: [
             {
               matcher: { id: 'byName', options: 'a' },
@@ -596,6 +596,7 @@ it('old kinds: a label shown as a value, a limit that is no number, texts of a t
     panel('graph', x, {
       yaxes: [{ min: 'auto' }, { label: 'errors' }],
       seriesOverrides: [{ alias: 'e', yaxis: 2 }],
+      fill: 0,
     }),
   );
   expect(graph.report.panels[0]?.notes).toMatchObject([
@@ -716,5 +717,113 @@ describe('settings of single tiles and bars', () => {
     );
     expect(spec.panels[0]?.vis.fields).toEqual({ defaults: { decimals: 2 } });
     expect(said(report)).toEqual([['overrideDropped', 'displayName']]);
+  });
+});
+
+// #888 part D1: the series overrides of the old graph as styles that v34 holds.
+describe('an old graph: the styles of its series', () => {
+  const graph = async (more: object) => {
+    const { spec, report } = await convert(panel('graph', [target('A', 'sum(x)')], more));
+    const { fields, axes, options } = spec.panels[0]?.vis ?? {};
+    return { fields, axes, options, notes: report.panels[0]?.notes ?? [] };
+  };
+  const own = async (o: object, more: object = {}) => {
+    const got = await graph({ ...more, seriesOverrides: [{ alias: 'a', ...o }] });
+    return [got.fields?.overrides?.[0]?.set.style, ...got.notes.map((n) => n.code)];
+  };
+
+  it.each<[object, object, object]>([
+    [{ transform: 'negative-Y' }, {}, { transform: 'negativeY' }],
+    [{ stack: false }, { stack: true }, { stack: 'none' }],
+    [{ stack: 'B' }, {}, { stack: 'normal', stackGroup: 'B' }],
+    [{ fill: 0 }, {}, { fillOpacity: 0 }],
+    [{ fill: 3, linewidth: 2 }, {}, { fillOpacity: 30, lineWidth: 2 }],
+    [{ dashes: true, spaceLength: 4 }, {}, { lineStyle: 'dash', dash: [10, 4] }],
+    [{ dashes: false }, { dashes: true }, { lineStyle: 'solid' }],
+    [{ points: true, pointradius: 3 }, {}, { showPoints: 'always', pointSize: 6 }],
+    [{ bars: true, lines: false }, {}, { drawStyle: 'bars', fillOpacity: 100, lineWidth: 0 }],
+    [{ lines: true }, { lines: false }, { drawStyle: 'line', lineWidth: 1 }],
+    [{ linewidth: 4, lines: true }, { lines: false }, { drawStyle: 'line', lineWidth: 4 }],
+  ])('%j', async (o, more, style) => {
+    expect(await own(o, more)).toEqual([style]);
+  });
+
+  it('what the source has no place for stays named', async () => {
+    expect(await own({ zindex: 3 })).toEqual([undefined, 'overrideDropped']);
+    expect(await own({ transform: 'constant' })).toEqual([undefined, 'overrideValues']);
+  });
+
+  it('an override without a name is none', async () => {
+    const got = await graph({ seriesOverrides: [{ alias: '', transform: 'negative-Y' }] });
+    expect([got.fields?.overrides, got.notes]).toEqual([undefined, []]);
+  });
+
+  it('no series is stacked in a chart that was split', async () => {
+    const { spec, report } = await convert(
+      panel(
+        'graph',
+        'ABCDE'.split('').map((r) => target(r, `sum(${r})`)),
+        { seriesOverrides: [{ alias: 'a', stack: true, transform: 'negative-Y' }] },
+      ),
+    );
+    expect(spec.panels.map((p) => p.vis.fields?.overrides?.[0]?.set.style)).toEqual([
+      { stack: 'none', transform: 'negativeY' },
+      { stack: 'none', transform: 'negativeY' },
+    ]);
+    expect(codes(report)).toEqual(['split', 'unstacked']);
+  });
+
+  it('a series on the right axis loses the look of the others: said', async () => {
+    const said = async (o: object, more: object = {}) =>
+      (await graph({ ...more, seriesOverrides: [{ alias: 'a', yaxis: 2, ...o }] })).notes.map(
+        (n) => n.code,
+      );
+    expect(await said({})).toEqual(['rightPlain']);
+    expect(await said({ fill: 2 })).toEqual([]);
+    expect(await said({}, { fill: 0 })).toEqual([]);
+    expect(await said({ yaxis: 1 })).toEqual([]);
+  });
+
+  it('the points of a series are as large as the panel says', async () => {
+    const got = await convert(
+      panel('timeseries', [target('A', 'sum(x)')], {
+        fieldConfig: {
+          defaults: { custom: { pointSize: 9 } },
+          overrides: [
+            {
+              matcher: { id: 'byName', options: 'a' },
+              properties: [{ id: 'custom.showPoints', value: 'always' }],
+            },
+          ],
+        },
+      }),
+    );
+    expect(got.spec.panels[0]?.vis.options).toMatchObject({ pointSize: 9 });
+  });
+
+  it('dashes of the panel', async () => {
+    const got = await graph({ dashes: true, dashLength: 5 });
+    expect(got.options).toMatchObject({ lineStyle: 'dash', dash: [5, 10] });
+    expect(got.notes).toEqual([]);
+  });
+
+  it('decimals of an axis: its own, and of the values where the panel has none', async () => {
+    const yaxes = [
+      { format: 'short', decimals: 0 },
+      { format: 'short', decimals: 3 },
+    ];
+    const one = await graph({ yaxes });
+    expect([one.axes, one.fields]).toEqual([
+      { left: { decimals: 0 } },
+      { defaults: { decimals: 0 } },
+    ]);
+    const two = await graph({ yaxes, decimals: 2, seriesOverrides: [{ alias: 'a', yaxis: 2 }] });
+    expect(two.axes).toEqual({ left: { decimals: 0 }, right: { decimals: 3 } });
+    // The values of both sides have the panel's.
+    expect(two.fields?.defaults).toEqual({ decimals: 2 });
+    const right = async (more: object) =>
+      (await graph({ yaxes, seriesOverrides: [{ alias: 'a', yaxis: 2 }], ...more })).fields
+        ?.overrides?.[0]?.set.decimals;
+    expect([await right({ decimals: 2 }), await right({})]).toEqual([undefined, 3]);
   });
 });

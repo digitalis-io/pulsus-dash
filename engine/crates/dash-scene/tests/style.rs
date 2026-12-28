@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use dash_scene::hover::{HoverAt, hover_at};
 use dash_scene::style::{
-    Direction, Fill, FillValue, Gradient, StackMode, StackStyle, band_polygons, hue_shift,
-    scheme_pieces, stack_chunk, stack_series,
+    Direction, Fill, FillValue, Gradient, StackMode, StackStyle, band_polygons, band_polygons_in,
+    fill_floor, fill_paint, hue_shift, paint_triangles, scheme_pieces, stack_chunk, stack_series,
 };
 use dash_scene::{
     Band, Camera, PlotCamera, PlotRect, Range64, Theme, ThresholdLine, ThresholdState, Viewport,
@@ -52,7 +52,14 @@ fn stacks_equal_the_fixture() {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|s| (fixture::nums(&s["t"]), fixture::nums(&s["v"]), stack_of(s)))
+            .map(|s| {
+                (
+                    fixture::nums(&s["t"]),
+                    fixture::nums(&s["v"]),
+                    stack_of(s),
+                    s["negate"] == true,
+                )
+            })
             .collect();
         let out = stack_series(&input);
         let want = r["out"].as_array().cloned().unwrap_or_default();
@@ -95,33 +102,33 @@ fn stacks_s2() {
     let b = Some((0, StackStyle { mode, group }));
     let t = vec![0.0, 1.0];
     let out = stack_series(&[
-        (t.clone(), vec![1.0, 2.0], a()),
-        (t.clone(), vec![10.0, 20.0], b),
-        (t.clone(), vec![5.0, 5.0], a()),
+        (t.clone(), vec![1.0, 2.0], a(), false),
+        (t.clone(), vec![10.0, 20.0], b, false),
+        (t.clone(), vec![5.0, 5.0], a(), false),
     ]);
     assert_eq!(out[1].top, vec![10.0, 20.0], "group B apart");
     assert_eq!(out[2].top, vec![6.0, 7.0]);
     assert_eq!(out[2].base, Some(vec![1.0, 2.0]));
     // A missing sample adds 0; its own top is NaN.
     let out = stack_series(&[
-        (vec![0.0, 2.0], vec![4.0, 6.0], a()),
-        (vec![0.0, 1.0, 2.0], vec![2.0, 2.0, 2.0], a()),
+        (vec![0.0, 2.0], vec![4.0, 6.0], a(), false),
+        (vec![0.0, 1.0, 2.0], vec![2.0, 2.0, 2.0], a(), false),
     ]);
     assert_eq!(out[0].times, vec![0.0, 1.0, 2.0]);
     assert!(out[0].top[1].is_nan());
     assert_eq!(out[1].top, vec![6.0, 2.0, 8.0]);
     // Percent of 1 and 3 is 25 % and 75 %; a sum of 0 gives 0.
     let out = stack_series(&[
-        (t.clone(), vec![1.0, 0.0], p()),
-        (t.clone(), vec![3.0, 0.0], p()),
+        (t.clone(), vec![1.0, 0.0], p(), false),
+        (t.clone(), vec![3.0, 0.0], p(), false),
     ]);
     assert_eq!(out[0].top, vec![25.0, 0.0]);
     assert_eq!(out[1].top, vec![100.0, 0.0]);
     assert_eq!(out[1].raw, vec![3.0, 0.0]);
     // Negatives pile down from 0.
     let out = stack_series(&[
-        (t.clone(), vec![5.0, -2.0], a()),
-        (t.clone(), vec![-3.0, -4.0], a()),
+        (t.clone(), vec![5.0, -2.0], a(), false),
+        (t.clone(), vec![-3.0, -4.0], a(), false),
     ]);
     assert_eq!(out[1].top, vec![-3.0, -6.0]);
     assert_eq!(out[1].base, Some(vec![0.0, -2.0]));
@@ -192,7 +199,7 @@ fn rgba(h: &str) -> Rgba8 {
 fn bands_equal_the_fixture() {
     let rows = fixture::load("style-bands.json");
     assert!(rows.len() >= 10, "style-bands.json: {} rows", rows.len());
-    let mut seen = (0, 0, 0);
+    let mut seen = (0, 0, 0, 0);
     for r in &rows {
         let name = r["case"].as_str().unwrap_or_default();
         if name == "hue" {
@@ -247,18 +254,54 @@ fn bands_equal_the_fixture() {
             hi: fixture::num(&r["window"]["toMs"]),
         };
         let base = (!r["base"].is_null()).then(|| fixture::nums(&r["base"]));
-        let got = band_polygons(
-            &fixture::nums(&r["t"]),
-            &fixture::nums(&r["top"]),
-            base.as_deref(),
-            w,
-            &plot,
-            domain,
-        );
+        let (t, top) = (fixture::nums(&r["t"]), fixture::nums(&r["top"]));
+        let got = if let Some(linear) = r["linear"].as_bool() {
+            // #888 (T27-003): where the fill of an unstacked series ends.
+            let floor = fill_floor(&plot, domain, linear);
+            let want = fixture::num(&r["floor"]);
+            assert!(fixture::same(floor, want), "{name}: {floor} vs {want}");
+            seen.3 += 1;
+            let mode = dash_scene::interpolation::Interpolation::Linear;
+            band_polygons_in(&t, &top, None, w, &plot, domain, mode, floor)
+        } else {
+            band_polygons(&t, &top, base.as_deref(), w, &plot, domain)
+        };
         same_polys(&got, &want, name);
         seen.0 += 1;
     }
-    assert!(seen.0 >= 8 && seen.1 == 2 && seen.2 == 1, "{seen:?}");
+    assert!(
+        seen.0 >= 8 && seen.1 == 2 && seen.2 == 1 && seen.3 == 6,
+        "{seen:?}"
+    );
+}
+
+/// #888 (T27-003): the paint of a fill that ends inside the plot is the same above and below that
+/// row; with the plot's floor it runs from the top row, as before.
+#[test]
+fn the_paint_fades_towards_the_fills_floor() {
+    let plot = PlotRect {
+        x: 0.0,
+        y: 0.0,
+        width: 10.0,
+        height: 100.0,
+    };
+    let fill = FillValue {
+        opacity: 100.0,
+        gradient: Gradient::Opacity,
+    };
+    let paint = fill_paint(fill, Rgba8([10, 20, 30, 255]), 1.0);
+    let alpha = |y: f64, floor: f64| {
+        let mut out = Vec::new();
+        let poly = vec![[0.0, y], [1.0, y], [1.0, y + 1.0]];
+        paint_triangles(&[poly], &paint, &plot, floor, &mut out);
+        out[0].colour[3]
+    };
+    assert_eq!([0.0, 50.0, 100.0].map(|y| alpha(y, 100.0)), [1.0, 0.5, 0.0]);
+    assert_eq!(
+        [0.0, 15.0, 30.0, 45.0, 100.0].map(|y| (alpha(y, 30.0) * 1000.0).round()),
+        [429.0, 214.0, 0.0, 214.0, 1000.0]
+    );
+    assert_eq!([0.0, 100.0].map(|y| alpha(y, 0.0)), [0.0, 1.0]);
 }
 
 #[test]

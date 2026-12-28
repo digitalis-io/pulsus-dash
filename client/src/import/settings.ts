@@ -8,7 +8,7 @@
  * is lost of it, for that kind; `settings.test.ts` changes each one and looks for the change.
  */
 import type { DataVisKind } from '../api/types';
-import { isRec, line, number, rec, type Rec } from './json';
+import { isRec, line, list, number, own, rec, type Rec } from './json';
 
 /** Paths from the panel; a path stands for all that is under it. `o.` options, `d.` field defaults, `c.` their custom. */
 export interface Catalogue {
@@ -56,6 +56,8 @@ const KINDS: Readonly<Partial<Record<DataVisKind, Catalogue>>> = {
       ...words(
         'c.axisSoftMax c.axisCenteredZero c.scaleDistribution c.thresholdsStyle c.hideFrom.viz',
       ),
+      // Of an old graph: `legacy.ts` sets them.
+      ...words('c.axisDecimals c.axisDecimalsRight'),
     ],
     look: [
       ...words(
@@ -314,6 +316,8 @@ const ONLY_WITH: Readonly<Record<string, (raw: Rec) => boolean>> = {
   'c.scaleDistribution.log': (raw) => own2(raw, 'scaleDistribution', 'type') !== 'linear',
   'c.scaleDistribution.linearThreshold': (raw) =>
     own2(raw, 'scaleDistribution', 'type') === 'symlog',
+  // A legend below the chart has the chart's width.
+  'o.legend.width': (raw) => rec(raw, 'options', 'legend')['placement'] === 'right',
   'o.yAxis.log': (raw) => rec(raw, 'options')['calculate'] === true,
   'o.footer.fields': (raw) => rec(raw, 'options', 'footer')['show'] === true,
   'o.footer.countRows': (raw) => rec(raw, 'options', 'footer')['show'] === true,
@@ -418,12 +422,12 @@ const GENERAL = words(
 export const OLD: Readonly<Record<string, Catalogue>> = {
   graph: {
     read: words(
-      't.aliasColors t.bars t.lines t.linewidth t.fill t.fillGradient t.points t.pointradius t.stack t.percentage t.steppedLine t.nullPointMode t.legend.show t.legend.values t.legend.current t.legend.avg t.legend.min t.legend.max t.legend.total t.legend.alignAsTable t.legend.rightSide t.decimals t.yaxes.format t.yaxes.min t.yaxes.max t.yaxes.label t.yaxes.show t.yaxes.logBase t.y_formats t.xaxis.mode t.xaxis.values t.xaxis.buckets t.tooltip.shared t.tooltip.sort t.thresholds t.timeRegions t.seriesOverrides t.dashes',
+      't.aliasColors t.bars t.lines t.linewidth t.fill t.fillGradient t.points t.pointradius t.stack t.percentage t.steppedLine t.nullPointMode t.legend.show t.legend.values t.legend.current t.legend.avg t.legend.min t.legend.max t.legend.total t.legend.alignAsTable t.legend.rightSide t.decimals t.yaxes.format t.yaxes.min t.yaxes.max t.yaxes.label t.yaxes.show t.yaxes.logBase t.yaxes.decimals t.y_formats t.xaxis.mode t.xaxis.values t.xaxis.buckets t.tooltip.shared t.tooltip.sort t.thresholds t.timeRegions t.seriesOverrides t.dashes',
     ),
     look: words(
-      't.legend.hideEmpty t.legend.hideZero t.legend.sort t.legend.sortDesc t.legend.sideWidth t.tooltip.value_type t.tooltip.msResolution t.xaxis.show t.xaxis.name t.xaxis.min t.xaxis.max t.yaxis t.yaxes.decimals t.grid',
+      't.legend.hideEmpty t.legend.hideZero t.legend.sort t.legend.sortDesc t.legend.sideWidth t.tooltip.value_type t.xaxis.show t.xaxis.name t.xaxis.min t.xaxis.max t.yaxis t.grid',
     ),
-    inert: words('t.yaxes.$$hashKey t.colors'),
+    inert: words('t.yaxes.$$hashKey t.colors t.tooltip.msResolution'),
   },
   singlestat: {
     read: words(
@@ -459,12 +463,24 @@ export const OLD: Readonly<Record<string, Catalogue>> = {
     inert: [],
   },
 };
-/** Colours that only another switch turns on. */
+/** The channels of a colour with nothing between them but spaces. */
+const channels = (v: unknown): string =>
+  typeof v === 'string' ? (v.match(/[\d.]+/g) ?? []).join(' ') : '';
+/** What only another setting turns on, and what every file of its kind says. */
 const OLD_ONLY_WITH: Readonly<Record<string, (raw: Rec) => boolean>> = {
   't.sparkline': (raw) => rec(raw, 'sparkline')['show'] === true,
+  't.sparkline.fillColor': (raw) =>
+    channels(rec(raw, 'sparkline')['fillColor']) !== '31 118 189 0.18',
+  't.sparkline.lineColor': (raw) => channels(rec(raw, 'sparkline')['lineColor']) !== '31 120 193',
   't.gauge': (raw) => rec(raw, 'gauge')['show'] === true,
   't.combine.label': (raw) => (number(raw, 'combine', 'threshold') ?? 0) > 0,
   't.pointradius': (raw) => raw['points'] === true,
+  't.legend.sideWidth': (raw) =>
+    raw['type'] !== 'graph' ||
+    (rec(raw, 'legend')['rightSide'] === true && rec(raw, 'legend')['show'] !== false),
+  // Running sums are those of a stack.
+  't.tooltip.value_type': (raw) =>
+    raw['stack'] === true || list(raw, 'seriesOverrides').some((o) => Boolean(own(o, 'stack'))),
 };
 
 /** The same of the settings beside `type` of an old kind (a member of `OLD`). */

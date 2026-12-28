@@ -80,7 +80,10 @@ fn with(l: &DrawList, items: Vec<MarkItem>) -> DrawList {
 
 fn area(mut i: MarkItem) -> MarkItem {
     if let MarkItem::Line { area, .. } = &mut i {
-        *area = Some(Area { alpha_top: 0.5 });
+        *area = Some(Area {
+            alpha_top: 0.5,
+            floor_css: 1e6,
+        });
     }
     i
 }

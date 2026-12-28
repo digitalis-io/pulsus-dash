@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use dash_axes::{AxisLabel, PlotRect, ValueAxis, label_height, label_width};
-use dash_marks::desc::{Area, Emphasis, LineDepth, MarkItem, Reveal};
+use dash_marks::desc::{Emphasis, LineDepth, MarkItem, Reveal};
 use dash_marks::{
     Align, Baseline, DepthMode, DrawList, FontKind, OverlayShape, PlaneQuad, PlaneRule, TextAnchor,
     TextRun, View3d,
@@ -15,6 +15,7 @@ use dash_tokens::{ColourRole, Rgba8, Theme, colour};
 use dash_units::Unit;
 use dash_wire::{Chunk, ChunkBuilder, ChunkId, SeriesMeta};
 
+use crate::build::AutoArea;
 use crate::camera::Camera;
 use crate::depth::DepthPlan;
 use crate::spec::{LineSpec, ThresholdDisplay, ThresholdState};
@@ -182,7 +183,7 @@ pub struct Lines3d<'a> {
     /// A comparison layer's fill on its lane (#410), fading with it.
     pub compare_fill: &'a dyn Fn(&Arc<Chunk>, u16) -> Option<MarkItem>,
     /// ADR-0036's area as the 2D view draws it (`build::auto_area`): the lanes' fill ribbon.
-    pub area: Option<Area>,
+    pub area: Option<AutoArea>,
     /// The draw style's marks on the lanes (#410 part 2: bars' boxes, points' sprites), drawn
     /// with the item before them: the left lanes', or a single series' main line.
     pub marks: Option<MarkItem>,
@@ -198,7 +199,7 @@ pub trait LineOf:
     &Arc<Chunk>,
     &ValueAxis,
     Option<Emphasis>,
-    Option<Area>,
+    Option<AutoArea>,
     Option<Reveal>,
     Option<Vec<u16>>,
     LineDepth,
@@ -211,7 +212,7 @@ impl<F> LineOf for F where
         &Arc<Chunk>,
         &ValueAxis,
         Option<Emphasis>,
-        Option<Area>,
+        Option<AutoArea>,
         Option<Reveal>,
         Option<Vec<u16>>,
         LineDepth,

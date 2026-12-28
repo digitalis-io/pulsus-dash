@@ -162,7 +162,8 @@ struct ViewU {
     colour: [f32; 4],
     /// The reveal's x and trail, device px (`passes::NO_REVEAL`: none).
     reveal: [f32; 2],
-    pad: [f32; 2],
+    /// (The row the area ends at, CSS px; 0).
+    area_floor: [f32; 2],
     /// #69 Part 1: (fade alpha, item alpha, guides' z, lit).
     depth3d: [f32; 4],
     /// #69 Part 1: (fade_from, ribbon mode, depth-tested, angular).
@@ -451,8 +452,8 @@ pub(super) struct Frame<'a> {
     pub(super) line3d: crate::desc::LineDepth,
     /// The item draws its ribbon (1 the value-extruded one, 2 the fill) after its prepass.
     pub(super) ribbon: u32,
-    /// The fill ribbon's top alpha (the item's area, ADR-0036).
-    pub(super) fill_alpha: f32,
+    /// The fill ribbon's top alpha and the row it ends at, CSS px (the item's area, ADR-0036).
+    pub(super) fill_area: [f32; 2],
     /// #410: the dashed item being drawn (its resident geometry in `Renderer::dash_geoms`) and
     /// the drawn batch's first capsule.
     pub(super) dash_geom: Option<usize>,
@@ -885,7 +886,7 @@ impl Renderer {
             depth_first: true,
             line3d: crate::desc::LineDepth::default(),
             ribbon: 0,
-            fill_alpha: 0.0,
+            fill_area: [0.0; 2],
             dash_geom: None,
             dash_base: 0,
             guides_resident: false,
@@ -935,7 +936,7 @@ impl Renderer {
                 depth_first: true,
                 line3d: crate::desc::LineDepth::default(),
                 ribbon: 0,
-                fill_alpha: 0.0,
+                fill_area: [0.0; 2],
                 dash_geom: None,
                 dash_base: 0,
                 guides_resident: false,
@@ -1067,10 +1068,10 @@ impl Renderer {
                     && let Some(geom) = self.marks3d_geom(ctx, shapes, lanes, frame)
                 {
                     let runs: Vec<usize> = (0..lanes.runs.len()).collect();
-                    let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
+                    let keep = (f.line3d, f.ribbon, f.fill_area, f.dash_geom);
                     self.fill3d_view(ctx, f, &line, lanes.follow_item);
                     self.marks3d_pass(ctx, f, geom, &runs, super::marks3d::MarksPass::Under);
-                    (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
+                    (f.line3d, f.ribbon, f.fill_area, f.dash_geom) = keep;
                     marks_owners.push((owner, geom, lanes.follow_item));
                 }
                 continue;
@@ -1210,7 +1211,7 @@ impl Renderer {
         // lanes farthest from the eye first, each under its own Line item's view, before the fills
         // over them (a fill in front tints a mark behind it, as it does a stroke).
         if !marks_owners.is_empty() {
-            let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
+            let keep = (f.line3d, f.ribbon, f.fill_area, f.dash_geom);
             // (fading, depth, owner, run), all farthest first: a nearer mark is laid over the
             // ones behind it, whether they are established or fading in with their Line items (a
             // comparison crossfade); a fading mark is tested but not written, so a faint one never
@@ -1248,12 +1249,12 @@ impl Renderer {
                     self.marks3d_pass(ctx, f, geom, &runs, pass);
                 }
             }
-            (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
+            (f.line3d, f.ribbon, f.fill_area, f.dash_geom) = keep;
         }
         // The lanes' fills over the lanes behind them (#410): every run of every fill, nearest to
         // the eye first, each under its own Line item's view.
         if !fill3d_owners.is_empty() {
-            let keep = (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom);
+            let keep = (f.line3d, f.ribbon, f.fill_area, f.dash_geom);
             // (fading, depth, owner, run): the established fills nearest first, written; then
             // the fills fading in with their Line items (a comparison crossfade, #410 r3)
             // farthest first over them, unwritten, so a faint one never keeps a visible fill
@@ -1290,7 +1291,7 @@ impl Renderer {
                     self.fill3d_pass(ctx, f, geom, &runs, pass);
                 }
             }
-            (f.line3d, f.ribbon, f.fill_alpha, f.dash_geom) = keep;
+            (f.line3d, f.ribbon, f.fill_area, f.dash_geom) = keep;
         }
         self.fill3d_trim(frame);
         self.marks3d_trim(frame);
@@ -1365,7 +1366,7 @@ impl Renderer {
             }
         };
         f.ribbon = 0;
-        f.fill_alpha = 0.0;
+        f.fill_area = [0.0; 2];
         f.dash_geom = None;
         self.write_view(
             ctx,
@@ -1462,7 +1463,7 @@ impl Renderer {
             area_alpha: p.area_alpha,
             colour: p.colour.unwrap_or([0.0; 4]),
             reveal: p.reveal,
-            pad: [0.0; 2],
+            area_floor: [p.area_floor, 0.0],
             depth3d: [1.0, 1.0, 0.0, 0.0],
             depth3u: [u32::MAX, 0, 0, 0],
             cue: [0.0; 4],
@@ -1506,9 +1507,14 @@ impl Renderer {
             ViewU {
                 lane_dz: dz,
                 area_alpha: if f.ribbon == 2 {
-                    f.fill_alpha
+                    f.fill_area[0]
                 } else {
                     v.area_alpha
+                },
+                area_floor: if f.ribbon == 2 {
+                    [f.fill_area[1], 0.0]
+                } else {
+                    v.area_floor
                 },
                 // The 2D area pass drew the guides; in 3D the fill is this pass's ribbon.
                 guides: if f.ribbon == 2 { 1 } else { v.guides },

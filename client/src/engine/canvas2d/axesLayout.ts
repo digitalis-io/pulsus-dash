@@ -35,6 +35,7 @@ import {
   type Exclusions,
 } from '../../vis/axes';
 import { barFloor } from '../../vis/drawStyle';
+import { fillEnd } from './fill';
 import { hasOwnStyles, seriesSide, type StackedFrame } from '../../vis/style';
 import type { SeriesFrame } from '../../data/frames';
 import type {
@@ -435,6 +436,16 @@ const onPrimary = (p: GroupScale, g: GroupScale, u: number): number =>
 export function secondFloor(ax: LineAxes): number | undefined {
   const [p, s] = ax.scales;
   return s === null ? undefined : onPrimary(p, s, barFloor({ min: s.lo, max: s.hi }));
+}
+
+/** Where the unstacked fills of the primary or the second axis end (`fillEnd`), in the primary's units. */
+export function fillEndOf(ax: LineAxes | undefined, domain: ValueRange, first: boolean): number {
+  if (ax === undefined) return fillEnd(domain, true);
+  const [p, s] = ax.scales;
+  if (first || s === null) return fillEnd(domain, p.scale.kind === 'linear');
+  const range = { min: s.lo, max: s.hi };
+  const end = fillEnd(range, s.scale.kind === 'linear');
+  return end === s.lo ? domain.min : onPrimary(p, s, end);
 }
 
 const scaledCache = new WeakMap<StackedFrame, Map<string, StackedFrame>>();

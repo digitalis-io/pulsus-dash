@@ -31,7 +31,7 @@ use crate::lane_forms::{FillLanes, LaneFrame, fill_lanes, line_dash, stroke_lane
 use crate::lane_marks::{MarksIn, lane_marks, mark_parts, stack_total, total_style};
 use crate::selection::{SelectionIn, emphasis};
 use crate::spec::LineSpec;
-use crate::style::{LineStyle, Stacked};
+use crate::style::{LineStyle, Stacked, fill_floor};
 use crate::style_groups::{StyleGroup, group_chunk, style_groups};
 
 /// The dim layers of a frame's data and of the data a crossfade leaves.
@@ -102,6 +102,12 @@ impl<'a> MixedIn<'a> {
 
     fn scale(&self, second: bool) -> AxisScale {
         self.models[usize::from(second)].map_or(AxisScale::Linear, |m| m.scale)
+    }
+
+    /// The row the unstacked fills of `axis` end at (T27-003).
+    fn floor(&self, second: bool, axis: &ValueAxis) -> f64 {
+        let linear = self.scale(second) == AxisScale::Linear;
+        fill_floor(self.plot, axis.domain, linear)
     }
 
     /// The groups of the drawn data `chunk`, in drawing order.
@@ -248,6 +254,7 @@ pub(crate) fn emit_2d(
                 plot: m.plot,
                 window: m.window,
                 domain: axis.domain,
+                floor: m.floor(g.second, axis),
                 theme: m.theme,
                 colouring: &g.colouring,
             };
@@ -413,6 +420,7 @@ pub(crate) fn emit_3d(
             window: m.window,
             plot: *m.plot,
             domain: axis.domain,
+            floor: m.floor(g.second, axis),
         };
         let lane = stroke_lanes(&g.chunk, n, g.style(), &frame, 1);
         let (drawn, start) = match lane {

@@ -4,6 +4,7 @@
  */
 import type {
   FieldConfig,
+  FieldOverride,
   DataPanelSpec,
   DataVisKind,
   FieldMatcher,
@@ -23,13 +24,15 @@ import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../boards/panelQue
 import { DEFAULT_INTERVAL_MS, intervalMs } from '../boards/stepInterval';
 import { ladderUp, LOG_LADDER_MS, PROM_LADDER_MS } from '../data/step';
 import { convertImportedText } from '../security/sanitise/importText';
-import { portableRegexIssue } from '../vis/fields';
+import { portableRegexIssue, unitDimension } from '../vis/fields';
+import { unitOf } from '../vis/units';
 import { isLegendFormat } from '../vis/legendFormat';
 import { panelApplies } from '../vis/tileFields';
 import { importBoardList } from './boardList';
 import { importFieldConfig, type RefPlace } from './fieldConfig';
 import { clean, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { modernise, type Modern } from './legacy';
+import { sizesFor } from './lineStyle';
 import {
   barChartOptions,
   barGaugeOptions,
@@ -562,6 +565,49 @@ function drawnAs(kind: DataVisKind, qs: readonly Ready[]): DataVisKind {
   return kind;
 }
 
+/** Takes the stacks out of a panel whose series are now in several; whether it had any. */
+function unstacked(options: Options, overrides: readonly FieldOverride[] = []): boolean {
+  let any = options.stack !== undefined;
+  delete options.stack;
+  delete options.stackGroup;
+  for (const { set } of overrides) {
+    const style: Options | undefined = set.style;
+    if (style?.stack === undefined || style.stack === 'none') continue;
+    any = true;
+    style.stack = 'none';
+    delete style.stackGroup;
+  }
+  return any;
+}
+
+/** The looks of a panel that a series on the right axis beside left ones doesn't have here (T27-010). */
+const LOOKS: readonly (keyof Options)[] = [
+  'drawStyle',
+  'fillOpacity',
+  'gradientMode',
+  'lineStyle',
+  'lineInterpolation',
+  'showPoints',
+];
+/** Whether some series go to the right axis, by their placement or a unit of another kind, and lose such a look. */
+function plainOnRight(options: Options, vis: Pick<PanelVis, 'unit' | 'fields'>): boolean {
+  const has = LOOKS.filter(
+    (k) => options[k] !== undefined && options[k] !== 0 && options[k] !== 'never',
+  );
+  const dimension = (u: PanelVis['unit']): string =>
+    unitDimension(u === undefined ? { kind: 'none' } : unitOf(u));
+  return (vis.fields?.overrides ?? []).some(({ match, set }) => {
+    // All series on the right: that axis is the panel's.
+    if (match.by === 'type') return false;
+    const right =
+      set.axisPlacement === 'right' ||
+      (set.axisPlacement === undefined &&
+        set.unit !== undefined &&
+        dimension(set.unit) !== dimension(vis.unit));
+    return right && has.some((k) => set.style?.[k as keyof typeof set.style] === undefined);
+  });
+}
+
 const minRows = (kind: string): number => (['stat', 'text', 'gauge'].includes(kind) ? 2 : 3);
 
 /** The members of a panel but those that are only read by people. */
@@ -799,7 +845,9 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       n.say('lineOption', { what: `maxLines ${String(lines)}` });
     if (lang === 'logql' && text(q.raw, 'direction') === 'forward')
       n.say('lineOption', { what: 'direction forward' });
-    if (lang === 'promql' && flag(q.raw, 'exemplar')) n.say('lineOption', { what: 'exemplar' });
+    // The source has them on a time chart and a heatmap, of a query over time.
+    const over = ['timeseries', 'heatmap'].includes(m.type) && !q.instant;
+    if (lang === 'promql' && over && flag(q.raw, 'exemplar')) n.say('exemplars');
     if (text(q.raw, 'timeShift') !== '')
       n.say('settingValues', { what: `${q.ref}: timeShift ${text(q.raw, 'timeShift')}` });
     for (const x of [q.own, q.panels]) for (const u of x?.uses ?? []) uses.add(u);
@@ -1178,12 +1226,10 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     const own1 = m.thresholds ?? null;
     switch (as) {
       case 'line': {
-        options = lineOptions(raw, to);
-        if (split && options.stack !== undefined) {
-          delete options.stack;
-          delete options.stackGroup;
-          to.say('unstacked');
-        }
+        const own2 = (field.vis.fields?.overrides ?? []).map((o) => o.set.style);
+        options = { ...sizesFor(rec(defaults, 'custom'), own2), ...lineOptions(raw, to) };
+        if (plainOnRight(options, field.vis)) to.say('rightPlain');
+        if (split && unstacked(options, field.vis.fields?.overrides)) to.say('unstacked');
         legend = legendOf(rec(raw, 'options'), to);
         const style = text(defaults, 'custom', 'thresholdsStyle', 'mode');
         if (own1 !== null) steps = own1;
@@ -1191,6 +1237,15 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
           steps = fieldThresholds(defaults, true);
           if (style !== 'line') to.say('lineOption', { what: `thresholdsStyle ${style}` });
         }
+        // A step there is where such a series is drawn; here it judges the value itself.
+        if (
+          [options, ...own2].some((x) => x?.transform === 'negativeY') &&
+          steps.thresholds?.steps.some((x) => x.value < 0) === true
+        )
+          to.say('overrideValues', {
+            count: 1,
+            what: 'thresholds below zero of mirrored series',
+          });
         break;
       }
       case 'stat':
