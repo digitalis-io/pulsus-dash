@@ -2,7 +2,7 @@
  * The service accounts in Admin › Users (#60 §8): what each may do, how many tokens work, and when one was last used. A row opens to its tokens,
  * which stand in the same columns.
  */
-import { useId, useState, type JSX } from 'react';
+import { useId, useRef, useState, type JSX } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import type { ServiceAccount, Token } from '../../api/tokens';
 import { useApi } from '../../app/providers';
@@ -246,6 +246,7 @@ export function AccountsView(): JSX.Element {
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<Open | null>(null);
   const [notice, setNotice] = useState('');
+  const table = useRef<HTMLTableElement>(null);
   const now = clock.now();
   const byOwner = new Map<string, Token[]>();
   for (const t of tokensInOrder(tokens.data?.items ?? [], now)) {
@@ -320,7 +321,12 @@ export function AccountsView(): JSX.Element {
       ) : found.length === 0 ? (
         <p className={cx(pages['muted'])}>{tk('accounts.none', { q: text.trim() })}</p>
       ) : (
-        <table className={cx(styles['table'])} aria-label={tk('view.accounts')}>
+        <table
+          ref={table}
+          tabIndex={-1}
+          className={cx(styles['table'])}
+          aria-label={tk('view.accounts')}
+        >
           <thead>
             <tr>
               <th scope="col">{tu('users.col.name')}</th>
@@ -377,6 +383,7 @@ export function AccountsView(): JSX.Element {
         />
       ) : open?.kind === 'revoke' ? (
         <RevokeDialog
+          backTo={table}
           token={open.token}
           now={now}
           zone={zone}

@@ -1,6 +1,6 @@
 /** One's own access tokens (#60 §8), from the user menu: for a program that acts for the person. Loaded when it is opened. */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import type { Token, TokenList as Tokens } from '../api/tokens';
 import { useApi, useSession } from '../app/providers';
 import { tk } from '../i18n/messages.tokens';
@@ -52,6 +52,7 @@ export function AccessTokensDialog({ onClose }: { readonly onClose: () => void }
   const { role } = useSession().user;
   const [open, setOpen] = useState<Token | 'new' | null>(null);
   const [notice, setNotice] = useState('');
+  const add = useRef<HTMLButtonElement>(null);
   const list = useMine();
   const reread = (): void => {
     void client.invalidateQueries({ queryKey: KEY });
@@ -115,6 +116,7 @@ export function AccessTokensDialog({ onClose }: { readonly onClose: () => void }
         </p>
         <Button slot="close">{tk('mine.close')}</Button>
         <Button
+          ref={add}
           variant="primary"
           isDisabled={data === undefined}
           onPress={() => {
@@ -146,6 +148,7 @@ export function AccessTokensDialog({ onClose }: { readonly onClose: () => void }
       )}
       {open !== null && open !== 'new' && (
         <RevokeDialog
+          backTo={add}
           token={open}
           revoke={async (id) => (await api.tokens()).revokeMine(id)}
           onRevoked={(token) => {

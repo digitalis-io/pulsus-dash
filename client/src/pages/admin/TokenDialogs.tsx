@@ -4,7 +4,16 @@
  * The text of a token is in the state of `NewTokenDialog` from the answer until the dialog closes, and handed to nobody: `onMade` gets the token
  * without it. There is no `useMutation`, whose cache would hold it.
  */
-import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+  type SyntheticEvent,
+} from 'react';
 import type { ServiceAccount, Token, TokenMade, TokenNew } from '../../api/tokens';
 import type { Role } from '../../api/types';
 import { formatDate } from '../../i18n/format';
@@ -74,15 +83,35 @@ export interface NewTokenProps extends At {
   readonly onClose: () => void;
 }
 
+/** Whether the dialog may close now; a part that asks first does so when it is called. */
+type MayClose = RefObject<() => boolean>;
+
+/** One dialog from the form to the text, so that the focus returns to where it came from. */
 export function NewTokenDialog(p: NewTokenProps): JSX.Element {
   const [made, setMade] = useState<TokenMade | null>(null);
-  if (made !== null) {
-    return <OnceDialog made={made} now={p.now} zone={p.zone} onClose={p.onClose} />;
-  }
-  return <NewTokenForm {...p} onText={setMade} />;
+  const mayCloseRef = useRef((): boolean => true);
+  return (
+    <ModalDialog
+      title={tk(made === null ? 'new.title' : 'once.title')}
+      icon="key"
+      isOpen
+      onCloseRequest={() => mayCloseRef.current()}
+      onOpenChange={(open) => {
+        if (!open) p.onClose();
+      }}
+    >
+      {made === null ? (
+        <NewTokenForm {...p} mayCloseRef={mayCloseRef} onText={setMade} />
+      ) : (
+        <Once made={made} now={p.now} zone={p.zone} mayCloseRef={mayCloseRef} onClose={p.onClose} />
+      )}
+    </ModalDialog>
+  );
 }
 
-function NewTokenForm(p: NewTokenProps & { readonly onText: (made: TokenMade) => void }) {
+function NewTokenForm(
+  p: NewTokenProps & { readonly mayCloseRef: MayClose; readonly onText: (made: TokenMade) => void },
+) {
   const { account } = p;
   const change = useChange<never>({
     first: null,
@@ -91,6 +120,11 @@ function NewTokenForm(p: NewTokenProps & { readonly onText: (made: TokenMade) =>
     onStale: p.onStale,
   });
   const { busy, refusal, setRefusal } = change;
+  const { mayCloseRef } = p;
+  useEffect(() => {
+    // The answer has the text.
+    mayCloseRef.current = () => !busy;
+  }, [mayCloseRef, busy]);
   const [name, setName] = useState('');
   const [chosen, setChosen] = useState<Role>('viewer');
   const [days, setDays] = useState(Math.min(p.defaultDays, p.maxDays));
@@ -124,7 +158,7 @@ function NewTokenForm(p: NewTokenProps & { readonly onText: (made: TokenMade) =>
     });
   };
   return (
-    <Shell title={tk('new.title')} icon="key" busy={busy} onClose={p.onClose}>
+    <>
       <form
         ref={form}
         noValidate
@@ -202,13 +236,26 @@ function NewTokenForm(p: NewTokenProps & { readonly onText: (made: TokenMade) =>
         <Actions busy={busy} confirm={tk('new.confirm')} />
       </form>
       {asked.form(send)}
-    </Shell>
+    </>
   );
 }
 
+/** The button that has the focus from the moment it is there: what had it before is gone in the same step, and Escape must not get lost between. */
+function First(p: { readonly onPress: () => void; readonly children: ReactNode }): JSX.Element {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return <Button ref={ref} variant="primary" {...p} />;
+}
+
 /** The text, this once. Every way out asks first, until it has been copied. */
-function OnceDialog(
-  p: At & { readonly made: TokenMade; readonly onClose: () => void },
+function Once(
+  p: At & {
+    readonly made: TokenMade;
+    readonly mayCloseRef: MayClose;
+    readonly onClose: () => void;
+  },
 ): JSX.Element {
   const { token, secret } = p.made;
   const text = useRef<HTMLElement>(null);
@@ -224,6 +271,13 @@ function OnceDialog(
     setAsks(true);
   };
   useStay(hold, ask);
+  const { mayCloseRef } = p;
+  useEffect(() => {
+    mayCloseRef.current = () => {
+      if (hold) setAsks(true);
+      return !hold;
+    };
+  }, [mayCloseRef, hold]);
   useEffect(() => {
     select(text.current);
   }, []);
@@ -238,18 +292,7 @@ function OnceDialog(
           ? tk('once.idCopied')
           : '';
   return (
-    <ModalDialog
-      title={tk('once.title')}
-      icon="key"
-      isOpen
-      onCloseRequest={() => {
-        if (hold) ask();
-        return !hold;
-      }}
-      onOpenChange={(open) => {
-        if (!open) p.onClose();
-      }}
-    >
+    <>
       <div className={cx(styles['fields'])}>
         <p className={cx(styles['line'])}>
           {token.owner.kind === 'user'
@@ -295,16 +338,14 @@ function OnceDialog(
             <span>{tk('once.ask')}</span>
           </p>
           <div className={cx(styles['dialogActions'])}>
-            <Button
-              variant="primary"
-              autoFocus
+            <First
               onPress={() => {
                 setAsks(false);
                 select(text.current);
               }}
             >
               {tk('once.back')}
-            </Button>
+            </First>
             <Button onPress={p.onClose}>{tk('once.leave')}</Button>
           </div>
         </>
@@ -313,14 +354,14 @@ function OnceDialog(
           <p role="status" className={cx(styles['copied'])}>
             {status}
           </p>
-          <Button variant="primary" autoFocus onPress={copy}>
+          <First onPress={copy}>
             <Icon name={copied === 'yes' ? 'check' : 'copy'} />
             {tk('once.copy')}
-          </Button>
+          </First>
           <Button slot="close">{tu('users.done')}</Button>
         </div>
       )}
-    </ModalDialog>
+    </>
   );
 }
 
@@ -331,11 +372,24 @@ export function RevokeDialog(
     readonly revoke: (id: string) => Promise<void>;
     /** The token as it is afterwards. */
     readonly onRevoked: (t: Token) => void;
+    /** Gets the focus when the button that led here is gone with the token's end. */
+    readonly backTo: RefObject<HTMLElement | null>;
     readonly onStale: (fatal: boolean) => void;
     readonly onClose: () => void;
   },
 ): JSX.Element {
-  const { token } = p;
+  const { token, backTo } = p;
+  useEffect(
+    () => () => {
+      // After the dialog's own return, which is in an animation frame.
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          if (document.activeElement === document.body) backTo.current?.focus();
+        }, 0);
+      });
+    },
+    [backTo],
+  );
   const { busy, refusal, run } = useChange<never>({
     first: null,
     secret: false,

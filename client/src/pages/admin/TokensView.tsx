@@ -1,5 +1,5 @@
 /** Everybody's tokens in Admin › Users (#60 §8), by their end: whose they are, who made them, whether something uses them. Any can be revoked here. */
-import { useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import type { Token } from '../../api/tokens';
 import { useApi } from '../../app/providers';
 import { tk } from '../../i18n/messages.tokens';
@@ -25,6 +25,7 @@ export function TokensView(): JSX.Element {
   const [text, setText] = useState('');
   const [revoking, setRevoking] = useState<Token | null>(null);
   const [notice, setNotice] = useState('');
+  const table = useRef<HTMLTableElement>(null);
   const now = clock.now();
   const retry = (): void => {
     void list.refetch();
@@ -62,7 +63,12 @@ export function TokensView(): JSX.Element {
       ) : found.length === 0 ? (
         <p className={cx(pages['muted'])}>{tk('tokens.none', { q: text.trim() })}</p>
       ) : (
-        <table className={cx(styles['table'])} aria-label={tk('view.tokens')}>
+        <table
+          ref={table}
+          tabIndex={-1}
+          className={cx(styles['table'])}
+          aria-label={tk('view.tokens')}
+        >
           <thead>
             <tr>
               <th scope="col">{tk('tokens.col.token')}</th>
@@ -116,6 +122,7 @@ export function TokensView(): JSX.Element {
       )}
       {revoking !== null && (
         <RevokeDialog
+          backTo={table}
           token={revoking}
           now={now}
           zone={zone}

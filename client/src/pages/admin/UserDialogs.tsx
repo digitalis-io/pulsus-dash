@@ -382,6 +382,7 @@ function PasswordDialog(p: {
 }): JSX.Element {
   const { user, temporaryPassword, madeTokens } = p.made;
   const [made, setMade] = useState<readonly Token[]>(madeTokens ?? []);
+  const copyButton = useRef<HTMLButtonElement>(null);
   const [revoking, setRevoking] = useState<Token | null>(null);
   const text = useRef<HTMLElement>(null);
   // A reload would lose it: the browser asks first.
@@ -447,7 +448,7 @@ function PasswordDialog(p: {
                 ? tu('users.passwordStay')
                 : ''}
         </p>
-        <Button variant="primary" autoFocus onPress={copy}>
+        <Button ref={copyButton} variant="primary" autoFocus onPress={copy}>
           <Icon name={copied === 'yes' ? 'check' : 'copy'} />
           {tu('users.copy')}
         </Button>
@@ -455,6 +456,7 @@ function PasswordDialog(p: {
       </div>
       {revoking !== null && (
         <RevokeDialog
+          backTo={copyButton}
           token={revoking}
           now={p.now}
           zone={p.zone}

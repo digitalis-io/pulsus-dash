@@ -89,8 +89,9 @@ test.describe('e2e:tokens', () => {
     test.setTimeout(90_000);
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const name = `ci-${crypto.randomUUID().slice(0, 8)}`;
-    await signIn(page, ADA, `${USERS}?view=accounts`);
+    await signIn(page, ADA, USERS);
     const heard = listen(page);
+    await page.getByRole('radio', { name: 'Service accounts' }).click(); // a step that Back would take back
     await page.getByRole('button', { name: 'Add service account' }).click();
     const add = dialog(page, 'Add service account');
     await add.getByLabel('Name').fill(name);
@@ -124,6 +125,7 @@ test.describe('e2e:tokens', () => {
     expect((await page.evaluate(() => navigator.clipboard.readText())) === secret).toBe(true);
     await once.getByRole('button', { name: 'Done' }).click();
     await expect(once).toHaveCount(0);
+    await expect(page.getByRole('button', { name: `Actions for ${name}` })).toBeFocused();
 
     // Nowhere any more; the row has its last four characters.
     expect(await holds(page, secret)).toBe(false);
@@ -149,6 +151,8 @@ test.describe('e2e:tokens', () => {
     await revoke.getByRole('button', { name: 'Revoke', exact: true }).click();
     await expect(page.getByText('The token pipeline was revoked.')).toBeVisible();
     await expect(row(page, 'pipeline')).toContainText('Revoked');
+    // The menu that led there is gone.
+    await expect(page.getByRole('table', { name: 'Service accounts' })).toBeFocused();
     await expect.poll(who).toBe(401);
     await program.dispose();
 
@@ -185,6 +189,7 @@ test.describe('e2e:tokens', () => {
     await once.getByRole('button', { name: 'Done' }).click();
     await once.getByRole('button', { name: 'Close without it' }).click();
     await expect(once).toHaveCount(0);
+    await expect(mine.getByRole('button', { name: 'New token…' })).toBeFocused();
     await expect(mine.getByRole('list')).toContainText(name);
     expect(await holds(page, secret)).toBe(false);
 
