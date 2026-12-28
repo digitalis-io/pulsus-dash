@@ -43,6 +43,12 @@ func moveConflict(e *core.MoveConfirmError) errResponse {
 		Boards: &e.Boards, Links: count(e.Links), Filed: count(e.Filed)}}
 }
 
+// shareConflict is the 409 of a move that would show private boards to everybody (IA-029).
+func shareConflict(e *core.MoveShareError) errResponse {
+	return errResponse{status: http.StatusConflict, body: api.MoveConflict{
+		Error: api.ErrorBody{Code: api.Conflict, Message: e.Error(), Hint: hint("reason", "share")}, Boards: &e.Boards}}
+}
+
 // confirmed is an optional confirm member.
 func confirmed(c *bool) bool { return c != nil && *c }
 
@@ -103,7 +109,7 @@ func (f *folders) UpdateFolder(ctx context.Context, req api.UpdateFolderRequestO
 	if !uidPattern.MatchString(req.Uid) {
 		return f.b.fail(ctx, "update_folder", core.ErrFolderNotFound, nil), nil
 	}
-	got, err := f.b.deps.Folders.UpdateFolder(ctx, rcFrom(ctx), req.Uid, core.FolderChange{Title: req.Body.Title, Parent: req.Body.Parent, Confirm: confirmed(req.Body.Confirm)})
+	got, err := f.b.deps.Folders.UpdateFolder(ctx, rcFrom(ctx), req.Uid, core.FolderChange{Title: req.Body.Title, Parent: req.Body.Parent, Confirm: confirmed(req.Body.Confirm), Shares: req.Body.Shares})
 	if err != nil {
 		return f.b.fail(ctx, "update_folder", err, nil), nil
 	}
@@ -134,7 +140,7 @@ func (f *folders) MoveBoard(ctx context.Context, req api.MoveBoardRequestObject)
 	if !uidPattern.MatchString(req.Body.Folder) {
 		return folderRefusal(&core.FolderError{Pointer: "/folder", Key: core.BoardFolderUnknown}), nil
 	}
-	if err := f.b.deps.Folders.MoveBoard(ctx, rcFrom(ctx), req.Uid, core.BoardMove{Folder: req.Body.Folder, Confirm: confirmed(req.Body.Confirm)}); err != nil {
+	if err := f.b.deps.Folders.MoveBoard(ctx, rcFrom(ctx), req.Uid, core.BoardMove{Folder: req.Body.Folder, Confirm: confirmed(req.Body.Confirm), Shares: req.Body.Shares}); err != nil {
 		return f.b.fail(ctx, "move_board", err, nil), nil
 	}
 	return api.MoveBoard204Response{}, nil

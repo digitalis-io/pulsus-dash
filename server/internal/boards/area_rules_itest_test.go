@@ -514,12 +514,15 @@ func TestAreaConfirm(t *testing.T) {
 			if _, err := s.UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &personal, Confirm: true}); err != nil {
 				t.Errorf("the confirmed move: %v", err)
 			}
-			// Inside Personal and back nothing is asked, once people sign in too.
+			// Inside Personal nothing is asked, once people sign in too; back by the number of its boards (TestAreaShare).
 			svc(all, false)
 			inner := e.folder(t, "Inner", personal)
-			for _, to := range []string{inner, personal, root} {
-				if _, err := svc(all, true).UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &to}); err != nil {
-					t.Errorf("from Personal to %s: %v", to, err)
+			for _, x := range []struct {
+				to string
+				n  *int64
+			}{{inner, nil}, {personal, nil}, {root, shows(3)}} {
+				if _, err := svc(all, true).UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &x.to, Shares: x.n}); err != nil {
+					t.Errorf("from Personal to %s: %v", x.to, err)
 				}
 			}
 		})
