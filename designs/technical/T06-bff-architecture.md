@@ -766,8 +766,8 @@ until then, and a new one starts with it on unless `bootstrap.sign_in` is false.
 `pulsus_pat_…` (a person's). It is checked whether sign-in is on or off, and acts as its owner with the lower of the owner's role now and its own. Whatever else
 holds or looks like such a token is 401 `token.invalid`, never the local principal; `Basic`, JWTs and a browser's opaque bearer are ignored, as proxies add them. Its first look-ups hold an eighth of the
 connection pool, 1 to 4 places, and one more is kept for tokens that are known. An answer holds 2 s, and 60 only while the database doesn't answer. One token has 20 requests at once and 10 live feeds, and all
-together half of a tenant's query places. Service accounts and tokens are managed under `/api/dash/v1/service-accounts`, `/tokens` and `/me/tokens`, by signed-in people only. Every new token, and whatever
-makes somebody an administrator, needs the caller's own password.
+together half of a tenant's query places. Service accounts and tokens are managed under `/api/dash/v1/service-accounts`, `/tokens` and `/me/tokens`, by signed-in people only. The caller's own password is
+needed for every new token, and for whatever gives somebody else access or more of it, or takes an administrator's away.
 
 **In the browser (#60 part C).** A page load without a session is answered with the sign-in page at its own address, so there is no
 return address. An open page whose session has ended reloads, or, when it has unsaved changes, is covered by the sign-in form; what it

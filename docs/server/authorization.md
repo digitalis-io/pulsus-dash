@@ -25,7 +25,7 @@ organisation. A role the release doesn't know, or none, holds nothing.
 - `user.manage` covers [the users](authentication.md#the-users), the service accounts and everybody's tokens. Those routes also look the caller up in the transaction
   that writes: somebody who was demoted, disabled or given a temporary password is refused at once, whatever the session's memory says.
 
-- **The permission isn't enough to make somebody an administrator,** or to make a token: that needs the caller's [own password](authentication.md#the-own-password) too.
+- **The permission isn't enough to give somebody access or more of it, or to take an administrator's away:** that needs the caller's [own password](authentication.md#the-own-password) too.
 
 What each role is for, in an operator's words: [sign-in for operators](../operations/sign-in.md#roles).
 

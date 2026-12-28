@@ -85,14 +85,14 @@ password in its place.
 | Route | Body | Answers |
 |---|---|---|
 | `GET /api/dash/v1/users` | — | `{"items": […]}`, every user by e-mail, disabled ones too |
-| `POST /api/dash/v1/users` | `{"email", "name", "role", "password"?}` | 201 `{"user", "temporaryPassword"}` |
+| `POST /api/dash/v1/users` | `{"email", "name", "role", "password"}` | 201 `{"user", "temporaryPassword"}` |
 | `PATCH /api/dash/v1/users/{id}` | `{"name"?, "role"?, "active"?, "password"?}` | 200, the user after it |
-| `POST /api/dash/v1/users/{id}/password` | none, or `{"password"}` | 200 `{"user", "temporaryPassword", "madeTokens"?}`: the live tokens that this person made for service accounts, which go on |
+| `POST /api/dash/v1/users/{id}/password` | `{"password"}` | 200 `{"user", "temporaryPassword", "madeTokens"?}`: the live tokens that this person made for service accounts, which go on |
 | `POST /api/dash/v1/users/{id}/boards/share` | none | 200 `{"user", "boards", "folder"?, "title"?}`: the Personal area of a disabled user is one folder in Shared now |
 | `DELETE /api/dash/v1/users/{id}/boards` | none | 200 `{"user", "boards"}`: what was in it is deleted |
 
 A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporary` or `expired`), `temporaryUntil`, `createdAt`,
-`lastSignInAt`, `personalBoards` (how many, absent for none), `etag`, and `kept`: why the caller can't take this user's access away, `last_admin` or `self`.
+`lastSignInAt`, `personalBoards` (how many, absent for none), `passwordResetAt` and `resetWhileAway` (below), `etag`, and `kept`: why the caller can't take this user's access away, `last_admin` or `self`.
 
 | Refusal | Status | `hint.reason` |
 |---|---|---|
@@ -111,6 +111,8 @@ A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporar
   make an account for the day it is turned on.
 - **A temporary password is in one answer** (`no-store`). The database has its hash; no log, audit event or later answer has it. Lost, it is
   replaced by another.
+- **A password that somebody else gave is told.** `passwordResetAt` is the last time, and `resetWhileAway` that it was while the user was disabled, as they are now, or since they were last an administrator, which they aren't now. The page says so before they get
+  access back. Both come from the audit log (`user.password_reset`, `user.update`) and go back as far as it does.
 - **Two administrators.** Changes of users go one at a time in an organisation (an advisory lock), and each holds the rows of all active administrators, then the user's. So two who take each
   other out at once can't both succeed (`TestAdminsAgainstEachOther`), and of two changes to one user the second gets `users.changed`
   (`TestEditUserStale`). The `etag` moves with a new temporary password too, and when its owner replaces it by their own.
@@ -125,21 +127,35 @@ A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporar
 
 ## The own password
 
-**A stolen session mustn't lead to access that outlasts it.** So a caller gives their own password again (`password` in the body) for:
+**The own password is asked for whatever gives somebody else access or more of it, or takes an administrator's away** (`password` in the body).
 
-- any access token, for a service account or for themselves;
-- whatever leaves somebody else with an administrator's access who had none: adding one, another role, enabling one; raising a service account that has a live token with the role `admin`;
-- a new temporary password for an active administrator.
+| Asked | Free |
+|---|---|
+| Every invitation, whatever the role | A name |
+| A new password for somebody else, active or not | |
+| Enabling anybody; a higher role, for a disabled person too | Disabling anybody who is no administrator; a lower role for them |
+| Lowering or disabling an administrator | |
+| Every new access token, one's own too | Revoking a token |
+| Enabling a service account or raising its role, when a live token of it may do more by that | Any other change of a service account: without a token it can do nothing |
+| | The boards of somebody who left, which have a confirmation of their own |
 
-**The rule stands in one place,** `Service.changing` (`auth/own.go`), through which every change of users, service accounts and tokens goes. It reads who has an administrator's access before and after the change, in the same transaction, and
-takes the change back with `ErrPasswordRequired` when somebody was added. So it goes by what a change does, and a new route can't forget it. `TestOwnPasswordForAdministrators` has a table of all these routes; one
+**Why taking away counts:** whoever finds an administrator disabled, or an Editor, gives them their access back. Somebody with a stolen session could take it away, get a password for them, and wait (`TestStolenSessionWaitsForRepair`).
+
+**The rule stands in one place,** `Service.changing` (`auth/own.go`), through which every change of users, service accounts and tokens goes. It reads what everybody may do before and after the change, in the same transaction, and
+takes the change back with `ErrPasswordRequired`. So it goes by what a change does, and a new route can't forget it. `TestOwnPassword` runs every such route with each role and state before and after; one
 that is missing there fails it. Commands on the server aren't asked: whoever runs one has the database.
+
+**What it doesn't do.** Whoever has an administrator's session, and not the password, can still do for as long as it lasts what the right column says, and all that a role allows elsewhere: change boards, rules and contact points, disable people who are no
+administrators, revoke tokens. Those changes stay. The audit log has them, with the user and the request. Signing out everywhere, or a new password, ends the session. And a server of the release before asks for nothing, for as long as one still runs beside this release.
 
 **The password is an attempt like a sign-in** (`Service.proven`): the same gate, places and [counters](#counting-guesses), whichever route it comes by. A thief without the browser's second cookie has a stranger's five guesses for each address, and the
 owner goes on in their own browser (`TestStolenSessionGuesses`). What else is wrong with the request is said first where it needs no database. Its version is compared again when the change is written, under the lock of the user's row: changed meanwhile, or
 the user disabled, nothing is made (`TestPasswordChangedMeanwhile`). A password that is sent where none is needed is checked all the same.
 
-A page of the release before gets the 400 without a field to type into: it says "That didn't work. Try again.", keeps what was typed, and works after a reload.
+A page of the release before gets the 400 without a field to type into: it says "That didn't work. Try again." and keeps what was typed. That goes for adding users and new passwords too, until it is loaded again.
+
+**The field on the page** has `autocomplete="new-password"` and nothing that says whose password it is. It is there to prove that the person is, and browsers offer no saved password for that value, while they ignore `off` on a password field. What a password manager does
+is its own affair.
 
 ## Passwords
 
@@ -259,7 +275,7 @@ records have `token_id`; `token_refused` comes at most once a minute for each ad
 **What isn't recognised** is as if it weren't there: a secret without its prefix behind another scheme, a prefix encoded twice, base64 in another header, an empty `Authorization`, and a token in the query of a browser's request.
 While sign-in is off that is the local principal, as for whoever sends nothing. `X-Pulsus-User` is what refuses it.
 
-**Names** of accounts and tokens refuse what people's names refuse. `nameKey` makes an account's name comparable: without case, width, composition and extra blanks. The unique index and the look-up go by it, so a name
+**Names** of accounts and tokens refuse what people's names refuse: characters that don't print, and a name in which nothing shows (Hangul fillers, the empty Braille pattern). `nameKey` makes an account's name comparable: without case, width, composition and extra blanks. The unique index and the look-up go by it, so a name
 means one account or none.
 
 **Making one** (`addToken`) needs every live node to have the capability `api_tokens_v1`: an older one ignores tokens. For a service account `admins` lets only a command or an able administrator without a token do it; for themselves
@@ -271,7 +287,7 @@ anybody may who is signed in. Both give their [own password](#the-own-password).
 
 | Route | Who | Body | Answers |
 |---|---|---|---|
-| `GET /api/dash/v1/service-accounts`, `?name=` | `user.manage` | — | `{"items": […]}`; with `name` the one that has it, or none |
+| `GET /api/dash/v1/service-accounts`, `?name=` | `user.manage` | — | `{"items": […]}`; with `name` the one that has it, or none. A name that no account can have, and any other parameter, is 400: a program mustn't take the whole list for what it looked for |
 | `POST /api/dash/v1/service-accounts` | `user.manage` | `{"name", "role"}` | 201, the account, `ETag`, `Location` |
 | `GET`, `PATCH /api/dash/v1/service-accounts/{id}` | `user.manage` | `{"name"?, "role"?, "active"?, "password"?}` with `If-Match` | 200, the account, `ETag` |
 | `POST /api/dash/v1/service-accounts/{id}/tokens` | `user.manage` | `{"name", "role", "expiresInDays"?, "password"}` | 201 `{"token", "secret"}` |

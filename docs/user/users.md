@@ -21,20 +21,29 @@ nothing by itself: at their first sign-in they choose a password of their own. I
 | Edit… | Another name or role. A role holds at once, on pages that are open too |
 | New temporary password… | For somebody who has forgotten theirs. The old one stops working and they are signed out everywhere |
 | Disable… | They are signed out everywhere and can't sign in. Their boards, rules and history stay. Users aren't deleted. For their personal boards see [below](#the-boards-of-somebody-who-left) |
-| Enable… | They can sign in again, with the role and the password from before |
+| Enable… | They can sign in again, with the role from before. The dialog says with which password |
 
 On other servers of the same installation all this holds within 2 seconds.
 
 ## When it asks for your password
 
-The dialog asks for **your own password** before it
+The dialog asks for **your own password** whenever somebody gets access or more of it, or an administrator loses theirs:
 
-- adds an administrator, or makes somebody one,
-- enables somebody who is an administrator,
-- gives an administrator a new temporary password.
+- adding somebody, and enabling somebody,
+- a higher role,
+- a new temporary password,
+- a lower role for an administrator, or disabling one.
 
-So nobody who finds your browser open, or has stolen your session, can make themselves an administrator for good. The field shows once you choose the role Admin. Wrong passwords count like failed sign-ins: after a few you
-have to wait. For everything else you aren't asked.
+For another name, a lower role or disabling anybody else you aren't asked. The field asks for the password itself, and your browser isn't meant to fill it in: it shows that it is you who sits there. So somebody who finds your
+browser open, or has stolen your session, but doesn't know your password can't give themselves or others access. What your role allows otherwise they can do until the session ends: if that may have
+happened, change your password, which ends it everywhere, and have the audit log looked through.
+
+Wrong passwords count like failed sign-ins: after a few you have to wait.
+
+## When a password was replaced
+
+Below somebody's status the list says when somebody else last gave them a new password. **Before you give access back, read what the dialog says.** If a password was replaced while the person was disabled, or since they were last an administrator, it says so,
+and when. Whoever did that may be the one who has it now. If you didn't expect it, don't go on: ask the person, and give them a new temporary password yourself.
 
 ## The boards of somebody who left
 

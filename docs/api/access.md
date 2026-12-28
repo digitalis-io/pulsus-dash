@@ -233,9 +233,9 @@ me -X PATCH "$PULSUSIX/api/dash/v1/service-accounts/$ACCOUNT" -H "If-Match: \"$E
 |---|---|
 | Create | `POST`. The answer has `id` and `etag`; `Location` is its address |
 | Read | `GET` by id. 404: it never was there |
-| Find it by name (import) | `GET …?name=`: one item or none |
+| Find it by name (import) | `GET …?name=`: one item or none. 400 for a name that no account can have, and for any other parameter |
 | Update | `PATCH` with `If-Match` |
-| Delete | **There is no deletion.** `PATCH` with `{"active": false}`. The account stays, so that boards and the audit log keep its name, and **the name stays taken** |
+| Delete | **There is no deletion.** So a destroy disables: `PATCH` with `{"active": false}`. The account stays, so that boards and the audit log keep its name, and **the name stays taken** |
 | Create it again after that | `POST` answers 409 `service_accounts.exists`, with the disabled account as `current`. Enable that one: `PATCH` its `id` with its `etag` and `{"active": true}`, and the role you want. Its old tokens stay ended |
 | A token | It can't be changed: make a second one, then revoke the first. After a request without an answer look in the list for its name, revoke that one and make another: its secret is lost |
 
@@ -254,8 +254,8 @@ me -X PATCH "$PULSUSIX/api/dash/v1/service-accounts/$ACCOUNT" -H "If-Match: \"$E
 | 428 | none | `If-Match` is missing |
 | 429 | `sign_in.throttled` | Too many wrong passwords. Wait for `Retry-After` seconds |
 
-**Your password is also asked for when you make a service account an administrator while it has a live token with the role `admin`:** send it as `password` in the `PATCH`.
-The same goes for [people](../user/users.md#when-it-asks-for-your-password): add an administrator, make somebody one, enable one, or give one a new password.
+**A `PATCH` needs your password too, as `password`, when a live token of the account may do more by it:** with a higher role. The same goes for whatever gives [people](../user/users.md#when-it-asks-for-your-password)
+access or more of it, or takes an administrator's away: adding or enabling somebody, a higher role, a new password.
 
 ### A token of your own
 
