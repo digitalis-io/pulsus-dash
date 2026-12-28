@@ -189,7 +189,7 @@ the unfiltered list neither loads nor protects, and its input is off.
 | tail | page 0 failed, or the tail failed | Could not load log lines. + Retry |
 | tail | loading | Loading more lines… |
 | tail | drift | These lines changed since they were loaded. + Run again (`onRerun`) |
-| tail | at the end | No log lines in this time range (0 entries), else End of results |
+| tail | at the end | End of results; nothing with 0 entries: the list then says "No data", "No log lines in this time range" in its middle (`kit/NoData.tsx`, #888) |
 | tail | otherwise | Load more lines |
 | head (an evicted head) | loading / failed / drift / idle | Loading earlier lines… / Could not load log lines. + Retry / the drift notice + Run again / Load earlier lines |
 

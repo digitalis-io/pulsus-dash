@@ -29,6 +29,26 @@
   min-height: 0;
 }
 
+/* "No data" (#888) over the empty list, which keeps the focus and the keys. */
+.noData {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Nothing to scroll or map. */
+.root[data-empty] .body > [data-log-minimap],
+.root[data-empty] .body > [data-log-scrollbar] {
+  visibility: hidden;
+}
+
+/* In a low panel (its body is the size container) the tools would take the room of the text. */
+@container (height < 200px) {
+  .root[data-empty] .toolbar {
+    display: none;
+  }
+}
+
 /* Under Patterns the lists keep their layout and scroll position, unseen and inert (#376). */
 .lists[inert] {
   visibility: hidden;

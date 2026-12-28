@@ -197,7 +197,8 @@ export function tailSentinel(pager: LogPager, s: LogPagerState, onRerun: () => v
       </>
     );
   }
-  if (s.atEnd) return s.total === 0 ? t('logs.empty') : t('logs.end');
+  // Nothing in the range: the list says so in its middle (`NoData`, #888).
+  if (s.atEnd) return s.total === 0 ? null : t('logs.end');
   return <Button onPress={() => void pager.loadTail()}>{t('logs.loadMore')}</Button>;
 }
 

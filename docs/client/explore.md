@@ -156,6 +156,12 @@ heatmap it is the count unit.
 | stat    | the series (or the isolated one)                                                                                                                            | the scalar                                                 | notice `string` |
 | heatmap | `histogramBuckets`, or notice `noBuckets` when it is null                                                                                                   | notice `noBuckets`                                         | notice `string` |
 
+An answer with no series is notice `noData` on every kind (#888; an alert's chart asks for `emptyAxes`).
+The page shows it, and a line or bars without a finite value, as `NothingToDraw`: "No data" in a box as
+high as a chart. Only when `ExploreRun.settled` (`LogsVolume.settled`, the log metric card's
+`settled`): a whole answer to what is asked now, or a refresh of it is out, and nothing failed. Else
+it reads "Loading" while a request is out, and is blank on an error, which the status line tells.
+
 **Bars grid.** Bars need every series on the same timestamps. A range result already is; the
 series of an instant result can each have their own. `commonGrid(series)` then puts every series
 on the sorted union of all timestamps, with NaN (a gap) where a series has no sample. Line and stat

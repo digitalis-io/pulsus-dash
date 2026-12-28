@@ -16,7 +16,7 @@ import type { FrameData, SeriesFrame } from '../data/frames';
 import type { Diagnostic } from '../editor/lang/types';
 import type { HistogramSpec, TimeWindow, VisSpec } from '../engine/api';
 import type { HistogramOptions } from '../vis/transforms/histogram';
-import { volumePlan } from '../explore/logsRun';
+import { emptyVolume, volumePlan } from '../explore/logsRun';
 import { seriesRows, type SeriesRow } from '../explore/seriesRows';
 import { errorView, refusalText } from '../explore/statusText';
 import { t } from '../i18n/t';
@@ -32,6 +32,7 @@ import { barchartModel, type BarchartModel } from '../vis/barchart';
 import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
 import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
+import { noDataDetail, noDataOf, type NoDataReason } from '../vis/noData';
 import { statPlan, type StatPlan } from '../vis/stat';
 import {
   hasOwnStyles,
@@ -50,8 +51,10 @@ import { stateOptions } from '../vis/valueMappings';
 import type { DedupeMode } from '../logs/dedupe';
 import type { LogPager, LogPagerState } from '../logs/logPager';
 import type { LogMode } from '../logs/patternMode';
+import { isAnswered } from './isAnswered';
 import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
+import { tp } from './t';
 import { histogramOptions } from './options';
 import { axisSpecs } from './axes';
 import { fieldsActive, type FieldSources } from '../vis/fields';
@@ -108,6 +111,10 @@ export interface PanelOutcome {
   readonly rank?: 0 | 1;
   /** A line frame fades from the rank 0 fill it replaces (Part B §4.3, ADR-0039). */
   readonly transition?: 'crossfade';
+  /** Requests for the window are still out (a fill, or a merge with one): nothing in it is not yet "No data" (#888). */
+  readonly partial?: true;
+  /** A merge without the single values (scalars, strings) that some of its queries answered (#888). */
+  readonly leftOut?: true;
   /** Store-backed: the visible part's identity (`Assembled.vsig`). */
   readonly vsig?: string;
   /**
@@ -161,7 +168,15 @@ export interface Resolved {
 }
 
 export type PanelView =
-  | { readonly kind: 'message'; readonly state: PanelState; readonly text: string }
+  | {
+      readonly kind: 'message';
+      readonly state: PanelState;
+      readonly text: string;
+      /** `noData`: the smaller line under the text; absent: none. */
+      readonly detail?: string;
+      /** `noData`: a stat's own text for no value, as large as one. */
+      readonly large?: true;
+    }
   | { readonly kind: 'loading' }
   | { readonly kind: 'stream'; readonly stream: PanelStream & { readonly pager: LogPager } }
   | {
@@ -225,12 +240,20 @@ export type PanelView =
       readonly lang: 'promql' | 'logql';
     }
   /** A geomap panel (plan #234 Part 3 §4.7): its host plans the run, loading and error included. */
-  | { readonly kind: 'geomap' }
+  | {
+      readonly kind: 'geomap';
+      /** Its map is up and the complete answer has no series (#888). */
+      readonly noData?: true;
+    }
   /**
    * A table panel (#414, T22 §4.7): its body builds the model from each ref's own run (the join
    * needs them apart), loading and error included.
    */
-  | { readonly kind: 'table' }
+  | {
+      readonly kind: 'table';
+      /** The complete answer has no rows (#888). */
+      readonly noData?: true;
+    }
   /**
    * A saved histogram (#208, T21 §5): its series go to the panel's worker with the options
    * (T21-016); `data-panel-state` `frame`.
@@ -274,13 +297,15 @@ export type PanelState =
   | 'refused'
   | 'langFailed'
   | 'noBuckets'
+  /** The complete answer has nothing to draw (#888, VIZ-151). */
+  | 'noData'
   | 'tooManyTimestamps'
   | 'string'
   /** A multi-query panel's expression that does not expand (#204, T07 §4.14 v1). */
   | 'expression'
   /** A multi-query LogQL Auto panel with a log-lines answer: lines are not overlaid (#204). */
   | 'logLines'
-  /** A histogram over a scalar answer: it bins series values only (T21-012). */
+  /** A histogram over a scalar answer (it bins series values only, T21-012), or a merge of single values. */
   | 'notSeries';
 
 /** The head: indices 0–7 (through `kind`). */
@@ -333,6 +358,11 @@ export function sameExceptWindow(a: readonly unknown[], b: readonly unknown[]): 
   return true;
 }
 
+/** What a panel asks, but for the moment (`data/answered.ts`): the key's head and the range as written. */
+export function panelQuestion(key: readonly unknown[], range: string): string {
+  return JSON.stringify([key.slice(0, PANEL_KEY_HEAD), range]);
+}
+
 /** Equal length and `===` per element. */
 export function sameKey(a: readonly unknown[], b: readonly unknown[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
@@ -367,16 +397,17 @@ function cachedPlan(
   title: string,
   isolatedKey: string | null = null,
   perStep = false,
+  emptyAxes = false,
 ): FramePlan {
   let byVis = plans.get(r);
   if (byVis === undefined) {
     byVis = new Map();
     plans.set(r, byVis);
   }
-  const k = `${vis}|${JSON.stringify(units)}|${isolatedKey ?? ''}|${String(perStep)}`;
+  const k = `${vis}|${JSON.stringify(units)}|${isolatedKey ?? ''}|${String(perStep)}|${String(emptyAxes)}`;
   let plan = byVis.get(k);
   if (plan === undefined) {
-    plan = framePlan(vis, r, { isolatedKey, title: '', units, perStep });
+    plan = framePlan(vis, r, { isolatedKey, title: '', units, perStep, emptyAxes });
     byVis.set(k, plan);
   }
   return plan.spec === null ? plan : { ...plan, spec: { ...plan.spec, title } };
@@ -616,7 +647,7 @@ export function expressionText(run: Pick<PanelRun, 'expression'>): string {
   }
 }
 
-const message = (state: PanelState, text: string): PanelView => ({
+const message = (state: PanelState, text: string): Extract<PanelView, { kind: 'message' }> => ({
   kind: 'message',
   state,
   text,
@@ -624,7 +655,8 @@ const message = (state: PanelState, text: string): PanelView => ({
 
 /**
  * A series result drawn as a line or bars with a panel's vis (its unit, style, axes, fields and
- * display thresholds), as the panel would draw it: the backtest chart (#673 §4.2a).
+ * display thresholds), as the panel would draw it: the backtest chart (#673 §4.2a). It has its axes
+ * without a series too: the rule's lines and lanes stand on them.
  */
 export function seriesFrameView(
   kind: 'line' | 'bars',
@@ -632,7 +664,34 @@ export function seriesFrameView(
   panelVis: DataPanelSpec['vis'],
   title: string,
 ): PanelView {
-  return frameView(kind, r, false, panelVis, title);
+  return frameView(kind, r, false, panelVis, title, undefined, undefined, false, true);
+}
+
+const stringView = (value: string): PanelView =>
+  message('string', t('explore.result.string', { value }));
+
+/** Several queries that all answer single values, which the overlay leaves out: not "No data". */
+const singleValues = (): PanelView => message('notSeries', tp('panel.singleValues'));
+
+/** "No data" (#888, VIZ-151), or the panel's own text for no value when there is no series at all. */
+function noDataView(why: NoDataReason, panelVis: DataPanelSpec['vis']): PanelView {
+  const own = panelVis.fields?.defaults?.noValue?.trim() ?? '';
+  if (why === 'series' && own !== '') {
+    return { ...message('noData', own), ...(panelVis.kind === 'stat' ? { large: true } : {}) };
+  }
+  return { ...message('noData', tp('panel.noData')), detail: noDataDetail(why) };
+}
+
+/** What `r` drawn as `vis` shows when it has nothing to draw: "No data" once answered; else null. */
+function emptyView(
+  vis: DataPanelSpec['vis']['kind'],
+  r: ExploreResult,
+  answered: boolean,
+  panelVis: DataPanelSpec['vis'],
+): PanelView | null {
+  const why = noDataOf(vis, r);
+  if (why === null) return null;
+  return answered ? noDataView(why, panelVis) : { kind: 'loading' };
 }
 
 /**
@@ -648,6 +707,7 @@ function frameView(
   baseline?: Baseline,
   sources: FieldSources = defaultSources(rateApplied),
   perStep = false,
+  emptyAxes = false,
 ): PanelView {
   const units = panelUnits(panelVis, chosen, rateApplied);
   // A line's display names (#421, T28-006): the frame is planned from the renamed input.
@@ -656,12 +716,13 @@ function frameView(
   if ((chosen === 'gauge' || chosen === 'bullet') && r.kind !== 'string') {
     return gaugeView(chosen, r, units, panelVis, title, baseline);
   }
-  // A stat of series or a scalar is its tiles (ADR-0051, #174); no series keeps the empty frame.
+  // A stat of series or a scalar is its tiles (ADR-0051, #174).
   if (chosen === 'stat' && (r.kind === 'scalar' || (r.kind === 'series' && r.series.length > 0))) {
     return statView(r, units, panelVis, title, baseline, sources);
   }
   const covers = chosen === 'stateTimeline' && (perStep || rateApplied);
-  const plan = cachedPlan(chosen, r, units, title, null, covers);
+  const plan = cachedPlan(chosen, r, units, title, null, covers, emptyAxes);
+  if (plan.notice === 'noData') return noDataView('series', panelVis);
   if (plan.notice === 'noBuckets') return message('noBuckets', t('explore.vis.noBuckets'));
   if (plan.notice === 'tooManyTimestamps') {
     return message('tooManyTimestamps', t('explore.vis.tooManyTimestamps'));
@@ -898,6 +959,11 @@ function streamView(s: PanelStream, panelVis: DataPanelSpec['vis'], title: strin
   if (state.phase === 'series' && state.series !== null) {
     if (panelVis.kind === 'logs') return message('logs', t('panel.noVis'));
     const r = streamResult(state.series);
+    // Any kind but these is a line (below).
+    const vis = panelVis.kind;
+    const own = vis === 'pie' || vis === 'barchart' || vis === 'bargauge';
+    const nothing = emptyView(own ? vis : 'line', r, true, panelVis);
+    if (nothing !== null) return nothing;
     if (panelVis.kind === 'pie' && r.kind !== 'string') {
       return pieView(r, { title, rateApplied: false, panelVis, lang: 'logql' });
     }
@@ -1160,7 +1226,13 @@ function viewOf(
   // values to place.
   if (vis === 'geomap' || vis === 'table') {
     const streams = run.outcome?.logKind === 'streams' || run.stream?.state?.phase === 'streams';
-    return streams ? message('notMetric', t('panel.logs.notMetric')) : { kind: vis };
+    if (streams) return message('notMetric', t('panel.logs.notMetric'));
+    const o = run.error === null ? run.outcome : null;
+    if (o?.result.kind === 'string') return stringView(o.result.value);
+    const none = o !== null && isAnswered(run) && noDataOf(vis, o.result) !== null;
+    // A table joins the queries' own answers; a map places the merge.
+    if (none && o.leftOut === true && vis === 'geomap') return singleValues();
+    return none && o.leftOut !== true ? { kind: vis, noData: true } : { kind: vis };
   }
   if (run.error !== null) {
     const ev = errorView(run.error, run.diagnostics) ?? { text: t('error.generic'), narrow: false };
@@ -1178,6 +1250,9 @@ function viewOf(
   if (o.logKind === 'streams') {
     if (vis !== 'bars' || o.volume === undefined) {
       return message('notMetric', t('panel.logs.notMetric'));
+    }
+    if (emptyVolume(o.volume)) {
+      return isAnswered(run) ? noDataView('series', panelVis) : { kind: 'loading' };
     }
     let plan = volumePlans.get(o.volume);
     if (plan === undefined) {
@@ -1200,7 +1275,11 @@ function viewOf(
       volume: true,
     };
   }
-  if (r.kind === 'string') return message('string', t('explore.result.string', { value: r.value }));
+  if (r.kind === 'string') return stringView(r.value);
+  const answered = isAnswered(run);
+  if (answered && o.leftOut === true && noDataOf(vis, r) === 'series') return singleValues();
+  const nothing = emptyView(vis, r, answered, panelVis);
+  if (nothing !== null) return nothing;
   // A saved histogram (#208, T21 §5): its series go to the panel's worker (T21-016).
   if (vis === 'histogram') {
     return histogramView(r, {
@@ -1257,6 +1336,9 @@ function viewOf(
   // A LogQL metric answer on Auto is a line, as on the stream path (`streamView`; #204's merge).
   const saved = vis === 'auto' && o.logKind === 'series' ? 'line' : vis === 'logs' ? 'auto' : vis;
   const chosen = chooseVis(saved, auto) ?? 'line';
+  // By the visible result, not the held span: the axes are the window's.
+  const bare = emptyView(chosen, r, answered, panelVis);
+  if (bare !== null) return bare;
   const sources = o.sources ?? defaultSources(o.planned.rateApplied);
   const input = chosen === 'line' && o.held !== undefined ? o.held : r;
   const v = frameView(

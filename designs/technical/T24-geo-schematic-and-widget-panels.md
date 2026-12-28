@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.54-rc · 2026-12-27 |
+| **Version** | 1.55-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1214,7 +1214,7 @@ a usable value (a missing, b infinite, c out of range)`.
 | invalid | "Invalid map data (‹detail›)" | none | disabled | null | `unavailable` | the status | the text |
 | mapDataUnavailable | "Map data unavailable" + Show table | none | every row | T24-094 | the parts | Show table | the text |
 | tooSmall | "Too small to show a map: ‹N› series" + Show table | none | every row (or the header) | T24-094 | the parts | Show table | the text |
-| empty | the basemap + "No series in this window" | `<p tabIndex=-1>` | the header | null | `100 %` | the `<p>` | the text |
+| empty | the basemap + "No data" (VIZ-151), or "Loading…" while it answers an older question | none | the header | null | `100 %` | the line (`tabIndex=-1`, no live region) | the text |
 | noneShown | the basemap + "No series could be placed: ‹parts›" + Show table | the `<p>` | every row | T24-094 | the parts | the `<p>` | the text |
 | ok | the marks | T24-093 | every row | T24-094 | the parts or `100 %` | the first item (or the placeholder) | "‹n› marks" |
 | refetch ok / failed | new / kept | repaired / kept | new / kept | new / kept | new / `… · stale (HH:mm:ss)` | repaired / the same | the removal / "Couldn't refresh" |
@@ -3326,3 +3326,4 @@ None.
 | 1.52-rc | 2026-12-25 | #769: §5.14 a map that failed to load keeps Retry after a second failure, beside Reload the page |
 | 1.53-rc | 2026-12-26 | #565 part B: §5.0 gains the series-style version, v34; the pending versions are the next free from v35 |
 | 1.54-rc | 2026-12-27 | §5.0 gains the pie-style version, v35 ([T22](T22-value-categorical-and-table-panels.md) §6.5.3); the pending versions are the next free from v36 |
+| 1.55-rc | 2026-12-27 | #888: the empty state says "No data" (VIZ-151) |

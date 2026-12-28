@@ -48,6 +48,7 @@ export function outcomeOf(
     held: fromRange(a.held),
     fit: a.fit,
     vsig: a.vsig,
+    ...(a.partial === true ? { partial: true as const } : {}),
     ...(transition === undefined ? {} : { transition }),
   };
   byFade.set(fk, o);

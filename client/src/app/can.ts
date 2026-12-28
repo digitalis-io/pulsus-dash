@@ -1,15 +1,18 @@
 /** What the user's role allows (#60, ADR-0089). The server decides; here it only shows what it would refuse. */
 import { createContext, useContext } from 'react';
 
-export type Permission =
-  | 'board.write'
-  | 'alert.rule.write'
-  | 'alert.ack'
-  | 'alert.contact.read'
-  | 'alert.contact.write'
-  | 'alert.policy.read'
-  | 'alert.policy.write'
-  | 'user.manage';
+export const PERMISSIONS = [
+  'board.write',
+  'alert.rule.write',
+  'alert.ack',
+  'alert.contact.read',
+  'alert.contact.write',
+  'alert.policy.read',
+  'alert.policy.write',
+  'user.manage',
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
 
 /** What the session's user holds. Undefined allows all: sign-in is off, or the server doesn't say. */
 export type Held = readonly string[] | undefined;

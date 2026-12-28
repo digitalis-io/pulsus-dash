@@ -12,6 +12,7 @@
 import { useCallback, useContext, useMemo, useState, type JSX } from 'react';
 import type { DataPanelSpec } from '../../api/types';
 import { panelQueries, type QueryRef } from '../../boards/panelQueries';
+import { isAnswered } from '../../boards/isAnswered';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { TablePanel } from '../../charts/table/TablePanel';
 import { errorView } from '../../explore/statusText';
@@ -20,6 +21,7 @@ import { useInspector, useSelection } from '../../inspector/host';
 import type { InspectorTarget, Selection } from '../../inspector/types';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
+import { NoData } from '../../kit/NoData';
 import { useTimeContext } from '../../state/useTimeContext';
 import { tableModel, type RefResult } from '../../vis/table/model';
 import { tableRowTarget } from '../../vis/table/rowTarget';
@@ -208,8 +210,18 @@ export function TablePanelBody({
       </EmptyState>
     );
   }
-  if (loading && model.n === 0) {
-    return <p className={cx(styles['message'])}>{t('panel.loading')}</p>;
+  const text = results.map((r) => r.result).find((r) => r.kind === 'string');
+  if (model.n === 0) {
+    // Before any filter: a table whose filters hide every row keeps its grid, and its filters.
+    if (loading || refs.some((r) => r.run.blocked === null && !isAnswered(r.run))) {
+      return <p className={cx(styles['message'])}>{t('panel.loading')}</p>;
+    }
+    // A string is an answer, without a row.
+    return text === undefined ? (
+      <NoData />
+    ) : (
+      <p className={cx(styles['message'])}>{t('explore.result.string', { value: text.value })}</p>
+    );
   }
   return (
     <div className={cx(styles['tableBody'])} data-table-body="">

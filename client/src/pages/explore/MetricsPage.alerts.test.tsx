@@ -104,6 +104,22 @@ const layer = () => document.querySelector('[data-alert-layer]');
 const problemRows = () => bodyRows().filter((r) => r.textContent.includes('⚠'));
 
 describe('Explore › Metrics alerts', () => {
+  // #888: a healthy alert query (`x > 5`) mostly answers nothing. Its rules are shown all the same.
+  it('an answer without series keeps the badge and the list', async () => {
+    const api = new StubApi();
+    spyRange(api, [range([])]);
+    const spy = overlays(api);
+    openExplore(url(T), { api });
+    await ready();
+    await waitFor(() => {
+      expect(badge()).toHaveTextContent('● Firing');
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('No data')).toBeInTheDocument();
+    fireEvent.click(badge() as HTMLElement);
+    expect(await screen.findByText('checkout error rate')).toBeInTheDocument();
+  });
+
   it('no request per keystroke; one per shown query; hidden at once while another runs', async () => {
     const api = new StubApi();
     const calls = spyRange(api, [S1, HOLD]);

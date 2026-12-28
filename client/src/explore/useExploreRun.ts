@@ -22,6 +22,7 @@ import type { RunAt } from '../vis/useComparisonLayers';
 import { layerSeries } from '../boards/comparisonRun';
 import { useRangeStore } from '../data/useRangeStore';
 import { chunkable, earlierLoad, planRangeView } from '../boards/rangeView';
+import { useAnswers } from '../data/answered';
 import { isShown } from '../data/isShown';
 import { whenFree } from '../data/whenFree';
 import { StoreBypass, type Assembled, type RangeView } from '../data/rangeStore';
@@ -47,6 +48,8 @@ export interface RunOutcome {
   readonly result: ExploreResult;
   /** Through the range store (#304 Part B §2): the scope epoch it was assembled under. */
   readonly scope?: string;
+  /** As `PanelOutcome.partial`: a load that was let go with requests still out (#888). */
+  readonly partial?: true;
   readonly durationMs: number;
 }
 
@@ -66,6 +69,11 @@ export interface ExploreRun {
    * (#647: the alert overlays bind to it).
    */
   readonly current: boolean;
+  /**
+   * `shown` is a whole answer to the question asked now (`data/answered.ts`), or a refresh of it is
+   * out, and nothing failed: only then an empty one is "No data" (#888).
+   */
+  readonly settled: boolean;
   /** Aborts the key's request in flight, its first fetch included, then fetches again. */
   rerun(): void;
   /** #69 Part 1 §4.5: the range query at another window (the 3D comparison layers). */
@@ -94,6 +102,8 @@ export interface RunInput {
   readonly window: { readonly fromMs: number; readonly toMs: number };
   /** The window is one up to now (its `to` is `now`), however long ago that was (#857); absent = a fixed one. */
   readonly toNow?: boolean;
+  /** The range as written (`now-1h|now|UTC`): a refresh keeps it (#888); absent = the window's times. */
+  readonly range?: string;
   /** The clock anchor and the refresh epoch of the window (the range store's freshness, #304). */
   readonly anchorMs?: number;
   readonly epoch?: number;
@@ -278,6 +288,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
     result: asOf(fromRange(a.visible), toMs, toNow),
     durationMs,
     scope: view?.id.scope ?? '',
+    ...(a.partial === true ? { partial: true as const } : {}),
   });
 
   const query = useQuery({
@@ -412,6 +423,11 @@ export function useExploreRun(a: RunInput): ExploreRun {
   // Not while the store's view is behind (a same-key rerun or refresh before its refetch began).
   const current = held && shown === data && !fetchingNow && !behind && !query.isError;
 
+  const range = a.range ?? `${String(fromMs)}|${String(toMs)}`;
+  const question = JSON.stringify([tenant, q, kind, rate, rank, fJson, range]);
+  const answers = useAnswers(shown, held && shown === data && !query.isError, question);
+  const settled = answers && !query.isError && shown?.partial !== true;
+
   // #69 Part 1 §4.5: the range query at a shifted window: in the store's requests when the data on screen
   // came from it (#819; not by whether the store admits the view now), else one request, through the
   // page's scheduler.
@@ -463,9 +479,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
       error,
       fetching: query.isFetching,
       current,
+      settled,
       rerun,
       ...(runAt === undefined ? {} : { runAt, runScope }),
     }),
-    [kind, refusal, shown, error, query.isFetching, current, rerun, runAt, runScope],
+    [kind, refusal, shown, error, query.isFetching, current, settled, rerun, runAt, runScope],
   );
 }

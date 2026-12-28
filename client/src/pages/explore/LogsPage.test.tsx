@@ -649,3 +649,58 @@ describe('LogsPage results per filter set', () => {
     expect(frames()).toHaveLength(0);
   });
 });
+
+// #888 A3a (VIZ-151): the cards of an empty answer.
+describe('no data in Explore › Logs (#888)', () => {
+  const NONE = 'No dataNothing in this time range';
+  const said = (): string[] =>
+    [...document.querySelectorAll('[data-no-data]')].map((x) => x.textContent);
+
+  it('no lines and no volume: both say so, and a refresh keeps it', async () => {
+    const s = await opened('{app="a"}');
+    await waitFor(() => {
+      expect(s.volume).toHaveLength(1);
+    });
+    await s.volume[0]?.resolve({ ...volumeAnswer(), series: [] });
+    await s.logs[0]?.resolve(page([], null));
+    const both = [NONE, 'No dataNo log lines in this time range'];
+    expect(said()).toEqual(both);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(2);
+      expect(s.volume).toHaveLength(2);
+    });
+    await flush();
+    expect(said()).toEqual(both);
+  });
+
+  it('a metric without a number: a refresh keeps what it says', async () => {
+    const s = await opened('sum(count_over_time({app="a"}[1m]))');
+    const a = seriesAnswer();
+    const nan = {
+      ...a,
+      series: a.series.map((x) => ({ ...x, values: x.values.map(() => NaN) })),
+    };
+    await s.logs[0]?.resolve(nan);
+    const text = ['No dataThe series have no values in this time range'];
+    expect(said()).toEqual(text);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(2);
+    });
+    await flush();
+    expect(said()).toEqual(text);
+  });
+
+  it('a metric without series, then another query', async () => {
+    const s = await opened('sum(count_over_time({app="a"}[1m]))');
+    await s.logs[0]?.resolve({ ...seriesAnswer(), series: [] });
+    expect(said()).toEqual([NONE]);
+    await act(() => s.router.navigate(logsUrl('sum(count_over_time({app="b"}[1m]))')));
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(2);
+    });
+    await flush();
+    expect(said()).toEqual([]);
+  });
+});

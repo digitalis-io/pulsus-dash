@@ -10,6 +10,7 @@
  */
 import type { HistogramFrame, SourceGroup } from '../../data/frames';
 import { formatValue, type Unit } from '../../i18n/format';
+import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
 import type { TableView } from '../reduce';
 import { binLabels, ecdfAt, noneShownText, type HistogramResult } from './histogram';
@@ -128,7 +129,7 @@ export function noticeText(r: Exclude<HistogramResult, { kind: 'frame' }>, unit:
     case 'noneShown':
       return noneShownText(r.coverage, unit);
     case 'empty':
-      return t('hist.notice.empty');
+      return tp('panel.noData');
     case 'tooMany':
       return t('hist.notice.tooMany', { n: formatValue(r.samples, NONE) });
     case 'buckets':

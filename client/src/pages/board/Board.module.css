@@ -688,6 +688,7 @@
 .streamBody {
   height: 100%;
   min-height: 0;
+  container-type: size;
 }
 
 /* A geomap panel's body (plan #234 Part 3 §4.10): the lazy map fills it. */
