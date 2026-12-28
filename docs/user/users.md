@@ -42,7 +42,7 @@ Wrong passwords count like failed sign-ins: after a few you have to wait.
 
 ## When a password was replaced
 
-Below somebody's status the list says when somebody else last gave them a new password. **Before you give access back, read what the dialog says.** If a password was replaced while the person was disabled, or since they were last an administrator, it says so,
+Below somebody's status the list says when an administrator last gave them a new password, and whether it was you. It knows what the audit log still holds: no line doesn't prove that there was none, and for a time long ago the dialog may say nothing. **Before you give access back, read what the dialog says.** If a password was replaced while the person was disabled, or since they were last an administrator, it says so,
 and when. Whoever did that may be the one who has it now. If you didn't expect it, don't go on: ask the person, and give them a new temporary password yourself.
 
 ## The boards of somebody who left

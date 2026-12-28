@@ -35,6 +35,7 @@ type PartitionReport struct{ Created, Dropped, Horizon, Held, Busy int }
 // they are active. What it doesn't say is "" or nil.
 type UserEvent struct {
 	User             uuid.UUID
+	By               uuid.UUID // the user who did it, uuid.Nil for a command
 	At               time.Time
 	Reset            bool
 	OldRole, NewRole string
@@ -43,14 +44,16 @@ type UserEvent struct {
 
 // UserEvents lists them, the newest first, as far back as the audit log goes.
 func (t *OrgTx) UserEvents(ctx context.Context) ([]UserEvent, error) {
-	rows, err := t.tx.Query(ctx, `SELECT resource_id::uuid, at, action = 'user.password_reset', coalesce(diff->'role'->>0, ''), coalesce(diff->'role'->>1, ''), (diff->>'active')::boolean
+	rows, err := t.tx.Query(ctx, `SELECT resource_id::uuid, CASE WHEN actor_kind = 'user' THEN actor_id END, at, action = 'user.password_reset', coalesce(diff->'role'->>0, ''), coalesce(diff->'role'->>1, ''), (diff->>'active')::boolean
 		FROM audit_events WHERE org_id = $1 AND action IN ('user.password_reset', 'user.update') AND resource_kind = 'user' ORDER BY at DESC, id DESC`, pgUUID(t.org))
 	if err != nil {
 		return nil, fmt.Errorf("store: user events: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (UserEvent, error) {
 		var e UserEvent
-		err := r.Scan(&e.User, &e.At, &e.Reset, &e.OldRole, &e.NewRole, &e.Active)
+		var by pgtype.UUID
+		err := r.Scan(&e.User, &by, &e.At, &e.Reset, &e.OldRole, &e.NewRole, &e.Active)
+		e.By = uuid.UUID(by.Bytes)
 		return e, err
 	})
 	if err != nil {

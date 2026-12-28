@@ -93,10 +93,13 @@ export const usersMessages = {
   'users.enableTemporary':
     '{name} can sign in again as {role}, with a temporary password: the one they were given last. It is valid until {until}.',
   'users.enableReset':
-    'Their password was replaced by somebody else on {time}, while they were disabled or since they were last an administrator. Make sure that {name} has the new one, and nobody else.',
+    'Their password was replaced {by} on {time}, while they were disabled or since they were last an administrator. Make sure that {name} has the new one, and nobody else.',
   'users.resetWhileAway':
-    'Their password was replaced by somebody else on {time}, since they were last an administrator. Make sure that {name} has the new one, and nobody else.',
+    'Their password was replaced {by} on {time}, since they were last an administrator. Make sure that {name} has the new one, and nobody else.',
+  'users.bySomebody': 'by somebody else',
+  'users.byYou': 'by you',
   'users.wasResetAt': 'Password reset {time}',
+  'users.wasResetByYou': 'Password reset by you {time}',
   'users.enableNeeds':
     '{name} can sign in again as {role} once you have given them a new temporary password: theirs has expired.',
   'users.enableConfirm': 'Enable',

@@ -112,7 +112,7 @@ A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporar
 - **A temporary password is in one answer** (`no-store`). The database has its hash; no log, audit event or later answer has it. Lost, it is
   replaced by another.
 - **A password that somebody else gave is told.** `passwordResetAt` is the last time, and `resetWhileAway` that it was while the user was disabled, as they are now, or since they were last an administrator, which they aren't now. The page says so before they get
-  access back. Both come from the audit log (`user.password_reset`, `user.update`) and go back as far as it does.
+  access back. `resetByYou` is that the caller did it. All come from the audit log (`user.password_reset`, `user.update`) and go back as far as it does. When the end of somebody's time as an administrator is no longer in it, `resetWhileAway` is missing, and only the time is there.
 - **Two administrators.** Changes of users go one at a time in an organisation (an advisory lock), and each holds the rows of all active administrators, then the user's. So two who take each
   other out at once can't both succeed (`TestAdminsAgainstEachOther`), and of two changes to one user the second gets `users.changed`
   (`TestEditUserStale`). The `etag` moves with a new temporary password too, and when its owner replaces it by their own.
@@ -154,8 +154,8 @@ the user disabled, nothing is made (`TestPasswordChangedMeanwhile`). A password 
 
 A page of the release before gets the 400 without a field to type into: it says "That didn't work. Try again." and keeps what was typed. That goes for adding users and new passwords too, until it is loaded again.
 
-**The field on the page** has `autocomplete="new-password"` and nothing that says whose password it is. It is there to prove that the person is, and browsers offer no saved password for that value, while they ignore `off` on a password field. What a password manager does
-is its own affair.
+**The field on the page** has `autocomplete="new-password"` and nothing that says whose password it is. It is there to prove that the person is, and browsers offer no saved password for that value, while they ignore `off` on a password field. It also has a `<form>` of its own with nothing else in it: in one form with the e-mail of a new user Chromium offered to save the
+caller's password under that e-mail; apart it offers to save it without a name. What a password manager does is its own affair.
 
 ## Passwords
 

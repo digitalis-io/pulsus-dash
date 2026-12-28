@@ -2159,6 +2159,7 @@ components:
         personalBoards: { type: integer, format: int64, description: 'How many boards they have in Personal, all that anybody else learns of them; absent for none' }
         passwordResetAt: { type: string, format: date-time, description: 'When somebody else last gave them a new password, as far back as the audit log goes; absent for never' }
         resetWhileAway: { type: boolean, description: 'That was while they were disabled, as they are now, or since they were last an administrator, which they are not now. Absent for no' }
+        resetByYou: { type: boolean, description: 'The caller gave it. Absent for no' }
         etag: { type: string, description: The value of If-Match without its quotes }
     UserBoards:
       type: object

@@ -37,7 +37,9 @@ function Status({ user, now, zone }: { user: User; now: number; zone: string }):
   const moment = (at: string | undefined): string => formatMoment(Date.parse(at ?? ''), now, zone);
   const reset = user.passwordResetAt !== undefined && (
     <span className={cx(styles['muted'])}>
-      {tu('users.wasResetAt', { time: moment(user.passwordResetAt) })}
+      {tu(user.resetByYou === true ? 'users.wasResetByYou' : 'users.wasResetAt', {
+        time: moment(user.passwordResetAt),
+      })}
     </span>
   );
   if (!user.active) {

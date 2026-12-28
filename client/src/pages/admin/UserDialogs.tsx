@@ -3,7 +3,15 @@
  * refusal is worded in place. When somebody else has changed the user meanwhile nothing is written: the dialog
  * says what changed and goes on from there. A temporary password is in this component's state only, while it shows.
  */
-import { useEffect, useRef, useState, type JSX, type ReactNode, type SyntheticEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+  type SyntheticEvent,
+} from 'react';
 import { Label, RadioButton, RadioField, RadioGroup, Text } from 'react-aria-components';
 import { useBlocker } from 'react-router';
 import type { TemporaryPassword, User, UsersApi } from '../../api/users';
@@ -105,9 +113,20 @@ function useChange(p: UserDialogsProps, first: User | null, password: boolean) {
  * and in the request. The server decides: when it asks where the page didn't expect it, the field shows from then on.
  *
  * It proves that the caller is there, so no browser may fill it in: `new-password` is the value for which browsers offer no saved
- * password (they ignore `off` there), and nothing says whose it is.
+ * password (they ignore `off` there), and nothing says whose it is. The field has a form of its own, with nothing else in it: beside the
+ * e-mail of a new user a browser takes it for that user's password, and offers to save it under their name (seen in Chromium).
  */
-function useOwn(expected: boolean, change: ReturnType<typeof useChange>, first = false) {
+function useOwn(
+  expected: boolean,
+  change: ReturnType<typeof useChange>,
+  o: {
+    /** The id of a warning that is read with the field, null for none. */
+    readonly warning: string | null;
+    /** The dialog begins with the field. */
+    readonly first?: boolean;
+  },
+) {
+  const formId = useId();
   const { refusal, setRefusal, busy } = change;
   const [value, setValue] = useState('');
   const [told, setTold] = useState(false);
@@ -128,12 +147,28 @@ function useOwn(expected: boolean, change: ReturnType<typeof useChange>, first =
       setRefusal({ at: 'password', text: tu('users.error.own') });
       return true;
     },
+    /** Beside the dialog's own form, not in it. `send`: Enter in the field. */
+    form: (send: () => void): JSX.Element => (
+      <form
+        id={formId}
+        noValidate
+        hidden
+        onSubmit={(e: SyntheticEvent) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        <button type="submit" tabIndex={-1} />
+      </form>
+    ),
     field: asks ? (
       <div ref={input}>
         <TextField
           label={tu('users.own')}
           name="own"
-          autoFocus={first && !told}
+          form={formId}
+          {...(o.warning === null ? {} : { 'aria-describedby': o.warning })}
+          autoFocus={o.first === true && !told}
           type="password"
           autoComplete="new-password"
           isReadOnly={busy}
@@ -236,7 +271,11 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
   const [role, setRole] = useState<Role>(p.was?.role ?? 'viewer');
   const form = useRef<HTMLFormElement>(null);
   const change = was === null ? {} : editOf(was, name, role);
-  const own = useOwn(asksOwn(was, { active: was?.active ?? true, role }), changing);
+  const warningId = useId();
+  const warns = was !== null && role === 'admin' && role !== was.role && wasReset(was);
+  const own = useOwn(asksOwn(was, { active: was?.active ?? true, role }), changing, {
+    warning: warns ? warningId : null,
+  });
   const dirty = was === null ? email !== '' || name !== '' : Object.keys(change).length > 0;
   useUnsaved(dirty);
   // What somebody else changed meanwhile shows here at once, unless this person had changed it too.
@@ -345,8 +384,8 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
           {was !== null && role !== was.role && (
             <p className={cx(styles['hint'])}>{tu('users.atOnce')}</p>
           )}
-          {was !== null && role === 'admin' && role !== was.role && (
-            <WasReset user={was} text="users.resetWhileAway" zone={p.timeZone} />
+          {warns && (
+            <WasReset id={warningId} user={was} text="users.resetWhileAway" zone={p.timeZone} />
           )}
           {own.field}
         </div>
@@ -357,6 +396,7 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
           isDisabled={was !== null && !dirty}
         />
       </form>
+      {own.form(send)}
     </Shell>
   );
 }
@@ -378,21 +418,25 @@ function Actions(p: {
   );
 }
 
-/** Says, before somebody gets access back, that their password was replaced meanwhile: whoever did that may be who has it now. */
+/** Whether their password was replaced while they had no access: whoever did that may be who has it now. */
+const wasReset = (u: User): boolean => u.passwordResetAt !== undefined && u.resetWhileAway === true;
+
+/** Says so, before somebody gives them access back. */
 function WasReset(p: {
+  readonly id: string;
   readonly user: User;
   readonly text: 'users.enableReset' | 'users.resetWhileAway';
   readonly zone: string;
-}): JSX.Element | null {
-  const { passwordResetAt: at, resetWhileAway, name } = p.user;
-  if (at === undefined || resetWhileAway !== true) return null;
+}): JSX.Element {
+  const { name, passwordResetAt, resetByYou } = p.user;
   const s = StateEncoding.watch;
-  const ms = Date.parse(at);
+  const ms = Date.parse(passwordResetAt ?? '');
   const time = `${formatDate(ms, p.zone)}, ${formatTime(ms, p.zone)}`;
+  const by = tu(resetByYou === true ? 'users.byYou' : 'users.bySomebody');
   return (
-    <p className={cx(styles['error'], s.className)}>
+    <p id={p.id} className={cx(styles['error'], s.className)}>
       <span aria-hidden="true">{s.glyph}</span>
-      <span>{tu(p.text, { name, time })}</span>
+      <span>{tu(p.text, { name, time, by })}</span>
     </p>
   );
 }
@@ -427,7 +471,9 @@ function Confirm(
     kind === 'reset' ||
     ((kind === 'enable' || kind === 'disable') &&
       asksOwn(was, { role: was.role, active: kind === 'enable' }));
-  const own = useOwn(asks, change, true);
+  const warningId = useId();
+  const warns = kind === 'enable' && wasReset(was);
+  const own = useOwn(asks, change, { warning: warns ? warningId : null, first: true });
   const send = (): void => {
     if (own.missing()) return;
     const { password } = own;
@@ -496,12 +542,15 @@ function Confirm(
           {kind === 'disable' && was.personalBoards !== undefined && (
             <p className={cx(styles['line'])}>{tu('users.disableBoards', { boards })}</p>
           )}
-          {kind === 'enable' && <WasReset user={was} text="users.enableReset" zone={p.timeZone} />}
+          {warns && (
+            <WasReset id={warningId} user={was} text="users.enableReset" zone={p.timeZone} />
+          )}
           {own.field}
         </div>
         <Alert refusal={refusal} />
         <Actions busy={busy} confirm={tu(`users.${kind}Confirm`)} isDisabled={nothingLeft} />
       </form>
+      {own.form(send)}
     </Shell>
   );
 }

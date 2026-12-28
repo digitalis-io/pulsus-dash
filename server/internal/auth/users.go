@@ -197,7 +197,7 @@ func (s *Service) views(ctx context.Context, tx *store.OrgTx, by core.Actor) ([]
 	out, able := make([]core.UserView, 0, len(us)), 0
 	for _, u := range us {
 		v := core.UserView{User: u, Password: core.PasswordExpired, Boards: boards[u.ID]}
-		v.PasswordResetAt, v.ResetWhileAway = resetOf(u, of[u.ID])
+		resetOf(&v, by, of[u.ID])
 		if t, ok := until[u.ID]; ok {
 			v.TemporaryUntil = &t
 			if now.Before(t) {
@@ -223,14 +223,17 @@ func (s *Service) views(ctx context.Context, tx *store.OrgTx, by core.Actor) ([]
 	return out, nil
 }
 
-// resetOf reads core.UserView's PasswordResetAt and ResetWhileAway from a user's events, the newest first. It goes back from how they are now.
-func resetOf(u core.User, events []store.UserEvent) (*time.Time, bool) {
+// resetOf sets PasswordResetAt, ResetWhileAway and ResetByCaller of a user from their events, the newest first. It goes back from how they are now.
+//
+// The log is kept for a time only. A disabling that isn't in it is older than all that is. That somebody was an administrator is known only from the
+// event that ended it: when that has gone, ResetWhileAway is false, and the time of the reset is all there is.
+func resetOf(u *core.UserView, by core.Actor, events []store.UserEvent) {
 	var reset, disabled, admin time.Time // admin: when they stopped being an active administrator
 	isAdmin := func(role string, active bool) bool { return active && role == core.RoleAdmin }
 	role, active := u.Role, u.Active
 	for _, e := range events {
 		if e.Reset && reset.IsZero() {
-			reset = e.At
+			reset, u.ResetByCaller = e.At, by.Kind == core.ActorUser && e.By == by.ID
 		}
 		wasRole, wasActive := role, active
 		if e.OldRole != "" {
@@ -248,10 +251,10 @@ func resetOf(u core.User, events []store.UserEvent) (*time.Time, bool) {
 		role, active = wasRole, wasActive
 	}
 	if reset.IsZero() {
-		return nil, false
+		return
 	}
-	// Without the event of the disabling it is older than the log, and so than the reset.
-	return &reset, !u.Active && reset.After(disabled) || !admin.IsZero() && reset.After(admin)
+	u.PasswordResetAt = &reset
+	u.ResetWhileAway = !u.Active && reset.After(disabled) || !admin.IsZero() && reset.After(admin)
 }
 
 // view is one user, as views has them.

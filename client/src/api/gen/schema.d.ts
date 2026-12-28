@@ -2296,6 +2296,8 @@ export interface components {
             passwordResetAt?: string;
             /** @description That was while they were disabled, as they are now, or since they were last an administrator, which they are not now. Absent for no */
             resetWhileAway?: boolean;
+            /** @description The caller gave it. Absent for no */
+            resetByYou?: boolean;
             /** @description The value of If-Match without its quotes */
             etag: string;
         };

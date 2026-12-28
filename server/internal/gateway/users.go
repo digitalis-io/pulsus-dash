@@ -52,6 +52,7 @@ type (
 		PersonalBoards int64      `json:"personalBoards,omitempty"`
 		PasswordReset  *time.Time `json:"passwordResetAt,omitempty"`
 		ResetWhileAway bool       `json:"resetWhileAway,omitempty"`
+		ResetByYou     bool       `json:"resetByYou,omitempty"`
 		ETag           string     `json:"etag"`
 	}
 	userListJSON struct {
@@ -100,7 +101,7 @@ func utcTime(t *time.Time) *time.Time {
 
 func toUserJSON(v core.UserView) userJSON {
 	return userJSON{ID: v.ID.String(), Email: v.Email, Name: v.Name, Role: v.Role, Active: v.Active, Password: string(v.Password),
-		TemporaryUntil: utcTime(v.TemporaryUntil), Kept: v.Kept, CreatedAt: v.CreatedAt.UTC(), LastSignInAt: utcTime(v.LastSignInAt), PersonalBoards: v.Boards, PasswordReset: utcTime(v.PasswordResetAt), ResetWhileAway: v.ResetWhileAway, ETag: strconv.FormatInt(v.Etag, 10)}
+		TemporaryUntil: utcTime(v.TemporaryUntil), Kept: v.Kept, CreatedAt: v.CreatedAt.UTC(), LastSignInAt: utcTime(v.LastSignInAt), PersonalBoards: v.Boards, PasswordReset: utcTime(v.PasswordResetAt), ResetWhileAway: v.ResetWhileAway, ResetByYou: v.ResetByCaller, ETag: strconv.FormatInt(v.Etag, 10)}
 }
 
 // caller is the administrator who asks. While sign-in is off there is none: everyone who reaches the server is the

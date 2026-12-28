@@ -226,6 +226,9 @@ describe('unit:users-page', () => {
     expect(
       d.querySelector('[autocomplete="username"], [autocomplete="current-password"]'),
     ).toBeNull();
+    // No other field is in its form, or a browser saves it as the new person's.
+    const { form } = field() as HTMLInputElement;
+    expect([...(form?.elements ?? [])].filter((x) => x.localName === 'input')).toEqual([field()]);
     expect(field()).toHaveAccessibleDescription(/It is asked for whenever somebody gets access/);
     await user.type(within(d).getByLabelText('E-mail'), 'edie@example.org');
     await user.type(within(d).getByLabelText('Name'), 'Edie Stone');
@@ -298,14 +301,17 @@ describe('unit:users-page', () => {
     const doras = new StubUsers(() => T, 'u-ada');
     await doras.reset('u-dora', '1', OWN_PASSWORD);
     const { user } = await open(doras);
-    expect(row('Dora')).toHaveTextContent(/Disabled.*Password reset 19 Nov 13:03/);
+    expect(row('Dora')).toHaveTextContent(/Disabled.*Password reset by you 19 Nov 13:03/);
     await choose(user, 'Dora Lind', 'Enable…');
     const d = await dialog();
     expect(d).not.toHaveTextContent('password from before');
     expect(d).toHaveTextContent('with a temporary password: the one they were given last');
     expect(d).toHaveTextContent(
-      /replaced by somebody else on 19 Nov 20\d\d, 13:03.*, while they were disabled/,
+      /replaced by you on 19 Nov 20\d\d, 13:03.*, while they were disabled/,
     );
+    // The dialog begins with the field, so the warning is read with it.
+    expect(ownField(d)).toHaveFocus();
+    expect(ownField(d)).toHaveAccessibleDescription(/replaced by you on/);
     await prove(user, 'Enable');
     await waitFor(() => {
       expect(row('Dora')).not.toHaveTextContent('Disabled');
@@ -328,7 +334,10 @@ describe('unit:users-page', () => {
     const e = await dialog();
     expect(e).not.toHaveTextContent('replaced by somebody else');
     await again.user.click(within(e).getByRole('radio', { name: 'Admin' }));
-    expect(e).toHaveTextContent('since they were last an administrator');
+    expect(e).toHaveTextContent(
+      /replaced by somebody else on .*since they were last an administrator/,
+    );
+    expect(ownField(e)).toHaveAccessibleDescription(/replaced by somebody else on/);
   });
 
   it('asks for the password too when only the server knows that it is needed', async () => {

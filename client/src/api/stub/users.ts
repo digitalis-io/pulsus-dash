@@ -158,6 +158,7 @@ export class StubUsers implements UsersApi {
     if (kept !== undefined) throw refuse(`users.${kept}`);
     prove(password);
     r.passwordResetAt = this.at(0);
+    r.resetByYou = true;
     if (!r.active) r.resetWhileAway = true;
     r.etag = String(Number(etag) + 1);
     return this.answer(r);

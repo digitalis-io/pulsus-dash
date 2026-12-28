@@ -10400,6 +10400,9 @@ type User struct {
 	// PersonalBoards How many boards they have in Personal, all that anybody else learns of them; absent for none
 	PersonalBoards *int64 `json:"personalBoards,omitempty"`
 
+	// ResetByYou The caller gave it. Absent for no
+	ResetByYou *bool `json:"resetByYou,omitempty"`
+
 	// ResetWhileAway That was while they were disabled, as they are now, or since they were last an administrator, which they are not now. Absent for no
 	ResetWhileAway *bool    `json:"resetWhileAway,omitempty"`
 	Role           UserRole `json:"role"`

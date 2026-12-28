@@ -590,6 +590,7 @@ func TestPasswordResetIsTold(t *testing.T) {
 		type told struct {
 			PasswordResetAt *time.Time
 			ResetWhileAway  bool
+			ResetByYou      bool
 		}
 		see := func() told {
 			t.Helper()
@@ -616,7 +617,7 @@ func TestPasswordResetIsTold(t *testing.T) {
 		}
 		want := func(what string, reset, away bool) {
 			t.Helper()
-			if got := see(); (got.PasswordResetAt != nil) != reset || got.ResetWhileAway != away || reset && time.Since(*got.PasswordResetAt) > time.Minute {
+			if got := see(); (got.PasswordResetAt != nil) != reset || got.ResetWhileAway != away || got.ResetByYou != reset || reset && time.Since(*got.PasswordResetAt) > time.Minute {
 				t.Errorf("%s: %+v, want a reset %v, while away %v", what, got, reset, away)
 			}
 		}
@@ -641,6 +642,18 @@ func TestPasswordResetIsTold(t *testing.T) {
 		want("disabled since", true, true)
 		change("PATCH", "", `{"active":true,"role":"admin"}`)
 		want("an administrator again", true, false)
+		// By a command, which is nobody who asks.
+		if _, err := e.svc.ResetPassword(context.Background(), asSystem, e.vic, ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := see(); got.PasswordResetAt == nil || got.ResetByYou {
+			t.Errorf("by a command: %+v", got)
+		}
+		// The log no longer has the end of an administrator's time: then only the time of the reset is known.
+		change("PATCH", "", `{"role":"editor"}`)
+		reset()
+		storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM audit_events WHERE action = 'user.update'")
+		want("the log cut off", true, false)
 	})
 }
 
