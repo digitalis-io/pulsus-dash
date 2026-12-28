@@ -512,6 +512,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
   // Where the focus goes after an action, once its render is on screen; `menu`: a menu asked, which
   // gives the focus back to its own button as it closes.
   const target = useRef<{ readonly sel: string; readonly menu: boolean } | null>(null);
+  const later = useRef({ frame: 0, timer: 0 });
   const focusOn = useCallback((id: number, part: string, menu = false): void => {
     target.current = { sel: `[data-card="${String(id)}"] [data-part="${part}"]`, menu };
   }, []);
@@ -540,9 +541,26 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
         : el?.querySelector<HTMLElement>('input, button')
       )?.focus();
     };
-    if (to.menu) requestAnimationFrame(() => setTimeout(go, 0));
-    else go();
+    if (!to.menu) {
+      go();
+      return;
+    }
+    cancelAnimationFrame(later.current.frame);
+    window.clearTimeout(later.current.timer);
+    later.current.frame = requestAnimationFrame(() => {
+      later.current.timer = window.setTimeout(() => {
+        // A menu that was opened since has the focus, and would close without it.
+        if (root.current?.querySelector('[aria-haspopup][aria-expanded="true"]') == null) go();
+      }, 0);
+    });
   });
+  useEffect(() => {
+    const at = later.current;
+    return () => {
+      cancelAnimationFrame(at.frame);
+      window.clearTimeout(at.timer);
+    };
+  }, []);
   const [seenGoTo, setSeenGoTo] = useState(goTo);
   if (seenGoTo !== goTo) {
     setSeenGoTo(goTo);
