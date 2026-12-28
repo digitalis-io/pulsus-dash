@@ -51,8 +51,8 @@ It runs from a checkout of this repository, in `client/`, with Node 24:
 ```sh
 npm ci
 npm run import-boards -- <files or directories…> [--server URL] [--folder UID|root|personal]
-    [--no-folders] [--import] [--replace | --again] [--out DIR] [--json]
-npm run import-boards -- --undo RUN.json [--yes]
+    [--no-folders] [--import] [--replace | --again] [--out DIR] [--json] [--token-file FILE]
+npm run import-boards -- --undo RUN.json [--yes] [--token-file FILE]
 ```
 
 Do it in three steps:
@@ -70,8 +70,16 @@ Do it in three steps:
    that one folder.
 3. **Keep the run file.** The last line is the command that takes the import back.
 
-If people sign in on your server, put your session's cookie into `PULSUS_DASH_COOKIE`, as `name=value`. It is never printed; a value with a
-line break in it is refused. You need the role Editor.
+**Give it an [access token](../api/access.md#use-an-access-token)** with the role Editor, whether people sign in on your server or not. It takes one of these, and never as an argument, which others on the machine could see:
+
+| | |
+|---|---|
+| `--token-file FILE` | a file with the token, or with the two headers of [the API guide](../api/access.md#use-an-access-token) |
+| `PULSUS_DASH_TOKEN` | the token, in the environment |
+| `PULSUS_DASH_COOKIE` | without a token: the cookie of your session, as `name=value` |
+
+None of them is ever printed. The command first asks the server whose the token is, and sends that id as `X-Pulsus-User` with everything after it. Where a proxy takes the token out it stops, before it has written
+anything. A service account has no Personal area: `--folder personal` needs a token of your own.
 
 | Argument | |
 |---|---|
@@ -83,6 +91,7 @@ line break in it is refused. You need the role Editor.
 | `--again` | import once more, beside the boards that are there |
 | `--out DIR` | where the converted boards, the reports and the run file go. Without it the run file goes to the current directory; the command refuses that where git would list the file, since it holds the titles of your boards |
 | `--json` | print JSON instead of text |
+| `--token-file` | the access token's file |
 
 At most 200 files and 64 MiB in a run; a file has at most 8 MiB and 1,000 panels. The exit code is 0, 1 if a board or file failed, or 2
 for wrong arguments. One board's failure doesn't stop the others.

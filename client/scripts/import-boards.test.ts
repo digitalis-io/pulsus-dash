@@ -39,6 +39,10 @@ class FakeServer {
   filed = new Set<string>();
   calls: string[] = [];
   cookies = new Set<string | null>();
+  /** Authorization and X-Pulsus-User of each call. */
+  identities: string[] = [];
+  /** What /bootstrap says of the caller. */
+  who: Record<string, unknown> = {};
   /** Answers for a call by its text: a status, `lost` (written, no answer) or `down`. */
   faults = new Map<string, number | 'lost' | 'down'>();
   values: Record<string, readonly string[] | null> = {};
@@ -55,6 +59,9 @@ class FakeServer {
     const method = init?.method ?? 'GET';
     const headers = new Headers(init?.headers);
     this.cookies.add(headers.get('Cookie'));
+    this.identities.push(
+      `${headers.get('Authorization') ?? '-'} ${headers.get('X-Pulsus-User') ?? '-'}`,
+    );
     const body =
       typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
     const call = `${method} ${path}${path === '/boards' ? ` ${(body['spec'] as { title: string }).title}` : ''}`;
@@ -91,7 +98,7 @@ class FakeServer {
     ];
     const record = body['import'] as
       { key: string; hash: string; converter: number; again?: boolean } | undefined;
-    if (path === '/bootstrap') return [200, { default_tenant: 'default' }];
+    if (path === '/bootstrap') return [200, { default_tenant: 'default', ...this.who }];
     if (path === '/board-tree') {
       return [
         200,
@@ -837,6 +844,105 @@ describe('--undo', () => {
     put(1);
     expect(await run('--undo', join(dir, 'files/b1.json'), '--yes')).toBe(2);
     expect(await run('--undo', join(dir, 'gone.json'))).toBe(2);
+  });
+});
+
+describe('an access token', () => {
+  const TOKEN = `pulsus_sa_${'a1B2c3D'.repeat(7)}`;
+  const ID = '0197c1f0-5d1e-7a53-8f0b-2f6d3f1f9a01';
+  const me = { principal: { id: ID }, token: { id: 'x', name: 'ci' } };
+  const all = (over: Partial<NodeWorld>, ...more: string[]): Promise<number> =>
+    main(
+      [put(1), '--server', URL_, '--import', '--out', join(dir, 'out'), ...more],
+      world({ cookie: '', ...over }),
+    );
+  const file = (text: string): string => {
+    writeFileSync(join(dir, 'token'), text);
+    return join(dir, 'token');
+  };
+
+  it('goes with every request, and from the second on whose it is', async () => {
+    server.who = me;
+    expect(await all({ token: TOKEN })).toBe(0);
+    expect(server.identities[0]).toBe(`Bearer ${TOKEN} -`);
+    expect(new Set(server.identities.slice(1))).toEqual(new Set([`Bearer ${TOKEN} ${ID}`]));
+    expect([...server.cookies]).toEqual([null]);
+    server.identities = [];
+    expect(await main(['--undo', runFile(), '--yes'], world({ cookie: '', token: TOKEN }))).toBe(0);
+    expect(server.boards).toEqual([]);
+    expect(new Set(server.identities.slice(1))).toEqual(new Set([`Bearer ${TOKEN} ${ID}`]));
+  });
+
+  it.each([
+    ['alone', `${TOKEN}\n`, '-'],
+    ['as the headers of the guide', `Authorization: Bearer ${TOKEN}\nX-Pulsus-User: ${ID}\n`, ID],
+    ['with Windows line ends', `Authorization: Bearer ${TOKEN}\r\nX-Pulsus-User: ${ID}\r\n`, ID],
+  ])('comes from a file, %s', async (_, text, first) => {
+    server.who = me;
+    expect(await all({}, '--token-file', file(text))).toBe(0);
+    expect(server.identities[0]).toBe(`Bearer ${TOKEN} ${first}`);
+    expect(server.identities[1]).toBe(`Bearer ${TOKEN} ${ID}`);
+  });
+
+  it('that a proxy strips writes nothing as somebody else', async () => {
+    server.who = { principal: { id: 'local' } };
+    expect(await all({ token: TOKEN })).toBe(1);
+    expect(server.calls).toEqual(['GET /bootstrap']);
+    expect(said.join('\n')).toContain('did not arrive');
+    server.who = me;
+    expect(await all({ token: TOKEN })).toBe(0);
+    server.who = {};
+    server.calls = [];
+    expect(await main(['--undo', runFile(), '--yes'], world({ cookie: '', token: TOKEN }))).toBe(1);
+    expect(server.calls).toEqual(['GET /bootstrap']);
+  });
+
+  it.each([
+    ['two of them', `${TOKEN}\n${TOKEN.replace('a1', 'b1')}`],
+    ['none', 'secret-but-no-token'],
+    ['a longer text', `${TOKEN}x`],
+    ['nothing', ''],
+  ])('a file with %s is refused, without what it holds', async (_, text) => {
+    expect(await all({}, '--token-file', file(text))).toBe(2);
+    expect(server.calls).toEqual([]);
+    expect(said.join('\n')).toContain('holds no access token, or more than one');
+    expect(said.join('\n')).not.toMatch(/pulsus_sa_|secret-but/);
+  });
+
+  it('is asked for once: not beside another, nor beside a session', async () => {
+    expect(await all({ token: TOKEN }, '--token-file', file(TOKEN))).toBe(2);
+    expect(await all({ token: TOKEN, cookie: 'sid=secret' })).toBe(2);
+    expect(await all({ token: `${TOKEN}\nX: y` })).toBe(2);
+    expect(await all({}, '--token-file', join(dir, 'gone'))).toBe(2);
+    expect(server.calls).toEqual([]);
+    expect(said.join('\n')).not.toContain(TOKEN);
+  });
+
+  it('is never printed: not from an argument, an error or an answer', async () => {
+    expect(await all({}, `--token=${TOKEN}`)).toBe(2);
+    expect(await all({}, TOKEN)).toBe(2);
+    server.who = me;
+    const echo: typeof fetch = () =>
+      Promise.resolve(Response.json({ error: { message: `no: ${TOKEN}` } }, { status: 401 }));
+    expect(await all({ token: TOKEN, fetch: echo })).toBe(1);
+    expect(said.join('\n')).toContain('no: [token]');
+    expect(said.join('\n')).not.toContain(TOKEN);
+  });
+
+  it('comes from the environment of the command', () => {
+    put(1);
+    const r = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, 'import-boards.ts'), 'files', '--server', URL_],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, INIT_CWD: dir, PULSUS_DASH_TOKEN: 'mistyped' },
+      },
+    );
+    expect(r.stdout).toContain('PULSUS_DASH_TOKEN holds no access token');
+    expect(r.stdout).not.toContain('mistyped');
+    expect(r.status).toBe(2);
   });
 });
 
