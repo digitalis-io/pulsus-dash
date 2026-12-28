@@ -25,6 +25,7 @@ import {
   type VariableList,
   type VarState,
 } from '../../boards/resolveVariables';
+import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
 import { usePoliteAnnouncer } from '../../kit/announce';
 import { Button } from '../../kit/Button';
@@ -72,13 +73,25 @@ function chipText(state: VarState, labelOf: (name: string) => string): string {
       return t('variables.unavailable');
     case 'tooMany':
       return t('variables.tooMany');
+    // All, of a list without a value.
+    case 'empty':
+      return t('variables.all');
     case 'unset':
       return t('filters.notSet');
   }
 }
 
 const selectionOf = (state: VarState): Selection | null =>
-  state.kind === 'ready' || state.kind === 'tooMany' ? state.selection : null;
+  'selection' in state ? (state.selection ?? null) : null;
+
+/** What a listed All that isn't sent as its values does (#888 A3f); null: nothing to say. */
+function allNote(state: VarState, label: string): string | null {
+  if (state.kind === 'empty') return tp('variables.empty', { label });
+  if (state.kind !== 'ready' || state.wide === undefined) return null;
+  return tp(
+    state.wide > MAX_SELECTION_VALUES ? 'variables.wide.picker' : 'variables.wide.pickerLong',
+  );
+}
 
 /** The encoded address values of a draft. */
 const encoded = (all: boolean, values: readonly string[]): string[] =>
@@ -96,6 +109,7 @@ function PickerBody({
   const multi = def.multi === true;
   const includeAll = def.includeAll === true;
   const initial = selectionOf(state);
+  const note = allNote(state, label);
   const [draftAll, setDraftAll] = useState(initial !== null && 'all' in initial);
   const [draft, setDraft] = useState<readonly string[]>(
     initial !== null && 'values' in initial ? initial.values : [],
@@ -278,6 +292,11 @@ function PickerBody({
       {more > 0 && <p className={cx(styles['note'])}>{t('variables.more', { n: String(more) })}</p>}
       {list?.status === 'ready' && list.truncated && (
         <p className={cx(styles['note'])}>{t('variables.truncated')}</p>
+      )}
+      {note !== null && (
+        <p className={cx(styles['note'])} data-all-note="">
+          {note}
+        </p>
       )}
       {anyBlocked && <p className={cx(styles['note'])}>{t('variables.tooMany')}</p>}
       {error !== null && <p className={cx(styles['note'])}>{t(error)}</p>}

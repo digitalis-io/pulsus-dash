@@ -33,7 +33,8 @@ import {
   type VariableList,
   type VarState,
 } from './resolveVariables';
-import { panelVars } from './variableRefs';
+import { panelVars, referencedVariables } from './variableRefs';
+import { useWideUses } from './wideLoader';
 
 export interface VariableListsInput {
   readonly tenant: string;
@@ -117,10 +118,15 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
   const rangeWindow = ranged?.range === range ? ranged.w : window;
   const rangeGen = `${String(ranged?.range === range ? ranged.gen : 0)}|${range}`;
 
+  // A list that can't be sent may be every value of the label in another variable's query: checked there.
+  const [wideNeeded, setWideNeeded] = useState(false);
+  const wide = useWideUses(wideNeeded);
+
   // The keys in spec order: each from the states of the variables before it, read from the cache.
   const plan = (() => {
     const lists = new Map<string, VariableList>();
     const keys = new Map<string, QueryKey>();
+    let needsWide = false;
     const configs: {
       queryKey: QueryKey;
       queryFn: (c: { signal: AbortSignal }) => Promise<VariableValues>;
@@ -135,8 +141,12 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
       if (def.kind !== 'query' || def.query === undefined || !timeReady) continue;
       // Step 0 of §4.2: no key while a referenced variable is not ready.
       // The earlier variables and the names the board does not define (their URL values).
-      const before = resolveVariables(defs.slice(0, k), address, lists, legacy);
-      if (dependencyBlock(def, before) !== null) continue;
+      const before = resolveVariables(defs.slice(0, k), address, lists, legacy, wide);
+      needsWide ||= referencedVariables(def.query.text).some((n) => {
+        const st = before.get(n);
+        return st?.kind === 'ready' && st.wide !== undefined;
+      });
+      if (dependencyBlock(def, before, wide) !== null) continue;
       const ready = new Map<string, VarValue>();
       for (const [n, st] of before) if (st.kind === 'ready') ready.set(n, st.value);
       const sent = panelVars(def.query.text, ready);
@@ -202,8 +212,9 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
             : { status: 'loading' },
       );
     }
-    return { lists, keys, configs };
+    return { lists, keys, configs, needsWide };
   })();
+  if (plan.needsWide && !wideNeeded) setWideNeeded(true);
 
   // Subscribes to every key (a fetch, and a render when one settles with new content or a new
   // error; the same list again, structurally shared, renders nothing); the states above read the
@@ -224,8 +235,8 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
   if (kept.sig !== sig) setKept({ sig, lists: plan.lists });
   const lists = kept.sig === sig ? kept.lists : plan.lists;
   const states = useMemo(
-    () => resolveVariables(defs, address, lists, legacy),
-    [defs, address, lists, legacy],
+    () => resolveVariables(defs, address, lists, legacy, wide),
+    [defs, address, lists, legacy, wide],
   );
 
   const keys = plan.keys;

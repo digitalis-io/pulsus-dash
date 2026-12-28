@@ -234,7 +234,7 @@ panel never changes, pauses or deletes the rule, and evaluation never reads the 
 |---|---|---|
 | Links | 1 to 8 (`board`, `panel`, `refs`, `origin`, the board version and query hash it came from) | none |
 | Queries | copied from the panel, with the panel's step, so the rule plans the panel's text byte for byte | written by hand; the step is the rule's interval |
-| Board variables | stored as the board sends them: bound values, or All with its regex | — |
+| Board variables | stored as the board sends them: bound values, or All with its regex; an All of listed values as every value of the label where that is possible, else as the values of then | — |
 | Fan-out | one variable can be fanned out over its values: one query covers every value, and each value's series is its own instance | — |
 
 A fanned-out variable must be the whole value of a positive matcher, `{service="$service"}` or
@@ -2223,10 +2223,18 @@ and its list without marks; a stat shows neither.
   panel's step, the board's variables as they are set now (a value, values, or **All**) and the
   board's filters, with a threshold just above the largest value the panel shows (rounded to two
   significant digits) on its expression, else its first query. The title is the panel's as you see it: where that has a
-  variable, "Errors of checkout", or "Errors of All". It keeps that name, as it keeps the values, whatever is picked later. The owner
+  variable, "Errors of checkout", or "Errors of All". It keeps that name, whatever is picked later. The owner
   team is the one you last used in this browser. The chip at the top names the board, the panel,
   the queries and the board version the alert links to; when you edit a rule it also says the
   link's state, with **Compare** and **Re-sync…** when it drifted.
+- **All of a variable.** If All means [the values in the list](boards.md#what-all-means), the window says what the alert watches:
+  - "Watches every value of Pod, new ones too. Its number can differ from the panel's." So a pod that starts tomorrow is watched
+    as well. Tick **Only today's 12 values** to keep to those that are listed now.
+  - "Watches the 12 values of Pod there are now. New ones aren't watched." This is the only way where a query of the panel uses the
+    variable otherwise than as `label=~"$pod"`: every value of the label would mean something else there.
+
+  With more than 200 values in the list the first is the only way, and where it isn't possible **Add alert…** and **Promote** are
+  refused: pick some values. They are refused too while the list has no value.
 - **Create alert** in the Inspector of a board point opens the same window on the series you
   inspected: its query (B, say, when B drew it), a threshold over that series' values, its
   `entity_id` as an **Entity** chip and **Only this series**, which adds its labels to the filters

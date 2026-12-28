@@ -2241,6 +2241,8 @@ export interface components {
             multi?: boolean;
             includeAll?: boolean;
             allValue?: string;
+            /** @enum {string} */
+            allMode?: "listed";
             default?: string[];
             /** @enum {string} */
             sort?: "none" | "alphaAsc" | "alphaDesc" | "numAsc" | "numDesc";

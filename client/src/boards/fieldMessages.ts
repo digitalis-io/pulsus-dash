@@ -51,6 +51,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
   if (styleUnsupported(f)) return t('board.save.styleUnsupported');
   if (stepUnsupported(f)) return tp('board.save.stepUnsupported');
+  if (allModeUnsupported(f)) return tp('board.save.allModeUnsupported');
   return fieldMessage(f.messageKey);
 }
 
@@ -338,6 +339,11 @@ const STEP_POINTER =
  */
 export function stepUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && STEP_POINTER.test(f.pointer);
+}
+
+/** Whether `f` is an older server's refusal (before v38, the all-listed version) of a variable's `allMode`. */
+export function allModeUnsupported(f: FieldError): boolean {
+  return f.messageKey === 'board.json.unknownKey' && /^\/variables\/\d+\/allMode$/.test(f.pointer);
 }
 
 const STYLE_POINTER =

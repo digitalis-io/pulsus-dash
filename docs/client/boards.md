@@ -872,7 +872,8 @@ Their values are in the board URL only; nothing about a pick is saved.
 | `boards/resolveVariables.ts` | `resolveVariables(defs, address, lists, legacy)`: each variable's `VarState`, in spec order; `sortValues`, `selectionBytes`, `displayOf` |
 | `boards/useVariableLists.ts` | the value lists and the states of a board |
 | `boards/shownTitle.ts`, `boards/useShownTitle.ts` | a title with the picked values (below) |
-| `boards/variableBlock.ts` | what a panel's references block: missing, too many, loading |
+| `boards/variableBlock.ts` | what a panel's references block: missing, too many, loading, empty |
+| `boards/wideUses.ts`, `boards/wideLoader.ts` | where `.+` may stand for a list that can't be sent, and its loading ([below](#all-as-the-listed-values-888)) |
 | `boards/variablesSpec.ts` | the v9 rules, the server's `spec/variables.go` |
 | `pages/board/VariablePicker.tsx`, `kit/ListBox.tsx` | the chip and the picker |
 
@@ -910,6 +911,8 @@ came from the address or the default. A selected value the list no longer holds 
 `alpha*` by UTF-16 code units; `num*` by `Number()`, values that are not numbers last in code-unit
 order; `none` as served.
 
+An All with `allMode: 'listed'` is [its own case](#all-as-the-listed-values-888).
+
 **Lists** (`useVariableLists`): a custom variable's values, sorted, with no request. A query
 variable's list is `api.variableValues(tenant, {lang, query, fromMs, toMs, vars, limit: 1000})`
 under `['varValues', tenant, uid, name, lang, text, varsJson, range, fromMs, toMs]` (`range`: `load`, or
@@ -936,6 +939,34 @@ key, a tenant switch or an unmount aborts the request in flight.
 A panel's key holds its `[name, VarValue]` pairs as JSON, so only the panels whose pairs change run
 again (T07-013). A loading reference holds the idle key ("Loading"); a `tooMany` one shows "Too
 many values selected for ‹label›"; a waiting, failed or unset one "Set a value".
+
+<a id="all-as-the-listed-values-888"></a>
+
+**All as the listed values** (#888, board spec v38). With `allMode: 'listed'` All is the values in the variable's list, so
+`!~"$v"`, a line filter and a metric that has more values than the list all mean what the list shows. Such an All needs its list
+(`selectionNeedsList`), and only what uses the variable waits for it.
+
+| The list | `VarState` | What a panel does |
+|---|---|---|
+| 1 to 200 values, at most 65 536 bytes | `ready`, `{values}` in code-unit order: another order of the list is the same request | sends them |
+| more, or cut by the server | `ready`, `{all: '.+'}`, `wide`: how many are listed, 0 when a short list was cut | sends `.+` if every use in the panel is the whole value of a `=~` matcher, with a header note (`PanelWideNote`); else "Too many values selected for ‹label›" and no request |
+| empty | `empty` | "No data", "‹label› has no values in this time range"; no request |
+| loading; failed | `loading`; `failed` | Loading; "Set a value". Never the pattern |
+
+- **The check** (`wideUse`) reads the planner mirrors' scanners (`varUses`, T16-034) and the matcher's operator: `!~".+"` finds only
+  series *without* the label, and `|~ ".+"` takes every line. All queries of the panel count, expressions expanded, and a use in a
+  minimum step or data interval never allows it (`wideInPanel`). The scanners are a chunk of their own, loaded for a list that can't be
+  sent. Until it is there the panel shows Loading; if it can't be loaded the list is too many. `variableBlock` treats
+  a `wide` variable that nobody checked as too many, so `.+` is never sent unchecked.
+- **A variable whose query uses it** follows the same rules (`dependencyBlock`): it gets the values, or `.+` where its query allows it, and
+  waits for an empty one. A panel that uses a variable which waits for an empty one names the empty one.
+- **Faults first.** A variable that failed, is unset or too large, or still loads goes before an empty one, in one text and over a
+  panel's queries (`mergeRuns`), so "No data" hides nothing.
+- **Said**: the chip and titles read "All", while it loads and when it is empty too. The picker says what a long or an empty list does.
+- **Alerts**: [what a rule watches](alerts.md#a-listed-all-888).
+
+Without `allMode` nothing changes: the states, the requests and the store entries are those of before. Gates: `unit:all-listed`,
+`unit:board-spec-all-listed`, `e2e:board-variables`.
 
 **The bar**, in order: a chip per defined variable but constants (spec order), the text chip of
 each referenced variable the board does not define, the filters, `+ Filter`. A chip is a 28 px

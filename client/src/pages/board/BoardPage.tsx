@@ -831,6 +831,8 @@ function BoardEditor({
     const vars = new Map<string, VarValue>();
     const displayVars = new Map<string, string>();
     for (const [n, st] of variables.states) {
+      // A text shows All of an empty list too; nothing is sent for it.
+      if (st.kind === 'empty') displayVars.set(n, t('variables.all'));
       if (st.kind !== 'ready') continue;
       vars.set(n, st.value);
       displayVars.set(n, st.display);

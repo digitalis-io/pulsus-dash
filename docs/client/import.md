@@ -234,7 +234,9 @@ Saved ad hoc filters aren't applied, so every panel that reads their source is a
 metrics or logs than most of the file's.
 
 A filter of the values becomes a matcher in the variable's query. One that keeps a part of each value gives a fixed list. All is
-the custom value, the listed values or the filter; else `.+`, approximated unless the variable lists every value of its label.
+the custom value or the filter; else the values that the variable lists, as in the source (`allMode: "listed"`,
+[boards](boards.md#all-as-the-listed-values-888)). The note `varAllWide` is left for a custom value that is too long to carry, for a list that is
+known to be too long to send, and for an All of `.*` in a log query (above, "A kind that draws the answer").
 Constants stay. Text boxes, and more than 32 variables, are written into the queries.
 
 ## Adding a rule

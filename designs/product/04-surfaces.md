@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-28 |
+| **Version** | 1.17-rc · 2026-12-28 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -367,6 +367,18 @@ query-driven value lists, multi-select, All and defaults, and the bar's picker c
 pick re-queries only the panels that use the variable ([T07](../technical/T07-scene-query-planner.md)
 T07-013, T07-031). The crossfade and the seeding from Context are owed.
 
+*Note (#888, board spec v38): what All means.* All is a pattern, or, with `allMode: "listed"`, the values in the variable's list.
+
+- The second MUST be sent as those values, at most 200 and 65 536 bytes. A longer list, or one that the server cut, MAY be sent as
+  every value of the label (`.+`) only where each use in the panel is the whole value of a `=~` matcher, and then every panel that
+  uses the variable MUST say so; else nothing is sent and the panel says that the values are too many.
+- Nothing MUST be sent while the list loads, when it failed, or before the uses are checked: the pattern is no fallback.
+- An empty list is "No data" (VIZ-151) with the reason; a failed, unset or loading variable goes before it.
+- The address and the saved default hold All, not the values.
+
+*Acceptance:* Given a list of two pods while the metric has three, when All is picked, then two series are drawn; and when the list grows
+to 201 values, then the panel says that it takes every value of the label, and a panel with `pod!~"$pod"` sends nothing.
+
 #### SRF-018 — Board overview zoom
 **MUST** · M-UI5 · Engineer, SRE
 
@@ -570,7 +582,7 @@ names.
 - While the variable loads it is "…". Without a value, or for a name the board doesn't know, the text stays as written.
 - **The stored title doesn't change**, and it is what the editor's field, the board list and pages outside the board show: no pick is
   known there.
-- A rule made on a panel (ALR-089, ALR-090) takes the title as shown, as it binds the same values (ALR-098). A later pick changes no
+- A rule made on a panel (ALR-089, ALR-090) takes the title as shown. A later pick changes no
   stored rule or link.
 - A value is plain text on one line, cut when it is long. The Inspector keeps the title of the moment it shows.
 - A pick renders the titles that use the variable and, but for the panels whose queries use it (SRF-017), asks for nothing.
@@ -1218,6 +1230,7 @@ release and in the team channel.
 | 1.14-rc | 2026-12-26 | #877: SRF-026 deleting a folder moves what it holds up |
 | 1.15-rc | 2026-12-27 | #888 part B: SRF-025 as built: the screen, offered wherever a board is made |
 | 1.16-rc | 2026-12-28 | #888 part A3c: new SRF-080, titles of panels and sections show the picked values |
+| 1.17-rc | 2026-12-28 | #888 part A3f: SRF-017 note, the two meanings of All |
 
 ## Resolved during formalisation
 

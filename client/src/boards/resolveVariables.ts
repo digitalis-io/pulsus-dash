@@ -3,8 +3,12 @@
  * definition, the address and its value list, in spec order; pure. The address is over the saved
  * default, the default over the first listed value; All is sent as its regex and never expanded;
  * a selection over 200 values or 65 536 bytes is sent by no request.
+ *
+ * With `allMode: 'listed'` (#888 A3f) All is the values that the list holds. A list that can't be sent
+ * (cut by the server, or over the same bounds) is `wide`: every value of the label, `.+`, and only where
+ * a use of the variable allows it (`WideCheck`). An empty list is `empty`: nothing is sent.
  */
-import type { BoardVariable, VariableSort, VarValue } from '../api/types';
+import type { BoardVariable, QueryLang, VariableSort, VarValue } from '../api/types';
 import { t } from '../i18n/t';
 import { decodeValue } from '../state/boardParams';
 import { referencedVariables } from './variableRefs';
@@ -18,12 +22,25 @@ export type VarState =
       readonly value: VarValue;
       readonly display: string;
       readonly selection: Selection;
+      /**
+       * A listed All that is too long to send: `value` is `.+`, for a use that `WideCheck` allows alone. How
+       * many values are listed, 0 when the server cut a short list.
+       */
+      readonly wide?: number;
     }
-  | { readonly kind: 'loading' }
+  /** `selection`: a listed All, known before its values are. */
+  | { readonly kind: 'loading'; readonly selection?: Selection }
+  /** A listed All whose list has no value. */
+  | { readonly kind: 'empty'; readonly selection: Selection }
   | { readonly kind: 'waiting'; readonly on: string }
   | { readonly kind: 'failed'; readonly error: unknown }
   | { readonly kind: 'tooMany'; readonly selection: Selection }
   | { readonly kind: 'unset' };
+
+/** Whether every use of a variable in a text may be `.+` for a list too long to send (`wideUses.ts`). */
+export type WideCheck = (lang: QueryLang, text: string, name: string) => boolean;
+/** The check, or why it isn't there: nothing is sent while it loads, and `.+` never without it. */
+export type WideUses = WideCheck | 'loading' | 'failed';
 
 /** A query variable's value list (`useVariableLists`). */
 export type VariableList =
@@ -87,6 +104,9 @@ export function displayOf(s: Selection): string {
   return rest.length === 0 ? (first ?? '') : `${first ?? ''} +${String(rest.length)}`;
 }
 
+/** Every value of a label: what stands for a listed All that is too long to send. */
+export const EVERY_VALUE = '.+';
+
 /** A variable's All regex: `allValue`, or `.*`. */
 export const allValueOf = (def: BoardVariable): string => def.allValue ?? '.*';
 
@@ -109,17 +129,21 @@ function selectionOf(def: BoardVariable, raw: readonly string[] | undefined): Se
   return { values: def.multi === true ? literals : literals.slice(0, 1) };
 }
 
+const isListed = (def: BoardVariable, s: Selection | null): boolean =>
+  s !== null && 'all' in s && def.allMode === 'listed';
+
 /**
- * Whether `def`'s selection needs its fetched value list (#649): only a query variable with no
- * selection from the address (`raw`) or its saved default, which takes its first listed value.
- * All is sent as its regex (`allValue`, else `.*`) and never expanded, so it needs no list.
+ * Whether `def`'s selection needs its fetched value list (#649): a query variable with no
+ * selection from the address (`raw`) or its saved default, which takes its first listed value, or
+ * with All as the listed values. Any other All is sent as its regex (`allValue`, else `.*`).
  */
 export function selectionNeedsList(
   def: BoardVariable,
   raw: readonly string[] | undefined,
 ): boolean {
   if (def.kind !== 'query') return false;
-  return (selectionOf(def, raw) ?? selectionOf(def, def.default)) === null;
+  const chosen = selectionOf(def, raw) ?? selectionOf(def, def.default);
+  return chosen === null || isListed(def, chosen);
 }
 
 /** The list of a custom variable: its values in its order. */
@@ -129,23 +153,57 @@ export function customList(def: BoardVariable): VariableList {
 
 /**
  * Step 0 of §4.2: a query variable waits for the first earlier variable its query references that
- * is waiting, failed, too large or unset, and loads while one is loading; null when none blocks.
+ * is waiting, failed, too large or unset, and loads while one is loading; null when none blocks. A
+ * too long All blocks where the query can't take every value of the label. One that lists nothing
+ * blocks last, so it never hides a fault.
  */
 export function dependencyBlock(
   def: BoardVariable,
   earlier: ReadonlyMap<string, VarState>,
+  wide: WideUses = 'failed',
 ): VarState | null {
   if (def.kind !== 'query') return null;
   let loading = false;
+  let empty: VarState | null = null;
   for (const n of referencedVariables(def.query?.text ?? '')) {
     const s = earlier.get(n);
     if (s === undefined || n === def.name) continue;
     if (s.kind === 'waiting' || s.kind === 'failed' || s.kind === 'tooMany' || s.kind === 'unset') {
       return { kind: 'waiting', on: n };
     }
+    if (s.kind === 'ready' && s.wide !== undefined) {
+      if (wide === 'loading') loading = true;
+      else if (wide === 'failed' || !wide(def.query?.lang ?? 'promql', def.query?.text ?? '', n))
+        return { kind: 'waiting', on: n };
+    }
     if (s.kind === 'loading') loading = true;
+    if (s.kind === 'empty') empty ??= { kind: 'waiting', on: n };
   }
-  return loading ? { kind: 'loading' } : null;
+  return loading ? { kind: 'loading' } : empty;
+}
+
+const listedStates = new WeakMap<VariableList, VarState>();
+
+/** All as the values of `l`, in code-unit order: the same values in another order are the same request. */
+function listedAll(l: Extract<VariableList, { status: 'ready' }>): VarState {
+  const known = listedStates.get(l);
+  if (known !== undefined) return known;
+  const selection: Selection = { all: true };
+  const values = [...l.values].sort(byCodeUnits);
+  const ready = { kind: 'ready', display: displayOf(selection), selection } as const;
+  const n = values.length;
+  const s: VarState =
+    l.truncated || !fitsSelection(values)
+      ? {
+          ...ready,
+          value: { all: EVERY_VALUE },
+          wide: l.truncated && n <= MAX_SELECTION_VALUES ? 0 : n,
+        }
+      : n === 0
+        ? { kind: 'empty', selection }
+        : { ...ready, value: { values } };
+  listedStates.set(l, s);
+  return s;
 }
 
 function resolveOne(
@@ -153,6 +211,7 @@ function resolveOne(
   earlier: ReadonlyMap<string, VarState>,
   address: ReadonlyMap<string, readonly string[]>,
   list: VariableList | undefined,
+  wide: WideUses,
 ): VarState {
   if (def.kind === 'constant') {
     const v = def.values?.[0] ?? '';
@@ -163,12 +222,18 @@ function resolveOne(
   // Step 0: a dependency that is waiting, failed, too large or unset blocks; one whose list is
   // still loading blocks only a variable that needs its own list (#649): a chosen selection does
   // not depend on any list, so the panels that send it do not wait for one.
-  const blocked = dependencyBlock(def, earlier);
-  if (blocked !== null && (blocked.kind !== 'loading' || chosen === null)) return blocked;
-  if (chosen !== null) return ready(chosen, def);
+  const blocked = dependencyBlock(def, earlier, wide);
+  const listed = isListed(def, chosen);
+  const loading: VarState = listed
+    ? { kind: 'loading', selection: { all: true } }
+    : { kind: 'loading' };
+  if (blocked !== null && blocked.kind !== 'loading') return blocked;
+  if (chosen !== null && !listed) return ready(chosen, def);
+  if (blocked !== null) return loading;
   const l = def.kind === 'custom' ? customList(def) : list;
-  if (l === undefined || l.status === 'loading') return { kind: 'loading' };
+  if (l === undefined || l.status === 'loading') return loading;
   if (l.status === 'failed') return { kind: 'failed', error: l.error };
+  if (listed) return listedAll(l);
   const first = def.kind === 'custom' ? l.values[0] : sortValues(l.values, def.sort)[0];
   return first === undefined ? { kind: 'unset' } : ready({ values: [first] }, def);
 }
@@ -184,13 +249,15 @@ function ready(s: Selection, def: BoardVariable): VarState {
 
 /**
  * Every variable's state, in spec order, then each name in `legacy` (referenced, not defined): the
- * first raw address value as a plain string, else unset.
+ * first raw address value as a plain string, else unset. `wide` checks a variable's query that
+ * uses a listed All which is too long to send.
  */
 export function resolveVariables(
   defs: readonly BoardVariable[],
   address: ReadonlyMap<string, readonly string[]>,
   lists: ReadonlyMap<string, VariableList>,
   legacy: readonly string[] = [],
+  wide: WideUses = 'failed',
 ): Map<string, VarState> {
   // The names the board does not define first: a variable query may reference them.
   const defined = new Set(defs.map((d) => d.name));
@@ -205,6 +272,7 @@ export function resolveVariables(
         : { kind: 'ready', value: v, display: v, selection: { values: [v] } },
     );
   }
-  for (const def of defs) out.set(def.name, resolveOne(def, out, address, lists.get(def.name)));
+  for (const def of defs)
+    out.set(def.name, resolveOne(def, out, address, lists.get(def.name), wide));
   return out;
 }

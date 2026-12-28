@@ -993,8 +993,8 @@ or `{promote, panelId}`) and provides `AlertAuthoringContext`; the panel frame r
 `savedPanel` reads the board when asked. The panel menu's **Add alert…** and, on a panel with
 display thresholds, **Promote thresholds to alerts…** are refused while `addAlertBlock` says so,
 with the reason as a muted second line: `unsaved` (the panel differs from the saved board; an alert
-links to a saved panel, ALR-089), `logs` (a LogQL log list) or `variables` (a variable it uses is
-not ready). The Inspector's **Create alert** on a board asks the same, shows a refusal under the
+links to a saved panel, ALR-089), `logs` (a LogQL log list), `variables` (a variable it uses is
+not ready), `tooMany` or `noValues` ([a listed All](#a-listed-all-888)). The Inspector's **Create alert** on a board asks the same, shows a refusal under the
 chip for 4 s, else opens the window with the inspect; in Explore it builds the widened prefill and
 navigates. A row's **Edit** (the badge's list, the menu's list, the Inspector's Alerts) opens the
 window on the rule; outside a board it links to the rule page.
@@ -1010,6 +1010,21 @@ its regex in `varAll`, T16-034) and the board's filters; the title is the panel'
 `linkedSpec`: the queries pruned to the closure of the condition's ref, and one link `{board,
 panel, refs: that closure, origin: true, source: {boardVersion: the version seen, queryHash: the
 panel's hash over the ref}}`.
+
+<a id="a-listed-all-888"></a>
+
+**A listed All** (#888, ALR-098, T16-034). For a variable whose All is [the values it lists](boards.md#all-as-the-listed-values-888)
+`listedAll` (`alerts/listedAll.ts`) says what the rule watches, once, as the window opens (`PanelSource.listed`):
+
+| Uses in the panel's queries | The rule | The window says |
+|---|---|---|
+| each the whole value of a `=~` matcher | `[]` with `varAll` `.+`: every value of the label | "Watches every value of ‹label›, new ones too. Its number can differ from the panel's.", with **Only today's n values** (`bindListed`) |
+| the same, over 200 values | the same | the same, without the choice: a rule holds at most 200 values |
+| any other use | the listed values | "Watches the n values of ‹label› there are now. New ones aren't watched." |
+| any other use, over 200 values | refused: `tooMany` | the reason, in the menu |
+
+All of the panel's queries count, whatever the condition names, so the choice doesn't change with the condition. A list without a value
+is refused (`noValues`). Promoted thresholds take the same choice. `ListedAllChoice` draws it in both windows.
 
 **The window.** `ModalDialog size="workspace" icon="bell"`: the panel's own `PanelBody` on the left
 (the run kept going while it is open), a 400 px drawer on the right on `surface-2` (8 px radius,

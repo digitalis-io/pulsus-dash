@@ -48,8 +48,9 @@ import (
 // adds a line override's set.style (#565, T28 §6); 35, the pie-style version, adds a pie's
 // options.pieStyle (T22 §6.5.3); 36, the table-fields version, adds a table's vis.fields and the
 // date units of its columns (#888, T28 §6); 37, the min-step version, adds a query's dataInterval and a
-// data panel's minStep (#888, ADR-0092). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 37 // adds dataInterval and minStep, the min-step version (ADR-0092)
+// data panel's minStep (#888, ADR-0092); 38, the all-listed version, adds a variable's allMode (#888,
+// SRF-017). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 38 // adds a variable's allMode, the all-listed version (SRF-017)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -78,9 +79,12 @@ type Variable struct {
 	Multi      *bool    `json:"multi,omitempty"`
 	IncludeAll *bool    `json:"includeAll,omitempty"`
 	AllValue   *string  `json:"allValue,omitempty"`
-	Default    []string `json:"default,omitempty"`
-	Sort       *string  `json:"sort,omitempty"`
-	Refresh    *string  `json:"refresh,omitempty"`
+	// AllMode is what All means (board spec v38, the all-listed version): "listed" is the values
+	// that the variable lists; absent, All is its pattern, AllValue or ".*".
+	AllMode *string  `json:"allMode,omitempty"`
+	Default []string `json:"default,omitempty"`
+	Sort    *string  `json:"sort,omitempty"`
+	Refresh *string  `json:"refresh,omitempty"`
 }
 
 // TimeRange is the board's saved time range: relative (now, now/d, now-6h) or RFC 3339.

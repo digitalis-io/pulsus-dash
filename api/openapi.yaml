@@ -2274,6 +2274,9 @@ components:
         multi: { type: boolean }
         includeAll: { type: boolean }
         allValue: { type: string, minLength: 1, maxLength: 4096 }   # absent: All is ".*"
+        # Board spec v38, the all-listed version (#888, SRF-017): All is the values the variable lists,
+        # not a pattern. Only with includeAll and without allValue (server rules).
+        allMode: { type: string, enum: [listed] }
         default: { type: array, minItems: 1, maxItems: 200, items: { type: string, minLength: 1, maxLength: 200 } }  # ["$__all"] = All; a literal starting with $ has one more $
         sort: { type: string, enum: [none, alphaAsc, alphaDesc, numAsc, numDesc] }
         refresh: { type: string, enum: [load, timeChange] }

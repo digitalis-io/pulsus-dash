@@ -292,6 +292,8 @@ export type PanelState =
   | 'variable'
   /** A referenced variable's selection is over 200 values or 65 536 bytes (plan #289 §4.2). */
   | 'variableTooMany'
+  /** All of a referenced variable is its listed values, and there are none (#888 A3f): shown as "No data". */
+  | 'variableEmpty'
   | 'notMetric'
   | 'logs'
   /** A kind this version does not draw yet (`PENDING_KINDS`, plan #173 Part 1): no query. */
@@ -1225,6 +1227,12 @@ function viewOf(
       );
     case 'variableTooMany':
       return message('variableTooMany', t('panel.variableTooMany', { label: run.tooMany ?? '' }));
+    case 'variableEmpty':
+      // The panel's own text for no value would hide the reason.
+      return {
+        ...message('noData', tp('panel.noData')),
+        detail: tp('variables.empty', { label: run.emptyVariable ?? '' }),
+      };
     case 'langFailed':
       return message('langFailed', t('panel.langFailed'));
     case 'refused':

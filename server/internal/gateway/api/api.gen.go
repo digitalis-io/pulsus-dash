@@ -1328,6 +1328,21 @@ func (e BoardSpecRefresh) Valid() bool {
 	}
 }
 
+// Defines values for BoardVariableAllMode.
+const (
+	Listed BoardVariableAllMode = "listed"
+)
+
+// Valid indicates whether the value is a known member of the BoardVariableAllMode enum.
+func (e BoardVariableAllMode) Valid() bool {
+	switch e {
+	case Listed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BoardVariableKind.
 const (
 	BoardVariableKindConstant BoardVariableKind = "constant"
@@ -6889,6 +6904,7 @@ type BoardUpdate struct {
 
 // BoardVariable defines model for BoardVariable.
 type BoardVariable struct {
+	AllMode    *BoardVariableAllMode `json:"allMode,omitempty"`
 	AllValue   *string               `json:"allValue,omitempty"`
 	Default    *[]string             `json:"default,omitempty"`
 	IncludeAll *bool                 `json:"includeAll,omitempty"`
@@ -6901,6 +6917,9 @@ type BoardVariable struct {
 	Sort       *BoardVariableSort    `json:"sort,omitempty"`
 	Values     *[]string             `json:"values,omitempty"`
 }
+
+// BoardVariableAllMode defines model for BoardVariable.AllMode.
+type BoardVariableAllMode string
 
 // BoardVariableKind defines model for BoardVariable.Kind.
 type BoardVariableKind string
