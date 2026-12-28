@@ -146,6 +146,13 @@ its bars: only the decimals and the no-value text of all of them are carried. A 
 settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-value text and overrides are each said (`decimals`,
 `noValue`, `overrideDropped`, `overrideValues`).
 
+**The legend** (`options.ts`). A time chart's (`chartLegendOf`): the place, the values as `columns`, and `sort`; what a board has by default isn't
+written. A table without any of our four values is a list of names at the same place. The source sorts only its table, by a column that the table
+shows: any other sort is said, as is a value we lack, such as a total (`legendValues`). An old graph's sort goes through the current form (`graphSort`);
+one of a hidden legend, or a direction without a column, says nothing. Bars and a histogram have legends of their own below the chart
+(`legendOf`; `legendPlace` where the source's is at the right); a pie's stands beside it. Before converter 9 a time chart had `legendPlace` and
+`legendValues` too.
+
 **The style of single series.** On a line, each `custom` setting that the board can hold becomes `set.style` of its override (v34): the
 transform, stacking and its group, draw style, line width, dash, fill, gradient, interpolation, points, bars and nulls. `styleOf` maps a
 panel's settings and those of a series alike; `ownStyle` keeps what the override sets, with a default written out, since the panel says

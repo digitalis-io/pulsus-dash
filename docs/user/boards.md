@@ -214,7 +214,7 @@ bar panels the selected series stands out over a focus-coloured outline and the 
 bar in the gutter, and the other lines of the same stream go grey. A click on an empty part of a
 chart clears the selection. The panel you inspected has a focus-coloured outline.
 
-In a legend table, the round **Select `<series>`** toggle before each name selects that series
+In a legend table below its chart, the round **Select `<series>`** toggle before each name selects that series
 on every panel without opening the Inspector; choose it again to clear it. The name itself still
 isolates the series in its own panel.
 
@@ -580,13 +580,18 @@ Explore** opens Explore › Logs once the panel has its answer (see [Open in Exp
 
 ### Legends
 
-A line or bars panel shows a **legend** under its chart: one row per series, at most 50, in the
+A line or bars panel shows a **legend** under its chart, or [beside it](#beside-the-chart): one row per series, at most 50, in the
 order the data source returned them (the footer says "Showing the first 50 of N series" when there
 are more).
 
 - **Columns:** a colour swatch and the series name, then **Mean**, **Max** and **Last**, in tabular
   numbers in the panel's unit. Choose a column header to sort by it (descending first; choose it
-  again to flip).
+  again to flip). That sort is yours alone and isn't saved.
+- **Values.** Under **Legend** in the panel editor choose any of **Min**, **Mean**, **Max** and **Last**, at least one. They
+  always stand in this order.
+- **Sort by.** The order that the legend, a list too, has for everybody: by **Name** or by a value, shown or not, **High first** or
+  **Low first**. A header that you choose goes before it until the board's own sort changes. **As answered** is the order in
+  which the data source returned the series.
 - **Select.** The round toggle before a name selects the series on every panel
   ([Inspect and select](#inspect-and-select)).
 - **Click to isolate.** Choose a series name to draw that series alone; choose it again to show all
@@ -607,11 +612,31 @@ are more).
   series is one short item (its colour dot, its name and its last value) and the items wrap. Under
   the chart (**Legend placement** **Bottom**, the default) the list takes at most two lines and
   scrolls past them, so a 12-series panel 6 rows high keeps a full-height plot; at the **Right**
-  it is one column of at most a third of the panel's width. Clear **Last value** to show the names
+  it is one column, always a third of the panel's width; a longer name ends in "…". In a panel under 360 px wide a third is too narrow
+  to read, so there the list is at the bottom. Clear **Last value** to show the names
   only. A list item isolates its series as a table row does, and shows the value at the crosshair
-  while you hover the chart; the list has no Mean and Max columns and no sorting. A server that
+  while you hover the chart; the list has no Mean and Max columns. A server that
   does not know list legends yet refuses the save with "This server does not support list legends
   yet".
+
+#### Beside the chart
+
+Set **Legend placement** to **Right** to have the table beside the chart, at the full height of the panel. The chart gets lower
+panels to itself this way: one value fits beside it from a panel about 580 px wide, half a board on a laptop.
+
+- **When it fits.** Each value takes 96 px and a name at least 120 px; the chart keeps at least 280 px, and the values and names take
+  at most 56 % of the width. So one value needs 552 px of chart and legend, two need 648, three 793 and four 965. In a
+  narrower panel, and always on a phone, the legend is below the chart, as if you had chosen **Bottom**; the editor then
+  says "Shown below: beside the chart it needs a wider panel." Full screen decides by its own size.
+- **Nothing moves.** Only the panel's size and the number of values decide the place and the widths, never a name or a value. So
+  the chart keeps its size when the board refreshes, when you hover, and when a series comes or goes.
+- **Long texts.** A name or value that is too long ends in "…"; hover the row to read it whole.
+- **While you hover the chart** the header over **Last** is the time at the crosshair.
+- **Selecting a series on every panel.** The table beside has no **Select** toggles, so that the names have their room. Click the line in
+  the chart instead, or press Enter at the crosshair ([Inspect and select](#inspect-and-select)). A selected series is
+  highlighted in the table.
+
+A server that does not know these settings yet refuses the save with "This server does not support this legend setting yet".
 
 #### Legend names
 
