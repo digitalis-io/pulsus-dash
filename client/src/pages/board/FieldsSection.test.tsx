@@ -4,7 +4,7 @@
  * and not applied, the chip counts the preview's fields, and focus after every action has a place.
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fieldMessage } from '../../boards/fieldMessages';
 import { t } from '../../i18n/t';
 import { info, mountFields, type Vis } from '../../test/fieldsSectionKit';
@@ -207,6 +207,31 @@ describe('Overrides section (#565)', () => {
     await waitFor(() => {
       expect(within(m.card(1)).getByRole('button', { name: 'Add property' })).toHaveFocus();
     });
+  });
+
+  it('a menu that is opened right after a property was added stays open', async () => {
+    const m = mountFields(over('rx0'));
+    // The focus of the new property waits for this.
+    const frames: FrameRequestCallback[] = [];
+    const held = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((f) => frames.push(f));
+    const press = async () =>
+      m.user.click(within(m.card(1)).getByRole('button', { name: 'Add property' }));
+    await press();
+    await m.user.click(await screen.findByRole('menuitem', { name: 'Max' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    held.mockRestore();
+    await press();
+    const item = await screen.findByRole('menuitem', { name: 'Min' });
+    await act(async () => {
+      for (const f of frames) f(0);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(item).toBeInTheDocument();
+    expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
   });
 
   it('the cross takes a property off the card, with and without a value', async () => {
