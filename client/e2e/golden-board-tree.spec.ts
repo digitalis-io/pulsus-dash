@@ -114,7 +114,7 @@ const SCENES: Readonly<Record<string, Scene>> = {
     },
   },
   bar: {
-    seed: { ...DEEP, folders: [...DEEP.folders, ['twin', 'Kafka', 'shop']] },
+    seed: { ...DEEP, folders: [...DEEP.folders, ['twin', 'kafka', 'shop']] },
     url: 'admin',
     opened: ['infra', 'shop'],
     act: async (page) => {
