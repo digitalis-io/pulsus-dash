@@ -1153,9 +1153,27 @@ func (q *Queries) RecordRuleDeletion(ctx context.Context, arg RecordRuleDeletion
 	return err
 }
 
+const resetInstances = `-- name: ResetInstances :exec
+UPDATE alert_instances SET state = 'normal', state_since = now(), active_at = NULL, fired_at = NULL, resolved_at = NULL, incident_id = NULL,
+  acked_by = NULL, acked_at = NULL, flags = 0
+WHERE org_id = $1 AND rule_id = $2
+`
+
+type ResetInstancesParams struct {
+	OrgID  pgtype.UUID
+	RuleID pgtype.UUID
+}
+
+// What is shown of a rule just brought back, until its next tick: nothing is firing, and no acknowledgement holds (its episode is over).
+// eval_state stays: from it the tick knows what the dispatcher was last told.
+func (q *Queries) ResetInstances(ctx context.Context, arg ResetInstancesParams) error {
+	_, err := q.db.Exec(ctx, resetInstances, arg.OrgID, arg.RuleID)
+	return err
+}
+
 const restoreRule = `-- name: RestoreRule :execrows
 UPDATE alert_rules SET deleted_at = NULL, paused = $6::boolean, head_version = $3, title = $4, kind = $5, etag = etag + 1,
-  eval_epoch = eval_epoch + 1
+  eval_epoch = eval_epoch + 1, starts_fresh = true
 WHERE org_id = $1 AND id = $2 AND deleted_at IS NOT NULL
 `
 

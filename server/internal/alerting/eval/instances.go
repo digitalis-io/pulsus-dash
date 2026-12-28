@@ -248,12 +248,20 @@ type input struct {
 // evalTick evaluates one rule tick from its answer (plan #569 §4.4 steps 2–7).
 func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, started time.Time, dur time.Duration) (*result, error) {
 	r, tick := j.rule, j.tick
+	out := &result{j: j, started: started}
+	insts := j.insts
+	if j.fresh {
+		var err error
+		if insts, err = out.restart(insts, tick); err != nil {
+			return nil, err
+		}
+	}
 	status := statusOK
 	var inputs []input
-	known := len(j.insts) > 0
+	known := len(insts) > 0
 	switch {
 	case paused:
-		for k, in := range j.insts {
+		for k, in := range insts {
 			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: alertcore.ResultPaused}})
 		}
 	case qerr != nil || len(ans.Series) == 0:
@@ -262,7 +270,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 		if qerr != nil {
 			kind, status = alertcore.ResultError, statusError
 		}
-		for k, in := range j.insts {
+		for k, in := range insts {
 			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: kind}})
 		}
 		if !known {
@@ -280,7 +288,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 				continue // the same series twice in one answer: the first counts
 			}
 			seen[k] = true
-			in, ok := j.insts[k]
+			in, ok := insts[k]
 			if !ok {
 				var err error
 				if in, err = newInstance(r, s.Labels, tick); err != nil {
@@ -289,7 +297,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 			}
 			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: alertcore.ResultValue, Value: s.Value, Past: s.Past}, isNew: !ok})
 		}
-		for k, in := range j.insts {
+		for k, in := range insts {
 			if seen[k] {
 				continue
 			}
@@ -300,7 +308,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 			inputs = append(inputs, input{k: k, in: in, res: res, absent: true})
 		}
 	}
-	out := &result{j: j, started: started, next: make(map[instKey]*instance, len(inputs))}
+	out.next = make(map[instKey]*instance, len(inputs))
 	tms := tick.UnixMilli()
 	for _, x := range inputs {
 		if err := e.stepInstance(out, x, tms); err != nil {
@@ -335,39 +343,8 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		value = finite(&v)
 	}
 	first := len(out.b.Transitions)
-	for _, rec := range recs {
-		if rec.History {
-			kind := "state"
-			if rec.From == rec.To {
-				kind = "flag"
-			}
-			from := string(rec.From)
-			var threshold *float64
-			if r.Core.Cond.Type == alertcore.CondThreshold {
-				th := r.Core.Cond.Value
-				threshold = &th
-			}
-			out.b.Transitions = append(out.b.Transitions, core.TransitionRow{At: tick, ID: transitionID(r.Org, r.ID, x.k.hash, rec.From, rec.To, tms),
-				Rule: r.ID, RuleVersion: r.Version, LabelsHash: x.k.hash, Kind: kind, From: &from, To: string(rec.To), FromSince: ni.historySince,
-				FlagsBefore: dbFlags(prev.Flags), FlagsAfter: dbFlags(rec.Flags), ActiveAt: msTime(st.ActiveAt), Value: value, Threshold: threshold,
-				Severity: string(r.Core.Severity), Binding: r.Binding, Labels: ni.labelsJSON, DataStatus: string(rec.Data)})
-			ni.historySince, ni.historyVersion = tick, r.Version
-			if rec.From != rec.To {
-				ni.carrySince = tick
-			}
-		}
-		if rec.Outbox {
-			kind := "transition"
-			if rec.From == rec.To {
-				kind = "flag"
-			}
-			body, err := marshalBody(r, x.k.placeholder, ni.labels, rec, tick, value)
-			if err != nil {
-				return fmt.Errorf("eval: event body: %w", err)
-			}
-			out.b.Events = append(out.b.Events, core.EventRow{Rule: r.ID, LabelsHash: x.k.hash, Kind: kind,
-				IdemKey: idemKey(r.Org, r.ID, x.k.hash, rec.From, rec.To, tms), Body: body})
-		}
+	if err := out.record(x.k, &ni, prev.Flags, st.ActiveAt, recs, tick, value); err != nil {
+		return err
 	}
 	// Retention (step 6): absent and fully idle for 15 min is deleted; any other outcome clears
 	// idle_since.
@@ -451,6 +428,69 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		out.b.Upserts = append(out.b.Upserts, row)
 	}
 	return nil
+}
+
+// record adds the rows of an instance's records at the time at: the transitions and the events.
+func (out *result) record(k instKey, ni *instance, before alertcore.Flags, activeAt int64, recs []alertcore.Transition, at time.Time, value *float64) error {
+	r, tms := out.j.rule, at.UnixMilli()
+	for _, rec := range recs {
+		if rec.History {
+			kind := "state"
+			if rec.From == rec.To {
+				kind = "flag"
+			}
+			from := string(rec.From)
+			var threshold *float64
+			if r.Core.Cond.Type == alertcore.CondThreshold {
+				th := r.Core.Cond.Value
+				threshold = &th
+			}
+			out.b.Transitions = append(out.b.Transitions, core.TransitionRow{At: at, ID: transitionID(r.Org, r.ID, k.hash, rec.From, rec.To, tms),
+				Rule: r.ID, RuleVersion: r.Version, LabelsHash: k.hash, Kind: kind, From: &from, To: string(rec.To), FromSince: ni.historySince,
+				FlagsBefore: dbFlags(before), FlagsAfter: dbFlags(rec.Flags), ActiveAt: msTime(activeAt), Value: value, Threshold: threshold,
+				Severity: string(r.Core.Severity), Binding: r.Binding, Labels: ni.labelsJSON, DataStatus: string(rec.Data)})
+			ni.historySince, ni.historyVersion = at, r.Version
+			if rec.From != rec.To {
+				ni.carrySince = at
+			}
+		}
+		if rec.Outbox {
+			kind := "transition"
+			if rec.From == rec.To {
+				kind = "flag"
+			}
+			body, err := marshalBody(r, k.placeholder, ni.labels, rec, at, value)
+			if err != nil {
+				return fmt.Errorf("eval: event body: %w", err)
+			}
+			out.b.Events = append(out.b.Events, core.EventRow{Rule: r.ID, LabelsHash: k.hash, Kind: kind,
+				IdemKey: idemKey(r.Org, r.ID, k.hash, rec.From, rec.To, tms), Body: body})
+		}
+	}
+	return nil
+}
+
+// restart ends every instance of a rule that was brought back, a millisecond before the tick, and returns the instances
+// that the tick starts from.
+func (out *result) restart(insts map[instKey]*instance, tick time.Time) (map[instKey]*instance, error) {
+	at := tick.Add(-time.Millisecond)
+	next := make(map[instKey]*instance, len(insts))
+	for k, in := range insts {
+		ni := *in
+		var recs []alertcore.Transition
+		ni.st, recs = alertcore.Restart(in.st, at.UnixMilli())
+		ni.force, ni.idleSince = true, time.Time{}
+		first := len(out.b.Transitions)
+		if err := out.record(k, &ni, in.st.Flags, 0, recs, at, nil); err != nil {
+			return nil, err
+		}
+		for i := first; i < len(out.b.Transitions); i++ {
+			since := at
+			out.b.Transitions[i].StateSince = &since
+		}
+		next[k] = &ni
+	}
+	return next, nil
 }
 
 // applyDeleted takes a committed result's instances: the deleted ones leave the map; one a delete

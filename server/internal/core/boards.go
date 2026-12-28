@@ -90,6 +90,9 @@ type UIDTakenError struct{ UID string }
 
 func (e *UIDTakenError) Error() string { return "the uid is taken" }
 
+// ErrUIDBusy refuses a create whose uid belongs to a deleted thing that somebody else is changing at this moment.
+var ErrUIDBusy = errors.New("what has the uid is being changed: try again")
+
 // AuditEvent is one row of audit_events (T11-017). Diff is canonical JSON (an RFC 6902 patch) or
 // nil.
 type AuditEvent struct {

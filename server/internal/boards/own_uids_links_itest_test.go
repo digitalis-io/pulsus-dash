@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
@@ -134,6 +135,109 @@ func TestOwnUIDLinks(t *testing.T) {
 			board("Newest")
 			want("all made again", "after", "inSync@1")
 			want("all made again", "before", "unlinked·boardDeleted@1")
+		})
+	}
+}
+
+// A rule that itself came back while the board was live is linked to it like any other: it isn't linked to the next board of the uid.
+func TestOwnUIDLinksOfRestoredRule(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newLinkEnv(t, c)
+			ctx, rc, bs, rs := linkCtx(t), e.rc(), boards.New(e.app, nil), rules.New(e.app, nil)
+			board := func(title string) core.Board {
+				t.Helper()
+				b, err := bs.CreateBoardAs(ctx, rc, boardSpec(t, title, "rate(x[5m])"), core.RootFolder, "checkout")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return b
+			}
+			first := board("Old")
+			for i := range 2 {
+				if _, err := rs.CreateRuleKeyed(ctx, rc, ruleOn(t, "R", "checkout"), "", nil, core.RuleCreateOptions{UID: "r"}); err != nil {
+					t.Fatal(err)
+				}
+				if i == 0 {
+					if err := rs.DeleteRule(ctx, rc, "r", 1); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if got := e.state(t, "r", "checkout"); got != "inSync@1" {
+				t.Fatalf("on the live board: %s", got)
+			}
+			if err := bs.DeleteBoard(ctx, rc, "checkout", first.ETag); err != nil {
+				t.Fatal(err)
+			}
+			board("New")
+			if got := e.state(t, "r", "checkout"); got != "unlinked·boardDeleted@1" {
+				t.Errorf("on the next board of the uid: %s", got)
+			}
+		})
+	}
+}
+
+// A link that is made while the board's delete waits for the board's row is a link to the deleted board.
+func TestOwnUIDLinkBesideDelete(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newLinkEnv(t, c)
+			ctx, rc, bs, rs := linkCtx(t), e.rc(), boards.New(e.app, nil), rules.New(e.app, nil)
+			b, err := bs.CreateBoardAs(ctx, rc, boardSpec(t, "Old", "rate(x[5m])"), core.RootFolder, "checkout")
+			if err != nil {
+				t.Fatal(err)
+			}
+			free := storetest.InTx(t, e.tdb.SuperURL, "UPDATE boards SET title = title WHERE uid = 'checkout'")
+			done := make(chan error, 1)
+			go func() { done <- bs.DeleteBoard(ctx, rc, "checkout", b.ETag) }()
+			deadline := time.Now().Add(30 * time.Second)
+			for storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") == 0 {
+				if time.Now().After(deadline) {
+					t.Fatal("the delete doesn't wait")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if _, err := rs.CreateRuleKeyed(ctx, rc, ruleOn(t, "R", "checkout"), "", nil, core.RuleCreateOptions{UID: "r"}); err != nil {
+				t.Fatal(err)
+			}
+			free()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := bs.CreateBoardAs(ctx, rc, boardSpec(t, "New", "rate(x[5m])"), core.RootFolder, "checkout"); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.state(t, "r", "checkout"); got != "unlinked·boardDeleted@1" {
+				t.Errorf("on the next board of the uid: %s", got)
+			}
+		})
+	}
+}
+
+// A board that an earlier release deleted says nothing of which links are older than that: none binds to the next board of the uid.
+func TestOwnUIDLinksDeletedBefore(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newLinkEnv(t, c)
+			ctx, rc, bs, rs := linkCtx(t), e.rc(), boards.New(e.app, nil), rules.New(e.app, nil)
+			if _, err := bs.CreateBoardAs(ctx, rc, boardSpec(t, "Old", "rate(x[5m])"), core.RootFolder, "checkout"); err != nil {
+				t.Fatal(err)
+			}
+			for _, uid := range []string{"before", "after"} {
+				if _, err := rs.CreateRuleKeyed(ctx, rc, ruleOn(t, uid, "checkout"), "", nil, core.RuleCreateOptions{UID: uid}); err != nil {
+					t.Fatal(err)
+				}
+				storetest.Exec(t, e.tdb.SuperURL, "UPDATE boards SET deleted_at = now(), etag = etag + 1 WHERE uid = 'checkout' AND deleted_at IS NULL")
+			}
+			if _, err := bs.CreateBoardAs(ctx, rc, boardSpec(t, "New", "rate(x[5m])"), core.RootFolder, "checkout"); err != nil {
+				t.Fatal(err)
+			}
+			for _, uid := range []string{"before", "after"} {
+				if got := e.state(t, uid, "checkout"); got != "unlinked·boardDeleted@1" {
+					t.Errorf("%s: %s", uid, got)
+				}
+			}
 		})
 	}
 }

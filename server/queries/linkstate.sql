@@ -24,13 +24,9 @@ SELECT rule_id, panel_id, refs, source_query_hash, rule_query_hash, board_gone F
 WHERE org_id = $1 AND board_uid = $2 ORDER BY rule_id, panel_id;
 
 -- name: MarkGoneLinks :exec
--- The uid of a board deleted at deleted_at goes to a new one: marks the links that a rule had to the deleted one, that is in
--- a version from before the deletion (of a rule that was itself restored, since then). A link made after it is meant for the board to come.
-UPDATE alert_rule_links l SET board_gone = true
-WHERE l.org_id = sqlc.arg(org_id) AND l.board_uid = sqlc.arg(uid)::text AND NOT l.board_gone AND EXISTS (
-  SELECT 1 FROM alert_rule_versions v WHERE v.org_id = l.org_id AND v.rule_id = l.rule_id AND v.created_at <= sqlc.arg(deleted_at)::timestamptz
-    AND v.created_at >= coalesce((SELECT max(d.restored_at) FROM alert_rule_deletions d WHERE d.org_id = l.org_id AND d.rule_id = l.rule_id), '-infinity')
-    AND jsonb_path_exists(v.spec, '$.links[*] ? (@.board == $b && @.panel == $p)', jsonb_build_object('b', l.board_uid, 'p', l.panel_id)));
+-- The board of the uid is deleted: the links there are were made for it. The caller holds the uid's link lock, so a link that is
+-- made afterwards sees the deletion, and is meant for a board to come.
+UPDATE alert_rule_links SET board_gone = true WHERE org_id = sqlc.arg(org_id) AND board_uid = sqlc.arg(uid)::text AND NOT board_gone;
 
 -- name: GoneLinks :many
 -- The links of a rule that are marked, with the source each was made with.

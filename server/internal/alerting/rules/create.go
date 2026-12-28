@@ -186,11 +186,14 @@ func (s *Service) deletedRule(ctx context.Context, rc *core.RequestCtx, tx *stor
 		return nil, err
 	}
 	locked, err := lockTargets(ctx, tx, []importTarget{{row: have, head: head}})
+	if errors.Is(err, core.ErrImportChanged) {
+		return nil, core.ErrUIDBusy
+	}
 	if err != nil {
 		return nil, err
 	}
 	if !locked[0].Deleted || locked[0].ETag != have.ETag {
-		return nil, &core.UIDTakenError{}
+		return nil, core.ErrUIDBusy
 	}
 	return &importTarget{row: have, head: head}, nil
 }

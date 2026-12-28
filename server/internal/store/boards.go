@@ -120,11 +120,12 @@ func (t *OrgTx) BoardOfUID(ctx context.Context, viewer uuid.UUID, uid string) (U
 	return UIDHolder{ID: uuid.UUID(r.ID.Bytes), Deleted: r.Deleted, Personal: r.Personal}, nil
 }
 
-// FreedBoard is a deleted board that gave its uid up: the uid it has now, its last ETag and when it was deleted.
+// FreedBoard is a deleted board that gave its uid up: the uid it has now, its last ETag, and whether its delete marked the links to it. A
+// server of schema 51 marks none.
 type FreedBoard struct {
-	UID     string
-	ETag    int64
-	Deleted time.Time
+	UID       string
+	ETag      int64
+	LinksGone bool
 }
 
 // FreeBoardUID gives the deleted board id another uid, so that uid can be inserted; core.ErrNotFound when it no longer has it.
@@ -133,7 +134,7 @@ func (t *OrgTx) FreeBoardUID(ctx context.Context, id uuid.UUID, uid, newUID stri
 	if err != nil {
 		return FreedBoard{}, notFound("free board uid", err)
 	}
-	return FreedBoard{UID: newUID, ETag: r.Etag, Deleted: r.DeletedAt.Time}, nil
+	return FreedBoard{UID: newUID, ETag: r.Etag, LinksGone: r.LinksGone}, nil
 }
 
 // sourceBy is a version's source: what was said, else 'api' for one written with a token and 'ui' for the pages.
@@ -235,7 +236,8 @@ func (t *OrgTx) MoveBoardHead(ctx context.Context, id uuid.UUID, version int64, 
 	return nil
 }
 
-// SoftDeleteBoard marks the board deleted and increments its ETag; its versions are kept.
+// SoftDeleteBoard marks the board deleted and increments its ETag; its versions are kept. The caller marks the links to it next
+// (MarkGoneLinks).
 func (t *OrgTx) SoftDeleteBoard(ctx context.Context, id uuid.UUID) error {
 	if err := t.q.SoftDeleteBoard(ctx, dbgen.SoftDeleteBoardParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
 		return fmt.Errorf("store: delete board: %w", err)

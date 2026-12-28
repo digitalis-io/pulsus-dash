@@ -189,6 +189,7 @@ type job struct {
 	tick   time.Time
 	missed *core.MissedRange
 	insts  map[instKey]*instance
+	fresh  bool // the rule was brought back since its last tick: every instance starts anew
 }
 
 // ruleState is a rule's state in a term.
@@ -600,7 +601,7 @@ func (e *Evaluator) runJob(t *term, j *job) *result {
 	if !started.Before(j.tick.Add(j.rule.Interval)) {
 		return &result{j: j, started: started, superseded: true}
 	}
-	paused, epoch, ok := e.tickState(t.ctx, j.rule)
+	st, ok := e.tickState(t.ctx, j.rule)
 	if t.ctx.Err() != nil {
 		return &result{j: j, started: started, cancelled: true}
 	}
@@ -610,14 +611,22 @@ func (e *Evaluator) runJob(t *term, j *job) *result {
 	if !ok {
 		return &result{j: j, started: started, skip: true}
 	}
-	res := e.runTick(t, j, paused, started)
+	if st.Fresh {
+		// The rule was brought back since its last tick: it has missed nothing, and its first tick is not of a time before that, when it
+		// was deleted (a paused one asks nothing of a time).
+		j.fresh, j.missed = true, nil
+		if back := started.Add(-st.Back).UTC().Truncate(time.Millisecond); !st.Paused && j.tick.Before(back) {
+			j.tick = back
+		}
+	}
+	res := e.runTick(t, j, st.Paused, started)
 	if t.ctx.Err() != nil {
 		res.cancelled = true
 	}
 	// Every mark carries the epoch the tick read (#682): a restore committed since moves the
 	// rule's epoch, and the commit then writes nothing of this tick.
 	for i := range res.b.Marks {
-		res.b.Marks[i].Epoch = epoch
+		res.b.Marks[i].Epoch = st.Epoch
 	}
 	return res
 }
@@ -674,6 +683,9 @@ func (e *Evaluator) runTick(t *term, j *job, paused bool, started time.Time) *re
 	if res, err = e.evalTick(j, Answer{}, err, false, started, dur); err == nil {
 		return res
 	}
+	if j.fresh {
+		return &result{j: j, started: started, skip: true} // the instances have yet to start anew: again on a later pass
+	}
 	return &result{j: j, started: started, next: j.insts,
 		b: core.EvalBatch{Marks: []core.EvalMark{{Rule: j.rule.ID, At: j.tick, Status: statusError}}}}
 }
@@ -681,31 +693,31 @@ func (e *Evaluator) runTick(t *term, j *job, paused bool, started time.Time) *re
 // pauseReadLimit bounds a tick's read of its rule's pause flag.
 const pauseReadLimit = 2 * time.Second
 
-// tickState is the rule's pause flag and evaluation epoch as the tick starts, read in the tick's
+// tickState is the rule's pause flag, evaluation epoch and restore as the tick starts, read in the tick's
 // own short transaction (#616, #682): the cached rule's flag can be up to a debounced refresh
 // old, so a pause or resume committed before the tick would otherwise be missed, and the epoch
 // fences the tick against a restore committed before its result. ok is false when the read
 // failed: the tick is then skipped (no query, nothing written) and runs again on the next pass, so
 // neither a stale cached flag nor a transient failure evaluates a paused rule. Without a reader
 // (the unit fakes) the cached flag is used and the epoch is -1 (not checked).
-func (e *Evaluator) tickState(ctx context.Context, r *Rule) (paused bool, epoch int64, ok bool) {
+func (e *Evaluator) tickState(ctx context.Context, r *Rule) (st core.RuleTick, ok bool) {
 	if e.rd == nil {
-		return r.Paused, -1, true
+		return core.RuleTick{Paused: r.Paused, Epoch: -1}, true
 	}
 	rctx, cancel := context.WithTimeout(ctx, pauseReadLimit)
 	defer cancel()
 	err := e.rd.ReadOrg(rctx, r.Org, func(ctx context.Context, or orgReader) error {
 		var err error
-		paused, epoch, err = or.RuleTickState(ctx, r.ID)
+		st, err = or.RuleTickState(ctx, r.ID)
 		return err
 	})
 	if err != nil {
 		if ctx.Err() == nil {
 			e.log.Warn("alerting_pause_read_failed", "rule", r.ID.String(), "error", err.Error())
 		}
-		return false, 0, false
+		return core.RuleTick{}, false
 	}
-	return paused, epoch, true
+	return st, true
 }
 
 // abdicate calls OnWedged once, under its own deadline.

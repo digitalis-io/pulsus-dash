@@ -30,7 +30,7 @@ WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid) AND (f.owner_id IS N
 -- audience: system
 -- After BoardOfUID: a deleted board gives its uid up and gets another. All that hangs on its id stays with it.
 UPDATE boards SET uid = sqlc.arg(new_uid) WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND uid = sqlc.arg(uid) AND deleted_at IS NOT NULL
-RETURNING etag, deleted_at::timestamptz AS deleted_at;
+RETURNING etag, links_gone;
 
 -- name: LockBoardRow :one
 -- audience: system
@@ -54,7 +54,8 @@ WHERE org_id = $1 AND id = $2;
 
 -- name: SoftDeleteBoard :exec
 -- audience: system
-UPDATE boards SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2;
+-- The caller marks the links to the board (MarkGoneLinks).
+UPDATE boards SET deleted_at = now(), etag = etag + 1, links_gone = true WHERE org_id = $1 AND id = $2;
 
 -- name: RepairBoardTags :execrows
 -- audience: system

@@ -281,7 +281,7 @@ func (q *Queries) InsertTransitions(ctx context.Context, arg InsertTransitionsPa
 }
 
 const markEvaluated = `-- name: MarkEvaluated :many
-UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st
+UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st, starts_fresh = false
 FROM ROWS FROM (
     unnest($1::uuid[]),
     unnest($2::timestamptz[]),
@@ -302,7 +302,8 @@ type MarkEvaluatedParams struct {
 // MarkEvaluated moves each rule's mark forward only, and only while the rule's evaluation epoch is
 // the one its tick read as it started (#682; -1 skips the check); the rules it returns are the
 // ones whose other rows the batch writes (a batch committed twice writes nothing the second time).
-// An UPDATE waits on a restore holding the rule's row and then re-checks its epoch.
+// An UPDATE waits on a restore holding the rule's row and then re-checks its epoch. The tick after a restore has started the
+// instances anew (starts_fresh), which is done with it.
 func (q *Queries) MarkEvaluated(ctx context.Context, arg MarkEvaluatedParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, markEvaluated,
 		arg.Ids,
@@ -427,8 +428,11 @@ func (q *Queries) RuleSpecsAt(ctx context.Context, arg RuleSpecsAtParams) ([]Rul
 }
 
 const ruleTickState = `-- name: RuleTickState :one
-SELECT coalesce(bool_or(paused AND deleted_at IS NULL), false)::boolean AS paused, coalesce(max(eval_epoch), 0)::bigint AS epoch
-FROM alert_rules WHERE org_id = $1 AND id = $2
+SELECT coalesce(bool_or(r.paused AND r.deleted_at IS NULL), false)::boolean AS paused, coalesce(max(r.eval_epoch), 0)::bigint AS epoch,
+  coalesce(bool_or(r.starts_fresh), false)::boolean AS fresh,
+  coalesce(max(CASE WHEN r.starts_fresh THEN (SELECT extract(epoch FROM clock_timestamp() - max(d.restored_at)) * 1000 FROM alert_rule_deletions d
+    WHERE d.org_id = r.org_id AND d.rule_id = r.id) END), 0)::bigint AS back_ms
+FROM alert_rules r WHERE r.org_id = $1 AND r.id = $2
 `
 
 type RuleTickStateParams struct {
@@ -439,15 +443,23 @@ type RuleTickStateParams struct {
 type RuleTickStateRow struct {
 	Paused bool
 	Epoch  int64
+	Fresh  bool
+	BackMs int64
 }
 
 // RuleTickState is a rule's pause flag (#616) and evaluation epoch (#682) as a tick starts: the
 // tick does not trust the cached rule, whose refresh is debounced. A deleted rule reads as not
-// paused, with its epoch; no row reads as (false, 0).
+// paused, with its epoch; no row reads as (false, 0). fresh: the rule was brought back and no tick has run since; back_ms is how
+// long ago, by this clock.
 func (q *Queries) RuleTickState(ctx context.Context, arg RuleTickStateParams) (RuleTickStateRow, error) {
 	row := q.db.QueryRow(ctx, ruleTickState, arg.OrgID, arg.ID)
 	var i RuleTickStateRow
-	err := row.Scan(&i.Paused, &i.Epoch)
+	err := row.Scan(
+		&i.Paused,
+		&i.Epoch,
+		&i.Fresh,
+		&i.BackMs,
+	)
 	return i, err
 }
 

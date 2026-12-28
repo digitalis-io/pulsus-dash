@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -39,7 +38,7 @@ type LinkBoard struct {
 }
 
 // StoredLink is one stored link row of a board: its rule, panel and refs, and the source and
-// rule query hashes it is evaluated with. Gone: it was made for a deleted board whose uid another has now.
+// rule query hashes it is evaluated with. Gone: it was made for a board that is deleted, whether or not another has its uid now.
 type StoredLink struct {
 	RuleID               uuid.UUID
 	PanelID              string
@@ -130,11 +129,10 @@ func (t *OrgTx) BoardLinkRows(ctx context.Context, uid string) ([]StoredLink, er
 	return out, nil
 }
 
-// MarkGoneLinks marks the links that rules had to the board uid when it was deleted: the uid goes to a new board. The
+// MarkGoneLinks marks the links to the board uid, which is deleted: they don't bind to the next board of the uid. The
 // caller holds the uid's link lock.
-func (t *OrgTx) MarkGoneLinks(ctx context.Context, uid string, deleted time.Time) error {
-	if err := t.q.MarkGoneLinks(ctx, dbgen.MarkGoneLinksParams{OrgID: pgUUID(t.org), Uid: uid,
-		DeletedAt: pgtype.Timestamptz{Time: deleted, Valid: true}}); err != nil {
+func (t *OrgTx) MarkGoneLinks(ctx context.Context, uid string) error {
+	if err := t.q.MarkGoneLinks(ctx, dbgen.MarkGoneLinksParams{OrgID: pgUUID(t.org), Uid: uid}); err != nil {
 		return fmt.Errorf("store: mark gone links: %w", err)
 	}
 	return nil
@@ -147,7 +145,7 @@ type GoneLink struct {
 	SourceHash    []byte
 }
 
-// GoneLinks is the rule's links whose board is gone though another has its uid.
+// GoneLinks is the rule's links whose board is deleted, whether or not another has its uid now.
 func (t *OrgTx) GoneLinks(ctx context.Context, rule uuid.UUID) ([]GoneLink, error) {
 	rows, err := t.q.GoneLinks(ctx, dbgen.GoneLinksParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
 	if err != nil {

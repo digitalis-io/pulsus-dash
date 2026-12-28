@@ -552,7 +552,8 @@ second request and leave a live rule; this cannot.
 
 - **In use:** 409 `conflict`, `hint.reason` `uid_taken`, with `hint.uid` when the caller may read the rule that has it. A rule that they may not read is only "taken", live or deleted.
 - **The uid of a deleted rule** brings that rule back, as the [import](#import-and-restore) does: the same rule at its next version with the new spec, its ETag and `eval_epoch` moved
-  (`alert_rule.restore`). Unlike there it is live unless `paused=true`, and at the top level of Shared. The caller needs `alert.rule.write` on the deleted rule's team too (403).
+  (`alert_rule.restore`), and [everything starts from Normal](#import-and-restore). Unlike there it is live unless `paused=true`, and at the top level of Shared. The caller needs `alert.rule.write` on the deleted rule's team too (403).
+- While somebody else is changing that deleted rule: 409, `hint.reason` `uid_busy`. Try again.
 - The uid is part of what an [Idempotency-Key](#idempotent-create) is bound to. A create without one is hashed as before.
 
 ## Batch create
@@ -756,14 +757,18 @@ Any error rolls everything back; a disconnect cancels the statements. The servic
 `alert rules imported` with `dry_run`, the counts and `request_id`. The static `/import` is routed
 before `/{uid}`.
 
-**Restore and the evaluator** (T16 §4.17 Restore, migration 28). A restore keeps the rule's id and
-its instance rows. `alert_rules.eval_epoch` fences ticks: each tick reads the rule's pause flag and
-epoch as it starts (`RuleTickState`), its mark carries the epoch, and `MarkEvaluated` moves a mark
-only while the rule's epoch is still the one the tick read. A tick that began before the restore
-committed therefore writes nothing (mark, instances, transitions or events); the evaluator drops
-its result, reloads the rule, and the rule's next tick is `Paused`, with no query. Alerts of a
-deleted rule were resolved at `deleted_at` if a deadline saw the deletion; otherwise the restore's
-pause holds them (#616).
+**Restore and the evaluator** (T16 §4.17 Restore, migrations 28 and 52). A restore, by an import or by a [create under the rule's uid](#ids-of-the-callers-choice), keeps the rule's id and
+its instance rows. `alert_rules.eval_epoch` fences ticks: each tick reads the rule's pause flag and epoch as it starts, and its mark moves
+only while the rule's epoch is still the one the tick read. A tick that began before the restore commits nothing; the rule is reloaded and runs again.
+
+**Every way back starts from Normal.** The restore sets `starts_fresh`. The first tick after it, paused or not, first ends each instance that wasn't Normal, or was last told as something else
+(`alertcore.Restart`): one record to `paused`, in the history and for the dispatcher and the incidents, a millisecond before the tick. Then the tick's result counts from
+Normal: `for` starts anew, and flapping, holds and an acknowledgement of before are gone. Until that tick the rows show `normal`.
+So an alert that is still true is told again if the dispatcher had closed it at `deleted_at`. If it hadn't, because the rule was back before the group's next deadline, it goes on as the one alert it was, or is resolved
+when the first result says so. The time while the rule was deleted has no missed ticks, and the first tick is never of a time before the restore. A paused restore also
+opens a pause span, which holds the deadlines until the rule runs again.
+
+`TestRuleBackFiresAgain`, `TestRuleBackQuickly`, `TestRuleBackCountsAnew`, `TestRuleBackHistory` (`internal/alerting/dispatch`, with the real evaluator, for each way back).
 
 ## Errors
 
@@ -922,7 +927,7 @@ route's 409 over HTTP); import and restore (#682): `TestParseFixtures`, `TestPar
 `TestParseStreamShape` (`ruleyaml/parse_test.go`), `TestImportRoute`, `TestImportRouteRefusals`
 (`gateway/alertrules_import_test.go`), the import itests (`rules/import_itest_test.go`: the dry run
 writes nothing, the commit, all or none, a changed import, opposing orders, unreadable rules as
-unused uids, the refusals, `boardMissing`, a restore keeping its instances, an owner change between
+unused uids, the refusals, `boardMissing`, a restore starting its instances anew, an owner change between
 the check and the lock), `itest:rule-yaml-roundtrip` (`gateway/ruleimport_itest_test.go`),
 `TestRestoreFencesInFlightTick` (`eval/retention_itest_test.go`) and `TestRestoredRuleHeldAsPaused`
 (`dispatch/pause_itest_test.go`); `TestAlertLinkDenied` (the read

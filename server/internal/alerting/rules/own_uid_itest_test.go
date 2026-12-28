@@ -178,3 +178,29 @@ func TestOwnUIDRuleRace(t *testing.T) {
 		})
 	}
 }
+
+// The row of the deleted rule is in somebody else's hands: the create says to try again.
+func TestOwnUIDRuleBusy(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx, rc := itestCtx(t), e.rc(e.org)
+			h := handler(e.svc, e.org)
+			spec := ruleSpec(t, "R", "a", "up", "threshold", "SEV2", nil)
+			if _, err := e.svc.CreateRuleKeyed(ctx, rc, spec, "", nil, core.RuleCreateOptions{UID: "x"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.svc.DeleteRule(ctx, rc, "x", 1); err != nil {
+				t.Fatal(err)
+			}
+			free := storetest.InTx(t, e.db.SuperURL, "UPDATE alert_rules SET title = title WHERE uid = 'x'")
+			if r := do(t, h, http.MethodPost, rulesPath, withUID("x", spec), ""); r.status != http.StatusConflict || !strings.Contains(string(r.raw), `"reason":"uid_busy"`) || !strings.Contains(string(r.raw), "try again") {
+				t.Errorf("while it is held: %d %s", r.status, r.raw)
+			}
+			free()
+			if r := do(t, h, http.MethodPost, rulesPath, withUID("x", spec), ""); r.status != http.StatusCreated {
+				t.Errorf("afterwards: %d %s", r.status, r.raw)
+			}
+		})
+	}
+}

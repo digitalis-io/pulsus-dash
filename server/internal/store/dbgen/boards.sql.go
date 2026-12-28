@@ -102,7 +102,7 @@ func (q *Queries) EnsureRootFolder(ctx context.Context, arg EnsureRootFolderPara
 
 const freeBoardUID = `-- name: FreeBoardUID :one
 UPDATE boards SET uid = $1 WHERE org_id = $2 AND id = $3 AND uid = $4 AND deleted_at IS NOT NULL
-RETURNING etag, deleted_at::timestamptz AS deleted_at
+RETURNING etag, links_gone
 `
 
 type FreeBoardUIDParams struct {
@@ -114,7 +114,7 @@ type FreeBoardUIDParams struct {
 
 type FreeBoardUIDRow struct {
 	Etag      int64
-	DeletedAt pgtype.Timestamptz
+	LinksGone bool
 }
 
 // audience: system
@@ -127,7 +127,7 @@ func (q *Queries) FreeBoardUID(ctx context.Context, arg FreeBoardUIDParams) (Fre
 		arg.Uid,
 	)
 	var i FreeBoardUIDRow
-	err := row.Scan(&i.Etag, &i.DeletedAt)
+	err := row.Scan(&i.Etag, &i.LinksGone)
 	return i, err
 }
 
@@ -563,7 +563,7 @@ func (q *Queries) SharedBoardID(ctx context.Context, arg SharedBoardIDParams) (p
 }
 
 const softDeleteBoard = `-- name: SoftDeleteBoard :exec
-UPDATE boards SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2
+UPDATE boards SET deleted_at = now(), etag = etag + 1, links_gone = true WHERE org_id = $1 AND id = $2
 `
 
 type SoftDeleteBoardParams struct {
@@ -572,6 +572,7 @@ type SoftDeleteBoardParams struct {
 }
 
 // audience: system
+// The caller marks the links to the board (MarkGoneLinks).
 func (q *Queries) SoftDeleteBoard(ctx context.Context, arg SoftDeleteBoardParams) error {
 	_, err := q.db.Exec(ctx, softDeleteBoard, arg.OrgID, arg.ID)
 	return err

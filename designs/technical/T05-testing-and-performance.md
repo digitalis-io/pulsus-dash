@@ -1246,6 +1246,8 @@ the merge train), nightly (release blocker).
 | `itest:own-uid-board`, `itest:own-uid-folder`, `itest:own-uid-rule` | Creates under the caller's uid, twice, and after a deletion: nothing of the deleted board or folder comes back, the rule does as its next version | PR | yes |
 | `itest:own-uid-private`, `itest:own-uid-race` | A uid that is taken out of the caller's sight tells no more, and changes nothing; of creates at once one gets it | PR | yes |
 | `itest:own-uid-links` | A rule linked to a deleted board isn't linked to the next one of its uid, whatever is saved, until the link is made anew | PR | yes |
+| `itest:rule-back-fires`, `itest:rule-back-quick`, `itest:rule-back-for`, `itest:rule-back-history` | A deleted rule that comes back, by create or import, live or paused, with the evaluator and the dispatcher: told again after its resolution, one alert when the deletion went unseen, `for` anew, two events in the history | PR | yes |
+| `itest:watchdog-restored-rule` | A rule that is back is due from then, not from before its deletion | PR | yes |
 | `itest:contact-uid-again` | The uid of a deleted contact point: the next version, no secret, no role, and a waiting message ends undelivered | PR | yes |
 | `itest:folder-etag`, `itest:folder-if-empty-race` | A folder's ETag, a stale one, `ifEmpty` with a board, a folder and a rule, and with a board on its way | PR | yes |
 | `itest:own-uid-old-binary` | `make itest-old-binary`: the schema-51 release on schema 52, back and forth over reused uids | local | yes |

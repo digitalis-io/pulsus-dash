@@ -161,7 +161,8 @@ jq '{uid, version, paused}' created.json
 - If you don't get an answer, send the same again with the same `KEY`: there will still be one rule.
 - `paused=true` lets you look at the rule in the browser before it can wake somebody.
 - Without a `uid` the server chooses one. To choose it yourself, put `"uid": "…"` beside `spec`: up to 40 lower case letters, digits and `-`. If it is taken, the answer is 409 with the reason `uid_taken`.
-- **The `uid` of a deleted rule brings that rule back** as its next version, with what you send. Its history goes on.
+- **The `uid` of a deleted rule brings that rule back** as its next version, with what you send. Its history goes on, but it starts anew: `for` counts from now, and what is firing is
+  told again.
 - An alert rule that was linked to a board doesn't follow when the board is deleted and [made again under its `uid`](boards.md#create-a-board): remove the link and add it again. A rule that is made after the deletion, with its link, finds the new board.
 - To change a rule, send `{"spec": …}` with `PUT` and `If-Match`, just as [with a board](boards.md#change-a-board).
 - All fields: [the developers' page](../server/alert-rules-api.md).

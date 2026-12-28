@@ -345,6 +345,8 @@ func (a *ruleRoutes) fail(ctx context.Context, w http.ResponseWriter, op string,
 	var fe *core.ForbiddenError
 	var ue *core.UIDTakenError
 	switch {
+	case errors.Is(err, core.ErrUIDBusy):
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: err.Error(), Hint: hint("reason", "uid_busy")})
 	case errors.As(err, &ue):
 		WriteErrorBody(w, http.StatusConflict, uidTaken(ue))
 	case errors.As(err, &ve):

@@ -241,8 +241,15 @@ ON CONFLICT DO NOTHING;
 -- #682: a deleted rule back under its id at version head_version, paused or not, its ETag and its
 -- evaluation epoch moved (a tick that read the old epoch commits nothing).
 UPDATE alert_rules SET deleted_at = NULL, paused = sqlc.arg(paused)::boolean, head_version = $3, title = $4, kind = $5, etag = etag + 1,
-  eval_epoch = eval_epoch + 1
+  eval_epoch = eval_epoch + 1, starts_fresh = true
 WHERE org_id = $1 AND id = $2 AND deleted_at IS NOT NULL;
+
+-- name: ResetInstances :exec
+-- What is shown of a rule just brought back, until its next tick: nothing is firing, and no acknowledgement holds (its episode is over).
+-- eval_state stays: from it the tick knows what the dispatcher was last told.
+UPDATE alert_instances SET state = 'normal', state_since = now(), active_at = NULL, fired_at = NULL, resolved_at = NULL, incident_id = NULL,
+  acked_by = NULL, acked_at = NULL, flags = 0
+WHERE org_id = $1 AND rule_id = $2;
 
 -- name: FolderIDByUID :one
 -- audience: shared

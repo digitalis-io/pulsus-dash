@@ -268,8 +268,9 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 		if err != nil {
 			return err
 		}
-		if freed != nil {
-			if err := tx.MarkGoneLinks(ctx, uid, freed.Deleted); err != nil {
+		if freed != nil && !freed.LinksGone {
+			// Deleted by an earlier release: nobody knows which links are older than the deletion, so none binds.
+			if err := tx.MarkGoneLinks(ctx, uid); err != nil {
 				return err
 			}
 		}
@@ -421,7 +422,14 @@ func (s *Service) DeleteBoard(ctx context.Context, rc *core.RequestCtx, uid stri
 		if err := tx.SoftDeleteBoard(ctx, at.ID); err != nil {
 			return err
 		}
-		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
+		locks, err := tx.LockLinkBoards(ctx, []string{uid})
+		if err != nil {
+			return err
+		}
+		if err := tx.MarkGoneLinks(ctx, uid); err != nil {
+			return err
+		}
+		if err := linkstate.RecomputeLocked(ctx, tx, locks, uid); err != nil {
 			return err
 		}
 		ev, err := s.event(rc, "board.delete", uid, nil)

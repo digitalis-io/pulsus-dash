@@ -426,7 +426,7 @@ every 30 s, lease-free, on the Postgres clock, one replica at a time per organis
 `pipeline_notify_state` row locked `FOR UPDATE SKIP LOCKED`, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)).
 It MUST raise `rule_not_evaluating` to the organisation's fallback contact point (T16-017) for any
 live, unpaused rule whose reference time (the newest of `last_eval_at`, its first version's
-creation and its last resume) is more than **2 intervals** old, so a rule that stops evaluating for
+creation, its last resume and its last restore) is more than **2 intervals** old, so a rule that stops evaluating for
 any reason (stuck query, no leader) pages within 3 intervals. Ten or more lagging rules, half of
 four or more live rules, or no leader collapse into one `evaluation_stalled`. The same watchdog
 raises `no_leader` (the bootstrap organisation, leader gap above 30 s), `outbox_stalled` (oldest
@@ -2776,8 +2776,12 @@ live again and paused with a new pause span, its ETag and `eval_epoch` moved, au
 |---|---|
 | State | Same id, the instance rows kept. A cache refresh that saw the delete gives the rule a new generation and reloads it; inside one refresh, the same generation, state from the rows |
 | A tick that read the epoch before the restore committed | Each tick reads `(paused, eval_epoch)` as it starts (`RuleTickState`; a deleted rule is not paused); its marks carry the epoch, and `MarkEvaluated` moves a mark only while the rule's epoch is still it (an `UPDATE`: it waits on the restore's row lock, then re-checks), whatever the tick's time. `WriteEvalBatch` returns the rules whose mark did not move (`stale`); the commit drops their results and marks them dirty, so they are reloaded (rows and mark) before they run again |
-| The first tick after the restore | Reads paused and the new epoch: every instance `Paused`, no query |
-| Spans, `closeDeleted` | The restore opens a span. Episodes are ended at `deleted_at` if a deadline saw the deletion, else held by the pause (#616) |
+| The first tick after the restore, paused or not | Reads the new epoch and `starts_fresh` (migration 52). It MUST first end every instance that is not Normal or was last told as something else, with one record to `paused` whatever damping says, and take its result from Normal: no timer, flap, hold or acknowledgement of before the deletion counts. It is not of a time before the restore, and nothing was missed |
+| What was firing | Told again if its condition holds and `closeDeleted` had ended it; the same episode if it had not (a paused record holds an episode, the next one goes on with it or ends it) |
+| Spans, `closeDeleted` | A paused restore opens a span. Episodes are ended at `deleted_at` if a deadline saw the deletion |
+| Watchdog, event list | The restore is a reference time, as a resume |
+
+A create under a deleted rule's uid (T11 §4.3) is a restore too, live or paused as asked, at the top of Shared, audited `alert_rule.restore`.
 
 #### T16-030 — Links are not evaluation input
 **MUST** — The evaluator, backtest, router and notifier MUST load the rule spec without `links`.
@@ -3474,7 +3478,7 @@ credentials.
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
 | 1.87-rc | 2026-12-28 | #888 part A3f: T16-034, how an All of listed values is stored; §4.17, a re-sync that would misuse every value is refused |
-| 1.88-rc | 2026-12-28 | T16-033 a uid used again binds no old link; §4.8.4 the policy is stored as it is sent, without the new-route default; §5.1 the uid of a deleted contact point |
+| 1.88-rc | 2026-12-28 | §4.17 every way back of a deleted rule starts from Normal, and a create under its uid is one; T16-033 a uid used again binds no old link; §4.8.4 the policy is stored as it is sent, without the new-route default; §5.1 the uid of a deleted contact point |
 | 1.86-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): §4.17, a re-sync's added query and a pin's new panel keep the data interval |
 | 1.85-rc | 2026-12-27 | #888 part A3d ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): §4.2, T16-031 and §5.3: a query's data interval `scrapeMs`, spec version 2 only with it; the gauge `dash_alerting_rules_skipped` |
 | 1.84-rc | 2026-12-26 | #879: §5.3 personal boards are missing boards to alerting, personal folders unknown ones |

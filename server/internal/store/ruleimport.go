@@ -84,6 +84,9 @@ func (t *OrgTx) RestoreRule(ctx context.Context, id uuid.UUID, version int64, ti
 	if err != nil {
 		return false, fmt.Errorf("store: restore rule: %w", err)
 	}
+	if err := t.q.ResetInstances(ctx, dbgen.ResetInstancesParams{OrgID: pgUUID(t.org), RuleID: pgUUID(id)}); err != nil {
+		return false, fmt.Errorf("store: reset instances: %w", err)
+	}
 	return n == 1, nil
 }
 

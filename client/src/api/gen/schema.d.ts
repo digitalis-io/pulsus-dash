@@ -732,7 +732,7 @@ export interface paths {
         put?: never;
         /**
          * Create an alert rule
-         * @description Creates a rule at version 1 at the top level of Shared (with the uid of a deleted rule: that rule at its next version, with an alert_rule.restore audit event, for a caller who may change it), with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its link rows are stored with their states against the board heads (#579); boards are not changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec (and of the uid, when one is given): the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation.
+         * @description Creates a rule at version 1 at the top level of Shared (with the uid of a deleted rule: that rule at its next version, starting from Normal, with an alert_rule.restore audit event, for a caller who may change it), with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its link rows are stored with their states against the board heads (#579); boards are not changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec (and of the uid, when one is given): the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation.
          */
         post: operations["createAlertRule"];
         delete?: never;
@@ -9629,7 +9629,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The uid is taken (hint.reason uid_taken; hint.uid when the caller may read the rule that has it); nothing written */
+            /** @description The uid is taken (hint.reason uid_taken; hint.uid when the caller may read the rule that has it), or the deleted rule that has it is being changed at this moment (uid_busy: try again); nothing written */
             409: {
                 headers: {
                     [name: string]: unknown;
