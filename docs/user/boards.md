@@ -556,7 +556,7 @@ named "Log lines: `<panel>`", **newest first**:
 - **Full screen** shows the same list, larger; the panel says "Shown at full screen" until you
   close it. Nothing is loaded again.
 
-**The log volume** (Bars on a log query) is the bar chart of Query › LogQL' Volume card: critical,
+**The log volume** (Bars on a log query) is the bar chart of Query › LogQL's Volume card: critical,
 error, warning, info, debug, trace and lines without a level, from the bottom up, in "lines". Its
 legend isolates a level as other legends do (see [Legends](#legends)), and its thresholds are drawn
 on the stacked value axis. A **brush** across it (drag with the right mouse button, or **Alt** and
@@ -1850,7 +1850,7 @@ If their version has settings of a newer version of the app, yours can't be save
   panel, expressions over expressions, log patterns,
   repeated panels, percentage thresholds, threshold areas,
   legend values other than the last in a list, adding or editing notes on the board, clicking a marker to
-  compare before and after (INT-030), event markers on the PromQL page, the anomaly strip of a
+  compare before and after (INT-030), event markers on the pages under Query, the anomaly strip of a
   collapsed section, folders, tag suggestions, viewing or restoring old versions, and permissions (everyone
   can edit every board).
 

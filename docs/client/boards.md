@@ -1745,7 +1745,7 @@ progress in the preview does not draw them. Until they follow, the old fields st
 an edit of them is dropped. New run texts reach the panel behind at once. `PromQLEditor`'s inner host is a tab stop that delegates focus into
 its shadow root and on to the text: the dialog's focus containment walks the light DOM only, so
 without it Tab would skip the editor. For LogQL the field is
-`PanelLogqlField`: the same layout without the picker, Query › LogQL' `LogQLEditor` from
+`PanelLogqlField`: the same layout without the picker, Query › LogQL's `LogQLEditor` from
 `useLogqlModules` (placeholder `explore.logs.placeholder`), and a completion source made by
 `editor.createLogSource({api, queryClient, tenant, window})` once per editor, api, query client and
 tenant (T09-014; the window is read at each lookup). Both fields take their run rules (the draft

@@ -164,6 +164,7 @@ notes show under **Notes**. At most five of each are listed.
 - The address keeps the query (`q`), the visualisation (`vis`, when not Auto), `rate=off` when
   the chip is off and the label filters (`f`), with the time range. Reloading or sharing it shows the same view. The sorted
   column and the isolated series are not kept.
+- The page's first address, `/t/<tenant>/explore/metrics`, still works: it opens this page with everything it carried.
 
 ## Limits
 

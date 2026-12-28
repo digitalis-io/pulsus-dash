@@ -268,6 +268,7 @@ under **Warnings**; other notes under **Notes**.
   `baseline=prev` or `1d` for its **Baseline**, and the label filters (`f`), with the time
   range. Reloading or sharing it shows the same view. The scroll position is
   not kept.
+- The page's first address, `/t/<tenant>/explore/logs`, still works: it opens this page with everything it carried.
 
 ## Limits
 
