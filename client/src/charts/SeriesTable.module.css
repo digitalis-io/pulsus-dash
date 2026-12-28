@@ -222,7 +222,6 @@
 .beside {
   flex: 1 1 0;
   max-height: none;
-  /* The hidden name of a state stands past a value that is cut: no reason to scroll. */
   overflow-x: hidden;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
@@ -250,6 +249,12 @@
 .beside .num {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The hidden name of a state is placed by its row, which doesn't clip it: at the row's end, or, after a value that is
+   cut, it would stand past the table and make it scroll sideways. */
+.beside .num .srOnly {
+  right: 0;
 }
 
 /* T25-016: the leading Select toggle, 24 px; pressed = the row's series is the page selection. */
