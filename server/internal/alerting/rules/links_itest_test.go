@@ -510,7 +510,7 @@ func TestResyncRefusals(t *testing.T) {
 					m["vars"], m["varAll"] = map[string]any{"svc": []string{}}, map[string]any{"svc": tc.all}
 				})
 				p := panelJSON("p-1", tc.text)
-				p["query"].(map[string]any)["lang"] = tc.lang
+				p["query"] = map[string]any{"lang": tc.lang, "text": tc.text}
 				more := map[string]any{}
 				if tc.mode != "" {
 					v := map[string]any{"name": "svc", "label": "Service", "kind": "custom", "values": []string{"a", "b"},
