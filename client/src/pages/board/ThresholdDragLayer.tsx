@@ -39,7 +39,7 @@ export function ThresholdDragLayer(p: ThresholdDragLayerProps): JSX.Element | nu
   const { panel, summary } = p;
   const authoring = useAlertAuthoring();
   const mayWrite = useCan('alert.rule.write');
-  const { vars } = useContext(BoardRunContext);
+  const { vars, states } = useContext(BoardRunContext);
   const box = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLDivElement>(null);
   const [ask, setAsk] = useState<{ readonly step: number; readonly value: number } | null>(null);
@@ -67,7 +67,7 @@ export function ThresholdDragLayer(p: ThresholdDragLayerProps): JSX.Element | nu
   ) {
     return null;
   }
-  const block = addAlertBlock(panel, authoring.savedPanel(panel.id), vars);
+  const block = addAlertBlock(panel, authoring.savedPanel(panel.id), vars, states);
   const drop = (): void => {
     setAsk(null);
     setReset((n) => n + 1);

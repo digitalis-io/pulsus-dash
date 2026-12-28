@@ -39,14 +39,14 @@ export function preloadPanelAlertDialogs(): void {
 /** The panel menu's alert items; nothing outside a board or with alerting off. */
 export function PanelAlertMenuItems({ panel }: { readonly panel: DataPanelSpec }): ReactNode {
   const authoring = useAlertAuthoring();
-  const { vars } = useContext(BoardRunContext);
+  const { vars, states } = useContext(BoardRunContext);
   const on = useCan('alert.rule.write') && authoring !== null && CAPABILITIES.alerting;
   // Rendered while the panel menu is open: the alert window's chunk starts with it (#752).
   useEffect(() => {
     if (on) preloadPanelAlertDialogs();
   }, [on]);
   if (!on) return null;
-  const block = addAlertBlock(panel, authoring.savedPanel(panel.id), vars);
+  const block = addAlertBlock(panel, authoring.savedPanel(panel.id), vars, states);
   const reason =
     block === null ? null : (
       <span className={cx(styles['menuReason'])}>{ta(`alerts.panel.block.${block}`)}</span>

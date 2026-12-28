@@ -71,6 +71,7 @@ export function addAlertBlock(
   panel: DataPanelSpec,
   saved: DataPanelSpec | null,
   vars: ReadonlyMap<string, VarValue>,
+  _states: ReadonlyMap<string, ShownState>,
 ): AddAlertBlock | null {
   if (saved === null) return 'unsaved';
   if (panel.vis.kind === 'logs' && primaryQuery(panel).lang === 'logql') return 'logs';

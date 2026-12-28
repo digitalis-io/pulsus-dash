@@ -44,6 +44,7 @@ async function convert(panels: readonly Json[], ...list: Json[]) {
       titles: [...b.spec.panels, ...b.spec.sections.flatMap((s) => s.panels)].map((p) => p.title),
       reported: b.report.panels.map((p) => p.title),
       sections: b.spec.sections.map((s) => s.title),
+      written: notes.flatMap((n) => (n.code === 'sectionTitle' ? [n.args?.['names']] : [])),
       left: notes.flatMap((n) => (n.code === 'titleVariable' ? [n.args?.['names']] : [])),
       variables: b.spec.variables?.map((v) => v.name) ?? [],
     };
@@ -66,6 +67,7 @@ it('a title keeps a variable that the board has, on any panel and section, witho
     reported: ['Memory of $pod', 'Nodes near ${pod}s', 'Old ${pod} and ${pod}', 'In it'],
     sections: ['About $pod'],
     left: [],
+    written: [],
     variables: ['pod'],
   });
 });
@@ -87,7 +89,7 @@ it('what it has picked is written in when the board has no such variable', async
   const titles = [panel('Memory of $pod', 'sum(up)'), row('About $pod')];
   const of = async (value: unknown, more: Json = {}) => {
     const [b] = await convert(titles, { ...pod, current: { value }, ...more });
-    expect([b?.left, b?.variables]).toEqual([[], []]);
+    expect([b?.left, b?.written, b?.variables]).toEqual([[], ['pod'], []]);
     return [...(b?.titles ?? []), ...(b?.sections ?? [])];
   };
   expect(await of('$__all')).toEqual(['Memory of All', 'About All']);
@@ -124,4 +126,37 @@ it('of a board that becomes two, each has what it uses', async () => {
     ['About All', []],
     ['Memory of $pod', ['pod']],
   ]);
+});
+
+it('a variable that is written into the queries is never a pattern in a title', async () => {
+  // 32 variables fit on a board; the last four are written in.
+  const of = (i: number, more: Json): Json => ({ ...pod, name: `v${String(i)}`, ...more });
+  const list = [
+    ...Array.from({ length: 32 }, (_, i) => of(i, {})),
+    of(32, {}),
+    of(33, { current: { value: ['a', 'b'] } }),
+    of(34, { query: 'a.1,b.2,c,d,e', current: { value: ['a.1', 'b.2', 'c', 'd', 'e'] } }),
+    of(35, { current: { value: ['b.1'] }, query: 'b.1,c' }),
+    of(36, { allValue: '.*' }),
+  ];
+  const last = list.slice(32).map((v) => String(v['name']));
+  const uses = list.map((v) => `x="$${String(v['name'])}"`.replace('=', '=~')).join(', ');
+  const [b] = await convert(
+    [
+      panel(`Uses ${last.map((n) => `$${n}`).join(' / ')}`, `sum(x{${uses}})`),
+      panel('Beside $v32', 'sum(up)'),
+      row('About $v33 and $v0'),
+    ],
+    ...list,
+  );
+  expect(b?.variables).toHaveLength(32);
+  expect(b?.titles).toEqual(['Uses All / a, b / a.1, b.2, c +2 / b.1 / All', 'Beside All']);
+  expect(b?.sections).toEqual(['About a, b and $v0']);
+  expect([b?.written, b?.left]).toEqual([['v33'], []]);
+});
+
+it('nor is one whose values are patterns themselves', async () => {
+  const odd = { ...pod, name: 'odd', query: 'a.*,b.*', hide: 2 };
+  const [b] = await convert([panel('Of $odd', 'sum(x{a=~"$odd"})'), row('$odd')], odd);
+  expect([b?.titles, b?.sections]).toEqual([['Of All'], ['All']]);
 });

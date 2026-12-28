@@ -867,7 +867,7 @@ function BoardEditor({
     const id = req.origin.panelId;
     const panel = id === null ? undefined : allPanels(d).find((x) => x.panel.id === id)?.panel;
     if (id === null || panel === undefined || !isDataPanel(panel)) return null;
-    const block = addAlertBlock(panel, a.savedPanel(id), vars);
+    const block = addAlertBlock(panel, a.savedPanel(id), vars, statesRef.current);
     if (block !== null) return ta(`alerts.panel.block.${block}`);
     a.open({ kind: 'create', panelId: id, inspect: req });
     return null;

@@ -65,6 +65,7 @@ const SVC: BoardVariable = {
   values: ['checkout', 'payments', 'web'],
   multi: true,
   includeAll: true,
+  sort: 'none',
 };
 
 const bar = (id: string, title: string): DataPanelSpec =>
@@ -257,5 +258,120 @@ describe('titles with a variable (SRF-080)', () => {
       await pick(t, value);
       expect(await ground(`Free on ${value}`)).toBe(first);
     }
+  });
+
+  /** Every title of a spec, sections too. */
+  const stored = (spec: BoardSpec | undefined): string[] =>
+    spec === undefined
+      ? []
+      : [
+          ...spec.panels.map((p) => p.title),
+          ...spec.sections.flatMap((x) => [x.title, ...x.panels.map((p) => p.title)]),
+        ];
+  const saved = (): Promise<void> =>
+    waitFor(() => {
+      expect(screen.getByRole('status', { name: 'Save status' })).toHaveTextContent('Saved');
+    });
+
+  it('an edit, a move and copies store the titles as written, under any pick', async () => {
+    const t = open();
+    const save = vi.spyOn(t.api, 'saveBoard');
+    await drawn(t, 'Versions of checkout', 'Requests');
+    const d = await editorInEdit(t, 'Versions of checkout');
+    await t.user.type(within(d).getByRole('textbox', { name: 'Title' }), ' now');
+    await t.user.click(within(d).getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    for (const title of ['Versions of checkout now', 'Notes on checkout']) {
+      await openMenu(t, title);
+      await t.user.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+      await ready(`${title} (copy)`);
+    }
+    act(() => {
+      screen.getByRole('button', { name: 'Move or resize: Notes on checkout (copy)' }).focus();
+    });
+    await t.user.keyboard('{ArrowDown}');
+    await pick(t, 'payments');
+    await ready('Versions of payments now (copy)');
+    await t.user.click(screen.getByRole('button', { name: 'Save' }));
+    await saved();
+    const spec = save.mock.calls[0]?.[3];
+    expect(stored(spec)).toEqual([
+      'Versions of $svc now',
+      'Requests',
+      'Versions of $svc now (copy)',
+      'About ${svc}',
+      'Notes on $svc',
+      'Notes on $svc (copy)',
+    ]);
+    expect(spec?.title).toBe('Board of $svc');
+    expect(spec?.variables).toEqual([SVC]);
+  });
+
+  it('so does "Save mine" after a conflict', async () => {
+    localStorage.setItem('pulsus-dash.stub.conflictSave', '1');
+    const t = open('&var-svc=web');
+    const save = vi.spyOn(t.api, 'saveBoard');
+    await drawn(t, 'Versions of web', 'Requests');
+    const d = await editorInEdit(t, 'Requests');
+    await t.user.type(within(d).getByRole('textbox', { name: 'Title' }), ' by $svc');
+    await t.user.click(within(d).getByRole('button', { name: 'Done' }));
+    await ready('Requests by web');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await t.user.click(screen.getByRole('button', { name: 'Save' }));
+    const c = await screen.findByRole('dialog', { name: 'This board was changed' });
+    await t.user.click(within(c).getByRole('button', { name: 'Save mine as a new version' }));
+    await saved();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(stored(save.mock.calls[1]?.[3])).toEqual([
+      'Versions of $svc',
+      'Requests by $svc',
+      'About ${svc}',
+      'Notes on $svc',
+    ]);
+  });
+
+  it('a promoted rule has the shown title, and neither a pick nor the rule touches the board', async () => {
+    const spec: BoardSpec = {
+      ...SPEC,
+      panels: [
+        {
+          ...panel('p-1', 'Errors of $svc', 'sum(errors{service=~"$svc"})', 'line'),
+          vis: {
+            kind: 'line',
+            thresholds: { direction: 'above', steps: [{ value: 3, state: 'failing', label: '' }] },
+          },
+        },
+      ],
+      sections: [],
+    };
+    const t = openBoard([], {
+      seed: seedWith({ boards: [stubBoard('b-1', spec)] }),
+      extra: '&var-svc=payments',
+    });
+    const save = vi.spyOn(t.api, 'saveBoard');
+    const create = vi.spyOn(t.api, 'createAlertRules');
+    await ready('Errors of payments');
+    await openMenu(t, 'Errors of payments');
+    await t.user.click(screen.getByRole('menuitem', { name: /^Promote thresholds/ }));
+    const d = await screen.findByRole('dialog', { name: 'Promote thresholds to alerts' });
+    await t.user.type(within(d).getByRole('textbox', { name: 'Owner team' }), 'payments');
+    await t.user.click(within(d).getByRole('button', { name: 'Create alerts (1)' }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+    const [rule] = create.mock.calls[0]?.[0] ?? [];
+    expect(rule?.title).toBe('Errors of payments · failing above 3');
+    expect(rule?.vars).toEqual({ svc: ['payments'] });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await pick(t, 'web');
+    await ready('Errors of web');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
   });
 });

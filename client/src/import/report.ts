@@ -55,6 +55,7 @@ export const NOTES = {
   panelLinks: 'look',
   panelAlert: 'look',
   titleVariable: 'look',
+  sectionTitle: 'look',
   transformation: 'approximated',
   repeat: 'approximated',
   repeatTotal: 'approximated',

@@ -41,6 +41,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   panelLinks: 'Links are not carried over: {titles}',
   panelAlert: 'The alert rule of the panel is not imported: {name}',
   titleVariable: 'The title keeps the text of the variable: {names}',
+  sectionTitle: 'The title of the section has what the variable has picked now, for good: {names}',
   transformation: 'The source reshapes the data with “{id}”, which is not done here',
   repeat: 'Not repeated for each value of {name}: one panel shows all that is picked',
   repeatTotal: 'The query adds up the values of {name}: it is one total instead of one per value',
