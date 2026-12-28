@@ -5178,14 +5178,14 @@ type AlertBacktestRequest struct {
 
 // AlertEvent One run of one alert instance in firing, nodata or error (#792, T16-043). at is its address: a time inside the run, its start when that is known. startsBefore: it is over and began before the kept history; start is then only the latest it can have begun.
 type AlertEvent struct {
-	// AckedAt ms since the Unix epoch
+	// AckedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
 
 	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
 	AckedByName *string `json:"ackedByName,omitempty"`
 
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At EpochMs `json:"at"`
 
 	// End Absent while it runs
@@ -5213,7 +5213,7 @@ type AlertEvent struct {
 	// Silenced Now, or at the end
 	Silenced bool `json:"silenced"`
 
-	// Start ms since the Unix epoch
+	// Start ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	Start        EpochMs         `json:"start"`
 	StartsBefore bool            `json:"startsBefore"`
 	State        AlertEventState `json:"state"`
@@ -5231,14 +5231,14 @@ type AlertEventState string
 
 // AlertEventDetail An alert event with what its page shows (#792, T16-043). headVersion is absent for a deleted rule. log is the rows of the run, newest first: a pending row before its start, its state and flag rows, its acks, and the row that ended it.
 type AlertEventDetail struct {
-	// AckedAt ms since the Unix epoch
+	// AckedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
 
 	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
 	AckedByName *string `json:"ackedByName,omitempty"`
 
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At EpochMs `json:"at"`
 
 	// CanAck The caller may acknowledge this rule's alerts (alert.ack)
@@ -5270,7 +5270,7 @@ type AlertEventDetail struct {
 	// LogTruncated More than 500 rows: the oldest are left out
 	LogTruncated bool `json:"logTruncated"`
 	Next         *struct {
-		// At ms since the Unix epoch
+		// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 		At EpochMs `json:"at"`
 	} `json:"next,omitempty"`
 
@@ -5288,7 +5288,7 @@ type AlertEventDetail struct {
 
 	// Previous The instance's event before this one
 	Previous *struct {
-		// At ms since the Unix epoch
+		// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 		At EpochMs `json:"at"`
 	} `json:"previous,omitempty"`
 	Rule struct {
@@ -5314,7 +5314,7 @@ type AlertEventDetail struct {
 	// Stale The rule should run and is overdue for an evaluation: what is said here is as of lastEvalAt
 	Stale bool `json:"stale"`
 
-	// Start ms since the Unix epoch
+	// Start ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	Start        EpochMs               `json:"start"`
 	StartsBefore bool                  `json:"startsBefore"`
 	State        AlertEventDetailState `json:"state"`
@@ -5338,15 +5338,15 @@ type AlertEventPage struct {
 	// BeforeCapped More events began before the range than are listed
 	BeforeCapped *bool `json:"beforeCapped,omitempty"`
 
-	// FiringNow The alerts firing now
+	// FiringNow The alerts firing now, whatever the filters
 	FiringNow *int64 `json:"firingNow,omitempty"`
 
 	// Gaps The newest runs of whole hours in which alerting did not run
 	Gaps *[]struct {
-		// From ms since the Unix epoch
+		// From ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 		From EpochMs `json:"from"`
 
-		// To ms since the Unix epoch
+		// To ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 		To EpochMs `json:"to"`
 	} `json:"gaps,omitempty"`
 
@@ -5417,19 +5417,19 @@ type AlertFeedClient3Type string
 
 // AlertFeedRow A feed row (#640): AlertInstance without annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode).
 type AlertFeedRow struct {
-	// AckedAt ms since the Unix epoch
+	// AckedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
 
 	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
 	AckedByName *string `json:"ackedByName,omitempty"`
 
-	// ActiveAt ms since the Unix epoch
+	// ActiveAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	ActiveAt   *EpochMs               `json:"activeAt,omitempty"`
 	DataStatus AlertFeedRowDataStatus `json:"dataStatus"`
 	EntityId   *openapi_types.UUID    `json:"entityId,omitempty"`
 
-	// FiredAt ms since the Unix epoch
+	// FiredAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	FiredAt *EpochMs       `json:"firedAt,omitempty"`
 	Flags   []InstanceFlag `json:"flags"`
 
@@ -5439,15 +5439,15 @@ type AlertFeedRow struct {
 	IsPlaceholder bool              `json:"isPlaceholder"`
 	Labels        map[string]string `json:"labels"`
 
-	// LastEvalAt ms since the Unix epoch
+	// LastEvalAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastEvalAt *EpochMs `json:"lastEvalAt,omitempty"`
 
-	// ResolvedAt ms since the Unix epoch
+	// ResolvedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	ResolvedAt *EpochMs `json:"resolvedAt,omitempty"`
 	Rule       string   `json:"rule"`
 	Severity   string   `json:"severity"`
 
-	// Since ms since the Unix epoch
+	// Since ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	Since EpochMs `json:"since"`
 
 	// State The instance states of T16 Table 3.2
@@ -5505,7 +5505,7 @@ type AlertFeedServer2 struct {
 		Name *string `json:"name,omitempty"`
 	} `json:"actor"`
 
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At       EpochMs              `json:"at"`
 	Id       string               `json:"id"`
 	Instance string               `json:"instance"`
@@ -5598,7 +5598,7 @@ type AlertHistorySummary struct {
 	// Flaps Flap onsets (the flapping flag set) in the window
 	Flaps int64 `json:"flaps"`
 
-	// LastEvalAt ms since the Unix epoch
+	// LastEvalAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastEvalAt     *EpochMs                           `json:"lastEvalAt,omitempty"`
 	LastEvalStatus *AlertHistorySummaryLastEvalStatus `json:"lastEvalStatus,omitempty"`
 
@@ -5611,20 +5611,20 @@ type AlertHistorySummaryLastEvalStatus string
 
 // AlertInstance One alert instance (#576 part A). instance is an opaque id (32 hex) under the organisation's instance key. Labels and annotations are redacted for display: masking hides values on screen, not what can be inferred.
 type AlertInstance struct {
-	// AckedAt ms since the Unix epoch
+	// AckedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
 
 	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
 	AckedByName *string `json:"ackedByName,omitempty"`
 
-	// ActiveAt ms since the Unix epoch
+	// ActiveAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	ActiveAt    *EpochMs                `json:"activeAt,omitempty"`
 	Annotations map[string]string       `json:"annotations"`
 	DataStatus  AlertInstanceDataStatus `json:"dataStatus"`
 	EntityId    *openapi_types.UUID     `json:"entityId,omitempty"`
 
-	// FiredAt ms since the Unix epoch
+	// FiredAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	FiredAt  *EpochMs       `json:"firedAt,omitempty"`
 	Flags    []InstanceFlag `json:"flags"`
 	Instance string         `json:"instance"`
@@ -5633,18 +5633,18 @@ type AlertInstance struct {
 	IsPlaceholder bool              `json:"isPlaceholder"`
 	Labels        map[string]string `json:"labels"`
 
-	// LastEvalAt ms since the Unix epoch
+	// LastEvalAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastEvalAt       *EpochMs           `json:"lastEvalAt,omitempty"`
 	LastNotification *AlertNotification `json:"lastNotification,omitempty"`
 
-	// ResolvedAt ms since the Unix epoch
+	// ResolvedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	ResolvedAt *EpochMs `json:"resolvedAt,omitempty"`
 
 	// Rule The rule uid
 	Rule     string `json:"rule"`
 	Severity string `json:"severity"`
 
-	// Since ms since the Unix epoch
+	// Since ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	Since EpochMs `json:"since"`
 
 	// State The instance states of T16 Table 3.2
@@ -5667,7 +5667,7 @@ type AlertInstancePage struct {
 type AlertNotification struct {
 	AlertState AlertNotificationAlertState `json:"alertState"`
 
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At           EpochMs `json:"at"`
 	Attempts     int64   `json:"attempts"`
 	ContactPoint struct {
@@ -5678,7 +5678,7 @@ type AlertNotification struct {
 		Uid  string `json:"uid"`
 	} `json:"contactPoint"`
 
-	// FinishedAt ms since the Unix epoch
+	// FinishedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	FinishedAt  *EpochMs `json:"finishedAt,omitempty"`
 	Instance    string   `json:"instance"`
 	Integration struct {
@@ -5743,7 +5743,7 @@ type AlertNotificationPage struct {
 		// Event The address (at) of that run, of the same instance
 		Event EpochMs `json:"event"`
 
-		// StartsAt ms since the Unix epoch
+		// StartsAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 		StartsAt EpochMs `json:"startsAt"`
 	} `json:"toldBefore,omitempty"`
 }
@@ -5763,7 +5763,7 @@ type AlertNotificationPreview struct {
 	// PolicyVersion The routed version a backtest used; null for a past job
 	PolicyVersion *int64 `json:"policyVersion"`
 
-	// RenderedAt ms since the Unix epoch
+	// RenderedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	RenderedAt EpochMs                        `json:"renderedAt"`
 	Source     AlertNotificationPreviewSource `json:"source"`
 	Status     AlertNotificationPreviewStatus `json:"status"`
@@ -5819,7 +5819,7 @@ type AlertNotificationPreviewRequestFiring1 struct {
 	Backtest struct {
 		Labels map[string]string `json:"labels"`
 
-		// StartMs ms since the Unix epoch
+		// StartMs ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 		StartMs EpochMs `json:"startMs"`
 	} `json:"backtest"`
 }
@@ -5845,7 +5845,7 @@ type AlertOverlayCounts struct {
 
 // AlertOverlayMark defines model for AlertOverlayMark.
 type AlertOverlayMark struct {
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At   EpochMs              `json:"at"`
 	Kind AlertOverlayMarkKind `json:"kind"`
 }
@@ -5873,7 +5873,7 @@ type AlertOverlayPanelLinkState string
 type AlertOverlaySpan struct {
 	Clipped bool `json:"clipped"`
 
-	// From ms since the Unix epoch
+	// From ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	From  EpochMs               `json:"from"`
 	State AlertOverlaySpanState `json:"state"`
 	To    *int64                `json:"to"`
@@ -5884,7 +5884,7 @@ type AlertOverlaySpanState string
 
 // AlertOverlayStep The firing instances from at on (silenced and in maintenance included); n null is unproven
 type AlertOverlayStep struct {
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At EpochMs `json:"at"`
 	N  *int    `json:"n"`
 }
@@ -6060,7 +6060,7 @@ type AlertRuleListItem struct {
 	Counts InstanceCounts `json:"counts"`
 	Kind   string         `json:"kind"`
 
-	// LastEvalAt ms since the Unix epoch
+	// LastEvalAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastEvalAt     *EpochMs                         `json:"lastEvalAt,omitempty"`
 	LastEvalStatus *AlertRuleListItemLastEvalStatus `json:"lastEvalStatus,omitempty"`
 
@@ -6120,7 +6120,7 @@ type AlertRuleOverlay struct {
 	// ProblemKeys The raw series keys (labels hash) with a proven firing, silenced or maintenance segment; no cap
 	ProblemKeys []string `json:"problemKeys"`
 
-	// QueryRefs The refs of the rule's own queries
+	// QueryRefs The refs of the rule's own queries, in spec order
 	QueryRefs []string                 `json:"queryRefs"`
 	Severity  AlertRuleOverlaySeverity `json:"severity"`
 	Spans     []AlertOverlaySpan       `json:"spans"`
@@ -6320,7 +6320,7 @@ type AlertRuleWrite struct {
 type AlertStateAt struct {
 	Rows []AlertFeedRow `json:"rows"`
 
-	// T ms since the Unix epoch
+	// T ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	T EpochMs `json:"t"`
 }
 
@@ -6334,7 +6334,7 @@ type AlertTransition struct {
 		Name *string `json:"name,omitempty"`
 	} `json:"actor,omitempty"`
 
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At          EpochMs                   `json:"at"`
 	DataStatus  AlertTransitionDataStatus `json:"dataStatus"`
 	EntityId    *openapi_types.UUID       `json:"entityId,omitempty"`
@@ -6391,7 +6391,7 @@ type AlertingDeploymentHeartbeat struct {
 	ContactPoint *string `json:"contactPoint"`
 	Reason       *string `json:"reason"`
 
-	// ReportedAt ms since the Unix epoch
+	// ReportedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	ReportedAt EpochMs `json:"reportedAt"`
 	State      string  `json:"state"`
 }
@@ -6417,7 +6417,7 @@ type AlertingEvaluation struct {
 	// Rules Live rules not paused
 	Rules int64 `json:"rules"`
 
-	// Since ms since the Unix epoch
+	// Since ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	Since EpochMs `json:"since"`
 }
 
@@ -6441,13 +6441,13 @@ type AlertingHeartbeat struct {
 type AlertingLeader struct {
 	Instance openapi_types.UUID `json:"instance"`
 
-	// LeaseExpiresAt ms since the Unix epoch
+	// LeaseExpiresAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LeaseExpiresAt EpochMs `json:"leaseExpiresAt"`
 
 	// Name null when the holder has no live members row
 	Name *string `json:"name"`
 
-	// Since ms since the Unix epoch
+	// Since ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	Since EpochMs `json:"since"`
 
 	// Token The fencing token of the term
@@ -6460,14 +6460,14 @@ type AlertingMember struct {
 	// Capabilities The features the member's binary obeys (#633): rate_limits_v1, webhook_auth_v1 (#602); [] for an older release
 	Capabilities []string `json:"capabilities"`
 
-	// HeartbeatAt ms since the Unix epoch
+	// HeartbeatAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	HeartbeatAt EpochMs            `json:"heartbeatAt"`
 	Instance    openapi_types.UUID `json:"instance"`
 	IsLeader    bool               `json:"isLeader"`
 	Name        string             `json:"name"`
 	Roles       []string           `json:"roles"`
 
-	// StartedAt ms since the Unix epoch
+	// StartedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	StartedAt EpochMs `json:"startedAt"`
 	Version   string  `json:"version"`
 }
@@ -6504,7 +6504,7 @@ type AlertingPipelineAlert struct {
 	// ResolvedAt ms since the epoch; null while firing
 	ResolvedAt *int64 `json:"resolvedAt"`
 
-	// Since ms since the Unix epoch
+	// Since ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	Since   EpochMs `json:"since"`
 	State   string  `json:"state"`
 	Subject string  `json:"subject"`
@@ -6544,7 +6544,7 @@ type AlertingStatus struct {
 	// Leader null while no live lease is held
 	Leader *AlertingLeader `json:"leader"`
 
-	// Members Live serve processes
+	// Members Live serve processes, oldest first
 	Members []AlertingMember `json:"members"`
 
 	// Mode leader: one fenced leader evaluates every rule (ADR-0073); sharded is not built yet
@@ -6570,7 +6570,7 @@ type AlertingStatus struct {
 
 // Annotation An event marker (ADR-0023), the JSON image of events/1 (T04 §0). end_at is null for a point.
 type Annotation struct {
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At    EpochMs `json:"at"`
 	EndAt *int64  `json:"end_at"`
 
@@ -6584,7 +6584,7 @@ type Annotation struct {
 
 // AnnotationCreate defines model for AnnotationCreate.
 type AnnotationCreate struct {
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At EpochMs `json:"at"`
 
 	// EndAt at most 31 days after at
@@ -6599,7 +6599,7 @@ type AnnotationCreate struct {
 
 // AnnotationCursor defines model for AnnotationCursor.
 type AnnotationCursor struct {
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At EpochMs            `json:"at"`
 	Id openapi_types.UUID `json:"id"`
 }
@@ -6661,7 +6661,7 @@ type AnnotationTag = string
 
 // Attempt defines model for Attempt.
 type Attempt struct {
-	// At ms since the Unix epoch
+	// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	At         EpochMs `json:"at"`
 	Attempt    int64   `json:"attempt"`
 	ErrorClass *string `json:"errorClass,omitempty"`
@@ -6738,11 +6738,11 @@ type Board struct {
 type BoardAlertOverlays struct {
 	Board string `json:"board"`
 
-	// From ms since the Unix epoch
+	// From ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	From  EpochMs            `json:"from"`
 	Rules []AlertRuleOverlay `json:"rules"`
 
-	// To ms since the Unix epoch
+	// To ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	To EpochMs `json:"to"`
 }
 
@@ -7153,7 +7153,7 @@ type ContactPointTemplates struct {
 	Title *string `json:"title,omitempty"`
 }
 
-// ContactPointTestResult The answer of a test send (T16-028); enums and numbers only, never receiver text or any part of the destination. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent, the outcome is unknown, or the egress policy refused the destination (class internal, reason egress_*,
+// ContactPointTestResult The answer of a test send (T16-028); enums and numbers only, never receiver text or any part of the destination. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent, the outcome is unknown, or the egress policy refused the destination (class internal, reason egress_*, #767).
 type ContactPointTestResult struct {
 	// Class oauth2_token (#602): the OAuth2 token request failed; nothing was sent to the receiver
 	Class       *string `json:"class,omitempty"`
@@ -7194,7 +7194,7 @@ type ContactPointUsedBy struct {
 		Path     []string `json:"path"`
 		RouteId  string   `json:"routeId"`
 
-		// Versions The policy versions (routed
+		// Versions The policy versions (routed, head) the route is in
 		Versions []string `json:"versions"`
 
 		// ViaDefault The route's receiver is the default and the contact point is it
@@ -7464,7 +7464,7 @@ type EmailSettingsWrite struct {
 // EntityId The XXH3-128 of the canonical bytes of (binding, kind, identifying values) as a lower-case UUID (T12-010)
 type EntityId = string
 
-// EpochMs ms since the Unix epoch
+// EpochMs ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 type EpochMs = int64
 
 // ErrorBody defines model for ErrorBody.
@@ -7492,12 +7492,12 @@ type ErrorEnvelope struct {
 
 // ExploreAlertOverlays An Explore query's alert overlays in [from, to) (T16-035, #647): every readable rule of the tenant matching one of the hashes, once, in uid order, no cap; each rule's panels is exactly [{panel: explore, refs: the matched refs, link: {state: inSync}}].
 type ExploreAlertOverlays struct {
-	// From ms since the Unix epoch
+	// From ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	From   EpochMs            `json:"from"`
 	Rules  []AlertRuleOverlay `json:"rules"`
 	Tenant string             `json:"tenant"`
 
-	// To ms since the Unix epoch
+	// To ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	To EpochMs `json:"to"`
 }
 
@@ -7682,7 +7682,7 @@ type ImportedBoardList struct {
 
 // Incident An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R's latest leave, with resolvedBy for a human resolve); severity is R's highest head severity; title and firstEntity are R's earliest-joined member's (redacted); entityIds R's redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R's active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0); mergedInto (the detail only) the incident this one merged into, always the survivor (#693: a merged incident is resolved and never listed); originEntity the entity of R's earliest-joined member with role origin (redacted), absent when none.
 type Incident struct {
-	// AckedAt ms since the Unix epoch
+	// AckedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
 
@@ -7697,23 +7697,23 @@ type Incident struct {
 	// Id An incident id: INC-n, n the organisation's incident number (#678, #695)
 	Id IncidentId `json:"id"`
 
-	// LastActivityAt ms since the Unix epoch
+	// LastActivityAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastActivityAt EpochMs `json:"lastActivityAt"`
 
-	// LastOnsetAt ms since the Unix epoch
+	// LastOnsetAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastOnsetAt EpochMs `json:"lastOnsetAt"`
 
 	// MergedInto An incident id: INC-n, n the organisation's incident number (#678, #695)
 	MergedInto *IncidentId `json:"mergedInto,omitempty"`
 	Number     int64       `json:"number"`
 
-	// OpenedAt ms since the Unix epoch
+	// OpenedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	OpenedAt EpochMs `json:"openedAt"`
 
 	// OriginEntity The entity of the earliest-joined member of R with role origin (#693), redacted as entity_id; absent when none.
 	OriginEntity *string `json:"originEntity,omitempty"`
 
-	// ResolvedAt ms since the Unix epoch
+	// ResolvedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	ResolvedAt *EpochMs            `json:"resolvedAt,omitempty"`
 	ResolvedBy *openapi_types.UUID `json:"resolvedBy,omitempty"`
 
@@ -7723,7 +7723,7 @@ type Incident struct {
 	Status         IncidentStatus `json:"status"`
 	Title          string         `json:"title"`
 
-	// UnownedSince ms since the Unix epoch
+	// UnownedSince ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	UnownedSince *EpochMs `json:"unownedSince,omitempty"`
 }
 
@@ -7732,7 +7732,7 @@ type IncidentStatus string
 
 // IncidentDetail An Incident with at most 200 members of R (the active ones first) and their lanes (lanes[i] is members[i]'s) over [timelineFrom, timelineTo].
 type IncidentDetail struct {
-	// AckedAt ms since the Unix epoch
+	// AckedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
 
@@ -7748,10 +7748,10 @@ type IncidentDetail struct {
 	Id    IncidentId     `json:"id"`
 	Lanes []IncidentLane `json:"lanes"`
 
-	// LastActivityAt ms since the Unix epoch
+	// LastActivityAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastActivityAt EpochMs `json:"lastActivityAt"`
 
-	// LastOnsetAt ms since the Unix epoch
+	// LastOnsetAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastOnsetAt      EpochMs          `json:"lastOnsetAt"`
 	Members          []IncidentMember `json:"members"`
 	MembersTruncated bool             `json:"membersTruncated"`
@@ -7760,13 +7760,13 @@ type IncidentDetail struct {
 	MergedInto *IncidentId `json:"mergedInto,omitempty"`
 	Number     int64       `json:"number"`
 
-	// OpenedAt ms since the Unix epoch
+	// OpenedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	OpenedAt EpochMs `json:"openedAt"`
 
 	// OriginEntity The entity of the earliest-joined member of R with role origin (#693), redacted as entity_id; absent when none.
 	OriginEntity *string `json:"originEntity,omitempty"`
 
-	// ResolvedAt ms since the Unix epoch
+	// ResolvedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	ResolvedAt *EpochMs            `json:"resolvedAt,omitempty"`
 	ResolvedBy *openapi_types.UUID `json:"resolvedBy,omitempty"`
 
@@ -7775,14 +7775,14 @@ type IncidentDetail struct {
 	Severity       string               `json:"severity"`
 	Status         IncidentDetailStatus `json:"status"`
 
-	// TimelineFrom ms since the Unix epoch
+	// TimelineFrom ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	TimelineFrom EpochMs `json:"timelineFrom"`
 
-	// TimelineTo ms since the Unix epoch
+	// TimelineTo ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	TimelineTo EpochMs `json:"timelineTo"`
 	Title      string  `json:"title"`
 
-	// UnownedSince ms since the Unix epoch
+	// UnownedSince ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	UnownedSince *EpochMs `json:"unownedSince,omitempty"`
 }
 
@@ -7797,24 +7797,24 @@ type IncidentLane struct {
 	Acks []struct {
 		Acked bool `json:"acked"`
 
-		// At ms since the Unix epoch
+		// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 		At EpochMs `json:"at"`
 	} `json:"acks"`
 	Notifications []struct {
-		// At ms since the Unix epoch
+		// At ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 		At              EpochMs `json:"at"`
 		IntegrationKind string  `json:"integrationKind"`
 		Outcome         string  `json:"outcome"`
 		SentAs          string  `json:"sentAs"`
 	} `json:"notifications"`
 	Spans []struct {
-		// From ms since the Unix epoch
+		// From ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 		From EpochMs `json:"from"`
 
 		// State The instance states of T16 Table 3.2
 		State InstanceState `json:"state"`
 
-		// To ms since the Unix epoch
+		// To ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 		To *EpochMs `json:"to,omitempty"`
 	} `json:"spans"`
 	Truncated bool `json:"truncated"`
@@ -7826,11 +7826,11 @@ type IncidentMember struct {
 	EntityId *string `json:"entityId,omitempty"`
 	Instance string  `json:"instance"`
 
-	// JoinedAt ms since the Unix epoch
+	// JoinedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	JoinedAt EpochMs           `json:"joinedAt"`
 	Labels   map[string]string `json:"labels"`
 
-	// LeftAt ms since the Unix epoch
+	// LeftAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LeftAt *EpochMs `json:"leftAt,omitempty"`
 
 	// Role origin: on the origin entity; victim: on an entity the origin explains; none otherwise, or without an origin (#693).
@@ -8110,7 +8110,7 @@ type LabelFilter struct {
 	Value string `json:"value"`
 }
 
-// LabelFilters Label filters (the board's f=,
+// LabelFilters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 type LabelFilters = []LabelFilter
 
 // Legend defines model for Legend.
@@ -8271,7 +8271,7 @@ type LogqlPatternsPipelineKind string
 type LogqlPatternsRequest struct {
 	Baseline LogqlPatternBaseline `json:"baseline"`
 
-	// Filters Label filters (the board's f=,
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters   *LabelFilters `json:"filters,omitempty"`
 	From      int64         `json:"from"`
 	Query     string        `json:"query"`
@@ -8301,7 +8301,7 @@ type LogqlRangeRequest struct {
 	Cursor    *string       `json:"cursor,omitempty"`
 	Direction *LogDirection `json:"direction,omitempty"`
 
-	// Filters Label filters (the board's f=,
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters   *LabelFilters `json:"filters,omitempty"`
 	From      int64         `json:"from"`
 	Limit     *int          `json:"limit,omitempty"`
@@ -8357,7 +8357,7 @@ type LogqlStreamsResponseKind string
 
 // LogqlVolumeRequest defines model for LogqlVolumeRequest.
 type LogqlVolumeRequest struct {
-	// Filters Label filters (the board's f=,
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters   *LabelFilters `json:"filters,omitempty"`
 	From      int64         `json:"from"`
 	Query     string        `json:"query"`
@@ -8539,7 +8539,7 @@ type NotificationTemplateSaveResult struct {
 type NotificationTemplateSummary struct {
 	Bytes int `json:"bytes"`
 
-	// Defines The names the body defines besides its own
+	// Defines The names the body defines besides its own, sorted
 	Defines []string `json:"defines"`
 
 	// Etag The strong entity tag "<id>.<version>", quotes included and byte-identical to the ETag header, so it is sent back verbatim as If-Match: the lowercase UUID of the row, new on each create, and the version
@@ -8883,7 +8883,7 @@ type PreviewIntegration struct {
 	Truncated int    `json:"truncated"`
 	Uid       string `json:"uid"`
 
-	// Withheld Alerts of rules the caller cannot read; such an entry has no payload
+	// Withheld Alerts of rules the caller cannot read; such an entry has no payload, size or hash
 	Withheld int `json:"withheld"`
 }
 
@@ -8932,7 +8932,7 @@ type PreviewPayload1Kind string
 type PreviewPayload2 struct {
 	Kind PreviewPayload2Kind `json:"kind"`
 
-	// Raw The envelope
+	// Raw The envelope, base64
 	Raw  []byte `json:"raw"`
 	View struct {
 		Body     string `json:"body"`
@@ -8973,7 +8973,7 @@ type PrincipalRole string
 type PromInstantRequest struct {
 	At int64 `json:"at"`
 
-	// Filters Label filters (the board's f=,
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters   *LabelFilters `json:"filters,omitempty"`
 	Query     string        `json:"query"`
 	RangeMs   *int64        `json:"range_ms,omitempty"`
@@ -9028,22 +9028,28 @@ type PromPreviewPlannedLanguage string
 
 // PromRangeRequest defines model for PromRangeRequest.
 type PromRangeRequest struct {
-	// Filters Label filters (the board's f=,
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters    *LabelFilters         `json:"filters,omitempty"`
 	From       int64                 `json:"from"`
 	Query      string                `json:"query"`
 	RangeMs    *int64                `json:"range_ms,omitempty"`
 	Rank       *PromRangeRequestRank `json:"rank,omitempty"`
 	RankFinite *bool                 `json:"rank_finite,omitempty"`
-	Rate       *bool                 `json:"rate,omitempty"`
-	ScrapeMs   *int64                `json:"scrape_ms,omitempty"`
-	StepMs     *int64                `json:"step_ms,omitempty"`
-	TimeoutMs  *int                  `json:"timeout_ms,omitempty"`
-	To         int64                 `json:"to"`
+
+	// Rate A query that is only a counter or a histogram is sent as its rate; false sends it as it is. planned.query in the answer is what was sent
+	Rate     *bool  `json:"rate,omitempty"`
+	ScrapeMs *int64 `json:"scrape_ms,omitempty"`
+
+	// StepMs One of 15 s, 30 s, 1, 2, 5, 10, 12, 15 and 30 min, 1, 2, 3, 6 and 12 h, and 1 d, in ms; absent, it follows from width_px
+	StepMs    *int64 `json:"step_ms,omitempty"`
+	TimeoutMs *int   `json:"timeout_ms,omitempty"`
+	To        int64  `json:"to"`
 
 	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
-	Vars    *QueryVars `json:"vars,omitempty"`
-	WidthPx int        `json:"width_px"`
+	Vars *QueryVars `json:"vars,omitempty"`
+
+	// WidthPx About how many points each series should have: the step is the one of the list at step_ms nearest to (to - from) / width_px. Required with step_ms too, and then without effect
+	WidthPx int `json:"width_px"`
 }
 
 // PromRangeRequestRank defines model for PromRangeRequest.Rank.
@@ -9234,7 +9240,7 @@ type RateLimitsState struct {
 	// PendingDigestJobs Unfinished digest jobs, deployment-wide
 	PendingDigestJobs int64 `json:"pendingDigestJobs"`
 
-	// Since ms since the Unix epoch
+	// Since ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	Since EpochMs `json:"since"`
 	State string  `json:"state"`
 }
@@ -9353,7 +9359,7 @@ type RetentionPolicy struct {
 	// ChangedAt The last change; absent while the domain has its default
 	ChangedAt *time.Time `json:"changedAt,omitempty"`
 
-	// Class The current class
+	// Class The current class, in units
 	Class int64 `json:"class"`
 
 	// Classes The classes the domain offers now
@@ -9538,7 +9544,7 @@ type RoutingSimulation struct {
 		RouteId string `json:"routeId"`
 	} `json:"trace"`
 
-	// Version The version routed; for a draft
+	// Version The version routed; for a draft, the head
 	Version int64 `json:"version"`
 }
 
@@ -9966,7 +9972,7 @@ type TemplateErrorCode = string
 type TemplatePreview struct {
 	Errors []TemplatePreviewError `json:"errors"`
 
-	// Fallback The first failed override's code (its default was rendered)
+	// Fallback The first failed override's code (its default was rendered), or null
 	Fallback *TemplateErrorCode `json:"fallback"`
 	Ok       bool               `json:"ok"`
 
@@ -9980,7 +9986,7 @@ type TemplatePreview struct {
 	} `json:"outputs"`
 }
 
-// TemplatePreviewError One override's failure, or the draft library entry's (template library,
+// TemplatePreviewError One override's failure, or the draft library entry's (template library, #628). line and col are 1-based where known (a syntax error has a line only, col 0); context is at most 80 bytes of the template source.
 type TemplatePreviewError struct {
 	Code     TemplateErrorCode `json:"code"`
 	Col      int               `json:"col"`
@@ -10179,7 +10185,7 @@ type VarAll struct {
 	All string `json:"all"`
 }
 
-// VarMulti The literal values picked for a defined variable (board spec v9,
+// VarMulti The literal values picked for a defined variable (board spec v9, #289), in order; a regex context writes them as one case-sensitive group, an equality context takes exactly one. At most 65536 bytes as a JSON array.
 type VarMulti struct {
 	Values []string `json:"values"`
 }
@@ -10640,7 +10646,7 @@ type WebhookTLS struct {
 	// ClientCert The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	ClientCert *SecretStatus `json:"clientCert,omitempty"`
 
-	// ClientCertNotAfter The client certificate's expiry
+	// ClientCertNotAfter The client certificate's expiry, from the certificate as written
 	ClientCertNotAfter *time.Time `json:"clientCertNotAfter,omitempty"`
 
 	// ClientKey The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
@@ -12850,94 +12856,94 @@ func (t *VisOptions_Sort) UnmarshalJSON(b []byte) error {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-
+	// LookupBoardImports Find boards that were imported before
 	// (POST /api/dash/v1/board-imports/lookup)
 	LookupBoardImports(w http.ResponseWriter, r *http.Request)
-
+	// GetBoardTree List every folder, and where each board is
 	// (GET /api/dash/v1/board-tree)
 	GetBoardTree(w http.ResponseWriter, r *http.Request)
-
+	// ListBoards List boards, or find them by title or tag
 	// (GET /api/dash/v1/boards)
 	ListBoards(w http.ResponseWriter, r *http.Request, params ListBoardsParams)
-
+	// CreateBoard Create a board
 	// (POST /api/dash/v1/boards)
 	CreateBoard(w http.ResponseWriter, r *http.Request)
-
+	// DeleteBoard Delete a board
 	// (DELETE /api/dash/v1/boards/{uid})
 	DeleteBoard(w http.ResponseWriter, r *http.Request, uid string, params DeleteBoardParams)
-
+	// GetBoard Read a board
 	// (GET /api/dash/v1/boards/{uid})
 	GetBoard(w http.ResponseWriter, r *http.Request, uid string)
-
+	// UpdateBoard Save a board as its next version
 	// (PUT /api/dash/v1/boards/{uid})
 	UpdateBoard(w http.ResponseWriter, r *http.Request, uid string, params UpdateBoardParams)
-
+	// MoveBoard Move a board to another folder
 	// (PUT /api/dash/v1/boards/{uid}/folder)
 	MoveBoard(w http.ResponseWriter, r *http.Request, uid string)
-
+	// GetBoardImport Read the report of a board's last import
 	// (GET /api/dash/v1/boards/{uid}/import)
 	GetBoardImport(w http.ResponseWriter, r *http.Request, uid string)
-
+	// GetBootstrap What a page needs first: who asks, the organisation, its tenants
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request)
-
+	// GetDatasourceCheck Whether the data source answers
 	// (GET /api/dash/v1/datasource/check)
 	GetDatasourceCheck(w http.ResponseWriter, r *http.Request, params GetDatasourceCheckParams)
-
+	// CreateFolder Create a folder
 	// (POST /api/dash/v1/folders)
 	CreateFolder(w http.ResponseWriter, r *http.Request)
-
+	// DeleteFolder Delete a folder; what is in it moves up
 	// (DELETE /api/dash/v1/folders/{uid})
 	DeleteFolder(w http.ResponseWriter, r *http.Request, uid string)
-
+	// UpdateFolder Rename or move a folder
 	// (PATCH /api/dash/v1/folders/{uid})
 	UpdateFolder(w http.ResponseWriter, r *http.Request, uid string)
-
+	// GetLogsLabelValues List the values of a log label
 	// (GET /api/dash/v1/logs/label/{name}/values)
 	GetLogsLabelValues(w http.ResponseWriter, r *http.Request, name string, params GetLogsLabelValuesParams)
-
+	// GetLogsLabels List the label names of logs
 	// (GET /api/dash/v1/logs/labels)
 	GetLogsLabels(w http.ResponseWriter, r *http.Request, params GetLogsLabelsParams)
-
+	// GetLogsSeries List the log streams that match a selector
 	// (GET /api/dash/v1/logs/series)
 	GetLogsSeries(w http.ResponseWriter, r *http.Request, params GetLogsSeriesParams)
-
+	// ListRecentBoards List the boards you opened last
 	// (GET /api/dash/v1/me/recent-boards)
 	ListRecentBoards(w http.ResponseWriter, r *http.Request, params ListRecentBoardsParams)
-
+	// RecordBoardView Note that you opened a board
 	// (PUT /api/dash/v1/me/recent-boards/{uid})
 	RecordBoardView(w http.ResponseWriter, r *http.Request, uid string, params RecordBoardViewParams)
-
+	// ListStarredBoards List your starred boards
 	// (GET /api/dash/v1/me/starred-boards)
 	ListStarredBoards(w http.ResponseWriter, r *http.Request)
-
+	// UnstarBoard Take the star off a board
 	// (DELETE /api/dash/v1/me/starred-boards/{uid})
 	UnstarBoard(w http.ResponseWriter, r *http.Request, uid string)
-
+	// StarBoard Star a board
 	// (PUT /api/dash/v1/me/starred-boards/{uid})
 	StarBoard(w http.ResponseWriter, r *http.Request, uid string)
-
+	// GetPromLabelValues List the values of a metric label; of `__name__`, the metrics
 	// (GET /api/dash/v1/prom/label/{name}/values)
 	GetPromLabelValues(w http.ResponseWriter, r *http.Request, name string, params GetPromLabelValuesParams)
-
+	// GetPromLabels List the label names of metrics
 	// (GET /api/dash/v1/prom/labels)
 	GetPromLabels(w http.ResponseWriter, r *http.Request, params GetPromLabelsParams)
-
+	// GetPromMetadata The type and help text of metrics
 	// (GET /api/dash/v1/prom/metadata)
 	GetPromMetadata(w http.ResponseWriter, r *http.Request, params GetPromMetadataParams)
-
+	// GetPromSeries List the series that match a selector
 	// (GET /api/dash/v1/prom/series)
 	GetPromSeries(w http.ResponseWriter, r *http.Request, params GetPromSeriesParams)
-
+	// GetVersion The server's version and commit
 	// (GET /api/dash/v1/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
-
+	// GetHealthz Whether the process is alive
 	// (GET /healthz)
 	GetHealthz(w http.ResponseWriter, r *http.Request)
-
+	// GetReadyz Whether the server can serve: its database and schema
 	// (GET /readyz)
 	GetReadyz(w http.ResponseWriter, r *http.Request)
-
+	// GetStartupz Whether the server has started
 	// (GET /startupz)
 	GetStartupz(w http.ResponseWriter, r *http.Request)
 }
@@ -12946,151 +12952,181 @@ type ServerInterface interface {
 
 type Unimplemented struct{}
 
+// LookupBoardImports Find boards that were imported before
 // (POST /api/dash/v1/board-imports/lookup)
 func (_ Unimplemented) LookupBoardImports(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetBoardTree List every folder, and where each board is
 // (GET /api/dash/v1/board-tree)
 func (_ Unimplemented) GetBoardTree(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListBoards List boards, or find them by title or tag
 // (GET /api/dash/v1/boards)
 func (_ Unimplemented) ListBoards(w http.ResponseWriter, r *http.Request, params ListBoardsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// CreateBoard Create a board
 // (POST /api/dash/v1/boards)
 func (_ Unimplemented) CreateBoard(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteBoard Delete a board
 // (DELETE /api/dash/v1/boards/{uid})
 func (_ Unimplemented) DeleteBoard(w http.ResponseWriter, r *http.Request, uid string, params DeleteBoardParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetBoard Read a board
 // (GET /api/dash/v1/boards/{uid})
 func (_ Unimplemented) GetBoard(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// UpdateBoard Save a board as its next version
 // (PUT /api/dash/v1/boards/{uid})
 func (_ Unimplemented) UpdateBoard(w http.ResponseWriter, r *http.Request, uid string, params UpdateBoardParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// MoveBoard Move a board to another folder
 // (PUT /api/dash/v1/boards/{uid}/folder)
 func (_ Unimplemented) MoveBoard(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetBoardImport Read the report of a board's last import
 // (GET /api/dash/v1/boards/{uid}/import)
 func (_ Unimplemented) GetBoardImport(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetBootstrap What a page needs first: who asks, the organisation, its tenants
 // (GET /api/dash/v1/bootstrap)
 func (_ Unimplemented) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetDatasourceCheck Whether the data source answers
 // (GET /api/dash/v1/datasource/check)
 func (_ Unimplemented) GetDatasourceCheck(w http.ResponseWriter, r *http.Request, params GetDatasourceCheckParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// CreateFolder Create a folder
 // (POST /api/dash/v1/folders)
 func (_ Unimplemented) CreateFolder(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteFolder Delete a folder; what is in it moves up
 // (DELETE /api/dash/v1/folders/{uid})
 func (_ Unimplemented) DeleteFolder(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// UpdateFolder Rename or move a folder
 // (PATCH /api/dash/v1/folders/{uid})
 func (_ Unimplemented) UpdateFolder(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetLogsLabelValues List the values of a log label
 // (GET /api/dash/v1/logs/label/{name}/values)
 func (_ Unimplemented) GetLogsLabelValues(w http.ResponseWriter, r *http.Request, name string, params GetLogsLabelValuesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetLogsLabels List the label names of logs
 // (GET /api/dash/v1/logs/labels)
 func (_ Unimplemented) GetLogsLabels(w http.ResponseWriter, r *http.Request, params GetLogsLabelsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetLogsSeries List the log streams that match a selector
 // (GET /api/dash/v1/logs/series)
 func (_ Unimplemented) GetLogsSeries(w http.ResponseWriter, r *http.Request, params GetLogsSeriesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListRecentBoards List the boards you opened last
 // (GET /api/dash/v1/me/recent-boards)
 func (_ Unimplemented) ListRecentBoards(w http.ResponseWriter, r *http.Request, params ListRecentBoardsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// RecordBoardView Note that you opened a board
 // (PUT /api/dash/v1/me/recent-boards/{uid})
 func (_ Unimplemented) RecordBoardView(w http.ResponseWriter, r *http.Request, uid string, params RecordBoardViewParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListStarredBoards List your starred boards
 // (GET /api/dash/v1/me/starred-boards)
 func (_ Unimplemented) ListStarredBoards(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// UnstarBoard Take the star off a board
 // (DELETE /api/dash/v1/me/starred-boards/{uid})
 func (_ Unimplemented) UnstarBoard(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// StarBoard Star a board
 // (PUT /api/dash/v1/me/starred-boards/{uid})
 func (_ Unimplemented) StarBoard(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetPromLabelValues List the values of a metric label; of `__name__`, the metrics
 // (GET /api/dash/v1/prom/label/{name}/values)
 func (_ Unimplemented) GetPromLabelValues(w http.ResponseWriter, r *http.Request, name string, params GetPromLabelValuesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetPromLabels List the label names of metrics
 // (GET /api/dash/v1/prom/labels)
 func (_ Unimplemented) GetPromLabels(w http.ResponseWriter, r *http.Request, params GetPromLabelsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetPromMetadata The type and help text of metrics
 // (GET /api/dash/v1/prom/metadata)
 func (_ Unimplemented) GetPromMetadata(w http.ResponseWriter, r *http.Request, params GetPromMetadataParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetPromSeries List the series that match a selector
 // (GET /api/dash/v1/prom/series)
 func (_ Unimplemented) GetPromSeries(w http.ResponseWriter, r *http.Request, params GetPromSeriesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetVersion The server's version and commit
 // (GET /api/dash/v1/version)
 func (_ Unimplemented) GetVersion(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetHealthz Whether the process is alive
 // (GET /healthz)
 func (_ Unimplemented) GetHealthz(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetReadyz Whether the server can serve: its database and schema
 // (GET /readyz)
 func (_ Unimplemented) GetReadyz(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetStartupz Whether the server has started
 // (GET /startupz)
 func (_ Unimplemented) GetStartupz(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -16190,94 +16226,94 @@ func (response GetStartupz200JSONResponse) VisitGetStartupzResponse(w http.Respo
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
-
+	// LookupBoardImports Find boards that were imported before
 	// (POST /api/dash/v1/board-imports/lookup)
 	LookupBoardImports(ctx context.Context, request LookupBoardImportsRequestObject) (LookupBoardImportsResponseObject, error)
-
+	// GetBoardTree List every folder, and where each board is
 	// (GET /api/dash/v1/board-tree)
 	GetBoardTree(ctx context.Context, request GetBoardTreeRequestObject) (GetBoardTreeResponseObject, error)
-
+	// ListBoards List boards, or find them by title or tag
 	// (GET /api/dash/v1/boards)
 	ListBoards(ctx context.Context, request ListBoardsRequestObject) (ListBoardsResponseObject, error)
-
+	// CreateBoard Create a board
 	// (POST /api/dash/v1/boards)
 	CreateBoard(ctx context.Context, request CreateBoardRequestObject) (CreateBoardResponseObject, error)
-
+	// DeleteBoard Delete a board
 	// (DELETE /api/dash/v1/boards/{uid})
 	DeleteBoard(ctx context.Context, request DeleteBoardRequestObject) (DeleteBoardResponseObject, error)
-
+	// GetBoard Read a board
 	// (GET /api/dash/v1/boards/{uid})
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
-
+	// UpdateBoard Save a board as its next version
 	// (PUT /api/dash/v1/boards/{uid})
 	UpdateBoard(ctx context.Context, request UpdateBoardRequestObject) (UpdateBoardResponseObject, error)
-
+	// MoveBoard Move a board to another folder
 	// (PUT /api/dash/v1/boards/{uid}/folder)
 	MoveBoard(ctx context.Context, request MoveBoardRequestObject) (MoveBoardResponseObject, error)
-
+	// GetBoardImport Read the report of a board's last import
 	// (GET /api/dash/v1/boards/{uid}/import)
 	GetBoardImport(ctx context.Context, request GetBoardImportRequestObject) (GetBoardImportResponseObject, error)
-
+	// GetBootstrap What a page needs first: who asks, the organisation, its tenants
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
-
+	// GetDatasourceCheck Whether the data source answers
 	// (GET /api/dash/v1/datasource/check)
 	GetDatasourceCheck(ctx context.Context, request GetDatasourceCheckRequestObject) (GetDatasourceCheckResponseObject, error)
-
+	// CreateFolder Create a folder
 	// (POST /api/dash/v1/folders)
 	CreateFolder(ctx context.Context, request CreateFolderRequestObject) (CreateFolderResponseObject, error)
-
+	// DeleteFolder Delete a folder; what is in it moves up
 	// (DELETE /api/dash/v1/folders/{uid})
 	DeleteFolder(ctx context.Context, request DeleteFolderRequestObject) (DeleteFolderResponseObject, error)
-
+	// UpdateFolder Rename or move a folder
 	// (PATCH /api/dash/v1/folders/{uid})
 	UpdateFolder(ctx context.Context, request UpdateFolderRequestObject) (UpdateFolderResponseObject, error)
-
+	// GetLogsLabelValues List the values of a log label
 	// (GET /api/dash/v1/logs/label/{name}/values)
 	GetLogsLabelValues(ctx context.Context, request GetLogsLabelValuesRequestObject) (GetLogsLabelValuesResponseObject, error)
-
+	// GetLogsLabels List the label names of logs
 	// (GET /api/dash/v1/logs/labels)
 	GetLogsLabels(ctx context.Context, request GetLogsLabelsRequestObject) (GetLogsLabelsResponseObject, error)
-
+	// GetLogsSeries List the log streams that match a selector
 	// (GET /api/dash/v1/logs/series)
 	GetLogsSeries(ctx context.Context, request GetLogsSeriesRequestObject) (GetLogsSeriesResponseObject, error)
-
+	// ListRecentBoards List the boards you opened last
 	// (GET /api/dash/v1/me/recent-boards)
 	ListRecentBoards(ctx context.Context, request ListRecentBoardsRequestObject) (ListRecentBoardsResponseObject, error)
-
+	// RecordBoardView Note that you opened a board
 	// (PUT /api/dash/v1/me/recent-boards/{uid})
 	RecordBoardView(ctx context.Context, request RecordBoardViewRequestObject) (RecordBoardViewResponseObject, error)
-
+	// ListStarredBoards List your starred boards
 	// (GET /api/dash/v1/me/starred-boards)
 	ListStarredBoards(ctx context.Context, request ListStarredBoardsRequestObject) (ListStarredBoardsResponseObject, error)
-
+	// UnstarBoard Take the star off a board
 	// (DELETE /api/dash/v1/me/starred-boards/{uid})
 	UnstarBoard(ctx context.Context, request UnstarBoardRequestObject) (UnstarBoardResponseObject, error)
-
+	// StarBoard Star a board
 	// (PUT /api/dash/v1/me/starred-boards/{uid})
 	StarBoard(ctx context.Context, request StarBoardRequestObject) (StarBoardResponseObject, error)
-
+	// GetPromLabelValues List the values of a metric label; of `__name__`, the metrics
 	// (GET /api/dash/v1/prom/label/{name}/values)
 	GetPromLabelValues(ctx context.Context, request GetPromLabelValuesRequestObject) (GetPromLabelValuesResponseObject, error)
-
+	// GetPromLabels List the label names of metrics
 	// (GET /api/dash/v1/prom/labels)
 	GetPromLabels(ctx context.Context, request GetPromLabelsRequestObject) (GetPromLabelsResponseObject, error)
-
+	// GetPromMetadata The type and help text of metrics
 	// (GET /api/dash/v1/prom/metadata)
 	GetPromMetadata(ctx context.Context, request GetPromMetadataRequestObject) (GetPromMetadataResponseObject, error)
-
+	// GetPromSeries List the series that match a selector
 	// (GET /api/dash/v1/prom/series)
 	GetPromSeries(ctx context.Context, request GetPromSeriesRequestObject) (GetPromSeriesResponseObject, error)
-
+	// GetVersion The server's version and commit
 	// (GET /api/dash/v1/version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
-
+	// GetHealthz Whether the process is alive
 	// (GET /healthz)
 	GetHealthz(ctx context.Context, request GetHealthzRequestObject) (GetHealthzResponseObject, error)
-
+	// GetReadyz Whether the server can serve: its database and schema
 	// (GET /readyz)
 	GetReadyz(ctx context.Context, request GetReadyzRequestObject) (GetReadyzResponseObject, error)
-
+	// GetStartupz Whether the server has started
 	// (GET /startupz)
 	GetStartupz(ctx context.Context, request GetStartupzRequestObject) (GetStartupzResponseObject, error)
 }

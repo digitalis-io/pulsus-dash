@@ -481,9 +481,10 @@ async function call<T>(request: () => Promise<Result<T>>, ok: number): Promise<T
     const current = (r.error as Partial<WireConflict> | undefined)?.current;
     if (current !== undefined)
       throw new BoardConflictError(toBoard(current), messageOf(r.error, status));
-    // A move that asks first (#879): the counts go with its hint.
+    // A move that asks first (#879, IA-029): the counts go with its hint.
     const { error, ...counts } = (r.error ?? {}) as Partial<ErrorEnvelope>;
-    if (error?.hint?.['reason'] === 'confirm')
+    const reason = error?.hint?.['reason'];
+    if (error !== undefined && (reason === 'confirm' || reason === 'share'))
       throw new ApiError('conflict', error.message, {
         detail: { hint: { ...error.hint, ...counts } },
       });

@@ -1354,7 +1354,7 @@ cgo.
 | `make client-check` | the client `check` job of [CI](#ci), run locally after `make engine-wasm`: `npm ci` if `node_modules/` is absent, `check:lockfile`, `lint`, `typecheck`, `tokens -- --check`, `token-lint`, `npm test`, `make geo-test`, `geo-data`, `npm run build` and `npm run size` (stub build), the `http` build into `dist-http/` (no `src/dev/` in its manifest) and `npm run size -- dist-http`, `origins`, `worker-allowlist`, `audit`. **The required local gate for every change under `client/`, `design/tokens.toml` or `wire/`**, run before the push: CI is not a gate. `audit` needs the network, so an offline run may stop there; repeat it with network before pushing | `ci:lockfile`, `ci:lint-ts`, `ci:typecheck`, `ci:token-lint`, `unit:*`, `ci:geo-data`, `ci:bundle-size` (both builds), `ci:dep-audit`, `ci:worker-allowlist`, `ci:npm-audit` |
 | `make e2e` | `npm --prefix client run e2e` | `e2e:*` |
 | `make server-build` | builds `build/pulsus-dash` without the client (`VERSION ?= 0.1.0-dev`); its `serve` refuses to start unless `--api-only` | — |
-| `make api-gen` | regenerates `server/internal/gateway/api/api.gen.go` (oapi-codegen), `server/internal/store/dbgen` (sqlc) and `client/src/api/gen/schema.d.ts` (openapi-typescript) | — |
+| `make api-gen` | regenerates `server/internal/gateway/api/api.gen.go` (oapi-codegen), `docs/api/reference.md` (`server/internal/gateway/apiindex`), `server/internal/store/dbgen` (sqlc) and `client/src/api/gen/schema.d.ts` (openapi-typescript) | — |
 | `make api-gen-check` | `server/scripts/api-gen-check.sh`, then its self-test `server/scripts/test-api-gen-check.sh` | `ci:api-gen` |
 | `make schema-sql` | `server/scripts/schema-sql.sh`: migrates a throwaway PostgreSQL 16 container (the dev stack's pinned `pg16` image, tmpfs, removed on exit; `PODMAN ?= podman`, may be `docker`) and writes `deploy/schema.sql` and `deploy/roles.sql` ([deployment guide](../operations/deploy.md#the-ddl-schemasql-and-rolessql)) | — |
 | `make schema-sql-check` | the same into a temporary directory, compared with the committed files: a difference prints `error[schema-sql] deploy/<file> is stale: run make schema-sql` and a diff, and exits 1 | `ci:schema-sql` |
@@ -1377,6 +1377,7 @@ cgo.
 | `make bench-incident-topology` | `TestTopologyEstateBudget` with `TOPOLOGY_BENCH=enforce`, no `-race`, no database: the topology snapshot of seed 707's estate (1.3M keys, 2.2M edges) builds in at most 8 s and 250 000 edges in at most 1 s, the heap stays at most 400 MB, `Topology` answers at p99 ≤ 1 ms and one visit's 20 000 hop calls take at most 300 ms (median of 3) ([incident grouping](../server/incidents.md#the-topology-cache-707-part-1)) | `bench:incident-topology-estate` (local, blocking) |
 | `make load-rca-stage1-lag` | `TestStage1LagLoad` with `RCA_LAG_LOAD=enforce`, no `-race`: RCA stage 1 on the stage-1 lag corpus with the production runner; `dash_job_lag_seconds{job="rca1"}` must have a p99 of at most 1 s; about 80 s per cluster; needs `DASH_ITEST_PG_URLS` ([load-rca-stage1-lag](#load-rca-stage1-lag)) | `load:rca-stage1-lag` (local, blocking) |
 | `make go-licenses` | `server/scripts/go-licenses.sh` (licence check and `build/THIRD_PARTY_NOTICES.txt`), then its self-test `server/scripts/check-go-licenses-fixture.sh` | `ci:go-licenses` |
+| `make api-wiki-test` | `python3 -I -m unittest discover -s tools/api-wiki -p 'test_*.py'`: the links of the [API guide](../api/README.md) and the script for its wiki ([below](#the-api-guide)) | `unit:api-wiki` |
 | `make geo-test` | `python3 -I -m unittest discover -s tools/geo -p 'test_*.py'` ([geo data](#geo-data)) | `unit:geo-build`, `unit:geo-gazetteer-build` |
 | `make geo-data` | `npm --prefix client run geo-data` | `ci:geo-data` |
 | `make geo-check GEO_SRC=<dir>` | `tools/geo/build.py <dir> --check`: rebuilds the geo assets from the pinned sources in `<dir>` and compares them byte for byte (local only; its output goes in a PR that changes an asset) | — |
@@ -1385,7 +1386,7 @@ cgo.
 | `make dev-smoke` | `dev/smoke.sh`, then `dev/smoke-selftest.sh` ([dev stack page](dev-stack.md#smoke-test-cidev-stack)) | `ci:dev-stack` |
 | `make itest-local-selftest` | `dev/itest-local-selftest.sh`: a failed `up --wait` fails `itest-local`, runs no test and still cleans up (no containers) | `ci:dev-stack` |
 | `make tools-ci` | downloads the pinned golangci-lint and squawk | — |
-| `make ci` | `go-mod api-gen-check schema-sql-check go-lint go-test govulncheck migrations-lint build go-licenses no-pulsusdb-host itest-local-selftest geo-test geo-data` | — |
+| `make ci` | `go-mod api-gen-check schema-sql-check go-lint go-test govulncheck migrations-lint build go-licenses no-pulsusdb-host itest-local-selftest geo-test geo-data api-wiki-test` | — |
 
 The depguard rules keep `pgx`, `goose` and `internal/store/dbgen` inside `internal/store`, and
 `chi` and `internal/gateway/api` inside `internal/gateway`. Two forbidigo rules (`ci:depguard`,
@@ -1462,11 +1463,30 @@ regenerating is byte-stable.
 temporary directory and compares them with the committed ones. It runs `sqlc diff` for the sqlc
 output. A difference prints `error[api-gen] <path> is stale: run make api-gen` and exits 1. It
 never writes inside the checkout. The self-test copies the inputs into a temporary directory and
-checks three cases there: a spec with an extra path is reported for both files; a neutral edit to
+checks its cases there: a spec with an extra path is reported for both files; an operation without an access
+is refused; another summary is reported for `docs/api/reference.md`; a neutral edit to
 the spec passes and is kept; an edit to `schema.d.ts` fails and is kept. It then checks that the
 real checkout's `git status` and generated files are unchanged.
 
 `client/src/api/gen/` is excluded from ESLint and Prettier, and the client's `tsc` type-checks it.
+
+<a id="the-api-guide"></a>
+
+### The API guide (`docs/api`)
+
+[The guide](../api/README.md) is for people outside the project who use the API from a script.
+
+- **All operations** (`docs/api/reference.md`) is generated from `api/openapi.yaml` by `make api-gen`. A new operation needs a
+  `summary`, one plain line, and its path an area in `server/internal/gateway/apiindex/main.go`. An operation that only serves
+  the web pages is added to `forPages` there. Each row links to a line of the document, so every edit that moves lines
+  changes the page too: after a merge conflict in it, run `make api-gen`.
+- **Texts in `api/openapi.yaml` with a comma, a colon or a `#` need quotes**: without them YAML cuts them off
+  (`TestTextsAreWhole`).
+- **The examples run** (`itest:api-guide`, `TestAPIGuide`, part of `make itest`; it needs `bash`, `curl`, `jq` and `uuidgen`). Of each page all
+  `sh` blocks run in order in one shell, against a server with sign-in off and then on. A `json` block right after a `sh` block is
+  its answer: fields and their types must be there, values may differ. A block marked `sh hand` isn't run: try it by hand when you change it.
+- **For the wiki**, `python3 -I tools/api-wiki/build.py FOLDER` writes the guide's pages into a folder, with the wiki's names, `Home`, `_Sidebar`
+  and links that work there. It refuses broken links and publishes nothing. Change the pages in `docs/api`, never in the wiki.
 
 ### Server CI
 
