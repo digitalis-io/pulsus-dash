@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.5-rc · 2026-12-27 |
+| **Version** | 1.6-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -56,14 +56,14 @@ and its upload UI (#17, SRF-025), pivot chips (T25).
 A later source replaces a property whole; `style` and `hideFrom` merge key by key; a `style` that sets
 `nulls` brings its own `connectBelowMs`, or none. Each panel default
 has exactly one home: `vis.fields.defaults` holds no unit, thresholds, display name or style key (those
-are refused there with `board.json.unknownKey`), while overrides may set any property. One pure function,
+are refused there with `board.json.unknownKey`), while an override sets any property that the kind takes (§6). One pure function,
 `resolveFields(vis, kind, fields)` (`client/src/vis/fields.ts`, main thread; each field carries its source's rate), gives every
 field's resolved properties; every surface reads them (axes, legend, tooltip, table, CSV, stat, Inspector,
 accessible text, both engines).
 
 #### T28-002 — Matchers
 **MUST** — Names are matched *normalised*: U+000A, U+000D, U+2028 and U+2029 read as a space. `name`
-equals the field's shown name (T22-018; a stat's tile name, T22-004; a table column's built-in header or its id, T22-024) or its label text
+equals the field's shown name (T22-018; the name of a tile, bar or slice, T22-004; a table column's built-in header or its id, T22-024) or its label text
 (`seriesName(labels)`, `scalar` for a scalar); `regex` fully matches (`^(?:p)$`) the shown name with
 the **portable subset** below, the same in Go, the browser and Rust, and every match is linear in
 time (Go RE2, Rust `regex`, and in the browser a Pike VM over code points, never `RegExp`); a subject
@@ -96,7 +96,12 @@ On a table's override (v36) the unit may also be a date, `dateTime` (ms since 19
 reads as a time in the board's zone (T22-025), is never per second, and no renderer or engine gets such a unit.
 `min`/`max` bound the field: a stat's or gauge's range, the 100 % of percent thresholds, the span of a
 `scheme` colour; on time kinds they are the hard limits of the field's axis when `vis.axes` sets none
-(the axis takes the least min and the greatest max of its fields). `noValue` (≤ 64 chars) replaces the
+(the axis takes the least min and the greatest max of its fields). Marks that share one axis (a bar chart's bars) or one whole (a pie's slices)
+have one unit and one range, the panel's; the editor MUST show Unit there as not available, with the reason.
+A gauge's or bullet's tile or a bar gauge's bar with a unit of another dimension (T27-006), or a `min` or `max` of its own, has a scale of its
+own (T22-028, T22-032). The panel's thresholds, target, `min` and `max` are in the panel's unit: they MUST apply to such a
+tile when the panel has no unit (none, `none` or `count`) or the dimensions are the same, and MUST NOT otherwise.
+`noValue` (≤ 64 chars) replaces the
 "no value" text where a reduction has no finite sample. `defaults.min`/`max` are refused on kinds with
 `options.min`/`max` (stat, bar chart, T22 §6.1). Formatting stays in `i18n/format.ts` and its Rust
 mirror `dash-units`, byte for byte on `format.json` with the decimals cases.
@@ -126,7 +131,8 @@ that recolours missing data to a non-Unknown state is refused (T21-011). A state
 its row in the table view and CSV (VIZ-066); hidden from all three is still listed in the coverage meter
 as "N hidden by field rules". `displayName` (T22-018 template rules) renames the field on every surface;
 matching never reads a display name set by an override (no cycles). On a table it is the column's header and
-nothing else: the id stays, so stored columns, sorts, filters and links hold (T22-024).
+nothing else: the id stays, so stored columns, sorts, filters and links hold (T22-024). A renamed tile, bar or slice
+MUST keep its key, its place and its colour: it is named after the sort and the colours.
 
 #### T28-007 — Data links
 **MUST** — `links` (≤ 8): `{ title ≤ 64, url ≤ 2 048, newTab }`. The template takes `${__field.name}`,
@@ -214,6 +220,10 @@ about overrides: its header's menu, in the preview and on a board in Edit mode, 
 format…**, which goes to the column's card or to a new one. All of them store one override by the column's id.
 A value set on a column MUST be what shows: one that a later override would replace goes after that override.
 
+**Tiles, bars and slices (#565 part C, v39)**: the section speaks of tiles, bars or slices, after Thresholds. A card whose
+unit takes its tiles from the panel's thresholds, target or limits MUST say which of them do not apply, and in what
+unit they are. Its Min and Max show the range of its one tile.
+
 ## 5. Interfaces
 
 The types grow per part (§11): F-1 (#421) has the matchers `name`, `regex`, `type` and `query`,
@@ -274,7 +284,9 @@ Board spec, the **field-config versions**, one per part ([T24](T24-geo-schematic
 gives a line's overrides `style`, `LineStyleOptions`: T27 §6's keys without `tooltip`, `colourBy` and the
 axes. **v36** (#888) gives a table's
 `vis.fields`, with `defaults` `{ decimals, noValue }` and `set` `{ unit, decimals, noValue, displayName }`, and its
-columns the date units (T28-003). Which kind takes which property is one table on each side, `FIELD_KIND_PROPS`
+columns the date units (T28-003). **v39** (#565 part C) gives
+`gauge`, `bullet` and `bargauge` a stat's properties, and `barchart` and `pie` `defaults` `{ decimals, noValue }` and `set`
+`{ decimals, noValue, displayName }`. Which kind takes which property is one table on each side, `FIELD_KIND_PROPS`
 and Go `fieldKindProps`. Later parts add their keys and kinds (F-1b every other data kind, F-2 `Thresholds.mode`), each a
 version.
 `additionalProperties: false` at every level. Identity upcast
@@ -284,7 +296,7 @@ Rules, after `vis.options`:
 
 | Condition | Pointer | Key |
 |---|---|---|
-| `fields` on a widget kind (v31: any kind but `line` and `stat`; v36: and `table`) | `…/vis/fields` | `board.json.unknownKey` |
+| `fields` on a widget kind (v31: any kind but `line` and `stat`; v36: and `table`; v39: and `gauge`, `bullet`, `bargauge`, `barchart`, `pie`) | `…/vis/fields` | `board.json.unknownKey` |
 | a matcher's `by` outside name, regex, type, query; its member absent; a member other than its by's | `…/match/by`; `…/match`; `…/match/<m>` | `board.fields.match.invalid`; the same; `board.json.unknownKey` |
 | `name` 0 or > 256 code points; `type` or `ref` unlisted | `…/match/<m>` | `board.fields.match.invalid` |
 | `axisPlacement` not left, right, hidden; on a stat | the member | `board.fields.axisPlacement.invalid`; `board.json.unknownKey` |
@@ -347,7 +359,7 @@ Filed with this design, in build order:
 |---|---|---|---|---|
 | F-1 (#421) | Field config model, board spec v31 on `line` and `stat`: defaults, overrides by name, regex, type and query; per-field unit, decimals, min/max, no-value text, display name and axis placement (ADR-0071) | #405 | VIZ-140, VIZ-057 | F1, F2, F5, F6 |
 | F-1c (#565) | Panel editor Overrides section for F-1's properties on `line` and `stat`; Canvas 2D stacks per axis | F-1 | VIZ-140, VIZ-144 (first part) | F9 |
-| F-1b (#565) | Part B: a line's override `style` drawn per series by every renderer, board spec v34 (ADR-0090). Parts C and D: `fields` on every other data kind and `auto` | F-1 | VIZ-140, VIZ-057 | F1, F6 |
+| F-1b (#565) | Part B: a line's override `style` drawn per series by every renderer, board spec v34 (ADR-0090). Part C: gauge, bullet, bar gauge, bar chart and pie, v39. Part D: `fields` on every other data kind and `auto` | F-1 | VIZ-140, VIZ-057 | F1, F6 |
 | F-1d (#888) | A table's columns: name, unit, dates, decimals, no-value text, board spec v36; set from the column's header, the Columns list and the Overrides section (it was part D of F-1b) | F-1c | VIZ-140, VIZ-144, VIZ-057, VIZ-060 | F1, F6, F7, `e2e:table-columns` |
 | F-2 (#422) | Colour modes and schemes; percent and per-field thresholds | F-1 | VIZ-057, VIZ-067 | F1, F4 |
 | F-3 (#423) | Value and range mappings with text, colour and icon; no-value text | F-1 | VIZ-141 | F3, F4, F5 |
@@ -377,3 +389,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.2-rc | 2026-12-26 | #565: §4.2 the first part of the editor (Overrides: drafts, undo, focus, narrow column); §11 F-1c, and F-6 completes it |
 | 1.4-rc | 2026-12-26 | #565 part B: §4.2 the Style property and parts held over a change of kind; T28-001 `nulls` brings its span; §5, §6 `style` (v34) and its rules; §11 F-1b by part; ADR-0090 |
 | 1.5-rc | 2026-12-27 | #888: a table's columns are fields (v36): T28-002 the names a column has, T28-003 date units, T28-006 the header alone; §4.2 names and formats set at the column; §6 `FIELD_KIND_PROPS`; §11 F-1d, from #565's part D |
+| 1.6-rc | 2026-12-28 | #565 part C: gauge, bullet, bar gauge, bar chart and pie (v39): T28-001 an override sets what its kind takes; T28-003 one unit per shared axis, a tile's own scale, where the panel's thresholds, target and limits apply; T28-006 a renamed mark keeps key, place and colour; §4.2 and §6 |

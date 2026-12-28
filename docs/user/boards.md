@@ -821,7 +821,7 @@ A **Bar gauge** panel draws one bar per series, all on one scale, with the unfil
 track showing the headroom to the maximum. It suits many values against one limit: disk usage per
 host, quota per tenant.
 
-- **Scale.** Every row shares one scale. It starts at 0 (or at the lowest value, when a value is
+- **Scale.** Every row shares one scale, unless [an override](#a-unit-or-a-range-per-tile) gives it its own. It starts at 0 (or at the lowest value, when a value is
   negative) and ends at 100 % for percent, 1 for a 0–1 ratio, or otherwise a round number just
   above the largest value or threshold. Min and Max in the panel editor fix either end.
 - **Modes.** **Basic** fills each bar in its threshold state's colour (or its series colour without
@@ -1324,17 +1324,17 @@ field.
 
 ### Overrides per series
 
-A **Line**, **Stat** or **Table** panel has an **Overrides** section in the editor. It changes how chosen
-series (a stat's tiles, a table's columns) read, for example one series in bits on the right axis beside two in
-bytes.
+**Line**, **Stat**, **Gauge**, **Bullet**, **Bar gauge**, **Bar chart**, **Pie** and **Table** panels have an **Overrides**
+section in the editor. It changes how chosen series (or tiles, bars, slices, a table's columns) read, for example one
+series in bits on the right axis beside two in bytes.
 
-**All series** (**All tiles** on a stat, **All columns** on a table) holds what applies where no override says otherwise:
+**All series** (**All tiles**, **All bars**, **All slices** or **All columns** on the other panels) holds what applies where no override says otherwise:
 **Decimals** and **No value**, the text shown for a missing value, and on a line **Min** and
 **Max**. An empty field is automatic.
 
 **Add override** adds a card. A card says which series it changes, then what it sets:
 
-1. **Series with** (**Tiles with** on a stat, **Columns with** on a table) chooses how to select: by **Name** (pick one of the preview's series or type
+1. **Series with** (**Tiles with**, **Bars with**, **Slices with** or **Columns with** on the other panels) chooses how to select: by **Name** (pick one of the preview's series or type
    any name), **Regex** (a pattern that fits the whole name), **Type** or **Query** (`A` to `D`).
    The card then says how many series of the preview it matches, in their chart colours.
    **matches 0 series** is not an error: the override waits for such a series. Selecting always uses the
@@ -1353,9 +1353,24 @@ applied when another edit allows it, for example once you raise **Max**.
 
 A card with a dashed edge is not saved yet: it says what it still needs. If you close the editor
 with such a card, the editor stays open once and points at it; close again to drop the card.
-Changing the visualisation between Line, Stat and Table keeps the overrides. What the new one does not have
-(a stat has no axis or style, a table no limits either, and only a table has dates; other visualisations have no overrides) is set aside, and the editor
+Changing the visualisation keeps the overrides. What the new one does not have
+(only a line has an axis and a style, only a table has dates, a table, a bar chart and a pie have no limits, a bar chart and a pie
+no unit of a series' own, and other visualisations have no overrides) is set aside, and the editor
 says so: change back before you save, and it returns. Saving the board drops it.
+
+### A unit or a range per tile
+
+On a **Gauge**, **Bullet** or **Bar gauge** panel a tile can have a **Unit**, a **Min** and a **Max** of its own: CPU in percent
+beside memory in bytes, or one disk against its own size. That tile then has a scale of its own, and the others share theirs as
+before.
+
+The panel's thresholds, target, Min and Max are numbers in the panel's unit. A threshold of 80 % says nothing about 2 GiB, so
+they do not apply to a tile of another kind of unit: it is grey, says **No thresholds** (or **No target**), and its card in the editor
+says why. When the panel has no unit of its own (**Auto**, **None** or **Count (SI)**), they apply to every tile, whatever its unit. Alert
+rules are not touched by any of this.
+
+The bars of a **Bar chart** share one axis and the slices of a **Pie** one whole, so they have one unit, the panel's; each can still have
+**Decimals**, a **No value** text and a **Display name**. A new name moves no bar and changes no colour.
 
 ### A style per series
 

@@ -1,0 +1,22 @@
+{
+  "name": "tile-fields",
+  "provenance": {
+    "synthetic": "one host's readings of different units (#565 e2e:tile-fields): cpu 87 and disk 40 in percent, mem 2 GiB in bytes"
+  },
+  "match": { "method": "POST", "paths": ["/api/v1/query_range"], "query": "tile_fields" },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-tile-fields-1" },
+    "body": {
+      "status": "success",
+      "data": {
+        "resultType": "matrix",
+        "result": [
+          { "metric": { "of": "cpu" }, "values": [[1767225600, "87"], [1767227400, "87"], [1767229200, "87"]] },
+          { "metric": { "of": "disk" }, "values": [[1767225600, "40"], [1767227400, "40"], [1767229200, "40"]] },
+          { "metric": { "of": "mem" }, "values": [[1767225600, "2147483648"], [1767227400, "2147483648"], [1767229200, "2147483648"]] }
+        ]
+      }
+    }
+  }
+}

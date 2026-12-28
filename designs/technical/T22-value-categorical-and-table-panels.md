@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.38-rc · 2026-12-27 |
+| **Version** | 1.39-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -487,7 +487,7 @@ and the meter `showing 1 000 000 of N rows`.
 
 #### T22-028 — Bar gauge rows and scale
 **MUST** — A `bargauge` panel draws one row per mark (`categoryRows`, T22-005, reducer, sort; `sort`
-also takes `worst`: the worst state first, then the value descending). All rows share the scale
+also takes `worst`: the worst state first, then the value descending). All rows without a scale of their own (T22-032) share the scale
 [min, max] = `resolveBounds(min, max, auto)` (§6.1). The auto minimum is 0, or the least value when it
 is negative. The auto maximum is `niceMax(values, steps, unit)`: 100 for `percent`, 1 for
 `percentUnit`, otherwise the smallest 1, 2 or 5 × 10^k that is at least 1.1 × the largest finite
@@ -679,6 +679,15 @@ shadow). The arc's stroke is 10 % of the tile's smaller side (about a fifth of t
 the value and glyph (and its name in a grid) and drops the arc, with the note `Arc hidden: tile too
 small` as a quiet chip in the frame's bottom corner (amended 2026-12-03).
 
+**A scale of its own** ([T28](T28-field-configuration-and-import.md) T28-003, v39; a gauge's or bullet's tile, a bar gauge's bar). One
+whose override sets a `min` or `max`, or a unit of another dimension than the panel's, MUST be drawn on its own scale: the
+kind's rule over its value alone, in its unit. Its value leaves the shared scale. Its bands, ticks, `min` and `max` texts, table cells and
+the count of values outside go by it. Where the panel has thresholds or a target that do not apply to it, it is
+**unjudged**: it MUST NOT have a state, band, step tick or target, nor look healthy: its arc or bar is `text-muted` without
+halo, wash or bead, and "No thresholds" ("No target" where the panel has only that) stands in the place of the state: over a single
+gauge's value, after the name in a grid and on a bar, under a bullet's value, and in the accessible name, the tooltip, the Inspector, the
+table view and the CSV. It counts in no issue chip and gives the header no state.
+
 #### T22-033 — Bullet
 **MUST** — A bullet tile is a horizontal (default) or vertical bar on the scale:
 - **qualitative ranges**: the threshold bands, full thickness, in their state colours at 18 % alpha
@@ -692,7 +701,7 @@ small` as a quiet chip in the frame's bottom corner (amended 2026-12-03).
   a target, `▲ 12 % vs target` or `▼ 12 % vs target` in `text-secondary`; the arrow is in the state
   colour only when the miss is on the threshold's bad side (`direction`).
 
-Bullet tiles in a grid share one scale; a single tile has a 5-tick value axis.
+Bullet tiles in a grid share one scale, but for those with their own (T22-032); a single tile has a 5-tick value axis.
 
 #### T22-034 — Gauge and bullet interactions
 **MUST** — Both follow the stat's row of §4.3: a click, Enter or Space selects the tile's key
@@ -700,7 +709,8 @@ Bullet tiles in a grid share one scale; a single tile has a 5-tick value axis.
 is no filter (a single value has no category). In a grid, arrows move the tile focus in reading
 order, Shift+arrows brush tiles (`pick` `brush`), and Esc clears (T22-010). The crosshair is n/a with
 `Values are reduced over <window>`. The table view and CSV have `name, value, target, min, max,
-state, baseline, delta, drawn`. Summary facts as T22-014, with `target` in the current-value text.
+state, baseline, delta, drawn`. On a panel with field formats or own scales ([T28](T28-field-configuration-and-import.md), v39) the
+table view of every kind here shows its numbers as the marks do, in the order of the raw values, and the CSV keeps them raw. Summary facts as T22-014, with `target` in the current-value text.
 
 #### 4.8.1 Marks and 3D forms (T22-021, T22-022)
 
@@ -1316,3 +1326,4 @@ None.
 | 1.36-rc | 2026-12-27 | Owner decision 2026-12-27: §4.2 a pie has four styles (`dial` the default, `clean`, `raised`, `3d`), in place of the cut facets; T22-001 allows the tilted `3d` as a chosen style only; T22-004 two parts of one pie never share a colour while the palette lasts; §6.5.3 board spec v35, the pie-style version |
 | 1.37-rc | 2026-12-27 | #888: §3 VIZ-151 (a panel without data says so) for every kind |
 | 1.38-rc | 2026-12-27 | #888: T22-024 a column's header, format and the rate of its own query, the id unchanged; T22-025 dates and no-value texts; T22-026 and §4.7.9 name and format from the header and the Columns list (board spec v36, [T28](T28-field-configuration-and-import.md) §6) |
+| 1.39-rc | 2026-12-28 | #565 part C: T22-028, T22-032, T22-033 a tile or bar on a scale of its own and the unjudged look; T22-034 the table view in the marks' formats (board spec v39, [T28](T28-field-configuration-and-import.md) §6) |

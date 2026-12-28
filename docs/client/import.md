@@ -130,6 +130,12 @@ board or the report must be another one. So to read a setting in one kind more, 
 | any other kind with a metric or log query | `table`, approximated (VIZ-062) |
 | only SQL, traces or profiles; a kind we lack without a query; a query of a reserved name such as `ALERTS` | `text` with the queries, missing |
 
+**Settings of single series.** Decimals, no-value text, names, units and limits of a series become overrides of `vis.fields` on every kind that
+takes them (`FIELD_KIND_PROPS`); a bar chart and a pie have one unit and one scale, so a unit of a series is said there (`overrideValues`) and its
+limits too (`overrideDropped`). In the source the thresholds judge a value in any unit; here they do not reach a gauge's tile of another unit
+than the panel's, which `overrideValues` says ("thresholds of another unit"). The fields of a bar chart over a table's rows are its columns, not
+its bars: only the decimals and the no-value text of all of them are carried.
+
 **A kind that draws the answer.** The board decides by the language and the answer what a kind can draw, and shows a message for the rest. The
 converter asks the same rule (`logPanelPath` in `boards/logPath.ts`): a query that answers with log lines becomes a logs panel, whatever the
 kind was (`kindChanged`), and a logs panel over a metric a line. A heatmap whose queries have no buckets is a line, and a number under a
