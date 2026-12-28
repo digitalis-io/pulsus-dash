@@ -311,13 +311,17 @@ function summaryBase(
   tz: string,
 ): string {
   const unit = valueUnit(spec);
-  const v = (x: number | null): string => (x === null ? '—' : formatValue(x, unit));
-  // Tiles with units of their own have no common min and max: their buttons have the values (#565).
+  // Tiles have formats of their own (#565): one they all share is the label's too. With several there is
+  // no common min and max to say, and the tiles' buttons have the values.
   const own =
     spec.kind === 'stat' || spec.kind === 'gauge' || spec.kind === 'bullet'
       ? Object.values(spec.fieldFormat ?? {})
       : [];
-  if (own.some((f) => JSON.stringify(f.unit) !== JSON.stringify(unit))) {
+  const first = own[0];
+  const v = (x: number | null): string =>
+    x === null ? '—' : first === undefined ? formatValue(x, unit) : formatField(x, first);
+  const one = new Set(own.map((f) => JSON.stringify(f))).size === 1 && own.length === s.seriesTotal;
+  if (first !== undefined && !one) {
     return t('chart.summaryOwn', {
       title: spec.title,
       kind: t(KIND[spec.kind]),

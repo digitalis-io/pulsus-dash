@@ -69,7 +69,7 @@ import { SuggestField } from '../../kit/SuggestField';
 import { fieldsKindOf, type FieldInfo, type FieldsKind } from '../../vis/fields';
 import type { TileScales, ValueRange } from '../../engine/api';
 import { unitLabel } from '../../i18n/format';
-import { unitOf } from '../../vis/units';
+import { rated, unitOf, type PanelUnit } from '../../vis/units';
 import { unitName } from './UnitField';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './FieldsSection.module.css';
@@ -132,9 +132,17 @@ const kindText = (
   }
 };
 
-/** Which of the panel's settings do not apply to a card's tiles, and why; null when all do. */
-function apartText(vis: Vis, set: FieldProps): string | null {
-  const names = apartFrom(vis, set).map((id) => tp(`editor.fields.apart.${id}`));
+/**
+ * Which of the panel's settings do not apply to a card's tiles, and why; null when all do. The units are
+ * compared at the rate of each tile's query, as the drawing does (`ownScales`).
+ */
+function apartText(vis: Vis, set: FieldProps, matched: readonly FieldInfo[] | null): string | null {
+  const of = (matched ?? []).map((f) => f.source.rateApplied);
+  const rates = of.length === 0 ? [false] : of;
+  const rate = rates.find((r) => apartFrom(vis, set, r).length > 0);
+  if (rate === undefined) return null;
+  const some = rates.some((r) => apartFrom(vis, set, r).length === 0);
+  const names = apartFrom(vis, set, rate).map((id) => tp(`editor.fields.apart.${id}`));
   const [a, b, c] = names;
   if (a === undefined || vis.unit === undefined || set.unit === undefined) return null;
   const what =
@@ -144,10 +152,12 @@ function apartText(vis: Vis, set: FieldProps): string | null {
         ? tp('editor.fields.apart.two', { a, b })
         : tp('editor.fields.apart.three', { a, b, c });
   // Two units can have one sign, as the two of percent.
-  const sign = unitLabel(unitOf(vis.unit));
-  const unit = sign === null || sign === unitLabel(unitOf(set.unit)) ? unitName(vis.unit) : sign;
+  const signOf = (u: PanelUnit): string | null => unitLabel(rate ? rated(unitOf(u)) : unitOf(u));
+  const sign = signOf(vis.unit);
+  const unit = sign === null || sign === signOf(set.unit) ? unitName(vis.unit) : sign;
   const one = names.length === 1 && what === tp('editor.fields.apart.target');
-  return tp(one ? 'editor.fields.apart.one' : 'editor.fields.apart.many', { what, unit });
+  const id = one ? 'one' : 'many';
+  return tp(`editor.fields.apart.${id}${some ? 'Some' : ''}`, { what, unit });
 }
 
 /** The colours of `fields` in the chart (1 to 8), each once, in order. */
@@ -305,7 +315,7 @@ function Card(p: {
   const fields = shown.filter((id) => id !== 'style');
   const addable = offered.filter((id) => !shown.includes(id));
   const newer = newerIn(card);
-  const apart = apartText(vis, card.set);
+  const apart = apartText(vis, card.set, matched);
   // The range that the card's one tile has now: several have several.
   const only = matched?.length === 1 ? matched[0] : undefined;
   const range =

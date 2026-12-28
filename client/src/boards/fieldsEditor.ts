@@ -236,10 +236,13 @@ export function propError(vis: Vis, at: 'defaults' | 'override', all: FieldProps
 /** What a panel sets for its values, that a tile of another unit is without (#565). */
 export type PanelSetting = 'thresholds' | 'target' | 'limits';
 
-/** The settings of the panel that do not apply to a card's tiles, as `set` gives them another unit. */
-export function apartFrom(vis: Vis, set: FieldProps): readonly PanelSetting[] {
+/**
+ * The settings of the panel that do not apply to a card's tiles, as `set` gives them another unit: to a tile
+ * of a query that was rated when `rate`.
+ */
+export function apartFrom(vis: Vis, set: FieldProps, rate: boolean): readonly PanelSetting[] {
   const tiles = vis.kind === 'gauge' || vis.kind === 'bullet' || vis.kind === 'bargauge';
-  if (!tiles || set.unit === undefined || panelApplies(vis.unit, set.unit)) return [];
+  if (!tiles || set.unit === undefined || panelApplies(vis.unit, set.unit, rate)) return [];
   const o = vis.options;
   // A limit that the card sets itself is not missed.
   const limits = (['min', 'max'] as const).some(

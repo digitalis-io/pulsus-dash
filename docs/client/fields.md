@@ -232,7 +232,7 @@ has them too ([Tables](tables.md#setting-them-in-the-editor)).
   section focuses what the first draft lacks. The next close drops it.
 - **What a kind does not have.** On a bar chart and a pie **Unit** is in the list of properties, off, and the section says
   why: the marks share one axis, or one whole. A card that gives tiles a unit of another dimension says which of the panel's
-  thresholds, target and limits do not apply to them (`apartFrom`).
+  thresholds, target and limits do not apply to them (`apartFrom`), by the rate of each tile's query as the drawing does.
 - **Min and Max** of a card that matches one tile or bar show the range it is drawn on; with several, or none, nothing.
 - **Another version's keys** stay: `fitCard` drops only properties it knows the kind refuses, a card
   keeps the unknown members of its override (`other`), and `propError` judges known keys only. An

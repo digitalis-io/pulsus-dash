@@ -25,7 +25,7 @@ import {
   type ResolvedField,
 } from './fields';
 import type { Thresholds } from './thresholds';
-import { panelUnits, unitOf, type PanelUnit } from './units';
+import { panelUnits, rated, unitOf, type PanelUnit } from './units';
 
 /** The panel whose fields a plan resolves, and where each came from; absent: no settings. */
 export interface PlanFields {
@@ -79,10 +79,17 @@ export function markFields(
   };
 }
 
-/** Whether what a panel of unit `panel` sets for its values is about a value in `own`. */
-export function panelApplies(panel: PanelUnit | undefined, own: PanelUnit): boolean {
-  const d = panel === undefined ? 'number' : unitDimension(unitOf(panel));
-  return d === 'number' || d === unitDimension(unitOf(own));
+/** Whether a panel has a unit of its own: none, `none` and `count` are plain numbers. */
+const hasUnit = (panel: PanelUnit | undefined): panel is PanelUnit =>
+  panel !== undefined && unitDimension(unitOf(panel)) !== 'number';
+
+/**
+ * Whether what a panel of unit `panel` sets for its values is about a value in `own`, of a query that was
+ * rated (`rate`, T22-017) or not.
+ */
+export function panelApplies(panel: PanelUnit | undefined, own: PanelUnit, rate = false): boolean {
+  const d = (u: PanelUnit): string => unitDimension(rate ? rated(unitOf(u)) : unitOf(u));
+  return !hasUnit(panel) || d(panel) === d(own);
 }
 
 /** What a scale is made of: the values on it and the limits, target and thresholds that apply. */
@@ -112,7 +119,6 @@ export function ownScales(
   const { vis, sources } = fields;
   const overrides = vis.fields?.overrides ?? [];
   const judges = panel.target !== null || (panel.thresholds?.steps.length ?? 0) > 0;
-  const unitless = vis.unit === undefined || unitDimension(unitOf(vis.unit)) === 'number';
   const out: Record<string, TileScales[string]> = {};
   for (const m of marks) {
     const r = f.byKey.get(m.key);
@@ -125,7 +131,7 @@ export function ownScales(
     const base = panelUnits(vis, 'gauge', rate).value;
     const same = unitDimension(base) === unitDimension(r.unit);
     if (!bounded && same) continue;
-    const applies = unitless || same;
+    const applies = !hasUnit(vis.unit) || same;
     const thresholds = applies ? panel.thresholds : null;
     const scale = scaleOf({
       values: [m.value],

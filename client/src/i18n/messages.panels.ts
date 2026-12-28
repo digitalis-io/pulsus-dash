@@ -63,6 +63,10 @@ export const panelMessages = {
   'editor.fields.apart.three': '{a}, {b} and {c}',
   'editor.fields.apart.one': 'The panel’s {what} is in {unit}, so it doesn’t apply here.',
   'editor.fields.apart.many': 'The panel’s {what} are in {unit}, so they don’t apply here.',
+  'editor.fields.apart.oneSome':
+    'The panel’s {what} is in {unit}, so it doesn’t apply to some of these tiles.',
+  'editor.fields.apart.manySome':
+    'The panel’s {what} are in {unit}, so they don’t apply to some of these tiles.',
   // The minimum step of a panel and the data interval of its queries (board spec v37).
   'step.min': 'Minimum step',
   'step.min.hint': 'Auto',

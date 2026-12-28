@@ -1221,6 +1221,16 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       steps = own1 ?? fieldThresholds(defaults, false);
     else if (coloured && own1 !== null) steps = own1;
     for (const code of steps.codes) to.say(code);
+    // Steps in percent are a share of each series' own limits there; here they are values, of the panel's.
+    const shares = steps.codes.some((x) => x === 'thresholdsPercent' || x === 'thresholdsAssumed');
+    const bounded = (field.vis.fields?.overrides ?? []).filter(
+      (o) => coloured && (o.set.min !== undefined || o.set.max !== undefined),
+    );
+    if (shares && bounded.length > 0 && steps.thresholds !== undefined)
+      to.say('overrideValues', {
+        count: bounded.length,
+        what: 'thresholds in percent of its own limits',
+      });
     // The source judges a value of any unit by them; here one of another unit than the panel's isn't.
     const tiles = as === 'gauge' || as === 'bargauge';
     const apart = (field.vis.fields?.overrides ?? []).filter(

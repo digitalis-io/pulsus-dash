@@ -236,6 +236,7 @@ export function statPlan(
     legendFormat: o.legendFormat,
   });
   const f = o.fields === undefined ? null : statFields(t3.tiles, o.fields, o.unit);
+  const formats = f?.formats ?? undefined;
   const all = f?.tiles ?? t3.tiles;
   const capped = capTiles(all);
   const drawn = capped.drawn;
@@ -283,7 +284,7 @@ export function statPlan(
     orientation: so.orientation,
     ...(valueRange === undefined ? {} : { valueRange }),
     ...baselineSpec(so.baselineOffset, o.base !== null, o.comparison),
-    ...(f === null || f.formats === null ? {} : { fieldFormat: f.formats }),
+    ...(formats === undefined ? {} : { fieldFormat: formats }),
     ...(tileRange === null ? {} : { tileRange }),
   };
   return {
@@ -293,8 +294,8 @@ export function statPlan(
     layout: several ? 'grid' : 'single',
     notice,
     coverage,
-    rows: panelRows('stat', all, drawn, o.unit),
-    facts: summaryFacts('stat', o.title, r, all, o.unit, baseline),
+    rows: panelRows('stat', all, drawn, o.unit, formats),
+    facts: summaryFacts('stat', o.title, r, all, o.unit, baseline, formats),
     baseline,
   };
 }
