@@ -236,7 +236,7 @@ func TestServiceAccountsAPI(t *testing.T) {
 		if a := e.send(ada, "GET", path, ""); a.status != 200 || readAs[aView](t, a) != tf || a.header.Get("ETag") != made.header.Get("ETag") {
 			t.Errorf("by id: %d %s", a.status, a.raw)
 		}
-		for q, n := range map[string]int{"": 1, "?name=Terraform": 1, "?name=tERRAFORM": 1, "?name=%20terraform": 1, "?name=terra": 0, "?name=": 0, "?name=%zz": -1} {
+		for q, n := range map[string]int{"": 1, "?name=Terraform": 1, "?name=tERRAFORM": 1, "?name=%20terraform": 1, "?name=terra": 0, "?name=": -1, "?name=%zz": -1, "?name=%00": -1, "?name=a%00b": -1, "?name=%ff": -1, "?name=x&name=y": -1, "?nam=x": -1, "?name=Terraform&x=": -1} {
 			a := e.send(ada, "GET", accountsPath+q, "")
 			if n < 0 {
 				if a.status != 400 {
@@ -417,148 +417,226 @@ func (e *authEnv) invited(by map[string]string, mail, role, password string) str
 	return own
 }
 
-// Who holds an administrator's access, as the database has it: the active ones, by the version of their password, and the live tokens that act as one.
-const reachSQL = `SELECT coalesce(string_agg(x, ' ' ORDER BY x), '') FROM (
-	SELECT 'user ' || u.id || ' ' || p.version AS x FROM users u JOIN user_passwords p ON p.org_id = u.org_id AND p.user_id = u.id WHERE u.active AND u.role = 'admin'
-	UNION ALL SELECT 'token ' || t.id FROM api_tokens t LEFT JOIN users u ON u.id = t.user_id LEFT JOIN service_accounts s ON s.id = t.service_account_id
-	 WHERE t.revoked_at IS NULL AND t.expires_at > now() AND t.role = 'admin' AND coalesce(u.role, s.role) = 'admin' AND coalesce(u.active, s.active)) y`
+// What people, accounts and tokens are, as the database has it.
+const accessSQL = `SELECT (SELECT string_agg(u.id || u.role || u.active || u.etag || u.display_name, ' ' ORDER BY u.id) FROM users u) || (SELECT string_agg(p.user_id || ' ' || p.version, ' ' ORDER BY p.user_id) FROM user_passwords p)
+	|| coalesce((SELECT string_agg(a.id || a.role || a.active || a.etag, ' ' ORDER BY a.id) FROM service_accounts a), '') || coalesce((SELECT string_agg(t.id || coalesce(t.revoked_at::text, ''), ' ' ORDER BY t.id) FROM api_tokens t), '')
+	|| (SELECT count(*) FROM audit_events)`
 
-// itest:own-password (#60, ADR-0089): a stolen session of an administrator leads to no access that outlasts it. Every route that changes users,
-// service accounts or tokens stands in the table: one that is missing fails the test. The change is refused without the password, and with a wrong
-// one, and nothing is written; with it, it is made.
-func TestOwnPasswordForAdministrators(t *testing.T) {
+// itest:own-password (#60, ADR-0089): the own password is asked for whatever gives somebody else access or more of it, or takes an administrator's
+// away. Every route that changes users, service accounts or tokens stands here, with each role and state before and after: a route that is
+// missing fails the test. Asked means refused without the password, with nothing written, and made with it; free means made without.
+func TestOwnPassword(t *testing.T) {
+	const none = "none of this route's changes gives anybody access, or takes an administrator's away"
+	free := map[string]string{
+		"POST " + usersRoute + "/{id}/boards/share": none, "DELETE " + usersRoute + "/{id}/boards": none, "POST " + accountsPath: "an account without a token can do nothing",
+		"DELETE " + allTokens + "/{id}": none, "DELETE " + myTokens + "/{id}": none}
 	type state struct {
 		role   string
 		active bool
-		// token is the role of a live token, "" for none.
-		token string
 	}
-	type change struct {
-		what, body string
-		of         state
-		asks       bool
+	var states []state
+	for _, r := range core.Roles {
+		states = append(states, state{r, true}, state{r, false})
 	}
-	const none = "none of this route's changes gives anybody access"
-	table := map[string]struct {
-		changes []change
-		why     string
-	}{
-		"POST " + usersRoute: {changes: []change{
-			{"an administrator", `{"email":"new@example.org","name":"New","role":"admin"%s}`, state{}, true},
-			{"an editor", `{"email":"new@example.org","name":"New","role":"editor"%s}`, state{}, false}}},
-		"PATCH " + usersRoute + "/{id}": {changes: []change{
-			{"raised", `{"role":"admin"%s}`, state{"viewer", true, ""}, true},
-			{"raised and renamed", `{"name":"N","role":"admin"%s}`, state{"editor", true, ""}, true},
-			{"a disabled administrator enabled", `{"active":true%s}`, state{"admin", false, ""}, true},
-			{"enabled and raised", `{"active":true,"role":"admin"%s}`, state{"viewer", false, ""}, true},
-			{"raised while disabled", `{"role":"admin"%s}`, state{"viewer", false, ""}, false},
-			{"to editor", `{"role":"editor"%s}`, state{"viewer", true, ""}, false},
-			{"an administrator renamed", `{"name":"N"%s}`, state{"admin", true, ""}, false},
-			{"an administrator lowered", `{"role":"viewer"%s}`, state{"admin", true, ""}, false},
-			{"an administrator disabled", `{"active":false%s}`, state{"admin", true, ""}, false},
-			{"an editor enabled", `{"active":true%s}`, state{"editor", false, ""}, false}}},
-		"POST " + usersRoute + "/{id}/password": {changes: []change{
-			{"an administrator's", `{%s}`, state{"admin", true, ""}, true},
-			{"a disabled administrator's", `{%s}`, state{"admin", false, ""}, false},
-			{"an editor's", `{%s}`, state{"editor", true, ""}, false}}},
-		"POST " + usersRoute + "/{id}/boards/share": {why: none},
-		"DELETE " + usersRoute + "/{id}/boards":     {why: none},
-		"POST " + accountsPath:                      {why: "an account without a token can do nothing"},
-		"PATCH " + accountsPath + "/{id}": {changes: []change{
-			{"raised, with an administrator's token", `{"role":"admin"%s}`, state{"viewer", true, "admin"}, true},
-			{"raised, with an editor's token", `{"role":"admin"%s}`, state{"editor", true, "editor"}, false},
-			{"raised, without a token", `{"role":"admin"%s}`, state{"viewer", true, ""}, false},
-			{"to editor, with an administrator's token", `{"role":"editor"%s}`, state{"viewer", true, "admin"}, false},
-			{"enabled, with a live token that shouldn't be", `{"active":true%s}`, state{"admin", false, "admin"}, true},
-			{"enabled, as it is in life", `{"active":true%s}`, state{"admin", false, ""}, false},
-			{"disabled", `{"active":false%s}`, state{"admin", true, "admin"}, false}}},
-		"POST " + accountsPath + "/{id}/tokens": {changes: []change{
-			{"an administrator's", `{"name":"x","role":"admin"%s}`, state{"admin", true, ""}, true},
-			{"a viewer's", `{"name":"x","role":"viewer"%s}`, state{"admin", true, ""}, true}}},
-		"DELETE " + allTokens + "/{id}": {why: none},
-		"POST " + myTokens: {changes: []change{
-			{"an administrator's", `{"name":"x","role":"admin"%s}`, state{}, true},
-			{"a viewer's", `{"name":"x","role":"viewer"%s}`, state{}, true}}},
-		"DELETE " + myTokens + "/{id}": {why: none},
-	}
+	rank := func(r string) int { return slices.Index(core.Roles, r) }
 	authClusters(t, func(e *authEnv) {
+		e.turn(true)
+		ada, super, n := e.signedIn(adaMail, adaPass), e.tdb.SuperURL, 0
+		ran := map[string]bool{}
+		send := func(jar map[string]string, route string, target uuid.UUID, body, password string) answer {
+			method, path, _ := strings.Cut(route, " ")
+			ran[route] = true
+			table := "users"
+			if strings.HasPrefix(path, accountsPath) {
+				table = "service_accounts"
+			}
+			if password != "" {
+				body = strings.Replace(strings.Replace(body, "}", `,"password":"`+password+`"}`, 1), "{,", "{", 1)
+			}
+			etag := storetest.QueryString(t, super, "SELECT coalesce((SELECT etag FROM "+table+" WHERE id = $1), 1)::text", target)
+			return e.send(jar, method, strings.Replace(path, "{id}", target.String(), 1), body, "If-Match", `"`+etag+`"`, "X-Forwarded-For", fmt.Sprintf("198.51.%d.%d", n/250, n%250))
+		}
+		// check sends a change as a thief does, and then, if it was refused, as she does.
+		check := func(what, route string, target uuid.UUID, body string, asks bool) {
+			t.Helper()
+			before := storetest.QueryString(t, super, accessSQL)
+			a := send(thief(ada), route, target, body, "")
+			if !asks {
+				if a.status/100 != 2 {
+					t.Errorf("%s, %s: %d %s, want it made without a password", route, what, a.status, a.raw)
+				}
+				return
+			}
+			if !atField(a, "/password", "password.required") {
+				t.Errorf("%s, %s: %d %s, want it refused without a password", route, what, a.status, a.raw)
+			}
+			if !ran["wrong, "+route] {
+				ran["wrong, "+route] = true
+				if a := send(thief(ada), route, target, body, vicPass); !atField(a, "/password", "password.wrong") {
+					t.Errorf("%s, %s: %d %s, want it refused with a wrong password", route, what, a.status, a.raw)
+				}
+			}
+			if storetest.QueryString(t, super, accessSQL) != before {
+				t.Errorf("%s, %s: a refusal has written something", route, what)
+			}
+			if a := send(ada, route, target, body, adaPass); a.status/100 != 2 {
+				t.Errorf("%s, %s: %d %s, want it made with the password", route, what, a.status, a.raw)
+			}
+		}
+		person := func(s state) uuid.UUID {
+			n++
+			id := uuid.New()
+			storetest.Exec(t, super, "INSERT INTO users (org_id, id, email, display_name, role, active) VALUES ($1, $2, $3, 'Dora', $4, $5)", uuid.UUID(e.org), id, fmt.Sprintf("d%d@example.org", n), s.role, s.active)
+			storetest.Exec(t, super, "INSERT INTO user_passwords (org_id, user_id, hash) SELECT org_id, $1, hash FROM user_passwords WHERE user_id = $2", id, e.vic.ID)
+			return id
+		}
+		for _, role := range core.Roles {
+			n++
+			check(role, "POST "+usersRoute, uuid.Nil, fmt.Sprintf(`{"email":"new%d@example.org","name":"New","role":"%s"}`, n, role), true)
+			check(role, "POST "+myTokens, uuid.Nil, `{"name":"x","role":"`+role+`"}`, true)
+		}
+		for _, was := range states {
+			check(fmt.Sprint(was), "POST "+usersRoute+"/{id}/password", person(was), "{}", true)
+			for _, now := range states {
+				asks := rank(now.role) > rank(was.role) || now.active && !was.active || was.role == core.RoleAdmin && (now.role != core.RoleAdmin || was.active && !now.active)
+				check(fmt.Sprint(was, " to ", now), "PATCH "+usersRoute+"/{id}", person(was), fmt.Sprintf(`{"name":"Dora L.","role":"%s","active":%v}`, now.role, now.active), asks)
+			}
+		}
+		account := func(s state, token string) uuid.UUID {
+			n++
+			id := uuid.New()
+			storetest.Exec(t, super, "DELETE FROM api_tokens WHERE service_account_id IS NOT NULL") // or there are more than fit
+			storetest.Exec(t, super, "DELETE FROM service_accounts")
+			storetest.Exec(t, super, "INSERT INTO service_accounts (org_id, id, name, name_key, role, active) VALUES ($1, $2, $3, $3, $4, $5)", uuid.UUID(e.org), id, fmt.Sprint("acc", n), s.role, s.active)
+			if token != "" {
+				storetest.Exec(t, super, `INSERT INTO api_tokens (org_id, id, secret_hash, service_account_id, name, role, last4, expires_at, created_by_kind)
+					VALUES ($1, gen_random_uuid(), sha256($4::bytea), $2, 'x', $3, 'abcd', now() + interval '1 day', 'system')`, uuid.UUID(e.org), id, token, id[:])
+			}
+			return id
+		}
+		for _, was := range states {
+			for _, token := range append([]string{""}, core.Roles...) {
+				may := func(s state) int { // what its token may do
+					if token == "" || !s.active {
+						return -1
+					}
+					return min(rank(token), rank(s.role))
+				}
+				for _, now := range states {
+					check(fmt.Sprintf("%v to %v, a live token %q", was, now, token), "PATCH "+accountsPath+"/{id}", account(was, token), fmt.Sprintf(`{"role":"%s","active":%v}`, now.role, now.active), may(now) > may(was))
+				}
+			}
+			if was.active {
+				check(fmt.Sprint(was), "POST "+accountsPath+"/{id}/tokens", account(was, ""), `{"name":"x","role":"viewer"}`, true)
+			}
+		}
 		for route := range registered(t, e.srv.Config.Handler) {
 			method, path, _ := strings.Cut(route, " ")
-			if x := table[route]; method != http.MethodGet && method != http.MethodHead && (strings.Contains(path, "/users") || strings.Contains(path, "/service-accounts") || strings.Contains(path, "tokens")) && len(x.changes) == 0 && x.why == "" {
-				t.Errorf("%s isn't in the table: say which of its changes need the own password", route)
+			if method != http.MethodGet && method != http.MethodHead && (strings.Contains(path, "/users") || strings.Contains(path, "/service-accounts") || strings.Contains(path, "tokens")) && !ran[route] && free[route] == "" {
+				t.Errorf("%s isn't here: say which of its changes need the own password", route)
 			}
 		}
+	})
+}
+
+// The two ways round the rule by the repair (#923's review): somebody with a stolen session takes an administrator's access away, gets a password for
+// them, and waits until it is given back. Neither gets past the first step now, nor past the second one alone.
+func TestStolenSessionWaitsForRepair(t *testing.T) {
+	authClusters(t, func(e *authEnv) {
 		e.turn(true)
 		ada := e.signedIn(adaMail, adaPass)
-		super := e.tdb.SuperURL
-		n := 0
-		for route, x := range table {
-			method, pattern, _ := strings.Cut(route, " ")
-			for _, c := range x.changes {
-				n++
-				storetest.Exec(t, super, "DELETE FROM user_passwords WHERE user_id IN (SELECT id FROM users WHERE email = 'new@example.org')")
-				storetest.Exec(t, super, "DELETE FROM users WHERE email = 'new@example.org'")
-				at := route + ", " + c.what
-				path, target := pattern, uuid.New()
-				if strings.Contains(pattern, "{id}") {
-					path = strings.Replace(pattern, "{id}", target.String(), 1)
-					kind := "service_account_id"
-					if strings.HasPrefix(pattern, usersRoute) {
-						kind = "user_id"
-						storetest.Exec(t, super, "INSERT INTO users (org_id, id, email, display_name, role, active) VALUES ($1, $2, $3, 'Dora', $4, $5)", uuid.UUID(e.org), target, fmt.Sprintf("d%d@example.org", n), c.of.role, c.of.active)
-						storetest.Exec(t, super, "INSERT INTO user_passwords (org_id, user_id, hash) SELECT org_id, $1, hash FROM user_passwords WHERE user_id = $2", target, e.vic.ID)
-					} else {
-						storetest.Exec(t, super, "INSERT INTO service_accounts (org_id, id, name, name_key, role, active) VALUES ($1, $2, $3, $3, $4, $5)", uuid.UUID(e.org), target, fmt.Sprint("acc", n), c.of.role, c.of.active)
-					}
-					if c.of.token != "" {
-						storetest.Exec(t, super, "INSERT INTO api_tokens (org_id, id, secret_hash, "+kind+", name, role, last4, expires_at, created_by_kind) VALUES ($1, gen_random_uuid(), sha256($4::bytea), $2, 'x', $3, 'abcd', now() + interval '1 day', 'system')",
-							uuid.UUID(e.org), target, c.of.token, target[:])
-					}
-				}
-				etag := func() string {
-					table := "users"
-					if strings.HasPrefix(pattern, accountsPath) {
-						table = "service_accounts"
-					}
-					return `"` + storetest.QueryString(t, super, "SELECT coalesce((SELECT etag FROM "+table+" WHERE id = $1), 1)::text", target) + `"`
-				}
-				try := func(jar map[string]string, password string) answer {
-					body := c.body
-					if password != "" {
-						password = `,"password":"` + password + `"`
-					}
-					if body = fmt.Sprintf(body, password); strings.HasPrefix(body, "{,") {
-						body = "{" + body[2:]
-					}
-					return e.send(jar, method, path, body, "If-Match", etag(), "X-Forwarded-For", fmt.Sprintf("198.51.100.%d", n)) // an address of its own, or the thief has to wait
-				}
-				before, events := storetest.QueryString(t, super, reachSQL), storetest.QueryInt(t, super, "SELECT count(*) FROM audit_events")
-				a := try(thief(ada), "")
-				if !c.asks {
-					if a.status/100 != 2 {
-						t.Errorf("%s: %d %s, want it made without a password", at, a.status, a.raw)
-					}
-					for _, x := range strings.Fields(storetest.QueryString(t, super, reachSQL)) {
-						if !strings.Contains(before, x) {
-							t.Errorf("%s: a stolen session has made an administrator: %s", at, x)
-						}
-					}
-					continue
-				}
-				if !atField(a, "/password", "password.required") {
-					t.Errorf("%s: %d %s, want it refused without a password", at, a.status, a.raw)
-				}
-				if a := try(thief(ada), vicPass); !atField(a, "/password", "password.wrong") {
-					t.Errorf("%s: %d %s, want it refused with a wrong password", at, a.status, a.raw)
-				}
-				if got, now := storetest.QueryString(t, super, reachSQL), storetest.QueryInt(t, super, "SELECT count(*) FROM audit_events"); got != before || now != events {
-					t.Errorf("%s: a refusal has written something: %d events, before %d; %s, before %s", at, now, events, got, before)
-				}
-				if a := try(ada, adaPass); a.status/100 != 2 {
-					t.Errorf("%s: %d %s, want it made with the password", at, a.status, a.raw)
-				}
+		stolen := thief(ada)
+		for i, away := range []string{`{"active":false}`, `{"role":"editor"}`} {
+			mail := fmt.Sprintf("bob%d@example.org", i)
+			bobs := e.invited(ada, mail, "admin", adaPass)
+			bob := e.signedIn(mail, bobs)
+			id := readAs[struct{ Principal struct{ ID uuid.UUID } }](t, e.send(bob, "GET", bootstrapPath, "")).Principal.ID
+			change := func(jar map[string]string, method, rest, body string) answer {
+				return e.send(jar, method, usersRoute+"/"+id.String()+rest, body, "If-Match", `"`+e.userAsSeen(ada, id).ETag+`"`)
+			}
+			if a := change(stolen, "PATCH", "", away); !atField(a, "/password", "password.required") {
+				t.Errorf("%s by a stolen session: %d %s", away, a.status, a.raw)
+			}
+			e.want("Bob goes on", e.send(bob, "GET", usersRoute, ""), 200, "")
+			// Had Ada done it herself: the thief gets no password for him either.
+			withPassword := strings.Replace(away, "}", `,"password":"`+adaPass+`"}`, 1)
+			e.want("Ada does it", change(ada, "PATCH", "", withPassword), 200, "")
+			a := change(stolen, "POST", "/password", "")
+			if !atField(a, "/password", "password.required") {
+				t.Errorf("a new password for him, after %s: %d %s", away, a.status, a.raw)
+			}
+			if a.status == 200 { // go on as far as it leads
+				in, _ := json.Marshal(map[string]string{"email": mail, "password": readAs[temporaryPasswordJSON](t, a).TemporaryPassword, "new_password": "the thief's own words"})
+				e.send(nil, "POST", authPasswordPath, string(in))
+			}
+			back := `{"active":true,"role":"admin","password":"` + adaPass + `"}`
+			e.want("the repair", change(ada, "PATCH", "", back), 200, "")
+			if a := e.send(nil, "POST", authPasswordPath, signInBody(mail, "the thief's own words")); a.status == 200 {
+				t.Errorf("after the repair of %s the thief is an administrator", away)
 			}
 		}
+	})
+}
+
+// What an administrator reads of a new password that somebody else gave, before they give access back (#923's review).
+func TestPasswordResetIsTold(t *testing.T) {
+	authClusters(t, func(e *authEnv) {
+		e.turn(true)
+		ada := e.signedIn(adaMail, adaPass)
+		type told struct {
+			PasswordResetAt *time.Time
+			ResetWhileAway  bool
+		}
+		see := func() told {
+			t.Helper()
+			for _, u := range readAs[struct {
+				Items []struct {
+					told
+					ID string
+				}
+			}](t, e.send(ada, "GET", usersRoute, "")).Items {
+				if u.ID == e.vic.ID.String() {
+					return u.told
+				}
+			}
+			t.Fatal("no Vic")
+			return told{}
+		}
+		change := func(method, rest, body string) {
+			t.Helper()
+			e.want(method+rest+" "+body, e.send(ada, method, usersRoute+"/"+e.vic.ID.String()+rest, strings.Replace(body, "}", `,"password":"`+adaPass+`"}`, 1), "If-Match", `"`+e.userAsSeen(ada, e.vic.ID).ETag+`"`), 200, "")
+		}
+		reset := func() { // the first member of the body has no comma before it
+			t.Helper()
+			e.want("a reset", e.send(ada, "POST", usersRoute+"/"+e.vic.ID.String()+"/password", `{"password":"`+adaPass+`"}`, "If-Match", `"`+e.userAsSeen(ada, e.vic.ID).ETag+`"`), 200, "")
+		}
+		want := func(what string, reset, away bool) {
+			t.Helper()
+			if got := see(); (got.PasswordResetAt != nil) != reset || got.ResetWhileAway != away || reset && time.Since(*got.PasswordResetAt) > time.Minute {
+				t.Errorf("%s: %+v, want a reset %v, while away %v", what, got, reset, away)
+			}
+		}
+		want("at first", false, false)
+		change("PATCH", "", `{"active":false}`)
+		want("disabled", false, false)
+		reset()
+		want("reset while disabled", true, true)
+		change("PATCH", "", `{"active":true}`)
+		want("enabled", true, false)
+		change("PATCH", "", `{"active":false}`)
+		want("disabled again, after the reset", true, false)
+		change("PATCH", "", `{"active":true,"role":"admin"}`)
+		change("PATCH", "", `{"role":"editor"}`)
+		want("no administrator any more", true, false)
+		reset()
+		want("reset since", true, true)
+		change("PATCH", "", `{"name":"Vic"}`)
+		change("PATCH", "", `{"role":"viewer"}`)
+		want("other changes since", true, true)
+		change("PATCH", "", `{"active":false}`)
+		want("disabled since", true, true)
+		change("PATCH", "", `{"active":true,"role":"admin"}`)
+		want("an administrator again", true, false)
 	})
 }
 
