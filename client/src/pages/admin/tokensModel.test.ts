@@ -84,7 +84,10 @@ describe('unit:tokens-model', () => {
   });
 
   it('only a refusal that is certain says that nothing was done', () => {
-    const e = (kind: 'conflict' | 'unavailable' | 'network' | 'unknown', reason?: string) =>
+    const e = (
+      kind: 'conflict' | 'unavailable' | 'network' | 'unknown' | 'internal',
+      reason?: string,
+    ) =>
       tokenRefusal(
         new ApiError(kind, 'x', reason === undefined ? {} : { detail: { hint: { reason } } }),
       ).text;
@@ -94,5 +97,9 @@ describe('unit:tokens-model', () => {
     expect(e('unavailable', 'sign_in.busy')).toMatch(/^Not done: the server is busy/);
     expect(e('unavailable')).toMatch(/a token may have been made/);
     expect(e('network')).toMatch(/a token may have been made/);
+    expect(e('internal')).toMatch(/a token may have been made/); // 500
+    expect(e('unknown')).toMatch(/a token may have been made/); // 502 and 504, by a proxy
+    expect(tokenRefusal(new SyntaxError('cut off')).text).toMatch(/a token may have been made/);
+    expect(tokenRefusal(new ApiError('invalid', 'x')).text).not.toMatch(/may have been/);
   });
 });

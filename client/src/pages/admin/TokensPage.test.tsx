@@ -154,6 +154,52 @@ describe('unit:tokens-page, the text of a token', () => {
     expect(d).toBeInTheDocument();
   });
 
+  it('copying the id afterwards holds it again, until the token is copied anew', async () => {
+    const { user } = await open();
+    vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await choose(user, 'terraform', 'New token…');
+    await make(user, 'staging');
+    const d = await dialog('Copy the token now');
+    await user.click(button(d, 'Copy the id'));
+    expect(await within(d).findByText('The id was copied.')).toBeInTheDocument();
+    await user.click(button(d, 'Copy token'));
+    expect(await within(d).findByText(/^Copied/)).toBeInTheDocument();
+    expect(hasUnsaved()).toBe(false);
+    await user.click(button(d, 'Copy the id'));
+    expect(await within(d).findByText(/The id is in the clipboard now/)).toBeInTheDocument();
+    expect(within(d).queryByText(/^Copied/)).toBeNull();
+    expect(hasUnsaved()).toBe(true);
+    await user.click(button(d, 'Done'));
+    expect(within(d).getByText(/The clipboard has something else now/)).toBeInTheDocument();
+    await user.click(button(d, 'Go back'));
+    await user.click(button(d, 'Copy token'));
+    await within(d).findByText(/^Copied/);
+    await user.click(button(d, 'Done'));
+    await gone();
+  });
+
+  it('by hand only the whole token counts, and a part of it takes its place in the clipboard', async () => {
+    const { user } = await open();
+    await choose(user, 'terraform', 'New token…');
+    await make(user, 'staging');
+    const d = await dialog('Copy the token now');
+    const shown = within(d).getByLabelText('The token staging');
+    const copy = (what: Node) => {
+      act(() => {
+        getSelection()?.selectAllChildren(what);
+        document.activeElement?.dispatchEvent(new Event('copy', { bubbles: true }));
+      });
+    };
+    copy(shown.lastElementChild as Element);
+    expect(within(d).queryByText(/^Copied/)).toBeNull();
+    copy(shown);
+    expect(within(d).getByText(/^Copied/)).toBeInTheDocument();
+    copy(shown.lastElementChild as Element);
+    expect(within(d).queryByText(/^Copied/)).toBeNull();
+    await user.click(button(d, 'Done'));
+    expect(within(d).getByText(/The clipboard has something else now/)).toBeInTheDocument();
+  });
+
   it('without a clipboard it is selected, and copying it by hand counts', async () => {
     const { user } = await open();
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
@@ -428,7 +474,47 @@ describe('unit:tokens-page, all tokens', () => {
     expect(row('plan')).not.toHaveTextContent('at most');
   });
 
-  it('one that is gone says so; a refusal for good ends the page’s access', async () => {
+  it('says whose it is in words: a person’s or a service account’s', async () => {
+    const { user } = await open('tokens');
+    await choose(user, 'laptop', 'Revoke…');
+    expect(await dialog('Revoke token')).toHaveTextContent(/Ben Falk\s*Person/);
+    await user.keyboard('{Escape}');
+    await gone();
+    await choose(user, 'plan', 'Revoke…');
+    expect(await dialog('Revoke token')).toHaveTextContent(/terraform\s*Service account/);
+  });
+
+  it('no administrator any more: nothing is done, and the session is read again', async () => {
+    const { user, store, queryClient } = await open('tokens');
+    const no = new ApiError('forbidden', 'x');
+    for (const [who, item, title, name] of [
+      ['plan', 'Revoke…', 'Revoke token', 'Revoke'],
+      ['deploy', 'Disable…', 'Disable service account', 'Disable'],
+      ['deploy', 'New token…', 'New token', 'Make token'],
+    ] as const) {
+      const reread = vi.spyOn(queryClient, 'invalidateQueries');
+      if (who === 'deploy') {
+        await user.click(screen.getByRole('radio', { name: 'Service accounts' }));
+        await screen.findByRole('button', { name: 'deploy' });
+      }
+      vi.spyOn(store, 'revoke').mockRejectedValueOnce(no);
+      vi.spyOn(store, 'editAccount').mockRejectedValueOnce(no);
+      vi.spyOn(store, 'add').mockRejectedValueOnce(no);
+      await choose(user, who, item);
+      const d = await dialog(title);
+      if (title === 'New token') await make(user, 'ci');
+      else await user.click(button(d, name));
+      expect(
+        await within(d).findByText(/you aren’t an administrator any more/),
+      ).toBeInTheDocument();
+      expect(reread).toHaveBeenCalledWith({ queryKey: ['session'] });
+      vi.restoreAllMocks();
+      await user.keyboard('{Escape}');
+      await gone();
+    }
+  });
+
+  it('one that is gone says so', async () => {
     const { user, store } = await open('tokens');
     vi.spyOn(store, 'revoke').mockRejectedValueOnce(new ApiError('notFound', 'x'));
     await choose(user, 'plan', 'Revoke…');
@@ -499,6 +585,29 @@ describe('unit:tokens-page, after a new password for somebody', () => {
     const after = (await store.all()).items;
     expect(after.find((t) => t.name === 'pipeline')?.state).toBe('revoked');
     expect(after.find((t) => t.name === 'laptop')?.state).toBe('revoked'); // his own, by the server
+  });
+});
+
+describe('unit:tokens-page, the temporary password', () => {
+  it('Back doesn’t take it along while a token is being revoked over it', async () => {
+    const { user, router } = await open('');
+    await user.click(screen.getByRole('radio', { name: 'All tokens' }));
+    await user.click(screen.getByRole('radio', { name: 'People' }));
+    await screen.findByRole('button', { name: 'Actions for Ben Falk' });
+    await choose(user, 'Ben Falk', 'New temporary password…');
+    const reset = await dialog('New temporary password');
+    await user.type(within(reset).getByLabelText('Your own password'), `${OWN_PASSWORD}{Enter}`);
+    await user.click(await screen.findByRole('button', { name: 'Revoke pipeline…' }));
+    await dialog('Revoke token');
+    await act(() => router.navigate(-1));
+    expect(locationOf(router)).not.toContain('view=');
+    expect(document.querySelector('[aria-label="Temporary password of Ben Falk"]')).not.toBeNull();
+    await user.click(button(await dialog('Revoke token'), 'Cancel'));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    await gone();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Actions for Ben Falk' })).toHaveFocus();
+    });
   });
 });
 
