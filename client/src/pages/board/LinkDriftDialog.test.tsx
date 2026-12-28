@@ -218,6 +218,35 @@ describe('language change (r3 #1)', () => {
   });
 });
 
+describe('a data interval of an added query (ADR-0092)', () => {
+  const E: RuleQuery = { ref: 'C', lang: 'expression', text: 'A * 2' };
+  const next = (dataInterval: string) => [
+    A5,
+    { ...B, dataInterval } as RuleQuery,
+    { ...E, text: 'A / B' },
+  ];
+  it('is shown and saved', async () => {
+    const f = await fixture({ rule: [A5, E], panel: [A5, E], refs: ['C'], next: next('1m') });
+    const r = await renderDialog(f, { view: 'resync' });
+    await waitFor(() => {
+      expect(r.dialog.querySelector('[data-ref="B"]')).toHaveTextContent('Data interval 1m');
+    });
+    await r.user.click(confirmOf(r.dialog));
+    await waitFor(() => {
+      expect(r.onClose).toHaveBeenCalled();
+    });
+    const saved = await f.api.getAlertRule(f.uid);
+    expect(saved.spec.queries.find((q) => q.ref === 'B')?.scrapeMs).toBe(60_000);
+  });
+
+  it('a variable that the rule has no value for: says what to do, and no Confirm', async () => {
+    const f = await fixture({ rule: [A5, E], panel: [A5, E], refs: ['C'], next: next('$res') });
+    const r = await renderDialog(f, { view: 'resync' });
+    expect(await within(r.dialog).findByText(/data interval is a variable/)).toBeInTheDocument();
+    expect(confirmOf(r.dialog)).toBeDisabled();
+  });
+});
+
 describe('mixed language refused (r3 #1)', () => {
   it('says why, disables Confirm and asks no after preview', async () => {
     const D: RuleQuery = { ref: 'D', lang: 'promql', text: 'up' };

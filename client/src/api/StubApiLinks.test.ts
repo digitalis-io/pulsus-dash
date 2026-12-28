@@ -4,12 +4,12 @@
  * re-sync with its refusals.
  */
 import { describe, expect, it } from 'vitest';
-import { draftFromSpec } from '../alerts/draft';
-import { linkedSpec } from '../alerts/fromPanel';
+import { draftFromSpec, emptyDraft } from '../alerts/draft';
+import { draftFromPanel, linkedSpec } from '../alerts/fromPanel';
 import type { AlertRuleSpec } from '../alerts/spec';
 import { panel } from '../test/boardTestKit';
 import { StubApi } from './StubApi';
-import { conflictReason, RuleConflictError, type BoardSpec } from './types';
+import { conflictReason, RuleConflictError, type BoardSpec, type DataPanelSpec } from './types';
 
 const W = { fromMs: 0, toMs: 3_600_000 };
 
@@ -189,5 +189,99 @@ describe('stub paused create, pause and resume, and the pin route (#627 §3.2)',
       api.pinAlertRuleLink(logs.uid, '1', { board: b.uid, newPanel: true }),
     );
     expect(ref).toMatchObject({ fields: [{ messageKey: 'rule.pin.newPanel.ref' }] });
+  });
+});
+
+describe('a data interval between a rule and its panel (ADR-0092)', () => {
+  const ratio = (interval: string | null): BoardSpec => {
+    const p = panel('p-1', 'Rate', '', 'line');
+    const { query: _, ...rest } = p;
+    const A = { ref: 'A', lang: 'promql', text: 'rate(x[5m])' } as const;
+    const B = { ref: 'B', lang: 'promql', text: 'rate(y[$__rate_interval])' } as const;
+    const C = { ref: 'C', lang: 'expression' } as const;
+    return {
+      title: 'Checkout',
+      sections: [],
+      panels: [
+        {
+          ...rest,
+          queries:
+            interval === null
+              ? [A, { ...C, text: 'A * 2' }]
+              : [A, { ...B, dataInterval: interval }, { ...C, text: 'A / B' }],
+        },
+      ],
+    };
+  };
+  async function resynced(interval: string, vars?: AlertRuleSpec['vars']) {
+    const api = new StubApi();
+    const b = await api.createBoard('demo', ratio(null));
+    const p1 = b.spec.panels[0];
+    if (p1 === undefined) throw new Error('no panel');
+    const src = {
+      board: { uid: b.uid, title: b.title, version: b.version },
+      panel: p1 as DataPanelSpec,
+      stepMs: 15_000,
+      vars: new Map(),
+      states: new Map(),
+      filters: [],
+    };
+    const made = linkedSpec(
+      draftFromPanel(emptyDraft('demo', 'demo', 'payments'), src, {
+        window: { fromMs: 0, toMs: 1 },
+        threshold: 1,
+      }),
+      src,
+    );
+    const r = await api.createAlertRule({ ...made, ...(vars === undefined ? {} : { vars }) });
+    await api.saveBoard('demo', b.uid, b.etag, ratio(interval));
+    const d = await api.getAlertRuleLinkDrift(r.uid, b.uid, 'p-1');
+    const go = api.resyncAlertRuleLink(r.uid, d.etag, b.uid, 'p-1', {
+      boardVersion: d.boardVersion ?? 0,
+      panelHash: d.panelHash ?? '',
+    });
+    return { side: d.refs.find((x) => x.ref === 'B')?.panel, go };
+  }
+
+  it('a re-sync carries it, resolved with the rule’s variables, or is refused', async () => {
+    const fixed = await resynced('1m');
+    expect(fixed.side).toMatchObject({ dataInterval: '1m', scrapeMs: 60_000 });
+    expect((await fixed.go).rule.spec.queries.map((q) => [q.ref, q.scrapeMs])).toEqual([
+      ['A', undefined],
+      ['C', undefined],
+      ['B', 60_000],
+    ]);
+    const bound = await resynced('$res', { res: ['5m'] });
+    expect((await bound.go).rule.spec.queries.at(-1)?.scrapeMs).toBe(300_000);
+    const open = await resynced('$res');
+    expect(open.side).toEqual({
+      lang: 'promql',
+      text: 'rate(y[$__rate_interval])',
+      dataInterval: '$res',
+    });
+    expect(await rejection(open.go)).toMatchObject({
+      fields: [{ pointer: '/queries/2/scrapeMs', messageKey: 'rule.resync.interval.unbound' }],
+    });
+  });
+
+  it('a new chart of a rule has the intervals of its queries', async () => {
+    const api = new StubApi();
+    const b = await api.createBoard('demo', ratio(null));
+    const A = { ref: 'A', lang: 'promql', text: 'rate(x[5m])', scrapeMs: 90_500 } as const;
+    const added = async (spec: AlertRuleSpec) => {
+      const r = await api.createAlertRule(spec);
+      await api.pinAlertRuleLink(r.uid, '1', { board: b.uid, newPanel: true });
+      return (await api.getBoard('demo', b.uid)).spec.panels.at(-1) as DataPanelSpec;
+    };
+    expect((await added({ ...BASE, queries: [A] })).query?.dataInterval).toBe('91s');
+    const both = await added({
+      ...BASE,
+      queries: [
+        { ...A, scrapeMs: 3_600_000 },
+        { ref: 'C', lang: 'expression', text: 'A * 2', scrapeMs: 60_000 },
+      ],
+      condition: { ...BASE.condition, ref: 'C' },
+    });
+    expect(both.queries?.map((q) => q.dataInterval)).toEqual(['1h', undefined]);
   });
 });

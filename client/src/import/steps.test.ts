@@ -129,6 +129,21 @@ describe('unit:import-min-step', () => {
     expect((await convert([['sum(x)', '10s']])).verdict).toBe('exact');
   });
 
+  it('a panel minimum that is left out hides no other difference', async () => {
+    // Over a day: the source's window is of that step.
+    expect(await convert([[RATE]], '2d')).toMatchObject({
+      minStep: undefined,
+      verdict: 'approximated',
+      notes: [['minStepRange', { step: '2d' }]],
+    });
+    // Under 15 s it is no matter by itself, but B has the step of A here.
+    expect(await convert([[RATE, '1m'], [RATE]], '10s')).toMatchObject({
+      intervals: ['1m', undefined],
+      verdict: 'approximated',
+      notes: [['minStepUsed', { ref: 'B', used: '1m' }]],
+    });
+  });
+
   it('a variable stays one, and the board has it for that alone', async () => {
     for (const s of ['$res', '${res}', '[[res]]']) {
       const got = await convert([[RATE, s]], undefined, {}, [res('5m')]);

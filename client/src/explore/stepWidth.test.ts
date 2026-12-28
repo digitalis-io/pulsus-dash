@@ -17,6 +17,15 @@ describe('unit:step-width', () => {
     expect(stepWidth(a, HOUR, null)).toBe(a);
   });
 
+  // ADR-0092: the server takes its step from the width that is sent and the minimum.
+  it('another minimum takes the width of now, though the step stays', () => {
+    const wide = stepWidth(null, HOUR, 990, 300_000);
+    expect(wide).toMatchObject({ stepMs: 300_000, widthPx: 990 });
+    // Narrowed until the width alone asks for 5 min: the held width stays.
+    expect(stepWidth(wide, HOUR, 12, 300_000)).toBe(wide);
+    expect(stepWidth(wide, HOUR, 12)).toEqual({ stepMs: 300_000, widthPx: 12 });
+  });
+
   it('a width without a grid is no step', () => {
     expect(stepWidth(null, { fromMs: 0, toMs: Date.UTC(2100, 0, 1) }, 1)).toBeNull();
   });
