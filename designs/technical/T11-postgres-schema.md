@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.65-rc · 2026-12-27 |
+| **Version** | 1.66-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -413,6 +413,14 @@ starts at, so the previous release keeps it right too. Depth, the 500 folders an
   recomputed, and a move to Shared sets `shared_version` to the head. "By uid" is
   `COLLATE "C"` here and in the dispatcher's lock of its rules, whatever the database's order. A folder of over 10 000 boards is refused. A board write looks at the owner again once it holds the board's row.
 - *Audit.* Events in a Personal area have no diff; a move between the areas has the areas and the uids it is about.
+- *Row security by viewer (#60 part E, migration 50).* `pulsus_bind_org`'s fourth argument is the viewer, a user's id or `system`. A restrictive
+  policy `viewer` for `pulsus_app` on `folders` lets through what has no owner or the viewer's; those on `boards`, `board_versions` and
+  `board_imports` follow the folder. No viewer means the system while sign-in is off, so that the release before works beside it, and nobody while it is on. The
+  binding fails with `PD401` for the local principal while sign-in is on.
+- *The day sign-in is turned on.* Under the tree lock `pulsus_share_area` clears the owner of the local principal's root, then hangs it below the root of
+  Shared as an ordinary folder, then touches every folder below, so that the trigger clears theirs. The links are recomputed; `shared_version` stays,
+  since nothing of it was private. The local principal's root is only made under the tree lock while the switch is off.
+- *Leavers.* `leaver_share_area` (which does set `shared_version`, in the same transaction) and `leaver_delete_area` work for disabled users only, and `personal_board_counts` tells numbers only.
 
 **Imports (#888, migration 49, SRF-025, [ADR-0091](../adr/0091-one-dashboard-converter-in-the-client.md)).**
 `board_imports (org_id, board_id, version, source_key, source_hash, source_name, converter, report, created_at)` has one
@@ -2553,6 +2561,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
 | 1.65-rc | 2026-12-27 | #888 part A3d ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T11-001 note and §4.6: an alert rule with a data interval (`scrapeMs`) is stored at `schema_version` 2, any other at 1 |
+| 1.66-rc | 2026-12-28 | #60 part E (migration 50): §4.3 row security by viewer, the shared Personal area on the day sign-in is turned on, leavers |
 | 1.64-rc | 2026-12-27 | #888 part A1 (migration 49, [ADR-0091](../adr/0091-one-dashboard-converter-in-the-client.md)): §4.3 `board_imports`, recognition and replace; §4.10 the dashboard converter is the client's; §3 SRF-025 |
 | 1.63-rc | 2026-12-26 | #60 part A (migration 48, [ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.2 `users`, `user_passwords`, `sessions`, `known_devices`, `sign_in_failures` and the switch as built, the two forms of `pulsus_bind_org`, `job_leases_sign_in_bar`; T11-027 the password hashes |
 | 1.62-rc | 2026-12-26 | #879 part A, code review: §4.3 one lock order for rules in any locale, at most 10 000 boards in a move between areas |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.214-rc · 2026-12-28 |
+| **Version** | 1.215-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1194,6 +1194,14 @@ the merge train), nightly (release blocker).
 | `itest:users-api` | #60: Adding, changing, disabling and resetting users: the last administrator, one's own account and somebody just demoted are refused; of two changes at once one is told; open sessions follow; no password in a log or the audit; all refused while sign-in is off | PR | yes |
 | `unit:users-page` | #60: The list, the password shown once and in no cache, why something is disabled, another administrator's change in between | PR | yes |
 | `e2e:users-page` | #60: Add, first sign-in with the temporary password, a role and a disabling seen by the other browser; axe | PR | yes |
+| `itest:signin-local-personal` | #60: Turning sign-in on: the Personal area that everybody shared is a folder in Shared for every user, six levels deep, without an owner anywhere, numbered when its name is taken; it can be renamed, emptied and deleted | PR | yes |
+| `itest:sign-in-off-on` | #60: Off and on again: people's own areas are hidden and come back, what was made meanwhile is a second folder, `private` follows; in 50 rounds beside a first write to Personal no area is left that nobody can open | PR | yes |
+| `itest:sign-in-on-refuses` | #60: No able administrator, no live node, an older one, one without trusted proxies, without a KEK or with another, an older schema: refused with the reason, nothing changed. A new database starts with sign-in on, one that exists stays off | PR | yes |
+| `itest:sign-in-command` | #60: The commands beside two servers: what they print, ask and refuse, and the switch on both within 3 s | PR | yes |
+| `itest:board-row-security` | #60: Statements without a filter, for the system, two users, a new one, the local principal and nobody, sign-in on and off: what each reads, locks and changes in the four tables | PR | yes |
+| `itest:leaver-boards` | #60: The number of somebody's boards; moving to Shared and deleting, refused for an active user by the server and by the database | PR | yes |
+| `itest:sign-in-old-binary` | #60: `make itest-old-binary`: the schema-49 release beside this one; it keeps sign-in from being turned on; started afterwards it shows nobody's Personal boards | local | yes |
+| `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
@@ -2034,6 +2042,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.215-rc | 2026-12-28 | #60 part E: §7.1 adds the gates of the day sign-in is turned on, `itest:signin-local-personal` to `e2e:switch-while-editing` |
 | 1.214-rc | 2026-12-28 | #888 part A3c: §7.1 adds `unit:shown-title` and `unit:board-titles`; `e2e:board-variables` a title with the variable |
 | 1.213-rc | 2026-12-28 | #888 part A3b ([T22](T22-value-categorical-and-table-panels.md), [T28](T28-field-configuration-and-import.md)): §7.1 adds `unit:column-format`, `unit:column-format-editor` and `e2e:table-columns`; `unit:board-spec-fields` v36, `unit:table-model` and `unit:table-cells` the columns' own formats |
 | 1.212-rc | 2026-12-28 | #888 part B: §7.1 adds `unit:import-dialog`, `unit:import-ways-in`, `unit:import-run`, `e2e:import` and `golden:import` |

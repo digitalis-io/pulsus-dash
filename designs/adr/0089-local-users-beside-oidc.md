@@ -67,6 +67,19 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    one with a password of their own, nor their own. Each change names the state it was decided on, so that of two administrators the
    second is told; and its caller must be an active administrator in the same transaction, since a session is answered from memory.
 
+12. **One command turns the switch, on all nodes together, and only when it can't shut anybody out:** an active administrator with a
+   password of their own, every live node on a release that knows this, with `server.trusted_proxies` and with the KEK of each other node,
+   its own or an extra one. What anybody can cause with a made-up request, the marks of a wrong proxy, is asked and refuses nothing. No update turns it, and
+   no node decides it; only a new database starts with it on, unless its first `migrate` is told otherwise.
+13. **On that day the Personal area that everybody shared becomes an ordinary folder in Shared**, in the transaction of the switch, every time it is
+   turned on. Turning it off deletes nothing: people's own areas are hidden until it is on again.
+14. **From then on the database keeps Personal areas apart too.** Each transaction names its viewer, a person or the server itself, and
+   restrictive policies hide other people's folders, boards, versions and import records from a statement that forgets its filter. Without a name nobody's
+   show. The binding refuses the local principal while the switch is on, so a node that hasn't read it yet does nothing for people who
+   haven't signed in.
+15. **An administrator opens nobody's Personal area.** They see the number of boards, and may move the area of a disabled user to Shared as one folder
+   or delete it, through functions that refuse any other user.
+
 A second factor stays the provider's (ENT-011).
 
 ## Consequences
@@ -90,7 +103,10 @@ A second factor stays the provider's (ENT-011).
 - Without a KEK there are no tags, and a known browser queues with the made-up cookies: some tens of addresses can keep it out. After a
   KEK is lost, or taken out of the configuration, tags are made anew at the next sign-in. A rotation keeps them while the old KEK is
   an extra one.
-- A release before migration 48 can't serve while sign-in is on; that is its purpose.
+- A release before migration 48 can't serve while sign-in is on; that is its purpose. The one before migration 50 can: Personal areas look
+  empty there.
+- Scripts that call the API without a session stop until there are tokens (#392).
+- Whoever can run any SQL as the application's role can name any viewer. Row security stops mistakes, not this person.
 
 ## Alternatives considered
 
@@ -101,4 +117,6 @@ A second factor stays the provider's (ENT-011).
 | Lock an account after some failures | Anyone who knows an e-mail could lock its owner out |
 | Counters in each process | They multiply with the nodes and are forgotten at a restart |
 | The switch in the configuration | Nodes would differ, and an old release would ignore it |
+| Hand the shared Personal area to the first administrator | It holds everybody's boards: some would be private to the wrong person |
+| Refuse on the marks of a wrong proxy | Anybody could keep sign-in off with a made-up header |
 | A higher schema version alone | A process that already runs never looks at it again |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.19-rc · 2026-12-27 |
+| **Version** | 1.20-rc · 2026-12-28 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -422,7 +422,10 @@ The sidebar's tree MUST show both areas as its first level, told apart by glyph 
 stand-in MUST stay in sight for each while the tree scrolls. In a list that holds boards of both, a personal board MUST have a mark that is read as "Personal".
 A move between the areas MUST offer Undo.
 
-While people don't sign in ([11](11-enterprise.md), D12) all share one Personal area, and the product MUST say that it is not private.
+While people don't sign in ([11](11-enterprise.md)) all share one Personal area, and the product MUST say that it is not private. When
+sign-in is turned on, that area MUST become a folder in Shared that everyone sees, with nothing lost and no link broken.
+An administrator MUST NOT open another person's Personal area; they MAY see how many boards it holds and, once that person is disabled, move it to Shared as
+one folder or delete it.
 
 *Acceptance:* Given a board in one user's Personal area, when a second user opens its link, searches its title
 or saves to its uid, then each answer equals the one for a uid that never existed; when the owner moves it to
@@ -644,3 +647,4 @@ tenant table, with the acceptance unchanged.
 | 1.17-rc | 2026-12-26 | #877: IA-021 Boards is a tree of folders and boards |
 | 1.18-rc | 2026-12-26 | #879 part B: IA-029 the areas in the sidebar, the mark of a personal board, Undo of a move |
 | 1.19-rc | 2026-12-27 | IA-021 the sidebar's width: the edge, and whole names |
+| 1.20-rc | 2026-12-28 | #60 part E: IA-029 the day sign-in is turned on, and the boards of somebody who left |

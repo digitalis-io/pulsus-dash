@@ -18,7 +18,7 @@ FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
 JOIN board_imports i ON i.org_id = b.org_id AND i.board_id = b.id
 JOIN board_versions v ON v.org_id = i.org_id AND v.board_id = i.board_id AND v.version = i.version
 WHERE b.org_id = $2 AND b.uid = $3 AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = $4::uuid)
-  AND (b.shared_version IS NULL OR i.version > b.shared_version OR v.author_id = $4::uuid)
+  AND (b.shared_version IS NULL OR i.version > b.shared_version OR v.author_id = $4::uuid OR v.author_kind = 'local')
 ORDER BY i.version DESC LIMIT 1
 `
 
@@ -67,7 +67,7 @@ FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
 JOIN LATERAL (SELECT i.source_key, i.source_hash, i.converter, i.version
               FROM board_imports i JOIN board_versions v ON v.org_id = i.org_id AND v.board_id = i.board_id AND v.version = i.version
               WHERE i.org_id = b.org_id AND i.board_id = b.id
-                AND (b.shared_version IS NULL OR i.version > b.shared_version OR v.author_id = $1::uuid)
+                AND (b.shared_version IS NULL OR i.version > b.shared_version OR v.author_id = $1::uuid OR v.author_kind = 'local')
               ORDER BY i.version DESC LIMIT 1) r ON true
 WHERE b.org_id = $2 AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = $1::uuid)
   AND b.id IN (SELECT k.board_id FROM board_imports k WHERE k.org_id = $2 AND k.source_key = ANY($3::text[]))
@@ -175,7 +175,8 @@ type LockImportKeyParams struct {
 // The records of imported boards (#888, SRF-025, T11 §4.3). Every query names org_id explicitly (T11-002).
 //
 // Of a board that was moved to Shared, the records up to that move were written in private (IA-029). So a record
-// counts for the viewer only if its version is above boards.shared_version, or if the viewer wrote it. Above, not
+// counts for the viewer only if its version is above boards.shared_version, or if the viewer or the local
+// principal wrote it: while sign-in is off, nothing is private (#60). Above, not
 // from: shared_version is the head at the move, the version of an import made in Personal. "The newest record"
 // is the newest that counts for the viewer.
 // Serialises the creates of one source board, before any row lock.

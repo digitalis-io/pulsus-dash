@@ -1510,7 +1510,7 @@ Board, version (`source` is `import`) and record are written in one transaction,
 - **Report.** `GET /boards/{uid}/import` is the newest record. A board without one is 404 like an unknown board.
 
 **After a move to Shared** the records written before it are their author's alone: for everyone else the board has none, in the
-report, the lookup and the refusals. They were written in private (IA-029). So it is with every import of a board that somebody moves to Personal and
+report, the lookup and the refusals. They were written in private (IA-029). Records written while sign-in was off are everybody's. So it is with every import of a board that somebody moves to Personal and
 back: it becomes private to its author with the second move, and for others the board counts as edited though nobody has saved it. A replace after the move writes one that
 all can read. A release before migration 49 refuses `import` with `board.json.unknownKey` and writes nothing.
 

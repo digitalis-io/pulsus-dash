@@ -1451,7 +1451,7 @@ release at schema 48 serves this schema; it never touches the table, and refuses
 
 - A create with a record holds a transaction-scoped advisory lock on (organisation, key), taken before any row.
 - The statements of `queries/board_imports.sql` count a record for a viewer only if its version is above
-  `boards.shared_version`, or if they wrote that version.
+  `boards.shared_version`, or if they or the local principal wrote that version: while sign-in is off nothing is private.
 - There is no Down section; the reverse drops the table.
 
 ## Schema (migration 50)
@@ -1474,6 +1474,18 @@ schema 49 serves this schema (`TestSignInOldBinary`).
 - The policies look at `folders` by its primary key for each board, or once for all, as the planner likes
   ([cost](#cost-of-the-viewer-policies)).
 - There is no Down section; the reverse drops the policies and functions and restores migration 48's `pulsus_bind_org`.
+
+#### Cost of the viewer policies
+
+Measured on PostgreSQL 16 with 6,000 boards, of which 2,020 are visible to the viewer, medians, statement time alone:
+
+| Statement | Without | With |
+|---|---|---|
+| The tree's folders | 0.20 ms | 0.21 ms |
+| The tree's boards | 5.1 ms | 5.8 ms |
+| One board with its spec | 0.10 ms | 0.38 ms |
+| The list of boards | 5.9 ms | 9.6 ms |
+
 
 ## Row-level security
 
