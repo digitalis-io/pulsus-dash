@@ -55,6 +55,25 @@ const places = async (a: StubApi, uid: string) =>
   (await a.getBoardTree('demo')).boards.find((b) => b.uid === uid)?.folder;
 
 describe('unit:area-moves', () => {
+  it('nothing of a closed dialog runs once the menu has gone', async () => {
+    const { user, view } = await show('/t/demo/admin', ['infra', 'kafka'], personalApi());
+    const d = await pick(user, 'Lag', 'Move to…');
+    const frames = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((f) => {
+      frames.set(++id, f);
+      return id;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((x) => void frames.delete(x));
+    const timers = vi.spyOn(window, 'setTimeout');
+    await user.click(within(d).getByRole('button', { name: 'Cancel' }));
+    expect(frames.size).toBeGreaterThan(0);
+    view.unmount();
+    timers.mockClear();
+    for (const f of [...frames.values()]) f(0);
+    expect(timers).not.toHaveBeenCalled();
+  });
+
   const model = buildModel({
     folders: [{ uid: 'k', title: 'Kafka', parent: 'root' }],
     boards: [{ uid: 'l', title: 'Lag', folder: 'k' }],
