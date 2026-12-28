@@ -6,6 +6,7 @@
  */
 import { listed } from './listed';
 import type {
+  FieldColour,
   FieldConfig,
   FieldDefaults,
   FieldMatcher,
@@ -15,6 +16,7 @@ import type {
   PanelVis,
   PanelVisKind,
 } from '../api/types';
+import { CALM_SERIES } from '../engine/canvas2d/seriesColour';
 import { portableRegexIssue } from '../vis/fields';
 import { dateOf, type PanelUnit } from '../vis/units';
 
@@ -32,6 +34,24 @@ const MATCHERS: readonly string[] = ['name', 'regex', 'type', 'query'];
 const TYPES: readonly string[] = ['number', 'string', 'time', 'boolean'];
 const REFS: readonly string[] = ['A', 'B', 'C', 'D'];
 const PLACEMENTS: readonly string[] = ['left', 'right', 'hidden'];
+const COLOUR_MODES: readonly string[] = ['fixed'];
+export type ColourToken = FieldColour['token'];
+/** The colours a series, a bar or a slice can have of its own (board spec v42, T28-004), in the palette's order. */
+export const COLOUR_TOKENS: readonly ColourToken[] = [
+  'series-1',
+  'series-2',
+  'series-3',
+  'series-4',
+  'series-5',
+  'series-6',
+  'series-7',
+  'series-8',
+];
+/** A stat's tile takes these: the ground of the others would read as a warning or a failure (T22-023). */
+const CALM_TOKENS = COLOUR_TOKENS.filter((_, i) => CALM_SERIES.includes(i));
+/** The colours that `kind` takes. */
+export const tokensOf = (kind: PanelVisKind): readonly ColourToken[] =>
+  kind === 'stat' ? CALM_TOKENS : COLOUR_TOKENS;
 
 /** The field properties one kind takes: in its defaults, and in an override's `set`. */
 export interface KindProps {
@@ -42,27 +62,30 @@ const EVERY: KindProps = {
   defaults: ['decimals', 'noValue'],
   set: ['unit', 'decimals', 'noValue', 'displayName'],
 };
-const STAT_PROPS: KindProps = { ...EVERY, set: [...EVERY.set, 'min', 'max'] };
+const TILE_PROPS: KindProps = { ...EVERY, set: [...EVERY.set, 'min', 'max'] };
+const BAR_PROPS: KindProps = { ...TILE_PROPS, set: [...TILE_PROPS.set, 'colour'] };
+const STAT_PROPS: KindProps = { ...BAR_PROPS, defaults: [...EVERY.defaults, 'colour'] };
 const CATEGORY_PROPS: KindProps = {
   defaults: EVERY.defaults,
-  set: ['decimals', 'noValue', 'displayName'],
+  set: ['decimals', 'noValue', 'displayName', 'colour'],
 };
 const LINE_PROPS: KindProps = {
   defaults: [...EVERY.defaults, 'min', 'max'],
-  set: [...STAT_PROPS.set, 'axisPlacement', 'style'],
+  set: [...BAR_PROPS.set, 'axisPlacement', 'style'],
 };
 /**
  * The kinds that take `vis.fields`, and what each takes of it (Go `fieldKindProps`). A stat's min and
  * max live in its options (T28-003), as a gauge's, a bullet's and a bar gauge's do (v39); a table's
  * fields are its columns (v36); the bars of a bar chart and the slices of a pie share one unit (v39).
+ * A colour of its own (v42) is for what has no state as its colour: not a gauge, a bullet or a table.
  * Any other property is an unknown key at its place, as `vis.fields` is on any other kind (T28 §6 says why).
  */
 export const FIELD_KIND_PROPS: Readonly<Partial<Record<PanelVisKind, KindProps>>> = {
   line: LINE_PROPS,
   stat: STAT_PROPS,
-  gauge: STAT_PROPS,
-  bullet: STAT_PROPS,
-  bargauge: STAT_PROPS,
+  gauge: TILE_PROPS,
+  bullet: TILE_PROPS,
+  bargauge: BAR_PROPS,
   barchart: CATEGORY_PROPS,
   pie: CATEGORY_PROPS,
   table: EVERY,
@@ -112,7 +135,32 @@ function limits(
   }
 }
 
-function defaults(r: FieldRules, dp: string, d: FieldDefaults, takes: readonly string[]): void {
+/** A colour of its own, where the kind takes one: mode fixed and one of its tokens. */
+function colour(
+  r: FieldRules,
+  pointer: string,
+  takes: readonly string[],
+  kind: PanelVisKind,
+  c: FieldColour | undefined,
+): void {
+  if (c === undefined) return;
+  if (!takes.includes('colour')) {
+    r.add(pointer, 'board.json.unknownKey');
+    return;
+  }
+  const one = (values: readonly string[]) => (x: string) =>
+    listed(values, x) ? null : 'board.fields.colour.invalid';
+  r.str(`${pointer}/mode`, c.mode, one(COLOUR_MODES));
+  r.str(`${pointer}/token`, c.token, one(tokensOf(kind)));
+}
+
+function defaults(
+  r: FieldRules,
+  dp: string,
+  d: FieldDefaults,
+  takes: readonly string[],
+  kind: PanelVisKind,
+): void {
   if (d.decimals !== undefined && !decimalsValid(d.decimals)) {
     r.add(`${dp}/decimals`, 'board.fields.decimals.invalid');
   }
@@ -120,6 +168,7 @@ function defaults(r: FieldRules, dp: string, d: FieldDefaults, takes: readonly s
   if (d.noValue !== undefined) {
     r.str(`${dp}/noValue`, d.noValue, within('board.fields.noValue.invalid', 0, MAX_NO_VALUE));
   }
+  colour(r, `${dp}/colour`, takes, kind, d.colour);
 }
 
 function matcher(r: FieldRules, mp: string, m: FieldMatcher): void {
@@ -167,15 +216,15 @@ function props(
   sp: string,
   s: FieldProps,
   takes: readonly string[],
-  dates: boolean,
+  kind: PanelVisKind,
 ): void {
-  const { unit, decimals, min, max, noValue, displayName, axisPlacement, style } = s;
-  const n = [unit, decimals, min, max, noValue, displayName, axisPlacement, style].filter(
+  const { unit, decimals, min, max, noValue, displayName, axisPlacement, style, colour: own } = s;
+  const n = [unit, decimals, min, max, noValue, displayName, axisPlacement, style, own].filter(
     (x) => x !== undefined,
   ).length;
   if (n === 0 || n > MAX_FIELD_PROPS) r.add(sp, 'board.fields.set.count');
   if (s.unit !== undefined) {
-    if (takes.includes('unit')) r.unit(`${sp}/unit`, s.unit, dates);
+    if (takes.includes('unit')) r.unit(`${sp}/unit`, s.unit, kind === 'table');
     else r.add(`${sp}/unit`, 'board.json.unknownKey');
   }
   if (s.decimals !== undefined && !decimalsValid(s.decimals)) {
@@ -206,6 +255,7 @@ function props(
     else if (Object.keys(style).length === 0) r.add(`${sp}/style`, 'board.fields.style.invalid');
     else r.style(`${sp}/style`, style);
   }
+  colour(r, `${sp}/colour`, takes, kind, own);
 }
 
 /**
@@ -221,7 +271,8 @@ export function checkFields(r: FieldRules, pointer: string, vis: PanelVis): void
     r.add(pointer, 'board.json.unknownKey');
     return;
   }
-  if (f.defaults !== undefined) defaults(r, `${pointer}/defaults`, f.defaults, takes.defaults);
+  if (f.defaults !== undefined)
+    defaults(r, `${pointer}/defaults`, f.defaults, takes.defaults, vis.kind);
   const overrides = f.overrides ?? [];
   if (overrides.length > MAX_FIELD_OVERRIDES) {
     r.add(`${pointer}/overrides`, 'board.fields.overrides.count');
@@ -229,7 +280,7 @@ export function checkFields(r: FieldRules, pointer: string, vis: PanelVis): void
   overrides.forEach((o, i) => {
     const op = `${pointer}/overrides/${String(i)}`;
     matcher(r, `${op}/match`, o.match);
-    props(r, `${op}/set`, o.set, takes.set, vis.kind === 'table');
+    props(r, `${op}/set`, o.set, takes.set, vis.kind);
   });
 }
 
@@ -262,13 +313,24 @@ function cut<T extends object>(o: T | undefined, refused: readonly (keyof T)[]) 
   return { kept: part(false), held: part(true) };
 }
 
-/** The known members of `all` that `taken` leaves out; a newer version's key is no one's to refuse. */
-const refusedOf = <K extends string>(all: readonly K[], taken: readonly K[]): readonly K[] =>
-  all.filter((k) => !taken.includes(k));
+/** Every member that some kind takes: what a kind may refuse. A newer version's key is no one's to refuse. */
+const ALL_PROPS = Object.values(FIELD_KIND_PROPS);
+const refusedDefaults = (taken: KindProps): (keyof FieldDefaults)[] =>
+  [...new Set(ALL_PROPS.flatMap((p) => p.defaults))].filter((k) => !taken.defaults.includes(k));
+const refusedSet = (taken: KindProps): (keyof FieldProps)[] =>
+  [...new Set(ALL_PROPS.flatMap((p) => p.set))].filter((k) => !taken.set.includes(k));
+
+/** The members of `s` that `kind` takes, but not with this value: a date but on a table, a warm colour on a stat. */
+export const refusedValues = (kind: PanelVisKind, s: FieldProps): ('unit' | 'colour')[] => [
+  ...(kind !== 'table' && dateOf(s.unit) !== null ? (['unit'] as const) : []),
+  ...refusedColour(kind, s),
+];
+const refusedColour = (kind: PanelVisKind, { colour }: Pick<FieldProps, 'colour'>): 'colour'[] =>
+  colour === undefined || tokensOf(kind).includes(colour.token) ? [] : ['colour'];
 
 /**
  * A field configuration for `kind` (#421, #565): `kept`, what the kind takes (`FIELD_KIND_PROPS`), and
- * `held`, the rest: the members it refuses, a table's date unit on any other kind, and an override
+ * `held`, the rest: the members it refuses, a value it refuses (`refusedValues`), and an override
  * left with nothing to set. A kind without fields keeps nothing. Undefined and null when there is none.
  */
 export function splitFields(
@@ -286,13 +348,12 @@ export function splitFields(
       held: { ...(defaults === undefined ? {} : { defaults }), overrides: held },
     };
   }
-  const d = cut(defaults, refusedOf(LINE_PROPS.defaults, takes.defaults));
-  const refused = refusedOf(LINE_PROPS.set, takes.set);
+  const d = cut(defaults, [...refusedDefaults(takes), ...refusedColour(kind, defaults ?? {})]);
+  const refused = refusedSet(takes);
   const left: FieldOverride[] = [];
   const held: HeldOverride[] = [];
   overrides.forEach((o) => {
-    const dated = kind !== 'table' && dateOf(o.set.unit) !== null;
-    const set = cut<FieldProps>(o.set, dated ? [...refused, 'unit'] : refused);
+    const set = cut<FieldProps>(o.set, [...refused, ...refusedValues(kind, o.set)]);
     const kept = set.kept !== undefined;
     if (set.held !== undefined) {
       held.push({ at: left.length, kept, override: { ...o, set: set.held } });

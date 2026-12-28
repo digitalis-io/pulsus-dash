@@ -27,7 +27,8 @@
  * query's `dataInterval` and a panel's `minStep`; v38, the all-listed version, by #888: a variable's
  * `allMode`; v39, the tile-fields version, by #565: `vis.fields` on a gauge, bullet, bar gauge, bar chart
  * and pie; v40, the description version, by #888: a panel's `description`; v41, the
- * legend-table version, by #888: a legend table's `placement` and `columns`, and the `sort` of a table or a list): the server's validator
+ * legend-table version, by #888: a legend table's `placement` and `columns`, and the `sort` of a table or a list;
+ * v42, the field-colour version, by #888: a field's own `colour`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -292,6 +293,7 @@ const visShape = [
           opt('min', tNumber),
           opt('max', tNumber),
           opt('noValue', tString),
+          opt('colour', fieldColour()),
         ]),
       ),
       opt('overrides', {
@@ -319,6 +321,7 @@ const visShape = [
               opt('axisPlacement', tString),
               // Board spec v34 (#565, T28 §6): a line series' own style.
               opt('style', tLineStyle),
+              opt('colour', fieldColour()),
             ]),
           ),
         ]),
@@ -326,6 +329,11 @@ const visShape = [
     ]),
   ),
 ];
+
+/** A colour of its own (board spec v42, `shape.go` `fieldColourShape`). */
+function fieldColour() {
+  return obj([req('mode', tString), req('token', tString)]);
+}
 
 /** One value axis's members (board spec v24, `shape.go` `axisShape`). */
 function axisShape(): Field[] {

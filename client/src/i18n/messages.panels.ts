@@ -118,6 +118,23 @@ export const panelMessages = {
   'field.board.legend.columns.invalid': 'Choose 1 to 4 of Min, Mean, Max and Last',
   'field.board.legend.sort.invalid': 'Sort by Name, Min, Mean, Max or Last, up or down',
   'board.save.legendTableUnsupported': 'This server does not support this legend setting yet',
+  // A colour of its own for a series, tile, bar or slice (board spec v42).
+  'editor.fields.colour': 'Colour',
+  'colour.byThresholds': 'Thresholds colour this panel: this colour doesn’t show.',
+  'colour.byValue': 'The chart is coloured by value: this colour doesn’t show on the lines.',
+  'colour.trendOnly': 'This panel’s colour is None: only the trend line shows this colour.',
+  'colour.tiles': 'The colours that would read as a warning on a tile are left out.',
+  'colour.of': 'Colour of {name}',
+  'colour.key': 'Left arrow: colour',
+  'colour.automatic': 'Automatic',
+  'colour.undo': 'Undo',
+  'colour.long':
+    'The name of this series is over {n} characters. Set its colour under Overrides, with a pattern.',
+  'colour.full': 'This panel has {n} overrides already, the most it can have.',
+  'colour.twins':
+    'Another query has a series with this name and these labels. Set the colour under Overrides, by query.',
+  'field.board.fields.colour.invalid': 'Choose one of the colours',
+  'board.save.fieldColourUnsupported': 'This server does not support a colour of its own yet',
   // All as the values a variable lists (board spec v38).
   'variables.empty': '{label} has no values in this time range',
   'variables.wide.short': 'Every value of {label}',

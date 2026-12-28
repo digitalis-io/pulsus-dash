@@ -95,14 +95,18 @@ var (
 	// member optional but an override's match and set and a matcher's by; which matcher member a
 	// by takes is the rules pass's.
 	fieldDefaultsShape = []field{{"decimals", false, tNumber}, {"min", false, tNumber},
-		{"max", false, tNumber}, {"noValue", false, tString}}
-	fieldMatchShape = []field{{"by", true, tString}, {"name", false, tString},
+		{"max", false, tNumber}, {"noValue", false, tString},
+		{"colour", false, valueType{kind: kObject, shape: fieldColourShape}}}
+	// Board spec v42 (T28-004): a colour of its own.
+	fieldColourShape = []field{{"mode", true, tString}, {"token", true, tString}}
+	fieldMatchShape  = []field{{"by", true, tString}, {"name", false, tString},
 		{"pattern", false, tString}, {"type", false, tString}, {"ref", false, tString}}
 	fieldSetShape = []field{{"unit", false, valueType{kind: kObject, shape: unitShape}},
 		{"decimals", false, tNumber}, {"min", false, tNumber}, {"max", false, tNumber},
 		{"noValue", false, tString}, {"displayName", false, tString}, {"axisPlacement", false, tString},
 		// Board spec v34 (#565, T28 §6): a line series' own style.
-		{"style", false, valueType{kind: kObject, shape: lineStyleShape}}}
+		{"style", false, valueType{kind: kObject, shape: lineStyleShape}},
+		{"colour", false, valueType{kind: kObject, shape: fieldColourShape}}}
 	// lineStyleShape is a line's options but colourBy and tooltip, the panel's own (the client's
 	// LINE_STYLE_KEYS).
 	lineStyleShape = slices.DeleteFunc(optionShape("line"), func(f field) bool {

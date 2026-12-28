@@ -52,8 +52,9 @@ import (
 // SRF-017); 39, the tile-fields version, adds vis.fields to the kinds gauge, bullet, bargauge, barchart
 // and pie (#565, T28 §6); 40, the description version, adds a panel's description (#888, VIZ-152);
 // 41, the legend-table version, adds a legend table's placement and columns and the first sort of a
-// table or a list (#888, T22-019). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 41 // adds a legend's columns, sort and a table's placement (T22-019)
+// table or a list (#888, T22-019); 42, the field-colour version, adds the colour of its own of a series,
+// tile, bar or slice (#888, T28-004). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 42 // adds vis.fields' colour, the field-colour version (T28-004)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).

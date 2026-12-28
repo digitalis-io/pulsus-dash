@@ -296,6 +296,8 @@ export type FieldConfig = S['FieldConfig'];
 export type FieldOverride = S['FieldOverride'];
 export type FieldMatcher = S['FieldMatcher'];
 export type FieldProps = S['FieldProps'];
+/** A field's own colour (board spec v42, T28-004). */
+export type FieldColour = S['FieldColour'];
 /** One line series' own style (board spec v34, #565, T28 §6). */
 export type LineStyleOptions = S['LineStyleOptions'];
 export type FieldDefaults = S['FieldDefaults'];

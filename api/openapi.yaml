@@ -2608,6 +2608,18 @@ components:
         min: { type: number }
         max: { type: number }
         noValue: { type: string }
+        colour: { $ref: '#/components/schemas/FieldColour' }
+    # Board spec v42, the field-colour version (#888, T28-004): a colour of its own for a line's series, a
+    # stat's tiles (its defaults too), and a bargauge's, barchart's or pie's parts: a series token, one of 1,
+    # 3, 4, 5 and 7 on a stat. Server rules (board.fields.colour.invalid; board.json.unknownKey elsewhere).
+    # A state's colour always wins over it.
+    FieldColour:
+      type: object
+      additionalProperties: false
+      required: [mode, token]
+      properties:
+        mode: { type: string, enum: [fixed] }
+        token: { type: string, enum: [series-1, series-2, series-3, series-4, series-5, series-6, series-7, series-8] }
     FieldOverride:
       type: object
       additionalProperties: false
@@ -2643,6 +2655,7 @@ components:
         displayName: { type: string }
         axisPlacement: { type: string, enum: [left, right, hidden] }
         style: { $ref: '#/components/schemas/LineStyleOptions' }
+        colour: { $ref: '#/components/schemas/FieldColour' }
     # Board spec v34, the field-style version (#565, T28 §6): one line series' own style, at least one
     # of a line's vis.options but colourBy and tooltip, merged over the panel's key by key. A key that
     # needs another (gradientMode, dash, connectBelowMs) needs it here. Server rules

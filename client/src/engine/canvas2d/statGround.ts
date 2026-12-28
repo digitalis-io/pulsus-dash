@@ -9,7 +9,7 @@ import { colour } from '../../styles/tokens';
 import type { StatSpec } from '../api';
 import type { ThemeColours } from './palette';
 import { isLight } from './barFill';
-import { seriesColourIndex } from './seriesColour';
+import { CALM_SERIES, seriesColourIndex } from './seriesColour';
 
 /** The figures and small text on a solid ground: white, or dark on the two bright warnings. */
 const ON_GROUND = colour.light['text-on-tint'];
@@ -74,18 +74,13 @@ function solid(hex: string, turn = 0): string {
 }
 
 /**
- * The series colours a total may take: blue, green, magenta, teal and violet. The amber, coral and
- * olive ones would read as a warning over a large area of a healthy tile (T22-023).
- */
-const CALM_SERIES = [0, 2, 3, 4, 6] as const;
-
-/**
- * A series' own colour. A total has no labels, so its key says nothing and every total would share
+ * A series' own colour: the one a person chose (T28-004). A total has no labels, so its key says nothing and every total would share
  * one colour: it takes a colour of its panel's title instead, the same on every load. So does a
  * tile on its own, which has nothing beside it to be told apart from.
  */
 function ownColour(c: ThemeColours, title: string, x: StatTile, single: boolean): string {
   if (!Number.isFinite(x.value)) return '';
+  if (x.colourIndex !== undefined) return c.series[x.colourIndex] ?? '';
   if (!single && Object.keys(x.labels).length > 0) return calm(c, seriesColourIndex(x));
   if (title === '') return calm(c, seriesColourIndex(x));
   let h = 0;

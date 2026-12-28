@@ -1,0 +1,217 @@
+{
+  "title": "Colours of its own",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Lines",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(up[5m])"
+      },
+      "vis": {
+        "kind": "line",
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "errors"
+              },
+              "set": {
+                "colour": {
+                  "mode": "fixed",
+                  "token": "series-6"
+                }
+              }
+            },
+            {
+              "match": {
+                "by": "regex",
+                "pattern": "^(read|write)$"
+              },
+              "set": {
+                "unit": {
+                  "id": "bytes"
+                },
+                "style": {
+                  "lineWidth": 3
+                },
+                "colour": {
+                  "mode": "fixed",
+                  "token": "series-8"
+                }
+              }
+            },
+            {
+              "match": {
+                "by": "query",
+                "ref": "A"
+              },
+              "set": {
+                "colour": {
+                  "mode": "fixed",
+                  "token": "series-2"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Tiles",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(up[5m])"
+      },
+      "vis": {
+        "kind": "stat",
+        "fields": {
+          "defaults": {
+            "decimals": 1,
+            "colour": {
+              "mode": "fixed",
+              "token": "series-5"
+            }
+          },
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "api"
+              },
+              "set": {
+                "colour": {
+                  "mode": "fixed",
+                  "token": "series-7"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Bars",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(up[5m])"
+      },
+      "vis": {
+        "kind": "bargauge",
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "type",
+                "type": "number"
+              },
+              "set": {
+                "colour": {
+                  "mode": "fixed",
+                  "token": "series-3"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Columns",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(up[5m])"
+      },
+      "vis": {
+        "kind": "barchart",
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "api"
+              },
+              "set": {
+                "colour": {
+                  "mode": "fixed",
+                  "token": "series-1"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "More",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-5",
+          "title": "Slices",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "text": "rate(up[5m])"
+          },
+          "vis": {
+            "kind": "pie",
+            "fields": {
+              "overrides": [
+                {
+                  "match": {
+                    "by": "name",
+                    "name": "api"
+                  },
+                  "set": {
+                    "displayName": "API",
+                    "colour": {
+                      "mode": "fixed",
+                      "token": "series-4"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
