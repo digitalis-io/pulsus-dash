@@ -1237,22 +1237,22 @@ func (e AnnotationKind) Valid() bool {
 
 // Defines values for AuthorKind.
 const (
-	Local          AuthorKind = "local"
-	ServiceAccount AuthorKind = "service_account"
-	System         AuthorKind = "system"
-	User           AuthorKind = "user"
+	AuthorKindLocal          AuthorKind = "local"
+	AuthorKindServiceAccount AuthorKind = "service_account"
+	AuthorKindSystem         AuthorKind = "system"
+	AuthorKindUser           AuthorKind = "user"
 )
 
 // Valid indicates whether the value is a known member of the AuthorKind enum.
 func (e AuthorKind) Valid() bool {
 	switch e {
-	case Local:
+	case AuthorKindLocal:
 		return true
-	case ServiceAccount:
+	case AuthorKindServiceAccount:
 		return true
-	case System:
+	case AuthorKindSystem:
 		return true
-	case User:
+	case AuthorKindUser:
 		return true
 	default:
 		return false
@@ -2830,22 +2830,22 @@ func (e PreviewPayload2Kind) Valid() bool {
 
 // Defines values for PrincipalRole.
 const (
-	Admin     PrincipalRole = "admin"
-	Editor    PrincipalRole = "editor"
-	Responder PrincipalRole = "responder"
-	Viewer    PrincipalRole = "viewer"
+	PrincipalRoleAdmin     PrincipalRole = "admin"
+	PrincipalRoleEditor    PrincipalRole = "editor"
+	PrincipalRoleResponder PrincipalRole = "responder"
+	PrincipalRoleViewer    PrincipalRole = "viewer"
 )
 
 // Valid indicates whether the value is a known member of the PrincipalRole enum.
 func (e PrincipalRole) Valid() bool {
 	switch e {
-	case Admin:
+	case PrincipalRoleAdmin:
 		return true
-	case Editor:
+	case PrincipalRoleEditor:
 		return true
-	case Responder:
+	case PrincipalRoleResponder:
 		return true
-	case Viewer:
+	case PrincipalRoleViewer:
 		return true
 	default:
 		return false
@@ -3968,6 +3968,69 @@ const (
 func (e UnsupportedIntegrationUnsupported) Valid() bool {
 	switch e {
 	case UnsupportedIntegrationUnsupportedTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UserKept.
+const (
+	LastAdmin UserKept = "last_admin"
+	Self      UserKept = "self"
+)
+
+// Valid indicates whether the value is a known member of the UserKept enum.
+func (e UserKept) Valid() bool {
+	switch e {
+	case LastAdmin:
+		return true
+	case Self:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UserPassword.
+const (
+	UserPasswordExpired   UserPassword = "expired"
+	UserPasswordOwn       UserPassword = "own"
+	UserPasswordTemporary UserPassword = "temporary"
+)
+
+// Valid indicates whether the value is a known member of the UserPassword enum.
+func (e UserPassword) Valid() bool {
+	switch e {
+	case UserPasswordExpired:
+		return true
+	case UserPasswordOwn:
+		return true
+	case UserPasswordTemporary:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UserRole.
+const (
+	UserRoleAdmin     UserRole = "admin"
+	UserRoleEditor    UserRole = "editor"
+	UserRoleResponder UserRole = "responder"
+	UserRoleViewer    UserRole = "viewer"
+)
+
+// Valid indicates whether the value is a known member of the UserRole enum.
+func (e UserRole) Valid() bool {
+	switch e {
+	case UserRoleAdmin:
+		return true
+	case UserRoleEditor:
+		return true
+	case UserRoleResponder:
+		return true
+	case UserRoleViewer:
 		return true
 	default:
 		return false
@@ -9897,6 +9960,12 @@ type TemplatePreviewRequest struct {
 	Templates *ContactPointTemplates      `json:"templates,omitempty"`
 }
 
+// TemporaryPassword defines model for TemporaryPassword.
+type TemporaryPassword struct {
+	TemporaryPassword string `json:"temporaryPassword"`
+	User              User   `json:"user"`
+}
+
 // TenantInfo defines model for TenantInfo.
 type TenantInfo struct {
 	Datasource DatasourceStatus `json:"datasource"`
@@ -9975,6 +10044,65 @@ type UnsupportedIntegration struct {
 
 // UnsupportedIntegrationUnsupported defines model for UnsupportedIntegration.Unsupported.
 type UnsupportedIntegrationUnsupported bool
+
+// User defines model for User.
+type User struct {
+	Active    bool      `json:"active"`
+	CreatedAt time.Time `json:"createdAt"`
+	Email     string    `json:"email"`
+
+	// Etag The value of If-Match without its quotes
+	Etag string             `json:"etag"`
+	Id   openapi_types.UUID `json:"id"`
+
+	// Kept Why the caller cannot change the role, disable the user or give a temporary password; absent when they can
+	Kept *UserKept `json:"kept,omitempty"`
+
+	// LastSignInAt Absent before the first sign-in
+	LastSignInAt *time.Time `json:"lastSignInAt,omitempty"`
+	Name         string     `json:"name"`
+
+	// Password own: chosen by the user. temporary: made by the server, until temporaryUntil. expired: it opens nothing any more
+	Password UserPassword `json:"password"`
+	Role     UserRole     `json:"role"`
+
+	// TemporaryUntil Absent with an own password
+	TemporaryUntil *time.Time `json:"temporaryUntil,omitempty"`
+}
+
+// UserKept Why the caller cannot change the role, disable the user or give a temporary password; absent when they can
+type UserKept string
+
+// UserPassword own: chosen by the user. temporary: made by the server, until temporaryUntil. expired: it opens nothing any more
+type UserPassword string
+
+// UserConflict defines model for UserConflict.
+type UserConflict struct {
+	Current User      `json:"current"`
+	Error   ErrorBody `json:"error"`
+}
+
+// UserEdit defines model for UserEdit.
+type UserEdit struct {
+	Active *bool     `json:"active,omitempty"`
+	Name   *string   `json:"name,omitempty"`
+	Role   *UserRole `json:"role,omitempty"`
+}
+
+// UserList defines model for UserList.
+type UserList struct {
+	Items []User `json:"items"`
+}
+
+// UserNew defines model for UserNew.
+type UserNew struct {
+	Email string   `json:"email"`
+	Name  string   `json:"name"`
+	Role  UserRole `json:"role"`
+}
+
+// UserRole defines model for UserRole.
+type UserRole string
 
 // ValueMapping defines model for ValueMapping.
 type ValueMapping struct {

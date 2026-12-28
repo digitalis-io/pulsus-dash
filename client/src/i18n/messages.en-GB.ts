@@ -20,6 +20,7 @@ export const messages = {
   'nav.metrics': 'Metrics',
   'nav.logs': 'Logs',
   'nav.admin': 'Admin',
+  'nav.users': 'Users',
   'nav.alerts': 'Alerts',
   'nav.rules': 'Rules',
   'nav.alertHistory': 'History',

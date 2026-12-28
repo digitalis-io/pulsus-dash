@@ -1,0 +1,134 @@
+/** The stub's users (#60), in memory, with the server's rules: the etag, the last administrator, one's own account. */
+import { ApiError } from '../types';
+import {
+  UserChangedError,
+  type TemporaryPassword,
+  type User,
+  type UserEdit,
+  type UserNew,
+  type UsersApi,
+} from '../users';
+
+type Row = { -readonly [K in keyof User]: User[K] };
+
+const DAY = 86_400_000;
+const refuse = (reason: string): ApiError =>
+  new ApiError('conflict', reason, { detail: { hint: { reason } } });
+const invalid = (field: 'email' | 'name'): ApiError =>
+  new ApiError('invalid', field, {
+    fields: [{ pointer: `/${field}`, messageKey: `users.${field}` }],
+  });
+
+export class StubUsers implements UsersApi {
+  private rows: Row[] = [];
+  private made = 0;
+
+  constructor(
+    private readonly now: () => number,
+    private readonly self: string,
+    rows?: readonly User[],
+  ) {
+    this.rows = (rows ?? this.seed()).map((r) => ({ ...r }));
+  }
+
+  private at(ms: number): string {
+    return new Date(this.now() + ms).toISOString();
+  }
+
+  private seed(): readonly User[] {
+    const one = (id: string, name: string, over: Partial<User>): User => ({
+      id,
+      name,
+      email: `${name.toLowerCase().split(' ')[0] ?? id}@example.org`,
+      role: 'viewer',
+      active: true,
+      password: 'own',
+      createdAt: this.at(-90 * DAY),
+      lastSignInAt: this.at(-2 * DAY),
+      etag: '1',
+      ...over,
+    });
+    return [
+      one(this.self, 'Ada Admin', { role: 'admin', lastSignInAt: this.at(-600_000) }),
+      one('u-ben', 'Ben Falk', { role: 'editor' }),
+      one('u-cleo', 'Cleo Marsh', {
+        role: 'responder',
+        password: 'temporary',
+        temporaryUntil: this.at(2 * DAY),
+      }),
+      one('u-dora', 'Dora Lind', { active: false }),
+    ];
+  }
+
+  private kept(u: User): Pick<User, 'kept'> {
+    const able = this.rows.filter((r) => r.active && r.role === 'admin' && r.password === 'own');
+    if (able.length === 1 && able[0]?.id === u.id) return { kept: 'last_admin' };
+    return u.id === this.self ? { kept: 'self' } : {};
+  }
+
+  private view(r: Row): User {
+    return { ...r, ...this.kept(r) };
+  }
+
+  private take(id: string, etag: string): Row {
+    const r = this.rows.find((x) => x.id === id);
+    if (r === undefined) throw new ApiError('notFound', 'user not found');
+    if (r.etag !== etag) throw new UserChangedError(this.view(r));
+    return r;
+  }
+
+  private answer(r: Row): TemporaryPassword {
+    this.made += 1;
+    r.password = 'temporary';
+    r.temporaryUntil = this.at(3 * DAY);
+    return {
+      user: this.view(r),
+      temporaryPassword: `stub${String(this.made).padStart(4, '0')}onlyfortests`,
+    };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await -- as the server: every refusal is a rejection
+  async list(): Promise<readonly User[]> {
+    return this.rows.map((r) => this.view(r)).sort((a, b) => (a.email < b.email ? -1 : 1));
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await -- as above
+  async add(user: UserNew): Promise<TemporaryPassword> {
+    const email = user.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw invalid('email');
+    if (user.name.trim() === '') throw invalid('name');
+    if (this.rows.some((r) => r.email === email)) throw refuse('users.exists');
+    const r: Row = {
+      id: `u-new-${String(this.rows.length)}`,
+      email,
+      name: user.name.trim(),
+      role: user.role,
+      active: true,
+      password: 'temporary',
+      createdAt: this.at(0),
+      etag: '1',
+    };
+    this.rows.push(r);
+    return this.answer(r);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await -- as above
+  async edit(id: string, etag: string, change: UserEdit): Promise<User> {
+    const r = this.take(id, etag);
+    if (change.name?.trim() === '') throw invalid('name');
+    const { kept } = this.kept(r);
+    const access = (change.role ?? r.role) !== r.role || (change.active ?? r.active) !== r.active;
+    if (kept !== undefined && access) throw refuse(`users.${kept}`);
+    Object.assign(r, change, { etag: String(Number(etag) + 1) });
+    return this.view(r);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await -- as above
+  async reset(id: string, etag: string): Promise<TemporaryPassword> {
+    const r = this.take(id, etag);
+    const { kept } = this.kept(r);
+    if (kept !== undefined) throw refuse(`users.${kept}`);
+    r.etag = String(Number(etag) + 1);
+    return this.answer(r);
+  }
+}

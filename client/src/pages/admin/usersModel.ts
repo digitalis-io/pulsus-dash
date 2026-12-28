@@ -1,0 +1,107 @@
+/** What the Users page says of a user, and of a refusal (#60). The server decides; this only words it. */
+import type { User, UserEdit } from '../../api/users';
+import { UserChangedError } from '../../api/users';
+import { isApiError, type Role } from '../../api/types';
+import { t } from '../../i18n/t';
+import { tu, type UsersMessageId } from '../../i18n/messages.users';
+
+export const ROLES: readonly Role[] = ['viewer', 'responder', 'editor', 'admin'];
+export const roleName = (r: Role): string => t(`role.${r}`);
+
+/** By name, who is disabled at the end. */
+export function inOrder(users: readonly User[]): readonly User[] {
+  return [...users].sort(
+    (a, b) =>
+      Number(b.active) - Number(a.active) ||
+      a.name.localeCompare(b.name, 'en-GB', { sensitivity: 'base' }) ||
+      (a.email < b.email ? -1 : 1),
+  );
+}
+
+/** By name, e-mail, or the start of the role's name. */
+export function matches(u: User, needle: string): boolean {
+  return (
+    u.name.toLowerCase().includes(needle) ||
+    u.email.includes(needle) ||
+    roleName(u.role).toLowerCase().startsWith(needle)
+  );
+}
+
+/** How the user differs from what this page showed. */
+export function changesSince(was: User, now: User): string {
+  const out: string[] = [];
+  if (now.name !== was.name) out.push(tu('users.now.name', { to: now.name }));
+  if (now.role !== was.role) out.push(tu('users.now.role', { to: roleName(now.role) }));
+  if (now.active !== was.active) {
+    out.push(tu(now.active ? 'users.now.enabled' : 'users.now.disabled'));
+  }
+  if (now.password === 'own' && was.password !== 'own') out.push(tu('users.now.own'));
+  else if (now.password !== 'own' && now.temporaryUntil !== was.temporaryUntil) {
+    out.push(tu('users.now.temporary'));
+  }
+  return out.join(' ');
+}
+
+/** What an edit sends: only what the person changed, so nobody's other change is taken back. */
+export function editOf(was: User, name: string, role: Role): UserEdit {
+  return {
+    ...(name.trim() === was.name ? {} : { name: name.trim() }),
+    ...(role === was.role ? {} : { role }),
+  };
+}
+
+export interface Refusal {
+  readonly at: 'email' | 'name' | 'form';
+  readonly text: string;
+  /** The user as they are now, when somebody changed them. */
+  readonly current?: User;
+  /** The caller may not manage users any more. */
+  readonly fatal?: true;
+}
+
+/** `password`: the answer would have held one. */
+export function refusalOf(e: unknown, was: User | null, password: boolean): Refusal {
+  const form = (id: UsersMessageId): Refusal => ({ at: 'form', text: tu(id) });
+  if (e instanceof UserChangedError) {
+    const what = was === null ? '' : changesSince(was, e.current);
+    const text = tu('users.error.changed', { what }).replace('  ', ' ');
+    return { at: 'form', text, current: e.current };
+  }
+  if (!isApiError(e)) return form('users.error.other');
+  switch (e.kind) {
+    case 'invalid': {
+      const key = e.fields[0]?.messageKey;
+      if (key === 'users.email') return { at: 'email', text: tu('users.error.email') };
+      return key === 'users.name'
+        ? { at: 'name', text: tu('users.error.name') }
+        : form('users.error.other');
+    }
+    case 'conflict':
+      switch (e.detail.hint?.['reason']) {
+        case 'users.exists':
+          return { at: 'email', text: tu('users.error.exists') };
+        case 'users.last_admin':
+          return form('users.error.last_admin');
+        case 'users.self':
+          return form('users.error.self');
+        default:
+          return form('users.error.other');
+      }
+    case 'notFound':
+      return form('users.error.gone');
+    case 'forbidden':
+      return { ...form('users.error.forbidden'), fatal: true };
+    case 'unavailable':
+      // Any other 503 may come from the end of the transaction: then nobody knows.
+      if (e.detail.hint?.['reason'] === 'sign_in.busy') return form('users.error.busy');
+      return form(password ? 'users.error.networkPassword' : 'users.error.network');
+    case 'network':
+      return form(password ? 'users.error.networkPassword' : 'users.error.network');
+    default:
+      return form('users.error.other');
+  }
+}
+
+/** The server refuses to serve users while sign-in is off. */
+export const signInOff = (e: unknown): boolean =>
+  isApiError(e, 'conflict') && e.detail.hint?.['reason'] === 'sign_in.off';

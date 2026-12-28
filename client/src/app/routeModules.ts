@@ -5,6 +5,7 @@ export const routeModules = {
   metrics: () => import('../pages/explore/MetricsPage'),
   logs: () => import('../pages/explore/LogsPage'),
   admin: () => import('../pages/admin/AdminPage'),
+  users: () => import('../pages/admin/UsersPage'),
   alertRules: () => import('../pages/alerts/RulesPage'),
   alertRule: () => import('../pages/alerts/RuleEditorPage'),
   alertEvent: () => import('../pages/alerts/history/EventPage'),

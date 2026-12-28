@@ -329,6 +329,17 @@ func (q *Queries) LockSignInFailures(ctx context.Context, arg LockSignInFailures
 	return items, nil
 }
 
+const lockUserChanges = `-- name: LockUserChanges :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.users:' || $1::uuid::text, 0))
+`
+
+// LockUserChanges lets one administrator's change of users go on at a time: a transaction-scoped advisory lock on
+// 'pulsus.users:' ‖ org. Row locks alone let several of them deadlock, as each may be the target of another.
+func (q *Queries) LockUserChanges(ctx context.Context, orgID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockUserChanges, orgID)
+	return err
+}
+
 const saveKnownDevice = `-- name: SaveKnownDevice :exec
 INSERT INTO known_devices (org_id, user_id, device_hash, last_used_at) VALUES ($1, $2, $3, now())
 ON CONFLICT (org_id, user_id, device_hash) DO UPDATE SET last_used_at = now()
@@ -376,7 +387,7 @@ SELECT sign_in_since FROM install_state
 // Local users, known browsers and the counters of failed sign-ins (#60, T11 §4.2). Every query names org_id
 // explicitly (T11-002): on these tables the owner, as whom the users commands connect, passes row-level security.
 // Password hashes and sessions are reached only through the auth_* functions (T11-027, internal/store/auth.go).
-// Lock order: counters by key, users by id, user_passwords, sessions, known_devices, audit chain.
+// Lock order: the organisation's lock of changes to users, counters by key, users by id, user_passwords, sessions, known_devices, audit chain.
 func (q *Queries) SignInSince(ctx context.Context) (pgtype.Timestamptz, error) {
 	row := q.db.QueryRow(ctx, signInSince)
 	var sign_in_since pgtype.Timestamptz
@@ -384,21 +395,38 @@ func (q *Queries) SignInSince(ctx context.Context) (pgtype.Timestamptz, error) {
 	return sign_in_since, err
 }
 
+const touchUser = `-- name: TouchUser :exec
+UPDATE users SET etag = etag + 1 WHERE org_id = $1 AND id = $2
+`
+
+type TouchUserParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// TouchUser marks a user as changed whose password was replaced, so that who read them before finds out.
+func (q *Queries) TouchUser(ctx context.Context, arg TouchUserParams) error {
+	_, err := q.db.Exec(ctx, touchUser, arg.OrgID, arg.ID)
+	return err
+}
+
 const updateUser = `-- name: UpdateUser :execrows
-UPDATE users SET role = $3, active = $4, etag = etag + 1 WHERE org_id = $1 AND id = $2
+UPDATE users SET display_name = $3, role = $4, active = $5, etag = etag + 1 WHERE org_id = $1 AND id = $2
 `
 
 type UpdateUserParams struct {
-	OrgID  pgtype.UUID
-	ID     pgtype.UUID
-	Role   string
-	Active bool
+	OrgID       pgtype.UUID
+	ID          pgtype.UUID
+	DisplayName string
+	Role        string
+	Active      bool
 }
 
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateUser,
 		arg.OrgID,
 		arg.ID,
+		arg.DisplayName,
 		arg.Role,
 		arg.Active,
 	)

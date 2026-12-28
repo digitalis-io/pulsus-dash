@@ -74,6 +74,7 @@ import type {
   VariableValuesRequest,
   VolumeRequest,
 } from './types';
+import type { UsersApi } from './users';
 import type { AlertRuleSpec } from '../alerts/spec';
 
 /**
@@ -139,6 +140,8 @@ export interface Api {
    * browser's session is somebody else's by now, and was left alone.
    */
   signOut(everywhere?: boolean): Promise<'out' | 'others'>;
+  /** The users, for administrators (#60); loaded with their page. While sign-in is off each call is refused. */
+  users(): Promise<UsersApi>;
   /** A PromQL range query on the BFF's grid (plan #62 §4.5). */
   queryRange(tenant: string, req: RangeRequest, signal?: AbortSignal): Promise<RangeResult>;
   /** A PromQL instant query. */

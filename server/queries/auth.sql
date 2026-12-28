@@ -1,7 +1,7 @@
 -- Local users, known browsers and the counters of failed sign-ins (#60, T11 §4.2). Every query names org_id
 -- explicitly (T11-002): on these tables the owner, as whom the users commands connect, passes row-level security.
 -- Password hashes and sessions are reached only through the auth_* functions (T11-027, internal/store/auth.go).
--- Lock order: counters by key, users by id, user_passwords, sessions, known_devices, audit chain.
+-- Lock order: the organisation's lock of changes to users, counters by key, users by id, user_passwords, sessions, known_devices, audit chain.
 
 -- name: SignInSince :one
 SELECT sign_in_since FROM install_state;
@@ -26,6 +26,11 @@ FOR NO KEY UPDATE;
 -- name: InsertUser :exec
 INSERT INTO users (org_id, id, email, display_name, role) VALUES ($1, $2, $3, $4, $5);
 
+-- LockUserChanges lets one administrator's change of users go on at a time: a transaction-scoped advisory lock on
+-- 'pulsus.users:' ‖ org. Row locks alone let several of them deadlock, as each may be the target of another.
+-- name: LockUserChanges :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.users:' || sqlc.arg(org_id)::uuid::text, 0));
+
 -- LockActiveAdmins holds the row of every active administrator until COMMIT, so that two of them can't demote or
 -- disable each other at the same time.
 -- name: LockActiveAdmins :many
@@ -35,7 +40,11 @@ SELECT id FROM users WHERE org_id = $1 AND role = 'admin' AND active ORDER BY id
 SELECT EXISTS (SELECT 1 FROM users WHERE org_id = $1 AND role = 'admin' AND active)::boolean AS found;
 
 -- name: UpdateUser :execrows
-UPDATE users SET role = $3, active = $4, etag = etag + 1 WHERE org_id = $1 AND id = $2;
+UPDATE users SET display_name = $3, role = $4, active = $5, etag = etag + 1 WHERE org_id = $1 AND id = $2;
+
+-- TouchUser marks a user as changed whose password was replaced, so that who read them before finds out.
+-- name: TouchUser :exec
+UPDATE users SET etag = etag + 1 WHERE org_id = $1 AND id = $2;
 
 -- InsertSignInFailures makes missing counters at zero; account is null for an address's.
 -- name: InsertSignInFailures :exec

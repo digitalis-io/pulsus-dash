@@ -10,6 +10,7 @@ import createClient, { type Client } from 'openapi-fetch';
 import { RECENT_LIMIT } from '../boards/queries';
 import { isWidgetKind } from '../widgets/spec';
 import type { Api } from './Api';
+import type { UsersApi } from './users';
 import type { components, paths } from './gen/schema';
 import {
   DecodeError,
@@ -875,6 +876,10 @@ export class HttpApi implements Api {
       throw new ApiError('invalid', messageOf(r.error, status), { fields: fieldsOf(r.error) });
     }
     throw new ApiError('unknown', messageOf(r.error, status));
+  }
+
+  users(): Promise<UsersApi> {
+    return import('./http/users').then((m) => new m.HttpUsers(this.client));
   }
 
   /** Not through the gate: a page whose session is over, or somebody else's by now, is signed out. */

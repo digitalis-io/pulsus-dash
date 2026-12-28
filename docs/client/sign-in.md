@@ -81,8 +81,21 @@ server would refuse. Buttons for what a role can't do are absent, Acknowledge is
 Contact points and Admin leave the menu. Their addresses open `needs(…)` (`pages/Needs.tsx`), which names the role. An editor
 page opened by a role that may only look is locked as a managed rule is. Losing a role while editing keeps the changes.
 
+## The Users page
+
+`pages/admin/UsersPage.tsx`, its dialogs in `UserDialogs.tsx`, the wording of states and refusals in `usersModel.ts`. The strings are
+`i18n/messages.users.ts`, and the calls `api/users.ts`: `Api.users()` loads both sides' code with the page, so the first load has only the route.
+
+- **It decides nothing.** `kept` in a user says what is disabled and why; `sign_in.off` turns the page into a notice.
+- **A temporary password** is in the state of the dialog that shows it, never in a query's or mutation's cache: so there is no
+  `useMutation` here. The dialog can't be closed while the answer is on its way, `useUnsaved` keeps the tab from reloading
+  over it, and `useStay` holds Back.
+- **"Not done" only when that is certain:** a 503 other than `sign_in.busy` may come from the end of the transaction, so it reads as a lost answer.
+- **An edit sends only what the person changed.** On `users.changed` the dialog says what the other one did, takes it over where this
+  person had typed nothing, and waits for another press.
+
 ## Tests
 
-`unit:session-gate`, `unit:session-end`, `unit:sign-in-card`, `unit:storage-keys`, `unit:can`; `e2e:sign-in`, `e2e:sign-in-dev-server`,
-`e2e:session-ends-while-editing`, `e2e:session-other-user`, `e2e:sign-out-leaves-nothing`, `golden:sign-in`. The browser tests need
+`unit:session-gate`, `unit:session-end`, `unit:sign-in-card`, `unit:storage-keys`, `unit:can`, `unit:users-page`; `e2e:sign-in`, `e2e:sign-in-dev-server`,
+`e2e:session-ends-while-editing`, `e2e:session-other-user`, `e2e:sign-out-leaves-nothing`, `e2e:users-page`, `golden:sign-in`, `golden:users`. The browser tests need
 [a second database](../development/build-and-ci.md#end-to-end-tests).

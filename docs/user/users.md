@@ -1,0 +1,40 @@
+# Users
+
+For administrators: who can sign in, and what they may do (#60). The page is **Admin**, then **Manage users**. It works once sign-in
+is on; before that it only says so, and whoever runs the server [adds people there](../operations/sign-in.md#the-commands).
+
+The list shows everybody with their role, the state of their account and their last sign-in; who is disabled stands at the
+end. The search finds a name, an e-mail or a role. The menu at the end of a row changes that person.
+
+## Adding somebody
+
+**Add user** asks for the e-mail, the name and the [role](account.md#what-you-may-do). The e-mail is only the name to sign in with:
+nothing is sent to it, and it can't be changed later. If it was mistyped, disable the user and add another.
+
+Then **the temporary password** shows, this once. Copy it and give it to them yourself. It is valid for 72 hours and opens
+nothing by itself: at their first sign-in they choose a password of their own. If it is lost, or runs out, make another.
+
+## Changing somebody
+
+| In the row's menu | What it does |
+|---|---|
+| Edit… | Another name or role. A role holds at once, on pages that are open too |
+| New temporary password… | For somebody who has forgotten theirs. The old one stops working and they are signed out everywhere |
+| Disable… | They are signed out everywhere and can't sign in. Their boards, rules and history stay. Users aren't deleted |
+| Enable… | They can sign in again, with the role and the password from before |
+
+On other servers of the same installation all this holds within 2 seconds.
+
+## What it won't do
+
+- **Leave nobody to manage users.** The last active administrator with a password of their own can't be disabled, get another role or a
+  temporary password. A second administrator counts once they have chosen their own password.
+- **Take away your own access.** Another administrator changes your role or disables you; for your password there is **Change password…** in
+  the user menu. You can change your name.
+- **Overwrite somebody else's change.** When another administrator changed the same person meanwhile, nothing is written: the dialog says
+  what they changed, and you decide again.
+
+If the server doesn't confirm a change, it may have been made or not. The list shows how things are now; after a new temporary
+password that never showed, make another.
+
+Every change is in the audit log with who made it.

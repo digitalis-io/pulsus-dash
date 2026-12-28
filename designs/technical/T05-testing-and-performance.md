@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.210-rc · 2026-12-27 |
+| **Version** | 1.211-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1184,6 +1184,10 @@ the merge train), nightly (release blocker).
 | `e2e:session-other-user` | #60: With somebody else's session in the browser nothing is saved under their name, and leaving asks first | PR | yes |
 | `e2e:sign-out-leaves-nothing` | #60: After a sign-out, Back, another tab and the storage hold nothing of the user | PR | yes |
 | `golden:sign-in` | #60: The page, its states and the cover in both themes and three sizes, with axe | PR | yes |
+| `itest:users-api` | #60: Adding, changing, disabling and resetting users: the last administrator, one's own account and somebody just demoted are refused; of two changes at once one is told; open sessions follow; no password in a log or the audit; all refused while sign-in is off | PR | yes |
+| `unit:users-page` | #60: The list, the password shown once and in no cache, why something is disabled, another administrator's change in between | PR | yes |
+| `e2e:users-page` | #60: Add, first sign-in with the temporary password, a role and a disabling seen by the other browser; axe | PR | yes |
+| `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
 | `itest:annotations-scope` | C + c10 + c11: full → 10 rows; P_eu in pages of 3 → `[c11, c6, c2]`, `[c1, c5]`; P_shop → c11, c6, c2 with c11's text and tag unchanged and its entity `service shop / payments`; P_shop with checkout@e1 → `[]`, `"orgWideHidden": null`; c10 and checkout@e2 in no structured field, page, cursor, count, CSV entity cell or Inspector fact; unset → 403; P_shop creates checkout@e1 → 403 `annotations.entity.scope`, no entity → 403 `annotations.scope`, payments@e1 → 201 (T12-018; #181) | PR | yes |
@@ -2021,6 +2025,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.211-rc | 2026-12-28 | #60 part D: §7.1 adds the gates of the Users page, `itest:users-api`, `unit:users-page`, `e2e:users-page` and `golden:users` |
 | 1.210-rc | 2026-12-27 | #888 part A3a: §7.1 adds `e2e:panel-no-data` |
 | 1.209-rc | 2026-12-27 | #888 part A3d: §7.1 adds `unit:rule-data-interval`, `unit:rules-skipped`, `itest:rule-spec-version` and `itest:rule-spec-old-binary`; `unit:log-step` a least step, `unit:plan-parity` the data interval |
 | 1.208-rc | 2026-12-27 | #60 part C: §7.1 adds the gates of the sign-in page and of pages whose session ends, `itest:document-choice` to `golden:sign-in`, `itest:sign-in-many-addresses`, `itest:sign-in-targeted-attack` and `unit:device-tag` |
