@@ -57,6 +57,18 @@ func (t *OrgTx) ServiceAccountForUpdate(ctx context.Context, id uuid.UUID) (core
 	return core.ServiceAccount{ID: uuid.UUID(r.ID.Bytes), Name: r.Name, Role: r.Role, Active: r.Active, Etag: r.Etag, CreatedAt: r.CreatedAt.Time}, nil
 }
 
+// ServiceAccountByKey is the service account of a name's key (auth), or core.ErrServiceAccountNotFound.
+func (t *OrgTx) ServiceAccountByKey(ctx context.Context, key string) (core.ServiceAccount, error) {
+	r, err := t.q.ServiceAccountByKey(ctx, dbgen.ServiceAccountByKeyParams{OrgID: pgUUID(t.org), NameKey: key})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return core.ServiceAccount{}, core.ErrServiceAccountNotFound
+	}
+	if err != nil {
+		return core.ServiceAccount{}, authErr("service account by name", err)
+	}
+	return core.ServiceAccount{ID: uuid.UUID(r.ID.Bytes), Name: r.Name, Role: r.Role, Active: r.Active, Etag: r.Etag, CreatedAt: r.CreatedAt.Time}, nil
+}
+
 func serviceAccountErr(op string, err error) error {
 	if UniqueConstraint(err) == "service_accounts_name" {
 		return core.ErrServiceAccountExists
@@ -65,16 +77,16 @@ func serviceAccountErr(op string, err error) error {
 }
 
 // InsertServiceAccount adds an active service account and returns it as stored, or core.ErrServiceAccountExists for a name
-// that is taken, whatever its case.
-func (t *OrgTx) InsertServiceAccount(ctx context.Context, a core.ServiceAccount) (core.ServiceAccount, error) {
-	r, err := t.q.InsertServiceAccount(ctx, dbgen.InsertServiceAccountParams{OrgID: pgUUID(t.org), ID: pgUUID(a.ID), Name: a.Name, Role: a.Role})
+// whose key is taken.
+func (t *OrgTx) InsertServiceAccount(ctx context.Context, a core.ServiceAccount, key string) (core.ServiceAccount, error) {
+	r, err := t.q.InsertServiceAccount(ctx, dbgen.InsertServiceAccountParams{OrgID: pgUUID(t.org), ID: pgUUID(a.ID), Name: a.Name, NameKey: key, Role: a.Role})
 	a.Active, a.Etag, a.CreatedAt = true, r.Etag, r.CreatedAt.Time
 	return a, serviceAccountErr("insert service account", err)
 }
 
-// UpdateServiceAccount writes the name, the role and whether it is active, and moves the etag.
-func (t *OrgTx) UpdateServiceAccount(ctx context.Context, a core.ServiceAccount) error {
-	n, err := t.q.UpdateServiceAccount(ctx, dbgen.UpdateServiceAccountParams{OrgID: pgUUID(t.org), ID: pgUUID(a.ID), Name: a.Name, Role: a.Role, Active: a.Active})
+// UpdateServiceAccount writes the name with its key, the role and whether it is active, and moves the etag.
+func (t *OrgTx) UpdateServiceAccount(ctx context.Context, a core.ServiceAccount, key string) error {
+	n, err := t.q.UpdateServiceAccount(ctx, dbgen.UpdateServiceAccountParams{OrgID: pgUUID(t.org), ID: pgUUID(a.ID), Name: a.Name, NameKey: key, Role: a.Role, Active: a.Active})
 	if err == nil && n == 0 {
 		return core.ErrServiceAccountNotFound
 	}

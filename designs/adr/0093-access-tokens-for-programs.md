@@ -19,8 +19,10 @@ programs tokens before sign-in is turned on, or that day stops all of them.
    database has its SHA-256 and its last four characters. No pepper and no slow hash: those are for secrets that can be guessed.
 2. **It may do the lower of two roles**: its owner's as it is now, and its own. Single permissions (#391) and data scopes come later as an intersection of the
    same kind.
-3. **It is always checked, whether sign-in is on or off.** Whatever comes in `Authorization` and is, holds or looks like one of our tokens is a token's owner or a
-   401, never the local administrator. One well-formed `Bearer` is the only way in. Cookies beside it are ignored.
+3. **It is always checked, whether sign-in is on or off.** One well-formed `Bearer` is the only way in, and cookies beside it are ignored.
+   A value of `Authorization` in which our prefix, or a mistyped one before a secret, is found is that token's owner or a 401. So is a whole token in the query or another header without a sign of a
+   browser. **What can't be recognised isn't refused:** a secret without its prefix behind another scheme, a prefix encoded twice, an empty `Authorization`. Such a request is what it would be without the
+   header, the local administrator while sign-in is off. It gains nothing, since sending nothing does the same, and 5 catches it.
 4. **What others put into `Authorization` is ignored:** `Basic`, a JWT, and an opaque `Bearer` that comes with a sign of a browser. Without such a sign it is 401, since an empty
    variable in a script would otherwise run as the administrator.
 5. **A program names itself:** it sends its owner's id in `X-Pulsus-User`, and the server compares it. So where a proxy strips `Authorization`, or a node of the

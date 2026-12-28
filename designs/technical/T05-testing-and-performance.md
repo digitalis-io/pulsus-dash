@@ -1205,6 +1205,7 @@ the merge train), nightly (release blocker).
 | `unit:bearer` | #60: Every form of `Authorization`: one is a token; ours in any other form is malformed; `Basic` and JWTs are foreign; the rest is opaque | PR | yes |
 | `unit:token-lane` | #60: All tokens together hold half of a tenant's query places, at least one; the fetch of metric types isn't theirs | PR | yes |
 | `itest:token-never-local` | #60: Sign-in on and off, every route that isn't public: a wrong, unknown, expired or revoked token, a wrong form, an empty variable: 401; an administrator's cookie beside it changes nothing; no body is read and nothing written | PR | yes |
+| `itest:token-header-bounds` | #60: A header longer than any real one is 431 before it is looked at; long ones of real proxies pass; ids compare without case | PR | yes |
 | `itest:token-stripped` | #60: `Authorization` taken out, the owner's id left: refused, on and off, here and on the release before | PR | yes |
 | `itest:token-every-route` | #60: Every route, a token of each role, of a service account, a person and an administrator: past the check or 403 as declared; a Viewer's changes no row | PR | yes |
 | `itest:token-same-on-and-off` | #60: One script before and after the switch: the same answers | PR | yes |
@@ -1220,7 +1221,7 @@ the merge train), nightly (release blocker).
 | `itest:token-flood` | #60: 200 made-up tokens a second: known tokens, new ones from elsewhere, sessions and transactions go on; one revoked meanwhile ends within 2 s; who got no turn never gets the old answer, for sessions too | PR | yes |
 | `itest:token-program` | #60: A program with alerts, boards, rules and queries: its name where people look, `token_id` in the audit log, `source` `api`, and the token in no log, table or request to PulsusDB | PR | yes |
 | `itest:audit-hash-chain` | #60: Events of before migration 51 and after it, with a token and without, verify; a changed, removed or added `token_id` doesn't | PR | yes |
-| `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed output revokes it | PR | yes |
+| `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
 | `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
 | `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |

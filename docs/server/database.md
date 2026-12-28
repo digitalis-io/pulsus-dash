@@ -1495,7 +1495,7 @@ rewritten. The release at schema 50 serves this schema (`TestTokensOldBinary`).
 | Object | What it holds or does |
 |---|---|
 | `audit_events.token_id` | The token that an event was caused with. It is in the event's hash only when it is set, so the chains from before verify (`TestAuditHashToken`) |
-| `service_accounts` | `name` (unique whatever its case), `role`, `active`, `etag`. Disabled, never deleted. `pulsus_app` may read, add and change them |
+| `service_accounts` | `name`, `name_key` (the name as the server compares it, unique), `role`, `active`, `etag`. Disabled, never deleted. `pulsus_app` may read, add and change them |
 | `api_tokens` | The SHA-256 of a token (`secret_hash`), its owner (exactly one of `user_id` and `service_account_id`), `role`, `last4`, who made it, `expires_at`, last use, `revoked_at`. **No grant** |
 | `auth_lookup_token(hash)` | Before an organisation is bound: the token, its owner, both roles and its state. Only for `kind` `access`: a later release that narrows tokens gives them another kind, and this one refuses them |
 | `auth_touch_token(hash, ip)` | Last use, at most every 5 minutes. It skips a row that is locked, so no request waits for a revocation |

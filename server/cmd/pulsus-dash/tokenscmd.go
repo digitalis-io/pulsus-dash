@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -179,6 +183,11 @@ func cmdTokens(ctx context.Context, e runEnv, name string, args []string) int {
 		if n, err = days(*expires); err != nil {
 			return fail(e, exitUsage, err.Error())
 		}
+		if nowhere(e.Stdout) {
+			return fail(e, exitUsage, "standard output is closed or goes to "+os.DevNull+", so nobody would get the token; nothing was changed")
+		}
+		// Writing into a pipe that nobody reads would end the program. It has to go on, to revoke the token.
+		signal.Ignore(syscall.SIGPIPE)
 	case "revoke":
 		if revoke, err = uuid.Parse(*id); err != nil {
 			return fail(e, exitUsage, "--id is the id of a token, from \"pulsus-dash tokens list\"")
@@ -202,6 +211,17 @@ func cmdTokens(ctx context.Context, e runEnv, name string, args []string) int {
 		}
 		return u.listTokens(ctx, e)
 	})
+}
+
+// nowhere reports an output that keeps nothing. A closed one is that too: Go opens the null device in its place.
+func nowhere(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	out, err := f.Stat()
+	null, nerr := os.Stat(os.DevNull)
+	return err != nil || nerr == nil && os.SameFile(out, null)
 }
 
 func (u *usersEnv) addToken(ctx context.Context, e runEnv, account, name, role string, n int) error {

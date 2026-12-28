@@ -34,14 +34,16 @@ END $$;
 ALTER TABLE audit_events ADD COLUMN token_id uuid;
 
 -- A program's own identity. It is disabled, never deleted, so an id is never used again and keeps its name in the audit
--- log. It can't sign in. The CHECK keeps it from being the local principal.
+-- log. It can't sign in. name_key is the name as the server compares it (auth: without case, width and the like), so that a
+-- name never means two of them. The CHECK keeps it from being the local principal.
 CREATE TABLE service_accounts (org_id uuid NOT NULL REFERENCES orgs (id),
   id uuid NOT NULL CONSTRAINT service_accounts_not_local CHECK (id <> '00000000-0000-0000-0000-000000000001'),
-  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100), kind text NOT NULL DEFAULT 'generic',
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100), name_key text NOT NULL CHECK (name_key <> ''),
+  kind text NOT NULL DEFAULT 'generic',
   role text NOT NULL CHECK (role IN ('viewer', 'responder', 'editor', 'admin')),
   active boolean NOT NULL DEFAULT true, etag bigint NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (org_id, id));
-CREATE UNIQUE INDEX service_accounts_name ON service_accounts (org_id, lower(name));
+CREATE UNIQUE INDEX service_accounts_name ON service_accounts (org_id, name_key);
 
 -- The SHA-256 of a token, never the token: a backup holds none that works. The owner is a user or a service account;
 -- role is the most the token may do. SQL holds no maximum of the expiry (core.TokenMaxDays does).

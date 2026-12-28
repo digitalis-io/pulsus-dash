@@ -46,7 +46,7 @@ They use `postgres.owner_url_ref`, like [the commands for users](sign-in.md#the-
 
 | Command | What it does |
 |---|---|
-| `service-accounts add --name … --role …` | Adds one. Names are unique, whatever their case. At most 100 active ones |
+| `service-accounts add --name … --role …` | Adds one. Names are unique, whatever their case, and have no characters that don't show. At most 100 active ones |
 | `service-accounts list` | Name, role, state, live tokens, last use, id |
 | `service-accounts set-role --name … --role …` | Gives another role. Its tokens follow within 2 seconds, up to their own role |
 | `service-accounts disable --name …` | Ends all its tokens for good, within 2 seconds. Boards and the audit log keep its name |
@@ -67,7 +67,10 @@ They use `postgres.owner_url_ref`, like [the commands for users](sign-in.md#the-
   pulsus-dash tokens add --config pulsus.yaml --service-account terraform --name production --role editor | your-secret-store put pulsusix/terraform
   ```
 
-  or into a file that only you can read: `umask 077; pulsus-dash tokens add … > token`.
+  If the store's command has ended before the token is written, the token is revoked and `tokens add` says so. If it took the token and failed afterwards, revoke it yourself: `tokens list` has it.
+  Without any output (`>/dev/null`) no token is made.
+
+  Or write it into a file that only you can read: `umask 077; pulsus-dash tokens add … > token`.
 - **Never as an argument** (`--header "Authorization: …"`): everybody on the machine sees the arguments of running programs. [The API guide](../api/start-here.md)
   shows how `curl` reads it from a file.
 - Never in a repository, a script or a build's log. Scanners for secrets can look for `pulsus_(sa|pat)_[0-9A-Za-z]{49}`.
@@ -149,7 +152,8 @@ So neither a program in a loop nor somebody who guesses keeps people from their 
 | `bearer.unknown` | A `Bearer` that is no token of ours, or empty, and no sign of a browser |
 | `token.expired`, `token.revoked`, `token.throttled`, `token.busy` | As they say |
 | `user_changed` | `X-Pulsus-User` names somebody other than the token's owner |
-| `unavailable` | The database didn't answer |
+| `authorization.too_long` | More than 66,000 characters: refused with 431 without looking at them |
+| `unavailable` | The database didn't answer, or so many asked at once that this request got no turn. 503 |
 
 ## Going back a release
 

@@ -282,7 +282,7 @@ definer functions run:
 
 As built in migration 51 ([ADR-0093](../adr/0093-access-tokens-for-programs.md)), in the same way:
 
-- `service_accounts`: `name` (unique whatever its case), `role`, `active`, `kind`; no credential column. Disabled, never deleted.
+- `service_accounts`: `name` and its unique `name_key`, which the server makes (without case, width and the like), `role`, `active`, `kind`; no credential column. Disabled, never deleted.
 - `api_tokens`: `secret_hash` (SHA-256), exactly one of `user_id` and `service_account_id`, `role` (the most it may do), `last4`, `kind` (`access`), who made it, `expires_at`, last use, `revoked_at`.
   No grant for `pulsus_app`: `auth_lookup_token(hash)`, `auth_touch_token`, `auth_add_token`, `auth_tokens`, `auth_revoke_token`, `auth_revoke_user_tokens`.
 - Triggers revoke an owner's tokens when `active` turns false, and a person's when `temporary_until` is set.

@@ -90,14 +90,15 @@ func (q *Queries) HasActiveAdmin(ctx context.Context, orgID pgtype.UUID) (bool, 
 }
 
 const insertServiceAccount = `-- name: InsertServiceAccount :one
-INSERT INTO service_accounts (org_id, id, name, role) VALUES ($1, $2, $3, $4) RETURNING etag, created_at
+INSERT INTO service_accounts (org_id, id, name, name_key, role) VALUES ($1, $2, $3, $4, $5) RETURNING etag, created_at
 `
 
 type InsertServiceAccountParams struct {
-	OrgID pgtype.UUID
-	ID    pgtype.UUID
-	Name  string
-	Role  string
+	OrgID   pgtype.UUID
+	ID      pgtype.UUID
+	Name    string
+	NameKey string
+	Role    string
 }
 
 type InsertServiceAccountRow struct {
@@ -110,6 +111,7 @@ func (q *Queries) InsertServiceAccount(ctx context.Context, arg InsertServiceAcc
 		arg.OrgID,
 		arg.ID,
 		arg.Name,
+		arg.NameKey,
 		arg.Role,
 	)
 	var i InsertServiceAccountRow
@@ -196,7 +198,7 @@ func (q *Queries) KnownDevice(ctx context.Context, arg KnownDeviceParams) (bool,
 
 const listServiceAccounts = `-- name: ListServiceAccounts :many
 
-SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 ORDER BY lower(name)
+SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 ORDER BY name_key
 `
 
 type ListServiceAccountsRow struct {
@@ -474,6 +476,38 @@ func (q *Queries) SaveSignInFailure(ctx context.Context, arg SaveSignInFailurePa
 	return err
 }
 
+const serviceAccountByKey = `-- name: ServiceAccountByKey :one
+SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 AND name_key = $2
+`
+
+type ServiceAccountByKeyParams struct {
+	OrgID   pgtype.UUID
+	NameKey string
+}
+
+type ServiceAccountByKeyRow struct {
+	ID        pgtype.UUID
+	Name      string
+	Role      string
+	Active    bool
+	Etag      int64
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ServiceAccountByKey(ctx context.Context, arg ServiceAccountByKeyParams) (ServiceAccountByKeyRow, error) {
+	row := q.db.QueryRow(ctx, serviceAccountByKey, arg.OrgID, arg.NameKey)
+	var i ServiceAccountByKeyRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Role,
+		&i.Active,
+		&i.Etag,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const serviceAccountForUpdate = `-- name: ServiceAccountForUpdate :one
 SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
 `
@@ -547,15 +581,16 @@ func (q *Queries) TouchUser(ctx context.Context, arg TouchUserParams) error {
 }
 
 const updateServiceAccount = `-- name: UpdateServiceAccount :execrows
-UPDATE service_accounts SET name = $3, role = $4, active = $5, etag = etag + 1 WHERE org_id = $1 AND id = $2
+UPDATE service_accounts SET name = $3, name_key = $4, role = $5, active = $6, etag = etag + 1 WHERE org_id = $1 AND id = $2
 `
 
 type UpdateServiceAccountParams struct {
-	OrgID  pgtype.UUID
-	ID     pgtype.UUID
-	Name   string
-	Role   string
-	Active bool
+	OrgID   pgtype.UUID
+	ID      pgtype.UUID
+	Name    string
+	NameKey string
+	Role    string
+	Active  bool
 }
 
 func (q *Queries) UpdateServiceAccount(ctx context.Context, arg UpdateServiceAccountParams) (int64, error) {
@@ -563,6 +598,7 @@ func (q *Queries) UpdateServiceAccount(ctx context.Context, arg UpdateServiceAcc
 		arg.OrgID,
 		arg.ID,
 		arg.Name,
+		arg.NameKey,
 		arg.Role,
 		arg.Active,
 	)

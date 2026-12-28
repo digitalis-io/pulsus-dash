@@ -26,6 +26,13 @@ const (
 	base62               = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 )
 
+// maxAuthorization bounds what is looked at of Authorization, all its values together. The largest that proxies and directories
+// make are Kerberos tickets, of 48,000 bytes and so 64,000 characters at most.
+const maxAuthorization = 66_000
+
+// urlToStd turns base64 for URLs into the ordinary one.
+var urlToStd = strings.NewReplacer("-", "+", "_", "/")
+
 var (
 	// tokenPattern is what scanners of secrets are given.
 	tokenPattern = regexp.MustCompile(`pulsus_(sa|pat)_[0-9A-Za-z]{49}`)
@@ -104,12 +111,21 @@ const (
 	BearerOpaque
 	// BearerOurs: one well-formed token.
 	BearerOurs
+	// BearerTooLong: nothing of it was looked at.
+	BearerTooLong
 	// BearerMalformed: it holds one of our tokens, or what looks like one, in a wrong form.
 	BearerMalformed
 )
 
 // ParseBearer reads the values of Authorization. One well-formed "Bearer pulsus_…" is the only way in.
 func ParseBearer(h []string) (Secret, BearerKind) {
+	size := 0
+	for _, v := range h {
+		size += len(v)
+	}
+	if size > maxAuthorization {
+		return Secret{}, BearerTooLong
+	}
 	kind := BearerNone
 	for _, v := range h {
 		scheme, rest := strings.TrimSpace(v), ""
@@ -151,8 +167,10 @@ func holdsToken(v string) bool {
 		if tokenLike.MatchString(word) {
 			return true
 		}
-		word = strings.NewReplacer("-", "+", "_", "/").Replace(word)
-		if b, err := base64.RawStdEncoding.DecodeString(word); err == nil && (marked(string(b)) || anyTokenLike(string(b))) {
+		if len(word) < base64.RawStdEncoding.EncodedLen(len(prefixServiceAccount)) {
+			continue // too short to hold even a prefix
+		}
+		if b, err := base64.RawStdEncoding.DecodeString(urlToStd.Replace(word)); err == nil && (marked(string(b)) || anyTokenLike(string(b))) {
 			return true
 		}
 	}

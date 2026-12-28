@@ -301,13 +301,29 @@ func TestTokenRefusedWhenMade(t *testing.T) {
 		if err := add(system, full.ID, "x", core.RoleViewer, 1); err != nil {
 			t.Errorf("after one ended: %v", err)
 		}
+		// Names refuse what people's do, and two that a reader could take for one can't both exist.
+		for what, n := range map[string]string{"invisible": "a\u200bb", "backwards": "a\u202eb", "nothing else": "\u200b", "a tab": "a\tb", "no text": "a\xffb"} {
+			_, err := s.AddServiceAccount(itestCtx(t), system, n, core.RoleViewer, "")
+			wantErr(t, "an account's name, "+what, err, ErrAccountName)
+			wantErr(t, "a token's name, "+what, add(system, sa.ID, n, core.RoleViewer, 1), ErrTokenName)
+		}
+		sass := account(t, s, "Sass  Ärger", core.RoleViewer)
+		for what, n := range map[string]string{"another case": "sASS  äRGER", "one space": "Sass Ärger", "a long s": "\u017fass Ärger", "wide letters": "\uff33ass Ärger", "composed otherwise": "Sass A\u0308rger", "sharp s": "Saß Ärger"} {
+			_, err := s.AddServiceAccount(itestCtx(t), system, n, core.RoleViewer, "")
+			wantErr(t, "a second account, "+what, err, core.ErrServiceAccountExists)
+			if a, err := s.ServiceAccountByName(itestCtx(t), n); err != nil || a.ID != sass.ID || a.Name != "Sass  Ärger" {
+				t.Errorf("by name, %s: %v, %v", what, a, err)
+			}
+		}
+		_, err0 := s.ServiceAccountByName(itestCtx(t), "Sass")
+		wantErr(t, "a part of a name", err0, core.ErrServiceAccountNotFound)
 		// Names, whatever their case.
 		_, err = s.AddServiceAccount(itestCtx(t), system, "TERRAFORM", core.RoleViewer, "")
 		wantErr(t, "a name taken", err, core.ErrServiceAccountExists)
 		if a, err := s.ServiceAccountByName(itestCtx(t), "Terraform "); err != nil || a.ID != sa.ID {
 			t.Errorf("by name: %v", err)
 		}
-		storetest.Exec(t, tdb.SuperURL, "INSERT INTO service_accounts (org_id, id, name, role) SELECT $1, gen_random_uuid(), 'n' || i, 'viewer' FROM generate_series(1, 98) i", uuid.UUID(s.o.Org))
+		storetest.Exec(t, tdb.SuperURL, "INSERT INTO service_accounts (org_id, id, name, name_key, role) SELECT $1, gen_random_uuid(), 'n' || i, 'n' || i, 'viewer' FROM generate_series(1, 97) i", uuid.UUID(s.o.Org))
 		_, err = s.AddServiceAccount(itestCtx(t), system, "one more", core.RoleViewer, "")
 		wantErr(t, "the 101st", err, core.ErrServiceAccountMany)
 		// The maker's password: the version that was checked, and the maker still there.

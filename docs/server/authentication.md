@@ -201,6 +201,7 @@ the last four characters. `auth.Secret` holds the hash alone and prints as `[tok
 |---|---|
 | One `Bearer` with a well-formed token, checksum included | that token, whether sign-in is on or off |
 | Anything else that holds `pulsus_sa_` or `pulsus_pat_`, in any case, encoded as in `Basic` or for a URL, twice, or with its beginning mistyped | 401 `token.invalid` |
+| More than 66,000 characters, all values together | 431 `authorization.too_long`, before anything is looked at |
 | `Basic`, a `Bearer` with a JWT (three parts, `eyJ…`), another scheme | as if it weren't there: sign-in proxies add these |
 | Another `Bearer`, or an empty one | as if it weren't there when the request has `Sec-Fetch-Site`, our session cookie or, for the live feed, `Origin`. Else 401 `token.invalid`: an empty variable in a script |
 | None, but a whole token with its checksum in the query, a cookie or another header, and no such sign of a browser | 401 `token.invalid` |
@@ -209,7 +210,7 @@ the last four characters. `auth.Secret` holds the hash alone and prints as `[tok
 
 1. The database says whose it is (`auth_lookup_token`), and by its own clock whether it has expired. The caller is the owner, with the lower of the two roles; the actor of writes also has `Token` and `TokenName`.
 2. The answer holds for 2 s, and for 60 while the database doesn't answer ([as for sessions](#sessions)). A token that has ended is remembered too, with its reason. A change made here holds at once.
-3. `X-Pulsus-User`, when it is sent, must be the owner's id: else 401 `user_changed`.
+3. `X-Pulsus-User`, when it is sent, must be the owner's id, in upper or lower case: else 401 `user_changed`.
 4. At most 20 requests of one token run at once on a node (429 `token.busy`). An open feed holds no place.
 
 **Who sends made-up ones** (`strangers`). First look-ups have places of their own, an eighth of the pool, 1 to 4, of which one address gets half. An unknown token is refused from memory for 5 s, 1,000 of them at most. An
@@ -234,6 +235,12 @@ an import stays `import`. Each audit event has `token_id`; `service_account.crea
 records have `token_id`; `token_refused` comes at most once a minute for each address and reason. The scrubber masks what looks like a token in any record.
 
 **A service account has no Personal area.** `core.Actor.Viewer` is nobody's id for it, and its transactions are bound to the viewer `shared`, which is no owner. A person's token sees that person's.
+
+**What isn't recognised** is as if it weren't there: a secret without its prefix behind another scheme, a prefix encoded twice, base64 in another header, an empty `Authorization`, and a token in the query of a browser's request.
+While sign-in is off that is the local principal, as for whoever sends nothing. `X-Pulsus-User` is what refuses it.
+
+**Names** of accounts and tokens refuse what people's names refuse. `nameKey` makes an account's name comparable: without case, width, composition and extra blanks. The unique index and the look-up go by it, so a name
+means one account or none.
 
 **Making one** (`AddServiceAccountToken`) needs every live node to have the capability `api_tokens_v1`: an older one ignores tokens. `admins` lets only a command or an able administrator without a token do it.
 

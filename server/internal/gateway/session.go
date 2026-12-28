@@ -250,7 +250,7 @@ func identify(ctx context.Context, a *auth.Service, t auth.Token, page string) (
 		return caller{}, errSignedOut
 	case err != nil:
 		return caller{}, &reqError{status: http.StatusServiceUnavailable, body: api.ErrorBody{Code: api.Unavailable, Message: msgUnavailable}, retryAfter: "1"}
-	case page != "" && page != s.User.String():
+	case page != "" && !strings.EqualFold(page, s.User.String()):
 		return caller{}, errUserChanged
 	}
 	return caller{session: s}, nil

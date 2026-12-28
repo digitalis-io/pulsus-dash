@@ -3,12 +3,16 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -317,5 +321,52 @@ func TestTokenProgram(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A real pipe that is closed, with the built program: writing into it would end the program before it could revoke the token (review 1). And
+// an output that goes nowhere makes none.
+func TestTokensAddIntoClosedPipe(t *testing.T) {
+	db, cfg, env := migratedDB(t, storetest.Clusters(t)[0], "")
+	if r := cli(t, cfg, env, nil, "", "service-accounts", "add", "--name", "terraform", "--role", "viewer"); r.code != 0 {
+		t.Fatal(r.stderr)
+	}
+	bin := filepath.Join(t.TempDir(), "pulsus-dash")
+	if out, err := exec.CommandContext(itestCtx(t), "go", "build", "-o", bin, ".").CombinedOutput(); err != nil { // #nosec G204 -- the test's own build
+		t.Fatalf("build: %v %s", err, out)
+	}
+	add := func(name string, to *os.File, same bool) (int, string) {
+		t.Helper()
+		cmd := exec.CommandContext(itestCtx(t), bin, "tokens", "add", "--config", cfg, "--service-account", "terraform", "--name", name) // #nosec G204 -- the same
+		var errb bytes.Buffer
+		cmd.Env, cmd.Stdout, cmd.Stderr = env, to, &errb
+		if same { // 2>&1
+			cmd.Stderr = to
+		}
+		_ = cmd.Run()
+		return cmd.ProcessState.ExitCode(), errb.String()
+	}
+	tokens := func(name string) string {
+		return storetest.QueryString(t, db.SuperURL, "SELECT count(*) || ' ' || count(revoked_at) FROM api_tokens WHERE name = $1", name)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
+	defer func() { _ = w.Close() }()
+	if code, said := add("pipe", w, false); code != 1 || !strings.Contains(said, "so it was revoked") || tokens("pipe") != "1 1" {
+		t.Errorf("a closed pipe: exit %d, %q, tokens and revoked ones %s", code, said, tokens("pipe"))
+	}
+	if code, _ := add("both", w, true); code != 1 || tokens("both") != "1 1" {
+		t.Errorf("a closed pipe for both: exit %d, tokens and revoked ones %s", code, tokens("both"))
+	}
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = null.Close() }()
+	if code, said := add("null", null, false); code != 2 || !strings.Contains(said, "nobody would get the token") || tokens("null") != "0 0" {
+		t.Errorf("no output at all: exit %d, %q, tokens %s", code, said, tokens("null"))
 	}
 }

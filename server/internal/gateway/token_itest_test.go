@@ -160,6 +160,40 @@ func TestTokenNeverLocal(t *testing.T) {
 	})
 }
 
+// A header that is longer than any real one is refused before it is looked at, whoever sends it; those of real proxies aren't (review 4). The
+// id in X-Pulsus-User is one in upper case too (review 5).
+func TestTokenHeaderBounds(t *testing.T) {
+	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
+		k := e.program("terraform", core.RoleViewer, core.RoleViewer)
+		for _, on := range []bool{false, true} {
+			e.turn(on)
+			role := map[bool]string{true: core.RoleAdmin}[on]
+			for what, v := range map[string][]string{"one": {strings.Repeat("a ", 40_000)}, "two together": {"Basic " + strings.Repeat("a", 40_000), "Basic " + strings.Repeat("a", 40_000)}, "with a token": {"Bearer " + strings.Repeat(" ", 70_000) + k.text}} {
+				r := httptest.NewRequest("GET", "/api/dash/v1/version", nil)
+				r.Header["Authorization"] = v
+				r.Header.Set("Sec-Fetch-Site", "same-origin")
+				r.AddCookie(&http.Cookie{Name: sessionCookie, Value: e.sessions[role]}) //nolint:gosec // a request's cookie has no flags
+				w := httptest.NewRecorder()
+				e.h.ServeHTTP(w, r)
+				if w.Code != 431 || !strings.Contains(w.Body.String(), `"authorization.too_long"`) {
+					t.Errorf("on %v: %s: %d %s", on, what, w.Code, w.Body)
+				}
+			}
+			for what, v := range map[string]string{"Negotiate": "Negotiate " + strings.Repeat("YIIB", 16_000), "a JWT": "Bearer eyJ" + strings.Repeat("a", 30_000) + ".eyJ9.c2ln"} {
+				if w := e.call(role, "GET", "/api/dash/v1/version", nil, "Authorization", v); w.Code != 200 {
+					t.Errorf("on %v: a long %s: %d %s", on, what, w.Code, w.Body)
+				}
+			}
+			if w := e.ask("GET", "/api/dash/v1/version", nil, append(k.auth(), userHeader, strings.ToUpper(k.owner.String()))...); w.Code != 200 {
+				t.Errorf("on %v: the id in upper case: %d %s", on, w.Code, w.Body)
+			}
+		}
+		if w := e.call(core.RoleAdmin, "GET", "/api/dash/v1/version", nil, userHeader, strings.ToUpper(e.ada.ID.String())); w.Code != 200 {
+			t.Errorf("a session's id in upper case: %d %s", w.Code, w.Body)
+		}
+	})
+}
+
 // itest:token-stripped: Authorization taken out on the way, the owner's id left: refused, on and off, and nothing written.
 func TestTokenStripped(t *testing.T) {
 	rolesClusters(t, func(t *testing.T, e *rolesEnv) {

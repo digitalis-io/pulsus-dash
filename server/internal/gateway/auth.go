@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -183,7 +184,7 @@ func (a *authRoutes) signOut(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, "sign-out", err)
 			return
 		}
-		if s != nil && s.User.String() != page {
+		if s != nil && !strings.EqualFold(s.User.String(), page) {
 			writeReqError(w, errUserChanged)
 			return
 		}

@@ -10,10 +10,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -314,17 +313,15 @@ func (x *strangers) first(ctx context.Context, hash [32]byte, from netip.Addr, a
 
 // The refusals of a name.
 var (
-	ErrAccountName = errors.New("a service account's name has 1 to 100 characters, without control characters")
-	ErrTokenName   = errors.New("a token's name has 1 to 80 characters, without control characters")
+	ErrAccountName = errors.New("a service account's name has 1 to 100 characters, all of which show")
+	ErrTokenName   = errors.New("a token's name has 1 to 80 characters, all of which show")
 	ErrTokenExpiry = fmt.Errorf("a token lives 1 to %d days", core.TokenMaxDays)
 )
 
-func plainName(s string, most int, refusal error) (string, error) {
-	s = strings.TrimSpace(norm.NFC.String(s))
-	if n := utf8.RuneCountInString(s); !utf8.ValidString(s) || n < 1 || n > most || strings.ContainsFunc(s, unicode.IsControl) {
-		return "", refusal
-	}
-	return s, nil
+// nameKey is what makes the name of a service account its own: without case, width, how a letter is composed, and how many blanks
+// are between the words. The unique index and the look-up both go by it, so a name never means two accounts.
+func nameKey(name string) string {
+	return norm.NFKC.String(cases.Fold().String(norm.NFKC.String(strings.Join(strings.Fields(name), " "))))
 }
 
 // auditToken appends an event about a service account or a token. diff holds no name and nothing of the token.
@@ -352,23 +349,21 @@ func (s *Service) ServiceAccounts(ctx context.Context) ([]core.ServiceAccount, e
 	return out, err
 }
 
-// ServiceAccountByName finds a service account, whatever the case of its name, or returns core.ErrServiceAccountNotFound.
+// ServiceAccountByName finds the one service account that a name can mean (nameKey), or returns core.ErrServiceAccountNotFound.
 func (s *Service) ServiceAccountByName(ctx context.Context, name string) (core.ServiceAccount, error) {
-	all, err := s.ServiceAccounts(ctx)
-	if err != nil {
-		return core.ServiceAccount{}, err
-	}
-	name = strings.TrimSpace(norm.NFC.String(name))
-	if i := slices.IndexFunc(all, func(a core.ServiceAccount) bool { return strings.EqualFold(a.Name, name) }); i >= 0 {
-		return all[i], nil
-	}
-	return core.ServiceAccount{}, core.ErrServiceAccountNotFound
+	var out core.ServiceAccount
+	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		out, err = tx.ServiceAccountByKey(ctx, nameKey(name))
+		return err
+	})
+	return out, err
 }
 
 // AddServiceAccount adds an active service account. Its refusals are ErrAccountName, ErrRole, core.ErrNotAdmin,
 // core.ErrServiceAccountExists and core.ErrServiceAccountMany.
 func (s *Service) AddServiceAccount(ctx context.Context, by core.Actor, name, role, requestID string) (core.ServiceAccount, error) {
-	name, err := plainName(name, 100, ErrAccountName)
+	name, err := visibleName(name, 100, ErrAccountName)
 	if err != nil {
 		return core.ServiceAccount{}, err
 	}
@@ -386,7 +381,7 @@ func (s *Service) AddServiceAccount(ctx context.Context, by core.Actor, name, ro
 		if err := roomForAccount(ctx, tx); err != nil {
 			return err
 		}
-		if a, err = tx.InsertServiceAccount(ctx, a); err != nil {
+		if a, err = tx.InsertServiceAccount(ctx, a, nameKey(a.Name)); err != nil {
 			return err
 		}
 		return auditToken(ctx, tx, by, "service_account.create", "service_account", a.ID, requestID, map[string]any{"role": role})
@@ -452,7 +447,7 @@ func (s *Service) EditServiceAccount(ctx context.Context, by core.Actor, id uuid
 				return err
 			}
 		}
-		if err := tx.UpdateServiceAccount(ctx, out); err != nil {
+		if err := tx.UpdateServiceAccount(ctx, out, nameKey(out.Name)); err != nil {
 			return err
 		}
 		out.Etag++
@@ -481,7 +476,7 @@ func (s *Service) AddServiceAccountToken(ctx context.Context, by core.Actor, acc
 func (s *Service) addToken(ctx context.Context, by core.Actor, n core.NewToken, days int, requestID string) (string, core.TokenView, error) {
 	none := core.TokenView{}
 	var err error
-	if n.Name, err = plainName(n.Name, 80, ErrTokenName); err != nil {
+	if n.Name, err = visibleName(n.Name, 80, ErrTokenName); err != nil {
 		return "", none, err
 	}
 	if !slices.Contains(core.Roles, n.Role) {

@@ -54,8 +54,9 @@ api "$PULSUSIX/api/dash/v1/bootstrap" | jq '{principal, permissions, token, defa
 
 `role` and `permissions` are what the script may do now: the lower of the token's role and that of its service account.
 
-- **`Authorization: Bearer …` is the only way in.** A token without the word `Bearer`, in `Basic`, in the query or in another header is refused with 401, never ignored.
-- **Send `X-Pulsus-User` every time.** The server compares it with the token's owner. If something on the way takes `Authorization` out, the request is refused instead of
+- **`Authorization: Bearer …` is the only way in.** The server refuses a token that it finds in another form with 401: without the word `Bearer`, in `Basic`, in the query or in another header. It can't recognise every
+  mistake, such as a token without its beginning. Where people don't sign in, such a request runs as the administrator, like one without a token: so
+  **send `X-Pulsus-User` every time.** The server compares it with the token's owner. If something on the way takes `Authorization` out, the request is refused instead of
   running as somebody else ([why](../operations/access-tokens.md#what-a-proxy-and-an-older-release-can-do)).
 - Cookies beside a token are ignored. So are `Origin` and `Sec-Fetch-Site`.
 - A token runs out: `expiresAt` says when. Ask for a second one before, put it into the file, then have the first one revoked.
@@ -80,6 +81,7 @@ The [list of all operations](reference.md) says for each whether a token may cal
 | 403 | a permission such as `board.write` | The role doesn't allow it; `hint.request_access.role` names the one that does | Ask for a higher role |
 | 429 | `token.busy` | More than 20 requests with this token at once | Wait for `Retry-After` seconds, and send fewer at once |
 | 429 | `token.throttled` | Too many unknown tokens came from your address | Wait for `Retry-After` seconds |
+| 431 | `authorization.too_long` | `Authorization` has more than 66,000 characters | Look at the file |
 | 503 | none | The server can't check the token now | Wait for `Retry-After` seconds, or a few |
 
 **Try again after 429 and 503, never after 401:** the same token gets the same answer. Each 401 has the header `WWW-Authenticate: Bearer error="invalid_token"`.

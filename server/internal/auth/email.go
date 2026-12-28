@@ -40,10 +40,13 @@ func checkEmail(s string) error {
 }
 
 // normalName trims a display name, or refuses it.
-func normalName(s string) (string, error) {
+func normalName(s string) (string, error) { return visibleName(s, 100, ErrName) }
+
+// visibleName trims a name of at most most characters, or refuses it: also with a character that doesn't show or that turns the text round.
+func visibleName(s string, most int, refusal error) (string, error) {
 	s = norm.NFC.String(strings.TrimSpace(s))
-	if n := utf8.RuneCountInString(s); n < 1 || n > 100 || !utf8.ValidString(s) || strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return "", ErrName
+	if n := utf8.RuneCountInString(s); n < 1 || n > most || !utf8.ValidString(s) || strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return "", refusal
 	}
 	return s, nil
 }

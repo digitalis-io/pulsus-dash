@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,6 +49,8 @@ func bearerOf(r *http.Request) bearer {
 	switch {
 	case kind == auth.BearerOurs:
 		return bearer{secret: secret, kind: kind}
+	case kind == auth.BearerTooLong:
+		return bearer{kind: kind, why: "authorization.too_long"}
 	case kind == auth.BearerMalformed:
 		return bearer{kind: kind, why: "token.malformed"}
 	case ofBrowser(r): // what a proxy adds to a page's requests, or text that somebody typed there
@@ -87,12 +90,13 @@ func misplaced(r *http.Request) bool {
 
 // The refusals of a token. All are JSON, also for what looks like a browser.
 var (
-	errTokenInvalid = tokenRefusal(http.StatusUnauthorized, api.Unauthenticated, "the access token is unknown, or not sent as \"Authorization: Bearer …\"", "token.invalid", 0)
-	errTokenExpired = tokenRefusal(http.StatusUnauthorized, api.Unauthenticated, "the access token has expired", "token.expired", 0)
-	errTokenRevoked = tokenRefusal(http.StatusUnauthorized, api.Unauthenticated, "the access token was revoked", "token.revoked", 0)
-	errTokenClosed  = tokenRefusal(http.StatusForbidden, api.Forbidden, "this can't be done with an access token", "token.not_allowed", 0)
-	errTokenBusy    = tokenRefusal(http.StatusTooManyRequests, api.Unavailable, "too many requests with this access token at once", "token.busy", time.Second)
-	errTokenAway    = &reqError{status: http.StatusServiceUnavailable, body: api.ErrorBody{Code: api.Unavailable, Message: msgUnavailable}, retryAfter: "1"}
+	errTokenInvalid      = tokenRefusal(http.StatusUnauthorized, api.Unauthenticated, "the access token is unknown, or not sent as \"Authorization: Bearer …\"", "token.invalid", 0)
+	errAuthorizationLong = tokenRefusal(http.StatusRequestHeaderFieldsTooLarge, api.Invalid, "the header Authorization is too long", "authorization.too_long", 0)
+	errTokenExpired      = tokenRefusal(http.StatusUnauthorized, api.Unauthenticated, "the access token has expired", "token.expired", 0)
+	errTokenRevoked      = tokenRefusal(http.StatusUnauthorized, api.Unauthenticated, "the access token was revoked", "token.revoked", 0)
+	errTokenClosed       = tokenRefusal(http.StatusForbidden, api.Forbidden, "this can't be done with an access token", "token.not_allowed", 0)
+	errTokenBusy         = tokenRefusal(http.StatusTooManyRequests, api.Unavailable, "too many requests with this access token at once", "token.busy", time.Second)
+	errTokenAway         = &reqError{status: http.StatusServiceUnavailable, body: api.ErrorBody{Code: api.Unavailable, Message: msgUnavailable}, retryAfter: "1"}
 )
 
 func tokenRefusal(status int, code api.ErrorCode, message, reason string, wait time.Duration) *reqError {
@@ -113,7 +117,7 @@ func identifyToken(ctx context.Context, a *auth.Service, s auth.Secret, from net
 func tokenAnswer(t *auth.APIToken, err error, page string) (caller, string, *reqError) {
 	var throttled *auth.ThrottledError
 	switch {
-	case err == nil && page != "" && page != t.Owner.ID.String():
+	case err == nil && page != "" && !strings.EqualFold(page, t.Owner.ID.String()):
 		return caller{token: t}, "user_changed", errUserChanged
 	case err == nil:
 		return caller{token: t}, "ok", nil
@@ -142,7 +146,11 @@ func withToken(d Deps, b bearer, w http.ResponseWriter, r *http.Request, as func
 	}
 	if b.kind != auth.BearerOurs {
 		d.Auth.TokenResult(ctx, b.why, uuid.Nil, from, id)
-		refuse(errTokenInvalid)
+		if b.kind == auth.BearerTooLong {
+			refuse(errAuthorizationLong)
+		} else {
+			refuse(errTokenInvalid)
+		}
 		return
 	}
 	c, result, e := identifyToken(ctx, d.Auth, b.secret, from, r.Header.Get(userHeader))

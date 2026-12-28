@@ -113,13 +113,16 @@ DELETE FROM sessions WHERE org_id = $1;
 -- Lock order: users, user_passwords, service_accounts, api_tokens, audit chain.
 
 -- name: ListServiceAccounts :many
-SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 ORDER BY lower(name);
+SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 ORDER BY name_key;
+
+-- name: ServiceAccountByKey :one
+SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 AND name_key = $2;
 
 -- name: ServiceAccountForUpdate :one
 SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE;
 
 -- name: InsertServiceAccount :one
-INSERT INTO service_accounts (org_id, id, name, role) VALUES ($1, $2, $3, $4) RETURNING etag, created_at;
+INSERT INTO service_accounts (org_id, id, name, name_key, role) VALUES ($1, $2, $3, $4, $5) RETURNING etag, created_at;
 
 -- name: UpdateServiceAccount :execrows
-UPDATE service_accounts SET name = $3, role = $4, active = $5, etag = etag + 1 WHERE org_id = $1 AND id = $2;
+UPDATE service_accounts SET name = $3, name_key = $4, role = $5, active = $6, etag = etag + 1 WHERE org_id = $1 AND id = $2;

@@ -119,6 +119,8 @@ func TestParseBearer(t *testing.T) {
 		{"the first letter missing", BearerMalformed, []string{good[1:]}},
 		{"a mistyped prefix", BearerMalformed, []string{"Token pulus_pat_" + good[10:]}},
 		{"a mistyped prefix in Basic", BearerMalformed, []string{"Basic " + std("x:pulus_sa_"+good[10:])}},
+		{"too long, with a token", BearerTooLong, []string{"Basic " + strings.Repeat("a", 66_000), "Bearer " + good}},
+		{"long", BearerForeign, []string{"Negotiate " + strings.Repeat("YIIB", 16_000)}},
 		{"Basic", BearerForeign, []string{"Basic " + std("someone:a password")}},
 		{"a JWT", BearerForeign, []string{"Bearer " + jwt}},
 		{"a JWT without a scheme", BearerForeign, []string{jwt}},

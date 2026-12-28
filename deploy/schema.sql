@@ -4665,12 +4665,14 @@ CREATE TABLE public.service_accounts (
     org_id uuid NOT NULL,
     id uuid NOT NULL,
     name text NOT NULL,
+    name_key text NOT NULL,
     kind text DEFAULT 'generic'::text NOT NULL,
     role text NOT NULL,
     active boolean DEFAULT true NOT NULL,
     etag bigint DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT service_accounts_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100))),
+    CONSTRAINT service_accounts_name_key_check CHECK ((name_key <> ''::text)),
     CONSTRAINT service_accounts_not_local CHECK ((id <> '00000000-0000-0000-0000-000000000001'::uuid)),
     CONSTRAINT service_accounts_role_check CHECK ((role = ANY (ARRAY['viewer'::text, 'responder'::text, 'editor'::text, 'admin'::text])))
 );
@@ -6710,7 +6712,7 @@ CREATE INDEX secrets_dek ON public.secrets USING btree (org_id, dek_id);
 -- Name: service_accounts_name; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX service_accounts_name ON public.service_accounts USING btree (org_id, lower(name));
+CREATE UNIQUE INDEX service_accounts_name ON public.service_accounts USING btree (org_id, name_key);
 
 
 --
