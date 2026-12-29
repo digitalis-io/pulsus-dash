@@ -7,7 +7,7 @@
  * each trigger name once; and the Tooltip group's Mode and Sort (#583, T27-016): each option by the
  * arrow keys and Space. Then the Overrides section (#565, T28 §4.2) in the same way: drained empty,
  * and with an override of every property; its matchers and its card's menu are scripted. The Mappings section (#423)
- * between them: a row by its keys, every colour, the row's menu, Undo and the no-value text.
+ * between them: a row by its keys, every colour, the row's menu, Undo, the no-value text and the values of now.
  */
 import { expect, test } from '@playwright/test';
 import type { Script } from './keyboardScript.ts';
@@ -44,7 +44,7 @@ export async function styleSection(s: Script): Promise<void> {
     await press('Space');
   };
   /** Chooses `option` in a select's list, operating every option on the way from the first. */
-  const choose = async (trigger: RegExp, option: string): Promise<void> => {
+  const choose = async (trigger: RegExp | string, option: string): Promise<void> => {
     await s.on(trigger);
     await expect(listbox).toBeVisible();
     await press('Home');
@@ -159,6 +159,19 @@ export async function styleSection(s: Script): Promise<void> {
     await s.on('button "Undo"');
     await expect(mappings.getByRole('button', { name: 'Mapping 2 menu' })).toBeFocused();
     await s.replaceText('textbox "No value shows as"', 'none');
+    // The values of now, on a kind that has a few: K2's drain of the visualisations meets them.
+    await open();
+    await choose('button "Line Visualisation"', 'Stat');
+    const chips = mappings.getByRole('button', { name: /: add a mapping$/ });
+    await expect(chips.first()).toBeVisible();
+    for (const chip of await chips.all()) {
+      const name = (await chip.getAttribute('aria-label')) ?? '';
+      await s.on(`button "${name}"`, 'Enter', { back: true });
+      await expect(row(1).getByRole('textbox', { name: 'Show' })).toBeFocused();
+      await expect(row(1).getByRole('textbox', { name: 'When' })).toHaveValue(
+        name.replace(/, .*/, ''),
+      );
+    }
   });
   await test.step('L27 Overrides section', async () => {
     const card = overrides.getByRole('group', { name: /^Override 1\b/ });
