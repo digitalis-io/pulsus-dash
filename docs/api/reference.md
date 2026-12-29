@@ -189,7 +189,7 @@ This is how things are today, not a promise about the operations above.
 | [getAlertEventSeries](../../api/openapi.yaml#L1363) | `GET /api/dash/v1/alerting/events/{rule}/{instance}/{at}/series` | The data behind one alert event | viewer | yes |
 | [openAlertFeed](../../api/openapi.yaml#L1514) | `GET /api/dash/v1/alerting/feed` | Alerts as they change, over a WebSocket | viewer | yes |
 | [getBoardAlertOverlays](../../api/openapi.yaml#L1573) | `GET /api/dash/v1/alerting/boards/{uid}/overlays` | The alerts that a board draws on its panels | viewer | yes |
-| [getExploreAlertOverlays](../../api/openapi.yaml#L1591) | `GET /api/dash/v1/alerting/explore/overlays` | The alerts that Explore draws on its chart | viewer | yes |
+| [getExploreAlertOverlays](../../api/openapi.yaml#L1591) | `GET /api/dash/v1/alerting/explore/overlays` | The alerts that a query page draws on its chart | viewer | yes |
 | [openAlertLink](../../api/openapi.yaml#L1644) | `GET /a/{uid}/{fp}/{win}` | Follow the short link of a push message | viewer | yes |
 | [previewAlertNotification](../../api/openapi.yaml#L1660) | `POST /api/dash/v1/alerting/preview` | What messages a rule would send | editor | yes |
 | [previewTemplates](../../api/openapi.yaml#L1675) | `POST /api/dash/v1/alerting/templates/preview` | Try message templates on a sample alert | admin | yes |

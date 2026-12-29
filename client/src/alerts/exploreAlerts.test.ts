@@ -81,7 +81,7 @@ function renderHook(api: StubApi, queryClient: QueryClient, initial: Props) {
     return null;
   }
   const router = createMemoryRouter([{ path: '*', element: createElement(Probe) }], {
-    initialEntries: [`/t/demo/explore/metrics?${ABS}`],
+    initialEntries: [`/t/demo/query/promql?${ABS}`],
   });
   const view = render(
     createElement(Providers, {
@@ -176,7 +176,7 @@ describe('useExploreAlerts', () => {
     await v.update({ tenant: { ...TENANT, scopeEpoch: 'e2' } });
     await act(async () => {
       await v.router.navigate(
-        `/t/demo/explore/metrics?from=${new Date(T12 - HOUR).toISOString()}&to=${new Date(T12).toISOString()}&refresh=off`,
+        `/t/demo/query/promql?from=${new Date(T12 - HOUR).toISOString()}&to=${new Date(T12).toISOString()}&refresh=off`,
       );
     });
     await waitFor(() => {

@@ -139,7 +139,7 @@ the same id first, so the library skips it ([Client application](README.md#board
 
 ## Query editor
 
-The PromQL editor chunk ([Explore](explore.md#editor-chunk), issue #63 Part B; ADR-0014 §1) adds ten
+The PromQL editor chunk ([Query](explore.md#editor-chunk), issue #63 Part B; ADR-0014 §1) adds ten
 runtime dependencies, category `query-editor`, resolved with the 7-day cut-off:
 
 ```sh

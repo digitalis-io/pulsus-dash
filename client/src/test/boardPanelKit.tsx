@@ -179,7 +179,7 @@ export function windowKey(key: ']' | '['): void {
 }
 
 export function exploreItem(title: string): Promise<HTMLElement> {
-  return screen.findByRole('menuitem', { name: 'Open in Explore' }).then((el) => {
+  return screen.findByRole('menuitem', { name: 'Open in Query' }).then((el) => {
     expect(el.closest('[role="menu"]')).toHaveAccessibleName(`Panel menu: ${title}`);
     return el;
   });
@@ -201,14 +201,14 @@ export async function closeMenu(t: Board): Promise<void> {
 export const qOf = (href: string | null): string | null =>
   href === null ? null : new URL(href, 'http://x').searchParams.get('q');
 
-/** The Open in Explore header tool and menu item of `title`, enabled or not, and the href. */
+/** The Open in Query header tool and menu item of `title`, enabled or not, and the href. */
 export async function exploreState(t: Board, title: string) {
   await openMenu(t, title);
   const item = await exploreItem(title);
   const itemHref = item.getAttribute('href');
   const disabled = item.getAttribute('aria-disabled') === 'true';
   await closeMenu(t);
-  const name = `Open in Explore: ${title}`;
+  const name = `Open in Query: ${title}`;
   const link = screen.queryByRole('link', { name });
   const button = screen.queryByRole('button', { name });
   return { itemHref, disabled, link, button };

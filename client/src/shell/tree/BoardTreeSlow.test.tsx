@@ -114,7 +114,7 @@ describe('unit:board-tree-focus', () => {
     await newFolder(user, 'Search');
     await noDialog();
     await settle(50);
-    const metrics = within(nav()).getByRole('link', { name: 'Metrics' });
+    const metrics = within(nav()).getByRole('link', { name: 'PromQL metrics' });
     act(() => {
       metrics.focus();
     });

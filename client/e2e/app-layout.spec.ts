@@ -28,8 +28,8 @@ test.describe('e2e:app-layout', () => {
     await page.reload();
     await page.locator('html[data-shell-ready="true"]').waitFor();
     expect(await widthOf(page)).toBe(56);
-    await nav(page).getByRole('link', { name: 'Metrics' }).focus();
-    await expect(page.getByRole('tooltip', { name: 'Metrics' })).toBeVisible();
+    await nav(page).getByRole('link', { name: 'PromQL metrics' }).focus();
+    await expect(page.getByRole('tooltip', { name: 'PromQL metrics' })).toBeVisible();
   });
 
   test('sidebar width: the edge, whole names, and both after a reload', async ({ page }) => {
@@ -135,8 +135,8 @@ test.describe('e2e:app-layout', () => {
   test('navigation keeps the Context and marks one current item', async ({ page }) => {
     await open(page, '/t/demo/boards?from=now-6h&to=now&refresh=30s');
     for (const [name, path] of [
-      ['Metrics', '/t/demo/explore/metrics'],
-      ['Logs', '/t/demo/explore/logs'],
+      ['PromQL metrics', '/t/demo/query/promql'],
+      ['LogQL logs', '/t/demo/query/logql'],
       ['Admin', '/t/demo/admin'],
       ['Boards', '/t/demo/boards'],
     ] as const) {

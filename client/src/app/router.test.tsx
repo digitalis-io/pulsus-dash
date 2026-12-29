@@ -42,24 +42,65 @@ describe('redirects and normalises', () => {
 describe('router explore canonical', () => {
   it('the metrics route canonicalises q, vis and rate (REPLACE)', async () => {
     const { router } = renderApp(
-      '/t/demo/explore/metrics?vis=radar&q=up&from=now-1h&to=now&refresh=off&q=x',
+      '/t/demo/query/promql?vis=radar&q=up&from=now-1h&to=now&refresh=off&q=x',
     );
-    await settled(router, '/t/demo/explore/metrics');
+    await settled(router, '/t/demo/query/promql');
     await waitFor(() => {
-      expect(locationOf(router)).toBe(
-        '/t/demo/explore/metrics?from=now-1h&to=now&refresh=off&q=up',
-      );
+      expect(locationOf(router)).toBe('/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=up');
     });
     expect(router.state.historyAction).toBe('REPLACE');
   });
 
   it('unit:router-logs-params: the logs route canonicalises q, dir and wrap (REPLACE)', async () => {
-    const { router } = renderApp('/t/demo/explore/logs?wrap=yes&q=a');
-    await settled(router, '/t/demo/explore/logs');
+    const { router } = renderApp('/t/demo/query/logql?wrap=yes&q=a');
+    await settled(router, '/t/demo/query/logql');
     await waitFor(() => {
-      expect(locationOf(router)).toBe('/t/demo/explore/logs?from=now-1h&to=now&refresh=off&q=a');
+      expect(locationOf(router)).toBe('/t/demo/query/logql?from=now-1h&to=now&refresh=off&q=a');
     });
     expect(router.state.historyAction).toBe('REPLACE');
+  });
+});
+
+describe("the query pages' old addresses", () => {
+  const OLD = [
+    [
+      'explore/metrics?from=now-6h&to=now&refresh=30s&f=env%3Dprod&q=up%7Ba%3D%22b%22%7D&vis=bars#x',
+      'query/promql?from=now-6h&to=now&refresh=30s&f=env%3Dprod&q=up%7Ba%3D%22b%22%7D&vis=bars#x',
+    ],
+    [
+      'explore/logs?from=now-6h&to=now&refresh=30s&dir=forward&f=env%3Dprod&q=%7Ba%3D%22b%22%7D&wrap=on#x',
+      'query/logql?from=now-6h&to=now&refresh=30s&dir=forward&f=env%3Dprod&q=%7Ba%3D%22b%22%7D&wrap=on#x',
+    ],
+    // A search that is not canonical is made so, and keeps the hash.
+    ['explore/metrics?q=up&vis=radar#x', 'query/promql?from=now-1h&to=now&refresh=off&q=up#x'],
+    ['explore/logs?q=a&wrap=yes#x', 'query/logql?from=now-1h&to=now&refresh=off&q=a#x'],
+  ] as const;
+  const at = (router: ReturnType<typeof renderApp>['router']): string =>
+    locationOf(router) + router.state.location.hash;
+
+  it.each(OLD)('opened: /t/demo/%s → %s (REPLACE)', async (from, to) => {
+    const { router } = renderApp(`/t/demo/${from}`);
+    await waitFor(() => {
+      expect(at(router)).toBe(`/t/demo/${to}`);
+    });
+    expect(router.state.historyAction).toBe('REPLACE');
+  });
+
+  it.each(OLD.slice(0, 2))('pushed: Back from /t/demo/%s is the page before', async (from, to) => {
+    const boards = '/t/demo/boards?from=now-6h&to=now&refresh=30s';
+    const { router } = renderApp(boards);
+    await settled(router, '/t/demo/boards');
+    await act(async () => {
+      await router.navigate(`/t/demo/${from}`);
+    });
+    await waitFor(() => {
+      expect(at(router)).toBe(`/t/demo/${to}`);
+    });
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await settled(router, '/t/demo/boards');
+    expect(at(router)).toBe(boards);
   });
 });
 
@@ -76,8 +117,8 @@ describe('in-app navigation pushes once', () => {
   it('a sidebar link pushes the canonical target', async () => {
     const { router, user } = renderApp('/t/demo/boards?from=now-6h&to=now&refresh=30s');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    await user.click(within(nav).getByRole('link', { name: 'Metrics' }));
-    await settled(router, '/t/demo/explore/metrics');
+    await user.click(within(nav).getByRole('link', { name: 'PromQL metrics' }));
+    await settled(router, '/t/demo/query/promql');
     expect(router.state.historyAction).toBe('PUSH');
     expect(router.state.location.search).toBe('?from=now-6h&to=now&refresh=30s');
   });
@@ -283,7 +324,7 @@ describe('chart route warm-up (#649)', () => {
 
   it.each([
     ['a board', '/t/demo/board/b-1'],
-    ['Explore › Metrics', '/t/demo/explore/metrics'],
+    ['Explore › Metrics', '/t/demo/query/promql'],
   ])(
     'an in-tenant navigation from Boards to %s warms, the tenant loader reused (review r1)',
     async (_name, path) => {

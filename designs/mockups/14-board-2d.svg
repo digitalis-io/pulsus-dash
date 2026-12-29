@@ -144,7 +144,7 @@ text{font-family:Inter, system-ui, sans-serif;font-variant-numeric:tabular-nums;
 <text x="780.7" y="205" class="s11" text-anchor="middle" fill="#5B9BFF">✎ Edit</text>
 <text x="817.8" y="205" class="s11" text-anchor="middle" fill="#E6E8EB">⤢</text>
 <text x="838.4" y="205" class="s11" text-anchor="middle" fill="#E6E8EB">⧉</text>
-<text x="885.4" y="205" class="s11" text-anchor="middle" fill="#E6E8EB">⟶ Explore</text>
+<text x="885.4" y="205" class="s11" text-anchor="middle" fill="#E6E8EB">⟶ Query</text>
 <text x="932.4" y="205" class="s11" text-anchor="middle" fill="#E6E8EB">⋯</text>
 <path d="M939.6666666666666,413 L951.6666666666666,401 M944.6666666666666,413 L951.6666666666666,406" stroke="#5B9BFF" stroke-width="1.5"/>
 <rect x="880.7" y="392" width="54" height="16" rx="3" fill="#0E1A2E" stroke="#5B9BFF88"/><text x="907.7" y="404" class="s11 m ac" text-anchor="middle">8 × 3</text>

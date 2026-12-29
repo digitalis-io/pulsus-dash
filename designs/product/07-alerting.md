@@ -225,7 +225,7 @@ to boards later.
 
 ```
  Panel ("Add alert…", Inspector "Create alert",           Alerts › Rules › "New rule"
- "Promote thresholds to alerts…")                         (or Explore "Create alert")
+ "Promote thresholds to alerts…")                         (or Query "Create alert")
         │ copies the panel's refs, bound variables              │ full query editor, refs A–D,
         │ and planning step; link = board + panel + refs        │ expressions; no link
         ▼                                                       ▼
@@ -273,7 +273,7 @@ and the [standalone editor mockup](../mockups/50-standalone-rule-editor.svg)
 Every Inspector ([03](03-interaction-model.md)) and every time-series viewport MUST offer "Create
 alert", which opens the rule editor prefilled with the viewport's query, entity, Context and a
 threshold suggested from the visible data. On a board panel the saved rule MUST keep a link to the
-panel (ALR-089); from Explore the rule is standalone (ALR-099).
+panel (ALR-089); from Query the rule is standalone (ALR-099).
 
 *Acceptance:* Given a viewport "checkout p99", when the user chooses "Create alert" from its
 Inspector, then the editor opens with the same query and entity, the condition metric set to the
@@ -557,7 +557,7 @@ refuses to save with the message above.
 #### ALR-099 — New rule from queries, with no board
 **MUST** · M-UI4 · SRE, Engineer, Platform
 
-The Alerts area MUST offer "New rule" (also from ⌘K and from an Explore workbench's "Create alert")
+The Alerts area MUST offer "New rule" (also from ⌘K and from a Query workbench's "Create alert")
 with the full query editor ([T09](../technical/T09-query-editors.md)): refs A–D, each a query or an
 expression over the others ([T07](../technical/T07-scene-query-planner.md) §4.14), in one data
 language per rule: PromQL and LogQL at M-UI4, TraceQL metrics when the traces workbench ships, and
@@ -1122,7 +1122,7 @@ Every time-series viewport covered by a rule MUST show that rule's firing interv
 along the x-axis, its threshold line, drawn when the viewport's query is the query the threshold
 compares (else the rule's lane and list row say which query the threshold applies to, e.g.
 "Threshold on query C"; no query text is shown), and a ⚠ glyph at each onset. A board panel is covered by the
-rules linked to it (ALR-089, ALR-101); an Explore
+rules linked to it (ALR-089, ALR-101); a Query
 viewport is covered by the rules whose query hash equals its query's
 ([T16](../technical/T16-alert-evaluator.md) T16-032). Both draw them as ALR-092 and ALR-093 specify for the kind of chart: which
 kinds have the line, and which the tint.

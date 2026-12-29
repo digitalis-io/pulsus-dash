@@ -57,7 +57,7 @@ export async function inspectorSheet(s: Script, o: SheetSteps): Promise<void> {
   // and the later steps of this part no longer find them where they expect).
   const alertWindow = page.getByRole('dialog', { name: /^New alert · / });
   const refusal = sheet.locator('[data-action-refusal]');
-  if (path.includes('/explore/')) {
+  if (path.includes('/query/')) {
     await s.focus('button "Create alert"');
     await expect(sheet.getByRole('button', { name: 'Create alert' })).not.toHaveAttribute(
       'aria-disabled',
@@ -82,8 +82,8 @@ export async function inspectorSheet(s: Script, o: SheetSteps): Promise<void> {
   // The stub's first series is {__name__="stub_metric", series="0"}: one Label filter chip, Explore
   // on the same query with f=series=0 (T25 §4.3, #193).
   const before = page.url();
-  await s.on('link "Filter Explore by series=0"');
-  await expect.poll(() => s.path()).toBe('/t/demo/explore/metrics');
+  await s.on('link "Filter the query by series=0"');
+  await expect.poll(() => s.path()).toBe('/t/demo/query/promql');
   expect(s.search()['f']).toBe('series=0');
   // On Explore, Back (not a reload) returns to the page, which keeps its toolbars' roving tab
   // stops; a board's `open` loads the board again anyway.

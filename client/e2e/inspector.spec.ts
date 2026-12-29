@@ -134,7 +134,7 @@ test.describe('e2e:inspector (fake)', () => {
 
     // Explore › Metrics: no Explore chip.
     await page.goto(
-      `/t/demo/explore/metrics?from=${e(iso(K_FROM))}&to=${e(iso(K_TO))}&refresh=off&q=${e(P99)}&vis=line`,
+      `/t/demo/query/promql?from=${e(iso(K_FROM))}&to=${e(iso(K_TO))}&refresh=off&q=${e(P99)}&vis=line`,
     );
     const frame = page.locator('[data-chart-frame][data-frame-ready="true"]');
     await frame.waitFor();
@@ -160,12 +160,12 @@ test.describe('e2e:inspector (fake)', () => {
     await expect(current(page).locator('[data-pivot="explore"]')).toHaveCount(0);
     await expect(current(page).locator('[data-pivot="logs"]')).toHaveAttribute(
       'href',
-      /explore\/logs/,
+      /query\/logql/,
     );
 
     // Explore › Logs: a row click.
     await page.goto(
-      `/t/demo/explore/logs?from=${e(iso(K_FROM))}&to=${e(iso(K_TO))}&refresh=off&q=${e('{service_name="checkout"}')}`,
+      `/t/demo/query/logql?from=${e(iso(K_FROM))}&to=${e(iso(K_TO))}&refresh=off&q=${e('{service_name="checkout"}')}`,
     );
     const first = page.locator('[data-log-row]').first();
     await first.click();
@@ -258,13 +258,13 @@ test.describe('e2e:inspector (fake)', () => {
         const logs = current(page).locator('a[data-pivot="logs"]');
         const href = (await logs.getAttribute('href')) ?? '';
         const u = new URL(href, 'http://x');
-        expect(u.pathname).toMatch(/\/explore\/logs$/);
+        expect(u.pathname).toMatch(/\/query\/logql$/);
         expect(u.searchParams.get('from')).toBe('2026-11-19T13:40:30.000Z');
         expect(u.searchParams.get('to')).toBe('2026-11-19T13:42:30.000Z');
         expect(u.searchParams.get('q')).toBe('{service_name="checkout"}');
         // Plain click navigates in place; Back restores the board.
         await logs.click();
-        await expect(page).toHaveURL(/\/explore\/logs\?/);
+        await expect(page).toHaveURL(/\/query\/logql\?/);
         await page.goBack();
         await expect(page).toHaveURL(boardUrlNow);
         // Shift-click navigates in place too.
@@ -272,7 +272,7 @@ test.describe('e2e:inspector (fake)', () => {
         await current(page)
           .locator('a[data-pivot="logs"]')
           .click({ modifiers: ['Shift'] });
-        await expect(page).toHaveURL(/\/explore\/logs\?/);
+        await expect(page).toHaveURL(/\/query\/logql\?/);
         await page.goBack();
         // Ctrl-click opens a new page with the same href.
         await inspectP(page);
@@ -396,9 +396,9 @@ test.describe('e2e:inspector (fake)', () => {
           'Collapse Inspector',
           'Close Inspector',
           'Copy value',
-          'Explore',
+          'Query',
           'Logs ±1 min',
-          'Filter Explore by service_name=checkout',
+          'Filter the query by service_name=checkout',
           'Traces',
           'Profiles',
           'Entity',
@@ -625,7 +625,7 @@ test.describe('e2e:inspector (fake)', () => {
         await expect(explore.locator('xpath=..')).not.toContainText('Filters not applied');
         const exploreHref = (await explore.getAttribute('href')) ?? '';
         await current(page).locator('a[data-pivot="logs"]').click();
-        await expect(page).toHaveURL(/\/explore\/logs\?/);
+        await expect(page).toHaveURL(/\/query\/logql\?/);
         await expect(page.locator('[data-log-row]')).toHaveCount(1);
         await expect(page.locator('[data-log-row]')).toContainText('prod: payment authorisation');
         const sent = await fakeRequests(request, { path: '/api/logs/v1/query_range' });
@@ -636,7 +636,7 @@ test.describe('e2e:inspector (fake)', () => {
         await inspectP(page);
         const beforeExplore = Date.now();
         await current(page).locator('a[data-pivot="explore"]').click();
-        await expect(page).toHaveURL(/\/explore\/metrics\?/);
+        await expect(page).toHaveURL(/\/query\/promql\?/);
         const u = new URL(page.url());
         expect(u.searchParams.get('q')).toBe(P99);
         expect(u.searchParams.getAll('f')).toEqual(['env=prod']);
@@ -780,8 +780,8 @@ test.describe('e2e:inspector (fake)', () => {
  */
 test.describe('e2e:inspector-tenant', () => {
   const PAGES = [
-    ['metrics', '/explore/metrics?from=now-1h&to=now&refresh=off&q=http_requests_total'],
-    ['logs', `/explore/logs?from=now-1h&to=now&refresh=off&q=${e('{service_name="stub"}')}`],
+    ['metrics', '/query/promql?from=now-1h&to=now&refresh=off&q=http_requests_total'],
+    ['logs', `/query/logql?from=now-1h&to=now&refresh=off&q=${e('{service_name="stub"}')}`],
   ] as const;
 
   /** Opens the Inspector on the page's chart (metrics) or its third log line (logs). */
@@ -817,7 +817,7 @@ test.describe('e2e:inspector-tenant', () => {
           history.pushState(null, '', location.href.replace('/t/demo/', '/t/sandbox/'));
           dispatchEvent(new PopStateEvent('popstate'));
         });
-        await expect(page).toHaveURL(/\/t\/sandbox\/explore\//);
+        await expect(page).toHaveURL(/\/t\/sandbox\/query\//);
         await expect(page.locator('a[href^="/t/sandbox/"]').first()).toBeAttached();
         await inspectHere(page, kind);
         const before = (await current(page).locator('[data-inspector-value]').textContent()) ?? '';
@@ -858,7 +858,7 @@ test.describe('e2e:inspector-tenant', () => {
         });
         // Back: the page stays mounted.
         await page.goBack();
-        await expect(page).toHaveURL(/\/t\/demo\/explore\//);
+        await expect(page).toHaveURL(/\/t\/demo\/query\//);
         await expect(
           page.locator('[data-chart-frame][data-frame-ready="true"]').first(),
         ).toBeVisible();

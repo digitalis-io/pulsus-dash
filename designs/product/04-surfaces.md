@@ -63,7 +63,7 @@ Atlas, Release Compare, Journeys) are in 01a; this document describes the shared
 
 Every surface is a page of one web application with the layout of
 [02](02-information-architecture.md) §3.1 ([mockup](../mockups/34-application-layout.svg)). Boards and the
-workbenches are reached from the left navigation sidebar (Boards, Explore); their viewports are chart
+workbenches are reached from the left navigation sidebar (Boards, Query); their viewports are chart
 frames drawn by the chart engine, and by the interim Canvas 2D renderer until the engine lands
 ([ADR-0014](../adr/0014-typescript-react-web-client.md) §3–§4).
 
@@ -549,7 +549,7 @@ and expression `A / B`, the three can be shown overlaid or as small multiples.
 #### SRF-079 — Stable top-k over the visible range
 **MUST** · M-UI1 · Engineer, SRE
 
-On a range chart (a board panel, Explore and the panel editor's preview), a PromQL `topk(k, X)` or
+On a range chart (a board panel, a Query page and the panel editor's preview), a PromQL `topk(k, X)` or
 `bottomk(k, X)` at the top of the query (optionally under `sort`, `sort_desc` or arithmetic with a
 number) MUST select one set of k series over the visible range and draw each in full, instead of
 PromQL's per-step fragments. The set MUST be ranked by a per-query statistic: mean over the range

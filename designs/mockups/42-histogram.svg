@@ -37,9 +37,9 @@ text{font-family:Inter, system-ui, sans-serif;font-variant-numeric:tabular-nums;
 <line x1="0" y1="55.5" x2="240" y2="55.5" stroke="#FFFFFF14"/>
 <rect x="8" y="68" width="224" height="32" rx="6" fill="#191D24"/><rect x="8" y="68" width="2" height="32" fill="#5B9BFF"/>
 <text x="20" y="88" class="s13 ac">▦</text><text x="44" y="88" class="s13 sb">Boards</text>
-<text x="16" y="124" class="s11 mu b">Explore</text>
-<text x="44" y="148" class="s13 mu">⌁</text><text x="64" y="148" class="s13 mu">Metrics</text>
-<text x="44" y="184" class="s13 mu">≡</text><text x="64" y="184" class="s13 mu">Logs</text>
+<text x="16" y="124" class="s11 mu b">Query</text>
+<text x="44" y="148" class="s13 mu">⌁</text><text x="64" y="148" class="s13 mu">PromQL</text>
+<text x="44" y="184" class="s13 mu">≡</text><text x="64" y="184" class="s13 mu">LogQL</text>
 <text x="16" y="220" class="s11 mu b">Starred</text>
 <text x="32" y="244" class="s13 ac">★</text><text x="52" y="244" class="s13 mu">release health</text>
 <text x="16" y="280" class="s11 mu b">Recent</text>

@@ -103,8 +103,8 @@ export function parseSnapshot(yaml: string): string[] {
 const ROUTES: readonly (readonly [RegExp, string])[] = [
   [/^\/t\/[^/]+\/boards$/, '/t/:tenant/boards'],
   [/^\/t\/[^/]+\/board\/[^/]+$/, '/t/:tenant/board/:uid'],
-  [/^\/t\/[^/]+\/explore\/metrics$/, '/t/:tenant/explore/metrics'],
-  [/^\/t\/[^/]+\/explore\/logs$/, '/t/:tenant/explore/logs'],
+  [/^\/t\/[^/]+\/query\/promql$/, '/t/:tenant/query/promql'],
+  [/^\/t\/[^/]+\/query\/logql$/, '/t/:tenant/query/logql'],
   [/^\/t\/[^/]+\/admin$/, '/t/:tenant/admin'],
   [/^\/t\/[^/]+\/alerts\/rules$/, '/t/:tenant/alerts/rules'],
   [/^\/t\/[^/]+\/alerts\/rules\/new$/, '/t/:tenant/alerts/rules/new'],
