@@ -133,6 +133,11 @@ test.describe('e2e:log-page', () => {
       (await page.locator(selector).first().boundingBox())?.y ?? NaN;
     const tools = await topOf('[data-log-stream] [data-compact]');
     expect((await topOf('[data-log-scroller]')) - tools).toBeLessThanOrEqual(80);
+    const height = async () => (await page.locator('[data-compact]').boundingBox())?.height;
+    await page.getByRole('radio', { name: 'Patterns' }).click();
+    await expect(page.getByRole('button', { name: /Baseline$/ })).toBeVisible();
+    expect(await height()).toBeLessThanOrEqual(80);
+    await page.getByRole('radio', { name: 'Lines' }).click();
     await page.getByRole('button', { name: 'Fields', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Fields' });
     const only = sheet.getByRole('button', { name: 'Only status 504' });

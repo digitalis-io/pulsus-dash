@@ -72,25 +72,31 @@ function ShowControl({ p }: { p: LogToolbarPatterns }): JSX.Element {
 export function LogToolbar(p: LogToolbarProps): JSX.Element {
   const pt = p.patterns;
   if (pt?.mode === 'patterns') {
+    const baseline = (
+      <div key="baseline" className={cx(styles['inlineSelect'])}>
+        <Select
+          label={t('logs.patterns.baseline')}
+          value={pt.baseline}
+          options={PATTERN_BASELINES.map((id) => ({ id, label: t(PATTERN_BASELINE_LABEL[id]) }))}
+          onChange={pt.onBaselineChange}
+        />
+      </div>
+    );
+    const sort = (
+      <div key="sort" className={cx(styles['inlineSelect'])}>
+        <Select
+          label={t('logs.patterns.sort')}
+          value={pt.sort}
+          options={PATTERN_SORTS.map((id) => ({ id, label: t(SORT_LABEL[id]) }))}
+          onChange={pt.onSortChange}
+        />
+      </div>
+    );
     return (
-      <div className={cx(styles['toolbar'])}>
+      <div className={cx(styles['toolbar'])} data-compact={p.compact === true ? '' : undefined}>
         <ShowControl p={pt} />
-        <div className={cx(styles['inlineSelect'])}>
-          <Select
-            label={t('logs.patterns.baseline')}
-            value={pt.baseline}
-            options={PATTERN_BASELINES.map((id) => ({ id, label: t(PATTERN_BASELINE_LABEL[id]) }))}
-            onChange={pt.onBaselineChange}
-          />
-        </div>
-        <div className={cx(styles['inlineSelect'])}>
-          <Select
-            label={t('logs.patterns.sort')}
-            value={pt.sort}
-            options={PATTERN_SORTS.map((id) => ({ id, label: t(SORT_LABEL[id]) }))}
-            onChange={pt.onSortChange}
-          />
-        </div>
+        {/* On a phone the short one fits beside Show. */}
+        {p.compact === true ? [sort, baseline] : [baseline, sort]}
       </div>
     );
   }

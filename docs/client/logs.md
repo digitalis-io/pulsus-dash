@@ -196,7 +196,7 @@ the unfiltered list neither loads nor protects, and its input is off.
 ### On a phone
 
 With `compact` (`LogLinesCard` under 700 px) the toolbar is two rows: Show and Display, then Filter lines. The order and Wrap lines are the first items of
-Display. Board panels keep the one toolbar.
+Display. In Patterns Sort is beside Show, and Baseline below. Board panels keep the one toolbar.
 
 ### Filter lines (#288)
 
