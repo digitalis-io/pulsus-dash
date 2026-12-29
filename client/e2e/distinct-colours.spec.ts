@@ -44,12 +44,15 @@ test.describe('e2e:distinct-colours (fake)', () => {
 
   let uid: string | null = null;
   let turned = false;
+  /** One more, whose key goes before the others'. */
+  let more = false;
   test.beforeEach(async ({ page, request }, info) => {
     turned = false;
+    more = false;
     await answerWith(page, () => ({
-      names: NAMES,
+      names: more ? ['nvme', ...NAMES] : NAMES,
       scale: turned ? 2 : 1,
-      keyOf: (i) => `${(i + 1).toString(16).padStart(15, '0')}4`,
+      keyOf: (i) => `${(i + (more ? 0 : 1)).toString(16).padStart(15, '0')}4`,
       turned,
     }));
     uid = await createBoard(request, `Apart ${info.project.name} ${crypto.randomUUID()}`, PANELS);
@@ -71,6 +74,24 @@ test.describe('e2e:distinct-colours (fake)', () => {
         await expect.poll(() => hued(page, panel(page, title), c), title).toBeGreaterThan(40);
     for (const title of ['Line', 'Over time'])
       expect(await inLegend(panel(page, title)), title).toEqual(colours);
+  });
+
+  test('a refresh that brings another series: the chart and its legend have the colours of the new set', async ({
+    page,
+  }) => {
+    const before = await want(page);
+    const after = [...before.slice(1), await token(page, '--series-1')];
+    more = true;
+    await page.getByRole('button', { name: 'Refresh now' }).click();
+    for (const title of ['Line', 'Over time']) {
+      const p = panel(page, title);
+      await expect(p.locator('[data-row-button]').filter({ hasText: 'nvme' })).toBeVisible();
+      await expect.poll(() => inLegend(p), title).toEqual(after);
+      expect(await rowColour(p, 'nvme'), title).toBe(before[0]);
+      await page.mouse.move(2, 2);
+      for (const c of [...before, ...after])
+        await expect.poll(() => hued(page, p, c), title).toBeGreaterThan(40);
+    }
   });
 
   test('a sort, one alone, a refresh in another order and a reload change none', async ({
