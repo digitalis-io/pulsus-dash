@@ -157,10 +157,10 @@ function nextNearest(
   token: ColourToken,
   kind: DataVisKind,
   taken: ReadonlySet<ColourToken>,
-): ColourToken {
   // A trouble in the source never comes to read as less, nor as more than one step worse; another never as trouble.
   // Our colour says how bad it is only where the source's doesn't.
-  const bad = badness(source) ?? Math.max(0, readsAs(token));
+  bad = badness(source) ?? Math.max(0, readsAs(token)),
+): ColourToken {
   const fits = (as: number): boolean => (bad > 0 ? as >= bad && as <= bad + 1 : as <= 0);
   const free = tokensOf(kind).filter((t) => !taken.has(t) && fits(readsAs(t)));
   const rgb = channels(source.trim().toLowerCase());
@@ -222,6 +222,43 @@ export function apartColours(reads: readonly Read[], kind: DataVisKind): Read[] 
       ? r
       : { ...r, set: { ...r.set, colour: { mode: 'fixed', token } } };
   });
+}
+
+/** The green of ours, which reads as healthy. */
+const HEALTHY: ColourToken = 'series-3';
+
+/**
+ * The colours of value mappings that stand for no state, each as one of ours that nobody reads as trouble or as healthy
+ * (T22-023), and told apart from each other and from `own`, the colours of the panel's series.
+ */
+export function mappedTokens(
+  sources: readonly string[],
+  own: readonly { readonly token: ColourToken; readonly source: string }[],
+): ReadonlyMap<string, ColourToken> {
+  const as = (source: string, name: string, token: ColourToken): Read => ({
+    match: { by: 'name', name },
+    set: { colour: { mode: 'fixed', token } },
+    source,
+  });
+  const near = sources.map((s, i) => {
+    const token = nearColour(s);
+    const from = token === null || token === 'none' ? 'series-1' : token;
+    return as(s, `mapped ${String(i)}`, nextNearest(s, from, 'stat', new Set([HEALTHY]), 0));
+  });
+  // The series first, which have theirs already. One of a colour that no mapping can have is in nobody's way.
+  const calm = own.filter((x) => x.token !== HEALTHY && tokensOf('stat').includes(x.token));
+  const before = [
+    ...calm.map((x, i) => as(x.source, `series ${String(i)}`, x.token)),
+    as('healthy', 'healthy', HEALTHY),
+  ];
+  return new Map(
+    apartColours([...before, ...near], 'stat')
+      .slice(before.length)
+      .flatMap(({ source, set: { colour } }) => {
+        const token = colour?.token;
+        return source === undefined || token === undefined ? [] : [[source, token] as const];
+      }),
+  );
 }
 
 /** `r` without its colour. */

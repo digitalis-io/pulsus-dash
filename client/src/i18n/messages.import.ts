@@ -59,7 +59,12 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   unitTime: 'The unit {unit} doesn’t exist here, so the raw number is shown instead of a time',
   decimals: 'The number of decimals ({decimals}) is not kept on this kind',
   noValue: 'The text for no data is not kept on this kind: {text}',
-  mappings: 'The source shows texts for some values ({count}); here the numbers are shown',
+  mappings:
+    'The source shows texts or colours for some values that are not kept here, or not for the same values ({count})',
+  mappedState: 'Values that the source shows in another colour or state: {what}',
+  mappedLabels:
+    'In the source the texts for values are for labels that read like them too; here those labels keep their own text: {what}',
+  mappedLook: 'Not kept of the texts for values: {what}',
   fixedColour: 'Colours of its own are not kept',
   colourByValue: 'Colours by value are not kept ({mode})',
   thresholdColours: 'A colour that stands for no state counts as healthy',
@@ -76,6 +81,8 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   thresholdsRange: 'The thresholds were left out: a value is out of range',
   thresholdZero: 'A threshold at 0 is just below 0 here: tiny negative values may be missed',
   thresholdBand: 'The band of a threshold may be drawn up to its edge',
+  thresholdsMapped:
+    'The thresholds became colours for ranges of values; an infinite value has none of them',
   rightPlain:
     'A series on the right axis is a plain line here, without the fill, points or dashes of the others',
   coloursShared: '{count} colours of the source share {tokens} of ours',
@@ -268,10 +275,13 @@ export function noteText(n: {
   // A report of a newer version may have codes that this one doesn't know.
   const known = Object.hasOwn(importMessages, n.code);
   const text = known ? importMessages[n.code] : `Something differs from the file (${n.code})`;
-  return text.replace(/\{(\w+)\}/g, (whole, k: string) => {
+  const said = text.replace(/\{(\w+)\}/g, (whole, k: string) => {
     const v = n.args?.[k];
     return v === undefined ? whole : inWords(n.code, k, v);
   });
+  // Reports of converters before 14 have the number of mappings alone.
+  const what = n.code === 'mappings' ? n.args?.['what'] : undefined;
+  return what === undefined ? said : `${said}: ${String(what)}`;
 }
 
 /** Why a file can't be read. */

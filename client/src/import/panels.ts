@@ -4,6 +4,7 @@
  */
 import type {
   FieldConfig,
+  FieldDefaults,
   FieldOverride,
   DataPanelSpec,
   DataVisKind,
@@ -85,7 +86,14 @@ import {
   type SourceTypes,
 } from './sources';
 import { tablePlan } from './tables';
-import { fieldThresholds, oneColour, type ThresholdResult } from './thresholds';
+import { isPale, mappingsIn, mapsColour, needsRanges } from './mappings';
+import {
+  colourSteps,
+  fieldThresholds,
+  listSteps,
+  oneColour,
+  type ThresholdResult,
+} from './thresholds';
 
 export interface PanelContext {
   readonly plans: VarPlans;
@@ -611,6 +619,23 @@ function plainOnRight(options: Options, vis: Pick<PanelVis, 'unit' | 'fields'>):
   });
 }
 
+const overrideMaps = (o: unknown): readonly unknown[] => mappingsIn(list(o, 'properties')) ?? [];
+
+/** What is still said of thresholds that are written as value mappings. */
+function rangedSteps(
+  { codes }: ThresholdResult,
+  steps: readonly { readonly colour: string }[],
+): ThresholdResult {
+  const pale = steps.some((s) => isPale(s.colour));
+  return {
+    codes: [
+      'thresholdsMapped',
+      ...codes.filter((c) => c === 'thresholdsPercent' || c === 'thresholdsAssumed'),
+      ...(pale ? (['fixedColour'] as const) : []),
+    ],
+  };
+}
+
 const minRows = (kind: string): number => (['stat', 'text', 'gauge'].includes(kind) ? 2 : 3);
 
 /** The members of a panel but those that are only read by people. */
@@ -1121,12 +1146,22 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     return parts.map((part) => {
       const options = plan.part(part.sources);
       const columns = [...(f.vis.fields?.overrides ?? []), ...plan.overrides(part.sources)];
-      if (columns.length > MAX_FIELD_OVERRIDES)
-        n.all.push(note('overridesCut', p.at, { count: columns.length - MAX_FIELD_OVERRIDES }));
-      const { defaults } = f.vis.fields ?? {};
+      const over = columns.splice(MAX_FIELD_OVERRIDES);
+      if (over.length > 0) n.all.push(note('overridesCut', p.at, { count: over.length }));
+      // Mappings of a column that lost its own would say of its values what the source doesn't.
+      const known1 = !over.some((o) => o.set.mappings !== undefined);
+      if (!known1 && plan.mappings !== undefined)
+        n.say('mappings', {
+          count: plan.mappings.length,
+          what: 'all of the table’s, since columns lost their own',
+        });
+      const defaults: FieldDefaults = {
+        ...f.vis.fields?.defaults,
+        ...(plan.mappings === undefined || !known1 ? {} : { mappings: [...plan.mappings] }),
+      };
       const fields: FieldConfig = {
-        ...(defaults === undefined ? {} : { defaults }),
-        ...(columns.length === 0 ? {} : { overrides: columns.slice(0, MAX_FIELD_OVERRIDES) }),
+        ...(Object.keys(defaults).length === 0 ? {} : { defaults }),
+        ...(columns.length === 0 ? {} : { overrides: columns }),
       };
       const legend = part.refs.length === 1 ? part.refs[0]?.legendFormat : undefined;
       const vis: DataPanelSpec['vis'] = {
@@ -1231,7 +1266,13 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
         : hueless && !coloursSome(rec(raw, 'fieldConfig'))
           ? step
           : fixedColourOf(own(defaults, 'color'));
-    const plain = said !== null && nearColour(said) === 'none';
+    // A value mapping's colour shows on one all the same.
+    const paintsSome =
+      !uncoloured &&
+      [list(defaults, 'mappings'), ...list(raw, 'fieldConfig', 'overrides').map(overrideMaps)].some(
+        mapsColour,
+      );
+    const plain = said !== null && nearColour(said) === 'none' && !paintsSome;
     const paints = as !== 'stat' || (!plain && !uncoloured);
     /** The steps that colour the tiles; there they aren't in force under a colour of its own. */
     const tileSteps: ThresholdResult | null =
@@ -1240,6 +1281,11 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
         : coloured
           ? own1
           : null;
+    /** The steps in the source's colours. */
+    const inSource =
+      m.old === 'singlestat'
+        ? listSteps(text(raw, 'thresholds'), list(raw, 'colors'))
+        : colourSteps(defaults);
     const field = importFieldConfig(
       fieldsOf(to),
       as,
@@ -1251,6 +1297,10 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
         none: plain || tileSteps?.thresholds !== undefined,
         step: hueless ? null : step,
         named: part.refs.every((r) => r.legendFormat !== undefined),
+        plain: as === 'stat' && uncoloured,
+        thresholds: tileSteps?.thresholds,
+        steps: coloured && !uncoloured ? inSource : [],
+        ranges: as === 'stat' && tileSteps !== null && needsRanges(inSource, tileSteps.codes),
       },
     );
     to.all.push(...field.notes);
@@ -1290,7 +1340,14 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
           options.colourMode = 'none';
           if (text(raw, 'options', 'colorMode').startsWith('background'))
             to.say('lineOption', { what: `color ${mode || 'thresholds'} ${said}` });
-        }
+        } else if (
+          said !== null &&
+          nearColour(said) === 'none' &&
+          mode !== 'thresholds' &&
+          mode !== ''
+        )
+          // Its figures would hide the colours of its mappings.
+          to.say('lineOption', { what: `color ${mode} ${said}` });
         break;
       case 'gauge':
         options = gaugeOptions(raw, instant, to);
@@ -1344,7 +1401,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       );
       if (table) to.say('tableRows');
     }
-    if (tileSteps !== null) steps = tileSteps;
+    if (tileSteps !== null) steps = field.ranged ? rangedSteps(tileSteps, inSource) : tileSteps;
     // The one step's colour is the panel's own now.
     const kept = step !== null && field.vis.fields?.defaults?.colour !== undefined;
     for (const code of steps.codes) if (!kept || code !== 'fixedColour') to.say(code);
@@ -1353,7 +1410,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     const bounded = (field.vis.fields?.overrides ?? []).filter(
       (o) => (coloured || as === 'line') && (o.set.min !== undefined || o.set.max !== undefined),
     );
-    if (shares && bounded.length > 0 && steps.thresholds !== undefined)
+    if (shares && bounded.length > 0 && (field.ranged || steps.thresholds !== undefined))
       to.say('overrideValues', {
         count: bounded.length,
         what: 'thresholds in percent of its own limits',
