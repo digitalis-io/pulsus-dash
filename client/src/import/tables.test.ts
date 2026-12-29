@@ -637,4 +637,21 @@ describe('value mappings of columns', () => {
     expect(r.mappings).toEqual([down]);
     expect(r.codes).toEqual(expect.arrayContaining(['overrideMatcher', 'mappings']));
   });
+
+  it('an old style: the texts of its type alone', () => {
+    const style = (mappingType: number) => ({
+      styles: [
+        {
+          pattern: 'Value',
+          type: 'string',
+          mappingType,
+          valueMaps: [{ value: '1', text: 'up' }],
+          rangeMaps: [{ from: '2', to: '3', text: 'some' }],
+        },
+      ],
+    });
+    const of = (n: number) => setOf(run(style(n), [q('A', ['a'])]), 'Value')?.mappings;
+    expect(of(1)).toEqual([{ match: { kind: 'value', value: 1 }, text: 'up' }]);
+    expect(of(2)).toEqual([{ match: { kind: 'range', gte: 2, lte: 3 }, text: 'some' }]);
+  });
 });

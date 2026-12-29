@@ -361,7 +361,8 @@ function oldStyles(raw: Rec): Override[] {
       if (text(s, 'alias') !== '' && text(s, 'alias') !== pattern)
         add('displayName', own(s, 'alias'));
       if (type === 'string') {
-        const maps = [...list(s, 'valueMaps'), ...list(s, 'rangeMaps')];
+        // Its editor keeps the list of the other type.
+        const maps = list(s, number(s, 'mappingType') === 2 ? 'rangeMaps' : 'valueMaps');
         const named = maps.filter((m) => text(m, 'text') !== '');
         if (named.length > 0) add('mappings', named);
         if (typeof own(s, 'colorMode') === 'string') add('thresholds', {});

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-12-29 |
+| **Version** | 1.14-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md), [ADR-0096](../adr/0096-mapped-texts-in-the-format-looks-on-the-marks.md) |
 | **Source draft** | plans (not tracked) |
@@ -239,7 +239,7 @@ back when the kind returns; saving drops it.
 | colour fixed / named / hex | the series token nearest in hue (OKLab, either theme), for one that is surely healthy in the source among those that don't read as trouble; the names of one token in one anchored pattern; white, grey and black: none. Several colours of a panel's file that are one of ours: the first keeps it, or of a token that reads as trouble the worst in the source, and each other takes the nearest one free, while there is one. One that means trouble in the source takes only one that reads as at least as bad and at most one step worse (a yellow: olive or ochre, never coral), any other none that reads as trouble; else, and where more overrides than fit would come of it, they share. A colour for a name that surely no series of the panel can have (every shown query's legend text is plain or has fixed parts, and nothing can rename a series) takes no token and is neither written nor said; where that isn't sure, it counts as any other | how many colours of the source share one of ours; one without a hue; on tiles under thresholds; red, orange and yellow on a stat; an override back on thresholds, or mappings with a colour: no colour for their fields, the states lost (approximated); colours cut over 32 (approximated) |
 | colour palette-classic, thresholds, scheme gradients | `palette`, `thresholds`, nearest `scheme` | the scheme used |
 | thresholds absolute / percentage | `vis.thresholds`, by the rules below; percentage → values when min and max are known or the unit is a percent, until `mode` percent (F-2) | a colour without a state; an edge of 0; steps left out |
-| mappings value / range / regex / special | T28-005 kinds; null and NaN the no-value text | icons; groups of a pattern; `true` and `false` |
+| mappings value / range / regex / special | T28-005 kinds, by the rules below; null the no-value text; `empty`, `true` and `false` as texts of a label column | icons; groups of a pattern; NaN alone; a colour without a hue; labels that read like a number |
 | links | `links` (unsafe scheme dropped) | "link removed: scheme" |
 | custom.* (time series style) | T27 keys (T27 §4.5) | — |
 | custom.* of one series (line) | the override's `style` (v34) by the same mapping, a default written out; a group of its own where the source stacks apart: another draw style or shape, or below zero in percent | what v34 has no key for; into or out of a percent stack; a threshold below zero beside a mirrored series |
@@ -254,7 +254,17 @@ back when the kind returns; saving drops it.
 - States that only get worse with the value: `above`, the same steps. States that only get better: `below`, each at the largest
   double under its upper edge, labelled `< edge`; for an edge of 0, −1e-9, noted.
 - Neither: the steps of one direction if they give no healthy value a state, noted; else none.
-- Of steps with one value the last wins. The strict `gt` and `lt` of old graphs are the next double up and down.
+- **On a stat, what these can't say becomes ranges** (#423): a hue that is no state among the steps, an edge at 0, or neither rising nor falling. One mapping `[step, next step)` for each step with a hue, after the file's own
+  mappings in every list, and no `vis.thresholds`. A mapping of the file without a colour gets that of its step. Where one spans two steps, a list would be over 32, or an override has a colour or steps of its own, the rules above hold.
+- Of steps with one value the last wins, and one that it covers is not noted. The strict `gt` and `lt` of old graphs are the next double up and down.
+
+**Value mappings (#423).** In both the first one that takes a value counts. **No mapping of a file may make a value look healthier than in the source**, nor a harmless one like trouble.
+- A mapping without a place here MUST NOT leave its values to a later one: ranges are cut round it, and a pattern after it goes too. Each is noted (approximated), and with a colour its fields get none of their own.
+- Colours: green ok, yellow watch, orange degraded, red failing, in every shade. Another hue takes the nearest of the series colours that nobody reads as trouble or as healthy (0, 3, 4, 6), told apart as ADR-0095 says. White, grey and black: none.
+- A state by thresholds that the source's colour hides and ours doesn't (T28-005) is noted, approximated.
+- An override whose list can't be placed takes away the lists that it may replace.
+- In a table the defaults' mappings of numbers leave labels alone (T28-005): noted once, approximated, unless no label column can show them. So is a pattern that takes an empty label.
+- Where the source draws no colour (a figure in the text's colour, a cell of type Auto), the mapping has none.
 
 Units: `none` → `none`; `short` → `count` (both abbreviate); `bytes` → `bytes`; `decbytes` → `bytesSI`; `bits` → `bitsIEC`; `decbits` →
 `bits`; `s`, `ms`, `µs`, `ns` → the time ids; `percent`, `percentunit`; `reqps` → `reqPerSecond`; `ops`,
@@ -471,3 +481,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.11-rc | 2026-12-29 | #888: T28-004 the others settle round a chosen colour; §4.3 colours of a file that are one of ours are told apart (ADR-0095) |
 | 1.12-rc | 2026-12-29 | #888: T28-009, §4.3 a colour for a name that no series of the panel can have takes none of ours |
 | 1.13-rc | 2026-12-29 | #423 part B1: T28-005 rewritten: kinds of match, what is never matched, what wins over what, the panel's verdict, the exception to "refuse, never ignore"; no icon, pattern groups, true or false; the conflict row goes; §6 v43 and its rules; §10 F3, F4; ADR-0096; no pattern takes an empty text, and the defaults' mappings about numbers leave text columns alone |
+| 1.14-rc | 2026-12-29 | #423 part B2: §4.3 value mappings of a file, what is lost never leaves its values to a later one; a stat's steps that thresholds can't say as ranges |
