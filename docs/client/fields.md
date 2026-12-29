@@ -218,6 +218,23 @@ What is easy to get wrong:
 - **A line** has the texts and no colour. The engine in WebAssembly gets neither.
 - **A board of a newer version** ([`newer.ts`](boards.md)): an unknown colour is Unknown; a match that nobody knows ends the list, and nothing is judged then.
 
+## The mappings editor
+
+`pages/board/MappingsField.tsx` (#423; T28 §4.2) edits one list. It is in three places: the panel editor's section Mappings (`MappingsSection.tsx`, `defaults.mappings`), an
+override's card (`FieldsSection.tsx`), and the popover of a table column's **Values…** ([Tables](tables.md#setting-them-in-the-editor)). What it knows is in pure modules:
+
+| Module | What |
+|---|---|
+| `boards/mappingText.ts` | `parseMatch(text, texts)` and `matchText(match)`: what is typed under When, both ways. `parseMatch(matchText(m), true)` is `m` for every valid match. What looks like a number or a range and is neither is refused, not taken for a text; quotes make it one. `texts` is false where no value can be a text |
+| `boards/mappingRows.ts` | The rows: what is typed beside the last valid mapping (`stored`), which stays in force. Only the last row can have none; `withEmpty` adds it, up to 32 mappings. `reconcileRows` takes in a list changed from outside |
+| `boards/mappingNotes.ts` | What a list is warned about: `takenBy`, `healthyOver`, `meanGap`, `rangeGap`; `readsOf`, how a number reads without a mapping; `mapsElsewhere`, whether others apply until there is one here |
+| `boards/fieldValues.ts` | `valuesOfView` and `valuesOfTable`: the preview's values by field, by reference; `valuesNow`: the six most frequent, none of more than twelve different ones. They are the raw numbers, never their rounded texts |
+
+- **An emptied list** is removed, or is `[]` where the defaults or an earlier card would otherwise come back in its place.
+- **Nothing moves with the focus**: how a number reads fades in on the colours' line, so a press on another row hits what it was aimed at.
+- **A mapping of a newer version** (an unknown kind of match or role of colour, `isNewer`) shows as such, can be moved and removed, and is stored as it was; `propError` doesn't judge it. Unknown members beside a known match stay too.
+- **The colours** (`MappingColour.tsx`) have the states worst first, so that Failing is one arrow from No colour.
+
 ## Formats on every surface
 
 A field's value text is `formatField(v, format, missing)`: a missing value (no sample, `NaN`) is
@@ -383,6 +400,8 @@ client (`fields.parity.test.ts`, `fields.test.ts`), the server (`TestRegexCorpus
 | `unit:series-colour`, `unit:legend-swatch`, `unit:board-spec-colour`, `unit:series-colour-engine` | `boards/seriesColour.test.ts`, `pages/board/LegendSwatch.test.tsx`, `boards/spec.test.ts` and `server/internal/spec/colour_test.go` with the `colour-v42-*` rows of `invalid.json`, `dash-scene/tests/mixed.rs` |
 | `e2e:series-colour`, `golden:series-colour` | `e2e/series-colour.spec.ts`, `e2e/golden-series-colour.spec.ts` (Chromium) |
 | `unit:number-format` | the zero time with decimals in `i18n/format.test.ts` and `dash-units` |
+| `unit:mapping-text`, `unit:mapping-rows`, `unit:mapping-notes`, `unit:field-values` | `boards/mappingText.test.ts` (10,000 random matches there and back), `boards/mappingRows.test.ts`, `boards/mappingNotes.test.ts`, `boards/fieldValues.test.ts` |
+| `unit:mappings-editor`, `unit:mappings-section`, `e2e:mappings-editor` | `pages/board/MappingsField.test.tsx`, `pages/board/MappingsSection.test.tsx`, `e2e/mappings-editor.spec.ts` (Chromium) |
 | `bench:field-resolve` | `vis/fields.bench.test.ts` (1 000 fields × 32 overrides, median ≤ 2 ms main-thread CPU time per call; the Vitest `perf` project). The steady state is measured (`src/test/steady.ts`): up to 10 rounds of 9 samples, each the mean of a batch of 10 calls, and the best round's median counts; a slower resolver is slower in every round, so it still fails. Once more with a `style` in a third of the overrides |
 | `e2e:panel-field-overrides` | `e2e/board-field-overrides.spec.ts` (Chromium); its style case also in the engine suite, on each engine tier |
 | `e2e:panel-fields-editor`, `golden:panel-fields-editor` | `e2e/panel-fields-editor.spec.ts`, `e2e/golden-panel-fields-editor.spec.ts` (Chromium); the unit tests `boards/fieldsEditor.test.ts`, `boards/heldFields.test.ts`, `pages/board/FieldsSection.test.tsx`, `pages/board/FieldsSection.style.test.tsx`, `pages/board/PanelEditorFields.test.tsx` |

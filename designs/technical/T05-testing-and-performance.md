@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.230-rc · 2026-12-29 |
+| **Version** | 1.231-rc · 2026-12-29 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1768,6 +1768,7 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `e2e:board-legend-beside` | [T22-019](T22-value-categorical-and-table-panels.md#t22-019--list-legend-and-table-legend) (#888; `client/e2e/legend-beside.spec.ts`): the table and a list with values at the right, on the renderer of the build: at rest, hovered, after a refresh with longer values and one series more, the chart's box and each column's width are the same; the name's 120 px; sorting and selecting by keyboard; full screen; a 390 px screen; the editor's note, saved and reloaded; axe in both themes | PR | yes |
 | `e2e:series-colour`, `golden:series-colour` | [T28](T28-field-configuration-and-import.md) T28-004 (#888; `client/e2e/series-colour.spec.ts`, `golden-series-colour.spec.ts`): from the legend by pointer, touch and keyboard, saved and reloaded as one override; the swatch's button is topmost and 24 px, and nothing moves between View and Edit mode; the picker, a chart with dashes, points and bars, tiles, bars and a pie in both themes, on the renderer of the build | PR (Chromium) | yes |
 | `e2e:field-mappings` | [T28](T28-field-configuration-and-import.md) T28-005 (#423; `client/e2e/field-mappings.spec.ts`): a saved board with a stat and a table with mappings: texts, glyphs, the panel's chip, the tooltip and the CSV; at 390 px; axe | PR (Chromium) | yes |
+| `e2e:mappings-editor` | [T28](T28-field-configuration-and-import.md) §4.2 (#423; `client/e2e/mappings-editor.spec.ts`): "0 is DOWN in red" in under ten keys, moved, saved and reloaded; a table column from its header; on a phone by touch, with targets of 36 px; axe in both themes | PR (Chromium) | yes |
 | `e2e:pie-rest` | T22 §4.2 (#423; `client/e2e/field-mappings.spec.ts`): pies with thin slices, with long mapped texts and without, in cells of two heights and of under 200 px to over 500 px, grown and shrunk: one layout over 20 frames at every width | PR (Chromium) | yes |
 | `e2e:table-columns` | T22-024 to T22-026, [T28](T28-field-configuration-and-import.md) §4.2 (#888, Chromium): by keyboard, `Name and format…` gives a joined column a name and a unit, its header's menu another a date; one override each, saved and reloaded; sort, filter and hidden columns go by the id; the CSV has the names and the raw numbers | PR |
 | `e2e:table-grid` | VIZ-043: 10⁶ rows reach the end; a sort leaves no main-thread task over 16 ms | PR |
@@ -2138,6 +2139,7 @@ Meta-testing:
 | 1.227-rc | 2026-12-29 | #888: §7.1 adds `unit:distinct-colours` and `e2e:distinct-colours` |
 | 1.228-rc | 2026-12-29 | §7.1 the tests of the ids that callers choose |
 | 1.229-rc | 2026-12-29 | §7.1 adds `unit:logql-reader`, `prop:logql-reader` and `bench:logql-reader` |
+| 1.231-rc | 2026-12-29 | #423 part C: §7.1 adds `e2e:mappings-editor` |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |
 | 1.223-rc | 2026-12-28 | #60 access tokens part B: §7.1 adds `itest:token-feed-places`, `itest:me-tokens`, `itest:service-accounts-api`, `itest:own-password`, `itest:stolen-session-waits`, `itest:password-reset-told`, `itest:stolen-session-guesses` and `itest:password-changed-meanwhile` |
