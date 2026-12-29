@@ -836,11 +836,11 @@ export function boardSteps(s: Script) {
         };
         await copied();
         await swatches({ n: ' #2' });
-        await s.on('button "Full screen: Edge p99 by region (copy)"');
+        await s.on('button "Full screen: Edge p99 by region (copy)"', 'Enter', { max: 160 });
         await swatches();
         await s.drain('b-3 copy full screen', async () => {
           await copied();
-          await s.on('button "Full screen: Edge p99 by region (copy)"');
+          await s.on('button "Full screen: Edge p99 by region (copy)"', 'Enter', { max: 160 });
         });
         await s.drain(
           'b-3 copy of the renamed panel',
