@@ -210,6 +210,21 @@ describe('unit:stat-wall', () => {
     }
   });
 
+  it('under its name a problem keeps its value too, nearer to the edges', () => {
+    // Tiles of 63 px: "12.4 d" and its glyph are 56 px at the harness's 7 px a character.
+    const all = tiles(8, (i) => ({
+      name: 'abcdefgh'.charAt(i).repeat(6),
+      value: 10.4 + i,
+      ...(i === 7 ? { state: 'watch' } : {}),
+    }));
+    const x = show(all, 536, 57, { unit: { kind: 'suffix', suffix: 'd' } });
+    const texts = x.layer().calls('fillText');
+    expect(texts.map((o) => o.args[0])).toEqual(expect.arrayContaining(['aaaaaa', '◐']));
+    const last = texts.at(-1);
+    expect(last?.args[0]).toMatch(/^17/);
+    expect(Number(last?.args[1]) + 7 * String(last?.args[0]).length).toBeLessThanOrEqual(533);
+  });
+
   it('cells with room have the glyph of a problem', () => {
     const x = show(
       tiles(24, (i) => (i === 6 ? { state: 'watch' } : {})),

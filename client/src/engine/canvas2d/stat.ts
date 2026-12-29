@@ -452,7 +452,8 @@ function drawTile(
   const state = glyphState(x);
   const glyph = state === null ? null : StateColours[state].glyph;
   const mapped = mode === 'name' ? null : mappedOf(spec, x);
-  const gap = low ? LOW_GAP : ' ';
+  let gap = low ? LOW_GAP : ' ';
+  let near = padX;
   let main =
     mode === 'name'
       ? x.name
@@ -463,13 +464,23 @@ function drawTile(
     // Beside its glyph a value can be too wide where the others fit: then a shorter one, else the glyph alone.
     const f = formatOf(spec.fieldFormat, x.key, spec.unit);
     const short = smallValueText(spec, x.key, x.value);
-    main =
-      [main, short, formatField(x.value, { ...f, decimals: 1 }), short.replace(' %', '%')].find(
-        (v) => ctx.measureText(`${glyph}${gap}${v}`).width <= room,
-      ) ?? '';
+    const forms = [
+      main,
+      short,
+      formatField(x.value, { ...f, decimals: 1 }),
+      short.replace(' %', '%'),
+    ];
+    const fitting = (across: number): string =>
+      forms.find((v) => ctx.measureText(`${glyph}${gap}${v}`).width <= across) ?? '';
+    main = fitting(room);
+    if (main === '' && text === 'stack') {
+      // Under its name too it comes as near to the edges as a value alone does, before it goes.
+      [gap, near] = [LOW_GAP, LOW_PAD];
+      main = fitting(r.width - 2 * near);
+    }
   }
   // Beside its name a value has the name's own distance.
-  let side = mapped === null || text === 'beside' ? padX : low ? PAD : MAPPED_PAD;
+  let side = mapped === null || text === 'beside' ? near : low ? PAD : MAPPED_PAD;
   let wide = r.width - 2 * side;
   let px = Math.min(statValuePx(r.height), Math.floor((free - sparkH) / font.lineHeight.tight));
   ctx.font = valueFont(font.size.display);
