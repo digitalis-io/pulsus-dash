@@ -51,6 +51,8 @@ export interface SourceBoard {
   readonly from: string;
   readonly to: string;
   readonly refresh: string;
+  /** The version of the format that it was saved in; null where the file doesn't say. */
+  readonly schema: number | null;
   readonly timeZone: string;
   readonly variables: readonly SourceVariable[];
   readonly groups: readonly SourceGroup[];
@@ -509,6 +511,8 @@ function nestedBoard(r: Reading, s: Rec): SourceBoard {
     from: text(time, 'from'),
     to: text(time, 'to'),
     refresh: text(time, 'autoRefresh'),
+    // This form is of releases that read an open end as open.
+    schema: 42,
     timeZone: text(time, 'timezone'),
     variables: list(s, 'variables').map((v, i) => ({
       raw: nestedVariable(v),
@@ -548,6 +552,7 @@ function classicBoard(r: Reading, d: Rec, base: string): SourceBoard {
     from: when('from'),
     to: when('to'),
     refresh: typeof refresh === 'string' ? refresh : '',
+    schema: number(d, 'schemaVersion'),
     timeZone: text(d, 'timezone'),
     variables: list(d, 'templating', 'list').flatMap((raw, i) => {
       const at = `${base}/templating/list/${String(i)}`;

@@ -575,10 +575,10 @@ describe('quiet settings', () => {
 const DIR = join(import.meta.dirname, '../../../api/fixtures/dashboard-import');
 /**
  * Members of a panel that say nothing about what it shows; the members of the form itself; a lost override, which is
- * named by what it sets; and what is said by a note that is there already.
+ * named by what it sets; the place of a mapping in its editor; and what is said by a note that is there already.
  */
 const NOTHING =
-  /\/(pluginVersion|editorMode|refId|format|matcher|uid|id|kind|group|version)(\/|$)|\/overrides\/\d+\/properties\/\d+\/value\//;
+  /\/(pluginVersion|editorMode|refId|format|matcher|uid|id|kind|group|version)(\/|$)|\/overrides\/\d+\/properties\/\d+\/value\/|\/mappings\/.*\/index$/;
 const SAID = new Set([
   // HTML is not drawn, whatever the mode is.
   'kinds.json/panels/4/options/mode',
@@ -595,6 +595,8 @@ const SAID = new Set([
   // Thresholds that are left out, or are one colour for all.
   'stats.json/panels/3/fieldConfig/defaults/thresholds/mode',
   'stats.json/panels/4/fieldConfig/defaults/thresholds/mode',
+  'mappings.json/panels/4/fieldConfig/defaults/thresholds/mode',
+  'mappings.json/panels/5/fieldConfig/defaults/thresholds/mode',
   // A query runs over time unless it says otherwise.
   'tables.json/panels/5/targets/0/range',
 ]);

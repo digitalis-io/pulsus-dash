@@ -562,15 +562,31 @@
             },
             "vis": {
               "kind": "stat",
-              "thresholds": {
-                "direction": "below",
-                "steps": [
-                  {
-                    "value": -1e-9,
-                    "state": "failing",
-                    "label": "< 0"
-                  }
-                ]
+              "fields": {
+                "defaults": {
+                  "mappings": [
+                    {
+                      "match": {
+                        "kind": "range",
+                        "lt": 0
+                      },
+                      "colour": {
+                        "role": "state",
+                        "state": "failing"
+                      }
+                    },
+                    {
+                      "match": {
+                        "kind": "range",
+                        "gte": 0
+                      },
+                      "colour": {
+                        "role": "state",
+                        "state": "ok"
+                      }
+                    }
+                  ]
+                }
               },
               "options": {
                 "reducer": "mean",
@@ -596,6 +612,43 @@
             },
             "vis": {
               "kind": "stat",
+              "fields": {
+                "defaults": {
+                  "mappings": [
+                    {
+                      "match": {
+                        "kind": "range",
+                        "lt": 1
+                      },
+                      "colour": {
+                        "role": "state",
+                        "state": "ok"
+                      }
+                    },
+                    {
+                      "match": {
+                        "kind": "range",
+                        "gte": 1,
+                        "lt": 2
+                      },
+                      "colour": {
+                        "role": "state",
+                        "state": "watch"
+                      }
+                    },
+                    {
+                      "match": {
+                        "kind": "range",
+                        "gte": 2
+                      },
+                      "colour": {
+                        "role": "state",
+                        "state": "ok"
+                      }
+                    }
+                  ]
+                }
+              },
               "options": {
                 "reducer": "last",
                 "sort": "none",
@@ -652,15 +705,31 @@
             },
             "vis": {
               "kind": "stat",
-              "thresholds": {
-                "direction": "above",
-                "steps": [
-                  {
-                    "value": 80,
-                    "state": "failing",
-                    "label": ""
-                  }
-                ]
+              "fields": {
+                "defaults": {
+                  "mappings": [
+                    {
+                      "match": {
+                        "kind": "range",
+                        "lt": 80
+                      },
+                      "colour": {
+                        "role": "series",
+                        "index": 0
+                      }
+                    },
+                    {
+                      "match": {
+                        "kind": "range",
+                        "gte": 80
+                      },
+                      "colour": {
+                        "role": "state",
+                        "state": "failing"
+                      }
+                    }
+                  ]
+                }
               },
               "options": {
                 "reducer": "last",
@@ -795,8 +864,8 @@
       },
       "report": {
         "verdicts": {
-          "exact": 5,
-          "approximated": 5,
+          "exact": 7,
+          "approximated": 3,
           "missing": 0
         },
         "look": 1,
@@ -830,11 +899,11 @@
             "target": [
               "p3"
             ],
-            "verdict": "approximated",
+            "verdict": "exact",
             "notes": [
               {
-                "code": "thresholdZero",
-                "level": "approximated",
+                "code": "thresholdsMapped",
+                "level": "info",
                 "at": "/panels/2"
               }
             ]
@@ -846,11 +915,11 @@
             "target": [
               "p4"
             ],
-            "verdict": "approximated",
+            "verdict": "exact",
             "notes": [
               {
-                "code": "thresholdsDropped",
-                "level": "approximated",
+                "code": "thresholdsMapped",
+                "level": "info",
                 "at": "/panels/3"
               }
             ]
@@ -883,8 +952,8 @@
                 }
               },
               {
-                "code": "thresholdColours",
-                "level": "approximated",
+                "code": "thresholdsMapped",
+                "level": "info",
                 "at": "/panels/5"
               }
             ]

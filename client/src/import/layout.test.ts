@@ -1,6 +1,7 @@
 /** The grid (#888 M4; VIZ-060). */
 import { describe, expect, it } from 'vitest';
 import { fits, overlaps } from '../boards/layout';
+import { randomInts } from '../test/randomInts';
 import { placeAll, type Placed } from './layout';
 
 const p = (x: number, y: number, w: number, h: number, min = 3, part = 0): Placed => ({
@@ -61,11 +62,8 @@ describe('grid', () => {
   });
 
   it('never lets two overlap and keeps their order', () => {
-    let seed = 7;
-    const rnd = (n: number): number => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed % n;
-    };
+    const rnd = randomInts(7);
+    const seen = new Set<string>();
     for (let k = 0; k < 10_000; k++) {
       const panels: Placed[] = [];
       for (let n = rnd(9); n >= 0; n--) {
@@ -73,6 +71,7 @@ describe('grid', () => {
         const next = p(rnd(25 - w), rnd(30), w, 1 + rnd(12), 2 + rnd(2));
         if (!panels.some((x) => overlaps(x.from, next.from))) panels.push(next);
       }
+      seen.add(JSON.stringify(panels));
       const got = placeAll(panels);
       got.forEach((g, i) => {
         if (!fits(g)) throw new Error(JSON.stringify({ panels, got }));
@@ -95,5 +94,6 @@ describe('grid', () => {
         });
       });
     }
+    expect(seen.size).toBeGreaterThan(9000);
   });
 });
