@@ -6,20 +6,27 @@ import { ApiError } from '../../api/types';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { logFrame } from '../../test/logFrames';
 import {
+  answer,
+  box,
+  chips,
+  enter,
+  grid,
+  open,
+  press,
+  queryOf,
+  type,
+  undoKey,
+} from '../../test/logPageSteps';
+import {
   fieldsAnswer,
   flush,
   installLogsLayout,
   listItems,
   logField,
-  logsUrl,
-  openLogs,
   page,
-  ready,
   rowsOf,
-  scriptedLogsPageApi,
   setDraft,
   textbox,
-  volumeAnswer,
 } from '../../test/logsPageKit';
 
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
@@ -36,56 +43,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-
-type Opened = Awaited<ReturnType<typeof open>>;
-
-/** The page with a scripted API; `answered` with lines, volume and fields. */
-async function open(q: string | undefined, answered = true) {
-  const s = scriptedLogsPageApi();
-  s.api.logLabels = () => Promise.resolve({ values: ['app', 'pod', 'level'] } as never);
-  s.api.logLabelValues = (_t, name) =>
-    Promise.resolve({ values: name === 'app' ? ['a', 'shop'] : [] } as never);
-  const r = openLogs(logsUrl(q), { api: s.api });
-  await ready();
-  const all = { ...s, ...r };
-  if (q !== undefined && answered) await answer(all);
-  return all;
-}
-
-/** Answers the newest read of each kind. */
-async function answer(s: Pick<Opened, 'logs' | 'volume' | 'fields'>, fields = fieldsAnswer()) {
-  const n = s.fields.length;
-  await waitFor(() => {
-    expect(s.logs.length).toBeGreaterThan(0);
-  });
-  await s.logs.at(-1)?.resolve(page(rowsOf(3)));
-  await s.volume.at(-1)?.resolve(volumeAnswer());
-  await waitFor(() => {
-    expect(s.fields.length).toBeGreaterThan(n);
-  });
-  await s.fields.at(-1)?.resolve(fields);
-}
-
-const box = () => screen.getByRole<HTMLInputElement>('combobox', { name: 'Search the logs' });
-const type = (value: string) => {
-  fireEvent.change(box(), { target: { value, selectionStart: value.length } });
-};
-const enter = async () => {
-  fireEvent.keyDown(box(), { key: 'Enter' });
-  await flush();
-};
-const queryOf = (s: Pick<Opened, 'router'>) =>
-  new URLSearchParams(s.router.state.location.search).get('q');
-const press = async (name: string | RegExp, within_: HTMLElement = document.body) => {
-  fireEvent.click(within(within_).getByRole('button', { name }));
-  await flush();
-};
-const grid = () => screen.getByRole('grid', { name: 'Fields and their values' });
-const chips = () => [...document.querySelectorAll('[data-log-chips] li')].map((c) => c.textContent);
-const undoKey = async (o: KeyboardEventInit = {}) => {
-  fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, ...o });
-  await flush();
-};
 
 describe('unit:log-page the box', () => {
   it('makes filters of words and fields, runs them and is empty again', async () => {

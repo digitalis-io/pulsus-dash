@@ -804,6 +804,8 @@ describe('unit:logql-reader edit', () => {
   it('gives a part other values', () => {
     expect(replace('{«a!="1"», b="1"}', '2')).toBe('{a!=«"2"», b="1"}');
     expect(replace('{a="1"} | «b="x"»', 'x', 'y')).toBe('{a="1"} | b«=~"x|y"»');
+    // What is left keeps all its spellings.
+    expect(replace('{a="1"} | «b=~"(?i)x|y"»', 'y')).toBe('{a="1"} | b=~«"(?i)y"»');
     for (const part of [
       '| «b=~"x.*"»',
       '| «b>1.5s»',

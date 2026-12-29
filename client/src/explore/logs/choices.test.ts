@@ -23,6 +23,7 @@ describe('unit:log-page choices', () => {
     expect(placeLabel(labels, '{service_name="a"}')).toBe('app');
     expect(placeLabel(['level', 'zone'], '')).toBe('zone');
     expect(placeLabel(['level'], '')).toBeNull();
+    expect(placeLabel(['detected_level', 'severity', 'zone'], '')).toBe('zone');
   });
 
   it('knows a refusal that a shorter time doesn’t help', () => {

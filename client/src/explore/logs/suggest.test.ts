@@ -94,6 +94,12 @@ describe('unit:log-page suggestions', () => {
     expect(typedAt('a /sta', 6)).toMatchObject({ needle: '/sta' });
   });
 
+  it('takes the whole of a value in quotes, and only the one at the caret', () => {
+    const quoted = 'upstream:"cache refresh done" x';
+    expect(typedAt(quoted, 15)).toMatchObject({ from: 0, to: 29 });
+    expect(typedAt('status:50,404 x', 9)).toMatchObject({ from: 0, to: 9, needle: '50' });
+  });
+
   it('writes values that the box reads back', () => {
     for (const v of ['a b', 'x,y', 'say "hi"', 'C:\\x y', '>5', 'plain', '']) {
       const r = readBox(`upstream:${boxValue(v)}`, KNOWN);
