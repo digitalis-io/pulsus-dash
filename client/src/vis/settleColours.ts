@@ -45,7 +45,7 @@ export function settleColours(
   for (const beyond of [false, true]) {
     const free: Coloured[] = [];
     for (const x of xs) {
-      if ((x.beyond ?? x.byValue ?? false) !== beyond || seen.has(x.key)) continue;
+      if ((x.beyond === true || x.byValue === true) !== beyond || seen.has(x.key)) continue;
       seen.add(x.key);
       const i = fixed(x);
       if (i === null) free.push(x);
