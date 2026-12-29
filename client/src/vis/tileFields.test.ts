@@ -142,7 +142,7 @@ describe('a tile of another unit (T28-003)', () => {
     };
     for (const kind of ['gauge', 'bullet', 'bargauge'] as const) {
       expect(states(drawn(kind, { id: 'percent' })), kind).toEqual({ cpu: 'ok', mem: null });
-      const later = drawn(kind, { id: 'later' } as unknown as PanelUnit);
+      const later = drawn(kind, { id: 'later' });
       expect(states(later), kind).toEqual({ cpu: null, mem: null });
     }
   });
