@@ -69,14 +69,30 @@ export function changeKind(
 ): { readonly vis: Vis; readonly held: HeldFields | null } {
   const { fields, ...other } = vis;
   const thresholds = vis.thresholds ?? held?.thresholds;
-  const rest = thresholds === undefined ? other : { ...other, thresholds };
+  // The limits come back with the percents that are of them, where the panel has none since.
+  const back = vis.thresholds === undefined ? held?.limits : undefined;
+  const { min, max } = { ...back, ...vis.options };
+  const limits = {
+    ...(min === undefined ? {} : { min }),
+    ...(max === undefined ? {} : { max }),
+  };
+  const rest = {
+    ...other,
+    ...(thresholds === undefined ? {} : { thresholds }),
+    ...(back === undefined ? {} : { options: { ...vis.options, ...limits } }),
+  };
   const all = joinFields(fields, held);
   const split = splitFields(kind, all).held;
   return {
     vis: withKind(all === undefined ? rest : { ...rest, fields: all }, kind),
     held:
       thresholds !== undefined && refusesPercent(kind, thresholds)
-        ? { overrides: [], ...split, thresholds }
+        ? {
+            overrides: [],
+            ...split,
+            thresholds,
+            ...(Object.keys(limits).length === 0 ? {} : { limits }),
+          }
         : split,
   };
 }

@@ -398,7 +398,7 @@ has them too ([Tables](tables.md#setting-them-in-the-editor)).
 
 A property is held where the new kind doesn't take it, and also where it doesn't take its **value** (`refusedValues`): a date off a table, a
 colour on a stat that would read as a warning, thresholds in percent on a table. The panel's own in percent are held beside them (`HeldFields.thresholds`) on every kind
-without limits, until one takes them or the panel has others.
+without limits, with the Min and Max that they are of, until one takes them or the panel has others.
 
 `changeKind` (`boards/heldFields.ts`) splits `fields` (`splitFields`) into what the new kind takes and
 the rest. The rest is `held` in the board page's editor state, by panel, set in the same action as the

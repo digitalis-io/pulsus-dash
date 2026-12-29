@@ -140,7 +140,8 @@ test.describe('e2e:own-thresholds (fake)', () => {
       editor.locator('[data-thresholds=""]').getByRole('radio', { name: 'Percent' }),
     ).toBeChecked();
     await editor.getByRole('button', { name: 'Done' }).click();
-    await expect.poll(() => tiles(page, 'Dials')).toEqual(wanted);
+    // The order of the tiles is an option, which a change of kind doesn't keep.
+    await expect.poll(async () => (await tiles(page, 'Dials')).sort()).toEqual([...wanted].sort());
   });
 
   test.describe('on a phone', () => {

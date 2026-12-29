@@ -100,6 +100,15 @@ describe('unit:held-fields', () => {
     const newer = changeKind({ ...line.vis, thresholds: steps(7) }, line.held, 'gauge');
     expect(newer.vis.thresholds).toEqual(steps(7));
     expect(newer.held).toBeNull();
+    // Percents come back with the limits that they are of, unless the panel has others since.
+    const full: Vis = { ...gauge, options: { min: 0, max: 500 } };
+    for (const kind of ['line', 'table', 'barchart'] as const) {
+      const to = changeKind(full, null, kind);
+      expect(to.held?.limits, kind).toEqual({ min: 0, max: 500 });
+      expect(changeKind(to.vis, to.held, 'gauge').vis.options, kind).toEqual({ min: 0, max: 500 });
+      const twice = changeKind(to.vis, to.held, 'line');
+      expect(changeKind(twice.vis, twice.held, 'gauge').vis, kind).toEqual(full);
+    }
     // What is held stays while the overrides are edited.
     const only = changeKind({ kind: 'gauge', thresholds: steps(80, 'percent') }, null, 'line');
     expect(only.held).toEqual({ overrides: [], thresholds: steps(80, 'percent') });
