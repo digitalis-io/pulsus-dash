@@ -80,6 +80,7 @@ import { unitName } from './UnitField';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './FieldsSection.module.css';
 import { hasStates } from '../../vis/mappedLooks';
+import { hasThresholds } from '../../vis/thresholds';
 import { colourNote } from './colourNote';
 import { hasOwnControl, PropControl, propName, usePropEdits } from './FieldControls';
 import { MappingDraftsContext, type Owner } from './mappingDrafts';
@@ -518,7 +519,10 @@ function Card(p: {
                 set={card.set}
                 column={kind === 'table'}
                 {...(id === 'colour'
-                  ? { tokens: tokensOf(vis.kind), note: colourNote(vis, judges.length > 0) }
+                  ? {
+                      tokens: tokensOf(vis.kind),
+                      note: colourNote(vis, judges.length > 0 || hasThresholds(vis, card.set)),
+                    }
                   : {})}
                 {...(kind === 'table' && id === 'displayName'
                   ? { placeholder: only?.shownName ?? '' }

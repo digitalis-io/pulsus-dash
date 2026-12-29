@@ -25,7 +25,13 @@ import { IconButton } from '../../kit/IconButton';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
-import { displayText, inValues, type Thresholds, type ThresholdStep } from '../../vis/thresholds';
+import {
+  displayText,
+  inValues,
+  percentAt,
+  type Thresholds,
+  type ThresholdStep,
+} from '../../vis/thresholds';
 import { useRevealedRows } from './afterFirstFrame';
 import styles from './Board.module.css';
 import { Segmented } from './StyleFields';
@@ -74,6 +80,8 @@ interface RowProps {
   /** Without a label of its own. */
   readonly placeholder: string;
   readonly percent: boolean;
+  /** What a percent under 0 or over 100 is. */
+  readonly outside: string | null;
   readonly readOnly: boolean;
   readonly valueError: string | null;
   readonly stateError: string | null;
@@ -95,7 +103,7 @@ const ThresholdRow = memo(function ThresholdRow(p: RowProps): JSX.Element {
   const local = Number.isNaN(parsed)
     ? t('editor.threshold.valueInvalid')
     : p.percent && (parsed < 0 || parsed > 100)
-      ? fieldMessage('board.thresholds.value.invalid')
+      ? (p.outside ?? fieldMessage('board.thresholds.value.invalid'))
       : inThresholdRange(parsed)
         ? null
         : fieldMessage('board.thresholds.value.range');
@@ -214,6 +222,15 @@ export function ThresholdsField(p: ThresholdsFieldProps): JSX.Element {
     const unit = percent && inForce === at ? PERCENT : p.unit;
     return displayText(inForce, inForce.steps[0] ?? s, unit);
   };
+  // A number that Min and Max don't take in is no percent of them: which number it is, as it may have been typed as one.
+  const outsideOf = ({ value }: ThresholdStep): string | null => {
+    const of = p.percent;
+    if (!percent || typeof of !== 'object' || !(value < 0 || value > 100)) return null;
+    return tp(value > 100 ? 'thresholds.overMax' : 'thresholds.underMin', {
+      percent: String(value),
+      value: formatValue(percentAt(value, of.min, of.max), p.unit),
+    });
+  };
   return (
     <fieldset
       className={cx(styles['thresholds'])}
@@ -273,6 +290,7 @@ export function ThresholdsField(p: ThresholdsFieldProps): JSX.Element {
           step={s}
           placeholder={placeholderOf(s)}
           percent={percent}
+          outside={outsideOf(s)}
           readOnly={p.readOnly}
           valueError={p.errorAt(`/steps/${String(k)}/value`)}
           stateError={p.errorAt(`/steps/${String(k)}/state`)}

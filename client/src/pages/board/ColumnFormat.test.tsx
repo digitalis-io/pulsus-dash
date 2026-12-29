@@ -200,7 +200,7 @@ describe('unit:column-format-editor', () => {
       return el;
     });
     const dialog = await fromMenu(t, preview, 'Last', 'Rename…');
-    await t.user.type(within(dialog).getByRole('textbox', { name: 'Display name' }), 'Load');
+    await t.user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Load');
     await waitFor(() => {
       expect(headerNames(preview)).toContain('Load');
     });

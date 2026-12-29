@@ -35,7 +35,7 @@ export interface HeldOverride {
 export interface HeldFields {
   /** The panel's thresholds in percent, on a kind whose values have no limits (T28-003). */
   readonly thresholds?: Thresholds;
-  /** The panel's limits that those percents are of. */
+  /** The panel's limits that percents held here are of, those or an override's. */
   readonly limits?: { readonly min?: number; readonly max?: number };
   readonly defaults?: FieldDefaults;
   readonly overrides: readonly HeldOverride[];

@@ -130,7 +130,10 @@ export function fitCard(c: FieldCard, kind: PanelVisKind): FieldCard {
   const kept = Object.entries(c.set).filter(
     ([k]) => !isKnown(k) || (taken.includes(k as FieldPropId) && !refused.includes(k)),
   );
-  return kept.length === Object.keys(c.set).length ? c : { ...c, set: Object.fromEntries(kept) };
+  if (kept.length === Object.keys(c.set).length) return c;
+  // Without its value a property is offered again.
+  const rows = c.rows.filter((id) => c.set[id] === undefined || kept.some(([k]) => k === id));
+  return { ...c, set: Object.fromEntries(kept), rows };
 }
 
 /** Whether two lists store the same overrides (whatever the order of their members). */

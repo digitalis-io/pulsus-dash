@@ -69,8 +69,9 @@ export function changeKind(
 ): { readonly vis: Vis; readonly held: HeldFields | null } {
   const { fields, ...other } = vis;
   const thresholds = vis.thresholds ?? held?.thresholds;
-  // The limits come back with the percents that are of them, where the panel has none since.
-  const back = vis.thresholds === undefined ? held?.limits : undefined;
+  // The limits come back with the percents that are of them, the panel's or a field's, where the panel has none since.
+  const ofPanel = vis.thresholds === undefined && held?.thresholds !== undefined;
+  const back = ofPanel || held?.overrides.some(inPercent) === true ? held.limits : undefined;
   const { min, max } = { ...back, ...vis.options };
   const limits = {
     ...(min === undefined ? {} : { min }),
@@ -83,19 +84,24 @@ export function changeKind(
   };
   const all = joinFields(fields, held);
   const split = splitFields(kind, all).held;
+  const waits = refusesPercent(kind, thresholds) ? thresholds : undefined;
+  const some = waits !== undefined || split?.overrides.some(inPercent) === true;
   return {
     vis: withKind(all === undefined ? rest : { ...rest, fields: all }, kind),
-    held:
-      thresholds !== undefined && refusesPercent(kind, thresholds)
-        ? {
-            overrides: [],
-            ...split,
-            thresholds,
-            ...(Object.keys(limits).length === 0 ? {} : { limits }),
-          }
-        : split,
+    held: some
+      ? {
+          overrides: [],
+          ...split,
+          ...(waits === undefined ? {} : { thresholds: waits }),
+          ...(Object.keys(limits).length === 0 ? {} : { limits }),
+        }
+      : split,
   };
 }
+
+/** Whether a part has thresholds in percent, which are of the panel's limits too. */
+const inPercent = ({ override }: HeldOverride): boolean =>
+  override.set.thresholds?.mode !== undefined;
 
 /** `held` without the part of the override at `at` (null: it stores nothing) on `card`, and that part. */
 export function takeHeld(

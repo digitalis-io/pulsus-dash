@@ -71,13 +71,16 @@ export function percentRange(
   return all.find((x) => typeof x === 'string') ?? all[0] ?? 'limits';
 }
 
-/** `t` in percent, or in values, with its numbers converted where the limits are known; else as they are. */
+/**
+ * `t` in percent, or in values, with its numbers converted where the limits are known; else as they are. A percent has
+ * as many digits as `percentAt` takes: with fewer its value would be a little past the one that was typed.
+ */
 export function inMode(t: Thresholds, percent: boolean, of: PercentRange): Thresholds {
   const { direction, steps } = t;
   const mode = percent ? ({ mode: 'percent' } as const) : {};
   if (typeof of === 'string' || percent === (t.mode === 'percent'))
     return { direction, ...mode, steps };
   const to = ({ min, max }: ValueRange, v: number): number =>
-    percent ? Number((((v - min) / (max - min)) * 100).toPrecision(12)) : percentAt(v, min, max);
+    percent ? Number((((v - min) / (max - min)) * 100).toPrecision(15)) : percentAt(v, min, max);
   return { direction, ...mode, steps: steps.map((s) => ({ ...s, value: to(of, s.value) })) };
 }
