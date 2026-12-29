@@ -398,30 +398,6 @@
                       {
                         "match": {
                           "by": "name",
-                          "name": "errors (all)"
-                        },
-                        "set": {
-                          "colour": {
-                            "mode": "fixed",
-                            "token": "series-7"
-                          }
-                        }
-                      },
-                      {
-                        "match": {
-                          "by": "regex",
-                          "pattern": "^(drops|retries)$"
-                        },
-                        "set": {
-                          "colour": {
-                            "mode": "fixed",
-                            "token": "series-6"
-                          }
-                        }
-                      },
-                      {
-                        "match": {
-                          "by": "name",
                           "name": "packets"
                         },
                         "set": {
@@ -632,15 +608,6 @@
                 "args": {
                   "count": 1,
                   "what": "color"
-                }
-              },
-              {
-                "code": "coloursShared",
-                "level": "look",
-                "at": "/rows/1/panels/0",
-                "args": {
-                  "count": 2,
-                  "tokens": "coral"
                 }
               },
               {
