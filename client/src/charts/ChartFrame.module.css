@@ -185,6 +185,12 @@
   outline-offset: calc(var(--size-focus-ring) * -1);
 }
 
+/* A cell of a wall is smaller than its ring: the ring goes around it, over its neighbours. */
+.statTiles[data-stat-tiles='wall'] .statTile:focus-visible {
+  z-index: 1;
+  outline-offset: 0;
+}
+
 @media (forced-colors: active) {
   .statTile:focus-visible {
     outline-color: Highlight;

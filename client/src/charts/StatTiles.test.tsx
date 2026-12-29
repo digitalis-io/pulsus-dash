@@ -80,6 +80,43 @@ describe('unit:stat-tiles-dom', () => {
     );
   });
 
+  it('a wall: each cell a button of its own, named, inspected and read as a tile', () => {
+    const all = Array.from({ length: 102 }, (_, i) =>
+      tile(i + 1, `host-${String(i)}`, i, i === 40 ? { state: 'failing' } : {}),
+    );
+    const onInspect = vi.fn();
+    render(
+      <div>
+        <StatTiles
+          spec={{ kind: 'stat', title: 'Up', unit: { kind: 'none' } }}
+          tiles={all}
+          coverage={EMPTY_COVERAGE}
+          size={{ x: 0, y: 0, width: 195, height: 57 }}
+          hostRef={createRef()}
+          selected={new Set()}
+          window={W}
+          onInspect={onInspect}
+        />
+      </div>,
+    );
+    expect(screen.getByRole('group')).toHaveAttribute('data-stat-tiles', 'wall');
+    const cells = screen.getAllByRole('button');
+    expect(cells).toHaveLength(102);
+    const bad = screen.getByRole('button', { name: 'host-40: 40, Failing' });
+    fireEvent.pointerEnter(bad);
+    const tip = document.querySelector('[data-stat-tooltip]');
+    expect([...(tip?.children ?? [])].map((x) => x.textContent)).toEqual([
+      'host-40',
+      '40',
+      '■ Failing',
+    ]);
+    fireEvent.click(bad, { detail: 1 });
+    expect(onInspect).toHaveBeenCalledTimes(1);
+    bad.focus();
+    fireEvent.keyDown(bad, { key: 'ArrowRight' });
+    expect(cells[41]).toHaveFocus();
+  });
+
   it('the target is a stat mark reduced over the window', () => {
     expect(tileTarget(tile(1, '', 9, { state: 'watch' }), SPEC, W)).toEqual({
       type: 'mark',

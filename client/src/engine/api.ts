@@ -333,6 +333,11 @@ export interface StatSpec {
    * glyph always shows. Absent = `value`.
    */
   readonly colourMode?: 'value' | 'background' | 'none';
+  /**
+   * Whether a value of the panel can have a state, by thresholds or by a value mapping, whatever the states are now:
+   * the grid keeps the room of a problem's glyph (T22-004). Absent = no.
+   */
+  readonly states?: boolean;
   /** What a tile shows (T22-004): absent or `auto` = the value alone for one tile, else value and name. */
   readonly textMode?: 'auto' | 'value' | 'valueAndName' | 'name';
   /** The tile grid (T22 §5.1): `auto` ⌈√n⌉ columns, `horizontal` one row, `vertical` one column. */

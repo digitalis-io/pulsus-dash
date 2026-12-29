@@ -89,6 +89,7 @@
 | [0094](0094-a-series-own-colour-is-on-the-seam.md) | A series' own colour is on the chart seam: an index beside its axis and style, one reader on each side, no style group, series tokens only; amends 0090 | Accepted |
 | [0095](0095-the-series-of-one-chart-are-told-apart.md) | The series of one chart are told apart by colour while there are at most eight: settled once in the client by which series there are, on the seam, never stored; amends 0094 | Accepted |
 | [0096](0096-mapped-texts-in-the-format-looks-on-the-marks.md) | Value mappings: their texts travel in a field's format on the seam, their states and colours on the marks; a stat's mapped colour is apart from its settled one; amends 0071 | Accepted |
+| [0097](0097-a-stat-grid-steps-down-to-a-wall.md) | A stat grid steps down as its panel gets smaller, from name over value to a wall of cells that has every series, up to 400; its notes make way; amends 0051 | Accepted |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.

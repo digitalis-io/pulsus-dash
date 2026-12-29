@@ -1,7 +1,7 @@
 /**
  * The stat plan (T22 §4.1, §6.1; ADR-0051, #174): the tiles of a result, reduced, named, sorted,
- * with their states and the baseline run's values by key, capped at 64 (T22-006), the effective
- * layout and text (a `single` stat of several series is a grid, with a notice), the sparklines'
+ * with their states and the baseline run's values by key, capped (T22-006), the effective
+ * layout and text (a `single` stat of several series is a grid), the sparklines'
  * fixed value axis (`resolveBounds`), the coverage, the table rows and the summary facts. Pure, the
  * main thread; the engine draws the `stats` frame it gives.
  */
@@ -18,7 +18,6 @@ import type {
   Unit,
   ValueRange,
 } from '../engine/api';
-import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { zeroNulls } from './interpolation';
 import {
@@ -37,6 +36,7 @@ import {
 } from './reduce';
 import { stateOf, type Thresholds } from './thresholds';
 import { formatter, mappedMarks, shownAs, type PlanFields } from './tileFields';
+import { hasStates } from './mappedLooks';
 import { baselineSpec } from './statDelta';
 
 export { statTextMode } from '../engine/canvas2d/statLayout';
@@ -60,8 +60,6 @@ export interface StatPlan {
   readonly all: readonly StatTile[];
   /** `grid` whenever more than one tile is drawn. */
   readonly layout: 'single' | 'grid';
-  /** `N series: shown as a grid` (with names) when a `single` stat has several; else null. */
-  readonly notice: string | null;
   readonly coverage: Coverage;
   readonly rows: PanelRows;
   readonly facts: SummaryFacts;
@@ -133,9 +131,9 @@ export function statTiles(
   return tilesOf(r, base, o).tiles;
 }
 
-/** The tiles drawn of `all` (T22-006): `capMarks` at 64, keeping min, max and the worst. */
-export function capTiles(all: readonly StatTile[]): Capped<StatTile> {
-  return capMarks(all, STAT_CAP);
+/** The tiles drawn of `all` (T22-006): `capMarks` at `cap`, keeping min, max and every problem that it can. */
+export function capTiles(all: readonly StatTile[], cap: number = STAT_CAP): Capped<StatTile> {
+  return capMarks(all, cap, undefined, 'all');
 }
 
 /** The finite sparkline samples of `tiles`, or their values when none has a sparkline. */
@@ -210,6 +208,12 @@ function statFields(
   };
 }
 
+/** Whether a tile can have a state (T22-004): by the thresholds, or by a mapping of any field. */
+const canHaveStates = (o: {
+  readonly thresholds: Thresholds | null;
+  readonly fields?: PlanFields;
+}): boolean => o.thresholds !== null || hasStates({ fields: o.fields?.vis.fields });
+
 /**
  * The stat plan of `r` (T22 §4.1): `statOptions`, the tiles with `base`'s values, the cap, the
  * effective layout and text, the fixed value axis when `min` or `max` is set (over the drawn
@@ -244,11 +248,8 @@ export function statPlan(
   const all = f?.tiles ?? t3.tiles;
   const capped = capTiles(all);
   const drawn = capped.drawn;
-  const n = all.length;
-  const several = n > 1;
+  const several = all.length > 1;
   const promoted = several && so.textMode === 'value';
-  const notice =
-    so.layout === 'single' && several ? t(promoted ? 'stat.gridNamed' : 'stat.grid', { n }) : null;
   const samples = sampled(drawn);
   const valueRange =
     so.min === undefined && so.max === undefined
@@ -286,6 +287,7 @@ export function statPlan(
     textMode: promoted ? 'valueAndName' : so.textMode,
     graphMode: so.graphMode === 'none' || instant ? 'none' : 'sparkline',
     orientation: so.orientation,
+    ...(canHaveStates(o) ? { states: true } : {}),
     ...(valueRange === undefined ? {} : { valueRange }),
     ...baselineSpec(so.baselineOffset, o.base !== null, o.comparison),
     ...(formats === undefined ? {} : { fieldFormat: formats }),
@@ -296,7 +298,6 @@ export function statPlan(
     data: { kind: 'stats', tiles: drawn, coverage },
     all,
     layout: several ? 'grid' : 'single',
-    notice,
     coverage,
     rows: panelRows('stat', all, drawn, o.unit, formats),
     facts: summaryFacts('stat', o.title, r, all, o.unit, baseline, formats),

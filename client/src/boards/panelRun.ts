@@ -221,7 +221,7 @@ export type PanelView =
       readonly compare?: RunAt;
       /** `run.runScope`: the comparison layers' query scope. */
       readonly compareScope?: string;
-      /** A stat's plan (ADR-0051, #174): its tiles, notice, coverage, rows and facts. */
+      /** A stat's plan (ADR-0051, #174): its tiles, coverage, rows and facts. */
       readonly stat?: PanelStat;
       /** Some series use other units than their axis (#421, T27-006): the header note. */
       readonly unitsNote?: true;
@@ -278,8 +278,6 @@ export interface PanelStat {
   /** Every tile before the cap, sorted (the header's state and the table view). */
   readonly all: StatPlan['all'];
   readonly layout: StatPlan['layout'];
-  /** `N series: shown as a grid` (with names); null for none. */
-  readonly notice: string | null;
   readonly coverage: StatPlan['coverage'];
   readonly rows: StatPlan['rows'];
   readonly facts: StatPlan['facts'];
@@ -893,7 +891,6 @@ function statView(
     stat: {
       all: plan.all,
       layout: plan.layout,
-      notice: plan.notice,
       coverage: plan.coverage,
       rows: plan.rows,
       facts: { ...plan.facts, subject: title },
@@ -932,7 +929,7 @@ const gaugeBases = new WeakMap<
 /**
  * A gauge or bullet panel's frame view (T22 §4.8, ADR-0057): `gaugePlan` or `bulletPlan` of `r`
  * with the panel's options, thresholds, legend name and the baseline run's values; cached on every
- * input as `statView`. The title is set per call; `stat` carries the tiles, notice, coverage, rows
+ * input as `statView`. The title is set per call; `stat` carries the tiles, coverage, rows
  * and facts as a stat's does.
  */
 function gaugeView(
@@ -1004,7 +1001,6 @@ function gaugeView(
     stat: {
       all: plan.all,
       layout: plan.layout,
-      notice: plan.notice,
       coverage: plan.coverage,
       rows: plan.rows,
       facts: { ...plan.facts, subject: title },
