@@ -575,8 +575,9 @@ reading of these, and every click an edit of the text.
 - **Refused, with the reason, rather than guessed:** an edit that leaves no label with a value (the database refuses such a
   query), one of a query that counts, one of a selector still open.
 
-**The page.** What is typed and not run is part of the text: a click edits it as it stands and runs it. Each run is one entry of the browser's history; Undo is Back
-where that entry was made by a click, an edit or the box, and else puts the query before into the address, so that the time stays. The page makes at most four reads at once,
+**The page.** What is typed and not run is part of the text: a click edits it as it stands and runs it. Each run is one entry of the browser's history. Undo and Redo
+go through the page's own list of these texts and put them into the address, so that the time and the look of the lines stay and nobody leaves the page. What is typed after Run stays, also
+before the address has the text that ran. The page makes at most four reads at once,
 the lines first; those of another query, range or tenant are cancelled.
 
 This is no builder (§4.9): there is no model to print, so nothing can be lost on the way back, and there is no other
