@@ -413,7 +413,9 @@ func decodeTop(d *upstreamDecoder, comp *compBuilder, onData func(*upstreamDecod
 				return protocolError()
 			}
 			sawData = true
-			if err := onData(d, comp); err != nil {
+			if err := onData(d, comp); errors.Is(err, errEnough) {
+				return nil // the rest of the body isn't wanted
+			} else if err != nil {
 				return err
 			}
 		case "warnings", "infos":
