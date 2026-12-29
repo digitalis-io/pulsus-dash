@@ -14,7 +14,6 @@ import { appliesTo, panelUnits } from './units';
 
 export type Thresholds = NonNullable<PanelSpec['vis']['thresholds']>;
 export type ThresholdStep = Thresholds['steps'][number];
-export const MAX_THRESHOLD_STEPS = 8;
 /** watch 1 < degraded 2 < failing 3. */
 export const SEVERITY: Readonly<Record<ThresholdState, number>> = Object.freeze({
   watch: 1,

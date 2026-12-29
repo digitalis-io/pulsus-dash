@@ -12,6 +12,7 @@
  */
 import { memo, useCallback, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { inMode, type PercentRange } from '../../boards/fieldJudges';
+import { MAX_THRESHOLD_STEPS } from '../../boards/fields';
 import { inThresholdRange } from '../../boards/spec';
 import { fieldMessage } from '../../boards/fieldMessages';
 import { tp } from '../../boards/t';
@@ -24,13 +25,7 @@ import { IconButton } from '../../kit/IconButton';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
-import {
-  displayText,
-  inValues,
-  MAX_THRESHOLD_STEPS,
-  type Thresholds,
-  type ThresholdStep,
-} from '../../vis/thresholds';
+import { displayText, inValues, type Thresholds, type ThresholdStep } from '../../vis/thresholds';
 import { useRevealedRows } from './afterFirstFrame';
 import styles from './Board.module.css';
 import { Segmented } from './StyleFields';

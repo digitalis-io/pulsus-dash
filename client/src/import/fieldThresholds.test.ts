@@ -396,7 +396,7 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
       ...(rnd(6) === 0 ? { color: colour() } : {}),
       ...(rnd(4) === 0 ? { mappings: mappings() } : {}),
       thresholds: steps(),
-    } as Field,
+    },
     overrides: Array.from({ length: 1 + rnd(3) }, () => ({
       by: one(['a', 'b', '/^a/']),
       set: {
@@ -404,7 +404,7 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
         ...(rnd(3) > 0 ? { thresholds: steps() } : {}),
         ...(rnd(5) === 0 ? { color: colour() } : {}),
         ...(rnd(6) === 0 ? { mappings: mappings() } : {}),
-      } as Field,
+      },
     })),
   }));
   expect(new Set(cases.map((c) => JSON.stringify(c))).size).toBeGreaterThan(5900);
@@ -416,7 +416,7 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
     const some = cases.slice(i, i + 200);
     const got = await madeAll(
       some.map((c) => ({
-        ...panel(c.kind, c.defaults as Json),
+        ...panel(c.kind, {}),
         fieldConfig: {
           defaults: c.defaults,
           overrides: c.overrides.map((o) => ({
@@ -433,7 +433,7 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
       if (m.vis.fields?.overrides?.some((o) => o.set.thresholds !== undefined) === true) own += 1;
       for (const name of ['a', 'b', 'c']) {
         const mine = c.overrides.filter((o) => o.by === name || (o.by === '/^a/' && name === 'a'));
-        const f = Object.assign({}, c.defaults, ...mine.map((o) => o.set)) as Field;
+        const f = mine.reduce<Field>((all, o) => ({ ...all, ...o.set }), c.defaults);
         const points = [0, 5, 10, 45, 50, 80, 100, 105, 250, 400, 500, 550, 640, 950, 1000];
         for (const v of points.flatMap((e) => [e, justBelow(e), justAbove(e)])) {
           const there = sourceColour(f, v);

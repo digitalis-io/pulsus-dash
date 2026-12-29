@@ -175,7 +175,7 @@ Of an orange and a yellow the orange keeps it. A red, orange or yellow never tur
 never into one that looks like a warning. When none is left they share one, and the report says how many and which.
 White, grey and black are not carried over. A single-value panel with one threshold colour only, such as always blue, has that colour as
 its own; in white or grey its figure has the text's colour. If single series have colours of their own there, it gets none, or only theirs. Where single series are coloured by thresholds
-and the rest of the panel isn't, those states are lost, and the panel counts as approximated.
+and the rest of the panel isn't, those have [thresholds of their own](boards.md#thresholds) here on a stat, a gauge and a bar gauge; on another kind their states are lost, and the panel counts as approximated.
 
 **Texts for values**, such as 0 as a red "DOWN" and 1 as a green "UP", come along as [value mappings](boards.md#value-mappings) with their colours: green, yellow, orange
 and red as states, another colour as one that nobody reads as a warning. Said in the report is what is left out: a pattern that isn't supported here, a text made of
@@ -185,6 +185,9 @@ source says it isn't. In a table, the mappings of all columns are for numbers an
 **Thresholds of a single-value panel** that rise and fall again, that have a blue or purple step, or that change at 0 become mappings of ranges, so every value has the colour that it has
 in the source. An infinite value has none of them.
 
-Where a mapping can't come along and the thresholds would call its values healthy, they show as **Unknown**. Where releases of the source read a file differently, the board shows what looks worse, and the report says so.
+**Thresholds of single series and columns** come along as [their own](boards.md#thresholds). **Thresholds in percent** stay percent on a stat, a gauge and a bar gauge, of each
+series' own range. Where red is below a percentage, or on another kind, they become values.
+
+Where a mapping or a series' own thresholds can't come along and the thresholds would call its values healthy, they show as **Unknown**. Where releases of the source read a file differently, the board shows what looks worse, and the report says so.
 
 A panel's description comes along. The report says so when it had HTML, which isn't drawn, or was over 2,000 characters and is cut.

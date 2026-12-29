@@ -170,8 +170,7 @@ export function overrideSteps(
     const later = painted.some(
       (p, k) => p && k > i && mayMeet((xs[k]?.match ?? null) as Clear, match),
     );
-    const got =
-      its === null ? null : fieldThresholds({ ...all, thresholds: its } as Rec, false, percent);
+    const got = its === null ? null : fieldThresholds({ ...all, thresholds: its }, false, percent);
     const sure = on === true && match !== null && !later;
     // As values they are of these limits, whatever another override says of some of the fields.
     const right =
@@ -219,8 +218,11 @@ function together(overrides: readonly FieldOverride[], i: number): readonly Fiel
         )
       : [[], others, ...others.map((k) => [k])];
   return picks.map((ks) =>
-    Object.assign({}, ...overrides.flatMap((o, k) => (k === i || ks.includes(k) ? [o.set] : []))),
-  ) as FieldProps[];
+    overrides.reduce<FieldProps>(
+      (all, o, k) => (k === i || ks.includes(k) ? { ...all, ...o.set } : all),
+      {},
+    ),
+  );
 }
 
 /** What may judge the fields of the panel's list of mappings, and of each override's in `overrides` (`paintMappings`). */

@@ -42,6 +42,8 @@ export const COLOUR_TOKENS = Array.from(
   { length: 8 },
   (_, i) => `series-${String(i + 1)}` as ColourToken,
 ) as readonly ColourToken[];
+/** At most this many thresholds. */
+export const MAX_THRESHOLD_STEPS = 8;
 /** A stat's tile takes these: the ground of the others would read as a warning or a failure (T22-023). */
 const CALM_TOKENS = COLOUR_TOKENS.filter((_, i) => CALM_SERIES.includes(i));
 /** The colours that `kind` takes. */

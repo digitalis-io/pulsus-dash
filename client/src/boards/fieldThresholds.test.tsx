@@ -10,7 +10,6 @@ import { specThresholds } from '../engine/canvas2d/gaugeLayout';
 import { panelHealth } from '../pages/board/PanelFrame';
 import { fkey, instant, type InstantSpec } from '../test/categoryFixtures';
 import { R_A } from '../test/rangeFixtures';
-import type { ExploreResult } from '../vis/autovis';
 import { fitBargauge } from '../vis/bargauge';
 import type { FieldSources } from '../vis/fields';
 import type { Thresholds } from '../vis/thresholds';
@@ -239,7 +238,8 @@ describe('thresholds in percent', () => {
         own('d', { displayName: 'D', colour: { mode: 'fixed', token: 'series-1' } }),
       ],
     };
-    if (kind === 'gauge' || kind === 'bullet') Reflect.deleteProperty(fields.overrides[2]?.set ?? {}, 'colour');
+    if (kind === 'gauge' || kind === 'bullet')
+      Reflect.deleteProperty(fields.overrides[2]?.set ?? {}, 'colour');
     const both = [percent(80), steps(400)].map((thresholds) =>
       view(vis(kind, { unit: { id: 'bytes' }, thresholds, options, fields }), [450, 5, 450, 10]),
     );

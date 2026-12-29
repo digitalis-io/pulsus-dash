@@ -2249,6 +2249,8 @@ and its list without marks; a stat shows neither.
   state, the rule it makes ("CPU · failing above 95 %") and its severity (Failing SEV1, Degraded
   SEV2, Watch SEV4). Every step but Watch is checked. Choose the query (on a panel with more than
   one), **For** (5m) and the owner team, then **Create alerts (n)**: all of them are made, or none.
+  Thresholds in percent are promoted as the values that they are of the panel's Min and Max, since a rule compares values; without
+  both the entry is off and says so. The [thresholds of single tiles](boards.md#thresholds) aren't offered.
 - **Edit** in a panel's list (or in the Inspector's Alerts) opens the rule in the same window.
   **Save rule** (Mod+S) saves the next version with its links unchanged; **Esc** or **Cancel**
   closes it and drops your changes without asking.

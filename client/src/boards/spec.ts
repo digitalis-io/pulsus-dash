@@ -66,9 +66,9 @@ import {
 } from '../vis/valueMappings';
 import { FILTER_LABEL } from '../state/boardParams';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
-import { MAX_THRESHOLD_STEPS, type Thresholds } from '../vis/thresholds';
+import type { Thresholds } from '../vis/thresholds';
 import { AXIS_LABEL_MAX, AXIS_LIMIT, AXIS_MEMBERS, AXIS_PLACEMENTS, axisScaleValid } from './axes';
-import { checkFields, PERCENT_KINDS } from './fields';
+import { checkFields, MAX_THRESHOLD_STEPS, PERCENT_KINDS } from './fields';
 import { isLegendFormat } from '../vis/legendFormat';
 import { COLUMN_UNIT_IDS, isUnitSuffix, UNIT_IDS } from '../vis/units';
 import { fits, overlaps } from './layout';

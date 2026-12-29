@@ -502,12 +502,7 @@ export function withStyle(
   const steps = stepsInForce(panelVis);
   const below = steps?.direction === 'below';
   // T30-001: the colour source of each view (forced colours are the frame's, `ChartFrame`).
-  const colourBy = resolveColourBy(
-    panelVis.options,
-    steps,
-    spec.axes ?? [],
-    false,
-  );
+  const colourBy = resolveColourBy(panelVis.options, steps, spec.axes ?? [], false);
   // T27-016 (#583): the stored tooltip over its default; absent when nothing is stored.
   const tooltip = resolveTooltip(panelVis.options);
   return {
