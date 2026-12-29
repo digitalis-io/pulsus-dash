@@ -148,7 +148,7 @@ describe('the field of a text variable', () => {
   it('is named by its label, else its name, and passes axe', async () => {
     const m = mount({ ...Q, label: '', pattern: true }, '&var-q=a');
     expect(m.field()).toHaveAccessibleDescription(/Regular expression/);
-    const r = await axe.run(m.container, { rules: { region: { enabled: false } } });
+    const r = await axe.run(m.view.container, { rules: { region: { enabled: false } } });
     expect(r.violations).toEqual([]);
   });
 });

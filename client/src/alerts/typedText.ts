@@ -6,7 +6,7 @@
  */
 import type { DataPanelSpec } from '../api/types';
 import type { ShownState } from '../boards/boardRunContext';
-import { panelTexts } from '../boards/panelQueries';
+import { panelQueries } from '../boards/panelQueries';
 import { plainWords } from '../boards/shownTitle';
 import { readPattern } from '../boards/textValue';
 import { referencedVariables } from '../boards/variableRefs';
@@ -27,7 +27,11 @@ export function typedTexts(
   states: ReadonlyMap<string, ShownState>,
   labels: ReadonlyMap<string, string>,
 ): TypedText[] {
-  return referencedVariables(panelTexts(panel).join('\n')).flatMap((name) => {
+  return referencedVariables(
+    panelQueries(panel)
+      .map((q) => q.text)
+      .join('\n'),
+  ).flatMap((name) => {
     const s = states.get(name);
     if (s?.text === undefined || s.selection === undefined || !('values' in s.selection)) return [];
     const text = s.selection.values[0] ?? '';

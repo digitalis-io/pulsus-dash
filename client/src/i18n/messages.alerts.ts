@@ -647,6 +647,7 @@ export const alertsMessages = {
     '{label}: watches the pattern “{text}”. What is typed later isn’t watched.',
   'alerts.text.empty': '{label}: watches with an empty text. What is typed later isn’t watched.',
   // The variables of a rule, each as it was bound.
+  'alerts.queries.bound': 'With {what}',
   'alerts.bound.values': '{name} = {values}',
   'alerts.bound.matches': '{name} matches “{text}”',
   'alerts.bound.empty': '{name} = empty text',

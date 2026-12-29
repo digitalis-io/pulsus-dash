@@ -307,9 +307,14 @@ function BoardEditor({
   // The board's defined variables (spec v9, plan #289): read with the `$` escape from the URL.
   const defs = useMemo(() => s.draft.variables ?? NO_VARIABLES, [s.draft.variables]);
   const definedNames = useMemo(() => new Set(defs.map((d) => d.name)), [defs]);
+  const textNames = useMemo(
+    () => new Set(defs.filter((d) => d.kind === 'text').map((d) => d.name)),
+    [defs],
+  );
   const boardParams = useBoardParams(
     s.draft.sections.map((x) => x.id),
     definedNames,
+    textNames,
   );
   // The filters a bar chart's click toggles (T22-007, #173 Part 3b): one object while they hold,
   // so a board render that leaves the URL alone renders no panel (#111). `setFilter` changes with

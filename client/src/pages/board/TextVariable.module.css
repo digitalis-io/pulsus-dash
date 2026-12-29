@@ -1,0 +1,106 @@
+/* A text variable (#888 D5): the box of the chips beside it (`VariablePicker`), and the text in it. */
+.field {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-width: 0;
+}
+
+.box {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--size-control);
+  padding-inline: var(--space-2) var(--space-0-5);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius-md);
+  background: var(--field);
+}
+
+.box:focus-within:has(.input:focus) {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.wrap[data-invalid] .box {
+  border-color: var(--text);
+  border-style: dashed;
+}
+
+.label {
+  flex: 0 1 auto;
+  max-width: var(--size-crumb-max);
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Beside the label, so that it can't be taken for something that is typed. */
+.regex,
+.enter {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.input {
+  flex: 1 1 auto;
+  width: calc(var(--space-16) * 2.5);
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  outline: none;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.clear {
+  flex: 0 0 auto;
+  width: var(--space-6);
+  height: var(--space-6);
+}
+
+.error {
+  max-width: calc(var(--space-16) * 5);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+}
+
+.hidden {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* On a phone it has a row of its own. */
+@media (width < 480px) {
+  .field {
+    flex: 1 0 100%;
+  }
+
+  .input {
+    width: 0;
+  }
+
+  .error {
+    max-width: none;
+  }
+}

@@ -10,7 +10,8 @@ import type { VarValue } from '../api/types';
 export type PatternProblem = 'unclosed' | 'unopened' | 'escape' | 'repeat' | 'unsupported';
 
 /** `s` without control characters, which no field can show; a half of a character is U+FFFD, as the wire has it. */
-export const cleanText = (s: string): string => s.replace(/\p{Cc}+/gu, '').replace(/\p{Cs}/gu, '\uFFFD');
+export const cleanText = (s: string): string =>
+  s.replace(/\p{Cc}+/gu, '').replace(/\p{Cs}/gu, '\uFFFD');
 
 /** The end of the class that opens at `s[at]`, or its problem. */
 function classEnd(s: string, at: number): number | PatternProblem {
