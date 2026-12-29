@@ -217,6 +217,8 @@ export const panelMessages = {
     'The panel’s thresholds are in percent, which needs Min and Max here: nothing is judged.',
   'thresholds.orderHere':
     'The panel’s thresholds are in percent, and Min is not below Max here: nothing is judged.',
+  'thresholds.unsayable':
+    '{value} has more digits than a percent can say, so the steps stay values.',
   'thresholds.overMax': '{percent} % is {value}, over Max. Use a percent from 0 to 100',
   'thresholds.underMin': '{percent} % is {value}, under Min. Use a percent from 0 to 100',
   'field.board.thresholds.mode.invalid': 'Choose Values or Percent',

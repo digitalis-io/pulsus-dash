@@ -719,33 +719,40 @@ export function tablePlan(
     // Else each column that has colours has its own, or the table's as its own.
     const mode = text(defaults, 'color', 'mode');
     const byState = mode === '' || mode === 'thresholds';
+    /** The table's settings with those of a column. */
+    const allOf = (o: Own): Rec => ({
+      ...defaults,
+      ...(o.min === null ? {} : { min: o.min }),
+      ...(o.max === null ? {} : { max: o.max }),
+      ...(o.unit === null ? {} : { unit: o.unit }),
+      ...(o.steps === null ? {} : { thresholds: o.steps }),
+    });
+    const got = fieldThresholds(defaults, false);
+    // Percents are of a column's own limits, or of its unit's: then its values are others than the table's.
+    const alike = (o: Own): boolean =>
+      o.steps === null &&
+      JSON.stringify(fieldThresholds(allOf(o), false).thresholds) ===
+        JSON.stringify(got.thresholds);
     if (
       byState &&
       coloured.length === shownValues.length &&
-      shownValues.every((v) => v.own.steps === null)
+      shownValues.every((v) => alike(v.own))
     ) {
-      const got = fieldThresholds(defaults, false);
       thresholds = got.thresholds;
       for (const c of got.codes) s.say(c);
     } else {
       const unsaid = coloured.filter(({ own: o }) => {
         if (!byState) return true;
-        const all = {
-          ...defaults,
-          ...(o.min === null ? {} : { min: o.min }),
-          ...(o.max === null ? {} : { max: o.max }),
-          ...(o.unit === null ? {} : { unit: o.unit }),
-          ...(o.steps === null ? {} : { thresholds: o.steps }),
-        };
+        const all = allOf(o);
         // Those of an old style have no steps here.
         if (o.steps !== null && list(o.steps, 'steps').length === 0) return true;
-        const got = fieldThresholds(all, false);
-        for (const c of got.codes) s.say(c);
-        if (got.thresholds !== undefined)
+        const mine = fieldThresholds(all, false);
+        for (const c of mine.codes) s.say(c);
+        if (mine.thresholds !== undefined)
           ownSteps.set(o, {
-            by: got.thresholds,
+            by: mine.thresholds,
             steps: colourSteps(all),
-            gaps: leftOut(got.codes, all, all.thresholds),
+            gaps: leftOut(mine.codes, all, all['thresholds']),
           });
         return false;
       });

@@ -155,12 +155,32 @@ function sameLimits(xs: readonly Source[], m: Clear, d: Rec): boolean {
   );
 }
 
+/**
+ * `xs` without the units and limits of overrides that nobody can place where they say what the panel does, `d`, and none
+ * before them says another: whichever fields they are of, they change nothing.
+ */
+function withoutIdle(xs: readonly Source[], d: Rec): readonly Source[] {
+  return xs.map((x, i) => {
+    if (x.match !== null) return x;
+    const idle = LIMITS.filter(
+      (id) =>
+        has(x.props, id) &&
+        xs
+          .slice(0, i + 1)
+          .every(
+            (y) => y.match === 'elsewhere' || !has(y.props, id) || last(y.props, id) === own(d, id),
+          ),
+    );
+    return { ...x, props: x.props.filter((p) => !idle.some((id) => id === text(p, 'id'))) };
+  });
+}
+
 /** The most overrides of which each is compared with every other. A panel has room for 32. */
 const MAX_COMPARED = 200;
 
 /** What each override of a panel with the defaults `d` says of the thresholds of its fields; undefined: nothing. */
 export function overrideSteps(
-  xs: readonly Source[],
+  all: readonly Source[],
   d: Rec,
   kind: DataVisKind,
   colouring: { readonly plain?: boolean; readonly thresholds?: Thresholds | undefined },
@@ -169,7 +189,8 @@ export function overrideSteps(
 ): readonly (OwnSteps | undefined)[] {
   // Figures in the text's colour show no state, and a kind without thresholds of a field's own none of these.
   if (FIELD_KIND_PROPS[kind]?.set.includes('thresholds') !== true || colouring.plain === true)
-    return xs.map(() => undefined);
+    return all.map(() => undefined);
+  const xs = all.length > MAX_COMPARED ? all : withoutIdle(all, d);
   if (xs.length > MAX_COMPARED) {
     // Too many to say whose each is: any value may be bad.
     const first = xs.findIndex((x) => x.match !== 'elsewhere' && has(x.props, 'thresholds'));
@@ -213,7 +234,7 @@ export function overrideSteps(
         !same ||
         (match === null && (has(props, 'min') || has(props, 'max'))));
     if (!mine && !moved && (!colour || on === false || before === true)) return undefined;
-    const { all, sure: known } = limitsOf(xs, match, d);
+    const { all: whole, sure: known } = limitsOf(xs, match, d);
     // Percents stay ones where ours are of the same limits.
     const percent =
       PERCENT_KINDS.includes(kind) &&
@@ -224,7 +245,8 @@ export function overrideSteps(
     const later = painted.some(
       (p, k) => p && k > i && mayMeet((xs[k]?.match ?? null) as Clear, match),
     );
-    const got = its === null ? null : fieldThresholds({ ...all, thresholds: its }, false, percent);
+    const got =
+      its === null ? null : fieldThresholds({ ...whole, thresholds: its }, false, percent);
     const sure = on === true && match !== null && !later;
     // As values they are of these limits, whatever another override says of some of the fields.
     const right =
@@ -233,9 +255,9 @@ export function overrideSteps(
       given.push(match);
       return {
         thresholds: got.thresholds,
-        steps: colourSteps({ ...all, thresholds: its }),
+        steps: colourSteps({ ...whole, thresholds: its }),
         codes: got.codes,
-        gaps: leftOut(got.codes, all, its, known),
+        gaps: leftOut(got.codes, whole, its, known),
         lost: false,
       };
     }
@@ -245,7 +267,7 @@ export function overrideSteps(
       panels,
     ];
     const gaps =
-      on === false ? [] : (its === null ? may : [its]).flatMap((t) => troubles(all, t, known));
+      on === false ? [] : (its === null ? may : [its]).flatMap((t) => troubles(whole, t, known));
     // Green whatever its value, over nothing that would say otherwise.
     const fine =
       sure &&

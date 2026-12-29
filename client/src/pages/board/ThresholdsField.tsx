@@ -11,7 +11,7 @@
  * a frame after its field); a row added after that renders at once.
  */
 import { memo, useCallback, useLayoutEffect, useRef, useState, type JSX } from 'react';
-import { inMode, type PercentRange } from '../../boards/fieldJudges';
+import { inMode, unsayable, type PercentRange } from '../../boards/fieldJudges';
 import { MAX_THRESHOLD_STEPS } from '../../boards/fields';
 import { inThresholdRange } from '../../boards/spec';
 import { fieldMessage } from '../../boards/fieldMessages';
@@ -213,6 +213,9 @@ export function ThresholdsField(p: ThresholdsFieldProps): JSX.Element {
       steps: [...v.steps, { value: nextValue(v), state: 'degraded', label: '' }],
     });
   };
+  // Said once Percent was asked for, until each step has one.
+  const [asked, setAsked] = useState(false);
+  const stuck = asked && v !== undefined ? unsayable(v, p.percent ?? 'limits') : null;
   const stepsError = p.errorAt('/steps') ?? p.errorAt('/mode');
   const percent = v?.mode === 'percent';
   // The text that a step without a label has on the chart: its value, where a percent has one.
@@ -266,12 +269,19 @@ export function ThresholdsField(p: ThresholdsFieldProps): JSX.Element {
                 value={percent ? 'percent' : 'values'}
                 isDisabled={p.readOnly}
                 onChange={(to) => {
+                  setAsked(to === 'percent');
+                  if (to === 'percent' && unsayable(v, p.percent ?? 'limits') !== null) return;
                   p.onChange(inMode(v, to === 'percent', p.percent ?? 'limits'));
                 }}
               />
             </Segmented>
           )}
         </div>
+      )}
+      {stuck !== null && (
+        <p className={cx(styles['thresholdsNote'])} role="status">
+          {tp('thresholds.unsayable', { value: String(stuck) })}
+        </p>
       )}
       {percent && p.percent !== undefined && (
         <p

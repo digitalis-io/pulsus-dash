@@ -241,7 +241,7 @@ the rules and `newer.ts` read `vis.thresholds` or `set.thresholds`.
 - **A plan's cache** is keyed by the stored thresholds as well: two sets of percents without limits are both null for the panel, and differ for a tile with limits.
 - **`view.thresholds`** of one stat, gauge or bullet are those of its field, so its threshold line and chip are right; of several, the panel's.
 - **A table's column**: `withFormats` works its states out anew, before the mappings, and marks the field `judged`.
-- **The editor.** `ThresholdsField` is the panel's and a card's. `inMode` converts the numbers where the limits are known. A percent has as many digits as it takes for its value to be the one typed (`percentFor`): with fewer, 2 of 0 to 3 would be a little over 2, and a value of 2 look healthy. A percent outside 0 to 100 says which value it is, over Max or under Min. `judgesOf` gives what judges a card's fields (`judgesOfAll`: those of the panel's mappings), which
+- **The editor.** `ThresholdsField` is the panel's and a card's. `inMode` converts the numbers where the limits are known. A percent has as many digits as it takes for its value to be the one typed (`percentFor`): with fewer, 2 of 0 to 3 would be a little over 2, and a value of 2 look healthy. Where no percent says a step (274.99999999999994, an imported "red below 275"), the steps stay values and the field says why (`unsayable`). A percent outside 0 to 100 says which value it is, over Max or under Min. `judgesOf` gives what judges a card's fields (`judgesOfAll`: those of the panel's mappings), which
   `healthyOver` and `colourNote` go by. What is typed is stored as it is, as the panel's is, and a save stops on it.
 
 ## The mappings editor

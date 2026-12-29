@@ -73,27 +73,37 @@ export function percentRange(
 
 /**
  * The percent of `min` to `max` whose value is `v`, with as few digits as it takes: with fewer its value would be a
- * little past the one that was typed, and that one would look healthy.
+ * little past the one that was typed, and that one would look healthy. Null where none is: `percentAt` gives 15 digits,
+ * and an imported "red below 275" is 274.99999999999994.
  */
-function percentFor(v: number, { min, max }: ValueRange): number {
+function percentFor(v: number, { min, max }: ValueRange): number | null {
+  // A number that is being typed.
+  if (Number.isNaN(v)) return v;
   const p = ((v - min) / (max - min)) * 100;
-  for (let digits = 12; digits < 17; digits++) {
+  for (let digits = 12; digits <= 17; digits++) {
     const short = Number(p.toPrecision(digits));
     if (percentAt(short, min, max) === v) return short;
   }
-  return p;
+  return null;
 }
 
-/** The first step of `t` whose value no percent of `of` says; null where each has one. */
-export const unsayable = (_t: Thresholds, _of: PercentRange): number | null => null;
+/** The value of the first step of `t`, in values, that no percent of `of` says; null where each has one. */
+export const unsayable = (t: Thresholds, of: PercentRange): number | null =>
+  typeof of === 'string' || t.mode === 'percent'
+    ? null
+    : (t.steps.find((s) => percentFor(s.value, of) === null)?.value ?? null);
 
-/** `t` in percent, or in values, with its numbers converted where the limits are known; else as they are. */
+/**
+ * `t` in percent, or in values, with its numbers converted where the limits are known; else as they are. `t` itself
+ * where one of its steps would move (`unsayable`).
+ */
 export function inMode(t: Thresholds, percent: boolean, of: PercentRange): Thresholds {
   const { direction, steps } = t;
   const mode = percent ? ({ mode: 'percent' } as const) : {};
   if (typeof of === 'string' || percent === (t.mode === 'percent'))
     return { direction, ...mode, steps };
-  const to = (all: ValueRange, v: number): number =>
-    percent ? percentFor(v, all) : percentAt(v, all.min, all.max);
-  return { direction, ...mode, steps: steps.map((s) => ({ ...s, value: to(of, s.value) })) };
+  if (percent && unsayable(t, of) !== null) return t;
+  const to = (v: number): number =>
+    percent ? (percentFor(v, of) ?? v) : percentAt(v, of.min, of.max);
+  return { direction, ...mode, steps: steps.map((s) => ({ ...s, value: to(s.value) })) };
 }

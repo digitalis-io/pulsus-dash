@@ -338,7 +338,7 @@ share is the panel's. A date is one of `dateTime`, since the source counts milli
 named, and an age ("3 hours ago") stays a number, approximated. Rows of several queries one after another share one column: names
 and differing units are named and not carried there, and only what all queries say of a column is kept. An old style's date is a
 date here too; a name made of its pattern's groups (`$1`) is named and left out. The table's thresholds are kept when every value
-column is coloured by them; else each coloured column has its own, or the table's as its own (converter 15), as values. Those of a label, of an old style, and of queries that share one column and differ are said (`columnThresholds`). A column is found by the name that the source shows: that of
+column is coloured by them; else, and where the table's are percents that a column's own Min, Max or unit makes other values, each coloured column has its own, or the table's as its own (converter 15), as values. Those of a label, of an old style, and of queries that share one column and differ are said (`columnThresholds`). A column is found by the name that the source shows: that of
 its calculation in an old table ("Current"). Of old styles the first that matches counts, of overrides each. One that matches no column is
 named. A range query without a calculation is a table with a row for each moment and a column for each series; hidden columns and joins
 are approximated there, order, widths, footers, sorting and the names of values named; the units and decimals go to the columns of each

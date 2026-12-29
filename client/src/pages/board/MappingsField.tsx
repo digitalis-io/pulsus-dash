@@ -465,7 +465,10 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
     cancelAnimationFrame(waiting.current.frame);
     window.clearTimeout(waiting.current.timer);
     waiting.current.frame = requestAnimationFrame(() => {
-      waiting.current.timer = window.setTimeout(go, 0);
+      waiting.current.timer = window.setTimeout(() => {
+        // A menu that was opened since has the focus, and would close without it.
+        if (root.current?.querySelector('[aria-haspopup][aria-expanded="true"]') == null) go();
+      }, 0);
     });
   });
   useEffect(() => {
