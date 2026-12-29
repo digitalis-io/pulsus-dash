@@ -96,7 +96,8 @@ describe('unit:stat-tiles', () => {
     // The low values are the problems: 60 failing and 20 on watch, at the end of the order.
     const all = statTiles(many(500), null, opts).map((x) => ({
       ...x,
-      state: x.value <= 60 ? ('failing' as const) : x.value <= 80 ? ('watch' as const) : ('ok' as const),
+      state:
+        x.value <= 60 ? ('failing' as const) : x.value <= 80 ? ('watch' as const) : ('ok' as const),
     }));
     const capped = capTiles(all, 100);
     expect(capped.drawn).toHaveLength(100);

@@ -4,6 +4,7 @@
  */
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EMPTY_COVERAGE, type Coverage } from '../../data/frames';
 import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
@@ -33,7 +34,8 @@ afterEach(() => {
 });
 
 function Stack({ coverage, failed }: { coverage: Coverage; failed: boolean }) {
-  const [ref, small] = useSmallStack();
+  const ref = useRef<HTMLDivElement>(null);
+  const small = useSmallStack(ref);
   return (
     <div ref={ref}>
       <StatNotes coverage={coverage} baselineFailed={failed} small={small} />

@@ -28,7 +28,11 @@ const tiles = (n: number, of: (i: number) => Partial<StatTile> = () => ({})): St
   }));
 
 /** The rectangles lie inside the frame, side by side, and none is empty. */
-function tidy(rects: readonly { x: number; y: number; width: number; height: number }[], w: number, h: number) {
+function tidy(
+  rects: readonly { x: number; y: number; width: number; height: number }[],
+  w: number,
+  h: number,
+) {
   for (const r of rects) {
     expect(r.width).toBeGreaterThan(0);
     expect(r.height).toBeGreaterThan(0);
@@ -123,11 +127,21 @@ describe('unit:stat-steps', () => {
       for (let w = 90; w <= 620; w += 37)
         for (let h = 30; h <= 160; h += 13) {
           const of = (v: (i: number) => number) =>
-            statLayout(pct, tiles(n, (i) => ({ value: v(i) })), w, h);
+            statLayout(
+              pct,
+              tiles(n, (i) => ({ value: v(i) })),
+              w,
+              h,
+            );
           expect(of((i) => 90.4 + i / 100)).toEqual(of((i) => 9.87 + i / 100));
           // Nor does a new problem.
           expect(
-            statLayout(pct, tiles(n, () => ({ state: 'failing' })), w, h).rects,
+            statLayout(
+              pct,
+              tiles(n, () => ({ state: 'failing' })),
+              w,
+              h,
+            ).rects,
           ).toEqual(statLayout(pct, tiles(n), w, h).rects);
         }
   });
@@ -156,7 +170,7 @@ describe('unit:stat-wall', () => {
     x
       .layer()
       .calls('fill')
-      .map((o) => String(o.fillStyle));
+      .map((o) => o.fillStyle);
 
   it('102 series in a small panel: a cell each, in the colour of its state, and no text', () => {
     const all = tiles(102, bad);
@@ -168,13 +182,24 @@ describe('unit:stat-wall', () => {
     expect(found[40]).toBe(red);
     expect(x.layer().calls('fillText')).toHaveLength(0);
     // A problem has a mark of its own, so that it isn't told by its colour alone.
-    expect(x.layer().calls('fillRect').length).toBe(show(tiles(102), 195, 57).layer().calls('fillRect').length + 2);
+    expect(x.layer().calls('fillRect').length).toBe(
+      show(tiles(102), 195, 57).layer().calls('fillRect').length + 2,
+    );
   });
 
   it('cells with room have the glyph of a problem', () => {
-    const x = show(tiles(24, (i) => (i === 6 ? { state: 'watch' } : {})), 106, 110);
+    const x = show(
+      tiles(24, (i) => (i === 6 ? { state: 'watch' } : {})),
+      106,
+      110,
+    );
     expect(cells(x)).toHaveLength(24);
-    expect(x.layer().calls('fillText').map((o) => o.args[0])).toEqual(['◐']);
+    expect(
+      x
+        .layer()
+        .calls('fillText')
+        .map((o) => o.args[0]),
+    ).toEqual(['◐']);
   });
 
   it('every colour mode tells the problems', () => {
@@ -186,7 +211,11 @@ describe('unit:stat-wall', () => {
   });
 
   it('a series without a value is an empty cell', () => {
-    const x = show(tiles(102, (i) => (i === 3 ? { value: NaN, state: null } : {})), 195, 57);
+    const x = show(
+      tiles(102, (i) => (i === 3 ? { value: NaN, state: null } : {})),
+      195,
+      57,
+    );
     expect(cells(x)[3]).toBe(c.chip);
   });
 });

@@ -1340,9 +1340,9 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
-/* A stat's notes under its tiles (ADR-0051): the grid notice, the failed baseline and the coverage
+/* A stat's notes under its tiles (`statNotes.tsx`): the failed baseline and the coverage
    meter when it is not 100 %. */
-.statStack[data-footer] {
+.statStack:has(> .statFooter) {
   grid-template-rows: minmax(0, 1fr) auto;
   gap: var(--space-1);
 }
@@ -1353,16 +1353,39 @@
   gap: var(--space-1);
 }
 
-.statStack[data-issues][data-footer] {
+.statStack[data-issues]:has(> .statFooter) {
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
+/* One line, off the panel's edges. */
 .statFooter {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-3);
   min-width: 0;
+  padding: 0 var(--space-3) var(--space-1);
+}
+
+.statFooter > * {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* Its place is the header's, as the title's other notes. */
+.statNote {
+  flex: none;
+  align-self: center;
+  margin-block: calc(0px - var(--space-1));
+  color: var(--text-muted);
+}
+
+.statNoteText {
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+
+.statNoteText + .statNoteText {
+  margin-top: var(--space-2);
 }
 
 .statNotice {

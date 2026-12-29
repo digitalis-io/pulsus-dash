@@ -276,12 +276,12 @@ describe('one text everywhere', () => {
 });
 
 describe('states count', () => {
-  it('without thresholds: the chip, the problems and the cap of 64', () => {
-    // The 70th of 80 in the panel's order, which has no sort.
-    const values = Array.from({ length: 80 }, (_, i) => (i === 69 ? 0 : i + 1));
+  it('without thresholds: the chip, the problems and the cap of 400', () => {
+    // The 470th of 480 in the panel's order, which has no sort.
+    const values = Array.from({ length: 480 }, (_, i) => (i === 469 ? 0 : i + 1));
     const v = frame(view(vis('stat', { options: { sort: 'none' } }), values));
     expect(v.data.kind === 'stats' && v.data.tiles.some((x) => x.state === 'failing')).toBe(true);
-    expect(v.stat.coverage).toMatchObject({ total: 80, drawn: 64, worstState: 'failing' });
+    expect(v.stat.coverage).toMatchObject({ total: 480, drawn: 400, worstState: 'failing' });
     expect(statIssues(v)).toBe('■ 1 failing');
     expect(panelHealth(v)).toBe('failing');
   });

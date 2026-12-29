@@ -398,12 +398,13 @@ const NOTHING_KEPT = Object.freeze({ min: false, max: false, worst: 0 });
  * non-OK state up to max(1, ⌊cap/10⌋), then the rest in sort order. Drawn rows keep the sort
  * order; `kept.worst` is the number of drawn worst-state rows. `cmp` (default: by `value`) decides
  * every max and min comparison: a grouped bar chart compares its categories' overflow-safe totals
- * (T22-035).
+ * (T22-035). With `problems` `all` (tiles) every non-OK row goes before the rest, the worst states first.
  */
 export function capMarks<M extends Cappable>(
   sorted: readonly M[],
   cap: number,
   cmp?: (a: M, b: M) => number,
+  problems: 'some' | 'all' = 'some',
 ): Capped<M> {
   if (sorted.length <= cap) return { drawn: [...sorted], kept: NOTHING_KEPT };
   if (cap <= 0) return { drawn: [], kept: NOTHING_KEPT };
@@ -430,7 +431,13 @@ export function capMarks<M extends Cappable>(
     keptMin = true;
   }
   const worst = worstOf(sorted);
-  if (worst !== null) {
+  if (problems === 'all') {
+    const bad = sorted.flatMap((m, i) =>
+      isNonOk(m.state) ? [{ i, rank: SEVERITY[m.state] }] : [],
+    );
+    bad.sort((a, b) => b.rank - a.rank || a.i - b.i);
+    for (const { i } of bad) if (chosen.size < cap) chosen.add(i);
+  } else if (worst !== null) {
     const limit = Math.max(1, Math.floor(cap / 10));
     let added = 0;
     for (let i = 0; i < sorted.length && added < limit && chosen.size < cap; i++) {
