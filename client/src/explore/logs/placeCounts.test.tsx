@@ -11,7 +11,6 @@ import type { LogFieldsAsk } from './useLogFields';
 
 const HOUR = 3_600_000;
 const T0 = 1_700_000_000_000;
-const NAMES = ['a'];
 
 const ask = (o: Partial<LogFieldsAsk> = {}, laterMs = 0): LogFieldsAsk => ({
   tenant: 'demo',
@@ -32,7 +31,7 @@ function mount(first = ask()) {
     </QueryClientProvider>
   );
   const open = (a: LogFieldsAsk) =>
-    renderHook((p: LogFieldsAsk) => usePlaceCounts(p, 'app', NAMES), {
+    renderHook((p: LogFieldsAsk) => usePlaceCounts(p, 'app', true), {
       wrapper: Wrapper,
       initialProps: a,
     });

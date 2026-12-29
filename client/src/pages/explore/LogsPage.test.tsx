@@ -97,13 +97,12 @@ describe('unit:logs-page', () => {
     expect(
       await screen.findByRole('heading', { level: 2, name: 'Where do you want to look?' }),
     ).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'stub' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^stub/ })).toBeInTheDocument();
     expect(run).toBeEnabled();
     await flush();
-    // Only the lines and errors of the places are counted.
-    expect(s.logs.map((l) => l.req.query)).toEqual([
-      'sum by (service_name, level, detected_level) (count_over_time({service_name=~"stub"}[$__interval]))',
-    ]);
+    // Only the lines and errors of the places are counted, by the server.
+    expect(s.places).toHaveLength(1);
+    expect(s.logs).toHaveLength(0);
     expect(s.volume).toHaveLength(0);
   });
 

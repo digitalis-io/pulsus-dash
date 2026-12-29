@@ -145,7 +145,10 @@ test.describe('e2e:log-page', () => {
       await expect(rows(page)).toHaveCount(30);
       expect(await violations(page)).toEqual([]);
       await open(page, '/t/demo/query/logql');
-      await expect(page.getByRole('button', { name: 'stub', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^stub/ })).toContainText('48.2k');
+      // Its numbers in words, beside it.
+      await page.getByRole('button', { name: /^stub/ }).hover();
+      await expect(page.getByRole('tooltip')).toHaveText('9,160 errors in 48,210 lines');
       expect(await violations(page)).toEqual([]);
     });
   }
@@ -169,8 +172,13 @@ test.describe('e2e:log-page', () => {
     const height = async () =>
       (await page.locator('[data-log-stream] > [data-compact]').boundingBox())?.height;
     await page.getByRole('radio', { name: 'Patterns' }).click();
-    await expect(page.getByRole('button', { name: /Baseline$/ })).toBeVisible();
-    expect(await height()).toBeLessThanOrEqual(80);
+    // Baseline and Sort are in Display: one row.
+    await expect(page.getByRole('button', { name: /Baseline/ })).toHaveCount(0);
+    expect(await height()).toBeLessThanOrEqual(44);
+    await page.getByRole('button', { name: 'Display' }).click();
+    await page.getByRole('menuitemradio', { name: '1 day earlier' }).click();
+    await expect.poll(() => page.url()).toContain('1d');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await page.getByRole('radio', { name: 'Lines' }).click();
     await page.getByRole('button', { name: 'Fields', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Fields' });
@@ -182,7 +190,7 @@ test.describe('e2e:log-page', () => {
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
     await open(page, '/t/demo/query/logql');
-    await expect(page.getByRole('button', { name: 'stub', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^stub/ })).toBeVisible();
     expect(
       await page.evaluate(() =>
         [...document.querySelectorAll('main *')]

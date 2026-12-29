@@ -1,9 +1,21 @@
 /** What the log page shows when there are no lines to show (yet): places to look in, a slow read, nothing found. */
-import { useEffect, useId, useMemo, useState, type JSX, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type JSX,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { LogPlace } from '../../../api/logFields';
 import { useApi } from '../../../app/providers';
 import { filtersOf, inTheWay, placeLabel, type Filter } from '../../../explore/logs/choices';
-import { usePlaceCounts, type PlaceCount } from '../../../explore/logs/placeCounts';
+import { usePlaceCounts } from '../../../explore/logs/placeCounts';
 import { cssVar } from '../../../explore/logs/cssVar';
 import { countText, shortCount } from '../../../explore/logs/rail';
 import {
@@ -17,6 +29,8 @@ import { tl } from '../../../i18n/messages.logPage';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
+import { AnchoredTooltip } from '../../../kit/Tooltip';
+import { motion } from '../../../styles/tokens';
 import styles from './LogStates.module.css';
 
 /** Places listed at once; the field finds the others. */
@@ -45,7 +59,8 @@ export function Places(p: PlacesProps): JSX.Element {
   const found = (values.values ?? []).filter((v) => v !== '' && v.toLowerCase().includes(typed));
   const word = inWords(label ?? 'service');
   // Those of the query that was refused would be other numbers.
-  const counts = usePlaceCounts(ask, label, q === '' ? values.values : null);
+  const counts = usePlaceCounts(ask, label, q === '' && (values.values ?? []).length > 0);
+  const hint = useHint();
   const failed = labels.failed || values.failed;
   const loading = !failed && (labels.values === null || (label !== null && values.values === null));
   const none = !failed && !loading && (values.values ?? []).length === 0;
@@ -120,8 +135,16 @@ export function Places(p: PlacesProps): JSX.Element {
                 />
               </label>
             )}
-            {counts !== null && counts.size > 0 && (
-              <p className={cx(styles['quiet'], styles['key'])}>{tl('place.counts')}</p>
+            {(counts.places !== null || counts.failed || counts.tooLong) && (
+              <p className={cx(styles['quiet'], styles['key'])}>
+                {tl(
+                  counts.tooLong
+                    ? 'place.counts.tooLong'
+                    : counts.failed
+                      ? 'place.counts.failed'
+                      : 'place.counts',
+                )}
+              </p>
             )}
           </div>
           {found.length === 0 ? (
@@ -133,12 +156,15 @@ export function Places(p: PlacesProps): JSX.Element {
                   <button
                     type="button"
                     className={cx(styles['place'])}
+                    {...(counts.places === null
+                      ? {}
+                      : hint.on(sayCount(counts.places.get(v)).whole))}
                     onClick={() => {
                       p.onChoose(label, v);
                     }}
                   >
                     <span className={cx(styles['name'])}>{v}</span>
-                    <Count n={counts?.get(v)} />
+                    {counts.places !== null && <Count of={counts.places.get(v)} />}
                   </button>
                 </li>
               ))}
@@ -147,32 +173,81 @@ export function Places(p: PlacesProps): JSX.Element {
           {found.length > MOST_PLACES && (
             <p className={cx(styles['quiet'])}>{tl('place.more', { n: MOST_PLACES })}</p>
           )}
+          {hint.shown}
         </>
       )}
     </section>
   );
 }
 
-/** Errors, when there are some, and lines of a place. They come after the names, and take no room of theirs. */
-function Count({ n }: { readonly n: PlaceCount | undefined }): JSX.Element | null {
-  if (n === undefined) return null;
-  const [lines, errors] = [shortCount(n.lines), shortCount(n.errors)];
+/** The count of a place in words: after its name for a screen reader, and `whole` as its hint. */
+function sayCount(p: LogPlace | undefined): { readonly name: string; readonly whole: string } {
+  const of = (id: 'zero' | 'tooBig' | 'not' | 'missing') => ({
+    name: tl(`place.count.${id}`),
+    whole: tl(`place.say.${id}`),
+  });
+  if (p === undefined) return of('missing');
+  if (p.state !== 'counted') return of(p.state === 'too_big' ? 'tooBig' : 'not');
+  const { lines = 0, errors = 0 } = p;
+  if (lines === 0) return of('zero');
+  const short = { lines: shortCount(lines), errors: shortCount(errors) };
+  const whole = { lines: countText(lines), errors: countText(errors) };
+  return errors > 0
+    ? { name: tl('place.count.errors', short), whole: tl('place.say.errors', whole) }
+    : { name: tl('place.count', short), whole: tl('place.say', whole) };
+}
+
+/** Errors, when there are some, and lines of a place, or why there is no number. They come after the names, and take no room of theirs. */
+function Count({ of: p }: { readonly of: LogPlace | undefined }): JSX.Element {
+  const errors = p?.errors ?? 0;
   return (
     <>
-      <span className={cx(styles['srOnly'])}>
-        {n.errors > 0 ? tl('place.count.errors', { errors, lines }) : tl('place.count', { lines })}
-      </span>
+      <span className={cx(styles['srOnly'])}>{sayCount(p).name}</span>
       <span className={cx(styles['counts'])} aria-hidden="true">
-        {n.errors > 0 && (
+        {errors > 0 && (
           <span className={cx(styles['errors'])}>
             <i />
-            {errors}
+            {shortCount(errors)}
           </span>
         )}
-        <span>{lines}</span>
+        <span>
+          {p?.state === 'counted'
+            ? shortCount(p.lines ?? 0)
+            : tl(p?.state === 'too_big' ? 'place.short.tooBig' : 'place.short.not')}
+        </span>
       </span>
     </>
   );
+}
+
+/** One hint for many buttons: beside that on which the mouse or the keyboard's focus rests. */
+function useHint() {
+  const [at, setAt] = useState<{ readonly text: string; readonly el: Element } | null>(null);
+  const timer = useRef(0);
+  const end = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setAt(null);
+  }, []);
+  useEffect(() => end, [end]);
+  const start = (text: string, el: Element) => {
+    end();
+    timer.current = window.setTimeout(() => {
+      if (el.isConnected) setAt({ text, el });
+    }, motion.standard);
+  };
+  return {
+    on: (text: string) => ({
+      onPointerEnter: (e: PointerEvent<HTMLElement>) => {
+        if (e.pointerType === 'mouse') start(text, e.currentTarget);
+      },
+      onPointerLeave: end,
+      onFocus: (e: FocusEvent<HTMLElement>) => {
+        if (e.currentTarget.matches(':focus-visible')) start(text, e.currentTarget);
+      },
+      onBlur: end,
+    }),
+    shown: at !== null && at.el.isConnected && <AnchoredTooltip label={at.text} anchor={at.el} />,
+  };
 }
 
 /** A centred message with things to do, in place of a result. */

@@ -150,7 +150,7 @@ function LogsView(): JSX.Element {
     () => (labels.values === null ? undefined : [...labels.values, 'detected_level']),
     [labels.values],
   );
-  const query = useLogQuery(q, set, editorRef, labelNames);
+  const query = useLogQuery(q, set, editorRef, labelNames, tenant);
   const { draft, apply, run, undo, redo } = query;
 
   // --- the run ---

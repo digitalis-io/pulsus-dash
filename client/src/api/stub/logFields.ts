@@ -82,6 +82,11 @@ const FIELDS: readonly LogField[] = [
   field('retry', 'line', [['true', 12]], { type: 'boolean' }),
 ];
 
+/** The one service that the stub has. */
+const PLACES = new Map([
+  ['stub', { name: 'stub', state: 'counted', lines: 48_210, errors: 9_160 } as const],
+]);
+
 export const stubLogFields: LogFieldsApi = {
   fields: (_tenant, req, signal) => {
     signal?.throwIfAborted();
@@ -106,6 +111,13 @@ export const stubLogFields: LogFieldsApi = {
       sample,
       lines: values.length > 0 ? (sample.total ?? null) : sample.lines,
       more: false,
+    });
+  },
+  places: (_tenant, req, signal) => {
+    signal?.throwIfAborted();
+    return Promise.resolve({
+      places: req.label === 'service_name' ? PLACES : new Map(),
+      complete: true,
     });
   },
 };

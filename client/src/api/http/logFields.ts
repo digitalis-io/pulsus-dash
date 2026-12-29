@@ -10,6 +10,9 @@ import type {
   LogFieldValue,
   LogFieldValuesRequest,
   LogFieldValuesResult,
+  LogPlace,
+  LogPlacesRequest,
+  LogPlacesResult,
   LogSample,
 } from '../logFields';
 import { queryError } from '../queryError';
@@ -56,6 +59,17 @@ function levelOf(v: unknown): LogFieldsResult['level'] {
   return v as unknown as S['LogLevelField'];
 }
 
+function placeOf(v: unknown): LogPlace {
+  const good =
+    isObj(v) &&
+    typeof v['name'] === 'string' &&
+    (v['state'] === 'counted'
+      ? isCount(v['lines']) && isCount(v['errors'])
+      : typeof v['state'] === 'string');
+  if (!good) throw bad('/places');
+  return v as unknown as LogPlace;
+}
+
 export class HttpLogFields implements LogFieldsApi {
   constructor(private readonly client: Client<paths>) {}
 
@@ -99,16 +113,36 @@ export class HttpLogFields implements LogFieldsApi {
       more: b['more'] === true,
     };
   }
+
+  async places(
+    tenant: string,
+    req: LogPlacesRequest,
+    signal?: AbortSignal,
+  ): Promise<LogPlacesResult> {
+    const b = await answer(() =>
+      this.client.POST('/api/dash/v1/query/logql/places', {
+        params: { query: { tenant } },
+        body: { label: req.label, ...whenOf(req) },
+        ...(signal === undefined ? {} : { signal }),
+      }),
+    );
+    if (!Array.isArray(b['places'])) throw bad('/places');
+    return {
+      places: new Map(b['places'].map(placeOf).map((p) => [p.name, p])),
+      complete: b['complete'] === true,
+    };
+  }
 }
 
-const bodyOf = (req: LogFieldsRequest) => ({
-  query: req.query,
+const whenOf = (req: Omit<LogFieldsRequest, 'query'>) => ({
   from: req.fromMs,
   to: req.toMs,
   ...(req.filters === undefined || req.filters.length === 0
     ? {}
     : { filters: req.filters.map(({ key, value }) => ({ name: key, value })) }),
 });
+
+const bodyOf = (req: LogFieldsRequest) => ({ query: req.query, ...whenOf(req) });
 
 /** The body of a 200; an abort as it is, any other failure an `ApiError`. */
 async function answer(

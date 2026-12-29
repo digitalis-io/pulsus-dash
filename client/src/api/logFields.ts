@@ -1,4 +1,4 @@
-/** The fields of log lines (T07-033): what `POST /query/logql/fields` and `/field-values` are asked and answer. */
+/** The fields of log lines (T07-033), and how many lines places have (T07-035): what the server is asked and answers. */
 import type { components } from './gen/schema';
 import type { LabelFilter } from './types';
 
@@ -8,6 +8,7 @@ export type LogField = Readonly<S['LogField']>;
 export type LogFieldValue = Readonly<S['LogFieldValue']>;
 export type LogSample = Readonly<S['LogSample']>;
 export type LogFieldSource = S['LogFieldSource'];
+export type LogPlace = Readonly<S['LogPlace']>;
 export type LogFieldsReason = NonNullable<S['LogqlFieldValuesResponse']['reason']>;
 
 export interface LogFieldsRequest {
@@ -48,6 +49,22 @@ export interface LogFieldValuesResult {
   readonly more: boolean;
 }
 
+export interface LogPlacesRequest {
+  /** Whose values are the places. */
+  readonly label: string;
+  readonly fromMs: number;
+  /** At most a day after `fromMs`. */
+  readonly toMs: number;
+  readonly filters?: readonly LabelFilter[];
+}
+
+export interface LogPlacesResult {
+  /** By name. `lines` and `errors` are there when it is `counted`. */
+  readonly places: ReadonlyMap<string, LogPlace>;
+  /** False: asked again, the server goes on counting. */
+  readonly complete: boolean;
+}
+
 export interface LogFieldsApi {
   /** Errors as `queryLogs`; `detail.hint.reason` `too_many_streams`: only a narrower selector helps. */
   fields(tenant: string, req: LogFieldsRequest, signal?: AbortSignal): Promise<LogFieldsResult>;
@@ -56,4 +73,5 @@ export interface LogFieldsApi {
     req: LogFieldValuesRequest,
     signal?: AbortSignal,
   ): Promise<LogFieldValuesResult>;
+  places(tenant: string, req: LogPlacesRequest, signal?: AbortSignal): Promise<LogPlacesResult>;
 }

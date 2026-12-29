@@ -94,6 +94,7 @@ export function gatedApi(api: Api, gate: ReadGate): Api {
       return {
         fields: (tenant, req, signal) => gate.run(1, signal, () => f.fields(tenant, req, signal)),
         values: (tenant, req, signal) => gate.run(2, signal, () => f.values(tenant, req, signal)),
+        places: (tenant, req, signal) => gate.run(2, signal, () => f.places(tenant, req, signal)),
       };
     },
   };

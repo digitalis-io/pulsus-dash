@@ -472,12 +472,18 @@ describe('unit:log-page truth: the places of the start', () => {
       fireEvent.blur(place(name));
       expect(screen.queryByRole('tooltip')).toBeNull();
     };
-    vi.spyOn(Element.prototype, 'matches').mockReturnValue(true);
+    const matches = Element.prototype.matches;
+    const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
+      this: Element,
+      selector,
+    ) {
+      return selector === ':focus-visible' || matches.call(this, selector);
+    });
     await said(/^shop/, '16 errors in 12,345 lines');
     await said(/^busy/, 'Too many log streams to be counted');
     await said(/^quiet/, 'No lines in this time range');
     await said(/^later/, 'Not counted yet. It is when you come back or refresh.');
-    vi.restoreAllMocks();
+    spy.mockRestore();
     fireEvent.pointerOver(place(/^busy/), { pointerType: 'mouse' });
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Too many');
     fireEvent.pointerOut(place(/^busy/), { pointerType: 'mouse' });
@@ -591,7 +597,7 @@ describe('unit:log-page truth: the text and the query are one', () => {
           ),
         ),
       );
-    await to('other', '{app="o"}');
+    await to('sandbox', '{app="o"}');
     await flush();
     expect(textbox()).toHaveValue('{app="o"}');
     expect(chips()).toHaveLength(1);
