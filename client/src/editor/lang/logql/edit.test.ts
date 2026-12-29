@@ -576,6 +576,12 @@ describe('unit:logql-reader edit', () => {
       '{app="shop"} | s>=«5»« | s>4»',
     ],
     [
+      'a range, asked for before its parser',
+      { do: 'range', field: json('s'), bounds: [{ op: '>', value: 7 }] },
+      '{app="shop"} | s>5 | json',
+      '{app="shop"}«» | json« | s>7»',
+    ],
+    [
       'a range, instead of one or a value',
       { do: 'range', field: meta('s'), bounds: [{ op: '>', value: 5 }] },
       '{app="shop"} | s="4" or s>=5',
@@ -670,6 +676,8 @@ describe('unit:logql-reader edit', () => {
     expect(before.ok && lit(editQuery(before, only(both('s'))))).toBe('{a="1"} | json«»');
     // Before a stage that only takes fields away it isn't needed either; one that reads them needs it.
     const own = (text: string) => lit(editQuery({ text, added: ['json'] }, only(json('s'))));
+    // The one just before what went, not a person's own further on.
+    expect(own('{a="1"} | json | s="5" |= "x" | json')).toBe('{a="1"}«» |= "x" | json');
     expect(own('{a="1"} | json | s="5" | drop s')).toBe('{a="1"}«» | drop s');
     expect(own('{a="1"} | json | s="5" | drop s="1"')).toBe('{a="1"} | json«» | drop s="1"');
     expect(own('{a="1"} | json | s="5" | line_format "{{.m}}"')).toBe(
@@ -690,6 +698,9 @@ describe('unit:logql-reader edit', () => {
     expect(remove('{a="1"} | keep b | drop c «|= "x"» != "y"')).toBe(
       '{a="1"} «!= "y" »| keep b | drop c«»',
     );
+    // Nor behind a stage that isn't finished, which would take it too.
+    expect(negate('{a="1"} | foo «|= "x"»')).toBe('refused: unfinished');
+    expect(negate('{a="1"} | foo | drop b «|= "x"»')).toBe('refused: unfinished');
     expect(negate('{a="1"} | label_format b=c «|= "x"»')).toBe(
       '{a="1"} | label_format b=c «!=» "x"',
     );

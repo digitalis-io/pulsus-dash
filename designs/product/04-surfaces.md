@@ -672,6 +672,7 @@ the chips, and what the page can't read stays as written and shows as "written b
 - **In doubt it searches for the text.** An address, a time, or a word with a colon that names no field is searched for as it stands, and the
   page says so.
 - A name that is no field but like one MUST get the nearest names and no filter: "There is no field statuscode. Did you mean status?"
+- Every word MUST be in the query, or the page MUST say why it isn't.
 
 *Acceptance:* Given lines in JSON with the field `status`, when the user enters `timeout status:500` over `{app="shop"}`, then the
 query is `{app="shop"} |= "timeout" | json | status="500"` with a chip for each part; when they turn the chip of `status` into its

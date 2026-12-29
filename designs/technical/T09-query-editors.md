@@ -566,9 +566,12 @@ reading of these, and every click an edit of the text.
   stage begins, so a query being typed keeps its other chips. Queries that count (`sum(…)`) are one such part at first.
 - **Where a condition goes** follows from the field's `source` (T07-033): a label into the selector, metadata into a label
   filter, a field of the line after its parser, which is added when missing. Values are written as the server writes them.
+- **An edit gives exactly what was asked, or is refused.** A condition goes before a stage that drops, doesn't keep or renames its field; a filter for text never
+  right behind a `keep` or `drop` that would read it as its own. What isn't a plain value (a variable, a comparison, an address, a pattern) is never rewritten as one.
 - **No `| __error__=""` is added after a parser.** A line that the parser can't read has none of its fields, so "is 500" leaves it out by itself, and
   "is not 500" rightly keeps it. A comparison (`status>=500`) keeps lines whose value is no number, so it is offered only for
-  fields that hold numbers.
+  fields that hold numbers. This is for the list of lines. A count is refused by the database for one such line, so a panel or alert made
+  from a log query takes the text of `countQuery`, which drops the errors at the end.
 - **Refused, with the reason, rather than guessed:** an edit that leaves no label with a value (the database refuses such a
   query), one of a query that counts, one of a selector still open.
 
@@ -577,15 +580,16 @@ state to come back to.
 
 #### T09-018 — An edit by click changes the smallest part of the text
 **MUST** — Controls over a log query MUST be derived from its text alone. An edit MUST replace only the
-stretches it names, and leave every other character, comments and spaces included. A part that can't be read MUST stay as
+stretches it names, and leave every other character, comments and spaces included. The new query MUST let through just the lines that were
+asked for, or the edit MUST be refused with a reason. A part that can't be read MUST stay as
 written and MUST be shown. Reading MUST NOT throw for any text, and MUST take under 50 ms for 64,000 characters.
 
 Tests: `unit:logql-reader`, `prop:logql-reader`, `bench:logql-reader`.
 
 #### T09-019 — The search box prefers a search for text over a wrong filter
 **MUST** — A word MUST become a filter only when its name is a known field, by its exact name or the only one that differs in case or
-punctuation. An address, a time, and a name that is no field and like none MUST be searched for as text. A name like a known one
-MUST be answered with the nearest names and MUST NOT change the query. While the fields aren't known, a word with a field's form MUST
+punctuation. An address, a path, a time, a name that is no field and like none, and one that a port may follow MUST be searched for as text. Any other name
+like a known one MUST be answered with the nearest names and MUST NOT change the query. Words that no line could pass together MUST NOT change it either. While the fields aren't known, a word with a field's form MUST
 wait. Each word taken otherwise than it may have been meant MUST carry the reason.
 
 > **Rationale:** a search for the wrong text is seen at once; a filter on the wrong field looks like an answer.
