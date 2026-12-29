@@ -80,7 +80,7 @@ func (s *placeSource) serve(w http.ResponseWriter, r *http.Request) {
 		s.refusals++
 		s.mu.Unlock()
 		w.WriteHeader(code)
-		_, _ = fmt.Fprintf(w, `{"status":"error","errorType":"x","error":%q}`, why)
+		_, _ = fmt.Fprintf(w, `{"status":"error","errorType":"x","error":%q}`, why) // #nosec G705 -- JSON, for a test
 	}
 	if s.fails != 0 {
 		refuse(s.fails, `private words about {app="a"}`)
