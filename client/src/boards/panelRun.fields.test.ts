@@ -13,7 +13,7 @@ import type { SeriesFrame } from '../data/frames';
 import type { AxisSpec, VisSpec } from '../engine/api';
 import { keyHash } from '../dev/keyHash';
 import { fromRange } from '../vis/autovis';
-import { axisUnitOf, swatchShapes } from '../vis/style';
+import { axisUnitOf, drawnOf, swatchShapes } from '../vis/style';
 import { panelHealth } from '../pages/board/PanelFrame';
 import { fieldInfosOf, lineSides } from './panelFields';
 import { C0, R_A, T0 } from '../test/rangeFixtures';
@@ -453,6 +453,47 @@ describe('a style per series', () => {
     // The axis reads as the series that stayed do.
     expect(axis(styled, 'left')?.unit).toEqual(PERCENT);
     expect(axis(styled, 'right')?.unit).toEqual(PERCENT);
+  });
+
+  it('a third unit has a percent stack of its own, as plain lines (#883)', () => {
+    const unit = (n: string, id: string): Override => ({ match: name(n), set: { unit: { id } } });
+    const over = [unit('c', 'seconds'), unit('d', 'percent'), unit('e', 'percent')];
+    const all = ['a', 'b', 'c', 'd', 'e'].map((n) => S(n, [1, 1, 1]));
+    const v = frame(
+      vis(over, { unit: { id: 'bytes' }, options: { stack: 'percent', fillOpacity: 70 } }),
+      all,
+    );
+    const spec = lineSpec(v);
+    expect(['a', 'b', 'c', 'd', 'e'].map((n) => sideOf(v, n))).toEqual([
+      'left',
+      'left',
+      'right',
+      'left',
+      'left',
+    ]);
+    // Halves of their own unit, not quarters of a pile with the bytes.
+    const drawn = drawnOf(all, spec);
+    expect(drawn.series.map((s) => s.values[0])).toEqual([50, 100, 100, 50, 100]);
+    expect(spec.seriesStyle?.[K('d')]?.own?.fill).toBeNull();
+    expect(spec.seriesStyle?.[K('a')]?.own).toBeUndefined();
+    // Both axes still show shares, and the header says that units are mixed.
+    expect(axisUnitOf(spec, 'left')).toEqual(PERCENT);
+    expect(axisUnitOf(spec, 'right')).toEqual(PERCENT);
+    expect(v.unitsNote).toBe(true);
+    // Two units placed on the right by hand are no pile either.
+    const right = (n: string, id: string): Override => ({
+      match: name(n),
+      set: { unit: { id }, axisPlacement: 'right' },
+    });
+    const byHand = lineSpec(
+      frame(
+        vis([right('b', 'seconds'), right('c', 'percent')], { options: { stack: 'percent' } }),
+        all.slice(0, 3),
+      ),
+    );
+    expect(drawnOf(all.slice(0, 3), byHand).series.map((s) => s.values[0])).toEqual([
+      100, 100, 100,
+    ]);
   });
 
   it.each(['limit', 'web', 'worker'])(

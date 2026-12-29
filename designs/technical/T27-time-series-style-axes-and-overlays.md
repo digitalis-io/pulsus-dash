@@ -140,7 +140,8 @@ decimals, so opening the drawn axis to edit it moves no series, #565): the *dime
 and bits, any prefix, each split by per second; time by base; `percent`; `percentunit`; `none` and
 `plain` together; a suffix by its text); among the visible left fields in field order the first
 dimension stays left, the unplaced fields of the second go right, and a third or later stays left with
-the header note "Some series use other units than their axis" (any side mixing dimensions). A field
+the header note "Some series use other units than their axis" (any side mixing dimensions). In a percent
+stack those of each further dimension have a stack of their own there and are plain lines, as right-axis series are (#883). A field
 an override placed keeps its side. It sets a log left axis when what is drawn on its scale
 (never the right axis's series, #883) spans more than 3 decades and the axis is not stored. A series' own style never changes how the others are stacked, which axis they are on
 or how they look, and never puts two units into one percent stack: the sides are first those of the
