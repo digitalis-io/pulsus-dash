@@ -130,6 +130,15 @@ export async function styleSection(s: Script): Promise<void> {
     await everyRadio('Mode', /^radio "(Single|All|Hidden)"( #\d+)?$/, MODES);
     await everyRadio('Sort', /^radio "(None|Ascending|Descending)"( #\d+)?$/, SORTS);
   });
+  /** The caret keys of When and Show in the rows `n` of the editor, counted over both sections. */
+  const fieldsOf = async (...n: readonly number[]): Promise<void> => {
+    for (const k of n) {
+      for (const field of ['When', 'Show']) {
+        await s.focus(`textbox "${field}" #${String(k)}`);
+        await press('End');
+      }
+    }
+  };
   await test.step('L27 Mappings section', async () => {
     const mappings = editor.locator('[data-mappings-section]');
     const row = (n: number) => mappings.getByRole('group').nth(n - 1);
@@ -153,11 +162,18 @@ export async function styleSection(s: Script): Promise<void> {
     expect(await h.focusName()).toBe('textbox "When" #2');
     await s.menuItem('button "Mapping 1 menu"', 'Duplicate');
     await expect(row(2)).toHaveAccessibleName('Mapping 2, 0 shows DOWN, Failing');
+    // The second row's colours, and the fields of it and of the row that waits.
+    await s.focus('radio "Failing" #2');
+    for (let k = 0; k < 11; k++) await press('ArrowRight');
+    expect(await h.focusName()).toBe('radio "Failing" #2');
+    await fieldsOf(2, 3);
     await s.menuItem('button "Mapping 2 menu"', 'Move up');
     await s.menuItem('button "Mapping 1 menu"', 'Move down');
     await s.menuItem('button "Mapping 2 menu"', 'Remove');
     await s.on('button "Undo"');
     await expect(mappings.getByRole('button', { name: 'Mapping 2 menu' })).toBeFocused();
+    await s.menuItem('button "Mapping 1 menu"', 'Remove');
+    await s.on('button "Undo"');
     await s.replaceText('textbox "No value shows as"', 'none');
     // The values of now, on a kind that has a few: K2's drain of the visualisations meets them.
     await open();
@@ -194,6 +210,13 @@ export async function styleSection(s: Script): Promise<void> {
       await expect(page.getByRole('menu')).toHaveCount(0);
       await expect(card.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
     }
+    // The mappings of a card, below those of the section, and gone again.
+    await s.menuItem('button "Add property"', 'Mappings');
+    await expect(card.getByRole('textbox', { name: 'When' })).toBeFocused();
+    await s.on('button "Up / down: 1 shows UP, 0 shows DOWN" #2');
+    await fieldsOf(4);
+    await s.on('button "Remove Mappings"');
+    await expect(card.getByRole('button', { name: 'Add property' })).toBeFocused();
     // Each name and each unit once, scripted: drained, each would replay the whole card.
     const match = card.getByRole('combobox', { name: 'Name' });
     for (let k = 0, names = 1; k < names; k++) {
