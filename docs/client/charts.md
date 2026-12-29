@@ -368,7 +368,9 @@ also shot in greyscale (`golden:greyscale`).
   the bottom. Stat has no axes. The band is the widest value label, but never narrower than the
   widest **compact** label of the unit (`minValueBand`: the 11 samples `-88.8p` … `-88.8E` plus the
   unit's tail, measured in the axis font; 42 px for plain numbers, 56 px for durations
-  (`-88.8µ s`); T02-011 as amended by #93). Heatmaps use the same minimum for their bucket labels.
+  (`-88.8µ s`); T02-011 as amended by #93). Heatmaps use the same minimum for their bucket labels. A band that would
+  leave less than 8 px of plot (`MIN_PLOT_WIDTH`, the engine's `MIN_PLOT_W`) isn't taken, on either side: the
+  chart is drawn without those labels.
 - **Held band** (#93). While the camera is worked the band keeps its width (below, "The band
   hold"). Each tick label is then drawn in full when it fits, else in compact form
   (`formatCompact`), else whole inside the plot: left edge at `plot.x + 4 px`, over the marks, on a
@@ -628,7 +630,8 @@ The geometry is `vis/drawStyle.ts`, in plot CSS px:
 
 Under a selection the unmatched series' shapes are drawn at `opacity.dimmed` (no focus underlay);
 the range morph sweeps and fades them as it does the line. Canvas 2D draws the shapes in
-`canvas2d/drawStyle.ts`, clipped to the plot; the engine draws the same shapes
+`canvas2d/drawStyle.ts`, clipped to the plot's sides, and over and under it only as far as a stroke or a
+point stands out from the edge of the axis (`marksReach`; bars, and all under a pin or a hard limit, end at the plot); the engine draws the same shapes
 ([Engine › Draw styles](engine.md#draw-styles)) from `dash-scene::draw_style`, which equals the TS
 geometry bit for bit on `engine/fixtures/style-draw.json` (paths, dashes, dots, lone samples,
 `auto` points and bars, written by `scripts/engine-fixtures-draw.ts`; `unit:style-geometry`,

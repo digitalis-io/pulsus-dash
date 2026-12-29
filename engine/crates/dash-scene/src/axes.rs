@@ -177,7 +177,7 @@ pub struct PrimaryIn<'a> {
 /// positions in scale units, the labels in data units (with the axis's decimals).
 pub fn primary_axis(p: &PrimaryIn<'_>) -> ValueAxis {
     let shown = visible(Some(p.axis));
-    let texts = if shown {
+    let mut texts = if shown {
         texts(p.model, p.axis, p.unit)
     } else {
         Vec::new()
@@ -187,7 +187,8 @@ pub fn primary_axis(p: &PrimaryIn<'_>) -> ValueAxis {
     } else {
         match p.band {
             Band::Measure => {
-                label_width(&texts).max(dash_axes::min_value_band(VisKind::Line, p.unit))
+                let w = label_width(&texts).max(dash_axes::min_value_band(VisKind::Line, p.unit));
+                dash_axes::band_or_none(VisKind::Line, p.css_w, w, &mut texts)
             }
             Band::Fixed(w) => w,
         }
@@ -241,15 +242,18 @@ pub fn second_axis(
     unit: &dash_units::Unit,
 ) -> ValueAxis {
     let shown = visible(Some(a));
-    let texts = if shown {
+    let mut texts = if shown {
         texts(model, a, unit)
     } else {
         Vec::new()
     };
-    let band = if shown { label_width(&texts) } else { 0.0 };
+    let mut band = if shown { label_width(&texts) } else { 0.0 };
     if shown {
         let take = band + tok(dash_tokens::size::CHART_TICK) + tok(dash_tokens::space::S_1);
-        left.plot.width = (left.plot.width - take).max(0.0);
+        match dash_axes::plot_beside(left.plot.width, take, &mut texts) {
+            Some(w) => left.plot.width = w,
+            None => band = 0.0,
+        }
     }
     let mut ra = ValueAxis {
         plot: left.plot,

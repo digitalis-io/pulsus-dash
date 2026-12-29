@@ -161,6 +161,47 @@ fn the_first_pile_of_a_stack_stands_on_a_log_axis_floor() {
     assert!((foot(rects[10]) - rects[0][1]).abs() < 1e-3);
 }
 
+/// #883: a chart too small for its value labels is drawn without them.
+#[test]
+fn a_chart_without_room_for_its_labels_is_drawn_without_them() {
+    let right = r#""axes":[{"side":"left"},{"side":"right"}]"#;
+    let cases = [
+        String::new(),
+        LOG10.to_owned(),
+        format!(
+            r#",{right},"seriesStyle":{{"0000000000000001":{{"axis":"right"}},"0000000000000002":{{"axis":"right"}}}}"#
+        ),
+        format!(r#",{right},"seriesStyle":{{"0000000000000002":{{"axis":"right"}}}}"#),
+    ];
+    for extra in &cases {
+        let mut v = viewport(extra, &[(1, &[250.0; 10]), (2, &[330.0; 10])]);
+        if let VisSpec::Line(s) = &mut v.spec {
+            s.unit = dash_units::Unit::Time {
+                base: dash_units::TimeBase::Ms,
+            };
+        }
+        let labels = |b: &dash_scene::Built| {
+            value_labels(b)
+                .iter()
+                .filter(|(t, _)| t.contains("ms"))
+                .count()
+        };
+        let usual = build_frame(&v);
+        assert!(labels(&usual) > 0, "{extra}");
+        v.css.w = 64.0;
+        let small = build_frame(&v);
+        let Some(stage) = &small.stage else {
+            panic!("not drawn: {extra}")
+        };
+        assert_eq!(stage.plot.width, 44.0, "{extra}");
+        assert_eq!(labels(&small), 0, "{extra}");
+        assert!(small.summary.is_some());
+        // The same while a drag holds the band.
+        v.band = Band::Fixed(stage.band_w);
+        assert_eq!(labels(&build_frame(&v)), 0, "{extra}: held");
+    }
+}
+
 #[test]
 fn hard_limits_fix_clip_and_count_soft_limits_widen_a_pin_wins() {
     let vs = [10.0, 60.0, 70.0, -5.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0];

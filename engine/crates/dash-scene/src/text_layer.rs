@@ -69,6 +69,8 @@ pub fn value_labels(axis: &ValueAxis, unit: &Unit, band: Band, theme: Theme, out
     let s1 = tok(dash_tokens::space::S_1);
     let x = plot.x - tok(dash_tokens::size::CHART_TICK) - s1;
     let labels: Vec<(String, bool)> = match band {
+        // Held without a band (a chart too small for one, `MIN_PLOT_W`): no labels, nor chips.
+        Band::Fixed(w) if w <= 0.0 => return,
         Band::Fixed(w) => held_labels(&axis.ticks, unit, w, plot.width)
             .into_iter()
             .map(|l| (l.text, l.chip))

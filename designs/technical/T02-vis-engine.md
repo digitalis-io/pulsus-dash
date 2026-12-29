@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.34-rc · 2026-12-28 |
+| **Version** | 1.35-rc · 2026-12-29 |
 | **Milestone** | M-UI0 (L0 runtime, M1/M3/M4/M8, decimation) → M-UI1 (axis system, overlays, band, gallery) → M-UI3 (Time Ribbon in Space scenes, §0) → M-UI5 (panel parity breadth) |
 | **Related ADRs** | [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0001](../adr/0001-rust-wasm-everywhere.md), [ADR-0002](../adr/0002-no-js-ui-framework.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0048](../adr/0048-board-refresh-follow-glides-together.md), [ADR-0054](../adr/0054-refresh-glide-frames-hold-the-summary.md), [ADR-0055](../adr/0055-refresh-window-goes-with-its-answer.md) |
 | **Source draft** | plans/tech/T02-vis-engine.md (not tracked) |
@@ -438,7 +438,8 @@ growth, and every tick label wider than the band MUST be drawn in its compact fo
 label MUST NOT be truncated or clipped. Under a hold, a label with no compact form that fits is
 drawn whole inside the plot on a background chip until the hold is released. When a plot is
 narrower than both the full and the compact form of a value label, that tick's label is omitted;
-its gridline remains. A label is never drawn partially or outside the plot. After a hold the band
+its gridline remains. A band that would leave less than 8 px of plot isn't taken: a chart that small is drawn
+without the labels of that axis (#883). A label is never drawn partially or outside the plot. After a hold the band
 re-measures and full labels return. Bands MUST NOT overlap, and tick labels MUST NOT collide,
 including across stacked lanes.
 
@@ -1000,3 +1001,4 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.32-rc | 2026-12-26 | #855: §4.4 a brush over bars selects whole bars; #854: a merged sum's span is of the steps it has, and names both zones when the clock changes in it |
 | 1.33-rc | 2026-12-28 | #888 part D4: T02-005 a colour given by a person goes first, in its own panel only |
 | 1.34-rc | 2026-12-28 | #888: T02-005 the series of one chart are told apart while there are at most eight (ADR-0095) |
+| 1.35-rc | 2026-12-29 | #883: T02-011 no value labels where they would leave no plot |

@@ -122,6 +122,38 @@ describe('Canvas 2D log axis (T27-006, S4)', () => {
   });
 });
 
+describe('Canvas 2D charts too small for value labels (#883)', () => {
+  const MS = { kind: 'time', base: 'ms' } as const;
+  const RIGHT: AxisSpec = { ...AXIS, side: 'right' };
+  const at = (cssW: number, spec: VisSpec): Harness => {
+    const h = harness(Canvas2DEngine);
+    h.frame.setSpec(spec);
+    h.frame.setData(seriesData(one([200, 250, 300]), one([310, 320, 330], K(2))));
+    h.frame.setTimeWindow(W);
+    h.frame.resize(cssW, 240, 1);
+    h.flush();
+    return h;
+  };
+
+  it.each([
+    ['a plain axis', {}],
+    ['a logarithmic one', { axes: [{ ...AXIS, scale: { kind: 'log', base: 10 } }] }],
+    [
+      'the axis on the right',
+      { axes: [RIGHT], seriesStyle: { [K(1)]: { axis: 'right' }, [K(2)]: { axis: 'right' } } },
+    ],
+    ['two axes', { axes: [AXIS, RIGHT], seriesStyle: { [K(2)]: { axis: 'right' } } }],
+  ] as const)('%s: the plot has the room of the labels', (_, extra) => {
+    const spec = line([], { unit: MS, ...extra });
+    const small = at(64, spec);
+    expect(last(small).plot.width).toBe(44);
+    expect(texts(small).filter((x) => x.includes('ms'))).toEqual([]);
+    const usual = at(400, spec);
+    expect(last(usual).plot.width).toBeLessThan(360);
+    expect(texts(usual).some((x) => x.includes('ms'))).toBe(true);
+  });
+});
+
 describe('Canvas 2D limits, decimals and label (T27-006, S4)', () => {
   const VS = [10, 60, 70, -5, 20, 25, 30, 35, 40, 45];
 
