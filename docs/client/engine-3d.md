@@ -8,7 +8,7 @@ the forms are [T27](../../designs/technical/T27-time-series-style-axes-and-overl
 ## Using it
 
 **The 3D workspace** (owner decision 2026-11-30). On a board panel the **View in 3D** button (a
-cube icon in the header's tools, first, before Open in Explore; tooltip "View in 3D (T)") or `T`
+cube icon in the header's tools, first, before Open in Query; tooltip "View in 3D (T)") or `T`
 on the focused chart opens the 3D workspace: a wide modal (`charts/Chart3DWorkspace.tsx`, the kit
 `ModalDialog`, its own chunk loaded as it first opens) that zooms from the panel. In Explore the same button ends the chart toolbar's
 action row and the modal zooms from the chart. Its chart is a second frame on the panel's own

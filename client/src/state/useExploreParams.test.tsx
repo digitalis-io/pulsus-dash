@@ -15,7 +15,7 @@ function setup(url: string): { router: DataRouter; hook: () => Hook } {
     last = useExploreParams();
     return null;
   }
-  const router = createMemoryRouter([{ path: '/t/:tenant/explore/metrics', Component: Probe }], {
+  const router = createMemoryRouter([{ path: '/t/:tenant/query/promql', Component: Probe }], {
     initialEntries: [url],
   });
   render(
@@ -38,7 +38,7 @@ function setup(url: string): { router: DataRouter; hook: () => Hook } {
 
 describe('useExploreParams', () => {
   it('reads the explore keys and writes them with replace or push', async () => {
-    const base = '/t/demo/explore/metrics?from=now-1h&to=now&refresh=off';
+    const base = '/t/demo/query/promql?from=now-1h&to=now&refresh=off';
     const { router, hook } = setup(`${base}&q=up`);
     expect(hook().params).toEqual({ q: 'up', vis: 'auto', rate: 'auto', rank: 'mean' });
 

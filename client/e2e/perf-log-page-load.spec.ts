@@ -33,7 +33,7 @@ const CATEGORIES = [
 ];
 
 const iso = (ms: number) => encodeURIComponent(new Date(ms).toISOString());
-const URL_CHECKOUT = `/t/demo/explore/logs?from=${iso(L0)}&to=${iso(L0 + HOUR)}&refresh=off&q=${encodeURIComponent('{app="checkout"}')}`;
+const URL_CHECKOUT = `/t/demo/query/logql?from=${iso(L0)}&to=${iso(L0 + HOUR)}&refresh=off&q=${encodeURIComponent('{app="checkout"}')}`;
 
 declare global {
   interface Window {

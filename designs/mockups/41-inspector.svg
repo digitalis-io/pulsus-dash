@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" role="img" aria-labelledby="t d">
 <title id="t">Inspector: a floating sheet for the p99 latency point on the board checkout overview, with pivots and staged actions</title>
-<desc id="d">Mockup 41 (T25, #164). Dark theme, 1440 by 900. The board checkout overview with the Inspector open on fixture P: the p99 latency panel, the series job shop/checkout, quantile 0.99, clicked at 13:41:20, value 2.84 s. The origin panel has a 2 px focus outline at a 2 px offset. The selected series is drawn last over a focus underlay and the other two series are dimmed to 0.35 alpha. The Inspector floats over the right of the content column, inset 12 px, 360 px wide, as a translucent surface-float sheet with a background blur, a 1 px hairline, one shadow and a 10 px radius. Its sections in order: header with the title p99 latency, the time 13:41:20.000 and the collapse and close buttons; the value 2.84 s with a copy button; details with Raw 2.84 and the time in UTC; labels job shop/checkout and quantile 0.99; pivots with two enabled chips, Explore and Logs plus or minus 1 min, each with its Context line, and four disabled dashed chips, Traces, Profiles, Entity and Label filter, with their reasons in visible text; the query histogram_quantile(0.99, x) in PromQL with edit and copy; and the actions Pin, Create alert and Ask AI, disabled with their M-UI4 reasons. Callouts: 1 material, 2 disclosed pivots, 3 the Esc ladder, 4 collapse.</desc>
+<desc id="d">Mockup 41 (T25, #164). Dark theme, 1440 by 900. The board checkout overview with the Inspector open on fixture P: the p99 latency panel, the series job shop/checkout, quantile 0.99, clicked at 13:41:20, value 2.84 s. The origin panel has a 2 px focus outline at a 2 px offset. The selected series is drawn last over a focus underlay and the other two series are dimmed to 0.35 alpha. The Inspector floats over the right of the content column, inset 12 px, 360 px wide, as a translucent surface-float sheet with a background blur, a 1 px hairline, one shadow and a 10 px radius. Its sections in order: header with the title p99 latency, the time 13:41:20.000 and the collapse and close buttons; the value 2.84 s with a copy button; details with Raw 2.84 and the time in UTC; labels job shop/checkout and quantile 0.99; pivots with two enabled chips, Query and Logs plus or minus 1 min, each with its Context line, and four disabled dashed chips, Traces, Profiles, Entity and Label filter, with their reasons in visible text; the query histogram_quantile(0.99, x) in PromQL with edit and copy; and the actions Pin, Create alert and Ask AI, disabled with their M-UI4 reasons. Callouts: 1 material, 2 disclosed pivots, 3 the Esc ladder, 4 collapse.</desc>
 <defs>
 <style>
 text{font-family:Inter, system-ui, sans-serif;font-variant-numeric:tabular-nums;fill:#E6E8EB;font-size:13px}
@@ -32,9 +32,9 @@ text{font-family:Inter, system-ui, sans-serif;font-variant-numeric:tabular-nums;
 <line x1="0" y1="55.5" x2="240" y2="55.5" stroke="#FFFFFF14"/>
 <rect x="8" y="68" width="224" height="32" rx="6" fill="#191D24"/><rect x="8" y="68" width="2" height="32" fill="#5B9BFF"/>
 <text x="20" y="88" class="s13 ac">▦</text><text x="44" y="88" class="s13 sb">Boards</text>
-<text x="16" y="124" class="s11 mu b">Explore</text>
-<text x="44" y="148" class="s13 mu">⌁</text><text x="64" y="148" class="s13 mu">Metrics</text>
-<text x="44" y="184" class="s13 mu">≡</text><text x="64" y="184" class="s13 mu">Logs</text>
+<text x="16" y="124" class="s11 mu b">Query</text>
+<text x="44" y="148" class="s13 mu">⌁</text><text x="64" y="148" class="s13 mu">PromQL</text>
+<text x="44" y="184" class="s13 mu">≡</text><text x="64" y="184" class="s13 mu">LogQL</text>
 <text x="16" y="220" class="s11 mu b">Starred</text>
 <text x="32" y="244" class="s13 ac">★</text><text x="52" y="244" class="s13 mu">checkout overview</text>
 <text x="16" y="280" class="s11 mu b">Recent</text>
@@ -155,7 +155,7 @@ text{font-family:Inter, system-ui, sans-serif;font-variant-numeric:tabular-nums;
 <line x1="1068" y1="350.5" x2="1428" y2="350.5" class="rule"/>
 <text x="1088" y="370" class="h">PIVOTS</text>
 <rect x="1088" y="380" width="112" height="28" rx="14" class="chip"/>
-<text x="1100" y="399" class="s13 ac">⌁</text><text x="1120" y="399" class="s13">Explore</text><text x="1188" y="399" class="s12 mu e">↗</text>
+<text x="1100" y="399" class="s13 ac">⌁</text><text x="1120" y="399" class="s13">Query</text><text x="1188" y="399" class="s12 mu e">↗</text>
 <text x="1088" y="424" class="s12 mu">Carried: time, filters · Not carried yet: baseline</text>
 <rect x="1088" y="434" width="140" height="28" rx="14" class="chip"/>
 <text x="1100" y="453" class="s13 ac">≡</text><text x="1120" y="453" class="s13">Logs ±1 min</text><text x="1216" y="453" class="s12 mu e">↗</text>
@@ -171,7 +171,7 @@ text{font-family:Inter, system-ui, sans-serif;font-variant-numeric:tabular-nums;
 <text x="1088" y="572" class="s12 mu">Traces: Traces are not available yet</text>
 <text x="1088" y="588" class="s12 mu">Profiles: Profiles are not available yet</text>
 <text x="1088" y="604" class="s12 mu">Entity: The entity catalogue is not available yet</text>
-<text x="1088" y="620" class="s12 mu">Label filter: Filtering Explore by a label arrives</text>
+<text x="1088" y="620" class="s12 mu">Label filter: Filtering the query by a label arrives</text>
 <text x="1088" y="636" class="s12 mu">with label filters</text>
 <line x1="1068" y1="652.5" x2="1428" y2="652.5" class="rule"/>
 <text x="1088" y="672" class="h">QUERY</text><text x="1140" y="672" class="s11 mu">PromQL</text>

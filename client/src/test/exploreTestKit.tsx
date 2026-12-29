@@ -23,10 +23,10 @@ export const W0 = Date.UTC(2026, 10, 19, 12);
 export const HOUR = 3_600_000;
 export const ABS = 'from=2026-11-19T12:00:00.000Z&to=2026-11-19T13:00:00.000Z&refresh=off';
 
-/** `/t/<tenant>/explore/metrics?ABS[&q=…]<extra>`. */
+/** `/t/<tenant>/query/promql?ABS[&q=…]<extra>`. */
 export function url(q?: string, extra = '', tenant = 'demo', abs = ABS): string {
   const qs = q === undefined ? '' : `&q=${encodeURIComponent(q)}`;
-  return `/t/${tenant}/explore/metrics?${abs}${qs}${extra}`;
+  return `/t/${tenant}/query/promql?${abs}${qs}${extra}`;
 }
 
 export function ser(n: number, labels: Record<string, string>, values: number[]): SeriesFrame {

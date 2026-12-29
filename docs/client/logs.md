@@ -4,8 +4,8 @@ The client side of a LogQL log query's lines (issue #66 Part B): `src/logs/` hol
 log buffer, the cursor pager over `Api.queryLogs`, the list `LogStream` with its own scroll
 position (#379, T26 part L4), its severity gutter, wrap and order controls, the Filter lines field (#288), the minimap of error
 density with Previous error and Next error and the Display menu (#368, T26 part L1), the line tree
-(#369), Prettify JSON (#370), dedupe (#372), context lines (#373), the patterns view (#376) and its patterns of loaded lines (#377), and the hooks a page mounts it with. Explore › Logs
-(#66 Part C, [Explore: the Logs page](explore.md#logs-page)) mounts it in its **Log lines** card;
+(#369), Prettify JSON (#370), dedupe (#372), context lines (#373), the patterns view (#376) and its patterns of loaded lines (#377), and the hooks a page mounts it with. Query › LogQL
+(#66 Part C, [Query: the LogQL page](explore.md#logs-page)) mounts it in its **Log lines** card;
 the dev-only harness `/t/:tenant/dev/log-stream` drives it for the gates.
 
 The BFF side (the pager, the `(ts, skip)` cursor and its binding) is in
@@ -14,7 +14,7 @@ The BFF side (the pager, the `(ts, skip)` cursor and its binding) is in
 
 ## Using it from a page
 
-On Explore › Logs (`src/pages/explore/LogsPage.tsx`) the input is `pagerInput({tenant, q, window,
+On Query › LogQL (`src/pages/explore/LogsPage.tsx`) the input is `pagerInput({tenant, q, window,
 step, dir})` (the URL text, the Context window, the width held per grid step and the URL
 direction), the generation is `${refreshEpoch}.${runSeq}`, and `LogsStreamCard` renders `LogStream`
 in a 560 px box (`size.log-stream`) with `wrap` and the order from the URL. A minimal page:
@@ -49,7 +49,7 @@ return pager === null ? null : (
   requests abort) and starts a new one. It is created in an effect, so StrictMode's second mount
   leaves one live pager. `api` defaults to `useApi()`.
 - **The generation** is how a caller reruns the same input: change it to start again from the first
-  page. Explore › Logs passes `${refreshEpoch}.${runSeq}`: `runSeq` counts its Runs with unchanged
+  page. Query › LogQL passes `${refreshEpoch}.${runSeq}`: `runSeq` counts its Runs with unchanged
   text and drift's **Run again**, and the clock's refresh epoch moves on Refresh now and
   auto-refresh when the window did not move (a moved window is a new input already). Do not change
   it for anything else: a new generation discards every loaded page.
@@ -65,20 +65,20 @@ return pager === null ? null : (
 - `minimap` (default `true`) shows the minimap column; `onMinimapChange` adds the **Minimap** item
   to the Display menu. `prettify` (default `false`) prints JSON lines ([Prettify
   JSON](#prettify-json-370)); `onPrettifyChange` adds the **Prettify JSON** item. An absent handler
-  means no item, and with no item there is no Display button. Explore › Logs keeps them in the URL as
+  means no item, and with no item there is no Display button. Query › LogQL keeps them in the URL as
   `minimap=off` and `pretty=on` (defaults omitted); a board Logs panel starts from its saved
   `vis.options.minimap` and `vis.options.prettify` (board spec v16, [Boards: log
   display](boards.md)) and keeps a viewer's change for the session (`PanelStream.minimap`,
   `PanelStream.prettify`); a save that changes the saved value resets them.
 - `dedupe` (default `'off'`; `'exact'`, `'numbers'`, `'signature'`) folds runs of equal lines
-  ([Dedupe](#dedupe-372)); `onDedupeChange` adds the Display menu's **Dedupe** section. Explore ›
-  Logs keeps it in the URL as `dedupe=exact|numbers|signature` (off omitted); a board Logs panel
+  ([Dedupe](#dedupe-372)); `onDedupeChange` adds the Display menu's **Dedupe** section. Query ›
+  LogQL keeps it in the URL as `dedupe=exact|numbers|signature` (off omitted); a board Logs panel
   starts from its saved `vis.options.dedupe` (board spec v17) and keeps a viewer's change for the
   session (`PanelStream.dedupe`).
 - `mode` (default `'lines'`; `'patterns'`) and `patternBaseline` (default `'7d'`; `'prev'`, `'1d'`)
   show the [patterns view](#patterns-view-376). The **Show** control appears only with both
   `onModeChange` and `patternsApi` (`Pick<Api, 'queryPatterns'>`); without them the stream is
-  Lines whatever `mode` says. Explore › Logs keeps them in the URL as `view=patterns` and
+  Lines whatever `mode` says. Query › LogQL keeps them in the URL as `view=patterns` and
   `baseline=prev|1d` (defaults omitted); a board Logs panel starts from its saved
   `vis.options.mode` and `vis.options.patternBaseline` (board spec v33) and keeps a viewer's change
   for the session (`PanelStream.mode`, `PanelStream.patternBaseline`, `PanelStream.patternsApi`).
@@ -156,7 +156,7 @@ ordinals, the list protects `[a − 10, b + 11)` from eviction and requests the 
 last visible row is within `prefetchRows` of the buffer end and the reader did not last move up,
 or the page before the head when earlier rows can load, the first visible row is within
 `prefetchRows` of the buffer start and the reader last moved up. `prefetchRows` is a prop,
-`PREFETCH_ROWS` 2 000 by default (Explore › Logs); a board log panel passes `PANEL_PREFETCH_ROWS`
+`PREFETCH_ROWS` 2 000 by default (Query › LogQL); a board log panel passes `PANEL_PREFETCH_ROWS`
 50 (plan #67), so a board of log panels loads one page each and the next only for the panel a
 reader scrolls (`unit:log-stream-prefetch`). The reader's direction is the sign of each change of
 the top row's ordinal (an eviction's shift keeps the ordinal, so it is no move), and of wheel and
@@ -234,7 +234,7 @@ then dedupe's groups when Dedupe is not Off. Each stage hands the next a `ShownS
 ### Dedupe (#372)
 
 **Dedupe** in the Display menu folds runs of consecutive equal lines into one row with a count
-(T26-021 to T26-025). On board Logs panels and Explore › Logs alike.
+(T26-021 to T26-025). On board Logs panels and Query › LogQL alike.
 
 | Topic | Rule |
 |---|---|
@@ -285,7 +285,7 @@ then a 24 px column (`size.log-minimap`) at the inline end: **Previous error** a
 ### Line tree (#369)
 
 A JSON or logfmt line opens, under the line, as a tree of its fields (T26-006 to T26-008, SRF-037
-staged: the tree; links from values come later). On board Logs panels and Explore › Logs alike.
+staged: the tree; links from values come later). On board Logs panels and Query › LogQL alike.
 
 | Topic | Rule |
 |---|---|
@@ -303,7 +303,7 @@ staged: the tree; links from values come later). On board Logs panels and Explor
 
 With **Prettify JSON** on (`prettify`, the Display menu's item, `pretty=on`, a panel's saved
 `prettify`), a JSON row shows its printed text (T26-009); other rows show their line unchanged. On
-board Logs panels and Explore › Logs alike, in the unfiltered and the filtered list.
+board Logs panels and Query › LogQL alike, in the unfiltered and the filtered list.
 
 | Topic | Rule |
 |---|---|

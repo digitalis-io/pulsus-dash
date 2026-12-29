@@ -52,7 +52,7 @@ const CATEGORIES = [
 const Q1K_LOCAL = `${'up + '.repeat(203)}sum(up)`;
 
 const metrics = (q: string) =>
-  `/t/demo/explore/metrics?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(q)}`;
+  `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(q)}`;
 
 declare global {
   interface Window {

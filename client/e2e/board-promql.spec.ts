@@ -1,6 +1,6 @@
 /**
  * Board PromQL panels against the PulsusDB fake through the http-mode BFF (plan #64 Part A §5.2,
- * A.3): auto-vis and the saved override, visible-only queries, cancellation, Open in Explore,
+ * A.3): auto-vis and the saved override, visible-only queries, cancellation, Open in Query,
  * refresh under an absolute window (#101) and the panel states. Each browser uses its own days, so
  * the fake's records of parallel projects never match each other's; no test resets the fake.
  */
@@ -301,8 +301,8 @@ test.describe('e2e:board-promql (fake)', () => {
       await page.goto(boardUrl(uid, from));
       await expect(panel(page, 'Requests')).toHaveAttribute('data-panel-state', 'frame');
       await page.getByRole('button', { name: 'Panel menu: Requests' }).click();
-      await page.getByRole('menuitem', { name: 'Open in Explore' }).click();
-      await expect.poll(() => new URL(page.url()).pathname).toBe('/t/demo/explore/metrics');
+      await page.getByRole('menuitem', { name: 'Open in Query' }).click();
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/t/demo/query/promql');
       expect(searchOf(page)['q']).toBe('http_requests_total');
       expect([searchOf(page)['from'], searchOf(page)['to']]).toEqual([iso(from), iso(from + HOUR)]);
       await expect(page.getByRole('textbox', { name: 'PromQL query' })).toHaveText(
@@ -312,7 +312,7 @@ test.describe('e2e:board-promql (fake)', () => {
       // Case 2: 24 h on a 12-column body (961–1 440 px, two points per px): step 30 s, so [30s] and
       // [1m] (#303).
       await page.goto(boardUrl(uid, from24, from24 + DAY));
-      await expect(page.getByRole('link', { name: 'Open in Explore: Mix' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Open in Query: Mix' })).toBeVisible();
       const mixSent = async (): Promise<string> =>
         (await queries(request, from24, from24 + DAY)).find((x) =>
           x.query.startsWith('avg_over_time(node_memory_free_bytes['),
@@ -321,8 +321,8 @@ test.describe('e2e:board-promql (fake)', () => {
       await expect.poll(mixSent).toMatch(/\[30s\].*\[1m\]/);
       const sent = await mixSent();
       await page.getByRole('button', { name: 'Panel menu: Mix' }).click();
-      await page.getByRole('menuitem', { name: 'Open in Explore' }).click();
-      await expect.poll(() => new URL(page.url()).pathname).toBe('/t/demo/explore/metrics');
+      await page.getByRole('menuitem', { name: 'Open in Query' }).click();
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/t/demo/query/promql');
       expect(searchOf(page)['q']).toBe(sent);
       await expect(page.getByRole('textbox', { name: 'PromQL query' })).toHaveText(sent);
     } finally {

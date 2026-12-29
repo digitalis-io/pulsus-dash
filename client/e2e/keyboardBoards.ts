@@ -341,8 +341,8 @@ export function boardSteps(s: Script) {
             await closeEditor();
           },
           explore: async () => {
-            await s.on('link "Explore"');
-            await expect.poll(() => s.path()).toBe('/t/demo/explore/metrics');
+            await s.on('link "Query"');
+            await expect.poll(() => s.path()).toBe('/t/demo/query/promql');
             expect(s.search()['vis']).toBe('stat');
           },
         });
@@ -369,15 +369,13 @@ export function boardSteps(s: Script) {
         if (o.shell ?? true) await s.shellAfter(await s.linkKeys(), () => s.goto(url));
         for (const title of titles) {
           await s.goto(url);
-          // Open in Explore waits for the panel's answer (plan #64 §3.5): a disabled button until then.
+          // Open in Query waits for the panel's answer (plan #64 §3.5): a disabled button until then.
           const linked = !UNSET_VARIABLES.has(title);
           if (linked) {
             await showPanel(title);
-            await expect(
-              page.getByRole('link', { name: `Open in Explore: ${title}` }),
-            ).toBeVisible();
-            await s.on(`link "Open in Explore: ${title}"`, 'Enter', far);
-            await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/explore\/(metrics|logs)$/);
+            await expect(page.getByRole('link', { name: `Open in Query: ${title}` })).toBeVisible();
+            await s.on(`link "Open in Query: ${title}"`, 'Enter', far);
+            await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/query\/(promql|logql)$/);
             expect(s.search()['q']).toBeTruthy();
             // The histogram panel's query in Explore: the stub's buckets are its rows, drawn as a
             // heatmap by auto-vis (the other panels' rows are Explore's, L32).
@@ -396,7 +394,7 @@ export function boardSteps(s: Script) {
             }
           } else {
             await expect(
-              page.getByRole('button', { name: `Open in Explore: ${title}` }),
+              page.getByRole('button', { name: `Open in Query: ${title}` }),
             ).toBeDisabled();
           }
           await s.goto(url);
@@ -412,25 +410,21 @@ export function boardSteps(s: Script) {
           await s.on('button "Close"');
           await expect(d).toBeHidden();
           await expect(full).toBeFocused();
-          // The panel menu (plan #64 §3.7): Edit panel, Duplicate, Remove, Open in Explore (skipped by
+          // The panel menu (plan #64 §3.7): Edit panel, Duplicate, Remove, Open in Query (skipped by
           // the arrow keys while disabled) and Copy query.
           if (linked) {
             await showPanel(title);
-            await expect(
-              page.getByRole('link', { name: `Open in Explore: ${title}` }),
-            ).toBeVisible();
+            await expect(page.getByRole('link', { name: `Open in Query: ${title}` })).toBeVisible();
           }
           const copyAt = linked ? 4 : 3;
           await s.menuItem(`button "Panel menu: ${title}"`, copyAt, far);
           await expect.poll(() => page.evaluate(() => window.__copied.at(-1) ?? '')).not.toBe('');
           if (linked) {
             await s.menuItem(`button "Panel menu: ${title}"`, 3, far);
-            await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/explore\/(metrics|logs)$/);
+            await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/query\/(promql|logql)$/);
             await s.goto(url);
             await showPanel(title);
-            await expect(
-              page.getByRole('link', { name: `Open in Explore: ${title}` }),
-            ).toBeVisible();
+            await expect(page.getByRole('link', { name: `Open in Query: ${title}` })).toBeVisible();
           }
           await s.menuItem(`button "Panel menu: ${title}"`, 1, far);
           await expect(
@@ -657,18 +651,18 @@ export function boardSteps(s: Script) {
           await s.menuItem('button "Panel menu: Edge p99"', 0);
           await expect(editor).toBeVisible();
         };
-        // With its variables set, Edge p99 runs: its link, its crosshair and its menu's Open in Explore.
+        // With its variables set, Edge p99 runs: its link, its crosshair and its menu's Open in Query.
         await s.goto(url);
-        await expect(page.getByRole('link', { name: 'Open in Explore: Edge p99' })).toBeVisible();
-        await s.on('link "Open in Explore: Edge p99"');
-        await expect.poll(() => s.path()).toBe('/t/demo/explore/metrics');
+        await expect(page.getByRole('link', { name: 'Open in Query: Edge p99' })).toBeVisible();
+        await s.on('link "Open in Query: Edge p99"');
+        await expect.poll(() => s.path()).toBe('/t/demo/query/promql');
         await s.goto(url);
         await s.focus('slider "Crosshair: Edge p99"');
         await press('End');
         await press('Escape');
-        await expect(page.getByRole('link', { name: 'Open in Explore: Edge p99' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Open in Query: Edge p99' })).toBeVisible();
         await s.menuItem('button "Panel menu: Edge p99"', 3);
-        await expect.poll(() => s.path()).toBe('/t/demo/explore/metrics');
+        await expect.poll(() => s.path()).toBe('/t/demo/query/promql');
         await openEditor();
         await s.focus('slider "Crosshair: Edge p99"');
         await press('End');

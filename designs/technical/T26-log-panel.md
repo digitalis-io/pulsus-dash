@@ -9,7 +9,7 @@
 | **Source draft** | plans/225, plans/226, plans/227, plans/228 (not tracked) |
 
 This document is the log stream's reading tools beyond the M-UI1 list: what the board Logs panel and
-Explore › Logs show on top of the buffer, pager and virtualised `LogStream` of #66 (as built in
+Query › LogQL show on top of the buffer, pager and virtualised `LogStream` of #66 (as built in
 `docs/client/logs.md`; the gap record is [T24](T24-geo-schematic-and-widget-panels.md) §4.9). It is
 written in parts, each with its own rule block:
 
@@ -128,7 +128,7 @@ Non-goals (L4):
 | [SRF-037](../product/04-surfaces.md#srf-037--line-expand-and-links) (staged: the JSON and logfmt tree; links later) | §4 (T26-006 to T26-008) | `unit:log-json`; `unit:log-stream-json`; `e2e:log-json` |
 | [PRF-020](../product/09-performance-contract.md#prf-020--10⁶-log-lines-scrollable) (with the minimap and prettify on) | §4 (T26-011), §7 | `bench:log-scroll`; `e2e:log-minimap` |
 | [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity) (the log-view version) | §4 (T26-010), §5.3 | `unit:board-spec-log-view` |
-| [IA-022](../product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view) (Explore › Logs `minimap`, `pretty`) | §4 (T26-010), §5.3 | `unit:logs-params` |
+| [IA-022](../product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view) (Query › LogQL `minimap`, `pretty`) | §4 (T26-010), §5.3 | `unit:logs-params` |
 | [VIZ-067](../product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel), [VL-016](../product/08-visual-language.md#vl-016--reduced-motion) | §4 (T26-005, T26-007) | `golden:log-stream`; `e2e:log-minimap` |
 | [VIZ-034](../product/05-visualisation-catalogue.md#viz-034--log-stream) (staged: dedupe, context lines; part L2) | §4 (T26-020 to T26-027), §5.4 | `unit:log-dedupe`; `unit:log-context`; `unit:log-stream-dedupe`; `e2e:log-dedupe`; `e2e:log-context` |
 | [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity), [IA-022](../product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view) (`dedupe`; part L2) | §4 (T26-025), §5.3 | `unit:board-spec-log-dedupe`; `unit:logs-params` |
@@ -246,7 +246,7 @@ the raw line.
 #### T26-010 — The Display menu and saved options
 **MUST** — The toolbar gains, after Wrap, a **Display** menu button (`sliders-horizontal`, 28 px)
 whose menu holds checkbox items **Minimap** and **Prettify JSON**. Both are controlled props of
-`LogStream` like `wrap`. Defaults: minimap on, prettify off. Explore › Logs keeps them in the URL as
+`LogStream` like `wrap`. Defaults: minimap on, prettify off. Query › LogQL keeps them in the URL as
 `minimap=off` and `pretty=on` (defaults omitted). A board Logs panel starts from its saved
 `vis.options.minimap` and `vis.options.prettify` (§5.3) and keeps a viewer's change for the session,
 as for wrap (#298); the panel editor's log display gains **Show minimap** and **Prettify JSON**,
@@ -313,8 +313,8 @@ the bar is `Highlight`. A group's Inspector target is its first row (T25-005).
 #### T26-025 — Dedupe control and saved option
 **MUST** — The Display menu (T26-010) gains a **Dedupe** section (single choice: Off, Exact,
 Numbers, Signature) and a **Context lines** section (None, 2, 5, 10), disabled with the description
-"Filter lines first" while the filter is empty. Dedupe is a controlled prop of `LogStream`. Explore ›
-Logs keeps it in the URL as `dedupe=exact|numbers|signature` (Off omitted). A board Logs panel
+"Filter lines first" while the filter is empty. Dedupe is a controlled prop of `LogStream`. Query ›
+LogQL keeps it in the URL as `dedupe=exact|numbers|signature` (Off omitted). A board Logs panel
 starts from its saved `vis.options.dedupe` (§5.3) and keeps a viewer's change for the session; the
 panel editor's log display gains a **Dedupe** select writing only a value other than Off.
 
@@ -464,7 +464,7 @@ lines. ‹template›" (the badge part only when `new`). A row has no press acti
 
 #### T26-051 — Baseline control and saved options
 **MUST** — **Baseline** is a select: **Previous window**, **1 day earlier**, **7 days earlier**
-(default). `mode` and the baseline are controlled props of `LogStream`. Explore › Logs keeps them in
+(default). `mode` and the baseline are controlled props of `LogStream`. Query › LogQL keeps them in
 the URL as `view=patterns` and `baseline=prev|1d` (defaults omitted). A board Logs panel starts from
 its saved `vis.options.mode` and `vis.options.patternBaseline` (§5.3) and keeps a viewer's change
 for the session; the panel editor's log display gains **Show** and **Baseline**, writing only values
@@ -634,13 +634,13 @@ readonly onPrettifyChange?: (on: boolean) => void; // absent: no Prettify JSON i
 |---|---|---|---|---|
 | Board spec, Logs panel `vis.options` (the **log-view version**, the next free number, [T24](T24-geo-schematic-and-widget-panels.md) §5.0) | `minimap` | bool | `true` | a bool, no rule (as `wrap`); the upcaster from the preceding version is the identity |
 | same | `prettify` | bool | `false` | same |
-| Explore › Logs URL (`state/logsParams.ts`) | `minimap` | `off` | on | the first value; any other value is on |
+| Query › LogQL URL (`state/logsParams.ts`) | `minimap` | `off` | on | the first value; any other value is on |
 | same | `pretty` | `on` | off | the first value; any other value is off |
 | Board spec, Logs panel `vis.options` (the **log-dedupe version**, the next free number) | `dedupe` | `off`, `exact`, `numbers`, `signature` | `off` | another value is `board.options.dedupe.invalid`; identity upcaster |
-| Explore › Logs URL | `dedupe` | `exact`, `numbers`, `signature` | off | the first value; any other value is off |
+| Query › LogQL URL | `dedupe` | `exact`, `numbers`, `signature` | off | the first value; any other value is off |
 | Board spec, Logs panel `vis.options` (the **log-patterns version**, the next free number) | `mode` | `lines`, `patterns` | `lines` | another value is `board.options.mode.invalid`; identity upcaster |
 | same | `patternBaseline` | `prev`, `1d`, `7d` | `7d` | another value is `board.options.patternBaseline.invalid` |
-| Explore › Logs URL | `view` | `patterns` | lines | the first value; any other value is lines |
+| Query › LogQL URL | `view` | `patterns` | lines | the first value; any other value is lines |
 | same | `baseline` | `prev`, `1d` | 7d | the first value; any other value is 7d |
 
 `LogDisplay` gains `minimap: boolean` and `prettify: boolean`. Go and TS validate the same fixture

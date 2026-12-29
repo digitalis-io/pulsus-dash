@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import { open } from './helpers.ts';
 
 test('e2e:editor-ime: no completion during a composition', async ({ page }) => {
-  await open(page, '/t/demo/explore/metrics?from=now-1h&to=now&refresh=off');
+  await open(page, '/t/demo/query/promql?from=now-1h&to=now&refresh=off');
   const editor = page.getByRole('textbox', { name: 'PromQL query' });
   const popup = page.locator('.cm-tooltip-autocomplete');
   await editor.click();

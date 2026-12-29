@@ -132,7 +132,7 @@ describe('unit:inspector-focus', () => {
     expect(document.getElementById(id)?.textContent).toContain('Traces are not available yet');
     const logs = screen.getByRole('link', { name: /Logs ±1 min/ });
     expect(logs).not.toHaveAttribute('aria-disabled');
-    expect(logs.getAttribute('href')).toContain('/t/acme/explore/logs');
+    expect(logs.getAttribute('href')).toContain('/t/acme/query/logql');
   });
 
   it('the live region: at most one write per 500 ms, the latest wins', () => {

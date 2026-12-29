@@ -149,7 +149,7 @@ The client core (the initial JS and CSS of the web application plus the chart en
 adapter) MUST be < 3 MB brotli-compressed, within the per-artefact budgets of
 [ADR-0014](../adr/0014-typescript-react-web-client.md) §8. Signal workbenches and query editors MUST
 be lazy-loaded route chunks, and the chart engine MUST load only on a route that shows charts (a
-board, Explore › Metrics): it MAY start as that route opens, before its first chart frame (#649);
+board, Query › PromQL): it MAY start as that route opens, before its first chart frame (#649);
 none of them MAY be part of the initial download.
 
 *Acceptance:* The CI bundle gate reports the brotli size of initial JS + initial CSS + engine < 3 MB
@@ -277,7 +277,7 @@ without an upper bound.
 scrolling past the window end loads the next page without a scroll stall > 1 frame.
 
 > **Note:** in M-UI1 the log stream is a virtualised DOM list
-> ([12](12-roadmap.md) §2.1, Explore logs). If it misses the PRF-001 frame target at 10⁶ lines on the
+> ([12](12-roadmap.md) §2.1, #66). If it misses the PRF-001 frame target at 10⁶ lines on the
 > reference lab, PRF-020 moves to M-UI2 and is met by the GPU log stream of the chart engine (issue
 > #69), per decision D6.
 
@@ -429,7 +429,7 @@ pre-fetch one window width either side, so that panning by up to one window need
 query for the revealed range and shows full-resolution data in the first frame.
 
 *v1 note (#562, [ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)):* on a board
-(and in Explore) the pre-fetch begins once every on-screen panel has its data and the page has been
+(and on Query pages) the pre-fetch begins once every on-screen panel has its data and the page has been
 quiet for 1 s. "Fully refined" in the acceptance means that the view's flank data for the pan's
 direction has been fetched and is held, not merely that the pre-fetch has started. A pan before
 then fetches the revealed range with the usual loading state.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" role="img" aria-labelledby="t d">
 <title id="t">Application shell: sidebar with tenant switcher, Starred and Recent; page header with breadcrumb, title and star</title>
-<desc id="d">The application shell approved on 2026-11-19 (D9, IA-016, IA-021, VL-017). A 240 px left sidebar: a 56 px top block with the product mark and the org and tenant switcher (Demo Org, Tenant: Demo with a menu chevron), aligned with the 56 px page header; the groups Boards (current), Explore with Metrics and Logs, Starred with three starred boards and Recent with three recent boards; a footer with Admin and the Collapse sidebar control. The page header shows the breadcrumb Boards, the title Service overview and an empty star toggle on the left, and on the right the time range trigger Last 1 hour with the absolute window 12:03 – 13:03 GMT (shown from a 1520 px viewport), the refresh split control with Refresh now and the auto-refresh interval 30s with a live dot, and the user menu avatar AA. The page body is empty, with its 24 px padding outlined. Callouts: 1 org and tenant switcher, 2 sidebar groups, 3 breadcrumb, title and star toggle, 4 time range and refresh, 5 user menu, 6 page padding.</desc>
+<desc id="d">The application shell approved on 2026-11-19 (D9, IA-016, IA-021, VL-017). A 240 px left sidebar: a 56 px top block with the product mark and the org and tenant switcher (Demo Org, Tenant: Demo with a menu chevron), aligned with the 56 px page header; the groups Boards (current), Query with PromQL and LogQL, Starred with three starred boards and Recent with three recent boards; a footer with Admin and the Collapse sidebar control. The page header shows the breadcrumb Boards, the title Service overview and an empty star toggle on the left, and on the right the time range trigger Last 1 hour with the absolute window 12:03 – 13:03 GMT (shown from a 1520 px viewport), the refresh split control with Refresh now and the auto-refresh interval 30s with a live dot, and the user menu avatar AA. The page body is empty, with its 24 px padding outlined. Callouts: 1 org and tenant switcher, 2 sidebar groups, 3 breadcrumb, title and star toggle, 4 time range and refresh, 5 user menu, 6 page padding.</desc>
 <defs>
 <style>
 text{font-family:Inter, system-ui, sans-serif;font-variant-numeric:tabular-nums;fill:#E6E8EB}
@@ -28,9 +28,9 @@ text{font-family:Inter, system-ui, sans-serif;font-variant-numeric:tabular-nums;
 <g id="sidebar-nav">
 <rect x="8" y="68" width="224" height="32" rx="6" fill="#191D24"/><rect x="8" y="68" width="2" height="32" fill="#5B9BFF"/>
 <text x="20" y="88" class="s13 ac">▦</text><text x="44" y="88" class="s13 sb">Boards</text>
-<text x="16" y="124" class="s11 mu b">Explore</text>
-<text x="44" y="148" class="s13 mu">⌁</text><text x="64" y="148" class="s13 mu">Metrics</text>
-<text x="44" y="184" class="s13 mu">≡</text><text x="64" y="184" class="s13 mu">Logs</text>
+<text x="16" y="124" class="s11 mu b">Query</text>
+<text x="44" y="148" class="s13 mu">⌁</text><text x="64" y="148" class="s13 mu">PromQL</text>
+<text x="44" y="184" class="s13 mu">≡</text><text x="64" y="184" class="s13 mu">LogQL</text>
 <text x="16" y="220" class="s11 mu b">Starred</text>
 <text x="32" y="244" class="s13 ac">★</text><text x="52" y="244" class="s13 mu">Service overview</text>
 <text x="32" y="280" class="s13 ac">★</text><text x="52" y="280" class="s13 mu">Checkout latency</text>

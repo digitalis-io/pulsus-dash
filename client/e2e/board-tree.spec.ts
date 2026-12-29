@@ -157,7 +157,7 @@ async function filledOutside(page: Page, rgb: readonly number[]): Promise<number
 }
 
 test.describe('e2e:board-tree-selection', () => {
-  test('one fill, also with the current row scrolled out; Metrics then has it alone', async ({
+  test('one fill, also with the current row scrolled out; PromQL then has it alone', async ({
     page,
   }) => {
     await seedTree(page, flat(30));
@@ -173,9 +173,9 @@ test.describe('e2e:board-tree-selection', () => {
       expect(await fills(page)).toEqual(['Board 014']);
       expect(await filledOutside(page, rgb)).toBe(0);
     }
-    await menu(page).getByRole('link', { name: 'Metrics' }).click();
-    await expect.poll(() => currentRows(page)).toEqual(['Metrics']);
-    await expect.poll(() => fills(page)).toEqual(['slide Metrics']);
+    await menu(page).getByRole('link', { name: 'PromQL metrics' }).click();
+    await expect.poll(() => currentRows(page)).toEqual(['PromQL metrics']);
+    await expect.poll(() => fills(page)).toEqual(['slide PromQL metrics']);
     // Once it has faded in.
     await expect.poll(() => filledOutside(page, rgb)).toBeGreaterThan(20);
   });
@@ -297,20 +297,27 @@ test.describe('e2e:board-tree-layout', () => {
       [1440, 900],
       [1280, 640],
     ] as const) {
-      test(`${String(n)} boards at ${String(width)}×${String(height)}: Explore and Alerts in view, no shift`, async ({
+      test(`${String(n)} boards at ${String(width)}×${String(height)}: Query and Alerts in view, no shift`, async ({
         page,
       }) => {
         await page.setViewportSize({ width, height });
         await seedTree(page, flat(n));
         await openTree(page, '/t/demo/boards');
-        for (const name of ['Metrics', 'Logs', 'History', 'Rules', 'Routing', 'Contact points'])
+        for (const name of [
+          'PromQL metrics',
+          'LogQL logs',
+          'History',
+          'Rules',
+          'Routing',
+          'Contact points',
+        ])
           await expect(menu(page).getByRole('link', { name })).toBeInViewport({ ratio: 1 });
         // The second visit keeps the tree's space until it is in.
         await page.addInitScript(() => {
           const w = window as unknown as { __tops: number[] };
           w.__tops = [];
           const read = (): void => {
-            const at = document.querySelector('aside nav a[href*="/explore/metrics"]');
+            const at = document.querySelector('aside nav a[href*="/query/promql"]');
             if (at !== null) w.__tops.push(at.getBoundingClientRect().top);
             requestAnimationFrame(read);
           };

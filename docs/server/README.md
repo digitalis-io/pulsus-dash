@@ -381,7 +381,7 @@ one `warn` record `msg=csp_violation` with allowlisted values only:
 |---|---|
 | `directive` | the effective (else violated) directive up to the first space, if it is a known CSP directive; else `other` |
 | `disposition` | `enforce`, `report` or `other` |
-| `route` | the client route pattern the document path matches (`/`, `/t/:tenant`, `/t/:tenant/boards`, `/t/:tenant/board/:uid`, `/t/:tenant/explore/metrics`, `/t/:tenant/explore/logs`, `/t/:tenant/admin`), else `unknown` |
+| `route` | the client route pattern the document path matches (`/`, `/t/:tenant`, `/t/:tenant/boards`, `/t/:tenant/board/:uid`, `/t/:tenant/query/promql`, `/t/:tenant/query/logql`, `/t/:tenant/admin`, and the query pages' old `/t/:tenant/explore/metrics` and `/t/:tenant/explore/logs`), else `unknown` |
 | `blocked` | `inline`, `eval`, `wasm-eval`, `trusted-types-policy`, `trusted-types-sink`, `data`, `blob`, `url` (any other value) or `none` |
 
 URLs, hosts, paths, tenant slugs, queries, samples, source files, line and column numbers are

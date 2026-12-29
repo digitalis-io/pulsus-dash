@@ -27,11 +27,11 @@ describe('header breadcrumb', () => {
     noSearchControl();
   });
 
-  it('shows Explore as text before Metrics', async () => {
-    renderApp('/t/demo/explore/metrics');
-    await screen.findByRole('heading', { level: 1, name: 'Metrics' });
+  it('shows Query as text before PromQL', async () => {
+    renderApp('/t/demo/query/promql');
+    await screen.findByRole('heading', { level: 1, name: 'PromQL' });
     const crumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
-    expect(crumb).toHaveTextContent('Explore');
+    expect(crumb).toHaveTextContent('Query');
     expect(within(crumb).queryByRole('link')).toBeNull();
     noSearchControl();
   });

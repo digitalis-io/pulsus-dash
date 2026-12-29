@@ -126,7 +126,7 @@ substitutes, rewrites and size-checks the query and returns `planned`.
   applies (plan R7).
 
 From the response, `planned.rateApplied` and `planned.histogram` feed auto-vis and the unit ("in
-/s"), and `planned.expanded` feeds Open in Explore. The hook reads no metric metadata: the server
+/s"), and `planned.expanded` feeds Open in Query. The hook reads no metric metadata: the server
 (or the stub's planning mirror) resolves the types.
 
 ### The PromQL step: two points per CSS px
@@ -372,10 +372,10 @@ the chart engine. None of them waits for another any more:
 
 1. **The route warm-up** (`app/chartWarmup.ts`). `main.tsx` passes `createChartWarmup()` to the
    router as `warmRoute`; the tenant loader calls it with each navigation's pathname before it
-   awaits the session, so it runs beside `/bootstrap`, and the board and Explore › Metrics
+   awaits the session, so it runs beside `/bootstrap`, and the board and Query › PromQL
    loaders call it too, because a navigation inside the tenant (Boards → a board) does not run
    the tenant loader again. On a chart route (`/t/:tenant/board/:uid`
-   or `/t/:tenant/explore/metrics`, `isChartPath`) it starts, once per page:
+   or `/t/:tenant/query/promql`, `isChartPath`) it starts, once per page:
    - `preloadQueryLanguage('promql')` at once: the language chunk loads beside the session and the
      board fetch, and the panels' first render already has it (`useQueryLanguage` returns a
      settled language on the first render). A board is skipped only when a cached copy of it (the
@@ -1461,7 +1461,7 @@ left.
 | Function | What it does |
 |---|---|
 | `panelQueries(panel)` | the refs in display order; a one-query panel is ref `A` |
-| `primaryQuery(panel)` | the first ref that is not an expression: what Open in Explore, Copy query and the language select use |
+| `primaryQuery(panel)` | the first ref that is not an expression: what Open in Query, Copy query and the language select use |
 | `withQueries(panel, list)` | the editor's patch: `query` for one data ref (its legend name moves to `vis.legendFormat` when that is empty), else `queries` |
 | `nextRef(list)` | the first free letter, or null at four |
 | `expandExpression(expr, refs)` | T07 §4.14 v1: each reference to a ref becomes `"(" + text + "\n)"` |
@@ -1700,11 +1700,11 @@ otherwise. `PanelChart` (`PanelFrame.tsx`) reads the context and passes `markers
 `ChartFrame` as `events`, on line, bars, heatmap and stat panels (stat draws none), and in the full
 screen view and the editor's preview. The stub (`StubApi.listAnnotations`) has no annotations.
 
-## Open in Explore
+## Open in Query
 
 `exploreHref(tenant, panel, search, run.expanded)`: for PromQL,
-`/t/<tenant>/explore/metrics<board time>&q=<expanded>` plus `&vis=<kind>` unless the kind is Auto,
-Logs or Pie (a bar chart opens `vis=barchart`, #173 Part 3b); for LogQL, `/t/<tenant>/explore/logs<board time>&q=<expanded>`, and null without
+`/t/<tenant>/query/promql<board time>&q=<expanded>` plus `&vis=<kind>` unless the kind is Auto,
+Logs or Pie (a bar chart opens `vis=barchart`, #173 Part 3b); for LogQL, `/t/<tenant>/query/logql<board time>&q=<expanded>`, and null without
 `expanded` (a stream panel's is its pager's `planned`, `streamMeta`). For PromQL `run.expanded` is
 `planned.expanded` of the **current key's own** response: the data the key was fetched under
 (`PanelOutcome.key`, compared with `sameKey`) and not a placeholder, or, after an error, the
@@ -1715,7 +1715,7 @@ absolute window) keeps the link.
 
 ## The panel menu
 
-Edit panel, **Duplicate**, **Remove**, **Open in Explore** (a React Aria `MenuItem` with `href`,
+Edit panel, **Duplicate**, **Remove**, **Open in Query** (a React Aria `MenuItem` with `href`,
 routed through the app's router) and Copy query; a bar chart adds its three toggles
 ([above](#the-panel-menu-toggles)). Duplicate and Remove dispatch `enterEdit`, then
 `duplicatePanel` (the copy at `firstFree` of the same grid, title "`<title>` (copy)" cut to 200
@@ -1723,7 +1723,7 @@ code points, announced in the live region) or `removePanel` (focus then moves to
 are disabled while a save is in flight.
 
 A widget's menu has **Edit panel** when its kind has a registry def (Text, #198 Part 3a), then
-**Duplicate** and **Remove** (T24-002): no Open in Explore, Copy query or Full screen. A duplicated
+**Duplicate** and **Remove** (T24-002): no Open in Query, Copy query or Full screen. A duplicated
 widget keeps its `vis` and has no `query`.
 
 ## The panel editor's Query field (§3.8, §4.4)
@@ -1755,7 +1755,7 @@ progress in the preview does not draw them. Until they follow, the old fields st
 an edit of them is dropped. New run texts reach the panel behind at once. `PromQLEditor`'s inner host is a tab stop that delegates focus into
 its shadow root and on to the text: the dialog's focus containment walks the light DOM only, so
 without it Tab would skip the editor. For LogQL the field is
-`PanelLogqlField`: the same layout without the picker, Explore › Logs' `LogQLEditor` from
+`PanelLogqlField`: the same layout without the picker, Query › LogQL's `LogQLEditor` from
 `useLogqlModules` (placeholder `explore.logs.placeholder`), and a completion source made by
 `editor.createLogSource({api, queryClient, tenant, window})` once per editor, api, query client and
 tenant (T09-014; the window is read at each lookup). Both fields take their run rules (the draft

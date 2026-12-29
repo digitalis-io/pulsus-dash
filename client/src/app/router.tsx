@@ -8,8 +8,10 @@ import {
   createBrowserRouter,
   createMemoryRouter,
   data,
+  Navigate,
   Outlet,
   replace,
+  useLocation,
   type DataRouter,
   type LoaderFunctionArgs,
   type RouteObject,
@@ -73,6 +75,16 @@ export const sessionQuery = (api: Api) =>
 
 function BootFallback() {
   return <div aria-busy="true" />;
+}
+
+/**
+ * An address the query pages had (`explore/…`), kept for good for bookmarks and links on boards. It
+ * replaces its own history entry, opened or pushed; a loader's `replace()` would take the entry
+ * before a pushed one.
+ */
+function Moved({ to }: { to: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate replace to={{ pathname: `../${to}`, search, hash }} />;
 }
 
 /** Shown while a message's link finds its page (#795): somebody was paged, so it says so. */
@@ -162,7 +174,7 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
           id: 'tenant',
           path: 't/:tenant',
           Component: AppShell,
-          loader: async ({ request, params }: LoaderFunctionArgs) => {
+          loader: async ({ request, params, url: { hash } }: LoaderFunctionArgs) => {
             // Beside the session, not after it: a chart route's language and engine (#649). The
             // chart routes' own loaders call it too, for navigations that reuse this loader; the
             // warm-up runs once per page.
@@ -178,7 +190,7 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
             const p = url.searchParams;
             if (OWN_TIME_PATH.test(url.pathname) && !p.has('from') && !p.has('to')) return null;
             const n = normalisedSearch(url.search, env());
-            if (n !== null) throw replace(url.pathname + n);
+            if (n !== null) throw replace(url.pathname + n + hash);
             return null;
           },
           children: [
@@ -215,30 +227,32 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
             },
             {
               id: 'metrics',
-              path: 'explore/metrics',
+              path: 'query/promql',
               // The explore keys `q`, `vis`, `rate` in canonical form (plan #63 §3.5).
-              loader: ({ request }: LoaderFunctionArgs) => {
+              loader: ({ request, url: { hash } }: LoaderFunctionArgs) => {
                 const url = new URL(request.url);
                 // As the board route's (#649): a navigation inside the tenant warms here.
                 deps.warmRoute?.(url.pathname);
                 const n = normalisedExploreSearch(url.search, env());
-                if (n !== null) throw replace(url.pathname + n);
+                if (n !== null) throw replace(url.pathname + n + hash);
                 return null;
               },
               lazy: () => routeModules.metrics().then((m) => ({ Component: m.MetricsPage })),
             },
             {
               id: 'logs',
-              path: 'explore/logs',
+              path: 'query/logql',
               // The logs keys `q`, `dir`, `wrap` in canonical form (plan #66 Part C §3.1).
-              loader: ({ request }: LoaderFunctionArgs) => {
+              loader: ({ request, url: { hash } }: LoaderFunctionArgs) => {
                 const url = new URL(request.url);
                 const n = normalisedLogsSearch(url.search, env());
-                if (n !== null) throw replace(url.pathname + n);
+                if (n !== null) throw replace(url.pathname + n + hash);
                 return null;
               },
               lazy: () => routeModules.logs().then((m) => ({ Component: m.LogsPage })),
             },
+            { path: 'explore/metrics', element: <Moved to="query/promql" /> },
+            { path: 'explore/logs', element: <Moved to="query/logql" /> },
             // Alerts › Rules and the rule editor (#528 §3.5, ADR-0017): no query text in these URLs
             // (T09); Explore's Create alert hands its query over in navigation state.
             {
