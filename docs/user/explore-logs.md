@@ -62,6 +62,20 @@ of lines.
 
 An auto-refresh doesn't change the fields. **Refresh now** does.
 
+## Keys
+
+| Key | |
+|---|---|
+| **/** | The search box |
+| **J**, **K** | The next and the previous line; **→** opens its fields, **Enter** the Inspector |
+| **O**, **X** | Only and Not, on a value in the fields or in an opened line |
+| **Ctrl+Z**, **Ctrl+Shift+Z** (**⌘** on macOS) | Undo and redo |
+| **Shift+Enter** | In the text: run it |
+| **A** | Create alert |
+| **Esc** | Closes what was opened last |
+
+Letters do nothing of this while you type in a field.
+
 ## When nothing shows
 
 | You see | What to do |

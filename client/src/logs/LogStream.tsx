@@ -57,6 +57,7 @@ import {
   logRowMatch,
   logTarget,
   prettyAttr,
+  rowStep,
   selectingIn,
   tailSentinel,
 } from './logRow';
@@ -647,8 +648,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const onRowKey = (e: ReactKeyboardEvent<HTMLDivElement>, row: LogRow, index: number): void => {
     if (e.target !== e.currentTarget) return;
     if (rowArrowKey(e, expand, pager, row)) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const step = e.key === 'ArrowDown' ? 1 : -1;
+    const step = rowStep(e);
+    if (step !== 0) {
       const next = listRef.current?.querySelector<HTMLElement>(
         `[data-ord="${String(row.ord + step)}"][data-log-row]`,
       );

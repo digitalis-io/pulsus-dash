@@ -509,6 +509,32 @@ describe('unit:log-page an opened line', () => {
   });
 });
 
+describe('unit:log-page keys', () => {
+  it('j and k go through the lines, a makes an alert, and none of them in a text field', async () => {
+    const s = await open(Q);
+    const key = (k: string) => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: k });
+    };
+    const line = () => document.activeElement?.querySelector('[data-log-line]')?.textContent;
+    key('j');
+    expect(line()).toBe('line 0');
+    key('j');
+    expect(line()).toBe('line 1');
+    key('k');
+    expect(line()).toBe('line 0');
+    box().focus();
+    key('a');
+    key('j');
+    expect(box()).toHaveFocus();
+    expect(s.router.state.location.pathname).toMatch(/query\/logql$/);
+    box().blur();
+    key('a');
+    await waitFor(() => {
+      expect(s.router.state.location.pathname).toMatch(/alerts\/rules\/new$/);
+    });
+  });
+});
+
 describe('unit:log-page states', () => {
   it('before any query: places to choose, and the words in the box go along', async () => {
     const s = await open(undefined);

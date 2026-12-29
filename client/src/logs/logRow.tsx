@@ -52,6 +52,16 @@ export function logTarget(row: LogRow): InspectorTarget {
   };
 }
 
+/** Where a key moves the focus from a row: `j` and ↓ to the next, `k` and ↑ to the one before; 0 for any other. */
+export function rowStep(
+  e: Readonly<{ key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }>,
+): 1 | -1 | 0 {
+  if (e.key === 'ArrowDown') return 1;
+  if (e.key === 'ArrowUp') return -1;
+  if (e.ctrlKey || e.metaKey || e.altKey) return 0;
+  return e.key === 'j' ? 1 : e.key === 'k' ? -1 : 0;
+}
+
 /** A text selection anchored in `el` (a click that ends one is not an inspect). */
 export function selectingIn(el: HTMLElement): boolean {
   const s = globalThis.getSelection();

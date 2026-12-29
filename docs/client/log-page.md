@@ -39,6 +39,8 @@ A refusal changes nothing and is said under the text (`no.*` in the messages).
 **Undo** outside a text field, or in the empty box: a text that was typed and never run goes first. Then, if the entry is a step, it is the browser's Back.
 Otherwise, for example after a change of the time range, the query before is pushed and the time stays. Redo pushes what was undone.
 
+**Keys** without a field in focus: `/` the box, `j` and `k` the lines (then the list's own, `rowStep`), `a` an alert.
+
 ## The box
 
 - While the fields of the query aren't known, words run at once and `field:value` stays in the box. It goes on by itself when the fields are there.

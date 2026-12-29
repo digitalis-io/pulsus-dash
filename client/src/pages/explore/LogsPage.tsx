@@ -88,6 +88,12 @@ const ALERT_RANGE = '5m';
 const said = (text: string): readonly Notice[] => [{ text, near: [], name: null }];
 const whyNot = (r: Refusal | 'same'): readonly Notice[] => said(tl(`no.${r}`));
 
+/** The first line in sight gets the focus; from there the keys are the list's own (T26-008). */
+function focusLines(): void {
+  const list = document.querySelector<HTMLElement>('[data-log-scroller]:not([inert])');
+  list?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+}
+
 export function LogsPage(): JSX.Element {
   const api = useApi();
   const gated = useMemo(() => gatedApi(api, new ReadGate(PAGE_READS)), [api]);
@@ -397,29 +403,6 @@ function LogsView(): JSX.Element {
     run(d);
   };
 
-  // `/` for the box; Undo and Redo where no text field has its own.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.defaultPrevented || e.altKey) return;
-      const target = e.composedPath()[0] ?? e.target;
-      const own =
-        target instanceof HTMLInputElement && 'logBox' in target.dataset && target.value === '';
-      if (inTextField(target) && !own) return;
-      if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
-      const mod = e.metaKey || e.ctrlKey;
-      if (e.key === '/' && !mod && !own) boxRef.current?.focus();
-      else if (mod && e.key.toLowerCase() === 'z') {
-        if (!(e.shiftKey ? redo() : undo())) return;
-        setNotices(NO_NOTICES);
-      } else return;
-      e.preventDefault();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [undo, redo]);
-
   const onEscape = useCallback(() => {
     runButtonRef.current?.focus();
   }, []);
@@ -504,6 +487,37 @@ function LogsView(): JSX.Element {
       },
     });
   }, [navigate, tenant, search, q, exploreFilters.filters]);
+  // `/` for the box, `j` and `k` for the lines, `a` for an alert; Undo and Redo where no text field has its own.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || e.altKey) return;
+      const target = e.composedPath()[0] ?? e.target;
+      const own =
+        target instanceof HTMLInputElement && 'logBox' in target.dataset && target.value === '';
+      if (inTextField(target) && !own) return;
+      if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (e.key === '/' && !mod && !own) boxRef.current?.focus();
+      else if (!mod && !own && ['j', 'k', 'a'].includes(e.key)) {
+        // In a grid or a tree the letters are its own.
+        if (target instanceof Element && target.closest('[role="grid"], [role="tree"]') !== null) {
+          return;
+        }
+        if (e.key !== 'a') focusLines();
+        else if (mayAlert && q.trim() !== '') onCreateAlert();
+        else return;
+      } else if (mod && e.key.toLowerCase() === 'z') {
+        if (!(e.shiftKey ? redo() : undo())) return;
+        setNotices(NO_NOTICES);
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [undo, redo, mayAlert, q, onCreateAlert]);
+
   // The Inspector's Create alert (#527 §4.1): a log line or a volume bar has no series to seed.
   const onInspectorAlert = useCallback((): string | null => {
     onCreateAlert();

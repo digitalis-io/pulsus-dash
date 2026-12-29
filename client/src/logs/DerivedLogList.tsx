@@ -33,7 +33,7 @@ import type { DedupeMode, ShownSequence } from './dedupe';
 import { DERIVED_ROWS, derivedNotes, type DerivedState } from './derived';
 import { expandOf } from './expand';
 import type { LogRow } from './logBuffer';
-import { logRowMatch, logTarget, prettyAttr, selectingIn, tailSentinel } from './logRow';
+import { rowStep, logRowMatch, logTarget, prettyAttr, selectingIn, tailSentinel } from './logRow';
 import type { LogPager, LogPagerState } from './logPager';
 import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
 import type { FrameSample } from './useLogScroll';
@@ -340,8 +340,8 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
   const onRowKey = (e: ReactKeyboardEvent<HTMLDivElement>, index: number, row: LogRow): void => {
     if (e.target !== e.currentTarget) return;
     if (rowArrowKey(e, expand, pager, row)) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const step = e.key === 'ArrowDown' ? 1 : -1;
+    const step = rowStep(e);
+    if (step !== 0) {
       e.preventDefault();
       const next = listRef.current?.querySelector<HTMLElement>(
         `[data-index="${String(index + step)}"][data-log-row]`,
