@@ -7,6 +7,7 @@
 import { expect, test } from '@playwright/test';
 import { enc, ORIGIN } from './helpers.ts';
 import { inspectorSheet } from './keyboardInspector.ts';
+import { STUB_BUCKETS } from './keyboardParts.ts';
 import type { Script } from './keyboardScript.ts';
 import { variablesEditor } from './keyboardVariables.ts';
 
@@ -15,21 +16,6 @@ const B1_PANELS = ['Request rate', 'Error ratio', 'Errors', 'Request latency'];
 const B3_PANELS = ['Edge p99', 'Edge errors', 'Pods'];
 /** b-3's panels whose variables the URL does not set: no request, so no Explore link (plan #64). */
 const UNSET_VARIABLES = new Set(['Edge p99', 'Pods']);
-/** The `le` bounds of the stub's bucket series (plan #64 §3.10). */
-const STUB_BUCKETS = [
-  '0.005',
-  '0.01',
-  '0.025',
-  '0.05',
-  '0.1',
-  '0.25',
-  '0.5',
-  '1',
-  '2.5',
-  '5',
-  '10',
-  '+Inf',
-];
 
 /** The board loops L23–L31, L34 and L35 (#192), one function per step (#130: the keyboard parts call them). */
 export function boardSteps(s: Script) {
@@ -93,6 +79,38 @@ export function boardSteps(s: Script) {
         .getByRole('heading', { level: 2 })
         .getByRole('button', { name: title, exact: true }),
     });
+
+  // #64 Part B: the editor on b-1's Request rate, which has thresholds (B.9).
+  const thresholdsEditor = async (): Promise<void> => {
+    await s.goto('/t/demo/board/b-1');
+    await s.on('button "Edit board"');
+    await expect(page.locator('.react-grid-item')).toHaveCount(4);
+    await s.menuItem('button "Panel menu: Request rate"', 0);
+    await expect(editor).toBeVisible();
+    await expect(editor.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(2);
+  };
+
+  /**
+   * Opens the colours of each of the twelve bucket series from its swatch (`n`: the copy's, ` #2`) and closes
+   * them (#888). A drain enters the state twice for each overlay it opens, 36 times over in K2.
+   */
+  const swatches = async (o: { colours?: boolean; n?: string } = {}): Promise<void> => {
+    for (const le of STUB_BUCKETS) {
+      const name = `Colour of stub_bucket{le="${le}"}`;
+      await s.reach('swatches', `button "${name}"${o.n ?? ''}`);
+      await press('Enter');
+      const picker = page.getByRole('dialog', { name, exact: true });
+      await expect(picker.getByRole('radio').first()).toBeVisible();
+      if (o.colours === true) {
+        // The arrows choose, all the way round; then Automatic, and Undo back to the start.
+        for (let i = 0; i < 8; i++) await press('ArrowRight');
+        await s.on('button "Automatic"');
+        await s.on('button "Undo"');
+      }
+      await press('Escape');
+      await expect(picker).toBeHidden();
+    }
+  };
 
   return {
     async boardList(): Promise<void> {
@@ -792,23 +810,41 @@ export function boardSteps(s: Script) {
         await expect(editor).toBeHidden();
 
         // The renamed panel's tools are new keys.
-        await s.drain('b-3 renamed panel', async () => {
+        const renamed = async (): Promise<void> => {
           await openEditor();
           await s.replaceText('textbox "Title"', 'Edge p99 by region');
           await closeEditor();
-        });
+        };
+        const renamedFull = async (): Promise<void> => {
+          await renamed();
+          await s.on('button "Full screen: Edge p99 by region"');
+        };
+        await renamed();
+        await swatches();
+        await s.on('button "Full screen: Edge p99 by region"');
+        await swatches();
+        // Its button is operated now, so the panel's drain would not go in.
+        await s.drain('b-3 renamed panel full screen', renamedFull);
+        await s.drain('b-3 renamed panel', renamed);
         // The renamed panel's menu has a Duplicate too: its copy's controls, once.
+        const copied = async (): Promise<void> => {
+          await renamed();
+          await s.menuItem('button "Panel menu: Edge p99 by region"', 1);
+          await expect(
+            page.getByRole('heading', { level: 3, name: 'Edge p99 by region (copy)' }),
+          ).toBeVisible();
+        };
+        await copied();
+        await swatches({ n: ' #2' });
+        await s.on('button "Full screen: Edge p99 by region (copy)"', 'Enter', { max: 160 });
+        await swatches();
+        await s.drain('b-3 copy full screen', async () => {
+          await copied();
+          await s.on('button "Full screen: Edge p99 by region (copy)"', 'Enter', { max: 160 });
+        });
         await s.drain(
           'b-3 copy of the renamed panel',
-          async () => {
-            await openEditor();
-            await s.replaceText('textbox "Title"', 'Edge p99 by region');
-            await closeEditor();
-            await s.menuItem('button "Panel menu: Edge p99 by region"', 1);
-            await expect(
-              page.getByRole('heading', { level: 3, name: 'Edge p99 by region (copy)' }),
-            ).toBeVisible();
-          },
+          copied,
           0,
           panelNamed('Edge p99 by region (copy)'),
         );
@@ -819,16 +855,7 @@ export function boardSteps(s: Script) {
             await expect(page.getByRole('listbox')).toBeVisible();
           });
         }
-        // #64 Part B: the editor on b-1's Request rate, which has thresholds (B.9): the Worse when and
-        // Legend list boxes, and the compact legend's table in the preview (the preview is short).
-        const thresholdsEditor = async (): Promise<void> => {
-          await s.goto('/t/demo/board/b-1');
-          await s.on('button "Edit board"');
-          await expect(page.locator('.react-grid-item')).toHaveCount(4);
-          await s.menuItem('button "Panel menu: Request rate"', 0);
-          await expect(editor).toBeVisible();
-          await expect(editor.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(2);
-        };
+        // The Worse when and Legend list boxes.
         for (const which of ['Worse when', 'Legend']) {
           await s.drain(`${which} list box`, async () => {
             await thresholdsEditor();
@@ -836,11 +863,35 @@ export function boardSteps(s: Script) {
             await expect(page.getByRole('listbox')).toBeVisible();
           });
         }
+      });
+    },
+    /**
+     * L27's legend colours (#888), in K6, the part with the most room: the table that a small preview's Legend
+     * table opens, then every swatch of a line chart of twelve series and its colours, in the
+     * editor and on the board.
+     */
+    async legendColours(): Promise<void> {
+      await test.step('L27 Legend colours', async () => {
         await s.drain('b-1 preview legend table', async () => {
           await thresholdsEditor();
           await s.on('button "Legend table"');
           await expect(page.getByRole('dialog', { name: /^Legend\. / })).toBeVisible();
         });
+        await s.goto('/t/demo/board/b-1');
+        await s.on('button "Edit board"');
+        await showPanel('Request latency');
+        await s.menuItem('button "Panel menu: Request latency"', 0);
+        await expect(editor).toBeVisible();
+        await s.on(/^button "\w+( \(\w+\))? Visualisation"$/);
+        await expect(page.getByRole('listbox', { name: 'Visualisation' })).toBeVisible();
+        await press('Home');
+        await press('ArrowDown');
+        await press('Enter');
+        await expect(editor.getByRole('button', { name: 'Line Visualisation' })).toBeVisible();
+        await swatches({ colours: true });
+        await closeEditor();
+        await showPanel('Request latency');
+        await swatches();
       });
     },
     async guardAndConflict(): Promise<void> {

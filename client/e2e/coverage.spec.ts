@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { keyboardHarness } from './keyboardCoverage.ts';
+import { script } from './keyboardScript.ts';
 
 const strip = (keys: string[]): string[] => keys.map((k) => k.split(' › ')[1] ?? k);
 
@@ -85,4 +86,50 @@ test.describe('keyboard coverage: the none scope is #root (#130)', () => {
     await h.press('Tab');
     expect(strip([...h.collected()])).toEqual(['button "A"']);
   });
+});
+
+test.describe('keyboard coverage: a control reached by an arrow from its row (#888)', () => {
+  /** Two rows, each a button and, out of the tab order, a second one; `pressed` counts what each did. */
+  const rows = (o: { hint: string; key: string }): string =>
+    `<main><p id="hint" hidden>${o.hint}</p>` +
+    ['A', 'B']
+      .map(
+        (n) =>
+          `<div><button tabindex="-1">Mark ${n}</button><button aria-describedby="hint">Row ${n}</button></div>`,
+      )
+      .join('') +
+    '</main><script>window.pressed = {}; document.addEventListener("click", (e) => {' +
+    ' const t = e.target.textContent; window.pressed[t] = (window.pressed[t] ?? 0) + 1; });' +
+    'document.addEventListener("keydown", (e) => {' +
+    ` if (e.key === "${o.key}" && e.target.tabIndex === 0) e.target.previousElementSibling?.focus(); });</script>`;
+
+  test('the drain takes the arrow that the row names, and still operates the row', async ({
+    page,
+  }) => {
+    const h = keyboardHarness(page);
+    await page.setContent(rows({ hint: 'Left arrow: mark', key: 'ArrowLeft' }));
+    await script(page, h).drain('rows', () => Promise.resolve());
+    expect(h.uncovered()).toEqual([]);
+    // The arrow moved the focus only: each row was operated by a key of its own.
+    expect(await page.evaluate(() => (window as unknown as { pressed: unknown }).pressed)).toEqual({
+      'Mark A': 1,
+      'Row A': 1,
+      'Mark B': 1,
+      'Row B': 1,
+    });
+  });
+
+  for (const [why, o] of [
+    ['whose row does not name the arrow', { hint: 'Shows the row', key: 'ArrowLeft' }],
+    ['whose row names an arrow that does not go there', { hint: 'Left arrow: mark', key: 'F9' }],
+  ] as const) {
+    test(`a control ${why} is out of reach`, async ({ page }) => {
+      test.slow();
+      const h = keyboardHarness(page);
+      await page.setContent(rows(o));
+      await expect(script(page, h).drain('rows', () => Promise.resolve())).rejects.toThrow(
+        'cannot reach button "Mark A"',
+      );
+    });
+  }
 });
