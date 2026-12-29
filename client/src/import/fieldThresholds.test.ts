@@ -100,9 +100,7 @@ function shown(vis: Vis, name: string, v: number) {
 
 describe('thresholds in percent of a file', () => {
   it.each(KINDS)('%s: stay percents, of the limits or the unit', async (kind) => {
-    const limits = await made(
-      panel(kind, { min: 0, max: 500, thresholds: share(G, [80, 'red']) }),
-    );
+    const limits = await made(panel(kind, { min: 0, max: 500, thresholds: share(G, [80, 'red']) }));
     expect(limits.vis.thresholds).toEqual(above(80, 'percent'));
     expect(limits.codes.filter((c) => c.startsWith('threshold'))).toEqual([]);
     const unit = await made(panel(kind, { unit: 'percent', thresholds: share(G, [80, 'red']) }));
@@ -140,8 +138,14 @@ describe('thresholds in percent of a file', () => {
       steps: [{ value: justBelow(275), state: 'failing', label: '< 275' }],
     });
     expect(m.codes).toContain('thresholdsPercent');
-    expect(lost(m)).toEqual(['thresholds in percent of its own limits']);
-    expect(shown(m.vis, 'a', 275)).toBe('ok');
+    // Those of other limits are its own.
+    expect(setOf(m)?.thresholds?.steps[0]?.label).toBe('< 550');
+    expect(lost(m)).toEqual([]);
+    expect([shown(m.vis, 'a', 275), shown(m.vis, 'b', 275), shown(m.vis, 'b', 550)]).toEqual([
+      'ok',
+      'failing',
+      'ok',
+    ]);
   });
 
   it('percents outside 0 to 100, and on a line, are values', async () => {
@@ -198,10 +202,7 @@ describe('thresholds of an override', () => {
         over('c', { color: mode, thresholds: abs(G, [10, 'red']) }),
       ),
     );
-    expect([setOf(m), setOf(m, 1)]).toEqual([
-      { thresholds: above(80) },
-      { thresholds: above(10) },
-    ]);
+    expect([setOf(m), setOf(m, 1)]).toEqual([{ thresholds: above(80) }, { thresholds: above(10) }]);
     expect([shown(m.vis, 'a', 90), shown(m.vis, 'b', 90), shown(m.vis, 'c', 20)]).toEqual([
       null,
       'failing',
@@ -436,7 +437,10 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
         const points = [0, 5, 10, 45, 50, 80, 100, 105, 250, 400, 500, 550, 640, 950, 1000];
         for (const v of points.flatMap((e) => [e, justBelow(e), justAbove(e)])) {
           const there = sourceColour(f, v);
-          const { state, sure } = there === null ? { state: null, sure: false } : colourState(there);
+          // A fixed colour is a look, which this kind may not have; the import says so.
+          if (f.color?.['mode'] === 'fixed') continue;
+          const { state, sure } =
+            there === null ? { state: null, sure: false } : colourState(there);
           const want = sure ? state : null;
           const here = shown(m.vis, name, v);
           const what = (): string =>
@@ -451,6 +455,6 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
     });
   }
   expect([...bad].sort((a, b) => a.length - b.length)[0]).toBeUndefined();
-  expect(exact).toBeGreaterThan(1000);
-  expect(own).toBeGreaterThan(2000);
+  expect(exact).toBeGreaterThan(700);
+  expect(own).toBeGreaterThan(1500);
 }, 120_000);

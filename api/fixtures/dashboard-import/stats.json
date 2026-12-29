@@ -757,9 +757,10 @@
               "kind": "gauge",
               "thresholds": {
                 "direction": "above",
+                "mode": "percent",
                 "steps": [
                   {
-                    "value": 140,
+                    "value": 70,
                     "state": "failing",
                     "label": ""
                   }
@@ -966,13 +967,7 @@
               "p7"
             ],
             "verdict": "exact",
-            "notes": [
-              {
-                "code": "thresholdsPercent",
-                "level": "info",
-                "at": "/panels/6"
-              }
-            ]
+            "notes": []
           },
           {
             "source": "8",

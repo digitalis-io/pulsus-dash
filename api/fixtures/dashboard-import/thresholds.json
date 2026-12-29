@@ -1,0 +1,877 @@
+{
+  "about": "Thresholds in percent, of a series' own, and of a table's columns: what stays, what becomes values, and what is lost.",
+  "source": {
+    "title": "Thresholds",
+    "schemaVersion": 42,
+    "panels": [
+      {
+        "id": 1,
+        "title": "Percents, of each series' own limits",
+        "type": "gauge",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (host) (disk_used)",
+            "legendFormat": "{{host}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "bytes",
+            "min": 0,
+            "max": 500,
+            "thresholds": {
+              "mode": "percentage",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "orange",
+                  "value": 80
+                },
+                {
+                  "color": "red",
+                  "value": 95
+                }
+              ]
+            }
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "archive"
+              },
+              "properties": [
+                {
+                  "id": "max",
+                  "value": 1000
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "cache"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "s"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": 2,
+        "title": "Percents that fall",
+        "type": "stat",
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (host) (disk_used)",
+            "legendFormat": "{{host}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "min": 0,
+            "max": 500,
+            "thresholds": {
+              "mode": "percentage",
+              "steps": [
+                {
+                  "color": "red",
+                  "value": null
+                },
+                {
+                  "color": "green",
+                  "value": 10
+                }
+              ]
+            }
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "archive"
+              },
+              "properties": [
+                {
+                  "id": "max",
+                  "value": 1000
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "colorMode": "value"
+        }
+      },
+      {
+        "id": 3,
+        "title": "Steps of a series' own",
+        "type": "bargauge",
+        "gridPos": {
+          "x": 0,
+          "y": 16,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (host) (disk_used)",
+            "legendFormat": "{{host}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 80
+                }
+              ]
+            }
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "archive"
+              },
+              "properties": [
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": null
+                      },
+                      {
+                        "color": "red",
+                        "value": 10
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "cache"
+              },
+              "properties": [
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "red",
+                        "value": null
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": 4,
+        "title": "One back on thresholds",
+        "type": "stat",
+        "gridPos": {
+          "x": 0,
+          "y": 24,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (host) (disk_used)",
+            "legendFormat": "{{host}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "fixed",
+              "fixedColor": "blue"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 80
+                }
+              ]
+            }
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "archive"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "thresholds"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "colorMode": "value"
+        }
+      },
+      {
+        "id": 5,
+        "title": "Columns",
+        "type": "table",
+        "gridPos": {
+          "x": 0,
+          "y": 32,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (host) (disk_used)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "B",
+            "expr": "sum by (host) (disk_free)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "C",
+            "expr": "sum by (host) (disk_size)",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 80
+                }
+              ]
+            }
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #A"
+              },
+              "properties": [
+                {
+                  "id": "custom.cellOptions",
+                  "value": {
+                    "type": "color-text"
+                  }
+                },
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": null
+                      },
+                      {
+                        "color": "red",
+                        "value": 10
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #B"
+              },
+              "properties": [
+                {
+                  "id": "custom.cellOptions",
+                  "value": {
+                    "type": "color-background"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "host"
+              },
+              "properties": [
+                {
+                  "id": "thresholds",
+                  "value": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "red",
+                        "value": null
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "transformations": [
+          {
+            "id": "merge",
+            "options": {}
+          }
+        ]
+      }
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Thresholds",
+        "panels": [
+          {
+            "title": "Percents, of each series' own limits",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (host) (disk_used)"
+            },
+            "vis": {
+              "kind": "gauge",
+              "unit": {
+                "id": "bytes"
+              },
+              "fields": {
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "archive"
+                    },
+                    "set": {
+                      "max": 1000
+                    }
+                  },
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "cache"
+                    },
+                    "set": {
+                      "unit": {
+                        "id": "seconds"
+                      }
+                    }
+                  }
+                ]
+              },
+              "thresholds": {
+                "direction": "above",
+                "mode": "percent",
+                "steps": [
+                  {
+                    "value": 80,
+                    "state": "degraded",
+                    "label": ""
+                  },
+                  {
+                    "value": 95,
+                    "state": "failing",
+                    "label": ""
+                  }
+                ]
+              },
+              "legendFormat": "{{host}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "min": 0,
+                "max": 500,
+                "layout": "grid"
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Percents that fall",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (host) (disk_used)"
+            },
+            "vis": {
+              "kind": "stat",
+              "fields": {
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "archive"
+                    },
+                    "set": {
+                      "max": 1000,
+                      "thresholds": {
+                        "direction": "below",
+                        "steps": [
+                          {
+                            "value": 99.99999999999999,
+                            "state": "failing",
+                            "label": "< 100"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              },
+              "thresholds": {
+                "direction": "below",
+                "steps": [
+                  {
+                    "value": 49.99999999999999,
+                    "state": "failing",
+                    "label": "< 50"
+                  }
+                ]
+              },
+              "legendFormat": "{{host}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "min": 0,
+                "max": 500,
+                "layout": "grid",
+                "colourMode": "value",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 0,
+              "y": 6,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Steps of a series' own",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (host) (disk_used)"
+            },
+            "vis": {
+              "kind": "bargauge",
+              "fields": {
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "archive"
+                    },
+                    "set": {
+                      "thresholds": {
+                        "direction": "above",
+                        "steps": [
+                          {
+                            "value": 10,
+                            "state": "failing",
+                            "label": ""
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "cache"
+                    },
+                    "set": {
+                      "mappings": [
+                        {
+                          "match": {
+                            "kind": "range",
+                            "lt": 80
+                          },
+                          "colour": {
+                            "role": "state",
+                            "state": "unknown"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "thresholds": {
+                "direction": "above",
+                "steps": [
+                  {
+                    "value": 80,
+                    "state": "failing",
+                    "label": ""
+                  }
+                ]
+              },
+              "legendFormat": "{{host}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "orientation": "horizontal",
+                "mode": "gradient"
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 0,
+              "y": 12,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "One back on thresholds",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (host) (disk_used)"
+            },
+            "vis": {
+              "kind": "stat",
+              "fields": {
+                "defaults": {
+                  "colour": {
+                    "mode": "fixed",
+                    "token": "series-1"
+                  }
+                },
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "archive"
+                    },
+                    "set": {
+                      "thresholds": {
+                        "direction": "above",
+                        "steps": [
+                          {
+                            "value": 80,
+                            "state": "failing",
+                            "label": ""
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              },
+              "legendFormat": "{{host}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "grid",
+                "colourMode": "value",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p4",
+            "grid": {
+              "x": 0,
+              "y": 18,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Columns",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum by (host) (disk_used)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "sum by (host) (disk_free)"
+              },
+              {
+                "ref": "C",
+                "lang": "promql",
+                "text": "sum by (host) (disk_size)"
+              }
+            ],
+            "vis": {
+              "kind": "table",
+              "fields": {
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "Value #A"
+                    },
+                    "set": {
+                      "thresholds": {
+                        "direction": "above",
+                        "steps": [
+                          {
+                            "value": 10,
+                            "state": "failing",
+                            "label": ""
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "Value #B"
+                    },
+                    "set": {
+                      "thresholds": {
+                        "direction": "above",
+                        "steps": [
+                          {
+                            "value": 80,
+                            "state": "failing",
+                            "label": ""
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              },
+              "options": {
+                "queryType": "instant",
+                "joinBy": [
+                  "host"
+                ],
+                "columns": [
+                  {
+                    "field": "Value #A",
+                    "cell": {
+                      "type": "colorText"
+                    }
+                  },
+                  {
+                    "field": "Value #B",
+                    "cell": {
+                      "type": "colorBackground",
+                      "mode": "gradient"
+                    }
+                  }
+                ]
+              }
+            },
+            "id": "p5",
+            "grid": {
+              "x": 0,
+              "y": 24,
+              "w": 6,
+              "h": 6
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 2,
+          "approximated": 3,
+          "missing": 0
+        },
+        "look": 0,
+        "board": [],
+        "variables": [],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Percents, of each series' own limits",
+            "kind": "gauge",
+            "target": [
+              "p1"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "overrideValues",
+                "level": "approximated",
+                "at": "/panels/0",
+                "args": {
+                  "count": 1,
+                  "what": "thresholds of another unit"
+                }
+              },
+              {
+                "code": "overrideDropped",
+                "level": "look",
+                "at": "/panels/0",
+                "args": {
+                  "count": 1,
+                  "what": "limits of another unit"
+                }
+              }
+            ]
+          },
+          {
+            "source": "2",
+            "title": "Percents that fall",
+            "kind": "stat",
+            "target": [
+              "p2"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "thresholdsPercent",
+                "level": "info",
+                "at": "/panels/1"
+              }
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Steps of a series' own",
+            "kind": "bargauge",
+            "target": [
+              "p3"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "overrideValues",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "count": 1,
+                  "what": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "source": "4",
+            "title": "One back on thresholds",
+            "kind": "stat",
+            "target": [
+              "p4"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "5",
+            "title": "Columns",
+            "kind": "table",
+            "target": [
+              "p5"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "columnThresholds",
+                "level": "approximated",
+                "at": "/panels/4",
+                "args": {
+                  "columns": "host"
+                }
+              },
+              {
+                "code": "columnOption",
+                "level": "look",
+                "at": "/panels/4",
+                "args": {
+                  "what": "column Time"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
