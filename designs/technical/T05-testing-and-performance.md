@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.232-rc · 2026-12-29 |
+| **Version** | 1.233-rc · 2026-12-29 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -2142,7 +2142,7 @@ Meta-testing:
 | 1.232-rc | 2026-12-29 | #423 part C: §7.1 adds `e2e:mappings-editor` |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.231-rc | 2026-12-29 | #423 part B2: §7.1 `unit:import-fields` has the value mappings of a file |
-| 1.232-rc | 2026-12-29 | `unit:log-minimap`: the longest bar is 4 px |
+| 1.233-rc | 2026-12-29 | `unit:log-minimap`: the longest bar is 4 px |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |
 | 1.223-rc | 2026-12-28 | #60 access tokens part B: §7.1 adds `itest:token-feed-places`, `itest:me-tokens`, `itest:service-accounts-api`, `itest:own-password`, `itest:stolen-session-waits`, `itest:password-reset-told`, `itest:stolen-session-guesses` and `itest:password-changed-meanwhile` |
 | 1.219-rc | 2026-12-28 | #877 part 2: §7.1 the tests of dragging and filtering in the board tree |
