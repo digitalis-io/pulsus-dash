@@ -873,3 +873,18 @@
     display: none;
   }
 }
+
+/* A phone has room for the name, where it sends to and its health; the rest is on its own page. */
+@media (width < 480px) {
+  .table :is(th, td):is(:nth-child(3), :nth-child(5)) {
+    display: none;
+  }
+
+  .colName {
+    width: 38%;
+  }
+
+  .colKinds {
+    width: auto;
+  }
+}
