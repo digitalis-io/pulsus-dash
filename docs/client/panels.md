@@ -774,7 +774,7 @@ answer always draws. The canvas and the buttons over it both call it.
 | Step | Room for each tile | What it shows |
 |---|---|---|
 | Name over value | 43 px high; the value's reserved width, at least 40 px, and 8 px a side | name, value, delta, sparkline |
-| Value alone | 18 px high; the reserved width without decimals and 3 px a side, at least 36 px in all | the value; beside its name where both fit whole |
+| Value alone | 18 px high; the reserved width without decimals and 3 px a side, at least 36 px in all | the value, 8 px from the sides where it has the room; beside its name where both fit whole |
 | Wall | any | a cell of one size for each series, 8 px off the panel's sides and foot |
 
 - **Name mode** (`textMode` `name`) has one step before the wall: 18 px high, and room for the whole name or five letters and "…", with 8 px a side.
