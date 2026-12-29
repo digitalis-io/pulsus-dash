@@ -1,11 +1,14 @@
 /**
  * The page header (D9, IA-016, VL-017): breadcrumb, title and star toggle on the left (the title
- * truncates first); time range picker, refresh control and user menu on the right.
+ * truncates first); time range picker, refresh control and user menu on the right. On a phone the
+ * menu's button comes first.
  */
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../app/providers';
+import { usePhone } from '../state/usePhone';
 import { Breadcrumb } from './Breadcrumb';
 import { usePageTitleValue } from './PageTitle';
+import { PhoneMenu } from './PhoneMenu';
 import { RefreshControl } from './RefreshControl';
 import { StarToggle } from './StarToggle';
 import { TimeRangePicker } from './TimeRangePicker';
@@ -26,9 +29,11 @@ function BoardStar({ tenant, uid }: { tenant: string; uid: string }) {
 export function Header() {
   const title = usePageTitleValue();
   const { routeId, tenant, uid } = useShellRoute();
+  const phone = usePhone();
   return (
     <header className={cx(styles['header'])}>
       <div className={cx(styles['left'])}>
+        {phone && <PhoneMenu />}
         <Breadcrumb routeId={routeId} tenant={tenant} />
         <h1 className={cx(styles['title'])} title={title}>
           {title}

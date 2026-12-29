@@ -1,6 +1,7 @@
 /** The menu on a phone (#883): closed at first, a dialog from the header's button, and nothing stored. */
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installResizeObserver } from '../test/fakeResizeObserver';
 import { renderApp } from '../test/renderApp';
 import { SIDEBAR_KEY } from './sidebarState';
 import { WIDTH_KEY } from './sidebarWidth';
@@ -31,6 +32,10 @@ function fakeWindow(phone: boolean): { set(next: boolean): void } {
   };
 }
 
+// The PromQL page measures its chart host.
+beforeEach(() => {
+  installResizeObserver();
+});
 afterEach(() => {
   vi.unstubAllGlobals();
 });

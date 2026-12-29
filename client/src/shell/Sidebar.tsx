@@ -3,7 +3,7 @@
  * tree of boards (`BoardsNav`, #877), the
  * Starred and Recent board groups, and a footer with Admin (administrators only), the data-source
  * status line (expanded only) and the collapse control. Collapsed, it is a 56 px icon rail with
- * tooltips.
+ * tooltips. On a phone it is the content of a sheet (`PhoneMenu`), always whole.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Focusable } from 'react-aria-components';
@@ -14,6 +14,7 @@ import { useSession } from '../app/providers';
 import { t, type MessageId } from '../i18n/t';
 import { Button } from '../kit/Button';
 import { Icon, type IconName } from '../kit/Icon';
+import { IconButton } from '../kit/IconButton';
 import { Tooltip } from '../kit/Tooltip';
 import { contextSearchString } from '../state/contextSearch';
 import { useTimeContext } from '../state/useTimeContext';
@@ -227,9 +228,11 @@ function useSelectionIndicator(key: string) {
 export interface SidebarProps {
   state: SidebarState;
   onToggle: () => void;
+  /** On a phone, in a sheet: whole, as wide as the sheet, with a button that closes it (`onToggle`). */
+  sheet?: boolean;
 }
 
-export function Sidebar({ state, onToggle }: SidebarProps) {
+export function Sidebar({ state, onToggle, sheet = false }: SidebarProps) {
   const session = useSession();
   const { routeId, tenant } = useShellRoute();
   const { search } = useTimeContext();
@@ -248,6 +251,7 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
     <aside
       className={cx(styles['sidebar'])}
       data-state={state}
+      data-sheet={sheet ? '' : undefined}
       data-leaving={collapsed && showLabel ? '' : undefined}
     >
       <div className={cx(styles['top'])}>
@@ -262,6 +266,14 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           <Icon name="activity" className={cx(styles['markIcon'])} />
         </Link>
         {showLabel && <TenantSwitcher collapsed={false} />}
+        {sheet && (
+          <IconButton
+            icon="x"
+            aria-label={t('nav.closeMenu')}
+            className={cx(styles['close'])}
+            onPress={onToggle}
+          />
+        )}
       </div>
       {!showLabel && (
         <div className={cx(styles['rail'])}>
@@ -305,17 +317,21 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
       </nav>
       <div className={cx(styles['footer'])}>
         {showLabel && <DataSourceStatus tenant={session.tenants.find((x) => x.slug === tenant)} />}
-        <Button
-          variant="ghost"
-          className={cx(styles['toggle'])}
-          aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')}
-          aria-expanded={!collapsed}
-          onPress={onToggle}
-        >
-          <Icon name={collapsed ? 'panel-left-open' : 'panel-left-close'} />
-          {showLabel && <span className={cx(styles['label'])}>{t('nav.collapse')}</span>}
-        </Button>
-        {!collapsed && <SidebarWidth onCollapse={onToggle} />}
+        {!sheet && (
+          <>
+            <Button
+              variant="ghost"
+              className={cx(styles['toggle'])}
+              aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')}
+              aria-expanded={!collapsed}
+              onPress={onToggle}
+            >
+              <Icon name={collapsed ? 'panel-left-open' : 'panel-left-close'} />
+              {showLabel && <span className={cx(styles['label'])}>{t('nav.collapse')}</span>}
+            </Button>
+            {!collapsed && <SidebarWidth onCollapse={onToggle} />}
+          </>
+        )}
       </div>
     </aside>
   );
