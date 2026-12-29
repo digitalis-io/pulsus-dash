@@ -3786,7 +3786,7 @@ components:
         damping: { type: boolean }
         labels: { type: object, maxProperties: 32, additionalProperties: { type: string, maxLength: 1024 } }
         annotations: { type: object, maxProperties: 16, additionalProperties: { type: string, maxLength: 16384 } }
-        vars: { type: object, maxProperties: 32, description: 'Literal values per variable ($__all is a literal); [] when the variable has a varAll marker', additionalProperties: { type: array, maxItems: 200, items: { type: string, maxLength: 200 } } }
+        vars: { type: object, maxProperties: 32, description: 'Literal values per variable ($__all is a literal), each of at most 200 characters (code points, whatever they take in bytes), and those of one variable at most 65536 bytes as a JSON array; [] when the variable has a varAll marker', additionalProperties: { type: array, maxItems: 200, items: { type: string, maxLength: 200 } } }
         varAll: { type: object, maxProperties: 32, description: 'The All markers (#570): a name of vars whose board selection was All, and the regex the board sends for it', additionalProperties: { type: string, minLength: 1, maxLength: 4096 } }
         filters: { type: array, maxItems: 20, items: { type: object, additionalProperties: false, required: [label, value], properties: { label: { type: string }, value: { type: string } } } }
         fanOut: { $ref: '#/components/schemas/RuleFanOut' }

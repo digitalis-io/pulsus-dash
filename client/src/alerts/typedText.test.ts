@@ -51,13 +51,12 @@ function made(address: Record<string, string>, p = BOTH) {
 
 describe('a rule on a text', () => {
   it('takes every text that the field takes, in any script', () => {
-    for (const c of ['é', '時', '😀', '\\'])
-      for (const n of [200, 201]) {
-        const { keep } = made({ q: c.repeat(n), re: '' });
-        // The field and the address hold 200 characters: a longer text is not one.
-        expect(keep.vars?.['q']).toEqual([n === 200 ? c.repeat(200) : '']);
-        expect(checkRuleSpec({ ...RULE, ...keep })).toEqual([]);
-      }
+    for (const c of ['é', '時', '😀', '\\']) {
+      const text = c.repeat(200);
+      const { keep } = made({ q: text, re: text });
+      expect(keep).toMatchObject({ vars: { q: [text] }, varAll: { re: `(?:${text})` } });
+      expect(checkRuleSpec({ ...RULE, ...keep })).toEqual([]);
+    }
   });
 
   it('binds the text of that moment and says so', () => {

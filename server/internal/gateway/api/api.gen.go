@@ -6592,7 +6592,7 @@ type AlertRuleSpec struct {
 	// VarAll The All markers (#570): a name of vars whose board selection was All, and the regex the board sends for it
 	VarAll *map[string]string `json:"varAll,omitempty"`
 
-	// Vars Literal values per variable ($__all is a literal); [] when the variable has a varAll marker
+	// Vars Literal values per variable ($__all is a literal), each of at most 200 characters (code points, whatever they take in bytes), and those of one variable at most 65536 bytes as a JSON array; [] when the variable has a varAll marker
 	Vars *map[string][]string `json:"vars,omitempty"`
 }
 

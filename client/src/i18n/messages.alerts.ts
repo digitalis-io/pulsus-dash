@@ -490,7 +490,10 @@ export const alertsMessages = {
   'alerts.err.rule.vars.count': 'The rule has too many bound variables',
   'alerts.err.rule.vars.name.invalid': 'A bound variable has an invalid name',
   'alerts.err.rule.vars.values.count': 'A bound variable has too many values',
-  'alerts.err.rule.vars.value.tooLong': 'A bound variable’s value is too long',
+  'alerts.err.rule.vars.value.tooLong':
+    'A bound variable’s value is too long: at most 200 characters',
+  'alerts.err.rule.vars.values.tooLong':
+    'The values of a bound variable are too long together: at most 65,536 bytes',
   'alerts.err.rule.varAll.invalid': 'A variable’s All value is invalid',
   'alerts.err.rule.varAll.unknown': 'An All value names no bound variable',
   'alerts.err.rule.varAll.values': 'A variable set to All has values',

@@ -3937,7 +3937,7 @@ export interface components {
             annotations?: {
                 [key: string]: string;
             };
-            /** @description Literal values per variable ($__all is a literal); [] when the variable has a varAll marker */
+            /** @description Literal values per variable ($__all is a literal), each of at most 200 characters (code points, whatever they take in bytes), and those of one variable at most 65536 bytes as a JSON array; [] when the variable has a varAll marker */
             vars?: {
                 [key: string]: string[];
             };
