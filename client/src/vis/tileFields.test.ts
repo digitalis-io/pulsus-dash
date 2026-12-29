@@ -85,6 +85,7 @@ describe('a tile of another unit (T28-003)', () => {
       scale: { min: 0, max: 4 * GIB },
       ranges: [],
       judged: false,
+      noThresholds: true,
     });
     expect(gauge(r, setup({})).spec.tileScale?.[mem]?.scale).toEqual({ min: 0, max: 5e9 });
   });

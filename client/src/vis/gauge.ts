@@ -200,6 +200,8 @@ interface PlanInput {
   readonly unit: Unit;
   readonly options: VisOptions | undefined;
   readonly thresholds: Thresholds | null;
+  /** The panel has thresholds, and none is in force. */
+  readonly unjudged?: boolean;
   readonly legendFormat: string | null;
   readonly base: NonString | null;
   /** Without `base`: the baseline run is still out, or failed (#828). */
@@ -270,6 +272,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     ...(steps === null
       ? {}
       : { thresholds: thresholdLines(steps, o.unit), direction: steps.direction }),
+    ...(o.unjudged === true ? { unjudged: true } : {}),
     ...baselineSpec(c.baselineOffset, o.base !== null, o.comparison),
     ...(f?.formats === undefined ? {} : { fieldFormat: f.formats }),
     ...(scales === undefined ? {} : { tileScale: scales }),
@@ -280,7 +283,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     data: { kind: 'stats', tiles: drawn, coverage },
     tiles: drawn.map((tile) => {
       const own = scales?.[tile.key];
-      const aimed = own?.judged !== false && own?.noTarget !== true;
+      const aimed = own?.noTarget !== true;
       const steps = f === null ? th : f.steps(tile.key);
       return {
         tile,

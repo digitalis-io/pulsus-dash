@@ -86,6 +86,16 @@ export function stepsInForce(vis: JudgedVis, field?: JudgedField, rate = false):
   return typeof of === 'string' ? null : inValues(t, of);
 }
 
+/**
+ * Whether thresholds are set for the values of `field`, or of the panel, in force or not. Where they are and
+ * `stepsInForce` has none, a value is unjudged (T22-032): someone asked for a judgement that can't be made, so its mark
+ * must not look healthy.
+ */
+export const hasThresholds = (
+  vis: Pick<JudgedVis, 'thresholds'>,
+  field?: Pick<JudgedField, 'thresholds'>,
+): boolean => ((field?.thresholds ?? vis.thresholds)?.steps.length ?? 0) > 0;
+
 /** Above: v ≥ s.value; below: v ≤ s.value. False when v or s.value is NaN; ±Inf compare normally. */
 export function crosses(t: Thresholds, s: ThresholdStep, v: number): boolean {
   return t.direction === 'above' ? v >= s.value : v <= s.value;

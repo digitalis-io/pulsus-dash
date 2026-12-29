@@ -34,7 +34,7 @@ import {
   type PanelRows,
   type Sort,
 } from './reduce';
-import { stateOf, stepsInForce, type Thresholds } from './thresholds';
+import { hasThresholds, stateOf, stepsInForce, type Thresholds } from './thresholds';
 import { formatter, judgedMarks, mappedMarks, shownAs, type PlanFields } from './tileFields';
 import { hasStates } from './mappedLooks';
 import { baselineSpec } from './statDelta';
@@ -207,18 +207,29 @@ function statFields(
   const steps = (key: string): Thresholds | null =>
     stepsInForce(fields.vis, byKey.get(key), sourceOf(fields.sources, key).rateApplied);
   return {
-    tiles: mappedMarks(judgedMarks(out, { steps }), { byKey, kind: 'stat' }),
+    tiles: mappedMarks(
+      judgedMarks(out, { steps }).map((x) =>
+        steps(x.key) === null && hasThresholds(fields.vis, byKey.get(x.key))
+          ? { ...x, unjudged: true }
+          : x,
+      ),
+      { byKey, kind: 'stat' },
+    ),
     steps,
     formats: Object.keys(formats).length === 0 ? null : formats,
     ranges: Object.keys(ranges).length === 0 ? null : ranges,
   };
 }
 
-/** Whether a tile can have a state (T22-004): by the thresholds, or by a mapping of any field. */
+/** Whether a tile can have a state (T22-004): by thresholds, the panel's or a field's, or by a mapping of any field. */
 const canHaveStates = (o: {
   readonly thresholds: Thresholds | null;
+  readonly unjudged?: boolean;
   readonly fields?: PlanFields;
-}): boolean => o.thresholds !== null || (o.fields !== undefined && hasStates(o.fields.vis));
+}): boolean =>
+  o.unjudged === true ||
+  o.thresholds !== null ||
+  (o.fields !== undefined && hasStates(o.fields.vis));
 
 /**
  * The stat plan of `r` (T22 §4.1): `statOptions`, the tiles with `base`'s values, the cap, the
@@ -234,6 +245,8 @@ export function statPlan(
     readonly unit: Unit;
     readonly options: VisOptions | undefined;
     readonly thresholds: Thresholds | null;
+    /** The panel has thresholds, and none is in force. */
+    readonly unjudged?: boolean;
     readonly legendFormat: string | null;
     readonly base: NonString | null;
     /** Without `base`: the baseline run is still out, or failed (#828). */
@@ -251,7 +264,9 @@ export function statPlan(
   });
   const f = o.fields === undefined ? null : statFields(t3.tiles, o.fields, o.unit);
   const formats = f?.formats ?? undefined;
-  const all = f?.tiles ?? t3.tiles;
+  const all =
+    f?.tiles ??
+    (o.unjudged === true ? t3.tiles.map((x) => ({ ...x, unjudged: true as const })) : t3.tiles);
   const capped = capTiles(all);
   const drawn = capped.drawn;
   const several = all.length > 1;

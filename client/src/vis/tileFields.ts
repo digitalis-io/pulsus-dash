@@ -28,7 +28,13 @@ import {
 } from './fields';
 import { mappingOf } from './mappings';
 import { lookOf } from './mappedLooks';
-import { stateOf, stepsInForce, thresholdLines, type Thresholds } from './thresholds';
+import {
+  hasThresholds,
+  stateOf,
+  stepsInForce,
+  thresholdLines,
+  type Thresholds,
+} from './thresholds';
 import { appliesTo, panelUnits, unitDimension } from './units';
 
 /** The panel whose fields a plan resolves, and where each came from; absent: no settings. */
@@ -149,8 +155,8 @@ export interface ScaleInput {
 /**
  * What the marks have of their own beside the shared scale, by key; undefined when there is none. `panel` is what the
  * panel sets, `scaleOf` the kind's rule and `rangesOf` its bands. A mark with a unit or limits of its own is on a scale
- * of its own; the others make the shared one, `shared`. A mark is unjudged (`judged` false) only when the panel has
- * thresholds or a target and they do not apply to it.
+ * of its own; the others make the shared one, `shared`. A mark is unjudged (`judged` false) when thresholds are set for
+ * it and none is in force, or when the panel has only a target and it does not apply to it.
  */
 export function ownScales(
   marks: readonly { readonly key: string; readonly value: number }[],
@@ -165,7 +171,6 @@ export function ownScales(
   if (f === null || fields === undefined) return { shared: all(marks), scales: undefined };
   const { vis, sources } = fields;
   const overrides = vis.fields?.overrides ?? [];
-  const panelJudges = (panel.thresholds?.steps.length ?? 0) > 0;
   const out: Record<string, TileScales[string]> = {};
   const together: (typeof marks)[number][] = [];
   const later: (() => void)[] = [];
@@ -186,7 +191,8 @@ export function ownScales(
     const applies = appliesTo(vis.unit, r.unit, rate);
     const thresholds = f.steps(m.key);
     const aimed = applies && panel.target !== null;
-    const judged = thresholds !== null || aimed || !(panelJudges || panel.target !== null);
+    const asked = hasThresholds(vis, r);
+    const judged = asked ? thresholds !== null : panel.target === null || aimed;
     // Its own, or the panel's percents of its own limits; the panel's as values are the spec's. Where none is in
     // force, none is drawn.
     const steps =
@@ -212,6 +218,7 @@ export function ownScales(
         judged,
         ...steps,
         ...(panel.target === null || aimed ? {} : { noTarget: true }),
+        ...(asked && !judged ? { noThresholds: true } : {}),
       };
     };
     later.push(add);

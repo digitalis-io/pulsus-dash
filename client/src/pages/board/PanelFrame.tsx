@@ -116,6 +116,7 @@ import { useElementWidth } from '../../explore/useElementWidth';
 import { unjudgedText } from '../../engine/canvas2d/gaugeTiles';
 import { marksTime } from '../../engine/canvas2d/layout';
 import { themeColours } from '../../engine/canvas2d/palette';
+import { isUnjudged } from '../../vis/mappedLooks';
 import { panelGround } from '../../engine/canvas2d/statGround';
 import { drawnColours } from '../../vis/distinctColours';
 import { statHasTrend } from '../../engine/canvas2d/statLayout';
@@ -327,8 +328,9 @@ export function panelHealth(view: PanelView): State | null {
   const judged = stat.all.filter(
     (x) =>
       x.state !== null ||
-      (spec.kind !== 'gauge' && spec.kind !== 'bullet') ||
-      unjudgedText(spec, x.key) === null,
+      (spec.kind === 'gauge' || spec.kind === 'bullet'
+        ? unjudgedText(spec, x.key) === null
+        : !isUnjudged(x)),
   );
   const valued = judged.filter((x) => Number.isFinite(x.value));
   if (judged.length === 0) return null;

@@ -9,7 +9,7 @@ import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { BOARDS_API, createBoard, deleteBoard } from './boardApi.ts';
 import { boardUrl, panel } from './legendBeside.ts';
 import { answerValues } from './mappedBoard.ts';
-import { DISK_PANELS, DISKS, PLAIN } from './percentBoard.ts';
+import { DISK_PANELS, DISKS, PERCENT, PLAIN } from './percentBoard.ts';
 
 async function openEditor(page: Page, title: string): Promise<Locator> {
   await page.getByRole('button', { name: 'Edit board' }).click();
@@ -142,6 +142,39 @@ test.describe('e2e:own-thresholds (fake)', () => {
     await editor.getByRole('button', { name: 'Done' }).click();
     // The order of the tiles is an option, which a change of kind doesn't keep.
     await expect.poll(async () => (await tiles(page, 'Dials')).sort()).toEqual([...wanted].sort());
+  });
+
+  test('percents without limits judge nothing, and every tile says so', async ({
+    page,
+    request,
+  }, info) => {
+    await answerValues(page, DISKS);
+    const vis = { thresholds: PERCENT, unit: { id: 'bytes' } };
+    const without = (id: string, title: string, x: number, more: object) => ({
+      ...PLAIN,
+      id,
+      title,
+      grid: [x, 0, 6, 8] as const,
+      vis: { ...(PLAIN.vis as object), ...vis, ...more },
+    });
+    uid = await createBoard(request, `ON ${info.project.name} ${crypto.randomUUID()}`, [
+      without('p-1', 'Dials', 0, {}),
+      without('p-2', 'Tiles', 6, {
+        kind: 'stat',
+        fields: {
+          overrides: [{ match: { by: 'name', name: 'tmp' }, set: { min: 0, max: 100 } }],
+        },
+      }),
+    ] as unknown as Parameters<typeof createBoard>[2]);
+    await page.goto(boardUrl(uid));
+    const none = (n: string, v: string): string => `${n}: ${v}, No thresholds`;
+    const three = [none('archive', '450 B'), none('cache', '450 B'), none('spool', '60 B')];
+    await expect
+      .poll(async () => (await tiles(page, 'Dials')).sort())
+      .toEqual([...three, none('tmp', '90 B')]);
+    await expect
+      .poll(async () => (await tiles(page, 'Tiles')).sort())
+      .toEqual([...three, 'tmp: 90 B, Failing']);
   });
 
   test.describe('on a phone', () => {

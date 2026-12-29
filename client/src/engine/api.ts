@@ -245,13 +245,15 @@ export interface TileScale {
   readonly scale: ValueRange;
   /** Its threshold bands, in order; a bar gauge has none (its steps are ticks). */
   readonly ranges: readonly GaugeRange[];
-  /** False: the panel has thresholds or a target, in a unit that this value isn't in. It has no state. */
+  /** False: thresholds or a target are set, and don't apply to this value. It has no state. */
   readonly judged: boolean;
   /** Its steps where they aren't the panel's (T28-003): thresholds of its own, or percents of its own limits. */
   readonly thresholds?: readonly ThresholdLine[];
   readonly direction?: 'above' | 'below';
-  /** The panel's target isn't about it, though thresholds judge it. */
+  /** The panel's target isn't about it, whether thresholds judge it or not. */
   readonly noTarget?: true;
+  /** Not judged since thresholds are set and none is in force for it: of another unit, or percents without limits (T28-003). */
+  readonly noThresholds?: true;
 }
 /** Own scales by tile or row key; a key that is absent is on the spec's `scale`. */
 export type TileScales = Readonly<Record<string, TileScale>>;
@@ -405,6 +407,8 @@ export interface BargaugeSpec {
   readonly thresholds?: readonly ThresholdLine[];
   /** Which side of a step is worse (the panel's thresholds); absent = `above`. */
   readonly direction?: 'above' | 'below';
+  /** Thresholds are set and none is in force (T28-003): no mark on `scale` is judged. */
+  readonly unjudged?: true;
   /** No names are drawn (the fit, or the layout when no room holds them). */
   readonly names?: 'hidden';
   /** 20 px rows instead of 24 (the board's compact density). */
@@ -427,6 +431,8 @@ interface TileGaugeSpec {
   readonly thresholds?: readonly ThresholdLine[];
   /** Which side of a step is worse; absent = `above`. */
   readonly direction?: 'above' | 'below';
+  /** Thresholds are set and none is in force (T28-003): no mark on `scale` is judged. */
+  readonly unjudged?: true;
   /** The baseline run's offset (T22-012): the ghost tick and the delta; absent = no run. */
   readonly baselineOffset?: '1h' | '1d' | '7d' | '28d';
   /** The baseline run is still out, or failed (#828). */

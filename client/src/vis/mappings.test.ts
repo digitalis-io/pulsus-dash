@@ -107,7 +107,7 @@ describe('unit:value-mappings: hasStates', () => {
     direction: 'above',
     steps: [{ value: 1, state: 'failing', label: '' }],
   };
-  const has = (more: Partial<Vis>): boolean => hasStates({ kind: 'stat', ...more });
+  const has = (more: Partial<Vis>): boolean => hasStates(more);
   const over = (set: NonNullable<NonNullable<Vis['fields']>['overrides']>[number]['set']) => ({
     fields: { overrides: [{ match: { by: 'name' as const, name: 'a' }, set }] },
   });
@@ -120,10 +120,10 @@ describe('unit:value-mappings: hasStates', () => {
     expect(has(over({ mappings: [state('failing')] }))).toBe(true);
   });
 
-  it('thresholds of a field’s own; percents only with limits (T28-003)', () => {
+  it('thresholds of a field’s own; percents without limits too, beside which no series colour shows', () => {
     expect(has(over({ thresholds }))).toBe(true);
     const percent = { thresholds: { ...thresholds, mode: 'percent' as const } };
-    expect(has(percent)).toBe(false);
-    expect(has({ ...percent, options: { min: 0, max: 5 } })).toBe(true);
+    expect(has(percent)).toBe(true);
+    expect(has(over({ thresholds: percent.thresholds }))).toBe(true);
   });
 });

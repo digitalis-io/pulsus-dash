@@ -27,7 +27,7 @@ import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { groupCoverageText } from './barGroups';
 import { formatField, formatMark, formatOf, mappedText } from './fieldFormat';
-import { plainFormat } from './mappedLooks';
+import { isUnjudged, plainFormat } from './mappedLooks';
 import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat } from './legendFormat';
 import { compensatedMean } from './mean';
@@ -844,7 +844,7 @@ export function panelRows(
           ...(kind === 'stat'
             ? [deltaText(mark.value, mark.baseline, formats?.[mark.key]) ?? '']
             : []),
-          mark.state ?? '',
+          mark.state ?? (kind === 'stat' && isUnjudged(mark) ? t('gauge.noThresholds') : ''),
           as === undefined ? 'no' : 'yes',
           as ?? '',
         ],

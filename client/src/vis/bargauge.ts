@@ -162,6 +162,8 @@ export function bargaugeModel(
     readonly unit: Unit;
     readonly options: VisOptions | undefined;
     readonly thresholds: Thresholds | null;
+    /** The panel has thresholds, and none is in force. */
+    readonly unjudged?: boolean;
     readonly legendFormat?: string | null;
     /** The panel's field settings (#565); absent: none. */
     readonly fields?: PlanFields | undefined;
@@ -207,6 +209,7 @@ export function bargaugeModel(
     ...(th === null || th.steps.length === 0
       ? {}
       : { thresholds: thresholdLines(th, o.unit), direction: th.direction }),
+    ...(o.unjudged === true ? { unjudged: true } : {}),
     ...(f?.formats === undefined ? {} : { fieldFormat: f.formats }),
     ...(scales === undefined ? {} : { tileScale: scales }),
   };

@@ -5,12 +5,9 @@
 import type { DataPanelSpec } from '../../api/types';
 import { tp } from '../../boards/t';
 import { mapsStates } from '../../vis/mappedLooks';
-import { stepsInForce } from '../../vis/thresholds';
+import { hasThresholds } from '../../vis/thresholds';
 
-export function colourNote(
-  vis: DataPanelSpec['vis'],
-  judged = stepsInForce(vis) !== null,
-): string | null {
+export function colourNote(vis: DataPanelSpec['vis'], judged = hasThresholds(vis)): string | null {
   const o = vis.options;
   if (vis.kind === 'line')
     return o?.colourBy === 'value' || o?.colourBy === 'thresholds' ? tp('colour.byValue') : null;
@@ -19,7 +16,7 @@ export function colourNote(
     return tp(
       o.graphMode === 'none' || o.queryType === 'instant' ? 'colour.nowhere' : 'colour.trendOnly',
     );
-  // With thresholds in force every value has a state, a healthy one too.
+  // With thresholds every value has a state, a healthy one too, or is one that they can't judge (T22-032).
   if (judged) return tp('colour.byThresholds');
   return mapsStates(vis) ? tp('colour.byMappings') : null;
 }

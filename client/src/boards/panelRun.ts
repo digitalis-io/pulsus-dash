@@ -47,7 +47,7 @@ import { withDistinctTiles, withSeriesColours } from '../vis/distinctColours';
 import { resolveColourBy } from '../vis/colourBy';
 import { resolveTooltip } from '../vis/tooltip';
 import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
-import { stepsInForce, thresholdLines, type Thresholds } from '../vis/thresholds';
+import { hasThresholds, stepsInForce, thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
 import { stateOptions } from '../vis/valueMappings';
 import type { DedupeMode } from '../logs/dedupe';
@@ -863,10 +863,18 @@ function statView(
     }
   }
   const thresholds = stepsInForce(panelVis);
+  const unjudged = thresholds === null && hasThresholds(panelVis);
   const legendFormat = panelVis.legendFormat ?? null;
   // A stat's fields (#421): resolved in the plan, keyed by the configuration and the sources.
   const { fields, key } = planFields(panelVis, sources);
-  const k = JSON.stringify([units.value, panelVis.options ?? null, thresholds, legendFormat, key]);
+  const k = JSON.stringify([
+    units.value,
+    panelVis.options ?? null,
+    thresholds,
+    unjudged,
+    legendFormat,
+    key,
+  ]);
   let plan = byInput.get(k);
   if (plan === undefined) {
     plan = statPlan(r, {
@@ -874,6 +882,7 @@ function statView(
       unit: units.value,
       options: panelVis.options,
       thresholds,
+      unjudged,
       legendFormat,
       base: baselineResult(b),
       ...comparisonOf(b),
@@ -965,6 +974,7 @@ function gaugeView(
     }
   }
   const thresholds = stepsInForce(panelVis);
+  const unjudged = thresholds === null && hasThresholds(panelVis);
   const legendFormat = panelVis.legendFormat ?? null;
   const { fields, key } = planFields(panelVis, sources);
   const k = JSON.stringify([
@@ -973,6 +983,7 @@ function gaugeView(
     units.value,
     panelVis.options ?? null,
     thresholds,
+    unjudged,
     legendFormat,
     key,
   ]);
@@ -983,6 +994,7 @@ function gaugeView(
       unit: units.value,
       options: panelVis.options,
       thresholds,
+      unjudged,
       legendFormat,
       base,
       ...comparisonOf(b),
@@ -1218,6 +1230,7 @@ export function bargaugeView(
     gaugeModels.set(r, byInput);
   }
   const thresholds = stepsInForce(o.panelVis);
+  const unjudged = thresholds === null && hasThresholds(o.panelVis);
   const unit = panelUnits(o.panelVis, 'bargauge', o.rateApplied).value;
   const legendFormat = o.panelVis.legendFormat ?? null;
   const { fields, key } = planFields(o.panelVis, o.sources ?? defaultSources(o.rateApplied));
@@ -1226,6 +1239,7 @@ export function bargaugeView(
     unit,
     o.panelVis.options ?? null,
     thresholds,
+    unjudged,
     legendFormat,
     key,
   ]);
@@ -1236,6 +1250,7 @@ export function bargaugeView(
       unit,
       options: o.panelVis.options,
       thresholds,
+      unjudged,
       legendFormat,
       fields,
     });

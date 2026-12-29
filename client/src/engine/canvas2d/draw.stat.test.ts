@@ -745,11 +745,21 @@ describe('mapped stat tiles', () => {
       );
       const ops = h.layer().ops;
       expect(ops.find((o) => o.op === 'fillText')?.fillStyle).toBe(c.text);
-      const strokes = h
-        .layer()
-        .calls('stroke')
-        .map((o) => o.strokeStyle);
-      expect(new Set(strokes)).toEqual(new Set([c.axisText]));
+      const inks = [
+        ...h
+          .layer()
+          .calls('addColorStop')
+          .map((o) => String(o.args[1])),
+        ...h
+          .layer()
+          .calls('stroke')
+          .map((o) => o.strokeStyle)
+          .filter((o) => o.startsWith('#')),
+      ];
+      expect(inks.length).toBeGreaterThan(2);
+      expect(inks.some((o) => o.startsWith(c.axisText))).toBe(true);
+      const own = lightOf(c, spec, at(2, { colourIndex: 2 }), true);
+      expect(inks.some((o) => o.startsWith(own))).toBe(false);
     }
   });
 

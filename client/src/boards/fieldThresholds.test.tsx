@@ -348,7 +348,8 @@ describe('thresholds in percent', () => {
       target: { unjudged: NONE },
     });
     // Those that nothing judges count for nothing in the header.
-    expect(panelHealth(v)).toBe('ok');
+    const two = { fields: { overrides: [own('b', { min: 0, max: 10 })] } };
+    expect(panelHealth(view(vis('stat', { thresholds: percent(50), ...two }), [9, 2]))).toBe('ok');
   });
 
   it('a stat can have states by thresholds of a field, and by percents of limits of any', () => {

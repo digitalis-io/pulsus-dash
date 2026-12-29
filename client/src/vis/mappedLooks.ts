@@ -3,10 +3,11 @@
  * Apart from `mappings.ts`, which every page loads.
  */
 import type { PanelVis } from '../api/types';
+import type { Mark, StatTile } from '../data/frames';
 import type { FieldFormat, FieldMapping } from '../engine/api';
 import type { State } from '../theme/stateColours';
 import { formatField, formatMark, mappedText } from './fieldFormat';
-import { stepsInForce } from './thresholds';
+import { hasThresholds } from './thresholds';
 
 /** What a mapping gives a mark: a state, or a series colour and then no state. */
 export interface Look {
@@ -27,15 +28,25 @@ export function lookOf(m: FieldMapping | null, byThresholds: State | null): Look
   return { state: null, colourIndex: c.index ?? 0 };
 }
 
+/**
+ * Whether thresholds are set for a stat's tile and can't judge it, and no value mapping colours it: it has no colour, or
+ * it would look healthy (T22-032).
+ */
+export const isUnjudged = (x: Mark & Pick<StatTile, 'unjudged' | 'mappedColour'>): boolean =>
+  x.unjudged === true && x.state === null && x.mappedColour === undefined;
+
 /** Whether a mapping of any of the panel's fields gives a value a state. */
 export const mapsStates = ({ fields }: Pick<PanelVis, 'fields'>): boolean =>
   [fields?.defaults, ...(fields?.overrides ?? []).map((o) => o.set)].some(
     (s) => s?.mappings?.some((m) => m.colour?.role === 'state') === true,
   );
 
-/** Whether values of the panel can have a state: by thresholds in force, a field's own, or a mapping of any of its fields. */
-export const hasStates = (vis: Parameters<typeof stepsInForce>[0] & Pick<PanelVis, 'fields'>) =>
-  stepsInForce(vis) !== null ||
+/**
+ * Whether values of the panel can have a state: by its thresholds, a field's own, or a mapping of any of its fields.
+ * Percents count without limits too: those of one field may be known, and no series colour shows beside them (T22-032).
+ */
+export const hasStates = (vis: Pick<PanelVis, 'thresholds' | 'fields'>): boolean =>
+  hasThresholds(vis) ||
   vis.fields?.overrides?.some((o) => o.set.thresholds !== undefined) === true ||
   mapsStates(vis);
 
