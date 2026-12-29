@@ -1,8 +1,10 @@
 //! unit:field-format-parity (#421; VIZ-057, T28-002, T28-003): the shared corpus
 //! `api/fixtures/field-config/` gives the client's `resolveFields` and `formatField` results here
-//! too: every `resolve.json` case's `want`, every `format.json` row's `out`, and every
-//! `regex.json` valid pattern's matches and misses on normalised names.
-use dash_fieldcfg::{FieldFormat, FieldInfo, ResolvedField, format_field, resolve_fields};
+//! too: every `resolve.json` case's `want`, every `format.json` row's `out`, every
+//! `mappings.json` text's mapping, and every `regex.json` valid pattern's matches and misses on normalised names.
+use dash_fieldcfg::{
+    FieldFormat, FieldInfo, FieldMapping, ResolvedField, format_field, resolve_fields, text_looks,
+};
 use serde_json::{Value, json};
 
 fn rows(name: &str) -> Vec<Value> {
@@ -84,6 +86,31 @@ fn format_matches_ts() {
         bad.len(),
         &bad[..bad.len().min(10)]
     );
+}
+
+#[test]
+fn text_mappings_match_ts() {
+    let rows = rows("mappings.json");
+    assert!(rows.len() >= 10, "mappings.json has {} rows", rows.len());
+    for r in &rows {
+        let name = r["name"].as_str().unwrap_or_default();
+        let list: Vec<FieldMapping> = match serde_json::from_value(r["mappings"].clone()) {
+            Ok(m) => m,
+            Err(e) => panic!("{name}: mappings {e}"),
+        };
+        let takes = r["takes"].as_array().cloned().unwrap_or_default();
+        let texts: Vec<&str> = takes
+            .iter()
+            .map(|x| x["text"].as_str().unwrap_or_default())
+            .collect();
+        for (x, got) in takes.iter().zip(text_looks(&texts, &list)) {
+            let want = x["at"]
+                .as_u64()
+                .and_then(|i| usize::try_from(i).ok())
+                .and_then(|i| list.get(i));
+            assert_eq!(got, want, "{name}: {}", x["text"]);
+        }
+    }
 }
 
 #[test]

@@ -378,6 +378,25 @@ describe("the panel's verdict", () => {
     expect(verdict([1, 0, 0.5])).toBe('failing');
   });
 
+  it('a colour in place of an OK state leaves the grid without a chip, never OK and never Unknown', () => {
+    const blue = (value: number) => on(value, { colour: { role: 'series', index: 0 } });
+    const under = (...mappings: FieldMapping[]) => ({
+      thresholds: above(80),
+      fields: { defaults: { mappings } },
+    });
+    expect(verdict([1, 2], under(blue(1)))).toBeNull();
+    expect(verdict([1, 3], under(blue(1), blue(3)))).toBeNull();
+    expect(verdict([1], under(blue(1)))).toBeNull();
+    expect(verdict([1, NaN], under(blue(1)))).toBeNull();
+    // A problem is said, and so is a tile that is Unknown.
+    expect(verdict([1, 90], under(blue(1)))).toBe('failing');
+    const unknown = on(2, { colour: state('unknown') });
+    expect(verdict([1, 2], under(blue(1), unknown))).toBe('unknown');
+    expect(verdict([1, 2], { fields: { defaults: { mappings: [...UP_DOWN, unknown] } } })).toBe(
+      'unknown',
+    );
+  });
+
   it('a grid without any value is never ok', () => {
     for (const kind of ['stat', 'gauge', 'bullet'] as const) {
       expect(verdict([NaN, NaN], {}, kind), kind).toBeNull();

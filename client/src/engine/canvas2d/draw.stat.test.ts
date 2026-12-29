@@ -636,6 +636,23 @@ describe('mapped stat tiles', () => {
     }
   });
 
+  it('a text keeps clear of the edges of its tile, or it is not there', () => {
+    // The harness's letters are 7 px wide at every size.
+    for (const w of [240, 180, 90, 60, 44]) {
+      const h = drawn([at(5, failing), at(5, failing, 2)], w, 60, { orientation: 'horizontal' });
+      const tile = w / 2 - 8;
+      for (const c of h.layer().calls('fillText')) {
+        const s = String(c.args[0]);
+        if (!s.startsWith('L')) continue;
+        expect(Array.from(s).length, `${String(w)}: ${s}`).toBeGreaterThanOrEqual(4);
+        const from = Number(c.args[1]) % (w / 2 + 4);
+        expect(from, `${String(w)}: ${s}`).toBeGreaterThanOrEqual(8);
+        expect(from + 7 * s.length, `${String(w)}: ${s}`).toBeLessThanOrEqual(tile + 8);
+      }
+      expect(texts(h)).not.toContain('…');
+    }
+  });
+
   it('a long text takes no value from the tiles beside it', () => {
     const h = drawn([at(5, failing), at(3, {}, 2)], 180, 80);
     expect(texts(h)).toContain('3');

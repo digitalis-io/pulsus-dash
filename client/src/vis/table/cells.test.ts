@@ -10,7 +10,7 @@ import type { FieldMapping } from '../../engine/api';
 import type { Thresholds } from '../thresholds';
 import { cellContent, cellNote, displayText, rowTint, type CellOption } from './cells';
 import { withFormats } from './columns';
-import { DEFAULT_TABLE_OPTIONS, tableModel, type TableField, type TableModel } from './model';
+import { DEFAULT_TABLE_OPTIONS, rowWorst, tableModel, type TableField, type TableModel } from './model';
 import { tableCsv } from './tableExport';
 import { tableView } from './view';
 import { NO_QUERY } from './viewCore';
@@ -167,8 +167,80 @@ describe('table cells with value mappings', () => {
     });
   });
 
-  it('"Needs thresholds" goes when a mapping gives the column a colour', () => {
+  it('a row without the label is matched by no pattern: its no-value text, and no state', () => {
+    const rest: FieldMapping = {
+      match: { kind: 'regex', pattern: '.*' },
+      text: 'Fine',
+      colour: state('ok'),
+    };
+    const vis: PanelVis = {
+      kind: 'table',
+      fields: { defaults: { noValue: 'n/a', mappings: [rest] } },
+    };
+    const m = withFormats(base([1, 2, 3]), vis, [{ ref: 'A', rateApplied: false }]);
+    expect([0, 1, 2].map((r) => cell(m, 'code', r))).toMatchObject([
+      { text: 'Fine', state: 'ok' },
+      { text: 'Fine', state: 'ok' },
+      { text: 'n/a', state: null },
+    ]);
+    expect(rowWorst(m, 2)).toBeNull();
+  });
+
+  it('mappings of numbers for all columns leave the labels alone, those of texts do not', () => {
+    const vis = (more: object = {}): PanelVis => ({
+      kind: 'table',
+      fields: {
+        defaults: {
+          mappings: [
+            value(200, { text: 'DOWN', colour: state('failing') }),
+            { match: { kind: 'text', text: '503' }, text: 'Busy' },
+          ],
+        },
+        ...more,
+      },
+    });
+    const of = (v: PanelVis) => withFormats(base([200, 1]), v, [{ ref: 'A', rateApplied: false }]);
+    const m = of(vis());
+    expect(cell(m, 'Value', 0)).toMatchObject({ text: 'DOWN', state: 'failing' });
+    expect(cell(m, 'code', 0)).toMatchObject({ text: '200', state: null });
+    expect(cell(m, 'code', 1)).toMatchObject({ text: 'Busy' });
+    const own = of(
+      vis({
+        overrides: [
+          {
+            match: { by: 'name', name: 'code' },
+            set: { mappings: [value(200, { text: 'Success' })] },
+          },
+        ],
+      }),
+    );
+    expect(cell(own, 'code', 0)).toMatchObject({ text: 'Success' });
+  });
+
+  it('a State cell with a colour in place of its state shows the text with its swatch', () => {
+    const m = mapped(base([90, 10], FAILING), {
+      Value: [value(10, { text: 'idle', colour: { role: 'series', index: 0 } })],
+    });
+    expect(cell(m, 'Value', 0, { type: 'state' })).toMatchObject({
+      kind: 'state',
+      state: 'failing',
+    });
+    expect(cell(m, 'Value', 1, { type: 'state' })).toMatchObject({
+      kind: 'text',
+      text: 'idle',
+      state: null,
+      colourIndex: 0,
+      align: 'left',
+    });
+  });
+
+  it('"Needs thresholds" goes when a mapping gives what the cell shows', () => {
+    const blue = value(1, { colour: { role: 'series', index: 0 } });
     expect(cellNote('colorText', false)).toBe('Needs thresholds');
     expect(cellNote('colorText', true)).toBeNull();
+    expect(cellNote('colorText', false, [blue])).toBeNull();
+    expect(cellNote('state', false, [blue])).toBe('Needs thresholds');
+    expect(cellNote('state', false, UP_DOWN)).toBeNull();
+    expect(cellNote('state', false, [value(1, { text: 'UP' })])).toBe('Needs thresholds');
   });
 });
