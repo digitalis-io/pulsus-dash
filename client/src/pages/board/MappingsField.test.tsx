@@ -37,7 +37,7 @@ function mount(list: readonly FieldMapping[] | undefined, o: Partial<MappingsFie
         holds="numbers"
         inherited={false}
         reads={null}
-        thresholds={null}
+        thresholds={[]}
         mean={false}
         now={[]}
         counted
@@ -239,14 +239,18 @@ describe('what it says', () => {
   };
 
   it('healthy over thresholds, a mean between two values, a hole between ranges', () => {
-    const thresholds = {
+    const at = (value: number) => ({
       direction: 'below' as const,
-      steps: [{ value: 0, state: 'failing' as const, label: '' }],
-    };
+      steps: [{ value, state: 'failing' as const, label: '' }],
+    });
+    const thresholds = [at(0)];
     const healthy = 'Thresholds call 0 failing. This row shows it as healthy.';
     const ok = { ...DOWN, colour: state('ok') };
     expect(says([ok], { thresholds })).toContain(healthy);
     expect(says([DOWN], { thresholds })).not.toContain('Thresholds call');
+    // One field's own thresholds are enough (T28-003).
+    expect(says([ok], { thresholds: [at(-5), at(0)] })).toContain(healthy);
+    expect(says([ok], { thresholds: [at(-5)] })).not.toContain('Thresholds call');
     const mean =
       'The panel shows the mean. A value between 0 and 1 is in no row and shows as a number.';
     expect(says([UP, DOWN], { mean: true })).toContain(mean);

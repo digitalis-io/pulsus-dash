@@ -155,6 +155,7 @@ import {
   SEVERITY,
   stateOf as thresholdState,
   type Thresholds,
+  stepsInForce,
 } from '../../vis/thresholds';
 import { coverageText } from '../../vis/reduce';
 import styles from './Board.module.css';
@@ -257,7 +258,7 @@ export function panelGeo(panel: DataPanelSpec, run: PanelRun, inspectorSource = 
   return {
     panelId: panel.id,
     options: geomapOptions(panel.vis.options),
-    thresholds: panel.vis.thresholds ?? null,
+    thresholds: stepsInForce(panel.vis),
     run,
     // The panel's unit (T22-015): its stored unit, rated after the rewrite; else `/s` or none.
     unit: panelUnits(panel.vis, 'geomap', run.outcome?.planned.rateApplied === true).value,
@@ -314,10 +315,9 @@ const isTileVis = (v: string): boolean => v === 'stat' || v === 'gauge' || v ===
 export function panelHealth(view: PanelView): State | null {
   if (view.kind !== 'frame' || !isTileVis(view.vis)) return null;
   const { spec, stat, thresholds } = view;
-  const none = thresholds === null ? null : 'unknown';
   if (stat === undefined) {
     const v = statValue(view.data);
-    return Number.isFinite(v) ? thresholdState(thresholds, v) : none;
+    return thresholdState(thresholds, Number.isFinite(v) ? v : null);
   }
   const judged = stat.all.filter(
     (x) =>
@@ -327,7 +327,7 @@ export function panelHealth(view: PanelView): State | null {
   );
   const valued = judged.filter((x) => Number.isFinite(x.value));
   if (judged.length === 0) return null;
-  if (stat.all.length === 1) return valued[0] === undefined ? none : valued[0].state;
+  if (stat.all.length === 1) return judged[0]?.state ?? null;
   let worst: ThresholdState | null = null;
   for (const { state: s } of judged)
     if (
@@ -336,11 +336,10 @@ export function panelHealth(view: PanelView): State | null {
     )
       worst = s;
   if (worst !== null) return worst;
-  if (valued.length === 0) return none;
-  if (valued.some((x) => x.state === 'unknown')) return 'unknown';
-  const rest = valued.filter((x) => x.state !== 'ok');
-  if (rest.length === 0) return 'ok';
-  return rest.every((x) => x.mapped === true) ? null : none;
+  // Without any value: Unknown where thresholds judge one, the panel's or its own.
+  const of = valued.length === 0 ? judged : valued;
+  if (of.some((x) => x.state === 'unknown')) return 'unknown';
+  return valued.length > 0 && valued.every((x) => x.state === 'ok') ? 'ok' : null;
 }
 
 /**
@@ -701,7 +700,7 @@ const PanelChart = memo(function PanelChart({
     const drag =
       (kind === 'line' || kind === 'bars') &&
       thresholdPanel !== undefined &&
-      (thresholdPanel.vis.thresholds?.steps.length ?? 0) > 0
+      (stepsInForce(thresholdPanel.vis)?.steps.length ?? 0) > 0
         ? thresholdPanel
         : undefined;
     if (drag === undefined && alerted === undefined) return undefined;

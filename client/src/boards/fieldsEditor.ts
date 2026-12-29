@@ -42,6 +42,7 @@ export const FIELD_PROPS: readonly FieldPropId[] = [
   'displayName',
   'axisPlacement',
   'colour',
+  'thresholds',
   'mappings',
   'style',
 ];
@@ -270,7 +271,12 @@ export function apartFrom(vis: Vis, set: FieldProps, rate: boolean): readonly Pa
     (k) => o?.[k] !== undefined && set[k] === undefined,
   );
   return [
-    ...((vis.thresholds?.steps.length ?? 0) > 0 ? (['thresholds'] as const) : []),
+    // Those in percent are of any limits, and its own go before the panel's.
+    ...((vis.thresholds?.steps.length ?? 0) > 0 &&
+    vis.thresholds?.mode === undefined &&
+    set.thresholds === undefined
+      ? (['thresholds'] as const)
+      : []),
     ...(vis.kind === 'bullet' && typeof o?.target === 'number' ? (['target'] as const) : []),
     ...(limits ? (['limits'] as const) : []),
   ];

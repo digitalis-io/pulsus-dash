@@ -193,7 +193,14 @@ describe('unit:column-format-editor', () => {
     expect(within(card).getByRole('button', { name: /Columns with$/ })).toBeInTheDocument();
     await t.user.click(within(card).getByRole('button', { name: 'Add property' }));
     const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
-    expect(items).toEqual(['Unit', 'Decimals', 'No value', 'Display name', 'Mappings']);
+    expect(items).toEqual([
+      'Unit',
+      'Decimals',
+      'No value',
+      'Display name',
+      'Thresholds',
+      'Mappings',
+    ]);
   });
 
   it('the preview’s menu has them when the editor was opened from the board as it is viewed', async () => {

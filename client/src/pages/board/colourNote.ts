@@ -1,12 +1,16 @@
 /**
- * Where a colour of its own doesn't show on a panel (#888 D4; T28-004), in words; null where it does. `apart`: the
- * unit of the colour's override takes its bars from the panel's thresholds (`apartFrom`, T28-003).
+ * Where a colour of its own doesn't show on a panel (#888 D4; T28-004), in words; null where it does. `judged`: whether
+ * thresholds judge the values it is of, the panel's or, for a card, those in force for its fields (T28-003).
  */
 import type { DataPanelSpec } from '../../api/types';
 import { tp } from '../../boards/t';
-import { hasStates } from '../../vis/mappedLooks';
+import { mapsStates } from '../../vis/mappedLooks';
+import { stepsInForce } from '../../vis/thresholds';
 
-export function colourNote(vis: DataPanelSpec['vis'], apart = false): string | null {
+export function colourNote(
+  vis: DataPanelSpec['vis'],
+  judged = stepsInForce(vis) !== null,
+): string | null {
   const o = vis.options;
   if (vis.kind === 'line')
     return o?.colourBy === 'value' || o?.colourBy === 'thresholds' ? tp('colour.byValue') : null;
@@ -16,7 +20,6 @@ export function colourNote(vis: DataPanelSpec['vis'], apart = false): string | n
       o.graphMode === 'none' || o.queryType === 'instant' ? 'colour.nowhere' : 'colour.trendOnly',
     );
   // With thresholds in force every value has a state, a healthy one too.
-  if (vis.thresholds === undefined || apart)
-    return hasStates({ ...vis, thresholds: undefined }) ? tp('colour.byMappings') : null;
-  return tp('colour.byThresholds');
+  if (judged) return tp('colour.byThresholds');
+  return mapsStates(vis) ? tp('colour.byMappings') : null;
 }

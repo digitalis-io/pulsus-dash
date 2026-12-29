@@ -50,6 +50,8 @@ export interface TableField {
   readonly reducer: Reducer | null;
   /** How its cells read; absent: in `unit`, at three digits. */
   readonly format?: ColumnFormat;
+  /** Thresholds of its own judge it (board spec v44, T28-003). */
+  readonly judged?: true;
   /** A series' own column over time: its labels. */
   readonly labels?: Labels;
 }

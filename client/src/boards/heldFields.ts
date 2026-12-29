@@ -18,7 +18,13 @@ import type {
   FieldOverride,
   FieldProps,
 } from '../api/types';
-import { splitFields, withKind, type HeldFields, type HeldOverride } from './kindChange';
+import {
+  refusesPercent,
+  splitFields,
+  withKind,
+  type HeldFields,
+  type HeldOverride,
+} from './kindChange';
 
 export type { HeldFields, HeldOverride } from './kindChange';
 
@@ -52,17 +58,26 @@ export function joinFields(
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
-/** The change of `vis` to `kind`: its configuration with `held` back in, split for the new kind. */
+/**
+ * The change of `vis` to `kind`: its configuration with `held` back in, split for the new kind. Thresholds in percent
+ * wait beside it as well, until a kind takes them or the panel has others.
+ */
 export function changeKind(
   vis: Vis,
   held: HeldFields | null,
   kind: DataVisKind,
 ): { readonly vis: Vis; readonly held: HeldFields | null } {
-  const { fields, ...rest } = vis;
+  const { fields, ...other } = vis;
+  const thresholds = vis.thresholds ?? held?.thresholds;
+  const rest = thresholds === undefined ? other : { ...other, thresholds };
   const all = joinFields(fields, held);
+  const split = splitFields(kind, all).held;
   return {
     vis: withKind(all === undefined ? rest : { ...rest, fields: all }, kind),
-    held: splitFields(kind, all).held,
+    held:
+      thresholds !== undefined && refusesPercent(kind, thresholds)
+        ? { overrides: [], ...split, thresholds }
+        : split,
   };
 }
 
@@ -121,7 +136,7 @@ export function moveHeld(
 }
 
 const filled = (h: HeldFields): HeldFields | null =>
-  h.overrides.length === 0 && h.defaults === undefined ? null : h;
+  h.overrides.length === 0 && h.defaults === undefined && h.thresholds === undefined ? null : h;
 
 /** The properties `held` holds, each once, in the order of the editor's menu (`order`). */
 export function heldProps(
@@ -130,6 +145,7 @@ export function heldProps(
 ): readonly (keyof FieldProps)[] {
   const some = new Set([
     ...Object.keys(held.defaults ?? {}),
+    ...(held.thresholds === undefined ? [] : ['thresholds']),
     ...held.overrides.flatMap((h) => Object.keys(h.override.set)),
   ]);
   return order.filter((id) => some.has(id));

@@ -26,7 +26,7 @@ import type { DataPanelSpec, FieldMapping } from '../../api/types';
 import { MAX_NO_VALUE } from '../../boards/fields';
 import { isNewer } from '../../boards/fieldsEditor';
 import type { ValueNow } from '../../boards/fieldValues';
-import { healthyOver, meanGap, rangeGap, takenBy } from '../../boards/mappingNotes';
+import { healthyOverAny, meanGap, rangeGap, takenBy } from '../../boards/mappingNotes';
 import {
   copyRow,
   editRow,
@@ -74,8 +74,8 @@ export interface MappingsFieldProps {
   readonly inherited: boolean;
   /** How the values read without a mapping; null: as their numbers. */
   readonly reads: FieldFormat | null;
-  /** The panel's thresholds, where they judge these values. */
-  readonly thresholds: Thresholds | null;
+  /** The thresholds in force for these values, each once: the panel's, or their fields' own (`fieldJudges.ts`). */
+  readonly thresholds: readonly Thresholds[];
   /** The values are means (`showsMean`). */
   readonly mean: boolean;
   /** What the preview has now, and whether how often says something (`valuesNow`). */
@@ -553,7 +553,7 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
     () =>
       list.map((_m, i) => {
         const by = takenBy(list, i, apart);
-        const over = by < 0 ? healthyOver(list, i, thresholds) : null;
+        const over = by < 0 ? healthyOverAny(list, i, thresholds) : null;
         return [
           ...(by < 0 ? [] : [tp('mappings.taken', { n: by + 1 })]),
           ...(over === null

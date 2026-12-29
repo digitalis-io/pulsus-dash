@@ -204,6 +204,17 @@ export const panelMessages = {
   // What was there before, where the text of a value mapping says it (T28-005).
   'stat.was': 'was {value} {offset} ago',
   // Thresholds of a field's own, and in percent (board spec v44, #422).
+  'editor.fields.thresholds': 'Thresholds',
+  'thresholds.in': 'Steps in',
+  'thresholds.values': 'Values',
+  'thresholds.percent': 'Percent',
+  'thresholds.of': '0 % is {min}, 100 % is {max}.',
+  'thresholds.limits': 'Percent needs Min and Max. Until both are set, nothing is judged.',
+  'thresholds.order': 'Min is not below Max, so nothing is judged.',
+  'thresholds.limitsHere':
+    'The panel’s thresholds are in percent, which needs Min and Max here: nothing is judged.',
+  'thresholds.orderHere':
+    'The panel’s thresholds are in percent, and Min is not below Max here: nothing is judged.',
   'field.board.thresholds.mode.invalid': 'Choose Values or Percent',
   'field.board.thresholds.value.invalid': 'Use a percent from 0 to 100',
   'field.board.fields.mappings.count': 'Set at most 32 value mappings',

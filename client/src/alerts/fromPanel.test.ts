@@ -441,3 +441,41 @@ describe('unit:all-listed: binding All', () => {
     expect(listedAll(p, new Map([['pod', { values: ['a'] }]]), picked, new Map())).toEqual([]);
   });
 });
+
+describe('thresholds in percent (#422, T28-003)', () => {
+  const steps = [{ value: 80, state: 'failing' as const, label: '' }];
+  const gauge = (options?: { min: number; max: number }): DataPanelSpec => ({
+    ...CPU,
+    vis: {
+      kind: 'gauge',
+      thresholds: { direction: 'above', mode: 'percent', steps },
+      ...(options === undefined ? {} : { options }),
+    },
+  });
+
+  it('are promoted as values', () => {
+    const p = gauge({ min: 0, max: 500 });
+    const [spec] = promoteSpecs(base(), source(p, 15_000), 'A', '5m', promoteRows(p), String);
+    expect(spec?.condition).toMatchObject({ op: 'above', value: 400 });
+    expect(spec?.title).toBe('CPU · failing above 400');
+  });
+
+  it('not of limits that nobody knows, and a field’s own are its own', () => {
+    expect(promoteRows(gauge())).toEqual([]);
+    const own: DataPanelSpec = {
+      ...CPU,
+      vis: {
+        kind: 'gauge',
+        fields: {
+          overrides: [
+            {
+              match: { by: 'name', name: 'a' },
+              set: { thresholds: { direction: 'above', steps } },
+            },
+          ],
+        },
+      },
+    };
+    expect(promoteRows(own)).toEqual([]);
+  });
+});

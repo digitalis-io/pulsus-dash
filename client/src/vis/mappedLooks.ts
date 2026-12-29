@@ -6,6 +6,7 @@ import type { PanelVis } from '../api/types';
 import type { FieldFormat, FieldMapping } from '../engine/api';
 import type { State } from '../theme/stateColours';
 import { formatField, formatMark, mappedText } from './fieldFormat';
+import { stepsInForce } from './thresholds';
 
 /** What a mapping gives a mark: a state, or a series colour and then no state. */
 export interface Look {
@@ -26,20 +27,17 @@ export function lookOf(m: FieldMapping | null, byThresholds: State | null): Look
   return { state: null, colourIndex: c.index ?? 0 };
 }
 
-/** Whether values of the panel can have a state: by its thresholds, or by a mapping of any of its fields. */
-export function hasStates({
-  thresholds,
-  fields,
-}: {
-  readonly thresholds?: unknown;
-  readonly fields?: PanelVis['fields'];
-}): boolean {
-  const sets = [fields?.defaults, ...(fields?.overrides ?? []).map((o) => o.set)];
-  return (
-    thresholds !== undefined ||
-    sets.some((s) => s?.mappings?.some((m) => m.colour?.role === 'state') === true)
+/** Whether a mapping of any of the panel's fields gives a value a state. */
+export const mapsStates = ({ fields }: Pick<PanelVis, 'fields'>): boolean =>
+  [fields?.defaults, ...(fields?.overrides ?? []).map((o) => o.set)].some(
+    (s) => s?.mappings?.some((m) => m.colour?.role === 'state') === true,
   );
-}
+
+/** Whether values of the panel can have a state: by thresholds in force, a field's own, or a mapping of any of its fields. */
+export const hasStates = (vis: Parameters<typeof stepsInForce>[0] & Pick<PanelVis, 'fields'>) =>
+  stepsInForce(vis) !== null ||
+  vis.fields?.overrides?.some((o) => o.set.thresholds !== undefined) === true ||
+  mapsStates(vis);
 
 /** `f` without its mappings: for a number that is none of the field's values (a target, a total, a scale). */
 export const plainFormat = ({ unit, decimals, noValue }: FieldFormat): FieldFormat => ({

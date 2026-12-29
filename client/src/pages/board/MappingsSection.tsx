@@ -5,6 +5,7 @@
 import { memo, useId, useMemo, useState, type JSX } from 'react';
 import type { DataPanelSpec, FieldDefaults } from '../../api/types';
 import { propError, withFieldConfig, withoutProp } from '../../boards/fieldsEditor';
+import { judgesOfAll } from '../../boards/fieldJudges';
 import { valuesNow, type FieldValues } from '../../boards/fieldValues';
 import { readsOf, showsMean } from '../../boards/mappingNotes';
 import { tp } from '../../boards/t';
@@ -43,6 +44,7 @@ export const MappingsSection = memo(function MappingsSection(p: MappingsSectionP
     () => readsOf({ ...vis, fields: { ...vis.fields, overrides: [] } }, first),
     [vis, first],
   );
+  const judges = useMemo(() => judgesOfAll(vis, infos ?? []), [vis, infos]);
   // An edit that the rules refuse, said until the next one that they take.
   const [refused, setRefused] = useState<{ readonly id: string; readonly text: string } | null>(
     null,
@@ -94,8 +96,7 @@ export const MappingsSection = memo(function MappingsSection(p: MappingsSectionP
           holds={vis.kind === 'table' ? 'both' : 'numbers'}
           inherited={false}
           reads={reads}
-          // A line has no states to disagree with.
-          thresholds={vis.kind === 'line' ? null : (vis.thresholds ?? null)}
+          thresholds={judges}
           mean={showsMean(vis)}
           now={now}
           counted={values?.counted === true}

@@ -45,6 +45,7 @@ const SAMPLE: Readonly<Record<FieldPropId, unknown>> = {
   axisPlacement: 'right',
   colour: { mode: 'fixed', token: 'series-1' },
   mappings: [{ match: { kind: 'value', value: 0 }, text: 'DOWN' }],
+  thresholds: { direction: 'above', steps: [{ value: 80, state: 'failing', label: '' }] },
   style: { drawStyle: 'bars' },
 };
 
@@ -115,6 +116,7 @@ describe('unit:fields-editor-model', () => {
       'decimals',
       'noValue',
       'displayName',
+      'thresholds',
       'mappings',
     ]);
     expect(propsOf('table', 'defaults')).toEqual(['decimals', 'noValue', 'mappings']);

@@ -1,6 +1,7 @@
 /**
- * The panel editor's Thresholds (plan #64 Part B §3.10, §4.6): up to 8 absolute steps, each a
- * value, a state and a label, and the direction in which values are worse. Every change goes to the
+ * The panel editor's Thresholds (plan #64 Part B §3.10, §4.6), and those of an override's fields (#422, T28 §4.2): up to 8
+ * steps, each a value, a state and a label, and the direction in which values are worse. On a kind whose values have
+ * limits the numbers are values or percents of them (`percent`). Every change goes to the
  * draft at once. The Value text is the row's own: an unparsable text stores NaN and shows "Enter a
  * number", and a value out of the range (0, or 1e-9 to 1e15 in size) is stored as typed and shows
  * the range error; the save then stops on the draft's check (§4.6). Rows are memoised by index, so
@@ -10,33 +11,49 @@
  * a frame after its field); a row added after that renders at once.
  */
 import { memo, useCallback, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { inMode, type PercentRange } from '../../boards/fieldJudges';
 import { inThresholdRange } from '../../boards/spec';
 import { fieldMessage } from '../../boards/fieldMessages';
+import { tp } from '../../boards/t';
 import type { Unit } from '../../engine/api';
+import { formatValue } from '../../i18n/format';
 import { t, type MessageId } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { IconButton } from '../../kit/IconButton';
+import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import {
   displayText,
+  inValues,
   MAX_THRESHOLD_STEPS,
   type Thresholds,
   type ThresholdStep,
 } from '../../vis/thresholds';
 import { useRevealedRows } from './afterFirstFrame';
 import styles from './Board.module.css';
+import { Segmented } from './StyleFields';
 
 export interface ThresholdsFieldProps {
   readonly value: Thresholds | undefined;
-  /** undefined removes `vis.thresholds`. */
+  /** undefined removes them. */
   readonly onChange: (t: Thresholds | undefined) => void;
-  /** Field errors of the last invalid save, by pointer suffix under `/vis/thresholds`. */
+  /** Field errors of the last invalid save, by pointer suffix under the thresholds. */
   readonly errorAt: (suffix: string) => string | null;
   readonly unit: Unit; // the preview frame's unit, else { kind: 'none' }: label placeholders
   readonly readOnly: boolean;
+  /** What percents are of here; absent: the kind takes values only. */
+  readonly percent?: PercentRange;
+  /** Those of an override's fields, whose card has their name and their Remove. */
+  readonly own?: true;
 }
+
+/** What Add threshold starts with. */
+export const FIRST_STEPS: Thresholds = {
+  direction: 'above',
+  steps: [{ value: 0, state: 'degraded', label: '' }],
+};
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
@@ -59,8 +76,9 @@ const STATES: readonly { id: ThresholdStep['state']; label: MessageId }[] = [
 interface RowProps {
   readonly index: number;
   readonly step: ThresholdStep;
-  readonly direction: Thresholds['direction'];
-  readonly unit: Unit;
+  /** Without a label of its own. */
+  readonly placeholder: string;
+  readonly percent: boolean;
   readonly readOnly: boolean;
   readonly valueError: string | null;
   readonly stateError: string | null;
@@ -81,14 +99,16 @@ const ThresholdRow = memo(function ThresholdRow(p: RowProps): JSX.Element {
   const parsed = parse(text);
   const local = Number.isNaN(parsed)
     ? t('editor.threshold.valueInvalid')
-    : inThresholdRange(parsed)
-      ? null
-      : fieldMessage('board.thresholds.value.range');
+    : p.percent && (parsed < 0 || parsed > 100)
+      ? fieldMessage('board.thresholds.value.invalid')
+      : inThresholdRange(parsed)
+        ? null
+        : fieldMessage('board.thresholds.value.range');
   const n = p.index + 1;
   return (
     <div className={cx(styles['thresholdRow'])} data-threshold-row={n}>
       <TextField
-        label={t('editor.threshold.value')}
+        label={p.percent ? tp('thresholds.percent') : t('editor.threshold.value')}
         value={text}
         inputMode="decimal"
         autoComplete="off"
@@ -114,11 +134,7 @@ const ThresholdRow = memo(function ThresholdRow(p: RowProps): JSX.Element {
       <TextField
         label={t('editor.threshold.label')}
         value={p.step.label}
-        placeholder={displayText(
-          { direction: p.direction, steps: [] },
-          { ...p.step, label: '' },
-          p.unit,
-        )}
+        placeholder={p.placeholder}
         autoComplete="off"
         isReadOnly={p.readOnly}
         error={p.labelError}
@@ -142,6 +158,22 @@ const ThresholdRow = memo(function ThresholdRow(p: RowProps): JSX.Element {
 function finiteValues(steps: readonly ThresholdStep[]): number[] {
   const vs = steps.map((s) => s.value).filter((v) => Number.isFinite(v));
   return vs.length === 0 ? [0] : vs;
+}
+
+/** What a new step has under or over the others: the next whole number, or in percent halfway to the end. */
+function nextValue({ direction, mode, steps }: Thresholds): number {
+  const above = direction === 'above';
+  const last = above ? Math.max(...finiteValues(steps)) : Math.min(...finiteValues(steps));
+  if (mode === undefined) return above ? last + 1 : last - 1;
+  return above ? (last + 100) / 2 : last / 2;
+}
+
+const PERCENT: Unit = { kind: 'percent' };
+
+/** What the percents are of, in words; what is missing to know it. */
+function rangeText(of: PercentRange, unit: Unit): string {
+  if (typeof of === 'string') return tp(`thresholds.${of}`);
+  return tp('thresholds.of', { min: formatValue(of.min, unit), max: formatValue(of.max, unit) });
 }
 
 export function ThresholdsField(p: ThresholdsFieldProps): JSX.Element {
@@ -170,31 +202,73 @@ export function ThresholdsField(p: ThresholdsFieldProps): JSX.Element {
   const full = steps.length >= MAX_THRESHOLD_STEPS;
   const add = (): void => {
     if (v === undefined) {
-      p.onChange({ direction: 'above', steps: [{ value: 0, state: 'degraded', label: '' }] });
+      p.onChange(FIRST_STEPS);
       return;
     }
-    const vs = finiteValues(v.steps);
-    const value = v.direction === 'above' ? Math.max(...vs) + 1 : Math.min(...vs) - 1;
-    p.onChange({ ...v, steps: [...v.steps, { value, state: 'degraded', label: '' }] });
+    p.onChange({
+      ...v,
+      steps: [...v.steps, { value: nextValue(v), state: 'degraded', label: '' }],
+    });
   };
-  const stepsError = p.errorAt('/steps');
+  const stepsError = p.errorAt('/steps') ?? p.errorAt('/mode');
+  const percent = v?.mode === 'percent';
+  // The text that a step without a label has on the chart: its value, where a percent has one.
+  const placeholderOf = (s: ThresholdStep): string => {
+    const at: Thresholds = { direction: v?.direction ?? 'above', steps: [{ ...s, label: '' }] };
+    const inForce = percent && typeof p.percent === 'object' ? inValues(at, p.percent) : at;
+    const unit = percent && inForce === at ? PERCENT : p.unit;
+    return displayText(inForce, inForce.steps[0] ?? s, unit);
+  };
   return (
-    <fieldset className={cx(styles['thresholds'])} data-thresholds="">
-      <legend className={cx(styles['thresholdsTitle'])}>{t('editor.thresholds')}</legend>
+    <fieldset
+      className={cx(styles['thresholds'])}
+      data-thresholds={p.own === true ? 'own' : ''}
+      aria-label={p.own === true ? t('editor.thresholds') : undefined}
+    >
+      {p.own !== true && (
+        <legend className={cx(styles['thresholdsTitle'])}>{t('editor.thresholds')}</legend>
+      )}
       {v !== undefined && (
-        <Select
-          label={t('editor.threshold.direction')}
-          value={v.direction}
-          options={[
-            { id: 'above', label: t('editor.threshold.above') },
-            { id: 'below', label: t('editor.threshold.below') },
-          ]}
-          onChange={(direction) => {
-            p.onChange({ ...v, direction });
-          }}
-          error={p.errorAt('/direction')}
-          isDisabled={p.readOnly}
-        />
+        <div className={cx(styles['thresholdsHow'])}>
+          <Select
+            label={t('editor.threshold.direction')}
+            value={v.direction}
+            options={[
+              { id: 'above', label: t('editor.threshold.above') },
+              { id: 'below', label: t('editor.threshold.below') },
+            ]}
+            onChange={(direction) => {
+              p.onChange({ ...v, direction });
+            }}
+            error={p.errorAt('/direction')}
+            isDisabled={p.readOnly}
+          />
+          {p.percent !== undefined && (
+            <Segmented label={tp('thresholds.in')}>
+              <SegmentedControl<'values' | 'percent'>
+                label={tp('thresholds.in')}
+                options={[
+                  { id: 'values', label: tp('thresholds.values') },
+                  { id: 'percent', label: tp('thresholds.percent') },
+                ]}
+                value={percent ? 'percent' : 'values'}
+                isDisabled={p.readOnly}
+                onChange={(to) => {
+                  p.onChange(inMode(v, to === 'percent', p.percent ?? 'limits'));
+                }}
+              />
+            </Segmented>
+          )}
+        </div>
+      )}
+      {percent && p.percent !== undefined && (
+        <p
+          className={cx(styles['thresholdsNote'])}
+          data-percent-of={typeof p.percent === 'string' ? p.percent : ''}
+          role="status"
+        >
+          {rangeText(p.percent, p.unit)}
+        </p>
       )}
       {steps.slice(0, shown).map((s, k) => (
         <ThresholdRow
@@ -202,8 +276,8 @@ export function ThresholdsField(p: ThresholdsFieldProps): JSX.Element {
           key={k}
           index={k}
           step={s}
-          direction={v?.direction ?? 'above'}
-          unit={p.unit}
+          placeholder={placeholderOf(s)}
+          percent={percent}
           readOnly={p.readOnly}
           valueError={p.errorAt(`/steps/${String(k)}/value`)}
           stateError={p.errorAt(`/steps/${String(k)}/state`)}

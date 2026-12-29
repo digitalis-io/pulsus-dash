@@ -341,6 +341,7 @@ describe('Overrides section (#565)', () => {
       'No value',
       'Display name',
       'Colour',
+      'Thresholds',
       'Mappings',
     ]);
   });
@@ -859,5 +860,90 @@ describe('Overrides section on the tile and category kinds', () => {
     expect(await place({ by: 'name', name: 'mem' })).toBe('5000000000');
     expect(await place({ by: 'name', name: 'cpu' })).toBe('100');
     expect(await place({ by: 'type', type: 'number' })).toBe('');
+  });
+});
+
+// #422, T28-003, T28 §4.2: thresholds of an override's fields, the same field as the panel's.
+describe('unit:fields-editor: thresholds', () => {
+  const steps = (value: number, mode?: 'percent') => ({
+    direction: 'above' as const,
+    ...(mode === undefined ? {} : { mode }),
+    steps: [{ value, state: 'failing' as const, label: '' }],
+  });
+  const GAUGE: Vis = {
+    kind: 'gauge',
+    unit: { id: 'bytes' },
+    thresholds: steps(80),
+    options: { min: 0, max: 500 },
+  };
+  const own = (set: NonNullable<NonNullable<Vis['fields']>['overrides']>[number]['set']): Vis => ({
+    ...GAUGE,
+    fields: { overrides: [{ match: { by: 'name', name: 'rx0' }, set }] },
+  });
+  const block = (m: ReturnType<typeof mountFields>) =>
+    within(within(m.card(1)).getByRole('group', { name: 'Thresholds' }));
+
+  it('starts with a copy of the panel’s, is edited and removed', async () => {
+    const m = mountFields(GAUGE);
+    await m.add();
+    await m.property(1, 'Thresholds');
+    expect(m.last()?.overrides?.[0]?.set.thresholds).toEqual(steps(80));
+    const value = await block(m).findByRole('textbox', { name: 'Value' });
+    await m.user.clear(value);
+    expect(value).toHaveValue('');
+    expect(block(m).getByText('Enter a number')).toBeVisible();
+    // While a number is typed, nothing else of the card waits for it.
+    await m.property(1, 'Decimals');
+    await m.user.type(value, '10');
+    expect(m.last()?.overrides?.[0]?.set.thresholds).toEqual(steps(10));
+    expect(block(m).getByPlaceholderText('≥ 10 B')).toBeInTheDocument();
+    await m.user.click(within(m.card(1)).getByRole('button', { name: 'Remove Thresholds' }));
+    expect(JSON.stringify(m.last() ?? {})).not.toContain('thresholds');
+    expect(within(m.card(1)).queryByRole('group', { name: 'Thresholds' })).toBeNull();
+  });
+
+  it('the last step goes with the property', async () => {
+    const m = mountFields(own({ decimals: 1, thresholds: steps(10) }));
+    await m.user.click(await block(m).findByRole('button', { name: 'Remove threshold 1' }));
+    expect(m.last()?.overrides?.[0]?.set).toEqual({ decimals: 1 });
+  });
+
+  it('percent is of the card’s limits, and the numbers go along', async () => {
+    const m = mountFields(own({ max: 1000, thresholds: steps(800) }));
+    await m.user.click(block(m).getByRole('radio', { name: 'Percent' }));
+    expect(m.last()?.overrides?.[0]?.set.thresholds).toEqual(steps(80, 'percent'));
+    expect(block(m).getByText('0 % is 0 B, 100 % is 1000 B.')).toBeVisible();
+    expect(await block(m).findByPlaceholderText('≥ 800 B')).toBeInTheDocument();
+    await m.user.click(block(m).getByRole('radio', { name: 'Values' }));
+    expect(m.last()?.overrides?.[0]?.set.thresholds).toEqual(steps(800));
+  });
+
+  it('says when the panel’s percents have no limits here', () => {
+    const percent = { ...own({ unit: { id: 'seconds' } }), thresholds: steps(80, 'percent') };
+    const m = mountFields(percent);
+    expect(within(m.card(1)).getByText(/needs Min and Max here/)).toBeVisible();
+    cleanup();
+    const crossed = mountFields({ ...own({ min: 600 }), thresholds: steps(80, 'percent') });
+    expect(within(crossed.card(1)).getByText(/Min is not below Max here/)).toBeVisible();
+    cleanup();
+    const fine = mountFields({ ...own({ max: 1000 }), thresholds: steps(80, 'percent') });
+    expect(within(fine.card(1)).queryByText(/nothing is judged/)).toBeNull();
+  });
+
+  it('a table’s column has them in values only', () => {
+    const m = mountFields({ ...own({ thresholds: steps(10) }), kind: 'table', options: {} });
+    expect(block(m).queryByRole('radio')).toBeNull();
+  });
+
+  it('a mapping that calls a value healthy is judged by them', async () => {
+    const healthy = [
+      { match: { kind: 'value' as const, value: 50 }, colour: { role: 'state', state: 'ok' } },
+    ] as const;
+    const mapped = (value: number) => own({ thresholds: steps(value), mappings: [...healthy] });
+    const m = mountFields(mapped(10));
+    expect(await within(m.card(1)).findByText(/Thresholds call 50 failing/)).toBeVisible();
+    cleanup();
+    const n = mountFields(mapped(60));
+    expect(within(n.card(1)).queryByText(/Thresholds call/)).toBeNull();
   });
 });

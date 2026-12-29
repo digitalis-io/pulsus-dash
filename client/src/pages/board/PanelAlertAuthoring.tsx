@@ -20,6 +20,7 @@ import { CAPABILITIES } from '../../app/capabilities';
 import { BoardRunContext } from '../../boards/boardRunContext';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { cx } from '../../kit/cx';
+import { stepsInForce } from '../../vis/thresholds';
 import { MenuItem } from '../../kit/Menu';
 import styles from './Board.module.css';
 import { dialogLoader, LazyDialog } from './lazyDialog';
@@ -52,6 +53,8 @@ export function PanelAlertMenuItems({ panel }: { readonly panel: DataPanelSpec }
       <span className={cx(styles['menuReason'])}>{ta(`alerts.panel.block.${block}`)}</span>
     );
   const promote = (panel.vis.thresholds?.steps.length ?? 0) > 0;
+  // In percent of what nobody knows there is no value to promote (T28-003).
+  const noValues = promote && stepsInForce(panel.vis) === null;
   return (
     <>
       <MenuItem
@@ -69,13 +72,17 @@ export function PanelAlertMenuItems({ panel }: { readonly panel: DataPanelSpec }
         <MenuItem
           id="promote-thresholds"
           textValue={ta('alerts.panel.promote')}
-          isDisabled={block !== null}
+          isDisabled={block !== null || noValues}
           onAction={() => {
             authoring.open({ kind: 'promote', panelId: panel.id });
           }}
         >
           {ta('alerts.panel.promote')}
-          {reason}
+          {noValues ? (
+            <span className={cx(styles['menuReason'])}>{ta('alerts.panel.promote.percent')}</span>
+          ) : (
+            reason
+          )}
         </MenuItem>
       )}
     </>

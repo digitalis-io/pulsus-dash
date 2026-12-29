@@ -160,6 +160,7 @@ export function withFormats(
       header: r.displayName.trim() === '' ? f.name : r.displayName,
       unit: f.type === 'number' ? r.unit : null,
       format: { ...fieldFormatOf(r), date: r.date ?? null },
+      ...(steps === null ? {} : { judged: true as const }),
     };
   });
   return { ...m, fields, ...(lists.size + own.size === 0 ? {} : mapCells(m, lists, own)) };

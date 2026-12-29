@@ -73,6 +73,28 @@ pub struct ResolvedField {
     /// What its values show (board spec v43, T28-005): the last override's list, else the defaults'.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mappings: Vec<FieldMapping>,
+    /// Thresholds of its own as they are stored (board spec v44, T28-003): the last override's; `None`: the
+    /// panel's judge it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thresholds: Option<Thresholds>,
+}
+
+/// A panel's or a field's threshold steps, as they are stored (board spec v44).
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct Thresholds {
+    pub direction: String,
+    /// `percent`: the steps are percents of the field's limits; `None`: values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    pub steps: Vec<ThresholdStep>,
+}
+
+/// One step of [`Thresholds`].
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ThresholdStep {
+    pub value: f64,
+    pub state: String,
+    pub label: String,
 }
 
 /// What a [`FieldMapping`] matches: exactly the members of its kind, checked when it is stored.
@@ -655,6 +677,7 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                         all
                     }
                 },
+                thresholds: None,
             };
             let shown = normalise_name(&f.shown_name);
             let label = normalise_name(&f.label_text);
@@ -690,6 +713,12 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 }
                 if let Some(list) = mapping_list(&set["mappings"]) {
                     r.mappings = list;
+                }
+                if let Some(own) = set
+                    .get("thresholds")
+                    .and_then(|t| serde_json::from_value::<Thresholds>(t.clone()).ok())
+                {
+                    r.thresholds = Some(own);
                 }
                 if line && let Some(own) = set["style"].as_object() {
                     let style = r.style.get_or_insert_default();

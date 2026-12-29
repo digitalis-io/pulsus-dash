@@ -613,6 +613,8 @@ export const alertsMessages = {
     "Alert editing couldn't be loaded. Your changes to this board are kept while this page is open: retry, or close this.",
   'alerts.panel.dialogLoading': 'Alert editing',
   'alerts.panel.promote': 'Promote thresholds to alerts…',
+  'alerts.panel.promote.percent':
+    'Its thresholds are in percent, which needs Min below Max: an alert compares values',
   'alerts.panel.block.unsaved': 'Save the board first: an alert links to a saved panel',
   'alerts.panel.block.logs': 'A log list has no values to alert on: use a LogQL metric query',
   'alerts.panel.block.variables': "Wait for the board's variables to load",
