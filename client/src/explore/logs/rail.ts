@@ -29,6 +29,8 @@ export interface RailField {
   /** `level` for the field that holds it, whatever its name. */
   readonly name: string;
   readonly isLevel: boolean;
+  /** It is called `level`, but another field holds the level. */
+  readonly twin: boolean;
   /** `many`: nearly each line has its own value, so none are listed. */
   readonly view: 'values' | 'range' | 'many';
   readonly values: readonly RailValue[];
@@ -95,6 +97,7 @@ export function railOf(answer: LogFieldsResult, chips: readonly Chip[]): Rail {
       field,
       name: isLevel ? 'level' : field.name,
       isLevel,
+      twin: !isLevel && level !== null && field.name === 'level',
       view: viewOf(field),
       values: [...listed, ...missing],
       asked: own.length > 0,
@@ -103,7 +106,7 @@ export function railOf(answer: LogFieldsResult, chips: readonly Chip[]): Rail {
   const isFirst = (f: RailField) =>
     f.isLevel ||
     f.asked ||
-    (f.field.distinct > 1 && f.field.lines >= LEAST_SHARE * Math.max(1, sample.lines));
+    (!f.twin && f.field.distinct > 1 && f.field.lines >= LEAST_SHARE * Math.max(1, sample.lines));
   const first = all
     .filter(isFirst)
     .sort((a, b) => Number(b.isLevel) - Number(a.isLevel) || Number(b.asked) - Number(a.asked))

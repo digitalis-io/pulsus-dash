@@ -466,9 +466,12 @@ describe('unit:log-page the fields', () => {
       expect(s.logs.length).toBeGreaterThan(1);
     });
     await s.logs.at(-1)?.resolve(page(rowsOf(3), 'c1'));
+    // The same question again: nothing looks old meanwhile.
+    expect(document.querySelector('[data-old]')).toBeNull();
     await waitFor(() => {
       expect(s.fields).toHaveLength(2);
     });
+    expect(document.querySelector('[data-old]')).toBeNull();
   });
 });
 

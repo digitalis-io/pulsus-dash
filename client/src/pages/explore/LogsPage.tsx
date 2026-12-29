@@ -124,7 +124,8 @@ function LogsView(): JSX.Element {
       tenant,
       q,
       window: win,
-      range: `${range}|${String(manualEpoch)}`,
+      range,
+      epoch: manualEpoch,
       filters: exploreFilters.filters,
     }),
     [tenant, q, win, range, manualEpoch, exploreFilters.filters],
@@ -170,7 +171,13 @@ function LogsView(): JSX.Element {
   const state = useLogPagerState(pager);
   const runError = firstPageError(state);
   const scope = `${tenant}|${exploreFilters.key}`;
-  const shown = useKeptPager(pager, state, scope, isApiError(runError, 'queryInvalid'));
+  const shown = useKeptPager(
+    pager,
+    state,
+    scope,
+    JSON.stringify([q, dir, range]),
+    isApiError(runError, 'queryInvalid'),
+  );
   const refused = refusedFor(runError);
   const keptEmpty = useKeptEmpty(
     pager,
@@ -217,16 +224,18 @@ function LogsView(): JSX.Element {
   const lines = q.trim() !== '' && layout === 'streams' && refused === null;
   const fields = useLogFields(ask, lines && state?.phase === 'streams');
   const known = useMemo<KnownFields | null>(() => {
+    // It is changed in its text only: nothing to wait for.
+    if (counts) return knownLabels([]);
     if (q.trim() === '')
       return labels.values === null && !labels.failed ? null : knownLabels(labels.values ?? []);
-    if (fields.answer !== null && !fields.old) return knownOf(fields.answer);
+    if (fields.answer !== null && !fields.waiting) return knownOf(fields.answer);
     const failed = fields.failed || state?.phase === 'failed' || stopped;
     if (!failed) return null;
     // Of the query before, else only labels: better than to wait for what doesn't come.
     return fields.answer === null
       ? knownLabels(labels.values ?? [])
       : { ...knownOf(fields.answer), complete: false };
-  }, [q, labels.values, labels.failed, fields, state?.phase, stopped]);
+  }, [q, counts, labels.values, labels.failed, fields, state?.phase, stopped]);
 
   // --- the box, the chips and the clicks ---
 
@@ -551,7 +560,9 @@ function LogsView(): JSX.Element {
             boxRef={boxRef}
             draft={draft}
             onEdit={edit}
-            notices={notices}
+            notices={
+              waits && known === null && notices.length === 0 ? said(tl('box.waiting')) : notices
+            }
             onNear={onNear}
             narrow={narrow}
             tools={
@@ -693,6 +704,7 @@ function LogsView(): JSX.Element {
                     pager={shown.pager}
                     state={shown.state}
                     old={shown.old}
+                    busy={shown.kept}
                     params={params}
                     onParams={onParams}
                     patternsApi={api}

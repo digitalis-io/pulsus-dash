@@ -23,6 +23,8 @@ export interface LogLinesCardProps {
   readonly state: LogPagerState | null;
   /** These are the lines of the query before. */
   readonly old: boolean;
+  /** Others are being read. */
+  readonly busy: boolean;
   readonly params: LogsParams;
   /** Changes how the lines are shown; the address follows. */
   readonly onParams: (p: Partial<LogsParams>) => void;
@@ -97,7 +99,7 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
       )}
       <div
         className={cx(styles['stream'])}
-        aria-busy={waits || p.old}
+        aria-busy={waits || p.busy}
         data-old={p.old ? '' : undefined}
       >
         {p.pager !== null && (

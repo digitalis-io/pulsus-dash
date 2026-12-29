@@ -66,6 +66,7 @@ export const logPageMessages = {
   'field.values.range': '{min} to {max}',
   'field.open': 'Count {field} in all lines',
   'field.close': 'Show fewer values of {field}',
+  'field.twin': '{field} in the line',
   'field.only': 'Only',
   'field.not': 'Not',
   'field.only.of': 'Only {field} {value}',

@@ -51,10 +51,13 @@ describe('unit:log-page rail', () => {
     expect(rail.first.map((f) => [f.name, f.field.name])).toEqual([
       ['level', 'detected_level'],
       ['status', 'status'],
-      ['level', 'level'],
     ]);
-    expect(names(rail.more)).toEqual(['rare', 'one']);
-    expect(rail.first[2]?.isLevel).toBe(false);
+    // Two fields called level side by side would puzzle.
+    expect(rail.more.map((f) => [f.name, f.twin])).toEqual([
+      ['rare', false],
+      ['one', false],
+      ['level', true],
+    ]);
   });
 
   it('shows at most twelve at first', () => {

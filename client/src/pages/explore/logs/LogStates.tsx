@@ -178,7 +178,7 @@ export function NoLines({
   const last = useMemo(() => lastFilter(ask.q), [ask.q]);
   const without = last?.without ?? null;
   const { data } = useQuery({
-    queryKey: ['logFields', 'count', ask.tenant, without, ask.range, ask.filters],
+    queryKey: ['logFields', 'count', ask.tenant, without, ask.range, ask.epoch, ask.filters],
     enabled: without !== null,
     staleTime: Infinity,
     retry: false,

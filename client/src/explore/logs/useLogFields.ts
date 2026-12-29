@@ -4,7 +4,7 @@
  * answer before stays until the next is there, marked as old.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useApi } from '../../app/providers';
 import type { LogField, LogFieldsResult, LogFieldValuesResult } from '../../api/logFields';
 import type { LabelFilter } from '../../api/types';
@@ -16,8 +16,10 @@ export interface LogFieldsAsk {
   readonly tenant: string;
   readonly q: string;
   readonly window: { readonly fromMs: number; readonly toMs: number };
-  /** The range as written and the presses of Refresh now: what a new read follows, unlike the window. */
+  /** The range as written: what a new read follows, unlike the window. */
   readonly range: string;
+  /** The presses of Refresh now, which ask the same again. */
+  readonly epoch: number;
   readonly filters: readonly LabelFilter[];
 }
 
@@ -26,6 +28,7 @@ const keyOf = (a: LogFieldsAsk): readonly unknown[] => [
   JSON.stringify(a.filters.map((f) => [f.key, f.value])),
   a.q,
   a.range,
+  a.epoch,
 ];
 
 const bodyOf = (a: LogFieldsAsk) => ({
@@ -42,6 +45,8 @@ export interface LogFields {
   /** The answer shown; with `old` that of the question before. */
   readonly answer: LogFieldsResult | null;
   readonly old: boolean;
+  /** The answer to this question isn't there yet. */
+  readonly waiting: boolean;
   readonly loading: boolean;
   readonly failed: boolean;
   readonly retry: () => void;
@@ -68,17 +73,24 @@ export function useLogFields(ask: LogFieldsAsk, enabled: boolean): LogFields {
     },
   });
   const { data, isPlaceholderData, isFetching, isError, refetch } = query;
+  // What the answer that shows is about; a refresh asks the same, so its numbers aren't old.
+  const question = JSON.stringify([ask.q, ask.range]);
+  const [about, setAbout] = useState<string | null>(null);
+  if (data !== undefined && !isPlaceholderData && about !== question) setAbout(question);
+  const old = isPlaceholderData && about !== question;
+  const waiting = isPlaceholderData;
   return useMemo(
     () => ({
       answer: data ?? null,
-      old: isPlaceholderData,
+      old,
+      waiting,
       loading: isFetching,
       failed: isError,
       retry: () => {
         void refetch();
       },
     }),
-    [data, isPlaceholderData, isFetching, isError, refetch],
+    [data, old, waiting, isFetching, isError, refetch],
   );
 }
 
@@ -105,8 +117,8 @@ export function useFieldValues(
     placeholderData: (prev: LogFieldValuesResult | undefined, before) =>
       before?.queryKey[1] === ask.tenant &&
       before.queryKey[2] === keyOf(ask)[1] &&
-      before.queryKey[5] === field?.source &&
-      before.queryKey[6] === field?.name
+      before.queryKey[6] === field?.source &&
+      before.queryKey[7] === field?.name
         ? prev
         : undefined,
     queryFn: async ({ signal }) => {
@@ -131,7 +143,7 @@ const LABELS_FOR = 10 * 60_000;
 
 /** The names of the labels, or with `name` the values of one, of the lines that `selector` (else any) selects. */
 export function useLogLabels(
-  a: Pick<LogFieldsAsk, 'tenant' | 'window' | 'range'>,
+  a: Pick<LogFieldsAsk, 'tenant' | 'window' | 'range' | 'epoch'>,
   name: string | null,
   selector: string,
   enabled: boolean,
@@ -140,8 +152,10 @@ export function useLogLabels(
   const { data, isFetching, isError, refetch } = useQuery({
     ...KEEP,
     staleTime: LABELS_FOR,
-    queryKey: ['logLabels', a.tenant, a.range, name, selector],
+    queryKey: ['logLabels', a.tenant, name, selector, a.range, a.epoch],
     enabled,
+    placeholderData: (prev: readonly string[] | undefined, before) =>
+      before?.queryKey[1] === a.tenant && before.queryKey[2] === name ? prev : undefined,
     queryFn: async ({ signal }) => {
       const req = { ...a.window, ...(selector === '' ? {} : { query: selector }) };
       const r = await (name === null

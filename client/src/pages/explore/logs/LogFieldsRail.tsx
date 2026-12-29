@@ -230,7 +230,7 @@ function headOf(f: RailField): string {
 
 function Field(p: FieldProps): JSX.Element {
   const { f, sample, chips, open, onEdit } = p;
-  const { name } = f;
+  const name = f.twin ? tl('field.twin', { field: f.name }) : f.name;
   const ref = { name: f.field.name, source: f.field.source, parsers: f.field.parsers };
   const own = useMemo(() => chips.filter((c) => c.field === ref.name), [chips, ref.name]);
 
