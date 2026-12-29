@@ -3,6 +3,7 @@
 package dispatch
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -12,9 +13,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/history"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/ruleyaml"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -281,5 +284,69 @@ func TestRuleBackHistory(t *testing.T) {
 				t.Errorf("%d missed ticks, want %d", got, missed)
 			}
 		})
+	}
+}
+
+// itest:rule-back-firing-now: an alert that fires on the first tick after its rule is back counts as firing and is listed as that, by the
+// wall clock and with an evaluator whose clock is behind or ahead of the database's. The rule is the organisation's only one, and its newest
+// tick is of a time when it was deleted.
+func TestRuleBackIsFiring(t *testing.T) {
+	for name, off := range map[string]time.Duration{"wall clock": 0, "8 s behind": -8 * time.Second, "8 s ahead": 8 * time.Second} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(name+"/"+c.Name, func(t *testing.T) {
+				t.Parallel()
+				if now := time.Now().UTC(); now.Sub(now.Truncate(24*time.Hour)) < 45*time.Second {
+					time.Sleep(45 * time.Second) // a tick before today has no partition in a new database
+				}
+				b := newBack(t, c, time.Second)
+				b.ev.At(time.Now().Add(off))
+				b.src.set(b.rule, true)
+				b.rc.Wait(t, 1, 60*time.Second)
+				b.remove()
+				b.rc.Wait(t, 2, 20*time.Second)
+				storetest.Exec(t, b.tdb.SuperURL, "UPDATE alert_rules SET last_eval_at = last_eval_at - interval '10 minutes' WHERE id = $1", b.rule)
+				b.create("0", false)
+				b.rc.Wait(t, 3, 60*time.Second)
+				early := b.q(`SELECT coalesce(max(extract(epoch FROM d.restored_at - i.state_since) * 1000)::text, '') FROM alert_instances i JOIN alert_rule_deletions d USING (org_id, rule_id)
+					WHERE i.rule_id = $1 AND i.state_since < d.restored_at`, b.rule)
+				if b.state() != "firing" || early != "" {
+					t.Errorf("%s, begun %s ms before the rule was back", b.state(), early)
+				}
+				pol, err := redact.NewLoader(redact.LoaderOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				h := history.New(b.db, pol, b.sec)
+				history.SetNow(h, func() time.Time { return time.Now().Add(time.Minute) })
+				for _, states := range [][]string{nil, {core.EventFiring}} {
+					page, err := h.Events(itestCtx(t), b.who, core.EventQuery{From: time.Now().Add(-time.Hour), States: states, Limit: 50,
+						ReadCheck: func(_ context.Context, _ *core.RequestCtx, refs []core.RuleAuthzRef) ([]uuid.UUID, error) {
+							ids := make([]uuid.UUID, len(refs))
+							for i, r := range refs {
+								ids[i] = r.ID
+							}
+							return ids, nil
+						}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if page.Head.FiringNow != 1 {
+						t.Errorf("states %v: firing now %d, want 1", states, page.Head.FiringNow)
+					}
+					var newest struct {
+						State   string
+						EndedBy string
+					}
+					if len(page.Items) > 0 {
+						if err := json.Unmarshal(page.Items[0], &newest); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if newest.State != core.EventFiring || newest.EndedBy != "" {
+						t.Errorf("states %v: the newest event is %+v, want one that is firing", states, newest)
+					}
+				}
+			})
+		}
 	}
 }
