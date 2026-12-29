@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Proposed; decision 1 amended by [ADR-0096](0096-mapped-texts-in-the-format-looks-on-the-marks.md) |
 | **Amends** | [ADR-0014](0014-typescript-react-web-client.md) §3, the chart seam (`ChartFrame` and its `VisSpec`): a line's and a stat's spec gain per-field value formats, and an axis its own unit |
 | **Source** | #421 (T28 F-1): field defaults and overrides on line and stat panels |
 | **See** | [T28](../technical/T28-field-configuration-and-import.md) T28-001, T28-003, T28-006; [T27](../technical/T27-time-series-style-axes-and-overlays.md) T27-006; [T22](../technical/T22-value-categorical-and-table-panels.md) T22-016; [ADR-0043](0043-line-spec-style.md), [ADR-0051](0051-chart-seam-stat-tiles.md) |

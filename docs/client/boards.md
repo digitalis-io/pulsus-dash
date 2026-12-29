@@ -1429,8 +1429,10 @@ value. Such a panel has the note "Some settings need a newer version of the page
 `unknown`: its values are Unknown and no line, band or colour is drawn for it. So does the colour of a mapping that has something unknown in it. **What is left out
 never makes a bad value a good one**: after a mapping whose match can't be read the later ones go too, and where a step, the reducer, the query type, the panel's unit or
 a tile's own goes, the panel has no thresholds, nor a colour of a field that a state had hidden. **A cut panel judges nothing** (#423): where a key was unknown, anywhere in the panel, or anything under `vis.fields`
-or `vis.thresholds`, `judgeNothing` takes out its thresholds, the colours of its fields and a state timeline's mappings, and a stat gets
-`colourMode: 'none'`. The key may have changed what a value means, or say itself that one is bad. The figures and the note stay. A line and bars over time
+or `vis.thresholds`, `judgeNothing` takes out its thresholds, the colours and the value mappings of its fields and a state timeline's mappings, and a stat gets
+`colourMode: 'none'`. The key may have changed what a value means, or say itself that one is bad. The figures and the note stay. Within a list of value mappings a match that nobody knows does the
+same, an unknown colour is Unknown alone, and a key beside a mapping's members only goes. A line loses its mappings where anything of its fields is taken out: a text for all
+would show for a series whose override went. A line and bars over time
 keep their lines, whose values are what they are; so does a panel where only a value was unknown, such as a stat's `graphMode`. A new setting that gives a value a state or a
 colour must be added to `judgeNothing`. This protects only pages loaded with it: a setting that judges is released after it, once open pages are reloaded. A panel of an unknown kind, with a query in an unknown
 language, or that would lose a query, has `WidgetFrame` with the text of a pending kind and runs nothing (`isNewerPanel`). A variable of an

@@ -408,3 +408,64 @@ describe('unit:gauge-canvas own scales', () => {
     expect(texts(h)).toContain('n/a');
   });
 });
+
+// #423 (T28-005, VIZ-067): a mapped value on a gauge and a bullet.
+describe('unit:gauge-canvas mapped values', () => {
+  const mapped = (value: number, state: StatTile['state']): StatTile => ({
+    ...tile(1, value, state),
+    mapped: true,
+  });
+  const text = (t: string) => ({
+    fieldFormat: {
+      [tile(1, 0, null).key]: {
+        unit: PCT,
+        decimals: null,
+        noValue: null,
+        mappings: [{ match: { kind: 'range', gte: 0 }, text: t }] as const,
+      },
+    },
+  });
+
+  it('the text stands whole in place of the figures; the arc, bands and scale stay by the number', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, gauge(text('Phase 2 done')), stats([mapped(40, 'failing')]));
+    expect(texts(h)).toContain('Phase 2 done');
+    expect(texts(h)).toContain('■ Failing');
+    expect(texts(h)).toEqual(expect.arrayContaining(['0 %', '100 %']));
+    expect(strokes(h).some((o) => o.strokeStyle === colours.state.failing)).toBe(true);
+    const plain = harness(Canvas2DEngine);
+    show(plain, gauge(), stats([mapped(40, 'failing')]));
+    const arcs = (x: Harness) =>
+      x
+        .layer()
+        .calls('arc')
+        .map((c) => c.args);
+    expect(arcs(h)).toEqual(arcs(plain));
+  });
+
+  it('a mapped Unknown has its colour and its glyph', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, gauge(), stats([mapped(40, 'unknown')]));
+    expect(texts(h)).toContain('○ Unknown');
+    expect(strokes(h).some((o) => o.strokeStyle === colours.state.unknown)).toBe(true);
+  });
+
+  it('a long text is cut in the dial, on a small tile and beside a bullet, never to nothing', () => {
+    const cut = /^L+…$/;
+    const long = text('L'.repeat(64));
+    const d = stats([mapped(40, 'failing')]);
+    for (const [s, w, hgt] of [
+      [gauge(long), 160, 140],
+      [gauge(long), 90, 40],
+      [bullet(long), 300, 60],
+      [bullet({ ...long, orientation: 'vertical' }), 60, 200],
+    ] as const) {
+      const h = harness(Canvas2DEngine);
+      show(h, s, d, w, hgt);
+      expect(
+        texts(h).some((x) => cut.test(x)),
+        `${s.kind} ${String(w)}`,
+      ).toBe(true);
+    }
+  });
+});

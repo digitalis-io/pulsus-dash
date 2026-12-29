@@ -27,6 +27,7 @@ interface FieldFormat {
   unit: Unit;
   decimals: number | null;
   noValue: string | null;
+  mappings?: readonly unknown[];
 }
 type FormatField = (v: number | null, f: FieldFormat, missing?: string) => string;
 
@@ -101,6 +102,43 @@ function rows(formatField: FormatField): unknown[] {
     for (const noValue of [null, 'n/a', ''])
       for (const missing of ['—', 'no value', 'no data'])
         row(v, { unit: { kind: 'none' }, decimals: 2, noValue }, missing);
+  // Mapped values (#423, T28-005): each kind of match at, over and under the value, and what takes none.
+  const m = (match: object, rest: object = { text: 'mapped' }): object => ({ match, ...rest });
+  const LISTS: readonly ((v: number) => readonly object[])[] = [
+    (v) => [
+      m({ kind: 'value', value: v }, { text: 'exact', colour: { role: 'state', state: 'ok' } }),
+    ],
+    (v) => [m({ kind: 'range', gt: v }), m({ kind: 'range', gte: v }, { text: 'from' })],
+    (v) => [m({ kind: 'range', lt: v }), m({ kind: 'range', lte: v }, { text: 'up to' })],
+    (v) => [m({ kind: 'range', gt: v - 1, lt: v + 1 }), m({ kind: 'value', value: v })],
+    // The first that matches counts, whole: without a text it is the number.
+    (v) => [
+      m({ kind: 'value', value: v }, { colour: { role: 'series', index: 0 } }),
+      m({ kind: 'range', lte: v }),
+    ],
+    // A text and a pattern take no number, and an open range nothing that is missing or infinite.
+    (v) => [m({ kind: 'text', text: String(v) }), m({ kind: 'regex', pattern: '.*' })],
+    () => [m({ kind: 'range', gte: -1e15 }), m({ kind: 'range', lt: 0 })],
+    () => [],
+  ];
+  const mapped = [
+    ...values.filter((v) => Math.abs(v) <= 1e14).slice(0, 21),
+    1e21,
+    Infinity,
+    -Infinity,
+  ];
+  for (const [i, v] of [...mapped, NaN].entries())
+    for (const [k, list] of LISTS.entries())
+      row(
+        v,
+        {
+          unit: UNITS[(i + k) % UNITS.length] ?? { kind: 'none' },
+          decimals: DECIMALS[(i + k) % DECIMALS.length] ?? null,
+          noValue: k % 2 === 0 ? 'n/a' : null,
+          mappings: list(Number.isFinite(v) && Math.abs(v) <= 1e14 ? v : 0),
+        },
+        '—',
+      );
   return out;
 }
 

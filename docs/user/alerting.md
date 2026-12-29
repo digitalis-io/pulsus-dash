@@ -224,6 +224,9 @@ runbook link. They do not change evaluation: a new version that changes only the
 annotations or links keeps every instance as it is. Templating annotations with label values is
 [#573](https://github.com/digitalis-io/pulsus-dash/issues/573).
 
+A value in a message is the number that the rule compared. The words that a panel shows for it ([value mappings](boards.md#value-mappings)) are the
+panel's own: where a tile says DOWN, the message says 0.
+
 ## Chart-bound and standalone rules
 
 There is one kind of rule. A rule made on a board panel stores a **link** to that panel; a rule

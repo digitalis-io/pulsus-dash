@@ -204,6 +204,30 @@ export interface FieldFormat {
   readonly unit: Unit;
   readonly decimals: number | null;
   readonly noValue: string | null;
+  /** What its values show in place of the number (T28-005); absent: none. */
+  readonly mappings?: readonly FieldMapping[];
+}
+
+/** What a `FieldMapping` matches (board spec v43): exactly the members of its kind, checked when it is stored. */
+export interface FieldMatch {
+  readonly kind: 'value' | 'range' | 'text' | 'regex';
+  readonly value?: number;
+  readonly gt?: number;
+  readonly gte?: number;
+  readonly lt?: number;
+  readonly lte?: number;
+  readonly text?: string;
+  readonly pattern?: string;
+}
+/** What one of a field's values shows (VIZ-141): a text, a colour or both. The first of a list that matches counts. */
+export interface FieldMapping {
+  readonly match: FieldMatch;
+  readonly text?: string;
+  readonly colour?: {
+    readonly role: 'state' | 'series';
+    readonly state?: HealthState;
+    readonly index?: number;
+  };
 }
 /** Field formats by series or tile key. */
 export type FieldFormats = Readonly<Record<string, FieldFormat>>;

@@ -21,7 +21,7 @@ import { columnUnitChoices, unitChoices, unitName } from './UnitField';
 const SIDES = ['left', 'right', 'hidden'] as const;
 
 export const propName = (id: FieldPropId): string =>
-  id === 'colour' ? tp('editor.fields.colour') : t(`editor.fields.${id}`);
+  id === 'colour' || id === 'mappings' ? tp(`editor.fields.${id}`) : t(`editor.fields.${id}`);
 
 /** The choice of no unit of its own. */
 const NONE = 'none-of-its-own';
@@ -206,6 +206,22 @@ export function PropControl(p: {
           <ControlError error={shown} />
         </>
       );
+    case 'mappings': {
+      const n = set.mappings?.length ?? 0;
+      return (
+        <>
+          <span className={cx(styles['mapped'])}>
+            <span>{label}</span>
+            <span className={cx(styles['note'])}>
+              {n === 0
+                ? tp('editor.fields.mappings.none')
+                : tp(n === 1 ? 'editor.fields.mappings.one' : 'editor.fields.mappings.n', { n })}
+            </span>
+          </span>
+          <ControlError error={shown} />
+        </>
+      );
+    }
     case 'unit':
       return (
         <UnitControl
