@@ -118,7 +118,7 @@
 }
 
 .mapped {
-  min-width: 4em;
+  min-width: calc(var(--space-4) * 3);
   overflow: hidden;
   text-overflow: ellipsis;
 }

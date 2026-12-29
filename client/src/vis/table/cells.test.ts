@@ -10,7 +10,13 @@ import type { FieldMapping } from '../../engine/api';
 import type { Thresholds } from '../thresholds';
 import { cellContent, cellNote, displayText, rowTint, type CellOption } from './cells';
 import { withFormats } from './columns';
-import { DEFAULT_TABLE_OPTIONS, rowWorst, tableModel, type TableField, type TableModel } from './model';
+import {
+  DEFAULT_TABLE_OPTIONS,
+  rowWorst,
+  tableModel,
+  type TableField,
+  type TableModel,
+} from './model';
 import { tableCsv } from './tableExport';
 import { tableView } from './view';
 import { NO_QUERY } from './viewCore';
