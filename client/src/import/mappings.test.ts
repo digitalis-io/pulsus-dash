@@ -330,6 +330,19 @@ describe('mappings of a file', () => {
     expect(args(gauge, 'mappedState')).toEqual({ what: '1' });
   });
 
+  it('a state timeline: a harmless colour never reads as trouble there', async () => {
+    const cs = ['blue', 'purple', 'white', 'light-blue', 'text', 'blue', 'purple', 'dark-blue'];
+    const m = await made({
+      ...stat([value(Object.fromEntries(cs.map((color, i) => [i, { text: 'x', color }])))]),
+      type: 'state-timeline',
+      options: {},
+    });
+    const got = m.vis.options?.mappings?.map((x) => x.colour.index);
+    expect(got).toHaveLength(8);
+    for (const i of got ?? []) expect([0, 3, 4, 6]).toContain(i);
+    expect([got?.[0], got?.[1]]).toEqual([got?.[5], got?.[6]]);
+  });
+
   it('a kind without fields says what it leaves out', async () => {
     const m = await made({ ...stat([value({ 0: { text: 'x' } })]), type: 'histogram' });
     expect([m.vis.fields, args(m, 'mappings')]).toEqual([undefined, { count: 1 }]);

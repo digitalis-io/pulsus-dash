@@ -5,16 +5,14 @@ import { LEGEND_COLUMNS } from '../boards/spec';
 import { HIST_BINS, OPTION_VALUES } from '../boards/options';
 import { FILTER_LABEL } from '../state/boardParams';
 import type { MappedColour, ValueMapping } from '../engine/api';
-import {
-  importSpecialMapping,
-  MAX_MAPPINGS,
-  MAX_MAPPING_TEXT,
-  SERIES_COLOURS,
-} from '../vis/valueMappings';
+import { importSpecialMapping, MAX_MAPPINGS, MAX_MAPPING_TEXT } from '../vis/valueMappings';
 import { clamp, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { styleOf } from './lineStyle';
 import { note, type Note, type NoteCode } from './report';
 import { reducerOf } from './tables';
+import { COLOUR_TOKENS, type ColourToken } from '../boards/fields';
+import { mappedTokens } from './colours';
+import { coloursIn, isPale } from './mappings';
 import { colourState } from './thresholds';
 
 type LegendSort = NonNullable<NonNullable<PanelVis['legend']>['sort']>;
@@ -309,17 +307,23 @@ export function logOptions(raw: Rec, n: Notes): Options {
   };
 }
 
-/** A mapping's colour: a state, or one of the series colours for a colour that means none. */
-function mapped(c: string, i: number): MappedColour {
+/** A mapping's colour: a state, or for one that means none a series colour that nobody reads as trouble or as healthy. */
+function mapped(c: string, i: number, tokens: ReadonlyMap<string, ColourToken>): MappedColour {
   const s = colourState(c);
-  if (c === '' || !s.sure) return { role: 'series', index: i % SERIES_COLOURS };
-  return { role: 'state', state: s.state };
+  if (s.sure) return { role: 'state', state: s.state };
+  return {
+    role: 'series',
+    index: COLOUR_TOKENS.indexOf(tokens.get(c) ?? CALM[i % 4] ?? 'series-1'),
+  };
 }
+const CALM: readonly ColourToken[] = ['series-1', 'series-4', 'series-5', 'series-7'];
 
 /** A state timeline's mappings; null for one that can't be carried. */
 function mappings(xs: readonly unknown[], n: Notes): ValueMapping[] {
   const out: ValueMapping[] = [];
   let lost = 0;
+  const colours = [...new Set(coloursIn(xs))].filter((c) => !colourState(c).sure && !isPale(c));
+  const tokens = mappedTokens(colours, []);
   const label = (r: unknown, d: string): string => line(text(r, 'text') || d, MAX_MAPPING_TEXT);
   xs.forEach((m) => {
     const o = rec(m, 'options');
@@ -332,7 +336,7 @@ function mappings(xs: readonly unknown[], n: Notes): ValueMapping[] {
           out.push({
             match: { kind: 'value', value: v },
             text: label(r, k),
-            colour: mapped(text(r, 'color'), out.length),
+            colour: mapped(text(r, 'color'), out.length, tokens),
           });
       }
     } else if (type === 'range') {
@@ -343,7 +347,7 @@ function mappings(xs: readonly unknown[], n: Notes): ValueMapping[] {
         out.push({
           match: { kind: 'range', from, to },
           text: label(own(o, 'result'), `${String(from)}–${String(to)}`),
-          colour: mapped(text(o, 'result', 'color'), out.length),
+          colour: mapped(text(o, 'result', 'color'), out.length, tokens),
         });
         // Our range ends below its upper edge, the source's holds it.
         n.say('stateColours', { what: `${String(from)}–${String(to)}` });
@@ -358,7 +362,7 @@ function mappings(xs: readonly unknown[], n: Notes): ValueMapping[] {
         const got = importSpecialMapping(
           match as 'null',
           label(result, match),
-          mapped(text(result, 'color'), out.length),
+          mapped(text(result, 'color'), out.length, tokens),
         );
         // No data has the look of its own here.
         if (got.note !== null) n.say('stateColours', { what: `${match} ${text(result, 'color')}` });

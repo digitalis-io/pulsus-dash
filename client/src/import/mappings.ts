@@ -592,9 +592,11 @@ export function paintMappings(input: PaintInput): Painted | null {
   };
 }
 
+/** The colours of the mappings in `xs`, in their order. */
+export const coloursIn = (xs: readonly unknown[]): string[] =>
+  itemsOf(xs).flatMap((i) => (i.shows.colour === '' ? [] : [i.shows.colour]));
 /** Whether a mapping among `xs` gives a value a colour. One of no value alone doesn't count: nothing is painted there. */
-export const mapsColour = (xs: readonly unknown[]): boolean =>
-  itemsOf(xs).some((i) => i.shows.colour !== '');
+export const mapsColour = (xs: readonly unknown[]): boolean => coloursIn(xs).length > 0;
 /** The mappings of an override's properties; null when it has none of its own. */
 export const mappingsIn = (props: readonly unknown[]): readonly unknown[] | null => {
   const p = props.findLast((x) => text(x, 'id') === 'mappings');

@@ -636,6 +636,15 @@ describe('value mappings of columns', () => {
     );
     expect(r.mappings).toEqual([down]);
     expect(r.codes).toEqual(expect.arrayContaining(['overrideMatcher', 'mappings']));
+    // By its type it may be of the values too.
+    const typed = {
+      matcher: { id: 'byType', options: 'number' },
+      properties: [{ id: 'mappings', value: [value({ 0: result('fine', 'red') })] }],
+    };
+    const any = run(table({ mappings: [DOWN] }, by('Value', ['mappings', [DOWN]]), typed), [
+      q('A', ['a']),
+    ]);
+    expect([any.mappings, any.overrides]).toEqual([undefined, undefined]);
   });
 
   it('an old style: the texts of its type alone', () => {

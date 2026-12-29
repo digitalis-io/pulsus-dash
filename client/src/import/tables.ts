@@ -611,9 +611,14 @@ export function tablePlan(
     s.say('columnThresholds', { columns: painted.map(([name]) => name).join(', ') });
   /** Whether an override with mappings is of a column that nobody knows here. */
   let unplaced = false;
+  /** And whether it may be of any column, one of values too. */
+  let anywhere = false;
   for (const o of overrides) {
     if (matcher.used.has(o) || o.properties.length === 0) continue;
-    unplaced ||= o.properties.some((p) => p.id === 'mappings');
+    if (o.properties.some((p) => p.id === 'mappings')) {
+      unplaced = true;
+      anywhere ||= o.id !== 'byName' && (o.id !== 'byRegexp' || portable(o.options) === null);
+    }
     const ids = o.properties.map((p) => p.id);
     const what = `${o.options}: ${ids.join(', ')}`;
     if (ids.some((id) => TELLING.has(id))) s.say('overrideMatcher', { matcher: what });
@@ -696,7 +701,7 @@ export function tablePlan(
       const o = labelOwn.get(l);
       return !isShown(l) || o?.hidden === true || (o?.maps ?? null) !== null;
     });
-  const numbers = read(ours, paints(common), 'numbers');
+  let numbers = read(ours, paints(common), 'numbers');
   let texts1 = noLabels ? NO_MAPPINGS : read(ours, paints(common), 'texts');
   const lostMaps = [...numbers.lost, ...texts1.lost];
   const lookMaps = [...new Set([...numbers.look, ...texts1.look])];
@@ -705,6 +710,10 @@ export function tablePlan(
     // Over time a label has no column here; and a column that nobody knows may have mappings of its own in the source.
     lostMaps.push(...texts1.entries.map(entryName));
     texts1 = NO_MAPPINGS;
+  }
+  if (anywhere) {
+    lostMaps.push(...numbers.entries.map(entryName));
+    numbers = NO_MAPPINGS;
   }
   const commonMaps = [...numbers.entries, ...texts1.entries];
   lostMaps.push(...commonMaps.splice(MAX_MAPPINGS).map(entryName));
@@ -721,6 +730,10 @@ export function tablePlan(
     if (!mine && (coloured === paints(common) || !mapsColour(ours) || (of === 'texts' && unplaced)))
       return {};
     const got = read(own1.maps ?? ours, coloured, of);
+    if (anywhere) {
+      if (mine) lostMaps.push(...got.lost, ...got.entries.map(entryName));
+      return {};
+    }
     if (mine) {
       lostMaps.push(...got.lost);
       lookMaps.push(...got.look);

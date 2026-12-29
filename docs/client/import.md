@@ -242,7 +242,7 @@ Old kinds have their own: a single stat shows the average.
 - **`mappedState`**, approximated: the source hides a state by a colour, and here it shows. White or grey where the thresholds give any state; another hue where they give one that isn't OK, or on a gauge; a state's colour on
   a line, which has the texts alone. **`mappedLook`**: icons, cut texts, white and grey.
 - **An override's list** is in place of the panel's, an empty one too. Where an override with mappings can't be placed, or more than 32 are cut, the lists it may replace go as well: "1 is Healthy" of
-  the panel would be wrong for its series.
+  the panel would be wrong for its series. In a table, one that matches no known name takes the texts for labels; one by type or by an unsupported pattern takes all.
 - **A pattern** writes over the part of a text that it finds. So one that doesn't take the whole text, or a text with `$1`, keeps its colour alone.
 - **Old texts** (`value`, `from`, `to`) have no colour. Where one begins with a number whose step has another state than the value, releases of the source differ: the worse of the two, and `mappedState`.
 - **A figure in the text's colour** (`colorMode: none`) and a table's cell without a coloured type show the text alone in the source, so the mapping has no colour here.
@@ -253,6 +253,8 @@ unless surely no label column shows them. It also says a pattern that takes an e
 **Steps that thresholds can't say** (`needsRanges`), on a stat only, become ranges after each list of the panel: a hue that is no state, an edge at 0, or neither rising nor falling. There are no `vis.thresholds` then, and the note is
 `thresholdsMapped` (info). A mapping without a colour gets that of its step. Thresholds stay, with their notes, if a mapping without a colour spans two steps, over 32 would come of it, or an override has a colour or steps of
 its own. An infinite value takes no mapping, so it has no state there.
+
+**A state timeline** has mappings of its own (`options.ts`), with the same colours: a hue that is no state is never one that reads as trouble.
 
 `mappings.test.ts` compares 10,000 random panels and 5,000 random lists of labels with the source's rules, written down apart.
 
