@@ -7,6 +7,9 @@ import { HighlightStyle } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 
+/** The line under what has just changed. */
+export const LIT_LINE = 'inset 0 calc(-1 * var(--size-focus-ring)) 0 var(--accent)';
+
 export const promqlHighlight = HighlightStyle.define([
   {
     tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.logicOperator],
@@ -59,7 +62,8 @@ export const promqlTheme = EditorView.theme({
     textUnderlineOffset: 'var(--space-1)',
   },
   // What a click has just changed (T09 §4.10).
-  '.cm-lit': { backgroundColor: 'var(--selection)', borderRadius: 'var(--radius-tag)' },
+  // The words keep their contrast on the wash; the line makes it seen.
+  '.cm-lit': { backgroundColor: 'var(--accent-wash)', boxShadow: LIT_LINE },
   '.cm-tooltip': {
     background: 'var(--surface-2)',
     color: 'var(--text)',

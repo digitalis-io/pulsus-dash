@@ -25,6 +25,9 @@ async function result(page: Page): Promise<void> {
 
 test.describe('e2e:log-page', () => {
   test('a place whose name is cut shows it whole on focus, and nothing moves', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
+    });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, '/t/demo/query/logql');
     const place = page.locator('[data-log-places] li button').first();
@@ -34,8 +37,10 @@ test.describe('e2e:log-page', () => {
       e.textContent = name;
     }, long);
     const fits = () => place.evaluate((e) => e.scrollWidth <= e.clientWidth);
-    const list = page.locator('[data-log-places] ul');
-    const before = await list.boundingBox();
+    // Within the card: the focus may scroll the page.
+    const height = () =>
+      page.locator('[data-log-places]').evaluate((e) => [e.scrollHeight, e.clientHeight]);
+    const before = await height();
     expect(await fits()).toBe(false);
     await page.getByRole('combobox', { name: 'Search the logs' }).focus();
     await place.focus();
@@ -44,7 +49,7 @@ test.describe('e2e:log-page', () => {
     await page.keyboard.press('Tab');
     await expect(place).toBeFocused();
     expect(await fits()).toBe(true);
-    expect(await list.boundingBox()).toEqual(before);
+    expect(await height()).toEqual(before);
   });
 
   test('a click changes the text, which lights up, and Back undoes it', async ({ page }) => {

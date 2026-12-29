@@ -30,7 +30,7 @@ import { probedDispatch } from './probe';
 import { PROMQL_COMPLETION } from './lang/promql/complete';
 import { promqlExtensions } from './lang/promql/extensions';
 import type { Diagnostic, PromSource } from './lang/types';
-import { promqlTheme } from './theme';
+import { LIT_LINE, promqlTheme } from './theme';
 
 export interface PromQLViewOptions {
   readonly parent: HTMLElement;
@@ -118,7 +118,10 @@ export function changeDocument(view: EditorView, c: TextChange): boolean {
   if (!still) {
     for (const el of view.contentDOM.querySelectorAll('.cm-lit')) {
       el.animate(
-        [{ backgroundColor: 'var(--selection)', offset: 0.6 }, { backgroundColor: 'transparent' }],
+        [
+          { backgroundColor: 'var(--accent-wash)', boxShadow: LIT_LINE, offset: 0.6 },
+          { backgroundColor: 'transparent', boxShadow: 'none' },
+        ],
         {
           duration: LIT_MS,
           fill: 'forwards',

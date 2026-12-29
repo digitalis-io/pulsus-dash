@@ -26,6 +26,7 @@ export const logPageMessages = {
   'chip.fixed': '{words}. Change it in the text.',
 
   // The text.
+  'text.placeholder.short': 'Or LogQL: {app="x"}',
   'text.copyLink': 'Copy link',
   'text.undo': 'Undo',
   'text.close': 'Add the closing bracket',
