@@ -57,6 +57,7 @@ type placesAnswer struct {
 	counts map[string]placeCount
 	big    map[string]bool
 	done   bool // all others are counted
+	err    error
 }
 
 // about is how far off a count may be and still answer a stretch: a minute, but a quarter of a short stretch.
@@ -123,7 +124,7 @@ func (m *placesMemory) of(key string) *placesKnown {
 }
 
 // keep puts an answer in place of the one it goes on from, and of those that are too old.
-func (m *placesMemory) keep(k *placesKnown, a *placesAnswer) {
+func (m *placesMemory) keep(k *placesKnown, a *placesAnswer) *placesAnswer {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
@@ -132,6 +133,7 @@ func (m *placesMemory) keep(k *placesKnown, a *placesAnswer) {
 	if n := len(k.answers) - placesAnswersKept; n > 0 {
 		k.answers = slices.Delete(k.answers, 0, n)
 	}
+	return a
 }
 
 // learn runs f with the search of k.

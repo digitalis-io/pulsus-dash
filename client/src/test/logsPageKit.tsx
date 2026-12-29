@@ -316,7 +316,7 @@ export function placesAnswer(
       ? { name, state: n }
       : { name, state: 'counted', lines: n[0], errors: n[1] },
   ]);
-  return { places: new Map(places), complete };
+  return { places: new Map(places), complete, asOf: W0 + HOUR };
 }
 
 /** A field with `values` as `[value, lines]`. */

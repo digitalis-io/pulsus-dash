@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogFieldValuesResult, LogSample } from '../../api/logFields';
 import { ApiError } from '../../api/types';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { formatMoment } from '../../i18n/format';
+import { createClock } from '../../state/clock';
 import { logFrame } from '../../test/logFrames';
 import {
   answer,
@@ -22,14 +24,19 @@ import {
 import {
   fieldsAnswer,
   flush,
+  HOUR,
   installLogsLayout,
   logField,
+  logsUrl,
+  openLogs,
   page,
   placesAnswer,
   rowsOf,
+  scriptedLogsPageApi,
   setDraft,
   textbox,
   volumeAnswer,
+  W0,
 } from '../../test/logsPageKit';
 
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
@@ -505,6 +512,34 @@ describe('unit:log-page truth: the places of the start', () => {
     await s.places[0]?.reject(new ApiError('unavailable', 'x'));
     expect(screen.getByText('The lines couldn’t be counted.')).toBeInTheDocument();
     expect(place(/^shop$/)).toBeEnabled();
+  });
+
+  it('numbers that are some minutes old say as of when', async () => {
+    let now = W0 + HOUR;
+    const clock = createClock(() => now);
+    const s = scriptedLogsPageApi();
+    s.api.logLabels = () => Promise.resolve({ values: ['app'] } as never);
+    s.api.logLabelValues = () => Promise.resolve({ values: NAMES } as never);
+    openLogs(logsUrl(undefined, '', 'demo', 'from=now-1h&to=now&refresh=off'), {
+      api: s.api,
+      clock,
+    });
+    await waitFor(() => {
+      expect(s.places).toHaveLength(1);
+    });
+    await s.places[0]?.resolve({ ...placesAnswer({ shop: [5, 0] }), asOf: now });
+    expect(screen.getByText('Errors and lines in this time range')).toBeInTheDocument();
+    const at = formatMoment(now, now, 'Europe/London');
+    now += 6 * 60_000;
+    act(() => {
+      clock.tick();
+    });
+    await waitFor(() => {
+      expect(s.places).toHaveLength(2);
+    });
+    await s.places[1]?.reject(new ApiError('unavailable', 'x'));
+    expect(screen.getByText(`Errors and lines as of ${at}`)).toBeInTheDocument();
+    expect(place(/^shop ?, 5 lines$/)).toBeEnabled();
   });
 
   it('aren’t counted over more than a day, and the page says so', async () => {

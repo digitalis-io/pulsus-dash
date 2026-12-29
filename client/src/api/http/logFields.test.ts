@@ -115,7 +115,7 @@ describe('unit:log-fields-page requests', () => {
     const r = await (
       await a.fields
     ).places('demo', { label, fromMs: req.fromMs, toMs: req.toMs, filters: req.filters });
-    expect(r).toEqual({ places: new Map(places.map((p) => [p.name, p])), complete: false });
+    expect(r).toEqual({ places: new Map(places.map((p) => [p.name, p])), complete: false, asOf: 3 });
     const url = new URL(a.requests[0]?.url ?? '');
     expect(url.pathname + url.search).toBe('/api/dash/v1/query/logql/places?tenant=demo');
     expect(await a.requests[0]?.json()).toEqual({
@@ -125,7 +125,7 @@ describe('unit:log-fields-page requests', () => {
       filters: [{ name: 'env', value: 'prod' }],
     });
     for (const p of [{ name: 'a' }, { name: 'a', state: 'counted' }, { state: 'too_big' }, 5]) {
-      const bad = api(200, { places: [p], complete: true });
+      const bad = api(200, { places: [p], as_of: 3, complete: true });
       await expect(
         (await bad.fields).places('demo', { label: 'app', fromMs: 1, toMs: 2 }),
       ).rejects.toMatchObject({ kind: 'badResponse' });

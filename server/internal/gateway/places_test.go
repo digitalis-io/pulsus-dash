@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -29,13 +30,17 @@ func placesBody(from, to int64, extra string) string {
 
 // placeSource is a database of places. A read of over 100 streams together is refused, as is one of too many series.
 type placeSource struct {
-	streams  map[string]int // of each place; one of 0 is a name without lines
-	fails    int            // status of every count
-	cutOver  int            // names whose answer is cut
-	hold     chan struct{}
-	extra    string // series beside those of the names
-	refusals int
-	mu       sync.Mutex
+	streams   map[string]int // of each place; one of 0 is a name without lines
+	fails     int            // status of every count
+	why       string         // of it
+	failAfter int            // counts, from which on every one fails for its memory; 0: never
+	counts    int
+	slow      time.Duration // of every count
+	cutOver   int           // names whose answer is cut
+	hold      chan struct{}
+	extra     string // series beside those of the names
+	refusals  int
+	mu        sync.Mutex
 }
 
 func placeName(i int) string { return fmt.Sprintf("svc-%03d", i) }
@@ -55,7 +60,7 @@ func placesWith(n int, big ...int) *placeSource {
 	return s
 }
 
-var placesQuery = regexp.MustCompile(`^sum by \(app, level, detected_level\) \(count_over_time\(\{app=~("(?:[^"\\]|\\.)*")(?:,env="p")?\} \[[0-9]+[a-z]+\]\)\)$`)
+var placesQuery = regexp.MustCompile(`^sum by \((?:app|job), level, detected_level\) \(count_over_time\(\{(?:app|job)=~("(?:[^"\\]|\\.)*")(?:,env="p")?\} \[[0-9]+[a-z]+\]\)\)$`)
 
 func (s *placeSource) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -68,6 +73,7 @@ func (s *placeSource) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"status":"success","data":%s}`, b)
 		return
 	}
+	time.Sleep(s.slow)
 	if s.hold != nil {
 		select {
 		case <-s.hold:
@@ -82,8 +88,16 @@ func (s *placeSource) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(code)
 		_, _ = fmt.Fprintf(w, `{"status":"error","errorType":"x","error":%q}`, why) // #nosec G705 -- JSON, for a test
 	}
+	s.mu.Lock()
+	s.counts++
+	late := s.failAfter > 0 && s.counts > s.failAfter
+	s.mu.Unlock()
+	if late {
+		refuse(422, "the query needs too much memory")
+		return
+	}
 	if s.fails != 0 {
-		refuse(s.fails, `private words about {app="a"}`)
+		refuse(s.fails, cmp.Or(s.why, `private words about {app="a"}`))
 		return
 	}
 	m := placesQuery.FindStringSubmatch(r.Form.Get("query"))
@@ -550,5 +564,183 @@ func TestPlacesMemoryIsBounded(t *testing.T) {
 	src.streams[strings.Repeat("x", maxPlaceBytes+1)] = 1
 	if out, _, _ := visitPlaces(t, src).load(); len(out.Places) != 1 || !out.More || out.Complete {
 		t.Errorf("%+v", out)
+	}
+}
+
+// A name that our own client refuses in a query is left out, and doesn't keep the others from being counted.
+func TestPlacesWithAReservedName(t *testing.T) {
+	src := &placeSource{streams: map[string]int{"ALERTS": 1, "my-ALERTS": 1, "pulsus_anomaly_score": 1, "ALERTSX": 1, "shop": 1}}
+	out, _, _ := visitPlaces(t, src).load()
+	if got := placesIn(out, api.Counted); !slices.Equal(got, []string{"ALERTSX", "shop"}) || len(out.Places) != 2 || !out.More || out.Complete {
+		t.Errorf("%+v", out)
+	}
+}
+
+// A refusal for another reason than the number of streams says nothing about a name: it isn't called too big, now or
+// later. As it was a heavy query, it isn't made again for a minute.
+func TestPlacesRefusedForAnotherReason(t *testing.T) {
+	for _, n := range []int{1, 20} {
+		src := placesWith(n)
+		src.fails, src.why = 422, "the query needs too much memory"
+		v := visitPlaces(t, src)
+		ask := func() *httptest.ResponseRecorder {
+			to := v.now.UnixMilli()
+			return v.a.ask(context.Background(), v.a.servePlaces, placesPath, placesBody(to-3_600_000, to, ""))
+		}
+		for range 3 {
+			if rec := ask(); rec.Code != 422 {
+				t.Errorf("%d %s", rec.Code, rec.Body)
+			}
+			v.now = v.now.Add(15 * time.Second)
+		}
+		if got := len(v.u.requests()); got != 2 {
+			t.Errorf("%d names: %d requests in a minute", n, got)
+		}
+		src.fails = 0
+		v.now = v.now.Add(16 * time.Second)
+		if out, reads, _ := v.load(); !out.Complete || reads != 1 || len(placesIn(out, api.Counted)) != n {
+			t.Errorf("%d names: %d reads, %d counted, too big: %v", n, reads, len(placesIn(out, api.Counted)), placesIn(out, api.TooBig))
+		}
+	}
+}
+
+func TestPlacesThatTakeTooLongAreKeptAMinute(t *testing.T) {
+	src := placesWith(3)
+	src.slow = 1500 * time.Millisecond
+	v := visitPlaces(t, src)
+	v.a.within = 800 * time.Millisecond
+	ask := func() int {
+		return v.a.ask(context.Background(), v.a.servePlaces, placesPath, placesBody(fromMs, toMs, "")).Code
+	}
+	a, b := ask(), ask()
+	if a != 504 || b != 504 || len(v.u.requests()) != 2 {
+		t.Errorf("%d, %d, %d requests", a, b, len(v.u.requests()))
+	}
+}
+
+// A heavy read that fails after others were counted isn't repeated for a minute either; what was counted is answered.
+func TestPlacesFailingHalfway(t *testing.T) {
+	src := longNames(200) // two reads
+	v := visitPlaces(t, src)
+	src.failAfter = 1
+	out, reads, _ := v.load()
+	if reads != 2 || out.Complete || len(placesIn(out, api.Counted)) == 0 || len(placesIn(out, api.NotCounted)) == 0 || len(placesIn(out, api.TooBig)) != 0 {
+		t.Errorf("%d reads, %d counted", reads, len(placesIn(out, api.Counted)))
+	}
+	v.now = v.now.Add(30 * time.Second)
+	if again, reads, _ := v.load(); reads != 0 || len(placesIn(again, api.Counted)) != len(placesIn(out, api.Counted)) {
+		t.Errorf("then %d reads", reads)
+	}
+	src.failAfter = 0
+	v.now = v.now.Add(30 * time.Second)
+	if out, _, _ := v.load(); !out.Complete {
+		t.Error("not counted after a minute")
+	}
+}
+
+// A fixed time range is counted again after a minute, as it is when it moves.
+func TestPlacesOfAFixedRangeAreKeptAMinuteOnly(t *testing.T) {
+	v := visitPlaces(t, placesWith(3))
+	reads := func() int {
+		v.u.reset()
+		getJSON[api.LogqlPlacesResponse](t, v.a.ask(context.Background(), v.a.servePlaces, placesPath, placesBody(fromMs, toMs, "")))
+		return len(v.u.requests())
+	}
+	first := reads()
+	v.now = v.now.Add(59 * time.Second)
+	kept := reads()
+	v.now = v.now.Add(time.Second)
+	if later := reads(); first != 2 || kept != 0 || later != 2 {
+		t.Errorf("%d, %d, %d requests", first, kept, later)
+	}
+}
+
+func TestPlacesOfAnotherLabelAreOthers(t *testing.T) {
+	v := visitPlaces(t, placesWith(3))
+	v.load()
+	v.u.reset()
+	getJSON[api.LogqlPlacesResponse](t, v.a.ask(context.Background(), v.a.servePlaces, placesPath, strings.Replace(placesBody(fromMs, toMs, ""), "app", "job", 1)))
+	if reqs := v.u.requests(); len(reqs) != 2 || !strings.Contains(reqs[0].Path, "/job/") {
+		t.Errorf("%+v", reqs)
+	}
+}
+
+// How many names fit a read is forgotten after some hours.
+func TestPlacesAreReadTogetherAgain(t *testing.T) {
+	src := placesWith(61)
+	for n := range src.streams {
+		src.streams[n] = 3
+	}
+	v := visitPlaces(t, src)
+	for range 3 {
+		v.load()
+		v.now = v.now.Add(61 * time.Second)
+	}
+	if _, reads, _ := v.load(); reads < 2 {
+		t.Fatalf("%d reads", reads)
+	}
+	for n := range src.streams {
+		src.streams[n] = 1
+	}
+	v.now = v.now.Add(placesKnownFor)
+	if out, reads, _ := v.load(); reads != 1 || !out.Complete {
+		t.Errorf("%d reads", reads)
+	}
+}
+
+// longNames has n names of 256 bytes, half of them dots, which take three bytes in a query.
+func longNames(n int) *placeSource {
+	src := &placeSource{streams: map[string]int{}}
+	for i := range n {
+		src.streams[fmt.Sprintf("%04d%s%s", i, strings.Repeat("x", 126), strings.Repeat(".", 126))] = 0
+	}
+	return src
+}
+
+// Where one run can't count all, the next begins with what is left, also when the counts of the first are gone.
+func TestPlacesTakeTurns(t *testing.T) {
+	v := visitPlaces(t, longNames(1000))
+	seen := map[string]bool{}
+	for visit := range 2 {
+		out, reads, _ := v.load()
+		if reads != placeReads || out.Complete {
+			t.Errorf("visit %d: %d reads, complete %v", visit, reads, out.Complete)
+		}
+		for _, r := range v.u.requests() {
+			if n := len(r.Form.Get("query")); n > 65_536 {
+				t.Errorf("a query of %d bytes", n)
+			}
+		}
+		for _, n := range placesIn(out, api.Counted) {
+			seen[n] = true
+		}
+		v.now = v.now.Add(2 * time.Minute)
+	}
+	if len(seen) != 1000 {
+		t.Errorf("%d of 1000 were counted in one of two visits", len(seen))
+	}
+}
+
+// Of two runs for almost the same time the finished answer stays, whichever ends last; so does any answer over a failure.
+func TestAFinishedCountStays(t *testing.T) {
+	now := time.Unix(1000, 0)
+	m := placesMemory{now: func() time.Time { return now }}
+	k := m.of("k")
+	hour := stretch{0, 3_600_000}
+	done := &placesAnswer{stretch: hour, at: now, done: true}
+	part := &placesAnswer{stretch: stretch{5000, 3_605_000}, at: now}
+	failed := &placesAnswer{stretch: hour, at: now, err: errPlacesCut}
+	for i, c := range []struct{ first, last, want *placesAnswer }{{done, part, done}, {part, done, done}, {done, failed, done}, {part, failed, part}, {failed, part, part}} {
+		k.answers = nil
+		m.keep(k, c.first)
+		if got := m.keep(k, c.last); got != c.want || m.lately("k", hour) != c.want || len(k.answers) != 1 {
+			t.Errorf("%d: %+v of %d", i, got, len(k.answers))
+		}
+	}
+	now = now.Add(placesAge)
+	k.answers = []*placesAnswer{done}
+	part.at = now
+	if m.keep(k, part) != part {
+		t.Error("one that is too old stays")
 	}
 }

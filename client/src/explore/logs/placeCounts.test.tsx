@@ -68,6 +68,23 @@ describe('unit:log-page places', () => {
     expect(s.result.current.places?.get('a')?.lines).toBe(2);
   });
 
+  it('say as of when they are once later counts have failed for some minutes', async () => {
+    const s = mount();
+    await flush();
+    await s.places[0]?.resolve({ ...placesAnswer({ a: [1, 0] }), asOf: T0 + 7 });
+    for (let minute = 1; minute < 5; minute++) {
+      s.rerender(ask({}, minute * 60_000));
+      await flush();
+      await s.places.at(-1)?.reject(new ApiError('unavailable', 'x'));
+      expect(s.result.current.oldAsOf).toBeNull();
+    }
+    s.rerender(ask({}, 5 * 60_000));
+    expect(s.result.current.oldAsOf).toBe(T0 + 7);
+    await flush();
+    await s.places.at(-1)?.resolve({ ...placesAnswer({ a: [2, 0] }), asOf: T0 + 300_000 });
+    expect(s.result.current.oldAsOf).toBeNull();
+  });
+
   it('are kept for a minute, but an unfinished count goes on with the next visit', async () => {
     const s = mount();
     await flush();
