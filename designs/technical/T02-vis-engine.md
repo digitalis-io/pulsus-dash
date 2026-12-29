@@ -271,7 +271,7 @@ most eight. The chosen colours and the levels' never move, and two series may sh
 the next free one after it, asked in key order. The colours MUST depend only on which series the chart has: not on their values, states, rank or order in the
 answer, nor on the legend, an isolated or hovered series, the panel's size, or 2D and 3D. A comparison layer has its series' colour. Past eight, the first
 by key that the colours left can tell apart are, and the others have their usual colour. Two frames of one key are one series. When a refresh brings another set of
-series, their colours MUST NOT show before their data.
+series, their colours MUST NOT show in the chart before their data.
 
 #### T02-006 — Canvas text uses the DOM's fonts
 **MUST** — M8 MUST render from MSDF atlases built from the same self-hosted Inter (UI, tabular

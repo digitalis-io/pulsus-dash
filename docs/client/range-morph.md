@@ -110,8 +110,9 @@ A board panel's run makes a new spec object on every load. `ChartFrame` sends th
 only when it changed by value: a new spec is a layout input, which redraws the layer and drops the
 hover, so a chart under the pointer would glide when its answer came in. A spec that differs only in what it
 says of single series (`engine/specSeries.ts`: their colours, axes, styles, formats and names, the
-bars' order) goes with the data that it is of, just before it, as long as a refresh's answer is held
-back; so the lines on screen keep their colours until the new set is there. A spec that only moves
+bars' order) goes with the data that it is of, just before it, as long as a refresh's answer with
+other series is held back; so the lines on screen keep their colours until the new set is there. With the
+same series, as when a person picks a colour, it goes at once. A spec that only moves
 colours keeps the hover, which is read again.
 
 **Kinds.** Line charts in both engines; bars, heatmaps and stats on Canvas 2D (the engine draws
@@ -258,7 +259,7 @@ the worker reads (`RANGE_REVEAL`, `EASING_SMOOTH`).
 | `e2e/chart-morph.spec.ts` (`e2e:chart-morph`, chromium) | On Query › PromQL, a quick range draws frames at windows between the old and the new range; under reduced motion every frame is at the new range |
 | `state/followWindow.test.ts` | The follow rule |
 | `state/followGate.test.ts` | The gate: every chart goes with the last answer, a chart with nothing else loading goes at once, the round's deadline, a chart leaving, a chart loading again; the hold (3 s) is longer than the gate's deadline |
-| `charts/ChartFrame.gate.test.tsx` | Two charts under a gate: the first answer waits for the second, both get their data in one task; a new range ends the wait; an equal spec is not sent again; no hatch while a follow loads or waits, the hatch after a failed refresh and outside a follow; the colours of another set of series go with its data |
+| `charts/ChartFrame.gate.test.tsx` | Two charts under a gate: the first answer waits for the second, both get their data in one task; a new range ends the wait; an equal spec is not sent again; no hatch while a follow loads or waits, the hatch after a failed refresh and outside a follow; the colours of another set of series go with its data; a colour picked while a refresh loads or its answer waits goes at once |
 | `e2e/board-overscan.spec.ts` O5, O6 | A relative refresh hatches no frame and refetches only the tail, as a follow and under reduced motion; under reduced motion Refresh now of a fixed range hatches no frame while the refetch lands (ADR-0055) |
 | `engine/canvas2d/Canvas2DEngine.follow.test.ts` | The hold until the data is in, the hold timeout, no sweep, the hover kept and the glide held while the pointer is on the plot, the value axis eased, bars |
 | `engine/controlled.follow.test.ts` | No camera until the data is in, the data posted once without `reveal`, Camera records at the gliding view, the hold under the pointer |

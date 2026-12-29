@@ -77,7 +77,7 @@ import { BarsNote, BarsNoteContext, useBarsNote, useReportBars } from './barsNot
 import { View3dSlotContext, type View3dEntry } from './view3dSlot';
 import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
-import { FOLLOW_HOLD_MS } from '../engine/controller/morph';
+import { FOLLOW_HOLD_MS, sameKeys } from '../engine/controller/morph';
 import { ChartEngineContext } from '../engine/index';
 import { sameButSeries } from '../engine/specSeries';
 import { formatTime, unitLabel } from '../i18n/format';
@@ -1509,8 +1509,14 @@ function ChartFrameBody({
     takeWindow,
   ]);
   useEffect(() => {
-    // After the data's effect, which holds a follow's answer back: over other data the spec goes at once.
-    if (!followRef.current || frameData === shownRef.current) showSpec();
+    // After the data's effect, which holds a follow's answer back: with it only where it has other series than are
+    // shown. With the same ones, as when a person picks a colour, the spec goes at once.
+    const shown = shownRef.current;
+    const others =
+      frameData.kind === 'series' &&
+      shown?.kind === 'series' &&
+      !sameKeys(frameData.series, shown.series);
+    if (!followRef.current || !others) showSpec();
   }, [engineSpec, frameData, showSpec]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);

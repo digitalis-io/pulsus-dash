@@ -26,13 +26,21 @@ import { ChartFrame } from './ChartFrame';
 
 const HOUR = 3_600_000;
 const K1 = '00000000000000a1';
+const K2 = '00000000000000b1';
 const REL = '/t/demo/x?from=now-1h&to=now&refresh=off';
 const iso = (ms: number): string => new Date(ms).toISOString();
 
+/** Set by the test: whether the answer of a window has a second series. */
+let moreIn: (w: TimeWindow) => boolean = () => false;
 const dataOf = (w: TimeWindow): FrameData => ({
   kind: 'series',
   series: [
-    { key: K1, labels: {}, timestamps: new Float64Array([w.toMs]), values: new Float64Array([1]) },
+    ...(moreIn(w) ? [K1, K2] : [K1]).map((key) => ({
+      key,
+      labels: {},
+      timestamps: new Float64Array([w.toMs]),
+      values: new Float64Array([1]),
+    })),
   ],
 });
 
@@ -150,6 +158,7 @@ beforeEach(() => {
   respec.set(false);
   staleNow.set(false);
   colourOf = () => undefined;
+  moreIn = () => false;
 });
 
 /** A drawn summary over the whole window, so stale spans have a plot to cover. */
@@ -212,6 +221,7 @@ describe('board follow, ChartFrame', () => {
   it('the colours of another set of series wait for its data, and go after the window that glides', async () => {
     const la = flag();
     const lb = flag();
+    moreIn = (w) => w.toMs > T;
     colourOf = (w) => (w.toMs > T ? 4 : undefined);
     const { a, refresh } = await renderBoard(fakeEngine(), la, lb);
     act(() => {
@@ -251,9 +261,48 @@ describe('board follow, ChartFrame', () => {
     expect(a.last('setSpec')?.[0]).toMatchObject({ seriesStyle: { [K1]: { colour: 6 } } });
   });
 
+  /** A person gives the series colour `n`. */
+  const pick = (n: number): void => {
+    colourOf = () => n;
+    act(() => {
+      respec.set(true);
+    });
+  };
+
+  it('a colour picked while a refresh loads, or its answer waits, shows at once: the set is the same', async () => {
+    const la = flag();
+    const lb = flag();
+    const { a, refresh } = await renderBoard(fakeEngine(), la, lb);
+    act(() => {
+      la.set(true);
+      lb.set(true);
+    });
+    refresh(10_000);
+    let n = a.calls.length;
+    pick(4);
+    expect(given(a, n)).toEqual(['setSpec']);
+    expect(a.last('setSpec')?.[0]).toMatchObject({ seriesStyle: { [K1]: { colour: 4 } } });
+    respec.set(false);
+    // Its own answer is in and waits for B's.
+    act(() => {
+      la.set(false);
+    });
+    n = a.calls.length;
+    pick(6);
+    expect(given(a, n)).toEqual(['setSpec']);
+    expect(a.last('setSpec')?.[0]).toMatchObject({ seriesStyle: { [K1]: { colour: 6 } } });
+    n = a.calls.length;
+    act(() => {
+      lb.set(false);
+    });
+    expect(given(a, n)).toEqual(['setTimeWindow', 'setData']);
+    expect(a.last('setTimeWindow')?.[1]).toBe('follow');
+  });
+
   it('a hold that runs out leaves the old colours on the old data; an edit goes at once then', async () => {
     const la = flag();
     const lb = flag();
+    moreIn = (w) => w.toMs > T;
     colourOf = (w) => (w.toMs > T ? 4 : undefined);
     const { a, refresh } = await renderBoard(fakeEngine(), la, lb);
     act(() => {
