@@ -7,6 +7,7 @@ import type { BoardSpec, PanelSpec, VisOptions } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
 import { panelMessages } from '../i18n/messages.panels';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
+import { FIELD_KINDS } from './fields';
 import { GRID_LIMITS } from './layout';
 import { keepAxes } from './axes';
 import { geomapOptions, histogramOptions, keepOptions, OPTION_ORDER } from './options';
@@ -2592,5 +2593,42 @@ describe('unit:board-spec-colour (TS)', () => {
       expect(saveFieldMessage(x, { pointer, messageKey: 'board.json.unknownKey' }), pointer).toBe(
         'This server does not support a colour of its own yet',
       );
+  });
+});
+
+// unit:board-spec-mappings (VIZ-141, T28-005, T11-016): board spec v43, the field-mappings version.
+describe('unit:board-spec-mappings (TS)', () => {
+  it("the v43 fixture is valid, and its canonical form is the server's, an empty list too", () => {
+    const x = fixture('v43-mappings.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    expect(c).toContain('"mappings":[]');
+    // The Go suite (mappings_test.go v43CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe('7a539890b0abc2c753fd1f9f14e6f517cccb6a579ac0737d9d0594f8c4a2219b');
+  });
+
+  it('every refusal is the server’s, and has its text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('mappings-v43-'));
+    expect(rows).toHaveLength(46);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+    }
+    expect(fieldMessage('board.fields.mappings.count')).toBe('Set at most 32 value mappings');
+    expect(fieldMessage('board.fields.mappings.invalid')).toBe('This value mapping is not valid');
+  });
+
+  it('is refused on every kind that takes fields for the same reasons', () => {
+    const c = cases.find((x) => x.name === 'mappings-v43-text-blank');
+    for (const kind of FIELD_KINDS) {
+      const spec = structuredClone(c?.spec) as BoardSpec;
+      const vis = spec.panels[0]?.vis as { kind: string };
+      vis.kind = kind;
+      expect(checkBoardSpec(spec).map((f) => f.messageKey), kind).toEqual([
+        'board.fields.mappings.invalid',
+      ]);
+    }
   });
 });

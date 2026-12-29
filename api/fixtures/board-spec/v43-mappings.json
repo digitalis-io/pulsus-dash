@@ -1,0 +1,477 @@
+{
+  "title": "Mapped values",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Services",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "stat",
+        "fields": {
+          "defaults": {
+            "noValue": "no data",
+            "mappings": [
+              {
+                "match": {
+                  "kind": "value",
+                  "value": 1
+                },
+                "text": "UP",
+                "colour": {
+                  "role": "state",
+                  "state": "ok"
+                }
+              },
+              {
+                "match": {
+                  "kind": "value",
+                  "value": 0
+                },
+                "text": "DOWN",
+                "colour": {
+                  "role": "state",
+                  "state": "failing"
+                }
+              }
+            ]
+          },
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "queue"
+              },
+              "set": {
+                "mappings": [
+                  {
+                    "match": {
+                      "kind": "range",
+                      "lt": 0
+                    },
+                    "colour": {
+                      "role": "state",
+                      "state": "unknown"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "range",
+                      "gte": 0,
+                      "lt": 10
+                    },
+                    "text": "calm",
+                    "colour": {
+                      "role": "series",
+                      "index": 3
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "range",
+                      "gt": 10,
+                      "lte": 20
+                    },
+                    "text": "busy"
+                  }
+                ]
+              }
+            },
+            {
+              "match": {
+                "by": "regex",
+                "pattern": "raw-.*"
+              },
+              "set": {
+                "mappings": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Codes",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "table",
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "code"
+              },
+              "set": {
+                "mappings": [
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 200
+                    },
+                    "text": "OK",
+                    "colour": {
+                      "role": "state",
+                      "state": "ok"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "regex",
+                      "pattern": "5\\d\\d"
+                    },
+                    "text": "Server error",
+                    "colour": {
+                      "role": "state",
+                      "state": "failing"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "text",
+                      "text": ""
+                    },
+                    "text": "none"
+                  },
+                  {
+                    "match": {
+                      "kind": "text",
+                      "text": "n/a"
+                    },
+                    "colour": {
+                      "role": "state",
+                      "state": "watch"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Over time",
+      "grid": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "line",
+        "fields": {
+          "defaults": {
+            "mappings": [
+              {
+                "match": {
+                  "kind": "range",
+                  "gte": 80
+                },
+                "text": "high",
+                "colour": {
+                  "role": "state",
+                  "state": "degraded"
+                }
+              }
+            ]
+          },
+          "overrides": [
+            {
+              "match": {
+                "by": "query",
+                "ref": "A"
+              },
+              "set": {
+                "unit": {
+                  "id": "percent"
+                },
+                "mappings": [
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 1
+                    },
+                    "text": "UP",
+                    "colour": {
+                      "role": "state",
+                      "state": "ok"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 0
+                    },
+                    "text": "DOWN",
+                    "colour": {
+                      "role": "state",
+                      "state": "failing"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "More",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-4",
+          "title": "Gauge",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "text": "up"
+          },
+          "vis": {
+            "kind": "gauge",
+            "fields": {
+              "defaults": {
+                "mappings": [
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 1
+                    },
+                    "text": "UP",
+                    "colour": {
+                      "role": "state",
+                      "state": "ok"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 0
+                    },
+                    "text": "DOWN",
+                    "colour": {
+                      "role": "state",
+                      "state": "failing"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p-5",
+          "title": "Bullet",
+          "grid": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "text": "up"
+          },
+          "vis": {
+            "kind": "bullet",
+            "fields": {
+              "defaults": {
+                "mappings": [
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 1
+                    },
+                    "text": "UP",
+                    "colour": {
+                      "role": "state",
+                      "state": "ok"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 0
+                    },
+                    "text": "DOWN",
+                    "colour": {
+                      "role": "state",
+                      "state": "failing"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p-6",
+          "title": "Bar gauge",
+          "grid": {
+            "x": 12,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "text": "up"
+          },
+          "vis": {
+            "kind": "bargauge",
+            "fields": {
+              "defaults": {
+                "mappings": [
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 1
+                    },
+                    "text": "UP",
+                    "colour": {
+                      "role": "state",
+                      "state": "ok"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 0
+                    },
+                    "text": "DOWN",
+                    "colour": {
+                      "role": "state",
+                      "state": "failing"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p-7",
+          "title": "Bars",
+          "grid": {
+            "x": 18,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "text": "up"
+          },
+          "vis": {
+            "kind": "barchart",
+            "fields": {
+              "defaults": {
+                "mappings": [
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 1
+                    },
+                    "text": "UP",
+                    "colour": {
+                      "role": "state",
+                      "state": "ok"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 0
+                    },
+                    "text": "DOWN",
+                    "colour": {
+                      "role": "state",
+                      "state": "failing"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "p-8",
+          "title": "Pie",
+          "grid": {
+            "x": 0,
+            "y": 8,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "text": "up"
+          },
+          "vis": {
+            "kind": "pie",
+            "fields": {
+              "defaults": {
+                "mappings": [
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 1
+                    },
+                    "text": "UP",
+                    "colour": {
+                      "role": "state",
+                      "state": "ok"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 0
+                    },
+                    "text": "DOWN",
+                    "colour": {
+                      "role": "state",
+                      "state": "failing"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
