@@ -18,43 +18,24 @@ func LineQuery(p Planned) bool {
 		strings.TrimFunc(p.Query[:p.Class.Selectors[0].From], isSelectorSpace) != "" {
 		return false
 	}
+	// After the selector round brackets may stand, as in `| (a="1" or b="2")` and `ip("…")`, as long as
+	// none closes what the text didn't open; square ones are a range.
+	depth := 0
 	for i := p.Class.Selectors[0].To; i < len(p.Query); {
 		switch p.Query[i] {
 		case '"', '`':
 			_, _, i = readString(p.Query, i)
-		case '[', ']', '(', ')':
-			if !inFilter(p.Query, p.Class.Selectors[0].To, i) {
-				return false
-			}
-			i++
-		default:
-			i++
-		}
-	}
-	return true
-}
-
-// inFilter reports whether the bracket at i can be in a line query: only round ones can, as in
-// `| (a="1" or b="2")` and `ip("…")`, and only while they are balanced from the start.
-func inFilter(text string, from, i int) bool {
-	if text[i] == '[' || text[i] == ']' {
-		return false
-	}
-	depth := 0
-	for j := from; j <= i; {
-		switch text[j] {
-		case '"', '`':
-			_, _, j = readString(text, j)
 			continue
+		case '[', ']':
+			return false
 		case '(':
 			depth++
 		case ')':
-			depth--
+			if depth--; depth < 0 {
+				return false
+			}
 		}
-		if depth < 0 {
-			return false
-		}
-		j++
+		i++
 	}
 	return true
 }
@@ -94,8 +75,10 @@ func CountValues(p Planned, f FieldRef, top int, rangeMs int64) (query string, o
 	}
 	if stage != "" {
 		stage += ` | __error__=""`
-	} else if !SelectorOnly(p.Query, p.Class) {
-		stage = ` | drop __error__, __error_details__`
+	}
+	if !SelectorOnly(p.Query, p.Class) {
+		// The errors of the query's own stages say nothing about this field.
+		stage = ` | drop __error__, __error_details__` + stage
 	}
 	q := "topk(" + strconv.Itoa(top) + ", sum by (" + name + ") (count_over_time(" + p.Query + stage + " | " + name + `!="" | keep ` + name +
 		" [" + FormatDuration(rangeMs) + "])))"

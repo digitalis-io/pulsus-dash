@@ -35,23 +35,29 @@ type field struct {
 	paths   bool // found at more than one place
 	lines   int
 	values  map[string]int
+	// inPartial are those of values that partly read lines have; nil for none.
+	inPartial map[string]int
 }
 
 // Tally is the counted fields of a sample. Once filled it is only read, so many may read it at once.
 type Tally struct {
-	Lines int
-	More  bool // there were more than maxKeys fields
-	keys  map[Key]*field
+	Lines   int
+	Partial int  // lines whose text has fields that weren't read
+	More    bool // there were more than maxKeys fields; those counted are counted in all lines
+	keys    map[Key]*field
 }
 
 // Add counts the fields of lines.
-func (t *Tally) Add(lines [][]pulsusdb.LogField) {
+func (t *Tally) Add(lines []pulsusdb.SampleLine) {
 	if t.keys == nil {
 		t.keys = map[Key]*field{}
 	}
 	t.Lines += len(lines)
 	for _, line := range lines {
-		for _, x := range line {
+		if line.Partial {
+			t.Partial++
+		}
+		for _, x := range line.Fields {
 			k := Key{x.Name, x.Source}
 			f := t.keys[k]
 			if f == nil {
@@ -69,6 +75,12 @@ func (t *Tally) Add(lines [][]pulsusdb.LogField) {
 			f.paths = f.paths || !slices.Equal(f.path, x.Path)
 			f.lines++
 			f.values[x.Value]++
+			if line.Partial {
+				if f.inPartial == nil {
+					f.inPartial = map[string]int{}
+				}
+				f.inPartial[x.Value]++
+			}
 		}
 	}
 }
@@ -94,6 +106,25 @@ type Field struct {
 // IDLike reports whether the field has so many values that few lines share one: nothing to choose from.
 func (f Field) IDLike() bool { return f.Distinct > fewValues && 5*f.Distinct > f.Lines }
 
+// compared is the lines with a value that count in a comparison: of a field in the text those that were
+// read completely, since the others could have it unseen.
+func (f *field) compared(v string) int {
+	if f.Source != pulsusdb.SourceLine {
+		return f.values[v]
+	}
+	return f.values[v] - f.inPartial[v]
+}
+
+func (f *field) comparedLines() int {
+	n := f.lines
+	if f.Source == pulsusdb.SourceLine {
+		for _, p := range f.inPartial {
+			n -= p
+		}
+	}
+	return n
+}
+
 func (f *field) read(top int) Field {
 	out := Field{Key: f.Key, Parsers: f.parsers, Lines: f.lines, Distinct: len(f.values), Type: typeOf(f.values)}
 	if !f.paths {
@@ -102,7 +133,7 @@ func (f *field) read(top int) Field {
 	if out.Type == "int" || out.Type == "float" {
 		lo, hi := math.Inf(1), math.Inf(-1)
 		for v := range f.values {
-			n, _ := strconv.ParseFloat(v, 64)
+			n, _ := strconv.ParseFloat(v, 64) // finite, or it would be a string
 			lo, hi = min(lo, n), max(hi, n)
 		}
 		out.Min, out.Max = &lo, &hi
@@ -211,6 +242,10 @@ func typeOf(values map[string]int) string {
 		case intText.MatchString(v):
 			return "int"
 		case floatText.MatchString(v):
+			// 1e999, or a short hash that happens to have only digits and an e, is no number that anything can hold.
+			if n, err := strconv.ParseFloat(v, 64); err != nil || math.IsInf(n, 0) {
+				return "string"
+			}
 			return "float"
 		case v == "true" || v == "false":
 			return "boolean"
@@ -252,14 +287,15 @@ const (
 type Difference struct {
 	Field      Field // without values
 	Value      *string
-	Sel, Ref   int     // lines with it
+	Sel, Ref   int     // lines with it; of a field in the text, only lines that were read completely count
 	SelS, RefS float64 // their share
 }
 
 func (d Difference) change() float64 { return math.Abs(d.SelS - d.RefS) }
 
 // Compare ranks what differs between a selection and its reference, the largest change of share first.
-// enough is false when a side has too few lines to say anything.
+// enough is false when a side has too few lines to say anything. A field that one side left uncounted
+// for want of room isn't compared.
 func Compare(sel, ref *Tally) (ds []Difference, enough bool) {
 	if sel.Lines < MinLines || ref.Lines < MinLines {
 		return nil, false
@@ -271,8 +307,8 @@ func Compare(sel, ref *Tally) (ds []Difference, enough bool) {
 	for k := range ref.keys {
 		keys[k] = true
 	}
-	n1, n2 := float64(sel.Lines), float64(ref.Lines)
-	differs := func(a, b int) (Difference, bool) {
+	differs := func(a, b, of1, of2 int) (Difference, bool) {
+		n1, n2 := float64(of1), float64(of2)
 		d := Difference{Sel: a, Ref: b, SelS: float64(a) / n1, RefS: float64(b) / n2}
 		pooled := float64(a+b) / (n1 + n2)
 		se := math.Sqrt(pooled * (1 - pooled) * (1/n1 + 1/n2))
@@ -284,10 +320,21 @@ func Compare(sel, ref *Tally) (ds []Difference, enough bool) {
 			cmp.Compare(text(a.Value), text(b.Value)))
 	}
 	for k := range keys {
-		s, r := cmp.Or(sel.keys[k], none), cmp.Or(ref.keys[k], none)
+		s, r := sel.keys[k], ref.keys[k]
+		if s == nil && sel.More || r == nil && ref.More {
+			continue
+		}
+		s, r = cmp.Or(s, none), cmp.Or(r, none)
+		of1, of2 := sel.Lines, ref.Lines
+		if k.Source == pulsusdb.SourceLine {
+			of1, of2 = of1-sel.Partial, of2-ref.Partial
+			if of1 < MinLines || of2 < MinLines {
+				continue
+			}
+		}
 		var found []Difference
 		seen := func(v string) {
-			if d, ok := differs(s.values[v], r.values[v]); ok && len(v) <= MaxValueBytes {
+			if d, ok := differs(s.compared(v), r.compared(v), of1, of2); ok && len(v) <= MaxValueBytes {
 				d.Value = &v
 				found = append(found, d)
 			}
@@ -302,7 +349,7 @@ func Compare(sel, ref *Tally) (ds []Difference, enough bool) {
 		}
 		slices.SortFunc(found, order)
 		// That the field came or went is news of its own only if no value of it says so already.
-		if d, ok := differs(s.lines, r.lines); ok && (len(found) == 0 || found[0].change() < coveredByValues*d.change()) {
+		if d, ok := differs(s.comparedLines(), r.comparedLines(), of1, of2); ok && (len(found) == 0 || found[0].change() < coveredByValues*d.change()) {
 			found = append([]Difference{d}, found...)
 		}
 		about := s

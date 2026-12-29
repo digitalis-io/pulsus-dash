@@ -185,5 +185,6 @@ func (c *Client) MetricLabels(ctx context.Context, rc *core.RequestCtx, metric s
 		return nil, err
 	}
 	out.Completeness = comp
+	out.Complete = out.Complete && !comp.Truncated // the database may have cut it too
 	return out, nil
 }

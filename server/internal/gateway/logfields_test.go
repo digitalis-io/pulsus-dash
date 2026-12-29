@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -253,6 +254,22 @@ func TestLogFieldsWithoutASlowPart(t *testing.T) {
 		if s := getJSON[api.LogqlFieldsResponse](t, rec).Sample; s.Lines != 750 || s.Reads != 4 || s.Missed != 1 || s.Exact || *s.Total != 3600 {
 			t.Errorf("%+v", s)
 		}
+	}
+}
+
+// The parts that did answer were read to the end, but that isn't the whole stretch.
+func TestLogFieldsWithAMissedPartAreNotAll(t *testing.T) {
+	src := &lineSource{everyMs: 20_000, line: statusLine, countFails: 504}
+	u := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Form.Get("end") == "1767226500000000000" {
+			w.WriteHeader(http.StatusGatewayTimeout)
+			return
+		}
+		src.serve(w, r)
+	})
+	h, _ := queryGateway(t, u.URL, pulsusdb.Options{})
+	if s := getJSON[api.LogqlFieldsResponse](t, postJSON(h, fieldsPath, fieldsBody(`{app="x"}`, ""))).Sample; s.Exact || s.Missed != 1 || s.Lines != 135 || s.Total != nil {
+		t.Errorf("%+v", s)
 	}
 }
 
@@ -703,8 +720,10 @@ func TestARequestNeverRefusesItself(t *testing.T) {
 func TestOneCompareLeavesRoomForAnother(t *testing.T) {
 	src := &lineSource{everyMs: 1000, line: statusLine}
 	hold := make(chan struct{})
+	var held atomic.Int32
 	u := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.Form.Get("query"), `{app="x"}`) {
+		if r.Form.Get("query") == `{app="x"}` { // its lines: four parts on each side
+			held.Add(1)
 			select {
 			case <-hold:
 			case <-r.Context().Done():
@@ -716,7 +735,8 @@ func TestOneCompareLeavesRoomForAnother(t *testing.T) {
 	a.wait = 20 * time.Millisecond
 	var wg sync.WaitGroup
 	wg.Go(func() { a.ask(context.Background(), a.serveCompare, comparePath, fieldsBody(`{app="x"}`, "")) })
-	eventually(t, "both sides read", func() bool { return len(u.requests()) == 2 })
+	eventually(t, "two parts are read", func() bool { return held.Load() == 2 })
+	time.Sleep(50 * time.Millisecond) // for any more
 	if rec := a.ask(context.Background(), a.serveCompare, comparePath, fieldsBody(`{app="z"}`, "")); rec.Code != 200 {
 		t.Errorf("the second: %d %s", rec.Code, rec.Body)
 	}

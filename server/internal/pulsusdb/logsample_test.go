@@ -76,8 +76,8 @@ func TestLogSampleFields(t *testing.T) {
 			t.Errorf("%s: %v %v", c.name, s, err)
 			continue
 		}
-		if !reflect.DeepEqual(s.Lines[0], c.want) {
-			t.Errorf("%s:\n got %+v\nwant %+v", c.name, s.Lines[0], c.want)
+		if !reflect.DeepEqual(s.Lines[0].Fields, c.want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", c.name, s.Lines[0].Fields, c.want)
 		}
 	}
 }
@@ -90,7 +90,7 @@ func TestLogSampleRedactsValues(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f := s.Lines[0]; len(f) != 2 || f[1].Value != redactedText {
+		if f := s.Lines[0].Fields; len(f) != 2 || f[1].Value != redactedText {
 			t.Errorf("%s: %+v", l, f)
 		}
 	}
@@ -103,15 +103,15 @@ func TestLogSampleBounds(t *testing.T) {
 	}
 	b, _ := json.Marshal(many)
 	s, reqs, err := sampleOf(t, sampleBody(map[string]string{"app": "x"}, nil, nil, string(b)), nil, "")
-	if err != nil || len(s.Lines[0]) != 1+maxLineFields {
-		t.Errorf("fields of one line: %v %v", len(s.Lines[0]), err)
+	if err != nil || len(s.Lines[0].Fields) != 1+maxLineFields {
+		t.Errorf("fields of one line: %v %v", len(s.Lines[0].Fields), err)
 	}
 	if f := reqs[0].Form; len(reqs) != 1 || f.Get("limit") != "100" || f.Get("direction") != "backward" || f.Get("query") != `{app="x"}` ||
 		f.Get("start") != "0000000000000000001" || f.Get("end") != "0000000002000000000" {
 		t.Errorf("requests %+v", reqs)
 	}
 	deep := strings.Repeat(`{"a":`, 200) + "1" + strings.Repeat("}", 200)
-	if s, _, err = sampleOf(t, sampleBody(map[string]string{"app": "x"}, nil, nil, deep), nil, ""); err != nil || len(s.Lines[0]) != 1 {
+	if s, _, err = sampleOf(t, sampleBody(map[string]string{"app": "x"}, nil, nil, deep), nil, ""); err != nil || len(s.Lines[0].Fields) != 1 {
 		t.Errorf("a deep line: %v %v", s, err)
 	}
 	if _, _, err = sampleOf(t, sampleBody(map[string]string{"app": "x"}, nil, nil, strings.Repeat("x", 5000)), func(q *SampleQuery) { q.MaxBodyBytes = 1000 }, ""); !IsBodyCap(err) {

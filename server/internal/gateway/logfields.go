@@ -29,7 +29,6 @@ import (
 const (
 	sampleLines    = 1000     // of one sample
 	sampleParts    = 4        // of the range, each read for itself
-	sampleReads    = 2        // of one sample at once
 	sampleBody     = 16 << 20 // bytes of one read
 	countTimeout   = 3 * time.Second
 	readTimeout    = 5 * time.Second
@@ -149,14 +148,20 @@ func (a *analysisRoutes) fail(w http.ResponseWriter, r *http.Request, err error,
 type sample struct {
 	logfields.Tally
 	total  int64 // lines in the stretch; -1 unknown
-	exact  bool
+	all    bool  // every line of the stretch was read, though of the partial ones not all fields
 	reads  int
 	missed int // of them, for not answering in time
 	merged pulsusdb.Completeness
 }
 
+// exact reports whether the counts of a field are those of all lines: a field in the text may be in a part of
+// a line that wasn't read.
+func (s *sample) exact(source pulsusdb.FieldSource) bool {
+	return s.all && (s.Partial == 0 || source != pulsusdb.SourceLine)
+}
+
 func (s *sample) wire() api.LogSample {
-	out := api.LogSample{Lines: s.Lines, Exact: s.exact, Reads: s.reads, Missed: s.missed}
+	out := api.LogSample{Lines: s.Lines, Exact: s.exact(pulsusdb.SourceLine), Reads: s.reads, Missed: s.missed, Partial: s.Partial}
 	if s.total >= 0 {
 		out.Total = &s.total
 	}
@@ -173,24 +178,26 @@ type part struct {
 // each quarter, as many as the quarter's part of all lines: so each line had about the same chance, and
 // the share of a value in the sample is an estimate of its share of all. Old lines can take the database
 // long: a part that doesn't answer in time is left out, and the sample says so.
-func (a *analysisRoutes) sampleOf(ctx context.Context, rc *core.RequestCtx, p logplan.Planned, s stretch) (*sample, error) {
+func (a *analysisRoutes) sampleOf(ctx context.Context, t *turns, p logplan.Planned, s stretch) (*sample, error) {
 	quarters := quartersOf(s)
-	counts, err := a.count(ctx, rc, p, s)
+	counts, err := a.count(ctx, t, p, s)
 	if err != nil {
 		return nil, err
 	}
 	parts := partsOf(s, quarters, counts)
 	got := make([]*pulsusdb.LogSample, len(parts))
 	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(sampleReads)
 	for i, x := range parts {
 		g.Go(func() error {
-			return a.place(gctx, rc, func() (err error) {
-				rctx, cancel := context.WithTimeout(gctx, readTimeout)
-				defer cancel()
-				got[i], err = a.q.d.PulsusDB.LogSample(rctx, rc, pulsusdb.SampleQuery{Query: p.Query, LoNs: x.from * 1e6, HiNs: x.to * 1e6,
-					Limit: x.limit, MaxBodyBytes: sampleBody})
-				if gctx.Err() == nil && kindOf(err) == pulsusdb.KindTimeout {
+			return a.caught(gctx, func() error {
+				err := t.read(gctx, func() (err error) {
+					rctx, cancel := context.WithTimeout(gctx, readTimeout)
+					defer cancel()
+					got[i], err = a.q.d.PulsusDB.LogSample(rctx, t.rc, pulsusdb.SampleQuery{Query: p.Query, LoNs: x.from * 1e6, HiNs: x.to * 1e6,
+						Limit: x.limit, MaxBodyBytes: sampleBody})
+					return err
+				})
+				if tooLate(gctx, err) {
 					return nil // got[i] stays nil
 				}
 				return err
@@ -200,16 +207,17 @@ func (a *analysisRoutes) sampleOf(ctx context.Context, rc *core.RequestCtx, p lo
 	if err := g.Wait(); err != nil {
 		return nil, err
 	}
-	out := &sample{total: -1, exact: true, reads: len(parts)}
+	out := &sample{total: -1, all: true, reads: len(parts)}
 	var comps []pulsusdb.Completeness
+	cut := false // by the database
 	for i, x := range got {
 		if x == nil {
 			out.missed++
-			out.exact = false
 			continue
 		}
 		out.Add(x.Lines)
-		out.exact = out.exact && len(x.Lines) < parts[i].limit
+		out.all = out.all && len(x.Lines) < parts[i].limit
+		cut = cut || x.Completeness.Truncated
 		comps = append(comps, x.Completeness)
 	}
 	if out.missed == len(parts) {
@@ -220,9 +228,9 @@ func (a *analysisRoutes) sampleOf(ctx context.Context, rc *core.RequestCtx, p lo
 			out.total += n
 		}
 		out.total++
-		out.exact = out.exact || out.total == int64(out.Lines)
+		out.all = out.all || out.total == int64(out.Lines)
 	}
-	if out.exact {
+	if out.all = out.all && !cut && out.missed == 0; out.all {
 		out.total = int64(out.Lines)
 	}
 	out.merged = mergeCompleteness(comps...)
@@ -284,17 +292,17 @@ func partsOf(s stretch, quarters []stretch, counts []int64) []part {
 
 // count counts the lines of each quarter by one query, or answers nil when the database can't in time:
 // then the sample does without. An error is one that the reads after it would meet too.
-func (a *analysisRoutes) count(ctx context.Context, rc *core.RequestCtx, p logplan.Planned, s stretch) (counts []int64, err error) {
+func (a *analysisRoutes) count(ctx context.Context, t *turns, p logplan.Planned, s stretch) (counts []int64, err error) {
 	quarters, step := quartersOf(s), stepOf(s)
 	text := logplan.CountLines(p, step)
 	if len(quarters) < sampleParts || len(text) > logplan.MaxSentBytes {
 		return nil, nil
 	}
 	grid := pulsusdb.Grid{Start: s.to - (sampleParts-1)*step, End: s.to, Step: step}
-	err = a.place(ctx, rc, func() error {
+	err = t.read(ctx, func() error {
 		cctx, cancel := context.WithTimeout(ctx, countTimeout)
 		defer cancel()
-		res, err := a.q.d.PulsusDB.LogQueryRange(cctx, rc, pulsusdb.LogRangeQuery{Query: text, Grid: grid,
+		res, err := a.q.d.PulsusDB.LogQueryRange(cctx, t.rc, pulsusdb.LogRangeQuery{Query: text, Grid: grid,
 			Window: pulsusdb.LogWindow{LoNs: grid.Start * 1e6, HiNs: grid.End * 1e6}, Limit: 1, MaxBodyBytes: 1 << 20})
 		if err != nil || res.Series == nil {
 			return err
@@ -320,14 +328,20 @@ func (a *analysisRoutes) count(ctx context.Context, rc *core.RequestCtx, p logpl
 		}
 		return nil
 	})
-	if err != nil && ctx.Err() != nil {
-		return nil, err
+	if tooLate(ctx, err) {
+		return nil, nil
 	}
 	switch kindOf(err) {
-	case 0, pulsusdb.KindTimeout, pulsusdb.KindTooBroad, pulsusdb.KindQueryInvalid, pulsusdb.KindProtocol:
+	case 0, pulsusdb.KindTooBroad, pulsusdb.KindQueryInvalid, pulsusdb.KindProtocol:
 		return counts, nil
 	}
 	return nil, err
+}
+
+// tooLate reports whether a read ended for want of time, its own or the run's: then the answer does without
+// it. A run whose callers have gone, or that failed elsewhere, is another matter.
+func tooLate(ctx context.Context, err error) bool {
+	return !errors.Is(ctx.Err(), context.Canceled) && (kindOf(err) == pulsusdb.KindTimeout || errors.Is(err, context.DeadlineExceeded))
 }
 
 // kindOf is the kind of a call's error, 0 for none.
@@ -398,7 +412,7 @@ func (a *analysisRoutes) serveFields(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := a.run(r.Context(), key(q.rc, "sample", q.planned.Query, q.stretch.key()), func(ctx context.Context) (any, error) {
-		return a.sampleOf(ctx, q.rc, q.planned, q.stretch)
+		return a.sampleOf(ctx, a.turns(q.rc), q.planned, q.stretch)
 	})
 	if err != nil {
 		a.fail(w, r, err, q.planned)
@@ -415,7 +429,7 @@ func (a *analysisRoutes) serveFields(w http.ResponseWriter, r *http.Request) {
 		f, _ := s.Field(k.Name, k.Source, 0)
 		out.Level = &api.LogLevelField{Field: k.Name, Source: api.LogFieldSource(k.Source), Parsers: toParsers(f.Parsers), Lines: lines}
 	}
-	a.done(r, "logql_fields", q.rc, "lines", s.Lines, "fields", len(fields), "exact", s.exact)
+	a.done(r, "logql_fields", q.rc, "lines", s.Lines, "fields", len(fields), "all", s.all, "partial", s.Partial)
 	answerJSON(w, out)
 }
 
@@ -484,11 +498,12 @@ func (a *analysisRoutes) serveFieldValues(w http.ResponseWriter, r *http.Request
 // valuesOf takes a sample, which says where the field is and what it is like, and then counts all lines
 // by one query if that is worth its cost.
 func (a *analysisRoutes) valuesOf(ctx context.Context, q asked, name string, source pulsusdb.FieldSource, limit int) (*fieldValues, error) {
-	s, err := a.sampleOf(ctx, q.rc, q.planned, q.stretch)
+	t := a.turns(q.rc)
+	s, err := a.sampleOf(ctx, t, q.planned, q.stretch)
 	if err != nil {
 		return nil, err
 	}
-	out := &fieldValues{sample: s, lines: int64(s.Lines), exact: s.exact, merged: s.merged}
+	out := &fieldValues{sample: s, lines: int64(s.Lines), merged: s.merged}
 	f, ok := s.Field(name, source, limit)
 	if ok {
 		out.values, f.Values = f.Values, nil
@@ -496,7 +511,8 @@ func (a *analysisRoutes) valuesOf(ctx context.Context, q asked, name string, sou
 	}
 	parse := f.Source == pulsusdb.SourceLine || !logplan.SelectorOnly(q.planned.Query, q.planned.Class)
 	switch {
-	case s.exact:
+	case ok && s.exact(f.Source), !ok && s.exact(pulsusdb.SourceLine) && !s.More:
+		out.exact = true
 		return out, nil
 	case !ok:
 		out.reason = api.LogqlFieldValuesResponseReasonNotInSample
@@ -521,7 +537,8 @@ func (a *analysisRoutes) valuesOf(ctx context.Context, q asked, name string, sou
 	}
 	var values []logfields.Value
 	cut := false
-	err = a.place(ctx, q.rc, func() error {
+	complete := false
+	err = t.read(ctx, func() error {
 		cctx, cancel := context.WithTimeout(ctx, valuesTimeout)
 		defer cancel()
 		rs, err := a.q.d.PulsusDB.LogQuery(cctx, q.rc, pulsusdb.LogInstantQuery{Query: text, At: time.UnixMilli(q.stretch.to)})
@@ -548,24 +565,28 @@ func (a *analysisRoutes) valuesOf(ctx context.Context, q asked, name string, sou
 			}
 		}
 		out.merged = mergeCompleteness(s.merged, rs.Completeness())
-		cut = cut || rs.Completeness().Truncated
+		complete = !rs.Completeness().Truncated
 		return nil
 	})
 	if err != nil {
-		if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
 			return nil, err
 		}
 		// The sample stands, with the reason; the database's own words stay here, since they can quote labels.
-		switch kindOf(err) {
-		case pulsusdb.KindTimeout:
+		switch k := kindOf(err); {
+		case tooLate(ctx, err):
 			out.reason = api.LogqlFieldValuesResponseReasonTooSlow
-		case pulsusdb.KindTooBroad:
+		case k == pulsusdb.KindTooBroad:
 			out.reason = api.LogqlFieldValuesResponseReasonTooLarge
-		case pulsusdb.KindBusy, pulsusdb.KindRateLimited:
+		case k == pulsusdb.KindBusy, k == pulsusdb.KindRateLimited:
 			out.reason = api.LogqlFieldValuesResponseReasonBusy
 		default:
 			out.reason = api.LogqlFieldValuesResponseReasonFailed
 		}
+		return out, nil
+	}
+	if !complete { // the numbers may be too low
+		out.reason = api.LogqlFieldValuesResponseReasonTooLarge
 		return out, nil
 	}
 	logfields.SortValues(values)
@@ -600,11 +621,14 @@ func (a *analysisRoutes) serveCompare(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := a.run(r.Context(), key(q.rc, "compare", q.planned.Query, q.stretch.key(), ref.key()), func(ctx context.Context) (any, error) {
 		var both [2]*sample
+		t := a.turns(q.rc)
 		g, gctx := errgroup.WithContext(ctx)
 		for i, s := range []stretch{q.stretch, ref} {
-			g.Go(func() (err error) {
-				both[i], err = a.sampleOf(gctx, q.rc, q.planned, s)
-				return err
+			g.Go(func() error {
+				return a.caught(gctx, func() (err error) {
+					both[i], err = a.sampleOf(gctx, t, q.planned, s)
+					return err
+				})
 			})
 		}
 		return both, g.Wait()
@@ -615,7 +639,8 @@ func (a *analysisRoutes) serveCompare(w http.ResponseWriter, r *http.Request) {
 	}
 	both := v.([2]*sample)
 	ds, enough := logfields.Compare(&both[0].Tally, &both[1].Tally)
-	out := api.LogqlCompareResponse{Planned: toAPILogPlanned(q.planned.Wire()), Enough: enough, Differences: make([]api.LogDifference, len(ds)),
+	out := api.LogqlCompareResponse{Planned: toAPILogPlanned(q.planned.Wire()), Enough: enough, MoreFields: both[0].More || both[1].More,
+		Differences:  make([]api.LogDifference, len(ds)),
 		Selection:    api.LogStretch{From: q.stretch.from, To: q.stretch.to, Sample: both[0].wire()},
 		Reference:    api.LogStretch{From: ref.from, To: ref.to, Sample: both[1].wire()},
 		Completeness: toAPI(mergeCompleteness(both[0].merged, both[1].merged))}

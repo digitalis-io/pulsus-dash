@@ -48,9 +48,16 @@ type SampleQuery struct {
 	MaxBodyBytes int64 // more is the refusal IsBodyCap reports
 }
 
-// LogSample is the fields of the lines read, each never empty in value and once per name and line.
+// SampleLine is the fields of one line, each never empty in value and once per name. Partial: the text
+// was too long, or had too many fields or too deep ones, to read all of them; labels and metadata are complete.
+type SampleLine struct {
+	Fields  []LogField
+	Partial bool
+}
+
+// LogSample is the lines read.
 type LogSample struct {
-	Lines        [][]LogField
+	Lines        []SampleLine
 	Completeness Completeness
 }
 
@@ -77,10 +84,10 @@ func (c *Client) LogSample(ctx context.Context, rc *core.RequestCtx, q SampleQue
 	if err != nil {
 		return nil, err
 	}
-	out := &LogSample{Lines: make([][]LogField, 0, len(lr.entries)), Completeness: lr.comp}
+	out := &LogSample{Lines: make([]SampleLine, 0, len(lr.entries)), Completeness: lr.comp}
 	lines := newLineReader(newRedactor(rc.Tenant.Binding, cred))
 	for _, e := range lr.entries {
-		out.Lines = append(out.Lines, lines.fields(lr.streams[e.stream].labels, e))
+		out.Lines = append(out.Lines, lines.read(lr.streams[e.stream].labels, e))
 	}
 	return out, nil
 }
@@ -95,11 +102,18 @@ type lineReader struct {
 	buf  *bufio.Reader
 	out  []LogField
 	seen map[string]bool
-	own  int // fields of the line's text so far
+	own  int  // fields of the line's text so far
+	lost bool // some of them were passed over for a bound
 }
 
 func newLineReader(red redactor) *lineReader {
 	return &lineReader{red: red, buf: bufio.NewReader(nil), seen: map[string]bool{}}
+}
+
+func (l *lineReader) read(labels []Label, e decodedEntry) SampleLine {
+	l.lost = e.cut
+	fields := l.fields(labels, e)
+	return SampleLine{Fields: fields, Partial: l.lost}
 }
 
 func (l *lineReader) fields(labels []Label, e decodedEntry) []LogField {
@@ -128,7 +142,11 @@ func (l *lineReader) fields(labels []Label, e decodedEntry) []LogField {
 		return slices.ContainsFunc(l.out[:taken], func(f LogField) bool { return f.Name == name && f.Source != SourceQuery })
 	}
 	add := func(p FieldParser, name string, path []string, value string) {
-		if value == "" || name == "" || len(name) > maxFieldName || l.own >= maxLineFields {
+		if value == "" || name == "" {
+			return
+		}
+		if len(name) > maxFieldName || l.own >= maxLineFields {
+			l.lost = true
 			return
 		}
 		if outer(name) {
@@ -144,7 +162,7 @@ func (l *lineReader) fields(labels []Label, e decodedEntry) []LogField {
 	line := strings.TrimSpace(e.line)
 	if strings.HasPrefix(line, "{") {
 		if !l.json(line, add) {
-			l.out = l.out[:taken] // not JSON after all: the parser finds nothing in it
+			l.out, l.lost = l.out[:taken], false // not JSON after all: the parser finds nothing in it
 		}
 		return l.out
 	}
@@ -163,14 +181,14 @@ func (l *lineReader) json(line string, add addField) bool {
 	if k, err := d.Next(); err != nil || k != tokObjStart {
 		return false
 	}
-	if err := jsonMembers(d, "", nil, add); err != nil {
+	if err := l.jsonMembers(d, "", nil, add); err != nil {
 		return false
 	}
 	k, err := d.Next()
 	return err == nil && k == tokEOF
 }
 
-func jsonMembers(d *upstreamDecoder, prefix string, path []string, add addField) error {
+func (l *lineReader) jsonMembers(d *upstreamDecoder, prefix string, path []string, add addField) error {
 	for {
 		k, err := d.Next()
 		if err != nil {
@@ -191,9 +209,10 @@ func jsonMembers(d *upstreamDecoder, prefix string, path []string, add addField)
 		switch k {
 		case tokObjStart:
 			if len(at) >= maxFieldDepth {
+				l.lost = true
 				err = d.Skip()
 			} else {
-				err = jsonMembers(d, name, at, add)
+				err = l.jsonMembers(d, name, at, add)
 			}
 			if err != nil {
 				return err

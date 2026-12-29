@@ -24,14 +24,14 @@ import (
 
 const (
 	analysisDeadline = 20 * time.Second // of the whole work of a request
-	analysisWait     = 2 * time.Second  // for a place
+	analysisWait     = 7 * time.Second  // for a place that others hold: longer than one read of theirs lasts
 	cardinalityAge   = time.Minute
 	cardinalityKept  = 32 // answers
 )
 
 type analysisRoutes struct {
 	q       *dataRoutes
-	places  sync.Map // binding ID → chan struct{}
+	places  sync.Map      // binding ID → chan struct{}
 	wait    time.Duration // for a place
 	within  time.Duration // of the whole work of a run
 	flights flights
@@ -50,26 +50,50 @@ func (a *analysisRoutes) mount(r chi.Router) {
 	r.Get("/api/dash/v1/prom/cardinality/{metric}", a.serveMetricCardinality)
 }
 
-// place runs one read in a place of the tenant's: a quarter of its calls at the most are of these
-// routes, whoever asks. Without one in time the read is refused as any over the budget is.
-func (a *analysisRoutes) place(ctx context.Context, rc *core.RequestCtx, read func() error) error {
-	id := rc.Tenant.Binding.ID
-	v, ok := a.places.Load(id)
-	if !ok {
-		v, _ = a.places.LoadOrStore(id, make(chan struct{}, max(1, a.q.d.PulsusDB.PerTenant()/4)))
-	}
-	ch := v.(chan struct{})
-	t := time.NewTimer(a.wait)
-	defer t.Stop()
+// budget is how many reads of these routes a tenant may have at once, whoever asks: a quarter of its calls.
+func (a *analysisRoutes) budget() int { return max(1, a.q.d.PulsusDB.PerTenant()/4) }
+
+// turns are the reads of one run: half of the budget at once at most, so one person never keeps a second
+// one out, and none refuses itself, since its own reads wait for each other as long as the run lasts.
+type turns struct {
+	a  *analysisRoutes
+	rc *core.RequestCtx
+	ch chan struct{}
+}
+
+func (a *analysisRoutes) turns(rc *core.RequestCtx) *turns {
+	return &turns{a: a, rc: rc, ch: make(chan struct{}, max(1, a.budget()/2))}
+}
+
+// read runs one read in a place of the tenant's. Without one in time it is refused as any call over the
+// budget is. An error of ctx itself is returned as it is.
+func (t *turns) read(ctx context.Context, read func() error) error {
 	select {
-	case ch <- struct{}{}:
-		defer func() { <-ch }()
-		return read()
-	case <-t.C:
+	case t.ch <- struct{}{}:
+		defer func() { <-t.ch }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	id := t.rc.Tenant.Binding.ID
+	v, ok := t.a.places.Load(id)
+	if !ok {
+		v, _ = t.a.places.LoadOrStore(id, make(chan struct{}, t.a.budget()))
+	}
+	places := v.(chan struct{})
+	wait := time.NewTimer(t.a.wait)
+	defer wait.Stop()
+	select {
+	case places <- struct{}{}:
+		defer func() { <-places }()
+	case <-wait.C:
 		return pulsusdb.NewError(pulsusdb.KindBusy)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return read()
 }
 
 // key is what makes two requests one: the tenant's binding and data scope, and what is asked. Who asks
@@ -104,15 +128,25 @@ func (a *analysisRoutes) prepared(w http.ResponseWriter, r *http.Request, tenant
 // run does work once for all identical requests at the time.
 func (a *analysisRoutes) run(ctx context.Context, key string, work func(context.Context) (any, error)) (any, error) {
 	return a.flights.do(ctx, key, a.within, func(ctx context.Context) (v any, err error) {
-		defer func() {
-			if p := recover(); p != nil {
-				// Not p itself: it could hold a part of a line.
-				a.q.d.Logger.ErrorContext(ctx, "panic", "stack", string(debug.Stack()))
-				err = errors.New("panic")
-			}
-		}()
-		return work(ctx)
+		err = a.caught(ctx, func() error {
+			v, err = work(ctx)
+			return err
+		})
+		return v, err
 	})
+}
+
+// caught runs f and makes a panic an error. Every goroutine of a run needs it: none is the request's, whose
+// panics are caught, and one that isn't ends the server for everybody.
+func (a *analysisRoutes) caught(ctx context.Context, f func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			// Not p itself: it could hold a part of a line.
+			a.q.d.Logger.ErrorContext(ctx, "panic", "stack", string(debug.Stack()))
+			err = errors.New("panic")
+		}
+	}()
+	return f()
 }
 
 // flights makes one run of identical calls at the same time. Unlike a singleflight, the run ends when

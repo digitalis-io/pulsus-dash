@@ -22,7 +22,7 @@ func parsed(name, v string) pulsusdb.LogField {
 func tally(n int, f func(i int) line) *Tally {
 	t := &Tally{}
 	for i := range n {
-		t.Add([][]pulsusdb.LogField{f(i)})
+		t.Add([]pulsusdb.SampleLine{{Fields: f(i)}})
 	}
 	return t
 }

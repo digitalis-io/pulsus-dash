@@ -51,7 +51,8 @@ func (a *analysisRoutes) serveCardinality(w http.ResponseWriter, r *http.Request
 	}
 	if e == nil {
 		e = firstError(rangeIf(len(prefix) > maxNameBytes, "/prefix", "prefix must be at most 256 bytes"),
-			rangeIf(len(names) > maxNames, "/name", "at most 50 names"), rangeIf(len(match) > maxQueryBytes, "/match", "match must be at most 65536 bytes"))
+			rangeIf(len(names) > maxNames, "/name", "at most 50 names"),
+			rangeIf(slices.ContainsFunc(names, func(n string) bool { return len(n) > maxNameBytes }), "/name", "a name must be at most 256 bytes"), rangeIf(len(match) > maxQueryBytes, "/match", "match must be at most 65536 bytes"))
 	}
 	if e == nil && match != "" {
 		if v := pulsusdb.CheckReserved("match", match); v != nil {
@@ -111,7 +112,7 @@ func (a *analysisRoutes) lately(ctx context.Context, key string, work func(conte
 		return v, nil
 	}
 	return a.run(ctx, key, func(ctx context.Context) (v any, err error) {
-		err = a.place(ctx, rc, func() error {
+		err = a.turns(rc).read(ctx, func() error {
 			v, err = work(ctx)
 			return err
 		})
