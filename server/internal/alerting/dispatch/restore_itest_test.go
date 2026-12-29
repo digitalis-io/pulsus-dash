@@ -183,6 +183,28 @@ func TestRuleBackFiresAgain(t *testing.T) {
 	}
 }
 
+// itest:rule-back-told-at-once: an alert that is firing on the first tick after its rule is back is told then, not a whole interval later, also
+// when the rule was back paused and is resumed at once.
+func TestRuleBackToldAtOnce(t *testing.T) {
+	for _, way := range []string{"created live", "created paused, resumed at once", "imported, resumed at once"} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(way+"/"+c.Name, func(t *testing.T) {
+				t.Parallel()
+				b := newBack(t, c, time.Second)
+				b.src.set(b.rule, true)
+				b.rc.Wait(t, 1, 30*time.Second)
+				b.remove()
+				b.rc.Wait(t, 2, 20*time.Second)
+				// The rule's newest tick is due, from before it is back. The clock then stands still: there is no second one.
+				storetest.Exec(t, b.tdb.SuperURL, "UPDATE alert_rules SET last_eval_at = last_eval_at - interval '10 minutes' WHERE id = $1", b.rule)
+				waysBack[way](b, "0")
+				b.ev.Set(time.Now().UTC().Add(100 * time.Millisecond))
+				b.rc.Wait(t, 3, 20*time.Second)
+			})
+		}
+	}
+}
+
 // itest:rule-back-quick: a rule deleted and back before the dispatcher closed its alert is one alert: nothing more is told while it
 // goes on, and one resolution when it is over, also when it was over before the rule was back.
 func TestRuleBackQuickly(t *testing.T) {
