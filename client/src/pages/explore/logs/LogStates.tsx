@@ -3,8 +3,9 @@ import { useEffect, useId, useMemo, useState, type JSX, type ReactNode } from 'r
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../../../app/providers';
 import { filtersOf, inTheWay, placeLabel, type Filter } from '../../../explore/logs/choices';
+import { usePlaceCounts, type PlaceCount } from '../../../explore/logs/placeCounts';
 import { cssVar } from '../../../explore/logs/cssVar';
-import { countText } from '../../../explore/logs/rail';
+import { countText, shortCount } from '../../../explore/logs/rail';
 import {
   isCut,
   readSample,
@@ -43,6 +44,8 @@ export function Places(p: PlacesProps): JSX.Element {
   const typed = find.trim().toLowerCase();
   const found = (values.values ?? []).filter((v) => v !== '' && v.toLowerCase().includes(typed));
   const word = inWords(label ?? 'service');
+  // Those of the query that was refused would be other numbers.
+  const counts = usePlaceCounts(ask, label, q === '' ? values.values : null);
   const failed = labels.failed || values.failed;
   const loading = !failed && (labels.values === null || (label !== null && values.values === null));
   const none = !failed && !loading && (values.values ?? []).length === 0;
@@ -94,28 +97,33 @@ export function Places(p: PlacesProps): JSX.Element {
       )}
       {!failed && !loading && !none && label !== null && (
         <>
-          {(values.values?.length ?? 0) > 12 && (
-            <label htmlFor={findId} className={cx(styles['find'])}>
-              <Icon name="filter" />
-              <span className={cx(styles['srOnly'])}>{tl('place.find', { label: word })}</span>
-              <input
-                id={findId}
-                type="search"
-                value={find}
-                placeholder={tl('place.find', { label: word })}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(e) => {
-                  setFind(e.target.value);
-                }}
-                onKeyDown={(e) => {
-                  const [first] = found;
-                  if (e.key === 'Enter' && typed !== '' && first !== undefined)
-                    p.onChoose(label, first);
-                }}
-              />
-            </label>
-          )}
+          <div className={cx(styles['over'])}>
+            {(values.values?.length ?? 0) > 12 && (
+              <label htmlFor={findId} className={cx(styles['find'])}>
+                <Icon name="filter" />
+                <span className={cx(styles['srOnly'])}>{tl('place.find', { label: word })}</span>
+                <input
+                  id={findId}
+                  type="search"
+                  value={find}
+                  placeholder={tl('place.find', { label: word })}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => {
+                    setFind(e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    const [first] = found;
+                    if (e.key === 'Enter' && typed !== '' && first !== undefined)
+                      p.onChoose(label, first);
+                  }}
+                />
+              </label>
+            )}
+            {counts !== null && counts.size > 0 && (
+              <p className={cx(styles['quiet'], styles['key'])}>{tl('place.counts')}</p>
+            )}
+          </div>
           {found.length === 0 ? (
             <p className={cx(styles['quiet'])}>{tl('place.none', { label: word, q: find })}</p>
           ) : (
@@ -129,7 +137,8 @@ export function Places(p: PlacesProps): JSX.Element {
                       p.onChoose(label, v);
                     }}
                   >
-                    {v}
+                    <span className={cx(styles['name'])}>{v}</span>
+                    <Count n={counts?.get(v)} />
                   </button>
                 </li>
               ))}
@@ -141,6 +150,28 @@ export function Places(p: PlacesProps): JSX.Element {
         </>
       )}
     </section>
+  );
+}
+
+/** Errors, when there are some, and lines of a place. They come after the names, and take no room of theirs. */
+function Count({ n }: { readonly n: PlaceCount | undefined }): JSX.Element | null {
+  if (n === undefined) return null;
+  const [lines, errors] = [shortCount(n.lines), shortCount(n.errors)];
+  return (
+    <>
+      <span className={cx(styles['srOnly'])}>
+        {n.errors > 0 ? tl('place.count.errors', { errors, lines }) : tl('place.count', { lines })}
+      </span>
+      <span className={cx(styles['counts'])} aria-hidden="true">
+        {n.errors > 0 && (
+          <span className={cx(styles['errors'])}>
+            <i />
+            {errors}
+          </span>
+        )}
+        <span>{lines}</span>
+      </span>
+    </>
   );
 }
 

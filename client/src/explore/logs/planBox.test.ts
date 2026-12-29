@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { KnownFields } from '../../editor/lang/logql/box';
 import { editQuery } from '../../editor/lang/logql/edit';
 import { knownLabels } from './choices';
-import { planBox } from './planBox';
+import { insteadOfText, planBox } from './planBox';
 
 const KNOWN: KnownFields = {
   complete: true,
@@ -85,5 +85,34 @@ describe('unit:log-page box', () => {
       waits: true,
     });
     expect(plan('slow', labels, true, '')).toMatchObject({ q: 'needs-label', waits: false });
+  });
+
+  it('puts the near field in place of a search for the text, and leaves its other texts', () => {
+    const p = planBox('-statuscode:500', KNOWN);
+    const n = p.kind === 'edits' ? p.notices[0] : undefined;
+    if (n === undefined) throw new Error('nothing said');
+    const run = (q: string) => {
+      const r = editQuery(q, insteadOfText(q, n, 'status', KNOWN) ?? []);
+      return r.ok ? r.text : r.reason;
+    };
+    expect(run('{app="x"} != "statuscode:500" |= "a"')).toBe(
+      '{app="x"} |= "a" | json | status!="500"',
+    );
+    // Somebody took it away meanwhile.
+    expect(run('{app="x"}')).toBe('{app="x"} | json | status!="500"');
+  });
+
+  it('without lines leaves alone what may be a field', () => {
+    const none: KnownFields = { ...knownLabels(['app', 'pod']), noLines: true };
+    expect(plan('slow pod:p1 status:500 level:error http://x', none)).toEqual({
+      q: '{app="x", pod="p1"} |= "slow" |= "http://x"',
+      rest: 'status:500 level:error',
+      said: [
+        expect.stringContaining('whether status is a field'),
+        expect.stringContaining('whether level is a field'),
+        '“http://x” is searched for as text: it is an address or a path.',
+      ],
+      waits: false,
+    });
   });
 });

@@ -198,6 +198,9 @@ the unfiltered list neither loads nor protects, and its input is off.
 With `compact` (`LogLinesCard` under 700 px) the toolbar is two rows: Show and Display, then Filter lines. The order and Wrap lines are the first items of
 Display. In Patterns Sort is beside Show, and Baseline below. Board panels keep the one toolbar.
 
+A row is the level and the short time (`shortLogTime`) over two rows of its text, or all of it with Wrap lines (`compactRow.ts`). Such rows are measured, as wrapped ones are. A pattern has its
+numbers and chart over two rows of its text, 68 px in all.
+
 ### Filter lines (#288)
 
 The toolbar's first control is **Filter lines** (`logs/LogFilterField.tsx`): a react-aria

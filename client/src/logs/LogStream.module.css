@@ -622,3 +622,51 @@
     color: LinkText;
   }
 }
+
+/* On a phone: the level and the time, and under them the text over the whole width (`compactRow.ts`). */
+.root[data-compact] .row,
+.root[data-compact] .rowLine {
+  flex-wrap: wrap;
+}
+
+.root[data-compact] .row {
+  width: 100%;
+  padding-block: var(--space-1);
+}
+
+.root[data-compact] .rowOpen {
+  flex-wrap: nowrap;
+}
+
+.root[data-compact] :is(.gutter, .slot, .ts) {
+  height: var(--size-log-tree-row);
+  line-height: var(--size-log-tree-row);
+}
+
+.root[data-compact] .tag {
+  margin-block: calc((var(--size-log-tree-row) - var(--size-log-tag)) / 2);
+}
+
+.root[data-compact] .slot {
+  order: 1;
+  margin-inline-start: auto;
+}
+
+.root[data-compact] .labels {
+  max-width: 50%;
+  line-height: var(--size-log-tree-row);
+}
+
+.root[data-compact] .line {
+  flex: 0 0 100%;
+  order: 2;
+  line-height: var(--line-height-normal);
+}
+
+.root[data-compact='cut'] .row:not([data-pretty]) .line {
+  display: -webkit-box;
+  max-height: none;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

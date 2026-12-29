@@ -46,7 +46,7 @@
 .find {
   position: relative;
   display: block;
-  max-width: calc(var(--space-16) * 5);
+  flex: 0 1 calc(var(--space-16) * 5);
 }
 
 .find > span:first-child {
@@ -75,7 +75,7 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--space-16) * 4), 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--space-16) * 4.5), 100%), 1fr));
   gap: var(--space-1) var(--space-2);
   margin: 0;
   padding: 0;
@@ -89,11 +89,12 @@
 
 /* A name that is cut shows whole under the pointer and the focus, over the row below. */
 .place {
-  display: block;
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
   width: 100%;
   min-height: 100%;
   padding: var(--space-1) var(--space-3);
-  overflow: hidden;
   border: 0;
   border-radius: var(--radius);
   background: var(--segment-track);
@@ -101,8 +102,6 @@
   font: inherit;
   font-weight: var(--font-weight-medium);
   text-align: start;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--motion-hover) var(--motion-easing-out);
 }
@@ -116,8 +115,16 @@
 .place:focus-visible {
   position: relative;
   z-index: 1;
+}
+
+.place:is(:hover, :focus-visible) .name {
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+.place:is(:hover, :focus-visible) .counts,
+.place:is(:hover, :focus-visible) .errors {
+  color: inherit;
 }
 
 .place:focus-visible {
@@ -125,6 +132,59 @@
   color: var(--text-on-accent);
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: var(--size-focus-offset);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.counts {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+:global(:where(:root[data-motion='full'])) .counts {
+  animation: come var(--motion-standard) var(--motion-easing-out);
+}
+
+@keyframes come {
+  from {
+    opacity: 0;
+  }
+}
+
+.errors {
+  color: var(--text);
+}
+
+.errors i {
+  display: inline-block;
+  width: calc(var(--space-1) * 1.5);
+  height: calc(var(--space-1) * 1.5);
+  margin-inline-end: var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--level-error);
+}
+
+.over {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  min-height: var(--size-control);
+}
+
+.key {
+  margin-inline-start: auto;
+  font-size: var(--font-size-sm);
 }
 
 .ghost {
@@ -247,7 +307,7 @@
 
 @media (width < 480px) {
   .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .grid li {

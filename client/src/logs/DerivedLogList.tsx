@@ -37,6 +37,7 @@ import { rowStep, logRowMatch, logTarget, prettyAttr, selectingIn, tailSentinel 
 import type { LogPager, LogPagerState } from './logPager';
 import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
 import type { FrameSample } from './useLogScroll';
+import { compactRowPx } from './compactRow';
 import { useLogWindow, type LogView } from './useLogWindow';
 import type { RowHeights } from './viewport';
 import styles from './LogStream.module.css';
@@ -100,6 +101,8 @@ export interface DerivedLogListProps {
   /** The list's accessible name. */
   readonly label: string;
   readonly wrap: boolean;
+  /** On a phone (`compactRow.ts`): the text whole, or cut to two rows. */
+  readonly compact?: 'whole' | 'cut' | null;
   /** Prettify JSON (T26-009): JSON rows show their printed text and are measured. */
   readonly prettify: boolean;
   /** The unfiltered list's columns per line (its wrap estimate). */
@@ -136,6 +139,7 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
     anchorOrd,
     label,
     wrap,
+    compact = null,
     prettify,
     perLine,
     tz,
@@ -176,12 +180,26 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
         // prettified row is estimated from its printed lines (T26-009) and measured.
         const tree = expand.isOpen(o) ? treeExtraPx(expand, pager, buffer.rowAt(o)) : 0;
         const gap = seq.gapBefore(i) > 0 ? GAP_PX : 0;
-        return ROW_PX * buffer.lineRowsAt(o, wrap, prettify, perLine) + tree + gap;
+        const lines = buffer.lineRowsAt(o, wrap, prettify, perLine);
+        const whole = compact === 'whole' || (prettify && buffer.prettyLinesAt(o) > 0);
+        return (compact === null ? ROW_PX * lines : compactRowPx(lines, whole)) + tree + gap;
       },
     }),
     // `seq` keeps its identity while rows are only appended (`DedupeIndex.view`).
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `expandVersion`: a row opened or closed
-    [shown, wrap, prettify, buffer, seq, perLine, expand, pager, stages.context, expandVersion],
+    [
+      shown,
+      wrap,
+      compact,
+      prettify,
+      buffer,
+      seq,
+      perLine,
+      expand,
+      pager,
+      stages.context,
+      expandVersion,
+    ],
   );
   const ordAt = useCallback(
     (i: number): number | 'tail' => (i >= shown ? 'tail' : seq.ordAt(i)),
@@ -199,7 +217,7 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
     heights,
     ordAt,
     measured: wrap || prettify,
-    measureKey: `${String(wrap)}|${String(prettify)}|${String(perLine)}`,
+    measureKey: `${String(wrap)}${compact ?? ''}|${String(prettify)}|${String(perLine)}`,
     enabled,
     onView: onWindowView,
     ...(onFrame === undefined ? {} : { onFrame }),
@@ -488,7 +506,8 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
           prettify={prettify}
           dupes={seq.countAt(index)}
           dupesSimilar={dedupe !== 'exact'}
-          nested={wrap || prettyMark === 'long'}
+          nested={(wrap && compact !== 'cut') || prettyMark === 'long'}
+          {...(compact === null ? {} : { rangeMs: pager.input.toMs - pager.input.fromMs })}
         />
       </div>
     );

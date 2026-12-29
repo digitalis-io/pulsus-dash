@@ -8,7 +8,8 @@ The tenant in the address chooses the data source. The time range, the auto-refr
 ## Start: where to look
 
 Without a query the page asks **Where do you want to look?** and lists the services that have logs in the time range. Click one. Or type its name into **Find a
-service** and press Enter.
+service** and press Enter. A moment after the names come the errors (with a red mark) and the lines of each. A service without numbers has too many log streams to
+count, or the time range is longer than a day.
 
 ## The search box
 
@@ -38,12 +39,12 @@ Each part of the query is a **chip** beside the box. Click a chip to turn it int
 The LogQL **text** is always below. It is the same query: what you click changes the text, and that part lights up for a moment, which is a good way to learn the
 language. What you type changes the chips. A part that the page can't read is a chip "written by hand" and stays as it is.
 
-- **Undo** takes back the last change, whether you clicked or typed it. So do **Ctrl+Z** (**⌘Z** on macOS) outside a text field, and the browser's **Back**.
-  **Ctrl+Shift+Z** does it again.
+- **Undo** takes back the last change of the query, whether you clicked or typed it. So does **Ctrl+Z** (**⌘Z** on macOS) outside a text field; **Ctrl+Shift+Z** does it again.
+  They change the query only: the time, the order and Wrap lines stay, and you stay on the page. The browser's **Back** goes back through all of it.
 - With the box empty, **Backspace** goes to the chips. There **←** and **→** move, and **Backspace** takes one away.
 - One label has to stay: the database takes no query without one.
 - The **link** button copies a link with the time fixed, so others see the same lines.
-- **Create alert** opens a new alert rule with this query. If the query lists lines, the rule counts them over 5 minutes.
+- **Create alert** opens a new alert rule with this query. If the query lists lines, the rule counts them over 5 minutes. If they can't be counted, the page says why.
 
 ## The fields
 
@@ -54,8 +55,12 @@ of lines.
   field.
 - **Mind what the numbers are.** "Estimates, from 1,000 of 48,210 lines" means that 1,000 lines were looked at, and the numbers are what that means for all. They are
   rounded, and a rare value can be missing. "Counted in all 816 lines" means they are exact. The levels are always counted in all lines where that is possible.
+  Numbers of the query before are dimmed until the new ones are there. The counts of the level, and of a field you have opened, leave out what the query asks of that same
+  field, so that you can choose another value; the page says so there.
 - **Click a field's name** to count it in all lines and see up to 50 values. If there are too many lines to count, the page says so.
-- **Numbers** with many values have a range instead: fill in one end or both, then **Only**.
+- **Numbers** with many values have a range instead: fill in one end or both, then **Only**. The ends are those of the query.
+- **A long name** is cut in the middle. The whole of it shows under the pointer and the focus.
+- **Over more than 31 days** the fields are those of the last 31, and the page says so.
 - **Fields such as ids**, where nearly every line has its own value, have no list. "Type request_id: to find one" puts the name into the box.
 - **Find a field** searches all of them. **More fields** opens the rest: those in few lines, and those with a single value.
 - **By keyboard**, Tab goes to the list, the arrows move, **O** is Only and **X** is Not.
@@ -83,7 +88,8 @@ Letters do nothing of this while you type in a field.
 |---|---|
 | Grey rows | It is being read |
 | "Still reading, 12 seconds so far" | Wait, choose **Last 15 minutes**, or **Stop**. The lines from before stay, dimmed |
-| "That is too much to read at once" | The query covers more than 100,000 streams. A shorter time doesn't help: choose one of the services listed |
+| "That is too much to read at once" | The query covers more than 100,000 streams. A shorter time doesn't help: choose one of the services listed. In a query that counts, name one in the text |
+| "of the query before", beside the volume | The new volume could not be read; the bars are the old ones |
 | "That took too much to read" | Choose a shorter time or **Errors only** |
 | "No lines match" | The page looks for the filter that leaves no lines, from the last to the first (four at most), and says how many lines there are without it, with a button to remove it. If taking away one doesn't help, choose a longer time |
 | "This query can't be read" | The text has an error: it is underlined, and said below. If only the closing bracket is missing, a button adds it |
@@ -142,7 +148,8 @@ while you zoom out, steps can be too narrow to draw: each bar then adds up sever
 
 The **Log lines** card lists the lines, **newest first** by default.
 
-- **On a phone** the order and **Wrap lines** are in **Display**, the sliders button.
+- **On a phone** the order and **Wrap lines** are in **Display**, the sliders button. A line shows its level and time (with the day when the range is longer than one), and two
+  rows of its text; with **Wrap lines** all of it. A pattern has two rows of its own under its numbers.
 - **Order**: **Newest first** or **Oldest first**. Changing it runs the query again in that order.
 - **Wrap lines** wraps long lines onto several rows. It changes nothing that is loaded.
 - **Filter lines** narrows the list, as you type, to the loaded lines that contain the text. Case is

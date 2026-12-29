@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LogField, LogFieldsResult, LogSample } from '../../api/logFields';
 import { chipsOf } from '../../editor/lang/logql/chips';
-import { countText, findFields, railOf, shortCount, shownCount } from './rail';
+import { countText, findFields, railOf, shortCount, shownCount, endsOf, inTwo } from './rail';
 
 const sample = (o: Partial<LogSample> = {}): LogSample => ({
   lines: 1000,
@@ -150,5 +150,21 @@ describe('unit:log-page rail', () => {
     expect(shownCount(2, unknown)).toEqual({ kind: 'share', text: '<1%' });
     expect([9999, 48_210, 1_500_000].map(shortCount)).toEqual(['9,999', '48.2k', '1.5M']);
     expect(countText(48_210)).toBe('48,210');
+  });
+
+  it('reads the ends of a range as the query compares them', () => {
+    expect(endsOf('{a="1"} | json | took>100 and took<=2.5s | size<10KB', 'took')).toEqual({
+      from: { op: '>', value: '100' },
+      to: { op: '<=', value: '2.5s' },
+    });
+    expect(endsOf('{a="1"} | took="5"', 'took')).toEqual({ from: null, to: null });
+  });
+
+  it('cuts long names before their ends', () => {
+    expect(inTwo('checkout')).toBeNull();
+    expect(inTwo('traefik-agents-7bfbf8f66c-x2k9p')).toEqual([
+      'traefik-agents-7bfbf8f6',
+      '6c-x2k9p',
+    ]);
   });
 });

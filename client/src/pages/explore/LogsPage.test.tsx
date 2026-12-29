@@ -90,7 +90,7 @@ async function opened(q: string, o: { url?: string; now?: () => number } = {}) {
 }
 
 describe('unit:logs-page', () => {
-  it('LP1 no q: places to look in, no log request, Run enabled once loaded', async () => {
+  it('LP1 no q: places to look in, no lines read, Run enabled once loaded', async () => {
     const s = scriptedLogsPageApi();
     openLogs(logsUrl(), { api: s.api });
     const run = await ready();
@@ -100,7 +100,10 @@ describe('unit:logs-page', () => {
     expect(await screen.findByRole('button', { name: 'stub' })).toBeInTheDocument();
     expect(run).toBeEnabled();
     await flush();
-    expect(s.logs).toHaveLength(0);
+    // Only the lines and errors of the places are counted.
+    expect(s.logs.map((l) => l.req.query)).toEqual([
+      'sum by (service_name, level, detected_level) (count_over_time({service_name=~"stub"}[$__interval]))',
+    ]);
     expect(s.volume).toHaveLength(0);
   });
 

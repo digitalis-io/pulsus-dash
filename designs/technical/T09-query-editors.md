@@ -843,4 +843,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.23-rc | 2026-11-27 | #303: §4.6 rate window `w = max(step + S, 4 × S)`, replacing `max(4 × step, step + S, 4 × S)` (T07-003 v1) |
 | 1.24-rc | 2026-12-01 | Owner decision: §4.3 (T09-004) size in the board panel editor: 3 lines at least, grows to 40 % of the column, soft-wraps, resizable |
 | 1.25-rc | 2026-12-29 | New §4.10, T09-018 and T09-019: the reader for log queries, edits by click and the search box; Satisfies row SRF-081 |
-| 1.26-rc | 2026-12-29 | §4.10 the page: a click edits the typed text, Undo and Back, four reads at once; T09-018 fields that share a label's name; T09-019 what `level` stands for, and a slash that begins the box |
+| 1.26-rc | 2026-12-29 | §4.10 the page: a click edits the typed text, Undo and Back, four reads at once; T09-018 fields that share a label's name; T09-019 what `level` stands for, and a slash that begins the box; Undo has its own list; what is typed after Run stays |

@@ -26,6 +26,7 @@ import {
   logField,
   page,
   rowsOf,
+  seriesAnswer,
   setDraft,
   textbox,
   volumeAnswer,
@@ -433,5 +434,35 @@ describe('unit:log-page truth: long names', () => {
     const button = rowOf(new RegExp(`^pod ?${long}`));
     expect(button.querySelector('[data-end]')?.textContent).toBe('4c-5gtn6');
     expect(button.closest('[role="row"]')?.querySelector('[data-whole]')?.textContent).toBe(long);
+  });
+});
+
+describe('unit:log-page truth: the places of the start', () => {
+  it('get their errors and lines after their names, and none where they aren’t known', async () => {
+    const s = await open(undefined);
+    expect(await screen.findByRole('button', { name: 'shop' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(1);
+    });
+    const answered = seriesAnswer([5, 1200, 34]);
+    const [frame] = answered.series;
+    if (frame === undefined) throw new Error('no series');
+    await s.logs[0]?.resolve({
+      ...answered,
+      series: [
+        { ...frame, labels: { app: 'shop', level: 'info' } },
+        { ...frame, labels: { app: 'shop', level: 'error' }, values: Float64Array.of(9, 0, 16) },
+      ],
+    });
+    expect(screen.getByRole('button', { name: /^shop ?, 16 errors, 1,250 lines$/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'a' })).toBeInTheDocument();
+    expect(screen.getByText('Errors and lines in this time range')).toBeInTheDocument();
+  });
+
+  it('aren’t counted over more than a day', async () => {
+    const s = await open(undefined, false, 'from=now-2d&to=now&refresh=off');
+    expect(await screen.findByRole('button', { name: 'shop' })).toBeInTheDocument();
+    await flush();
+    expect(s.logs).toHaveLength(0);
   });
 });

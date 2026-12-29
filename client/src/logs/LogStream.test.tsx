@@ -204,6 +204,20 @@ describe('unit:log-stream', () => {
     expect(props.onDirectionChange).toHaveBeenCalledExactlyOnceWith('forward');
   });
 
+  it('L4c on a phone a row is the short time over its text, cut to two rows unless it wraps', async () => {
+    const { pager } = await synthPager(1);
+    const { rerenderWith } = mount({ pager, compact: true });
+    const root = () => document.querySelector('[data-log-stream]');
+    expect(root()).toHaveAttribute('data-compact', 'cut');
+    const row = () => document.querySelector('[data-log-row]');
+    expect(row()?.textContent).toMatch(/\d\d:\d\d:\d\d(?!\.)/);
+    expect(row()?.textContent).not.toMatch(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}/);
+    // Its height isn't known before: it is measured.
+    expect(row()).toHaveAttribute('data-log-measure');
+    rerenderWith({ wrap: true });
+    expect(root()).toHaveAttribute('data-compact', 'whole');
+  });
+
   it('L5 virtualised: at most 42 rows of 10 000 mounted', async () => {
     const { pager } = await synthPager(10);
     mount({ pager });

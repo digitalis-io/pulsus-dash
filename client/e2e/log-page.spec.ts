@@ -31,12 +31,13 @@ test.describe('e2e:log-page', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, '/t/demo/query/logql');
     const place = page.locator('[data-log-places] li button').first();
+    const name = place.locator('span').first();
     await expect(place).toBeVisible();
     const long = 'a-service-with-a-name-that-is-far-too-long-for-its-column';
-    await place.evaluate((e, name) => {
-      e.textContent = name;
+    await name.evaluate((e, long) => {
+      e.textContent = long;
     }, long);
-    const fits = () => place.evaluate((e) => e.scrollWidth <= e.clientWidth);
+    const fits = () => name.evaluate((e) => e.scrollWidth <= e.clientWidth);
     // The card's own height: the focus may scroll the page, and the name lies over what is below.
     const height = () => page.locator('[data-log-places]').evaluate((e) => e.clientHeight);
     const before = await height();

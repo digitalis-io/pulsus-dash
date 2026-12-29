@@ -251,7 +251,8 @@ whose menu holds checkbox items **Minimap** and **Prettify JSON**. Both are cont
 `vis.options.minimap` and `vis.options.prettify` (§5.3) and keeps a viewer's change for the session,
 as for wrap (#298); the panel editor's log display gains **Show minimap** and **Prettify JSON**,
 writing only values that differ from the defaults. On Query › LogQL narrower than 700 px the toolbar is two rows, Show and
-Display over Filter lines, and the order and Wrap lines are the menu's first items.
+Display over Filter lines, and the order and Wrap lines are the menu's first items. A row there is the level and the time over two
+rows of its text, measured; a pattern has its numbers over two rows of its text.
 
 #### T26-011 — Budget
 **MUST** — The error prefix array and the pretty-line count are made in the buffer's existing accept

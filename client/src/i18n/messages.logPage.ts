@@ -131,6 +131,9 @@ export const logPageMessages = {
   'place.refused.text':
     'The query covers more than 100,000 log streams, the most that is read at once. A shorter time doesn’t help. Change the part in braces in its text, so that it names a service or another label, such as {example}.',
   'place.refused.edit': 'Go to the text',
+  'place.counts': 'Errors and lines in this time range',
+  'place.count': ', {lines} lines',
+  'place.count.errors': ', {errors} errors, {lines} lines',
   'place.find': 'Find a {label}',
   'place.list': 'Values of {label}',
   'place.none': 'No {label} matches “{q}”',

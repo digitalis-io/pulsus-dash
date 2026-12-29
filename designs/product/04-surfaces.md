@@ -679,7 +679,8 @@ the chips, and what the page can't read stays as written and shows as "written b
 - A name that is no field but like one MUST get the nearest names and no filter: "There is no field statuscode. Did you mean status?"
 - Every word MUST be in the query, or the page MUST say why it isn't.
 
-- Undo MUST step through clicks and edits alike, and each MUST be a step for the browser's Back. The part of the text that a click changed MUST light up for a moment.
+- A number MUST belong to the query and time that show, be marked as from before, or not be there.
+- Undo MUST step through clicks and edits alike, change the query alone and never leave the page; each MUST be a step for the browser's Back. The part of the text that a click changed MUST light up for a moment.
 - A query that can't be answered MUST offer some that can: places to look in when it covers too many streams (a shorter time doesn't help then), a shorter time when it reads
   too much, the query without the filter that leaves no lines when nothing matches, or a longer time when none alone does.
 

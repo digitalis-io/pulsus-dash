@@ -414,6 +414,8 @@ export function RowBody(props: {
   readonly dupesSimilar?: boolean;
   /** The line scrolls inside its row (wrap, or a long printed row): `data-log-nested`. */
   readonly nested?: boolean;
+  /** On a phone: the time is short, as long as the range needs. */
+  readonly rangeMs?: number;
 }): JSX.Element {
   const { x, pager, row, tz, match, mute, level, rowLabels, prettify, dupes, dupesSimilar } = props;
   const printed = prettify ? prettyOf(pager, row.ord, row.line) : null;
@@ -429,6 +431,7 @@ export function RowBody(props: {
       {...(printed === null ? {} : { text: printed })}
       {...(dupes === undefined ? {} : { dupes, dupesSimilar: dupesSimilar ?? false })}
       nested={props.nested ?? false}
+      {...(props.rangeMs === undefined ? {} : { rangeMs: props.rangeMs })}
     />
   );
   const tree = openTree(x, pager, row);

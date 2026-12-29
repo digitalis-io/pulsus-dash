@@ -10,6 +10,7 @@ import { t } from '../i18n/t';
 import type { InspectorTarget, Selection } from '../inspector/types';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
+import { shortLogTime } from './compactRow';
 import type { LogRow } from './logBuffer';
 import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
 import type { LogPager, LogPagerState } from './logPager';
@@ -155,9 +156,12 @@ export function LogRowContent(props: {
   /** The line can scroll inside its row (wrapped, or printed past 100 lines): it takes the wheel
    *  and drags first (`data-log-nested`, T26-062). */
   readonly nested?: boolean;
+  /** On a phone: the range the time is of, for a short one. */
+  readonly rangeMs?: number;
 }): JSX.Element {
   const { row, tz, match, mute, rowLabels } = props;
   const level = LOG_LEVELS[row.level] ?? 'unknown';
+  const time = formatLogTime(Number(row.tsNs / 1_000_000n), tz);
   return (
     <>
       {match && <span className={cx(styles['srOnly'])}>{t('inspector.selected')}</span>}
@@ -172,7 +176,9 @@ export function LogRowContent(props: {
         <span className={cx(styles['srOnly'])}>{t(LEVEL_NAME[level])}</span>
       )}
       {props.slot}
-      <span className={cx(styles['ts'])}>{formatLogTime(Number(row.tsNs / 1_000_000n), tz)}</span>
+      <span className={cx(styles['ts'])}>
+        {props.rangeMs === undefined ? time : shortLogTime(time, props.rangeMs)}
+      </span>
       {props.dupes !== undefined && props.dupes > 1 && (
         <DupesBadge n={props.dupes} similar={props.dupesSimilar ?? false} />
       )}

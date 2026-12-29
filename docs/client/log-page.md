@@ -12,6 +12,7 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | Module | What it does |
 |---|---|
 | `explore/logs/useLogQuery.ts` | `apply(edits)`, `run(text)`, `undo()`, `redo()` over the draft and the address |
+| `explore/logs/steps.ts` | The queries that ran, for Undo and Redo |
 | `explore/logs/draft.ts` | The typed text outside React's state: a key re-renders only what shows it |
 | `explore/logs/planBox.ts` | What Enter in the box does: the edits, what stays in the box, what is said |
 | `explore/logs/suggest.ts` | The word at the caret and what fits it |
@@ -19,6 +20,7 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | `explore/logs/choices.ts` | Places to look in, the filter in the way, a longer range, a missing bracket |
 | `explore/logs/useLogFields.ts` | The reads of fields, values and labels |
 | `explore/logs/readGate.ts` | At most four reads at once |
+| `explore/logs/placeCounts.ts` | Lines and errors of the places at the start |
 | `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
 | `logs/useKeptPager.ts` | The lines before, until the new ones are there |
 | `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LogFieldsRail`, `FieldsSheet`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
@@ -36,8 +38,12 @@ load or a board.
 
 A refusal changes nothing and is said under the text (`no.*` in the messages).
 
-**Undo** outside a text field, or in the empty box: a text that was typed and never run goes first. Then, if the entry is a step, it is the browser's Back.
-Otherwise, for example after a change of the time range, the query before is pushed and the time stays. Redo pushes what was undone.
+**Undo** outside a text field, or in the empty box: a text that was typed and never run goes first. Then it goes through the page's own list of queries (`Steps`), and changes the query
+alone: the time, the order and Wrap lines stay, and it never leaves the page. The list knows at once where it is, so keys pressed in one go are steps too. Each step is an entry of the
+history as well. The browser's Back and Forward are the browser's; where they lead to the query before or after, the list follows.
+
+**What is typed after Run stays,** also before the address has the text that ran: `QueryEditorHost` and `QueryFallback` don't put a text in place that was run there, here, on
+Query › PromQL and in the panel editor. The draft follows the address only when that changed from outside the page.
 
 **Keys** without a field in focus: `/` the box, `j` and `k` the lines (then the list's own, `rowStep`), `a` an alert.
 
@@ -63,6 +69,10 @@ Otherwise, for example after a change of the time range, the query before is pus
   are, shares are shown instead. When every line was read, the counts are exact.
 - **An opened field is counted in all lines,** of the query without what it asks of this field, so that other values can be chosen. If it can't be counted the reason is said, and
   the estimates stay.
+- **The values of a field have a sample of their own** (`LogFieldValuesResult.sample`): they are asked for without the field's own filter, so they are about other lines than the page's.
+  `lines: null` means that all were counted, and nobody knows how many they are.
+- **What answers another question is marked:** `old` of `useLogFields`, `useFieldValues` and `useLogsVolume`, whatever comes of the new read. A refresh asks the same question.
+- At most the last 31 days are asked for (`isCut`), as the server takes no more.
 - The fields are one grid with one stop for Tab. Arrows, Home and End move; `o` is Only, `x` is Not.
 - Under 1,000 px they are a sheet from the bottom (`useNarrow`).
 
@@ -75,6 +85,7 @@ Otherwise, for example after a change of the time range, the query before is pus
 | Fields | Once the lines are there | 1 |
 | Values of the level, of an opened or typed field | With the fields; on opening; on typing `field:` | 2 |
 | Names and values of labels | Once a visit and range; for the places and the box | 2 |
+| Lines and errors of the places (`logql/range`, one query) | At the start, up to a day, kept a minute. Refused for too many streams, the names are halved until those too big on their own are found, 16 reads at most, one at a time | 0 |
 | Lines without one of the filters (`fields`) | When nothing was found: one after the other from the last, four at most, until there are lines | 1 |
 
 - **`ReadGate` lets four run at once.** The others wait by rank. A read that is cancelled gives its place back at once, and never starts if it was still waiting. Reads of alerts
@@ -94,7 +105,9 @@ Otherwise, for example after a change of the time range, the query before is pus
 | Too much for other reasons, or too late | A shorter time, errors only, or again |
 | No lines | `inTheWay` looks for the filter that leaves none: how many lines there are without it, and a button for that. When none alone does, a longer range is the main button. The buttons come with the answer, so none changes under the pointer |
 | An error in the text | Underlined and said below; "Add the closing bracket" when that is it. Lines from before stay |
-| No query | The same places as above |
+| No query | The same places as above, with their errors and lines |
+| Too many streams, in a query that a click can't change | What to change in its text, and no places (`takesPlace`) |
+| Stopped or failed on the first read | No grey rows, and nothing says that it is read |
 
 **An alert** made here from a query that lists lines counts them over 5 minutes ([`countQuery`](log-queries.md#when-the-numbers-differ)).
 
@@ -103,6 +116,8 @@ Otherwise, for example after a change of the time range, the query before is pus
 | Gate | |
 |---|---|
 | `unit:log-page` | `explore/logs/*.test.ts`, `logs/lineField.test.ts`, `pages/explore/LogsPage.query.test.tsx` |
+| `unit:log-page truth` | `pages/explore/LogsPage.truth.test.tsx`: whose numbers show, Undo, nothing typed is lost, buttons that work |
+| `unit:editor-typed-on` | `editor/typedOn.test.tsx` |
 | `unit:log-fields-page` | `api/http/logFields.test.ts` |
 | `unit:logs-page` | `pages/explore/LogsPage*.test.tsx`: the run, the address, the cards |
 | `e2e:log-page` | `e2e/log-page.spec.ts`: the lit change, nothing moves, axe in both themes, the sheet on a phone |

@@ -45,6 +45,7 @@ import { useListAnnouncer } from '../widgets/lists/announce';
 import { expandOf } from './expand';
 import type { ContextLines } from './context';
 import { matchSequence, type DedupeMode } from './dedupe';
+import { compactRowPx } from './compactRow';
 import { DerivedLogList, type DerivedLogListHandle } from './DerivedLogList';
 import { lineRowsOf, type LogRow } from './logBuffer';
 import { LogToolbar } from './LogToolbar';
@@ -173,7 +174,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const {
     pager,
     label,
-    wrap,
+    wrap: wrapLines,
     rowLabels = NO_LABELS,
     level: levelDisplay = 'tag',
     onWrapChange,
@@ -199,6 +200,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     onFrame,
     onInspect,
   } = props;
+  // On a phone every row wraps; without Wrap lines two rows of the text show.
+  const wrap = wrapLines || compact;
   const selection = useSelection();
   /** The ordinal of the focused row: when its slot shows another row, focus goes to the viewport
    *  (T25 §4.2). */
@@ -223,6 +226,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const filterDone = filter?.index.complete ?? false;
   const heldCount = filter?.held ?? 0;
   const buffer = pager.buffer;
+  const rangeMs = pager.input.toMs - pager.input.fromMs;
   const minimapRef = useRef<LogMinimapHandle | null>(null);
   const scrollbarRef = useRef<LogScrollbarHandle | null>(null);
   const derivedRef = useRef<DerivedLogListHandle | null>(null);
@@ -302,7 +306,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const estimates = useMemo(
     () => new RowEstimates(),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new cache whenever the estimate rule changes
-    [buffer, wrap, prettify, wrapEstimate, perLine],
+    [buffer, wrap, wrapLines, compact, prettify, wrapEstimate, perLine],
   );
   /** The pager's open rows (T26-007), shared with the derived list; a change re-renders. */
   const expand = expandOf(pager);
@@ -323,11 +327,14 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
       const row = buffer.rowAt(ord);
       if (row === null) return ROW_PX;
       const pretty = prettify ? buffer.prettyLinesAt(ord) : 0;
-      const px = ROW_PX * lineRowsOf(row, pretty, true, perLine) + treeExtraPx(expand, pager, row);
+      const lines = lineRowsOf(row, pretty, true, perLine);
+      const px =
+        (compact ? compactRowPx(lines, wrapLines || pretty > 0) : ROW_PX * lines) +
+        treeExtraPx(expand, pager, row);
       estimates.set(ord, px);
       return px;
     },
-    [buffer, wrap, prettify, wrapEstimate, perLine, estimates, expand, pager],
+    [buffer, wrap, wrapLines, compact, prettify, wrapEstimate, perLine, estimates, expand, pager],
   );
 
   // The index space (T26-060): the head sentinel while earlier rows can load, every held row, then
@@ -394,7 +401,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     heights,
     ordAt,
     measured,
-    measureKey: `${String(run.n)}|${String(wrap)}|${String(prettify)}|${String(perLine)}|${wrapEstimate}`,
+    measureKey: `${String(run.n)}|${String(compact)}${String(wrapLines)}|${String(prettify)}|${String(perLine)}|${wrapEstimate}`,
     enabled,
     shift: held,
     onView: onPlainView,
@@ -773,7 +780,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           level={levelDisplay}
           rowLabels={rowLabels}
           prettify={prettify}
-          nested={wrap || prettyMark === 'long'}
+          nested={wrapLines || prettyMark === 'long'}
+          {...(compact ? { rangeMs } : {})}
         />
       </div>,
     );
@@ -784,6 +792,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     <div
       className={cx(styles['root'])}
       data-wrap={wrap ? 'true' : 'false'}
+      data-compact={compact ? (wrapLines ? 'whole' : 'cut') : undefined}
       data-log-stream=""
       data-empty={nothing ? '' : undefined}
     >
@@ -801,7 +810,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         scanning={filtering && !filterDone}
         direction={pager.input.direction}
         onDirectionChange={onDirectionChange}
-        wrap={wrap}
+        wrap={wrapLines}
         onWrapChange={onWrapChange}
         compact={compact}
         display={{
@@ -873,6 +882,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
               anchorOrd={stage.anchor}
               label={filtering ? t('logs.filter.listLabel', { label, q: filterText }) : label}
               wrap={wrap}
+              compact={!compact ? null : wrapLines ? 'whole' : 'cut'}
               prettify={prettify}
               perLine={perLine}
               tz={tz}
@@ -918,6 +928,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
             baseline={patternBaseline}
             sort={sort}
             fade={modeFade}
+            compact={compact}
           />
         )}
       </div>

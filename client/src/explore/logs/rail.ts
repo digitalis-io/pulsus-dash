@@ -175,7 +175,7 @@ const END = 8;
 
 /** A long value in two, the second to stay in sight; null for a short one. */
 export function inTwo(value: string): readonly [string, string] | null {
-  const all = [...value];
+  const all = Array.from(value);
   return all.length <= LONG ? null : [all.slice(0, -END).join(''), all.slice(-END).join('')];
 }
 
