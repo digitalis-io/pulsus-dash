@@ -6,12 +6,15 @@
  * the one of the `variables-*` transcripts. `e2e:board-variables-editor` (#300) defines the same
  * `node` variable on a board without variables in Edit mode, saves it, and reloads to "Node: All". A title with
  * `$node` shows what is picked (#888, SRF-080). All as the listed values (#888): a list of two nodes while the
- * metric has three shows two series; a list too long to send shows all three, and says so.
+ * metric has three shows two series; a list too long to send shows all three, and says so. A text variable (#888):
+ * what is typed is asked for once, on Enter, and an emptied one stays empty in the address, after a reload and in a
+ * copied link; on a phone, by keyboard alone and in both themes.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { BOARDS_API, deleteBoard, panelSpec } from './boardApi.ts';
 import { fakeRequests } from './fake.ts';
+import { axeSerious } from './helpers.ts';
 
 const FROM = '2026-01-01T00:00:00.000Z';
 const TO = '2026-01-01T01:00:00.000Z';
@@ -304,6 +307,147 @@ test.describe('e2e:board-variables (fake)', () => {
     ).toBeVisible();
     expect(await fakeRequests(request, { query: listed('!~".+"') })).toHaveLength(0);
   });
+
+  /** A board of two panels that use the text `q` and one that doesn't. */
+  const textBoard = async (request: APIRequestContext, name: string, more: object = {}) => {
+    const line = (id: string, title: string, text: string, y: number) =>
+      panelSpec({ id, title, text, grid: [0, y, 6, 6], vis: { kind: 'line' } });
+    const created = await request.post(BOARDS_API, {
+      data: {
+        spec: {
+          title: `V6 ${name} ${crypto.randomUUID()}`,
+          variables: [{ name: 'q', label: 'Search', kind: 'text', default: ['n1'], ...more }],
+          panels: [
+            line('p-1', 'Uptime of $q', nodeQuery('uptime', '$q'), 0),
+            line('p-2', 'Queries', nodeQuery('queries', '$q'), 6),
+            line('p-3', 'Up', 'sum(vars_up)', 12),
+          ],
+          sections: [],
+        },
+      },
+    });
+    expect(created.status()).toBe(201);
+    uid = ((await created.json()) as { uid: string }).uid;
+    return uid;
+  };
+  /** The panels' queries that the page asks for from now on, each with its values. */
+  const asked = (page: Page): string[] => {
+    const out: string[] = [];
+    page.on('request', (r) => {
+      if (!r.url().includes('/api/dash/v1/query/promql/range')) return;
+      const b = r.postDataJSON() as { query: string; vars?: unknown; step_ms: number };
+      // The store also reads around the view and at other steps: the view's own is 15 s.
+      if (b.step_ms === 15_000) out.push(`${b.query} ${JSON.stringify(b.vars ?? {})}`);
+    });
+    return out;
+  };
+
+  test('e2e:board-variables a text is asked for once, on Enter, and can be emptied (#888)', async ({
+    page,
+    request,
+    context,
+  }, info) => {
+    test.setTimeout(120_000);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const id = await textBoard(request, info.project.name);
+    const seen = asked(page);
+    await page.goto(boardUrl(id));
+    const field = page.getByRole('textbox', { name: 'Search' });
+    await expect(field).toHaveValue('n1');
+    await expect(panel(page, 'Uptime of n1').locator('[data-frame-ready="true"]')).toHaveCount(1);
+    await expect(panel(page, 'Up').locator('[data-frame-ready="true"]')).toHaveCount(1);
+    expect(
+      await fakeRequests(request, { query: nodeQuery('uptime', '(?-i:(?:n1))') }),
+    ).not.toHaveLength(0);
+
+    // Typing asks for nothing; Escape puts the text back.
+    const before = new Set(seen);
+    await field.fill('n2"} or vector(1) #');
+    await field.press('Escape');
+    await expect(field).toHaveValue('n1');
+    await field.fill('n2"} or vector(1) #');
+    await page.waitForTimeout(400);
+    expect(seen.filter((x) => !before.has(x))).toEqual([]);
+    await field.press('Enter');
+    await expect(page).toHaveURL(/[?&]var-q=n2%22%7D/);
+    await expect(
+      page.getByRole('heading', { name: 'Uptime of n2"} or vector(1) #', exact: true }),
+    ).toBeVisible();
+    // Each panel that uses it, and no other; what reaches the store is one matcher on that text.
+    const next = () => [...new Set(seen.filter((x) => !before.has(x)))].sort();
+    await expect.poll(next).toHaveLength(2);
+    for (const x of next()) expect(x).toContain('{"q":{"values":["n2\\"} or vector(1) #"]}}');
+    const sent = nodeQuery('uptime', '(?-i:(?:n2\\"\\\\} or vector\\\\(1\\\\) #))');
+    await expect
+      .poll(async () => (await fakeRequests(request, { query: sent })).length)
+      .not.toBe(0);
+
+    // The empty text is a value: it stays after a reload and in the link that is copied.
+    await page.getByRole('button', { name: 'Clear Search' }).click();
+    await expect(page).toHaveURL(/[?&]var-q=(&|$)/);
+    await expect(field).toBeFocused();
+    await page.reload();
+    await expect(field).toHaveValue('');
+    await expect(panel(page, 'Uptime of (empty)')).toBeVisible();
+    await page.getByRole('button', { name: 'Share' }).click();
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toMatch(/[?&]var-q=(&|$)/);
+    await page.goto(await page.evaluate(() => navigator.clipboard.readText()));
+    await expect(field).toHaveValue('');
+    // Without it in the address the default applies.
+    await page.goto(boardUrl(id));
+    await expect(field).toHaveValue('n1');
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`e2e:board-variables a text on a phone, by keyboard (${theme}, #888)`, async ({
+      page,
+      request,
+    }, info) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      await page.setViewportSize({ width: 390, height: 800 });
+      const id = await textBoard(request, info.project.name, { pattern: true });
+      await page.goto(boardUrl(id));
+      const field = page.getByRole('textbox', { name: 'Search' });
+      await expect(field).toHaveValue('n1');
+      const box = await page.locator('[data-text-variable="q"]').boundingBox();
+      const add = await page.getByRole('button', { name: 'Filter', exact: true }).boundingBox();
+      if (box === null || add === null) throw new Error('not drawn');
+      // A row of its own, inside the screen.
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      expect(box.width).toBeGreaterThan(300);
+      expect(add.y >= box.y + box.height || add.y + add.height <= box.y).toBe(true);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+
+      // An open bracket is not applied, and the field says why; Enter again when it is closed.
+      await field.focus();
+      await page.keyboard.press('End');
+      await page.keyboard.type('|(n2');
+      await page.keyboard.press('Enter');
+      await expect(field).toHaveAttribute('aria-invalid', 'true');
+      await expect(page.getByText('A ( or [ is not closed')).toBeVisible();
+      await expect(page).not.toHaveURL(/var-q=/);
+      expect(await axeSerious(page)).toEqual([]);
+      await page.keyboard.type(')');
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/[?&]var-q=n1%7C%28n2%29/);
+      // Clear is the next stop, and the focus comes back to the field.
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: 'Clear Search' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue('');
+      await expect(page).toHaveURL(/[?&]var-q=(&|$)/);
+      expect(await axeSerious(page)).toEqual([]);
+    });
+  }
 
   test('e2e:board-variables a refused list is asked for again (#826)', async ({
     page,
