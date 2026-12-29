@@ -138,6 +138,26 @@ test.describe('e2e:mappings-editor (fake)', () => {
     await expect(panel(page, 'Services')).toContainText('1 failing');
   });
 
+  test('something half typed: Done asks once', async ({ page, request }, info) => {
+    test.setTimeout(90_000);
+    await answerValues(page);
+    uid = await createBoard(request, `MD ${info.project.name} ${crypto.randomUUID()}`, [STAT]);
+    await page.goto(boardUrl(uid));
+    const editor = await openEditor(page, 'Services');
+    const section = editor.locator('[data-mappings-section]');
+    await section.getByRole('textbox', { name: 'When' }).fill('80%');
+    await section.getByRole('textbox', { name: 'Show' }).fill('Overloaded');
+    // Folded, too: it opens for the question.
+    await section.getByRole('button', { name: 'Mappings', exact: true }).click();
+    await expect(section.getByRole('textbox')).toHaveCount(0);
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(section.getByRole('textbox', { name: 'When' })).toBeFocused();
+    await expect(section).toContainText('Close again to drop it.');
+    await axe(page, '[data-mappings-section]');
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+  });
+
   test('a table column, from its header', async ({ page, request }, info) => {
     test.setTimeout(90_000);
     await answerValues(page);
@@ -189,6 +209,17 @@ test.describe('e2e:mappings-editor (fake)', () => {
       await page.getByRole('menuitem', { name: 'Remove' }).tap();
       await section.getByRole('button', { name: 'Undo' }).tap();
       await expect(row).toHaveAccessibleName('Mapping 1, 0 shows DOWN, Failing');
+      // Its fields, the states, and the other colours with the name of the chosen one: three lines.
+      const lines = await row.evaluate((el) => {
+        const tops = [...el.querySelectorAll('input:not([type=radio]), label, [data-choice]')].map(
+          (x) => {
+            const r = x.getBoundingClientRect();
+            return Math.round((r.top + r.bottom) / 2 / 12);
+          },
+        );
+        return new Set(tops).size;
+      });
+      expect(lines).toBe(3);
       const small = await section.evaluate(
         (el) =>
           [...el.querySelectorAll('[data-mapping] :is(input:not([type=radio]), button, label)')]

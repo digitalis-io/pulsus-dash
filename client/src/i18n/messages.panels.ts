@@ -166,6 +166,15 @@ export const panelMessages = {
   'mappings.bad.when': 'Enter a number, a range such as 1 to 5, or >= 80.',
   'mappings.bad.whenTexts':
     'Enter a number, a range such as 1 to 5, >= 80, a text or a /pattern/. In quotes everything is a text: "80".',
+  'mappings.bad.whenOnlyTexts':
+    'Enter a text, a /pattern/ or "" for an empty cell. In quotes everything is a text: "/a/".',
+  'mappings.bad.range':
+    'A range takes no text. Write "{text}" in quotes for this text, or a pattern such as /5\\d\\d/.',
+  'mappings.bad.zeros': 'Write the number without zeros in front: {number}.',
+  'mappings.bad.zerosText': 'For the text, "{text}".',
+  'mappings.bad.full': 'There are {n} mappings already. Remove one to store this.',
+  'mappings.bad.ranges': 'This column has texts. A range takes nothing here.',
+  'mappings.closing': 'Close again to drop it.',
   'mappings.bad.nothing': 'Give it a text or a colour.',
   'mappings.bad.long': 'Use at most {n} characters.',
   'mappings.bad.texts': 'Only the labels of a table have texts. This row takes nothing here.',
@@ -177,6 +186,7 @@ export const panelMessages = {
   'mappings.mean':
     'The panel shows the mean. A value between {a} and {b} is in no row and shows as a number.',
   'mappings.gap': 'Nothing takes values between {a} and {b}.',
+  'mappings.gapAt': 'Nothing takes {a}.',
   'mappings.line': 'Colours don’t show on a time chart.',
   'mappings.gauge': 'A gauge shows states only, so the other colours are off.',
   'mappings.bullet': 'A bullet shows states only, so the other colours are off.',

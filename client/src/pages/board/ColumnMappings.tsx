@@ -29,6 +29,7 @@ export function ColumnMappings(p: ColumnMappingsProps): JSX.Element {
   const { vis, column, own, model, errorOf, readOnly, onCommit } = p;
   const root = useRef<HTMLDivElement>(null);
   const number = column.type === 'number';
+  const reads = useMemo(() => (number ? readsOf(vis, column) : null), [number, vis, column]);
   const inherited = useMemo(
     () => mapsElsewhere(vis, othersOf(vis.fields, column), [column]),
     [vis, column],
@@ -52,9 +53,9 @@ export function ColumnMappings(p: ColumnMappingsProps): JSX.Element {
         kind="table"
         at="column"
         value={own.mappings}
-        texts={!number}
+        holds={number ? 'numbers' : 'texts'}
         inherited={inherited}
-        reads={number ? readsOf(vis, own, column) : null}
+        reads={reads}
         thresholds={number ? (vis.thresholds ?? null) : null}
         mean={showsMean(vis, column.key)}
         now={now}

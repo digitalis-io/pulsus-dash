@@ -11,6 +11,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -29,7 +30,9 @@ import { healthyOver, meanGap, rangeGap, takenBy } from '../../boards/mappingNot
 import {
   copyRow,
   editRow,
+  isDraftRow,
   listOf,
+  matchOf,
   moveRow,
   reconcileRows,
   rowIssue,
@@ -39,7 +42,7 @@ import {
   type MappingRow,
   type RowIssue,
 } from '../../boards/mappingRows';
-import { matchText, parseMatch } from '../../boards/mappingText';
+import { matchText, parseMatch, refusalOf, type Holds } from '../../boards/mappingText';
 import { tp } from '../../boards/t';
 import type { FieldFormat } from '../../engine/api';
 import { t } from '../../i18n/t';
@@ -56,6 +59,7 @@ import { textLooks } from '../../vis/table/textMappings';
 import type { Thresholds } from '../../vis/thresholds';
 import { MAX_MAPPING_TEXT, MAX_MAPPINGS } from '../../vis/valueMappings';
 import { useRevealedRows } from './afterFirstFrame';
+import { MappingDraftsContext } from './mappingDrafts';
 import { MappingColour, mappingColourName } from './MappingColour';
 import styles from './MappingsField.module.css';
 
@@ -64,8 +68,8 @@ export interface MappingsFieldProps {
   /** For all of the panel's values, those of one override, or a table's column. */
   readonly at: 'panel' | 'card' | 'column';
   readonly value: readonly FieldMapping[] | undefined;
-  /** The values can be texts: a table's labels. */
-  readonly texts: boolean;
+  /** Numbers, a table's labels, or both. */
+  readonly holds: Holds;
   /** Mappings from elsewhere apply until there are some here. */
   readonly inherited: boolean;
   /** How the values read without a mapping; null: as their numbers. */
@@ -82,6 +86,8 @@ export interface MappingsFieldProps {
   readonly readOnly: boolean;
   /** The next list, `typing` when it came from a keystroke in a text field; undefined: none of its own. */
   readonly onChange: (next: readonly FieldMapping[] | undefined, typing: boolean) => void;
+  /** It is asked about what is typed (`mappingDrafts.ts`): the part it is in opens. */
+  readonly onAsked?: () => void;
 }
 
 /** What `m` shows, in words: its text, its colour, or both. */
@@ -90,33 +96,71 @@ const showsOf = (m: FieldMapping): string =>
     .filter((x) => x !== undefined)
     .join(', ');
 
-/** What a row's match says besides what is typed: a number in the panel's unit, or what the quotes and slashes mean. */
-function readingOf(m: FieldMapping, format: FieldFormat | null): string | null {
-  const { match } = m;
+/** A text that may have been meant as a number. */
+const LIKE_NUMBER = /^[+\-−.,\d]/;
+
+/**
+ * What a match says besides what is typed: a number in the panel's unit, or what the quotes and slashes mean. `kept`: a
+ * text that may have been meant as a number, which is said all the time.
+ */
+function readingOf(
+  match: FieldMapping['match'],
+  format: FieldFormat | null,
+): { readonly text: string; readonly kept: boolean } | null {
   switch (match.kind) {
-    case 'text':
-      return match.text === ''
-        ? tp('mappings.reads.empty')
-        : matchText(match) === match.text
-          ? null
-          : tp('mappings.reads.text', { text: match.text ?? '' });
+    case 'text': {
+      const text = match.text ?? '';
+      if (text === '') return { text: tp('mappings.reads.empty'), kept: false };
+      const kept = LIKE_NUMBER.test(text);
+      return kept || matchText(match) !== text
+        ? { text: tp('mappings.reads.text', { text }), kept }
+        : null;
+    }
     case 'regex':
-      return tp('mappings.reads.pattern');
-    default: {
+      return { text: tp('mappings.reads.pattern'), kept: false };
+    case 'value':
+    case 'range': {
       const typed = matchText(match);
       const shown = matchText(match, (v) => (format === null ? String(v) : formatField(v, format)));
       if (shown === typed) return null;
-      return match.kind === 'value' ? tp('mappings.reads', { typed, shown }) : shown;
+      return {
+        text: match.kind === 'value' ? tp('mappings.reads', { typed, shown }) : shown,
+        kept: false,
+      };
     }
+    default:
+      return null;
   }
 }
 
-function issueText(issue: RowIssue, r: MappingRow, texts: boolean): string {
+/** Why what stands under When is no match, and what to write. */
+function refusalText(when: string, holds: Holds): string {
+  const text = when.trim();
+  switch (refusalOf(when, holds)) {
+    case 'range':
+      return tp('mappings.bad.range', { text });
+    case 'zeros':
+      return [
+        tp('mappings.bad.zeros', { number: String(Number(text.replace('−', '-'))) }),
+        ...(holds === 'both' ? [tp('mappings.bad.zerosText', { text })] : []),
+      ].join(' ');
+    case 'other':
+      return tp(
+        holds === 'numbers'
+          ? 'mappings.bad.when'
+          : holds === 'texts'
+            ? 'mappings.bad.whenOnlyTexts'
+            : 'mappings.bad.whenTexts',
+      );
+  }
+}
+
+function issueText(issue: RowIssue | 'full', r: MappingRow, holds: Holds): string {
   const was = r.stored;
   switch (issue) {
     case 'when':
       return [
-        tp(texts ? 'mappings.bad.whenTexts' : 'mappings.bad.when'),
+        refusalText(r.when, holds),
         ...(was === null ? [] : [tp('mappings.keepsWhen', { when: matchText(was.match) })]),
       ].join(' ');
     case 'long':
@@ -127,8 +171,11 @@ function issueText(issue: RowIssue, r: MappingRow, texts: boolean): string {
           : tp('mappings.bad.nothing'),
         ...(was?.text === undefined ? [] : [tp('mappings.keepsText', { text: was.text })]),
       ].join(' ');
+    case 'full':
+      return tp('mappings.bad.full', { n: MAX_MAPPINGS });
     case 'texts':
-      return tp('mappings.bad.texts');
+    case 'ranges':
+      return tp(`mappings.bad.${issue}`);
   }
 }
 
@@ -141,7 +188,9 @@ interface RowProps {
   readonly index: number;
   /** How many rows store something, and whether there is room for another. */
   readonly count: number;
-  readonly texts: boolean;
+  readonly holds: Holds;
+  /** A close has asked about what is typed in it. */
+  readonly asked: boolean;
   readonly reads: FieldFormat | null;
   /** What there is to say about it, one line each. */
   readonly notes: string;
@@ -155,7 +204,7 @@ interface RowProps {
 }
 
 const Row = memo(function Row(p: RowProps): JSX.Element {
-  const { row, index, readOnly, texts } = p;
+  const { row, index, readOnly, holds, asked } = p;
   const { stored } = row;
   const n = index + 1;
   const noteId = useId();
@@ -163,18 +212,22 @@ const Row = memo(function Row(p: RowProps): JSX.Element {
   const [focus, setFocus] = useState<RowPart | null>(null);
   const [pressed, setPressed] = useState(false);
   const newer = stored !== null && isNewer(stored);
-  const issue = rowIssue(row, texts);
-  const shown =
-    issue === null ||
-    (issue === 'when' && focus === 'when' && !pressed) ||
-    (issue === 'nothing' && focus !== null)
+  const lacks = rowIssue(row, holds);
+  const issue =
+    lacks === null && stored === null && row.when !== '' && p.count >= MAX_MAPPINGS
+      ? 'full'
+      : lacks;
+  const waits =
+    (issue === 'when' && focus === 'when' && !pressed) || (issue === 'nothing' && focus !== null);
+  const shown = waits && !asked ? null : issue;
+  const match = newer ? null : matchOf(row, holds);
+  const reading = match === null ? null : readingOf(match, p.reads);
+  const said = [
+    shown === null
       ? null
-      : issue;
-  const matches = newer || (issue !== 'when' && (stored !== null || row.when.trim() !== ''));
-  const reading = stored === null || newer ? null : readingOf(stored, p.reads);
-  const said = [shown === null ? null : issueText(shown, row, texts), p.error].filter(
-    (x) => x !== null,
-  );
+      : [issueText(shown, row, holds), ...(asked ? [tp('mappings.closing')] : [])].join(' '),
+    p.error,
+  ].filter((x) => x !== null);
   const notes = p.notes === '' ? [] : p.notes.split('\n');
   const partOf = (el: Element): RowPart =>
     (el.closest<HTMLElement>('[data-part]')?.dataset['part']?.slice(4) ?? 'when') as RowPart;
@@ -241,23 +294,20 @@ const Row = memo(function Row(p: RowProps): JSX.Element {
         setPressed(false);
       }}
     >
-      {field('when', row.when, shown === 'when' || shown === 'texts')}
+      {field('when', row.when, shown === 'when' || shown === 'texts' || shown === 'ranges')}
       {field('show', row.show, shown === 'nothing' || shown === 'long')}
-      {matches && !newer && (
+      {match !== null && (
         <div className={cx(styles['colours'])}>
           <MappingColour
             value={row.colour}
             readOnly={readOnly}
             seriesOff={p.seriesOff}
+            reading={reading?.text ?? null}
+            readingKept={reading?.kept === true}
             onChange={(colour) => {
               p.onEdit(row.id, { colour }, false);
             }}
           />
-          {reading !== null && (
-            <span className={cx(styles['reading'])} title={reading}>
-              {reading}
-            </span>
-          )}
         </div>
       )}
       {stored !== null && (
@@ -311,13 +361,13 @@ const Row = memo(function Row(p: RowProps): JSX.Element {
 function chipOf(
   value: number | string,
   list: readonly FieldMapping[],
+  holds: Holds,
 ): { readonly when: string; readonly at: number } {
   if (typeof value === 'number')
     return { when: matchText({ kind: 'value', value }), at: mappingAt(value, list) };
   const hit = textLooks([value], list)[0] ?? null;
-  // A label's 200 is a number to people: a mapping of the number takes it.
-  const number = parseMatch(value, false);
-  const plain = number?.kind === 'value' && textLooks([value], [{ match: number }])[0] !== null;
+  // A label's 200 is a number to people, and a mapping of the number takes it; beside numbers it is the text.
+  const plain = holds === 'texts' && parseMatch(value, holds)?.kind === 'value';
   return {
     when: plain ? value : matchText({ kind: 'text', text: value }),
     at: hit === null ? -1 : list.indexOf(hit),
@@ -325,7 +375,7 @@ function chipOf(
 }
 
 export function MappingsField(p: MappingsFieldProps): JSX.Element {
-  const { value, texts, kind, at, readOnly, inherited } = p;
+  const { value, holds, kind, at, readOnly, inherited, onAsked } = p;
   const root = useRef<HTMLDivElement>(null);
   const offId = useId();
   const [rows, setRows] = useState(() => rowsOf(value));
@@ -339,6 +389,9 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
   );
   const { text: said, announce } = usePoliteAnnouncer();
   const shownRows = useRevealedRows(rows.length, 4);
+  // The same object while it says the same, so that a keystroke draws one row.
+  const readsKey = JSON.stringify(p.reads);
+  const reads = useMemo(() => JSON.parse(readsKey) as FieldFormat | null, [readsKey]);
 
   // Where the focus goes once the next render is on screen; `later`: after a menu has given it back.
   const target = useRef<{ readonly sel: string; readonly later: boolean } | null>(null);
@@ -346,6 +399,33 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
   const focusOn = useCallback((id: number, part: RowPart, later = false): void => {
     target.current = { sel: `[data-mapping="${String(id)}"] [data-part="map-${part}"]`, later };
   }, []);
+  // What is typed and not stored: the window asks about it before it closes.
+  const drafts = useContext(MappingDraftsContext);
+  const report = drafts?.report;
+  const id = useId();
+  const draft = readOnly ? undefined : rows.find((r) => isDraftRow(r, holds));
+  const typed =
+    draft === undefined ? null : JSON.stringify(rows.map((r) => [r.id, r.when, r.show, r.colour]));
+  useEffect(() => {
+    report?.(id, typed);
+  }, [report, id, typed]);
+  useEffect(
+    () => () => {
+      report?.(id, null);
+    },
+    [report, id],
+  );
+  const question = drafts?.asked ?? null;
+  const asked = typed !== null && question?.typed.get(id) === typed;
+  useEffect(() => {
+    if (question?.target !== id || draft === undefined) return;
+    onAsked?.();
+    const lacks = rowIssue(draft, holds);
+    focusOn(draft.id, lacks === 'nothing' || lacks === 'long' ? 'show' : 'when', true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per question
+  }, [question]);
+
+  // After the question's: it says where to.
   useEffect(() => {
     const to = target.current;
     if (to === null) return;
@@ -376,7 +456,7 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
   }, []);
 
   const commit = (next: readonly MappingRow[], typing: boolean): void => {
-    const full = withEmpty(next);
+    const full = withEmpty(next, holds);
     setRows(full);
     const list = listOf(full);
     if (sameList(list, value)) return;
@@ -384,14 +464,14 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
     p.onChange(list.length > 0 ? list : inherited ? [] : undefined, typing);
   };
   // The latest of everything, so that the rows' callbacks stay the same and a keystroke draws one row.
-  const latest = useRef({ rows, commit, texts });
+  const latest = useRef({ rows, commit, holds });
   useLayoutEffect(() => {
-    latest.current = { rows, commit, texts };
+    latest.current = { rows, commit, holds };
   });
   const onEdit = useCallback((id: number, edit: RowEdit, typing: boolean): void => {
     const now = latest.current;
     now.commit(
-      now.rows.map((r) => (r.id === id ? editRow(r, edit, now.texts) : r)),
+      now.rows.map((r) => (r.id === id ? editRow(r, edit, now.holds) : r)),
       typing,
     );
   }, []);
@@ -450,9 +530,9 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
   const { thresholds } = p;
   const notes = useMemo(
     () =>
-      list.map((m, i) => {
+      list.map((_m, i) => {
         const by = takenBy(list, i, apart);
-        const over = by < 0 ? healthyOver(m, thresholds) : null;
+        const over = by < 0 ? healthyOver(list, i, thresholds) : null;
         return [
           ...(by < 0 ? [] : [tp('mappings.taken', { n: by + 1 })]),
           ...(over === null
@@ -468,16 +548,22 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
     [list, apart, thresholds],
   );
   const mean = p.mean ? meanGap(list) : null;
-  const gap = rangeGap(list);
+  const gap = holds === 'texts' ? null : rangeGap(list);
   const off =
     kind === 'gauge' ? tp('mappings.gauge') : kind === 'bullet' ? tp('mappings.bullet') : null;
   const about = [
     ...(mean === null ? [] : [tp('mappings.mean', { a: String(mean[0]), b: String(mean[1]) })]),
-    ...(gap === null ? [] : [tp('mappings.gap', { a: String(gap[0]), b: String(gap[1]) })]),
+    ...(gap === null
+      ? []
+      : [
+          gap[0] === gap[1]
+            ? tp('mappings.gapAt', { a: String(gap[0]) })
+            : tp('mappings.gap', { a: String(gap[0]), b: String(gap[1]) }),
+        ]),
     ...(kind === 'line' ? [tp('mappings.line')] : []),
     ...(apart ? [tp('mappings.table')] : []),
   ];
-  const chips = p.now.map((x) => ({ ...x, ...chipOf(x.value, list) }));
+  const chips = p.now.map((x) => ({ ...x, ...chipOf(x.value, list, holds) }));
   const press = (when: string, place: number): void => {
     const hit = rows[place];
     if (hit !== undefined) {
@@ -488,7 +574,7 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
     const last = rows.at(-1);
     if (last === undefined || last.stored !== null) return;
     setRemoved(null);
-    commit([...rows.slice(0, -1), editRow(last, { when }, texts)], false);
+    commit([...rows.slice(0, -1), editRow(last, { when }, holds)], false);
     focusOn(last.id, 'show');
   };
 
@@ -507,8 +593,9 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
           row={row}
           index={i}
           count={list.length}
-          texts={texts}
-          reads={p.reads}
+          holds={holds}
+          asked={asked && isDraftRow(row, holds)}
+          reads={reads}
           notes={own === null ? '' : (notes[i] ?? '')}
           error={error ?? null}
           seriesOff={off === null ? null : offId}

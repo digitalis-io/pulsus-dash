@@ -55,7 +55,7 @@ import {
   type FieldCard,
 } from '../../boards/fieldsEditor';
 import { valuesNow, type FieldValues } from '../../boards/fieldValues';
-import { mapsElsewhere, readsOf, showsMean } from '../../boards/mappingNotes';
+import { holdsOf, mapsElsewhere, readsOf, showsMean } from '../../boards/mappingNotes';
 import { seriesColourIndex } from '../../engine/canvas2d/seriesColour';
 import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
@@ -301,6 +301,8 @@ function Card(p: {
   readonly values: FieldValues | null;
   /** Mappings of the defaults or of a card before it apply to its fields. */
   readonly mappedBefore: boolean;
+  /** A close asks about something typed in it: the section opens. */
+  readonly onAsked: () => void;
   readonly names: readonly string[];
   readonly refs: readonly string[];
   readonly errorAt: (suffix: string) => string | null;
@@ -346,6 +348,8 @@ function Card(p: {
         ? null
         : (p.scales.own?.[only.key]?.scale ?? p.scales.all);
   const { values } = p;
+  const holds = holdsOf(vis.kind, matched ?? []);
+  const number = matched?.find((f) => f.type === 'number');
   const now = useMemo(
     () => (matched === null ? [] : valuesNow(values, new Set(matched.map((f) => f.key)))),
     [values, matched],
@@ -535,13 +539,14 @@ function Card(p: {
             kind={vis.kind}
             at="card"
             value={card.set.mappings}
-            texts={
-              kind === 'table' &&
-              (matched === null || matched.length === 0 || matched.some((f) => f.type === 'string'))
-            }
+            holds={holds}
             inherited={p.mappedBefore}
-            reads={readsOf(vis, card.set, matched?.[0])}
-            thresholds={kind === 'line' || apart !== null ? null : (vis.thresholds ?? null)}
+            reads={holds === 'texts' ? null : readsOf(vis, number, card.set)}
+            thresholds={
+              kind === 'line' || apart !== null || holds === 'texts'
+                ? null
+                : (vis.thresholds ?? null)
+            }
             mean={showsMean(vis, only?.key)}
             now={now}
             counted={values?.counted === true}
@@ -550,6 +555,7 @@ function Card(p: {
               p.errorAt(`/set/mappings${suffix}`)
             }
             readOnly={readOnly}
+            onAsked={p.onAsked}
             onChange={(next, typing) => {
               edits.commit('mappings', next ?? null, typing);
             }}
@@ -646,6 +652,9 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
   const allId = useId();
   const root = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(true);
+  const unfold = useCallback((): void => {
+    setOpen(true);
+  }, []);
   const [removed, setRemoved] = useState<{
     readonly card: FieldCard;
     readonly at: number;
@@ -869,6 +878,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
         scales={p.scales}
         values={p.values ?? null}
         mappedBefore={mappedBefore[i] === true}
+        onAsked={unfold}
         names={names}
         refs={p.refs}
         errorAt={(suffix) => (draft ? null : p.errorAt(`${at}${suffix}`))}
@@ -952,77 +962,73 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
           {refusal}
         </p>
       )}
-      {open && (
-        <div className={cx(section['body'])}>
-          <div role="group" aria-labelledby={allId} className={cx(styles['card'])}>
-            <span className={cx(styles['rail'])} aria-hidden="true" />
-            <p className={cx(styles['allTitle'])}>
-              <span id={allId}>{kindText('all', kind)}</span>
-              <span className={cx(styles['note'])}>{t('editor.fields.allHint')}</span>
-            </p>
-            <div className={cx(styles['props'])}>
-              {propsOf(vis.kind, 'defaults').map(
-                (id) =>
-                  // The mappings have a section of their own.
-                  id !== 'style' &&
-                  id !== 'mappings' && (
-                    <div
-                      key={id}
-                      className={cx(styles['prop'], id === 'colour' && styles['wide'])}
-                      data-part={id}
-                    >
-                      <PropControl
-                        id={id}
-                        set={defaults}
-                        {...(id === 'colour'
-                          ? {
-                              tokens: tokensOf(vis.kind),
-                              note: colourNote(vis) ?? tp('colour.tiles'),
-                            }
-                          : {})}
-                        error={allEdits.errorOf(id) ?? p.errorAt(`/defaults/${id}`)}
-                        readOnly={readOnly}
-                        onCommit={allEdits.commit}
-                      />
-                      {id === 'colour' && defaults[id] !== undefined && (
-                        <IconButton
-                          icon="x"
-                          aria-label={t('editor.fields.removeProperty', { name: propName(id) })}
-                          className={cx(styles['drop'])}
-                          isDisabled={readOnly}
-                          onPress={() => {
-                            allEdits.commit(id, null, false);
-                            // Its button goes with what it removes.
-                            root.current
-                              ?.querySelector<HTMLElement>(`[data-part="${id}"] input`)
-                              ?.focus();
-                          }}
-                        />
-                      )}
-                    </div>
-                  ),
-              )}
-            </div>
-            {newer.length > 0 && <NewerNote refused={newer.some((s) => p.errorAt(s) !== null)} />}
-          </div>
-          {items}
-          {items.length === 0 && <p className={cx(styles['note'])}>{kindText('empty', kind)}</p>}
-          {oneUnit(kind, vis) !== null && (
-            <p className={cx(styles['note'])}>{oneUnit(kind, vis)}</p>
-          )}
-          {cards.length > 1 && !full && (
-            <p className={cx(styles['note'])}>{t('editor.fields.order')}</p>
-          )}
-          {full && (
-            <p className={cx(styles['note'])} role="status">
-              {t('editor.fields.full', { n: MAX_FIELD_OVERRIDES })}
-            </p>
-          )}
-          <p className={cx(section['srOnly'])} aria-live="polite">
-            {said}
+      <div className={cx(section['body'])} hidden={!open}>
+        <div role="group" aria-labelledby={allId} className={cx(styles['card'])}>
+          <span className={cx(styles['rail'])} aria-hidden="true" />
+          <p className={cx(styles['allTitle'])}>
+            <span id={allId}>{kindText('all', kind)}</span>
+            <span className={cx(styles['note'])}>{t('editor.fields.allHint')}</span>
           </p>
+          <div className={cx(styles['props'])}>
+            {propsOf(vis.kind, 'defaults').map(
+              (id) =>
+                // The mappings have a section of their own.
+                id !== 'style' &&
+                id !== 'mappings' && (
+                  <div
+                    key={id}
+                    className={cx(styles['prop'], id === 'colour' && styles['wide'])}
+                    data-part={id}
+                  >
+                    <PropControl
+                      id={id}
+                      set={defaults}
+                      {...(id === 'colour'
+                        ? {
+                            tokens: tokensOf(vis.kind),
+                            note: colourNote(vis) ?? tp('colour.tiles'),
+                          }
+                        : {})}
+                      error={allEdits.errorOf(id) ?? p.errorAt(`/defaults/${id}`)}
+                      readOnly={readOnly}
+                      onCommit={allEdits.commit}
+                    />
+                    {id === 'colour' && defaults[id] !== undefined && (
+                      <IconButton
+                        icon="x"
+                        aria-label={t('editor.fields.removeProperty', { name: propName(id) })}
+                        className={cx(styles['drop'])}
+                        isDisabled={readOnly}
+                        onPress={() => {
+                          allEdits.commit(id, null, false);
+                          // Its button goes with what it removes.
+                          root.current
+                            ?.querySelector<HTMLElement>(`[data-part="${id}"] input`)
+                            ?.focus();
+                        }}
+                      />
+                    )}
+                  </div>
+                ),
+            )}
+          </div>
+          {newer.length > 0 && <NewerNote refused={newer.some((s) => p.errorAt(s) !== null)} />}
         </div>
-      )}
+        {items}
+        {items.length === 0 && <p className={cx(styles['note'])}>{kindText('empty', kind)}</p>}
+        {oneUnit(kind, vis) !== null && <p className={cx(styles['note'])}>{oneUnit(kind, vis)}</p>}
+        {cards.length > 1 && !full && (
+          <p className={cx(styles['note'])}>{t('editor.fields.order')}</p>
+        )}
+        {full && (
+          <p className={cx(styles['note'])} role="status">
+            {t('editor.fields.full', { n: MAX_FIELD_OVERRIDES })}
+          </p>
+        )}
+        <p className={cx(section['srOnly'])} aria-live="polite">
+          {said}
+        </p>
+      </div>
     </section>
   );
 });

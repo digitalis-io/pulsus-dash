@@ -4,6 +4,7 @@
 .row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
@@ -126,6 +127,40 @@
   color: var(--text-muted);
 }
 
+/* How the number reads: at the end of the line, while the row is used. */
+.reading {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--motion-hover) var(--motion-easing-out);
+}
+
+[data-mapping]:focus-within .reading,
+[data-mapping]:hover .reading,
+.reading[data-reading='kept'] {
+  opacity: 1;
+}
+
+/* No room for all in one line: the states on one, the other colours, the name and the reading on the next. */
+@container (max-width: 340px) {
+  .set:first-child {
+    flex-basis: 100%;
+  }
+
+  .reading {
+    flex: 1 1 auto;
+    text-align: start;
+    opacity: 1;
+  }
+}
+
 /* A finger's targets: 36 px. */
 @media (pointer: coarse) {
   .swatch {
@@ -136,6 +171,18 @@
 
   .set {
     gap: var(--space-1);
+  }
+
+  @container (max-width: 480px) {
+    .set:first-child {
+      flex-basis: 100%;
+    }
+
+    .reading {
+      flex: 1 1 auto;
+      text-align: start;
+      opacity: 1;
+    }
   }
 
   .none::after,

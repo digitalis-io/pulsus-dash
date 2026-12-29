@@ -43,60 +43,62 @@ export function MappingColour(p: {
   readonly readOnly: boolean;
   /** The id of the text that says why the series colours are off; null: they aren't. */
   readonly seriesOff: string | null;
+  /** How the mapping's numbers read, or how its When was taken, after the choice's name; null: as typed. */
+  readonly reading: string | null;
+  /** It is shown also while the row isn't used. */
+  readonly readingKept: boolean;
   readonly onChange: (c: MappingColourValue | undefined) => void;
 }): JSX.Element {
   const { value, seriesOff } = p;
   const state = value?.role === 'state' ? (value.state ?? 'unknown') : null;
   return (
-    <>
-      <RadioGroup
-        aria-label={tp('mappings.colour')}
-        value={idOf(value)}
-        isDisabled={p.readOnly}
-        orientation="horizontal"
-        className={cx(styles['row'])}
-        data-part="map-colour"
-        onChange={(id) => {
-          p.onChange(valueOf(id));
-        }}
-      >
-        <span className={cx(styles['set'])}>
+    <RadioGroup
+      aria-label={tp('mappings.colour')}
+      value={idOf(value)}
+      isDisabled={p.readOnly}
+      orientation="horizontal"
+      className={cx(styles['row'])}
+      data-part="map-colour"
+      onChange={(id) => {
+        p.onChange(valueOf(id));
+      }}
+    >
+      <span className={cx(styles['set'])}>
+        <RadioField
+          value={NONE}
+          aria-label={tp('mappings.noColour')}
+          className={cx(styles['field'])}
+        >
+          <RadioButton className={cx(styles['swatch'], styles['none'])} />
+        </RadioField>
+        {STATES.map((s) => (
           <RadioField
-            value={NONE}
-            aria-label={tp('mappings.noColour')}
-            className={cx(styles['field'])}
+            key={s}
+            value={s}
+            aria-label={t(StateEncoding[s].label)}
+            className={cx(styles['field'], styles['of'], StateEncoding[s].className)}
           >
-            <RadioButton className={cx(styles['swatch'], styles['none'])} />
+            <RadioButton className={cx(styles['swatch'], styles['state'])}>
+              <span aria-hidden="true">{StateEncoding[s].glyph}</span>
+            </RadioButton>
           </RadioField>
-          {STATES.map((s) => (
-            <RadioField
-              key={s}
-              value={s}
-              aria-label={t(StateEncoding[s].label)}
-              className={cx(styles['field'], styles['of'], StateEncoding[s].className)}
-            >
-              <RadioButton className={cx(styles['swatch'], styles['state'])}>
-                <span aria-hidden="true">{StateEncoding[s].glyph}</span>
-              </RadioButton>
-            </RadioField>
-          ))}
-        </span>
-        <span className={cx(styles['set'])}>
-          {CALM_SERIES.map((i) => (
-            <RadioField
-              key={i}
-              value={String(i)}
-              aria-label={seriesName(i)}
-              isDisabled={seriesOff !== null}
-              {...(seriesOff === null ? {} : { 'aria-describedby': seriesOff })}
-              className={cx(styles['field'])}
-              data-series={i + 1}
-            >
-              <RadioButton className={cx(styles['swatch'], styles['series'])} />
-            </RadioField>
-          ))}
-        </span>
-      </RadioGroup>
+        ))}
+      </span>
+      <span className={cx(styles['set'])}>
+        {CALM_SERIES.map((i) => (
+          <RadioField
+            key={i}
+            value={String(i)}
+            aria-label={seriesName(i)}
+            isDisabled={seriesOff !== null}
+            {...(seriesOff === null ? {} : { 'aria-describedby': seriesOff })}
+            className={cx(styles['field'])}
+            data-series={i + 1}
+          >
+            <RadioButton className={cx(styles['swatch'], styles['series'])} />
+          </RadioField>
+        ))}
+      </span>
       <span
         className={cx(
           styles['name'],
@@ -109,6 +111,15 @@ export function MappingColour(p: {
       >
         {mappingColourName(value)}
       </span>
-    </>
+      {p.reading !== null && (
+        <span
+          className={cx(styles['reading'])}
+          title={p.reading}
+          data-reading={p.readingKept ? 'kept' : ''}
+        >
+          {p.reading}
+        </span>
+      )}
+    </RadioGroup>
   );
 }

@@ -97,6 +97,7 @@ import styles from './Board.module.css';
 import { propName } from './FieldControls';
 import { FieldsSection, type FieldsSectionProps } from './FieldsSection';
 import { PanelPreview } from './PanelFrame';
+import { MappingDraftsContext, useMappingDrafts } from './mappingDrafts';
 import { MappingsSection } from './MappingsSection';
 import { TableOptionsField } from './TableOptionsField';
 import { useColumnFormat } from './useColumnFormat';
@@ -852,12 +853,13 @@ export function PanelEditor({
   );
   // The cards the last close asked about: a draft is never dropped in silence. Any edit asks anew.
   const [askedOf, setAskedOf] = useState<readonly FieldCard[] | null>(null);
+  const { drafts: mappingDrafts, ask: askMappings } = useMappingDrafts();
   const closeRequest = (): boolean => {
     const drafts = !readOnly && FIELD_KINDS.includes(visKind) && cards.some(isDraft);
-    if (drafts && askedOf !== cards) {
-      setAskedOf(cards);
-      return false;
-    }
+    const cardAsks = drafts && askedOf !== cards;
+    if (cardAsks) setAskedOf(cards);
+    // What is typed for a mapping and not stored counts as well.
+    if (askMappings() || cardAsks) return false;
     return onCloseRequest?.() ?? true;
   };
   // Stable props for `VisExtras`: the latest `onChange`, the unit and the `/vis` errors by value.
@@ -1063,37 +1065,39 @@ export function PanelEditor({
               {held === null ? null : heldText(held)}
             </p>
             {visFields && (
-              <VisExtras
-                hold={formKind !== visKind}
-                vis={panel.vis}
-                unit={stableUnit}
-                rateApplied={outcome?.planned.rateApplied === true}
-                drawnKind={drawnKind}
-                drawnScale={drawnScale}
-                scales={stableScales}
-                implicitNulls={implicitNulls}
-                drawnLeftScale={drawnLeftScale}
-                rightDrawn={rightDrawn}
-                infos={infos}
-                values={values}
-                tileTitle={tileTitle}
-                cards={cards}
-                held={held}
-                onCards={onCards}
-                asked={askedOf === cards}
-                columns={columns}
-                onColumnCard={onColumnCard}
-                goTo={goTo}
-                onWent={onWent}
-                labels={labels}
-                refs={refList}
-                fields={visErrors}
-                pointer={pointer}
-                readOnly={readOnly}
-                lang={primaryLang}
-                legendBelow={legendBelow}
-                onVis={onVis}
-              />
+              <MappingDraftsContext value={mappingDrafts}>
+                <VisExtras
+                  hold={formKind !== visKind}
+                  vis={panel.vis}
+                  unit={stableUnit}
+                  rateApplied={outcome?.planned.rateApplied === true}
+                  drawnKind={drawnKind}
+                  drawnScale={drawnScale}
+                  scales={stableScales}
+                  implicitNulls={implicitNulls}
+                  drawnLeftScale={drawnLeftScale}
+                  rightDrawn={rightDrawn}
+                  infos={infos}
+                  values={values}
+                  tileTitle={tileTitle}
+                  cards={cards}
+                  held={held}
+                  onCards={onCards}
+                  asked={askedOf === cards}
+                  columns={columns}
+                  onColumnCard={onColumnCard}
+                  goTo={goTo}
+                  onWent={onWent}
+                  labels={labels}
+                  refs={refList}
+                  fields={visErrors}
+                  pointer={pointer}
+                  readOnly={readOnly}
+                  lang={primaryLang}
+                  legendBelow={legendBelow}
+                  onVis={onVis}
+                />
+              </MappingDraftsContext>
             )}
           </div>
         </div>

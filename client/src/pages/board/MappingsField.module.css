@@ -1,6 +1,5 @@
 /* The mappings editor (#423; T28 §4.2): rows without boxes, 6 px between, 28 px fields with 6 px corners, and the
-   colours on a line of their own under what they colour. Nothing moves with the focus: how a number reads fades in at
-   the end of that line. Theme tokens only. */
+   colours on a line of their own under what they colour. Nothing moves with the focus. Theme tokens only. */
 .root {
   --row-gap: calc(var(--space-1) + var(--space-0-5));
 
@@ -122,31 +121,10 @@
   grid-column: 1 / -1;
 }
 
+/* Clear of the ring of the field above. */
 .colours {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
   min-width: 0;
-}
-
-.reading {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity var(--motion-hover) var(--motion-easing-out);
-}
-
-.row:focus-within .reading,
-.row:hover .reading {
-  opacity: 1;
+  padding-top: var(--space-0-5);
 }
 
 .notes > p,
@@ -268,17 +246,11 @@
   white-space: nowrap;
 }
 
-/* On a phone: When has 40 %, and how a number reads is always there, beside the colour's name. */
+/* On a phone: When has 40 %. */
 @container (max-width: 420px) {
   .heads,
   .row {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--size-target-min);
-  }
-
-  .reading {
-    flex-basis: 50%;
-    text-align: start;
-    opacity: 1;
   }
 }
 

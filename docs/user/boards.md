@@ -1475,7 +1475,7 @@ colour. On an empty list **Up / down** makes both rows at once: `1` is UP and OK
 | `1 to 5`, `1..5` or `1 - 5` | from 1 to 5, both included |
 | `1 to <5` | from 1, below 5 |
 | `>= 80`, `> 80`, `< 5`, `<= 5` | everything on that side |
-| `error`, in a table | this text |
+| `error`, in a table | this text; a text that begins as a number does is shown as one: "The text 1,5" |
 | `/err.*/`, in a table | texts that the pattern fits as a whole |
 | `""`, in a table | an empty cell |
 | `"200"`, in a table | the text 200: in quotes everything is a text |
@@ -1485,7 +1485,10 @@ colour. On an empty list **Up / down** makes both rows at once: `1` is UP and OK
 - **Colours**: none, the five states by their glyphs, and five other colours. The arrow keys choose, and the name stands at the end. With a unit, the same line says how the number reads: "0.8 is 80 %".
 - **Order.** The first row that fits counts. Alt+↑ and Alt+↓ move a row; its menu also has **Duplicate** and **Remove**, which leaves an **Undo**. Enter goes on to the next row.
 - **No value shows as** is the text of a value that isn't there. It is the same setting as **No value** under **Overrides**.
+- **In a column of labels** every value is a text, so a range takes nothing there and is refused: write `"5-10"` in quotes for that text, or a pattern such as `/5\d\d/` for all codes from 500.
+  `200` takes the cell `200`, and `007` the cell `007`. Where numbers count, write `7`, without zeros in front.
 - What isn't valid says why when you leave the field, and the row keeps what it had. A panel, an override and a column have up to 32 mappings each.
+- **Something typed and not finished** isn't lost without a word: **Done** or Escape stays open once, goes to the field and says what it lacks; close again to drop it. Folding a section keeps it.
 
 The editor also says where a list may mislead: a row that an earlier one makes useless, a row that shows as healthy what your thresholds call failing, numbers between 0
 and 1 that a mean can have, and a gap between two ranges.

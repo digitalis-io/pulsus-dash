@@ -70,7 +70,7 @@ describe('unit:mapping-drafts', () => {
     await m.done();
     await focused(() => m.box('Show'));
     expect(m.section).toHaveTextContent('Give it a text or a colour. Close again to drop it.');
-    await m.user.type(m.box('When'), '1');
+    await m.user.type(m.box('When'), '.5');
     expect(m.section).not.toHaveTextContent('Close again');
     await m.done();
     await focused(() => m.box('Show'));

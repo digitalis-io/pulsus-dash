@@ -36,11 +36,21 @@ export const MappingsSection = memo(function MappingsSection(p: MappingsSectionP
   const { mappings, noValue } = defaults;
   const now = useMemo(() => valuesNow(values, null), [values]);
   const first = infos?.find((f) => f.type === 'number');
-  const reads = useMemo(() => readsOf(vis, null, first), [vis, first]);
+  // Of all the panel's values: no override is about them.
+  const reads = useMemo(
+    () => readsOf({ ...vis, fields: { ...vis.fields, overrides: [] } }, first),
+    [vis, first],
+  );
+  // An edit that the rules refuse, said until the next one that they take.
+  const [refused, setRefused] = useState<{ readonly id: string; readonly text: string } | null>(
+    null,
+  );
   const set = (id: 'mappings' | 'noValue', next: unknown, typing: boolean): void => {
     const all: FieldDefaults =
       next === undefined ? withoutProp(defaults, id) : { ...defaults, [id]: next };
-    if (propError(vis, 'defaults', all) !== null) return;
+    const text = propError(vis, 'defaults', all);
+    setRefused(text === null ? null : { id, text });
+    if (text !== null) return;
     p.onVis(withFieldConfig(vis, { defaults: all }), typing ? { typing: true } : undefined);
   };
   const n = mappings?.length ?? 0;
@@ -72,36 +82,41 @@ export const MappingsSection = memo(function MappingsSection(p: MappingsSectionP
           </span>
         )}
       </div>
-      {open && (
-        <div className={cx(section['body'])}>
-          <MappingsField
-            kind={vis.kind}
-            at="panel"
-            value={mappings}
-            texts={vis.kind === 'table'}
-            inherited={false}
-            reads={reads}
-            // A line has no states to disagree with.
-            thresholds={vis.kind === 'line' ? null : (vis.thresholds ?? null)}
-            mean={showsMean(vis)}
-            now={now}
-            counted={values?.counted === true}
-            errorAt={(suffix) => errorAt(`/defaults/mappings${suffix}`)}
-            readOnly={readOnly}
-            onChange={(next, typing) => {
-              set('mappings', next, typing);
-            }}
-          />
-          <NoValueField
-            value={noValue}
-            error={errorAt('/defaults/noValue')}
-            readOnly={readOnly}
-            onChange={(next) => {
-              set('noValue', next, true);
-            }}
-          />
-        </div>
-      )}
+      {/* Folded it stays: what is typed and not stored yet is in it. */}
+      <div className={cx(section['body'])} hidden={!open}>
+        <MappingsField
+          kind={vis.kind}
+          at="panel"
+          value={mappings}
+          holds={vis.kind === 'table' ? 'both' : 'numbers'}
+          inherited={false}
+          reads={reads}
+          // A line has no states to disagree with.
+          thresholds={vis.kind === 'line' ? null : (vis.thresholds ?? null)}
+          mean={showsMean(vis)}
+          now={now}
+          counted={values?.counted === true}
+          errorAt={(suffix) =>
+            (suffix === '' && refused?.id === 'mappings' ? refused.text : null) ??
+            errorAt(`/defaults/mappings${suffix}`)
+          }
+          readOnly={readOnly}
+          onAsked={() => {
+            setOpen(true);
+          }}
+          onChange={(next, typing) => {
+            set('mappings', next, typing);
+          }}
+        />
+        <NoValueField
+          value={noValue}
+          error={(refused?.id === 'noValue' ? refused.text : null) ?? errorAt('/defaults/noValue')}
+          readOnly={readOnly}
+          onChange={(next) => {
+            set('noValue', next, true);
+          }}
+        />
+      </div>
     </section>
   );
 });

@@ -13,6 +13,8 @@ import type {
 import type { FieldFormat, ThresholdState } from '../engine/api';
 import { fieldsKindOf, resolveFields, type FieldInfo } from '../vis/fields';
 import { mappingAt } from '../vis/mappings';
+import { withoutProp } from './fieldsEditor';
+import type { Holds } from './mappingText';
 import { textLooks } from '../vis/table/textMappings';
 import { SEVERITY, stateOf, type Thresholds } from '../vis/thresholds';
 
@@ -51,22 +53,35 @@ export function takenBy(list: readonly FieldMapping[], i: number, apart: boolean
   });
 }
 
-/** The value that `t` calls worst of those that `m` shows as healthy; null when it calls none bad. */
+/** Where a list of numbers changes: the ends of its values and ranges, */
+const endsOf = (list: readonly FieldMapping[]): number[] =>
+  list.flatMap(({ match: m }) =>
+    [m.value, m.gt, m.gte, m.lt, m.lte].filter((x) => x !== undefined),
+  );
+
+/**
+ * The value that `t` calls worst of those that row `i` shows as healthy; null when it calls none bad. What a row before
+ * it takes is not its own. Between two ends of the rows and steps nothing changes, so one value of each part tells all.
+ */
 export function healthyOver(
-  m: FieldMapping,
+  list: readonly FieldMapping[],
+  i: number,
   t: Thresholds | null,
 ): { readonly value: number; readonly state: ThresholdState } | null {
-  if (t === null || m.colour?.role !== 'state' || m.colour.state !== 'ok' || aboutText(m.match))
+  const m = list[i];
+  if (t === null || m?.colour?.role !== 'state' || m.colour.state !== 'ok' || aboutText(m.match))
     return null;
-  const lo = low(m.match);
-  const hi = high(m.match);
-  const tried =
-    m.match.kind === 'value'
-      ? [m.match.value ?? NaN]
-      : [lo, hi, ...t.steps.map((s) => s.value), lo + 1, hi - 1, (lo + hi) / 2];
+  const rows = list.slice(0, i + 1);
+  const ends = [...new Set([...endsOf(rows), ...t.steps.map((s) => s.value)])]
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const tried = ends.flatMap((x, k) => {
+    const next = ends[k + 1];
+    return [...(k === 0 ? [x - 1] : []), x, next === undefined ? x + 1 : (x + next) / 2];
+  });
   let worst: { readonly value: number; readonly state: ThresholdState } | null = null;
   for (const value of tried) {
-    if (mappingAt(value, [m]) < 0) continue;
+    if (mappingAt(value, rows) !== i) continue;
     const state = stateOf(t, value);
     if (state === null || state === 'ok' || state === 'unknown') continue;
     if (worst === null || SEVERITY[state] > SEVERITY[worst.state]) worst = { value, state };
@@ -91,16 +106,31 @@ export function meanGap(list: readonly FieldMapping[]): Gap | null {
   return null;
 }
 
-/** The first hole between two ranges; null for none. */
+/**
+ * The first hole between two ranges, which no value in it fills: its two ends, the same one twice where only that number
+ * is left out; null for none.
+ */
 export function rangeGap(list: readonly FieldMapping[]): Gap | null {
-  const ranges = list
+  const parts = list
     .map((x) => x.match)
-    .filter((m) => m.kind === 'range')
-    .sort((a, b) => (low(a) === low(b) ? 0 : low(a) - low(b)));
-  let end = -Infinity;
-  for (const [i, m] of ranges.entries()) {
-    if (i > 0 && low(m) > end) return [end, low(m)];
-    end = Math.max(end, high(m));
+    .filter((m) => m.kind === 'range' || m.kind === 'value')
+    .map((m) => ({
+      range: m.kind === 'range',
+      lo: m.value ?? low(m),
+      hi: m.value ?? high(m),
+      from: m.gt === undefined,
+      to: m.lt === undefined,
+    }))
+    .sort((a, b) => (a.lo === b.lo ? Number(b.from) - Number(a.from) : a.lo < b.lo ? -1 : 1));
+  const lastRange = parts.findLastIndex((x) => x.range);
+  let end: { readonly at: number; readonly in: boolean } | null = null;
+  for (const [i, x] of parts.entries()) {
+    if (i > lastRange) break;
+    if (end === null) {
+      // Before the first range nothing is between two.
+      if (!x.range) continue;
+    } else if (x.lo > end.at || (x.lo === end.at && !end.in && !x.from)) return [end.at, x.lo];
+    if (end === null || x.hi > end.at || (x.hi === end.at && x.to)) end = { at: x.hi, in: x.to };
   }
   return null;
 }
@@ -127,34 +157,57 @@ const UNSEEN: FieldInfo = {
 };
 
 /**
- * How a number of `field` (absent: any) reads without a mapping, with `set` of an override; null for a date, which is
- * no amount to read.
+ * How a number of `field` (absent: any) reads without a mapping, by every override that is about it; without a field, by
+ * `set` of the override that waits for one. Null for a date, which is no amount to read.
  */
 export function readsOf(
   vis: DataPanelSpec['vis'],
-  set: FieldProps | null,
-  field: FieldInfo = UNSEEN,
+  field?: FieldInfo,
+  set: FieldProps = {},
 ): FieldFormat | null {
+  const plain = (o: FieldProps): FieldProps => withoutProp(withoutProp(o, 'mappings'), 'noValue');
   const { decimals } = vis.fields?.defaults ?? {};
+  const overrides: FieldOverride[] =
+    field === undefined
+      ? [{ match: { by: 'type', type: 'number' }, set: plain(set) }]
+      : (vis.fields?.overrides ?? []).map((o) => ({ ...o, set: plain(o.set) }));
   const cfg: FieldConfig = {
     ...(decimals === undefined ? {} : { defaults: { decimals } }),
-    ...(set === null ? {} : { overrides: [{ match: { by: 'type', type: 'number' }, set }] }),
+    overrides,
   };
-  const number = { ...field, type: 'number' as const };
-  const [r] = resolveFields({ ...vis, fields: cfg }, fieldsKindOf(vis.kind), [number]);
+  const [r] = resolveFields({ ...vis, fields: cfg }, fieldsKindOf(vis.kind), [field ?? UNSEEN]);
   return r === undefined || r.date !== undefined
     ? null
     : { unit: r.unit, decimals: r.decimals, noValue: null };
 }
 
-/** Whether the defaults of `vis` or one of `overrides` have mappings that apply to one of `fields`. */
-export const mapsElsewhere = (
+/** What the values of `fields` can be; none known on a table: anything. */
+export function holdsOf(kind: DataPanelSpec['vis']['kind'], fields: readonly FieldInfo[]): Holds {
+  if (kind !== 'table') return 'numbers';
+  const texts = fields.filter((f) => f.type === 'string').length;
+  return texts === 0 && fields.length > 0
+    ? 'numbers'
+    : texts < fields.length || texts === 0
+      ? 'both'
+      : 'texts';
+}
+
+/**
+ * Whether the defaults of `vis` or one of `overrides` have mappings that apply to one of `fields`. Of none that is
+ * there, any may: they come back with the series.
+ */
+export function mapsElsewhere(
   vis: DataPanelSpec['vis'],
   overrides: readonly FieldOverride[],
   fields: readonly FieldInfo[],
-): boolean =>
-  resolveFields(
+): boolean {
+  if (fields.length === 0)
+    return [vis.fields?.defaults, ...overrides.map((o) => o.set)].some(
+      (s) => (s?.mappings?.length ?? 0) > 0,
+    );
+  return resolveFields(
     { ...vis, fields: { ...vis.fields, overrides: [...overrides] } },
     fieldsKindOf(vis.kind),
     fields,
   ).some((f) => f.mappings !== undefined);
+}

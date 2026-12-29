@@ -7,7 +7,7 @@ import type { FieldMapping } from '../api/types';
 import { BLANK, MAX_MAPPING_TEXT, MAX_MAPPINGS } from '../vis/valueMappings';
 import { isNewer } from './fieldsEditor';
 import { canonicalJson } from './spec';
-import { matchText, parseMatch } from './mappingText';
+import { matchText, parseMatch, type Holds } from './mappingText';
 
 export type MappingColourValue = NonNullable<FieldMapping['colour']>;
 
@@ -38,62 +38,87 @@ const newRow = (stored: FieldMapping | null): MappingRow => {
 export const listOf = (rows: readonly MappingRow[]): FieldMapping[] =>
   rows.flatMap((r) => (r.stored === null ? [] : [r.stored]));
 
-/** `rows` with a waiting one at the end, while there is room for its mapping. */
-export function withEmpty(rows: readonly MappingRow[]): readonly MappingRow[] {
-  return rows.at(-1)?.stored === null || listOf(rows).length >= MAX_MAPPINGS
-    ? rows
-    : [...rows, newRow(null)];
-}
+/** What keeps a row's text or When from being stored, or a stored one from taking anything; null: nothing. */
+export type RowIssue = 'when' | 'nothing' | 'long' | 'texts' | 'ranges';
 
-export const rowsOf = (list: readonly FieldMapping[] | undefined): readonly MappingRow[] =>
-  withEmpty((list ?? []).map(newRow));
-
-/** What keeps a row's text or When from being stored; null when it is, or when nothing is typed. */
-export type RowIssue = 'when' | 'nothing' | 'long' | 'texts';
+const isBlank = (r: MappingRow): boolean =>
+  r.when.trim() === '' && BLANK.test(r.show) && r.colour === undefined;
 
 /** The match of what `r` says under When: the stored one while its text is as it was. */
-function matchOf(r: MappingRow, texts: boolean): FieldMapping['match'] | null {
+export function matchOf(r: MappingRow, holds: Holds): FieldMapping['match'] | null {
   const was = r.stored?.match;
-  return was !== undefined && r.when === matchText(was) ? was : parseMatch(r.when, texts);
+  return was !== undefined && r.when === matchText(was) ? was : parseMatch(r.when, holds);
 }
 
-export function rowIssue(r: MappingRow, texts: boolean): RowIssue | null {
+export function rowIssue(r: MappingRow, holds: Holds): RowIssue | null {
   if (r.stored !== null && isNewer(r.stored)) return null;
-  const blank = BLANK.test(r.show);
-  if (r.stored === null && r.when.trim() === '' && blank && r.colour === undefined) return null;
-  const match = matchOf(r, texts);
+  if (r.stored === null && isBlank(r)) return null;
+  const match = matchOf(r, holds);
   if (match === null) return 'when';
   if (Array.from(r.show).length > MAX_MAPPING_TEXT) return 'long';
-  if (blank && r.colour === undefined) return 'nothing';
-  // As it came from a table: kept, and it takes nothing here.
-  return !texts && (match.kind === 'text' || match.kind === 'regex') ? 'texts' : null;
+  if (BLANK.test(r.show) && r.colour === undefined) return 'nothing';
+  // As it came from another kind or column: kept, and it takes nothing here.
+  if (holds === 'numbers' && (match.kind === 'text' || match.kind === 'regex')) return 'texts';
+  return holds === 'texts' && match.kind === 'range' ? 'ranges' : null;
+}
+
+/** Whether something is typed in `r` that isn't stored. */
+export function isDraftRow(r: MappingRow, holds: Holds): boolean {
+  if (r.stored === null) return !isBlank(r);
+  const issue = rowIssue(r, holds);
+  return issue === 'when' || issue === 'nothing' || issue === 'long';
+}
+
+/** `r` with the mapping that it makes, when that is valid; else as it is. */
+function settled(r: MappingRow, holds: Holds): MappingRow {
+  const match = matchOf(r, holds);
+  const issue = rowIssue(r, holds);
+  if (match === null || issue === 'when' || issue === 'long' || issue === 'nothing') return r;
+  // Members of a newer version stay with it.
+  const other = Object.fromEntries(
+    Object.entries(r.stored ?? {}).filter(([k]) => k !== 'text' && k !== 'colour'),
+  );
+  return {
+    ...r,
+    stored: {
+      ...other,
+      match,
+      ...(BLANK.test(r.show) ? {} : { text: r.show }),
+      ...(r.colour === undefined ? {} : { colour: r.colour }),
+    },
+  };
 }
 
 /** `r` with `edit`, and with the mapping it makes when that is valid. */
 export function editRow(
   r: MappingRow,
   edit: Partial<Pick<MappingRow, 'when' | 'show' | 'colour'>>,
-  texts: boolean,
+  holds: Holds,
 ): MappingRow {
-  if (r.stored !== null && isNewer(r.stored)) return r;
-  const next: MappingRow = { ...r, ...edit };
-  const match = matchOf(next, texts);
-  const issue = rowIssue(next, texts);
-  if (match === null || (issue !== null && issue !== 'texts')) return next;
-  // Members of a newer version stay with it.
-  const other = Object.fromEntries(
-    Object.entries(r.stored ?? {}).filter(([k]) => k !== 'text' && k !== 'colour'),
-  );
-  return {
-    ...next,
-    stored: {
-      ...other,
-      match,
-      ...(BLANK.test(next.show) ? {} : { text: next.show }),
-      ...(next.colour === undefined ? {} : { colour: next.colour }),
-    },
-  };
+  return r.stored !== null && isNewer(r.stored) ? r : settled({ ...r, ...edit }, holds);
 }
+
+/**
+ * `rows` with a waiting one at the end while there is room for its mapping, and never more than 32 that store something:
+ * the last row waits then with what is typed in it, or goes when it is empty.
+ */
+export function withEmpty(
+  rows: readonly MappingRow[],
+  holds: Holds = 'both',
+): readonly MappingRow[] {
+  const last = rows.at(-1);
+  if (last === undefined) return [newRow(null)];
+  const before = rows.slice(0, -1);
+  const full = listOf(before).length >= MAX_MAPPINGS;
+  if (full) return isBlank(last) ? before : [...before, { ...last, stored: null }];
+  const now = last.stored === null && !isBlank(last) ? settled(last, holds) : last;
+  if (now.stored === null) return now === last ? rows : [...before, now];
+  const all = now === last ? rows : [...before, now];
+  return listOf(all).length >= MAX_MAPPINGS ? all : [...all, newRow(null)];
+}
+
+export const rowsOf = (list: readonly FieldMapping[] | undefined): readonly MappingRow[] =>
+  withEmpty((list ?? []).map(newRow));
 
 /** A copy of `r` as a row of its own. */
 export const copyRow = (r: MappingRow): MappingRow => ({ ...r, id: newRow(null).id });
@@ -123,6 +148,3 @@ export function reconcileRows(
   const waits = last !== undefined && last.stored === null && last.when + last.show !== '';
   return withEmpty([...(list ?? []).map(newRow), ...(waits ? [last] : [])]);
 }
-
-/** Stub. */
-export const isDraftRow = (_r: MappingRow, _holds: string): boolean => false;

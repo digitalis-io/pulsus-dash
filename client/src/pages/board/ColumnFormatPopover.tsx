@@ -23,6 +23,7 @@ import type { FieldInfo } from '../../vis/fields';
 import { PropControl, usePropEdits } from './FieldControls';
 import styles from './ColumnFormatPopover.module.css';
 import type { ColumnMappingsProps } from './ColumnMappings';
+import { MappingDraftsContext, useMappingDrafts } from './mappingDrafts';
 import { noRoom } from './useColumnFormat';
 
 /** What of a column can be asked for. */
@@ -103,105 +104,112 @@ export function ColumnFormatPopover(p: {
   // What the form shows is what Reset takes back.
   const mine = mapping ? (['mappings', 'noValue'] as const) : NUMBER;
   const set = mine.some((id) => own[id] !== undefined);
+  // Something typed for a mapping and not stored: asked about once.
+  const { drafts, ask } = useMappingDrafts();
+  const close = (): void => {
+    if (!ask()) p.onClose();
+  };
   return (
-    <Popover
-      triggerRef={p.triggerRef}
-      isOpen
-      placement="bottom start"
-      onOpenChange={(open) => {
-        if (!open) p.onClose();
-      }}
-    >
-      <Dialog
-        aria-labelledby={titleId}
-        // The failing colours of a refused field's edge and message.
-        className={cx(
-          styles['root'],
-          mapping && styles['mapping'],
-          StateEncoding.failing.className,
-        )}
+    <MappingDraftsContext value={drafts}>
+      <Popover
+        triggerRef={p.triggerRef}
+        isOpen
+        placement="bottom start"
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
       >
-        <form
-          ref={form}
-          className={cx(styles['form'])}
-          onSubmit={(e) => {
-            e.preventDefault();
-            p.onClose();
-          }}
-          data-column-format={column.key}
+        <Dialog
+          aria-labelledby={titleId}
+          // The failing colours of a refused field's edge and message.
+          className={cx(
+            styles['root'],
+            mapping && styles['mapping'],
+            StateEncoding.failing.className,
+          )}
         >
-          <p id={titleId} className={cx(styles['title'])}>
-            <span className={cx(styles['name'])}>{column.shownName}</span>
-            {column.source.ref !== null && column.shownName !== `Value #${column.source.ref}` && (
-              <span className={cx(styles['ref'])}>
-                {tp('column.query', { ref: column.source.ref })}
-              </span>
-            )}
-          </p>
-          {!room && (
-            <p role="alert" className={cx(styles['note'])}>
-              {noRoom(column)}
+          <form
+            ref={form}
+            className={cx(styles['form'])}
+            onSubmit={(e) => {
+              e.preventDefault();
+              close();
+            }}
+            data-column-format={column.key}
+          >
+            <p id={titleId} className={cx(styles['title'])}>
+              <span className={cx(styles['name'])}>{column.shownName}</span>
+              {column.source.ref !== null && column.shownName !== `Value #${column.source.ref}` && (
+                <span className={cx(styles['ref'])}>
+                  {tp('column.query', { ref: column.source.ref })}
+                </span>
+              )}
             </p>
-          )}
-          {mapping && (
-            <Mappings
-              vis={vis}
-              column={column}
-              model={p.model}
-              own={own}
-              errorOf={edits.errorOf}
-              readOnly={!room}
-              onCommit={edits.commit}
-            />
-          )}
-          <div className={cx(styles['props'])}>
-            {props.map((id) => (
-              <div
-                key={id}
-                className={cx(
-                  styles['prop'],
-                  id === 'displayName' || id === 'unit' || props === TEXT
-                    ? styles['wide']
-                    : undefined,
-                )}
-                data-part={id}
+            {!room && (
+              <p role="alert" className={cx(styles['note'])}>
+                {noRoom(column)}
+              </p>
+            )}
+            {mapping && (
+              <Mappings
+                vis={vis}
+                column={column}
+                model={p.model}
+                own={own}
+                errorOf={edits.errorOf}
+                readOnly={!room}
+                onCommit={edits.commit}
+              />
+            )}
+            <div className={cx(styles['props'])}>
+              {props.map((id) => (
+                <div
+                  key={id}
+                  className={cx(
+                    styles['prop'],
+                    id === 'displayName' || id === 'unit' || props === TEXT
+                      ? styles['wide']
+                      : undefined,
+                  )}
+                  data-part={id}
+                >
+                  <PropControl
+                    id={id}
+                    set={own}
+                    error={edits.errorOf(id)}
+                    readOnly={!room}
+                    column
+                    {...(id === 'displayName'
+                      ? { label: tp('column.name'), placeholder: column.shownName }
+                      : id === 'noValue'
+                        ? { label: tp('column.whenEmpty') }
+                        : id === 'unit'
+                          ? { none: tp('column.asTable') }
+                          : {})}
+                    onCommit={edits.commit}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className={cx(styles['actions'])}>
+              <Button
+                variant="ghost"
+                isDisabled={!set || !room}
+                onPress={() => {
+                  const none = Object.fromEntries(mine.map((id) => [id, null]));
+                  setOwn((o) => mine.reduce(withoutProp, o));
+                  onPatch(none, 'set');
+                }}
               >
-                <PropControl
-                  id={id}
-                  set={own}
-                  error={edits.errorOf(id)}
-                  readOnly={!room}
-                  column
-                  {...(id === 'displayName'
-                    ? { label: tp('column.name'), placeholder: column.shownName }
-                    : id === 'noValue'
-                      ? { label: tp('column.whenEmpty') }
-                      : id === 'unit'
-                        ? { none: tp('column.asTable') }
-                        : {})}
-                  onCommit={edits.commit}
-                />
-              </div>
-            ))}
-          </div>
-          <div className={cx(styles['actions'])}>
-            <Button
-              variant="ghost"
-              isDisabled={!set || !room}
-              onPress={() => {
-                const none = Object.fromEntries(mine.map((id) => [id, null]));
-                setOwn((o) => mine.reduce(withoutProp, o));
-                onPatch(none, 'set');
-              }}
-            >
-              {tp('column.reset')}
-            </Button>
-            <Button variant="primary" type="submit">
-              {tp('column.done')}
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-    </Popover>
+                {tp('column.reset')}
+              </Button>
+              <Button variant="primary" type="submit">
+                {tp('column.done')}
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      </Popover>
+    </MappingDraftsContext>
   );
 }
