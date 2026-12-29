@@ -255,6 +255,16 @@
   grid-column: 1 / -1;
 }
 
+/* The mappings' own line, with its Remove at the end. */
+.mapped {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-top: var(--space-2);
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
 /* A choice row is as wide as its choices, with its Remove beside it. */
 .fit {
   justify-self: start;
@@ -351,18 +361,4 @@
     justify-self: start;
     margin-top: 0;
   }
-}
-
-/* How many value mappings a card has, until they have an editor. */
-.mapped {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
-}
-
-.mapped .note {
-  color: var(--text);
-  font-size: var(--font-size-sm);
 }

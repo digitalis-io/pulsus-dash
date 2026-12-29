@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-12-29 |
+| **Version** | 1.15-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md), [ADR-0096](../adr/0096-mapped-texts-in-the-format-looks-on-the-marks.md) |
 | **Source draft** | plans (not tracked) |
@@ -37,7 +37,7 @@ and its upload UI (#17, SRF-025), pivot chips (T25).
 |---|---|---|
 | VIZ-057 | T28-001 to T28-008, §6 | `unit:field-config`, `unit:field-format-parity`, `unit:board-spec-fields` |
 | VIZ-140 | T28-001, T28-002, T28-003 | `unit:field-config`, `e2e:panel-fields-editor` |
-| VIZ-141 | T28-005 | `unit:value-mappings`, `golden:field-mappings` |
+| VIZ-141 | T28-005 | `unit:value-mappings`, `golden:field-mappings`, `e2e:mappings-editor` |
 | VIZ-142 | T28-009, §4.3 | `unit:import-fields` |
 | VIZ-143 | T28-007 | `unit:data-links`, `e2e:panel-data-links` |
 | VIZ-144 | §4.2 | `e2e:panel-fields-editor`, `golden:panel-fields-editor` |
@@ -207,8 +207,8 @@ never reported as exact, and a rule that isn't certain MUST add one.
 After Style (T27 §4.4), same density, radii and tokens in both themes. **Defaults**: Decimals, Min, Max,
 Colour (mode + scheme or token swatch picker), No value, Mappings, Links. **Overrides**: a list of compact
 cards, each "Series with [matcher ▾] [value]" with a live chip "matches N", then its properties, added from
-an "Add property" menu grouped Standard, Style, Axis, Thresholds, Mappings, Links, Hide. Mappings are a
-table (When, Show, Colour) with inline editing; until it is there, a card and the defaults say how many they have, and take them off. Keyboard: every control in tab order;
+an "Add property" menu grouped Standard, Style, Axis, Thresholds, Mappings, Links, Hide. Mappings are
+rows (When, Show, Colour) with inline editing. Keyboard: every control in tab order;
 `Alt+↑/↓` moves the focused override or mapping; `Delete` on a focused card asks once; `Enter` in the menu
 adds. Invalid values show the field message and are not applied; the preview redraws in the next frame.
 
@@ -222,6 +222,14 @@ next step after each action. The card shows its matched fields' series colours b
 always in text. A refused value is kept and applied with the edit that makes it valid. Keys and matchers
 of a newer version survive every edit. The labels say series on a line and tiles on a stat. The limit of 32 is said when it is reached. In a narrow column the count goes under the
 matcher and the properties take one column.
+
+**Value mappings (#423)**, on every kind with fields: a section **Mappings** after Thresholds for the defaults, the property **Mappings** on a
+card, and **Values…** in a table column's menu, all one component. One row for each: **When**, one field that takes a number, a range (`1 to 5`, `1 to <5`,
+`>= 80`) and, where values can be texts, a text, a `/pattern/` or `""`; no menu of kinds, and what may have been meant as a number or a range and is neither MUST be refused, not
+taken for a text; where all values are texts a range takes nothing and MUST be refused, and `007` is a text. **Show**, the text. Then the colours in one tab stop: none, the states by their glyphs, the worst first, and the five series colours, with the choice's name. One empty row always
+waits, but at 32. What is typed and not stored is a draft: closing the window with one asks once; folding keeps it, and so does another visualisation. It MUST NOT become a mapping by a change from outside. "0 is DOWN in red" takes under ten keys. Enter goes on, `Alt+↑/↓` moves, Remove leaves an Undo. The preview's values of now make rows, **as the full
+numbers** where their text is rounded. The section says which row is never reached, where a row calls healthy what a threshold calls bad and no row before takes, which numbers a mean can have between two
+mapped ones, a hole between two ranges, that a line shows no colour and a gauge no series colour, and on a table which mappings go for which columns.
 
 **A style per series (#565 part B)**, on `line`: the property **Style** holds T27 §4.4's groups Graph to
 Missing data behind one strip of names, one group open at a time, a dot on each that sets something. Each
@@ -485,3 +493,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.12-rc | 2026-12-29 | #888: T28-009, §4.3 a colour for a name that no series of the panel can have takes none of ours |
 | 1.13-rc | 2026-12-29 | #423 part B1: T28-005 rewritten: kinds of match, what is never matched, what wins over what, the panel's verdict, the exception to "refuse, never ignore"; no icon, pattern groups, true or false; the conflict row goes; §6 v43 and its rules; §10 F3, F4; ADR-0096; no pattern takes an empty text, and the defaults' mappings about numbers leave text columns alone |
 | 1.14-rc | 2026-12-29 | #423 part B2: §4.3 value mappings of a file, what is lost never leaves its values to a later one; a stat's steps that thresholds can't say as ranges |
+| 1.15-rc | 2026-12-29 | #423 part C: §4.2 the editor of value mappings: one field for what matches, the states worst first, the values of now, what it warns about |

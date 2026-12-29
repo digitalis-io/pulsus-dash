@@ -9,6 +9,7 @@
 import type {
   DataPanelSpec,
   FieldConfig,
+  FieldMapping,
   FieldMatcher,
   FieldOverride,
   FieldProps,
@@ -138,9 +139,11 @@ export function sameOverrides(a: readonly FieldOverride[], b: readonly FieldOver
   return a.length === b.length && a.every((o, i) => key(o) === key(b[i] ?? o));
 }
 
+const withId = (id: number | undefined): Partial<FieldCard> => (id === undefined ? {} : { id });
+
 /**
  * The cards of the stored `overrides`: `cards` itself while it stores them; else (a kind change, a
- * discard) one new card per override, with every draft of `cards` kept at its place.
+ * discard) one card per override, with every draft of `cards` kept at its place.
  */
 export function reconcile(
   cards: readonly FieldCard[],
@@ -148,8 +151,15 @@ export function reconcile(
 ): readonly FieldCard[] {
   const stored = overrides ?? [];
   if (sameOverrides(overridesOf(cards), stored)) return cards;
+  // An override that is still there keeps its card's identity, and so what is typed on it.
+  const before = cards.filter((c) => !isDraft(c));
+  const idOf = (match: FieldMatcher): number | undefined => {
+    const at = before.findIndex((c) => canonicalJson(c.valid) === canonicalJson(match));
+    return at < 0 ? undefined : before.splice(at, 1)[0]?.id;
+  };
   const next = stored.map(({ match, set, ...other }): FieldCard => ({
     ...newCard(match, match),
+    ...withId(idOf(match)),
     set,
     ...(Object.keys(other).length === 0 ? {} : { other }),
   }));
@@ -202,6 +212,14 @@ export function matcherOf(
     : { by };
 }
 
+const MATCH_KINDS: readonly string[] = ['value', 'range', 'text', 'regex'];
+const COLOUR_ROLES: readonly string[] = ['state', 'series'];
+
+/** Whether only a newer version knows what `m` takes or the sort of its colour. */
+export const isNewer = ({ match, colour }: FieldMapping): boolean =>
+  !MATCH_KINDS.includes(match.kind) ||
+  (colour !== undefined && !COLOUR_ROLES.includes(colour.role));
+
 /** The first message of `fields` under `vis`, by the board validator; null when it is valid. */
 function firstError(vis: Vis, fields: FieldConfig): string | null {
   const e = visErrors({ ...vis, fields }).find((x) => x.suffix.startsWith('/vis/fields'));
@@ -223,6 +241,7 @@ export function propError(vis: Vis, at: 'defaults' | 'override', all: FieldProps
     if (known.length > 0) set.style = Object.fromEntries(known);
     else delete set.style;
   }
+  if (set.mappings !== undefined) set.mappings = set.mappings.filter((m) => !isNewer(m));
   if (Object.keys(set).length === 0) return null;
   if (set.min !== undefined && set.max !== undefined && set.min >= set.max) {
     return t('editor.fields.minMax');

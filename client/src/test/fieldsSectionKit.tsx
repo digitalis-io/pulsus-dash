@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { expect } from 'vitest';
 import { useState } from 'react';
 import type { DataPanelSpec } from '../api/types';
+import type { FieldValues } from '../boards/fieldValues';
 import type { HeldFields } from '../boards/heldFields';
 import { useFieldCards } from '../boards/useFieldCards';
 import { FieldsSection, type FieldsSectionProps } from '../pages/board/FieldsSection';
@@ -22,6 +23,7 @@ export const info = (n: string, i = 0): FieldInfo => ({
 
 export interface MountOpts {
   readonly fields?: readonly FieldInfo[] | null;
+  readonly values?: FieldValues;
   readonly refs?: readonly string[];
   readonly errorAt?: (suffix: string) => string | null;
   readonly readOnly?: boolean;
@@ -53,6 +55,7 @@ export function mountFields(vis: Vis, o: MountOpts = {}) {
         cards={cards}
         onCards={setCards}
         fields={fields}
+        values={o.values ?? null}
         refs={o.refs ?? ['A']}
         errorAt={o.errorAt ?? (() => null)}
         readOnly={o.readOnly ?? false}

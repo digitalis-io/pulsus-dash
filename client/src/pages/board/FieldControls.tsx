@@ -164,9 +164,9 @@ export function usePropEdits(p: {
   };
 }
 
-/** One property's control; the style has its own (`OwnStyle`). */
+/** One property's control; the style and the mappings have their own (`OwnStyle`, `MappingsField`). */
 export function PropControl(p: {
-  readonly id: Exclude<FieldPropId, 'style'>;
+  readonly id: Exclude<FieldPropId, 'style' | 'mappings'>;
   readonly set: FieldProps;
   readonly error: string | null;
   readonly readOnly: boolean;
@@ -206,22 +206,6 @@ export function PropControl(p: {
           <ControlError error={shown} />
         </>
       );
-    case 'mappings': {
-      const n = set.mappings?.length ?? 0;
-      return (
-        <>
-          <span className={cx(styles['mapped'])}>
-            <span>{label}</span>
-            <span className={cx(styles['note'])}>
-              {n === 0
-                ? tp('editor.fields.mappings.none')
-                : tp(n === 1 ? 'editor.fields.mappings.one' : 'editor.fields.mappings.n', { n })}
-            </span>
-          </span>
-          <ControlError error={shown} />
-        </>
-      );
-    }
     case 'unit':
       return (
         <UnitControl
