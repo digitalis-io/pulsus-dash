@@ -1,6 +1,7 @@
 /** Thresholds and colours (#888 M3; VIZ-057): each value has the state that its colour in the source says. */
 import { describe, expect, it } from 'vitest';
 import { checkBoardSpec } from '../boards/spec';
+import { randomInts } from '../test/randomInts';
 import { stateOf, type Thresholds } from '../vis/thresholds';
 import {
   colourState,
@@ -139,14 +140,12 @@ describe('thresholds keep the edge', () => {
   it('10,000 random ones: each value as in the source, or a note says otherwise', () => {
     const colours = ['green', 'yellow', 'orange', 'red'];
     const states = ['ok', 'watch', 'degraded', 'failing'];
-    let seed = 3;
-    const rnd = (n: number): number => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return (seed >> 8) % n;
-    };
+    const rnd = randomInts(3);
+    const seen = new Set<string>();
     for (let k = 0; k < 10_000; k++) {
       const edges = Array.from({ length: rnd(5) }, () => rnd(21) - 10).sort((a, b) => a - b);
       const steps: Step[] = [null, ...edges].map((v) => [v, colours[rnd(4)] ?? '']);
+      seen.add(JSON.stringify(steps));
       const r = field(steps);
       valid(r.thresholds);
       for (const e of [-11, ...edges]) {
@@ -164,6 +163,7 @@ describe('thresholds keep the edge', () => {
         }
       }
     }
+    expect(seen.size).toBeGreaterThan(6000);
   });
 
   it('percent of a span, in tenths: the value itself has the step’s state', () => {

@@ -1,5 +1,6 @@
 /** Panels (#888 M2, M5; VIZ-060, VIZ-062), and the leading rule: never exact when something may differ. */
 import { describe, expect, it } from 'vitest';
+import type { DataPanelSpec } from '../api/types';
 import { checkBoardSpec } from '../boards/spec';
 import { convertBoard, type Answers } from './convert';
 import { readSource } from './read';
@@ -133,15 +134,15 @@ describe('never exact when unsure', () => {
     [
       'colours without a state',
       'thresholdColours',
-      panel('stat', x, steps([null, 'blue'], [5, 'red'])),
+      panel('gauge', x, steps([null, 'blue'], [5, 'red'])),
     ],
     ['always red', 'thresholdsConstant', panel('stat', x, steps([null, 'red']))],
     [
       'up and down',
       'thresholdsDropped',
-      panel('stat', x, steps([null, 'green'], [1, 'red'], [2, 'green'])),
+      panel('gauge', x, steps([null, 'green'], [1, 'red'], [2, 'green'])),
     ],
-    ['an edge of 0', 'thresholdZero', panel('stat', x, steps([null, 'red'], [0, 'green']))],
+    ['an edge of 0', 'thresholdZero', panel('gauge', x, steps([null, 'red'], [0, 'green']))],
     [
       'a falling band',
       'thresholdBand',
@@ -175,7 +176,7 @@ describe('never exact when unsure', () => {
       panel('gauge', x, {
         fieldConfig: {
           defaults: {
-            mappings: [{ type: 'value', options: { 1: { text: 'up' } } }],
+            mappings: [{ type: 'special', options: { match: 'nan', result: { text: 'none' } } }],
             thresholds: steps([null, 'green']).fieldConfig.defaults.thresholds,
           },
         },
@@ -605,11 +606,20 @@ it('old kinds: a label shown as a value, a limit that is no number, texts of a t
   const table = await convert(
     panel('table-old', [target('A', 'sum by (a) (x)', { instant: true })], {
       styles: [
-        { pattern: 'Value', type: 'string', valueMaps: [{ text: 'up', value: '1' }], link: true },
+        {
+          pattern: 'Value',
+          type: 'string',
+          mappingType: 1,
+          valueMaps: [{ text: 'up', value: '1' }],
+          link: true,
+        },
       ],
     }),
   );
-  expect(codes(table.report)).toEqual(['mappings', 'columnOption', 'columnOption']);
+  expect(codes(table.report)).toEqual(['columnOption', 'columnOption']);
+  expect((table.spec.panels[0] as DataPanelSpec).vis.fields?.overrides?.[0]?.set.mappings).toEqual([
+    { match: { kind: 'value', value: 1 }, text: 'up' },
+  ]);
 });
 
 // #565 part C (board spec v39): what the settings of single tiles and bars become, end to end.
@@ -942,5 +952,54 @@ describe('the legend of a time chart (board spec v41)', () => {
     );
     expect(old1.legend).toEqual({ mode: 'table' });
     expect(what(old1.report)).toContain('legend.sort max');
+  });
+});
+
+describe('a table with more columns than overrides', () => {
+  const labels = Array.from({ length: 33 }, (_, i) => `l${String(i)}`);
+  const own = (name: string, value: string, result: object): object => ({
+    matcher: { id: 'byName', options: name },
+    properties: [{ id: 'mappings', value: [{ type: 'value', options: { [value]: result } }] }],
+  });
+  const wide = async (...overrides: object[]) => {
+    const { spec, report } = await convert(
+      panel(
+        'table',
+        [target('A', `sum by (${labels.join(', ')}) (x)`, { instant: true, format: 'table' })],
+        {
+          fieldConfig: {
+            defaults: {
+              custom: { cellOptions: { type: 'color-text' } },
+              thresholds: {
+                mode: 'absolute',
+                steps: [{ color: 'green' }, { color: 'red', value: 50 }],
+              },
+              mappings: [{ type: 'value', options: { 1: { text: 'UP', color: 'green' } } }],
+            },
+            overrides,
+          },
+        },
+      ),
+    );
+    return { vis: (spec.panels[0] as DataPanelSpec).vis, report };
+  };
+  const UP = labels.map((l) => own(l, 'up', { text: 'UP' }));
+
+  it('texts of labels cost no thresholds', async () => {
+    const { vis, report } = await wide(...UP);
+    expect(vis.thresholds?.steps).toHaveLength(1);
+    expect(vis.fields?.defaults?.mappings).toEqual([
+      { match: { kind: 'value', value: 1 }, text: 'UP', colour: { role: 'state', state: 'ok' } },
+    ]);
+    expect(codes(report)).toContain('mappings');
+  });
+
+  it('a red of the values is Unknown, never healthy', async () => {
+    const { vis, report } = await wide(...UP, own('Value', '5', { text: 'BAD', color: 'red' }));
+    expect(vis.thresholds?.steps).toHaveLength(1);
+    expect(vis.fields?.defaults?.mappings).toEqual([
+      { match: { kind: 'value', value: 5 }, colour: { role: 'state', state: 'unknown' } },
+    ]);
+    expect(JSON.stringify(report)).toContain('5 “BAD”');
   });
 });

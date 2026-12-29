@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DataVisKind } from '../api/types';
 import { checkBoardSpec } from '../boards/spec';
-import { displayTemplate, importFieldConfig, mappingsOf } from './fieldConfig';
+import { displayTemplate, importFieldConfig } from './fieldConfig';
+import { mappingsOf } from './mappings';
 import { importUnit } from './units';
 import { portable, whole } from './regex';
 
@@ -128,7 +129,10 @@ describe('importFieldConfig', () => {
           'b',
           prop('custom.hideFrom', { legend: true }),
           prop('thresholds', {}),
-          prop('mappings', [{ type: 'value', options: { 1: { text: 'up' } } }]),
+          prop('mappings', [
+            { type: 'value', options: { 1: { text: 'up' } } },
+            { type: 'special', options: { match: 'nan', result: { text: 'none' } } },
+          ]),
         ),
         over('byValue', { op: 'gt' }, prop('unit', 's')),
         over('byRegexp', '/(a+)+$/', prop('unit', 's')),
@@ -136,6 +140,10 @@ describe('importFieldConfig', () => {
     });
     expect(got.vis.fields?.overrides).toEqual([
       { match: { by: 'name', name: 'a' }, set: { style: { lineWidth: 3, stack: 'none' } } },
+      {
+        match: { by: 'name', name: 'b' },
+        set: { mappings: [{ match: { kind: 'value', value: 1 }, text: 'up' }] },
+      },
     ]);
     expect(got.notes).toEqual([
       ['look', 'legendName', { name: '${__series.name}' }],
