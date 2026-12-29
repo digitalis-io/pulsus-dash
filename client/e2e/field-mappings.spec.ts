@@ -93,7 +93,7 @@ test.describe('e2e:field-mappings (fake)', () => {
     await answerValues(page);
     uid = await createBoard(request, `FL ${info.project.name} ${crypto.randomUUID()}`, LONG_PANELS);
     // 'Slices' is about as high as it is wide, so its legend goes under the pie; that of 'Wide' stands beside it.
-    for (const width of [1440, 1000, 390]) {
+    for (const width of [1440, 1000]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.goto(boardUrl(uid));
       for (const title of ['Slices', 'Wide']) {

@@ -679,7 +679,9 @@ percent in `text-muted`, both in tabular figures and right-aligned. Under the pi
 of the cell, then it scrolls) and the pie takes the rest. Beside the pie it takes what its names need, at most
 half of the cell, and the pie the rest; under 340 px the value
 column goes and under 260 px the percent too; under it, the value goes below 220 px (both stay on
-the wedges, in the tooltip and in the table view). In a cell at most 200 px tall the rows take the small type but
+the wedges, in the tooltip and in the table view). Where value mappings can give a text of more than 8 characters (`data-long-texts`, by the
+[mappings](fields.md#value-mappings-v43) and not by the values of the moment, so that no refresh moves it), the names come first: that text is cut before a name is, the
+legend beside the pie may take 60 % of the cell, and it stands under the pie up to a width of 520 px. In a cell at most 200 px tall the rows take the small type but
 keep the 24 px target height (`size-target-min`), so a legend of six fits a 144 px tile and a
 shorter one scrolls. Under the pie the coverage meter shows only when it is not
 `100 %`, as the stat's does (`data-coverage-meter`). Hovering or focusing

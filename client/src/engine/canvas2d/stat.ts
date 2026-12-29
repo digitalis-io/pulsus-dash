@@ -200,7 +200,7 @@ const mappedOf = (spec: StatSpec, x: StatTile): string | null =>
 const cutTo = (ctx: Ctx2D, text: string, room: number): string =>
   ctx.measureText(text).width <= room ? text : (fitText(ctx, text, room) ?? '…');
 
-/** `text` in a grid tile's `room`: whole, or cut with at least `MIN_DISTINCT` of its characters, else ''. */
+/** `text` in a tile's `room`: whole, or cut with at least `MIN_DISTINCT` of its characters, else ''. */
 function cutMapped(ctx: Ctx2D, text: string, room: number): string {
   const cut = cutTo(ctx, text, room);
   return cut === text || Array.from(cut.replaceAll('…', '')).length >= MIN_DISTINCT ? cut : '';
@@ -267,7 +267,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   if (mapped !== null && across(px) > fit) {
     ctx.font = valueFont(px);
     const beside = glyph === null ? 0 : ctx.measureText(`${glyph} `).width;
-    split = { figures: cutTo(ctx, mapped, fit - beside), unit: '' };
+    split = { figures: cutMapped(ctx, mapped, fit - beside), unit: '' };
   }
   ctx.font = valueFont(px);
   ctx.textAlign = 'left';

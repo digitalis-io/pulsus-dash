@@ -653,6 +653,13 @@ describe('mapped stat tiles', () => {
     }
   });
 
+  it('one very narrow tile has its glyph alone, inside its edges', () => {
+    const h = drawn([at(5, failing)], 50, 200);
+    expect(texts(h).filter((s) => s !== '')).toEqual(['■']);
+    expect(Number(h.layer().calls('fillText')[0]?.args[1])).toBeGreaterThanOrEqual(12);
+    expect(texts(drawn([at(4)], 40, 200)).filter((s) => s !== '')).toEqual([]);
+  });
+
   it('a long text takes no value from the tiles beside it', () => {
     const h = drawn([at(5, failing), at(3, {}, 2)], 180, 80);
     expect(texts(h)).toContain('3');
