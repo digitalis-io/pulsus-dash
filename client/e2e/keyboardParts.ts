@@ -39,8 +39,8 @@ export function partOfTitle(title: string): KeyboardPart | undefined {
 export const REQUIRED_STATES: readonly string[] = [
   '/t/:tenant/boards',
   '/t/:tenant/board/:uid',
-  '/t/:tenant/explore/metrics',
-  '/t/:tenant/explore/logs',
+  '/t/:tenant/query/promql',
+  '/t/:tenant/query/logql',
   '/t/:tenant/admin',
   '/t/:tenant/alerts/rules',
   '/t/:tenant/alerts/rules/new',
@@ -118,14 +118,17 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Panel menu: Request rate"'),
     onBoard('none › checkbox "Wrap lines"'),
     onBoard('none › checkbox "Wrap lines" #2'),
-    onBoard('none › link "Open in Explore: Error ratio"'),
-    onBoard('none › link "Open in Explore: Request rate"'),
+    onBoard('none › link "Open in Query: Error ratio"'),
+    onBoard('none › link "Open in Query: Request rate"'),
     onBoard('none › radio "Newest first"'),
     onBoard('none › radio "Newest first" #2'),
     onBoard('none › radio "Oldest first"'),
     onBoard('none › radio "Oldest first" #2'),
+    // The redundant-drain rule (#888): the colours that the swatches of the Legend table open.
+    // Operated by K3.
+    ...ofSeries((n) => COLOURS.map((c) => onBoard(`dialog "Colour of ${n}" › radio "${c}"`))),
   ],
-  // Its four b-1 `Open in Explore` skips were for L25–L26, which moved to K7 (#130 plan §3.5).
+  // Its four b-1 `Open in Query` skips were for L25–L26, which moved to K7 (#130 plan §3.5).
   K4: [
     // Drain failure after #67's L34 (in K3). Operated by K3.
     onBoard('dialog "Edge errors" › radio "Oldest first"'),
@@ -140,7 +143,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     // Operated by K3.
     onBoard('none › radio "Oldest first"'),
     // Drain failure. Operated by K1 and K3.
-    `${BOARD} link "Open in Explore: Request rate"`,
+    `${BOARD} link "Open in Query: Request rate"`,
     // The redundant-drain rule (#130 plan 7 §3.1): every key K7 operated that K1, K3 or K4 also
     // operated, in each of runs 11 (chromium, firefox, webkit) and 12 (chromium, webkit); then one
     // clean-up, which removed 70 keys that K7 no longer collects on any engine.
@@ -157,7 +160,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('menu "Panel menu: Request rate" › menuitem "Copy query"'),
     onBoard('menu "Panel menu: Request rate" › menuitem "Duplicate"'),
     onBoard('menu "Panel menu: Request rate" › menuitem "Edit panel"'),
-    onBoard('menu "Panel menu: Request rate" › menuitem "Open in Explore"'),
+    onBoard('menu "Panel menu: Request rate" › menuitem "Open in Query"'),
     onBoard('menu "Panel menu: Request rate" › menuitem "Remove"'),
     onBoard('none › button "Done"'),
     onBoard('none › button "Full screen: Error ratio"'),
@@ -176,7 +179,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "stub_metric{series="0"}"'),
     onBoard('none › button "stub_metric{series="1"}"'),
     onBoard('none › button "stub_metric{series="2"}"'),
-    onBoard('none › link "Open in Explore: Request latency"'),
+    onBoard('none › link "Open in Query: Request latency"'),
     onBoard('none › slider "Crosshair: Request rate"'),
     // Operated by K4.
     onBoard('menu "Panel menu: Edge p99" › menuitem "Copy query"'),
@@ -191,10 +194,10 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Panel menu: Pods"'),
     onBoard('none › button "Variable env: not set"'),
     onBoard('none › button "Variable region: not set"'),
-    onBoard('none › link "Open in Explore: Edge errors"'),
+    onBoard('none › link "Open in Query: Edge errors"'),
     // Operated by K1 and K3.
-    onBoard('none › link "Open in Explore: Error ratio"'),
-    onBoard('none › link "Open in Explore: Errors"'),
+    onBoard('none › link "Open in Query: Error ratio"'),
+    onBoard('none › link "Open in Query: Errors"'),
     // Operated by K3 and K4.
     onBoard('dialog "Edit panel" › button "Above the value Worse when"'),
     onBoard('dialog "Edit panel" › button "Add threshold"'),
@@ -304,7 +307,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Panel menu: Edge errors"'),
     onBoard('none › button "Panel menu: Edge p99"'),
     onBoard('none › button "Panel menu: Pods"'),
-    onBoard('none › link "Open in Explore: Edge errors"'),
+    onBoard('none › link "Open in Query: Edge errors"'),
     // Operated by K3 and K4 and K7.
     onBoard('dialog "Edit panel" › button "Above the value Worse when"'),
     onBoard('dialog "Edit panel" › button "Add threshold"'),
@@ -345,6 +348,13 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › checkbox "Wrap lines"'),
     onBoard('none › radio "Newest first"'),
     onBoard('none › searchbox "Filter lines"'),
+    // The same rule (#888): with the colours of the legend's swatches, K2 ran past its timeout.
+    // Operated by K7, by K3 (a copy's) and by K3 (the editor's).
+    ...ofSeries((n) => [
+      onBoard(`none › button "Colour of ${n}"`),
+      onBoard(`none › button "Colour of ${n}" #2`),
+      onBoard(`dialog "Edit panel" › button "Colour of ${n}"`),
+    ]),
   ],
   // K8 drains only the panel editor's Style section, which no other part operates (`DRAIN_OWNED`).
   K8: [],
@@ -360,7 +370,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     // single test.
     // Operated by K2.
     onBoard('none › button "Variable env: prod"'),
-    onBoard('none › link "Open in Explore: Pods"'),
+    onBoard('none › link "Open in Query: Pods"'),
     // Operated by K7 (#300): the Variables dialog is operated, scripted, in L30.
     onBoard('none › button "Variables"'),
     // Operated by K7.
@@ -380,7 +390,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     ...ofSeries((n) => [onBoard(`none › button "Colour of ${n}"`)]),
     // Operated by K1 and K3.
     onBoard('none › link "Boards"'),
-    onBoard('none › link "Open in Explore: Request rate"'),
+    onBoard('none › link "Open in Query: Request rate"'),
     // Operated by K3 and K4.
     onBoard('dialog "Discard unsaved changes?" › button "Discard changes"'),
     onBoard('dialog "Discard unsaved changes?" › button "Keep editing"'),
@@ -399,7 +409,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "stub_metric{series="0"}"'),
     onBoard('none › button "stub_metric{series="1"}"'),
     onBoard('none › button "stub_metric{series="2"}"'),
-    onBoard('none › link "Open in Explore: Request latency"'),
+    onBoard('none › link "Open in Query: Request latency"'),
     onBoard('none › slider "Crosshair: Request rate"'),
     // Operated by K4 and K7.
     onBoard('dialog "Variable env" › button "Apply"'),
@@ -413,12 +423,12 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Panel menu: Pods"'),
     onBoard('none › button "Variable env: not set"'),
     onBoard('none › button "Variable region: not set"'),
-    onBoard('none › link "Open in Explore: Edge errors"'),
+    onBoard('none › link "Open in Query: Edge errors"'),
     // Operated by K1 and K3 and K4.
     onBoard('none › link "Skip to main content"'),
     // Operated by K1 and K3 and K7.
-    onBoard('none › link "Open in Explore: Error ratio"'),
-    onBoard('none › link "Open in Explore: Errors"'),
+    onBoard('none › link "Open in Query: Error ratio"'),
+    onBoard('none › link "Open in Query: Errors"'),
     // Operated by K3 and K4 and K7.
     onBoard('dialog "Add filter" › button "Add"'),
     onBoard('dialog "Add filter" › button "Cancel"'),

@@ -1,11 +1,11 @@
-# Explore: logs
+# Query: LogQL
 
-**Explore › Logs** runs one LogQL query against the tenant's data source. A log query shows how many
+**Query › LogQL** runs one LogQL query against the tenant's data source. A log query shows how many
 lines arrived over time, by level, and the lines themselves; a metric query (such as
 `sum by (level) (count_over_time({app="checkout"}[1m]))`) shows a line chart. The tenant in the
 address chooses the data source. The time range, the auto-refresh interval and **Refresh now** in
-the header apply here as on boards and on Explore › Metrics. This page is for people who read logs;
-how the page is built is in [Explore: the Logs page](../client/explore.md#logs-page).
+the header apply here as on boards and on Query › PromQL. This page is for people who read logs;
+how the page is built is in [Query: the LogQL page](../client/explore.md#logs-page).
 
 The page has a **Query** card, then the result: the **Volume** and **Log lines** cards for a log
 query, or the **Result** card for a metric query. Before the first query it says "Run a query to
@@ -45,7 +45,7 @@ A failed query shows its message in the status line.
 - **Too broad** (too many streams) and **timed out** errors offer **Narrow the time range**, which
   halves the time range around its centre.
 - **Busy**, **unavailable**, a network error and an unknown tenant are shown as such, as on
-  Explore › Metrics.
+  Query › PromQL.
 - When only the volume fails, the **Volume** card says "The volume could not be loaded: …" and the
   lines still show. When the lines fail too, only the status line reports it.
 
@@ -227,8 +227,8 @@ opens the lines one minute either side of this one, for the same stream labels.
 
 ## Label filters
 
-As on [Explore › Metrics](explore-metrics.md#label-filters), the board's filters arrive as
-`f=<label>=<value>` from a board's **Explore** pivot or **Open in Explore**, and the server adds
+As on [Query › PromQL](explore-metrics.md#label-filters), the board's filters arrive as
+`f=<label>=<value>` from a board's **Query** pivot or **Open in Query**, and the server adds
 each to every stream selector, for the lines and the volume: `{app="checkout"} |= "error"` with
 `f=env=prod` runs as `{app="checkout",env="prod"} |= "error"`. Filters are taken as written (a
 board's `job` filter is not translated, unlike the **Logs ±1 min** pivot, whose selector already
@@ -246,8 +246,8 @@ and the step.
 
 A metric chart shows the alert rules that cover its query (a rule whose LogQL query is exactly this
 one, on this tenant): their badge in a row above the chart, and the firing tint, alert lines and
-lanes on it, as on [Explore › Metrics](explore-metrics.md#alerts-on-the-query). See
-[alerts in Explore](alerting.md#alerts-in-explore).
+lanes on it, as on [Query › PromQL](explore-metrics.md#alerts-on-the-query). See
+[alerts in Query](alerting.md#alerts-in-query).
 
 ## Partial data
 

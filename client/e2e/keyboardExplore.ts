@@ -113,7 +113,7 @@ export async function exploreLoops(s: Script): Promise<void> {
     // panel opened in Explore, L24, gives the same): the error, and the vis options without a
     // result.
     await s.goto(
-      `/t/demo/explore/metrics?from=now-1h&to=now&refresh=off&q=${encodeURIComponent('up{r="$r"}')}`,
+      `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent('up{r="$r"}')}`,
     );
     await expect(page.getByRole('alert')).toContainText('no value for variable $r');
     await s.on('radio "Auto"', 'Space');
@@ -123,7 +123,7 @@ export async function exploreLoops(s: Script): Promise<void> {
     await s.on('button "Create alert"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
 
-    await s.goto('/t/demo/explore/metrics');
+    await s.goto('/t/demo/query/promql');
   });
 
   await test.step('L33 Explore logs', async () => {
@@ -220,6 +220,6 @@ export async function exploreLoops(s: Script): Promise<void> {
     await s.on('button "Create alert"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
 
-    await s.goto('/t/demo/explore/logs');
+    await s.goto('/t/demo/query/logql');
   });
 }

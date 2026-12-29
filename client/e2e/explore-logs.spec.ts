@@ -29,7 +29,7 @@ const VOLUME = '/api/dash/v1/query/logql/volume';
 function logsUrl(q: string | null, fromMs = L0, toMs = L0 + HOUR, extra = ''): string {
   const iso = (ms: number) => encodeURIComponent(new Date(ms).toISOString());
   const qs = q === null ? '' : `&q=${encodeURIComponent(q)}`;
-  return `/t/demo/explore/logs?from=${iso(fromMs)}&to=${iso(toMs)}&refresh=off${qs}${extra}`;
+  return `/t/demo/query/logql?from=${iso(fromMs)}&to=${iso(toMs)}&refresh=off${qs}${extra}`;
 }
 
 interface RangeBody {
@@ -340,7 +340,7 @@ test.describe('e2e:lazy-load logs', () => {
     expect(editorUrls).toEqual([]);
     await page
       .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Logs', exact: true })
+      .getByRole('link', { name: 'LogQL logs', exact: true })
       .click();
     await expect(editor(page)).toBeVisible();
     expect(editorUrls.length).toBeGreaterThanOrEqual(1);

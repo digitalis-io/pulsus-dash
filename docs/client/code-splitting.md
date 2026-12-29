@@ -24,7 +24,7 @@ Markdown packages).
 | Board grid | `BoardGrid` (react-grid-layout) | as the board route's module arrives (#652) |
 | Panel kinds | the Text widget's Markdown (`TextMarkdown`), the geomap host (`GeoMapFrame`) and scene, the 3D workspace | as a panel of that kind mounts |
 | A panel's description (VIZ-152) | `TextMarkdown`, the Text widget's chunk with the Markdown renderer | as somebody presses the first description's button; until then the plain text stands there |
-| Query languages | `editor-*` chunks: the PromQL and LogQL languages (`LANGUAGES`, `useQueryLanguage`) | PromQL at route start on Explore › Metrics and on a board, beside the board's read (#649), unless a cached copy of that board (the page's board query cache) shows no PromQL panel (#752). Another language (LogQL) starts as its first panel mounts |
+| Query languages | `editor-*` chunks: the PromQL and LogQL languages (`LANGUAGES`, `useQueryLanguage`) | PromQL at route start on Query › PromQL and on a board, beside the board's read (#649), unless a cached copy of that board (the page's board query cache) shows no PromQL panel (#752). Another language (LogQL) starts as its first panel mounts |
 | Query editor UI | `editor-ui-*` chunks: the CodeMirror editors (`src/editor/editor.ts`, `logqlEditor.ts`), named apart from the languages by `vite.config.ts` (still `editor-*` for the editor closure) | as a query field renders (Explore, the panel editor) |
 | On demand (#752) | the panel editor (`PanelEditor-*`), the widget editor (`WidgetEditor-*`), the log stream (`LogStream-*`) and a panel's alert window and dialogs (`PanelAlertDialogs-*`) | when the user starts that work; see below |
 | Engine | `dash-engine-*` | after the first paint of a chart route (`chartWarmup.ts`) |
@@ -93,7 +93,7 @@ Each on-demand view follows one pattern, so it neither leaves a blank frame nor 
   (`boardTestKit.tsx`); `BoardLazyDialogs.test.tsx` holds and fails the imports
   (`DialogLoader.reset`) to cover the shell, the cancel, Retry and Close.
 
-Explore › Logs imports `LogStream` statically: its first view is the stream. The rule editor page
+Query › LogQL imports `LogStream` statically: its first view is the stream. The rule editor page
 imports the alert-editing modules statically: they are that route's first view.
 
 To add an on-demand view inside a page, load it through a `chunkLoader` and `useChunk`, never `React.lazy`.

@@ -58,12 +58,12 @@ They use `postgres.owner_url_ref`, like [the commands for users](sign-in.md#the-
 - Call a token after the place where it is used: "production", "laptop of the on-call".
 - **It refuses to make a token while a node of an older release runs**, and names it. That release doesn't check tokens.
 
-## Over the API
+## In the pages and over the API
 
-With sign-in on, an administrator can do all this [over the API](../api/access.md#make-service-accounts-and-tokens) too, without access to the server. Each new token asks for their own password again. While sign-in is off there are only the commands:
+With sign-in on, an administrator can do all this without access to the server: in **Admin**, **Manage users**, under [**Service accounts** and **All tokens**](../user/users.md#service-accounts), or [over the API](../api/access.md#make-service-accounts-and-tokens). Each new token asks for their own password again. While sign-in is off there are only the commands:
 everybody who reaches the server is an administrator then, and could make a token for the day it is turned on.
 
-**People's own tokens** are made there only, by the person: [for a program that acts for them](../api/access.md#a-token-of-your-own). It has their role at most, and sees their Personal boards. `tokens list` shows them as
+**People's own tokens** are made there only, by the person: with [**Access tokens…** in the user menu](../user/account.md#access-tokens-of-your-own) or [over the API](../api/access.md#a-token-of-your-own), for a program that acts for them. It has their role at most, and sees their Personal boards. `tokens list` shows them as
 "(person)", and an administrator can revoke them. There is no command that makes one: it would open that person's boards.
 
 ## Keeping a token safe
@@ -100,7 +100,7 @@ From 14 days before a token ends, each node logs `token_expiring` with the `toke
 4. Make a new token for the program.
 
 **When a person's password may have been known to somebody else**, their own tokens end with the new password. Tokens that they made for service accounts go on. `users set-password` lists those,
-each with the command that revokes it, and a new temporary password over the API has them in its answer as `madeTokens`.
+each with the command that revokes it, and after a new temporary password the page lists them, each with **Revoke…** (over the API they are `madeTokens` in its answer).
 
 ## What ends a token
 

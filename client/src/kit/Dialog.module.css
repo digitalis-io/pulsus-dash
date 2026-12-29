@@ -122,6 +122,11 @@
   outline: none;
 }
 
+/* `list` (#60): rows with a button each. */
+.list {
+  width: calc(var(--space-16) * 10);
+}
+
 .title {
   display: flex;
   align-items: center;

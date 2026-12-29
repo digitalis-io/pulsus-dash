@@ -69,7 +69,7 @@ interface KeystrokeCase {
 
 const PROMQL: KeystrokeCase = {
   name: 'bench:editor-keystroke',
-  url: `/t/demo/explore/metrics?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(Q1K)}`,
+  url: `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(Q1K)}`,
   label: 'PromQL query',
   doc: Q1K,
   keys: ' or up',
@@ -107,7 +107,7 @@ const LOGQL: KeystrokeCase = {
 const LOGS_PAGE: KeystrokeCase = {
   ...LOGQL,
   name: 'bench:editor-keystroke logs page',
-  url: `/t/demo/explore/logs?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(Q1K_LOGQL)}`,
+  url: `/t/demo/query/logql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(Q1K_LOGQL)}`,
   report: 'bench-editor-keystroke-logs-page.json',
   ready: async (page) => {
     await expect(page.getByRole('textbox', { name: 'LogQL query' })).toBeVisible();

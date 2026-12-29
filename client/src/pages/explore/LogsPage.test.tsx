@@ -50,7 +50,7 @@ afterEach(() => {
 
 /** The card titled `name` (its `<section>`). */
 function card(name: string): HTMLElement {
-  const h = screen.getByRole('heading', { level: 2, name });
+  const h = within(screen.getByRole('main')).getByRole('heading', { level: 2, name });
   const s = h.closest('section');
   if (s === null) throw new Error(`no card ${name}`);
   return s;

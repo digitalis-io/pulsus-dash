@@ -248,7 +248,7 @@ rather than pages. The router is about 600 lines: parse, serialise, and the `pop
 ```rust
 pub enum Route {
     Space   { tenant: TenantId, scene: SceneRef, ctx: ContextQuery, cam: Option<CamCode>, persp: Option<PerspectiveId>, view: Option<EstateView>, layer: Option<Layer> },
-    Explore { tenant: TenantId, signal: Signal, queries: QueryList, ctx: ContextQuery },   // /t/{tenant}/explore/{signal} (02 §4)
+    Explore { tenant: TenantId, signal: Signal, queries: QueryList, ctx: ContextQuery },   // /t/{tenant}/query/{language} (02 §4)
     Boards  { tenant: TenantId },                                               // /t/{tenant}/boards
     Board   { tenant: TenantId, uid: BoardUid, vars: VarMap, ctx: ContextQuery, vp: Option<ViewportId> },
     Investigation { tenant: TenantId, id: InvId, evidence: Option<EvidenceIdx> },
@@ -268,7 +268,7 @@ pub enum Route {
   supported and no reduced transparency or forced colours apply, otherwise opaque `surface-1`; both
   have a `hairline` edge (VL-017 as amended by #282). Wall mode hides them.
 - The **sidebar** lists the destinations that exist at the build and that the user's role may open
-  (Boards; Explore → Metrics, Logs; Alerts and Investigations when they exist; Admin for
+  (Boards; Query → PromQL, Logs; Alerts and Investigations when they exist; Admin for
   administrators) and marks the current route. Its collapsed state is a user preference (`Prefs`).
   Starred and Recent come from `/api/dash/v1/me/starred-boards` and `/me/recent-boards` (five), per
   user; each view is sent with the client's navigation time. Recent follows navigation order within

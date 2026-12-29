@@ -94,6 +94,16 @@ export function boardSteps(s: Script) {
         .getByRole('button', { name: title, exact: true }),
     });
 
+  // #64 Part B: the editor on b-1's Request rate, which has thresholds (B.9).
+  const thresholdsEditor = async (): Promise<void> => {
+    await s.goto('/t/demo/board/b-1');
+    await s.on('button "Edit board"');
+    await expect(page.locator('.react-grid-item')).toHaveCount(4);
+    await s.menuItem('button "Panel menu: Request rate"', 0);
+    await expect(editor).toBeVisible();
+    await expect(editor.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(2);
+  };
+
   return {
     async boardList(): Promise<void> {
       await test.step('L23 Board list', async () => {
@@ -341,8 +351,8 @@ export function boardSteps(s: Script) {
             await closeEditor();
           },
           explore: async () => {
-            await s.on('link "Explore"');
-            await expect.poll(() => s.path()).toBe('/t/demo/explore/metrics');
+            await s.on('link "Query"');
+            await expect.poll(() => s.path()).toBe('/t/demo/query/promql');
             expect(s.search()['vis']).toBe('stat');
           },
         });
@@ -369,15 +379,13 @@ export function boardSteps(s: Script) {
         if (o.shell ?? true) await s.shellAfter(await s.linkKeys(), () => s.goto(url));
         for (const title of titles) {
           await s.goto(url);
-          // Open in Explore waits for the panel's answer (plan #64 §3.5): a disabled button until then.
+          // Open in Query waits for the panel's answer (plan #64 §3.5): a disabled button until then.
           const linked = !UNSET_VARIABLES.has(title);
           if (linked) {
             await showPanel(title);
-            await expect(
-              page.getByRole('link', { name: `Open in Explore: ${title}` }),
-            ).toBeVisible();
-            await s.on(`link "Open in Explore: ${title}"`, 'Enter', far);
-            await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/explore\/(metrics|logs)$/);
+            await expect(page.getByRole('link', { name: `Open in Query: ${title}` })).toBeVisible();
+            await s.on(`link "Open in Query: ${title}"`, 'Enter', far);
+            await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/query\/(promql|logql)$/);
             expect(s.search()['q']).toBeTruthy();
             // The histogram panel's query in Explore: the stub's buckets are its rows, drawn as a
             // heatmap by auto-vis (the other panels' rows are Explore's, L32).
@@ -396,7 +404,7 @@ export function boardSteps(s: Script) {
             }
           } else {
             await expect(
-              page.getByRole('button', { name: `Open in Explore: ${title}` }),
+              page.getByRole('button', { name: `Open in Query: ${title}` }),
             ).toBeDisabled();
           }
           await s.goto(url);
@@ -412,25 +420,21 @@ export function boardSteps(s: Script) {
           await s.on('button "Close"');
           await expect(d).toBeHidden();
           await expect(full).toBeFocused();
-          // The panel menu (plan #64 §3.7): Edit panel, Duplicate, Remove, Open in Explore (skipped by
+          // The panel menu (plan #64 §3.7): Edit panel, Duplicate, Remove, Open in Query (skipped by
           // the arrow keys while disabled) and Copy query.
           if (linked) {
             await showPanel(title);
-            await expect(
-              page.getByRole('link', { name: `Open in Explore: ${title}` }),
-            ).toBeVisible();
+            await expect(page.getByRole('link', { name: `Open in Query: ${title}` })).toBeVisible();
           }
           const copyAt = linked ? 4 : 3;
           await s.menuItem(`button "Panel menu: ${title}"`, copyAt, far);
           await expect.poll(() => page.evaluate(() => window.__copied.at(-1) ?? '')).not.toBe('');
           if (linked) {
             await s.menuItem(`button "Panel menu: ${title}"`, 3, far);
-            await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/explore\/(metrics|logs)$/);
+            await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/query\/(promql|logql)$/);
             await s.goto(url);
             await showPanel(title);
-            await expect(
-              page.getByRole('link', { name: `Open in Explore: ${title}` }),
-            ).toBeVisible();
+            await expect(page.getByRole('link', { name: `Open in Query: ${title}` })).toBeVisible();
           }
           await s.menuItem(`button "Panel menu: ${title}"`, 1, far);
           await expect(
@@ -657,18 +661,18 @@ export function boardSteps(s: Script) {
           await s.menuItem('button "Panel menu: Edge p99"', 0);
           await expect(editor).toBeVisible();
         };
-        // With its variables set, Edge p99 runs: its link, its crosshair and its menu's Open in Explore.
+        // With its variables set, Edge p99 runs: its link, its crosshair and its menu's Open in Query.
         await s.goto(url);
-        await expect(page.getByRole('link', { name: 'Open in Explore: Edge p99' })).toBeVisible();
-        await s.on('link "Open in Explore: Edge p99"');
-        await expect.poll(() => s.path()).toBe('/t/demo/explore/metrics');
+        await expect(page.getByRole('link', { name: 'Open in Query: Edge p99' })).toBeVisible();
+        await s.on('link "Open in Query: Edge p99"');
+        await expect.poll(() => s.path()).toBe('/t/demo/query/promql');
         await s.goto(url);
         await s.focus('slider "Crosshair: Edge p99"');
         await press('End');
         await press('Escape');
-        await expect(page.getByRole('link', { name: 'Open in Explore: Edge p99' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Open in Query: Edge p99' })).toBeVisible();
         await s.menuItem('button "Panel menu: Edge p99"', 3);
-        await expect.poll(() => s.path()).toBe('/t/demo/explore/metrics');
+        await expect.poll(() => s.path()).toBe('/t/demo/query/promql');
         await openEditor();
         await s.focus('slider "Crosshair: Edge p99"');
         await press('End');
@@ -825,16 +829,7 @@ export function boardSteps(s: Script) {
             await expect(page.getByRole('listbox')).toBeVisible();
           });
         }
-        // #64 Part B: the editor on b-1's Request rate, which has thresholds (B.9): the Worse when and
-        // Legend list boxes, and the compact legend's table in the preview (the preview is short).
-        const thresholdsEditor = async (): Promise<void> => {
-          await s.goto('/t/demo/board/b-1');
-          await s.on('button "Edit board"');
-          await expect(page.locator('.react-grid-item')).toHaveCount(4);
-          await s.menuItem('button "Panel menu: Request rate"', 0);
-          await expect(editor).toBeVisible();
-          await expect(editor.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(2);
-        };
+        // The Worse when and Legend list boxes.
         for (const which of ['Worse when', 'Legend']) {
           await s.drain(`${which} list box`, async () => {
             await thresholdsEditor();
@@ -842,11 +837,52 @@ export function boardSteps(s: Script) {
             await expect(page.getByRole('listbox')).toBeVisible();
           });
         }
+      });
+    },
+    /**
+     * L27's legend colours (#888), in K6, the part with the most room: the table that a small preview's Legend
+     * table opens, then every swatch of a line chart of twelve series and its colours, in the
+     * editor and on the board.
+     */
+    async legendColours(): Promise<void> {
+      await test.step('L27 Legend colours', async () => {
         await s.drain('b-1 preview legend table', async () => {
           await thresholdsEditor();
           await s.on('button "Legend table"');
           await expect(page.getByRole('dialog', { name: /^Legend\. / })).toBeVisible();
         });
+        const each = async (colours: boolean): Promise<void> => {
+          for (const le of STUB_BUCKETS) {
+            const name = `Colour of stub_bucket{le="${le}"}`;
+            await s.reach('legend colours', `button "${name}"`);
+            await press('Enter');
+            const picker = page.getByRole('dialog', { name, exact: true });
+            await expect(picker.getByRole('radio').first()).toBeVisible();
+            if (colours) {
+              // The arrows choose, all the way round; then Automatic, and Undo back to the start.
+              for (let i = 0; i < 8; i++) await press('ArrowRight');
+              await s.on('button "Automatic"');
+              await s.on('button "Undo"');
+            }
+            await press('Escape');
+            await expect(picker).toBeHidden();
+          }
+        };
+        await s.goto('/t/demo/board/b-1');
+        await s.on('button "Edit board"');
+        await showPanel('Request latency');
+        await s.menuItem('button "Panel menu: Request latency"', 0);
+        await expect(editor).toBeVisible();
+        await s.on(/^button "\w+( \(\w+\))? Visualisation"$/);
+        await expect(page.getByRole('listbox', { name: 'Visualisation' })).toBeVisible();
+        await press('Home');
+        await press('ArrowDown');
+        await press('Enter');
+        await expect(editor.getByRole('button', { name: 'Line Visualisation' })).toBeVisible();
+        await each(true);
+        await closeEditor();
+        await showPanel('Request latency');
+        await each(false);
       });
     },
     async guardAndConflict(): Promise<void> {

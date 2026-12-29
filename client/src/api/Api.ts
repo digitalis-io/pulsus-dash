@@ -74,6 +74,7 @@ import type {
   VariableValuesRequest,
   VolumeRequest,
 } from './types';
+import type { TokensApi } from './tokens';
 import type { UsersApi } from './users';
 import type { AlertRuleSpec } from '../alerts/spec';
 
@@ -155,6 +156,8 @@ export interface Api {
   signOut(everywhere?: boolean): Promise<'out' | 'others'>;
   /** The users, for administrators (#60); loaded with their page. While sign-in is off each call is refused. */
   users(): Promise<UsersApi>;
+  /** Service accounts and access tokens (#60), loaded with their pages; refused as `users`. */
+  tokens(): Promise<TokensApi>;
   /** A PromQL range query on the BFF's grid (plan #62 §4.5). */
   queryRange(tenant: string, req: RangeRequest, signal?: AbortSignal): Promise<RangeResult>;
   /** A PromQL instant query. */

@@ -10,7 +10,7 @@ beforeEach(() => {
 });
 
 const URL_10_11 =
-  '/t/demo/explore/metrics?from=2026-11-19T10%3A00%3A00.000Z&to=2026-11-19T11%3A00%3A00.000Z&refresh=off';
+  '/t/demo/query/promql?from=2026-11-19T10%3A00%3A00.000Z&to=2026-11-19T11%3A00%3A00.000Z&refresh=off';
 
 function key(target: Element, init: KeyboardEventInit): KeyboardEvent {
   const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
@@ -21,7 +21,7 @@ function key(target: Element, init: KeyboardEventInit): KeyboardEvent {
 describe('window keys', () => {
   it('] on the page steps forward and is prevented; ignored in a field and with modifiers', async () => {
     const { router, user } = renderApp(URL_10_11);
-    await screen.findByRole('heading', { level: 1, name: 'Metrics' });
+    await screen.findByRole('heading', { level: 1, name: 'PromQL' });
     const e = key(document.body, { key: ']', code: 'BracketRight' });
     expect(e.defaultPrevented).toBe(true);
     await waitFor(() => {
@@ -45,7 +45,7 @@ describe('window keys', () => {
 describe('IA-002 time subset', () => {
   it('the header and the page show the same window after ]', async () => {
     const { router } = renderApp(URL_10_11);
-    await screen.findByRole('heading', { level: 1, name: 'Metrics' });
+    await screen.findByRole('heading', { level: 1, name: 'PromQL' });
     key(document.body, { key: ']', code: 'BracketRight' });
     await waitFor(() => {
       expect(router.state.location.search).toContain('from=2026-11-19T11');

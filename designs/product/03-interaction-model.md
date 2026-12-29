@@ -217,7 +217,7 @@ Windows and Linux. † marks an inner-context override (§4.3).
 |---|---|---|---|
 | `⌘K` | Command palette: go to any entity, board, alert, action, query (§8) | G | M-UI1 |
 | `?` | Overlay of all shortcuts for the current scene and context | G | M-UI1 |
-| `g` then `a`/`b`/`i`/`s`/`l`/`t`/`m`/`p` | Go to Alerts / Boards / Investigations / Space (Atlas) / Logs / Traces / Metrics / Profiles | G | M-UI1 |
+| `g` then `a`/`b`/`i`/`s`/`l`/`t`/`m`/`p` | Go to Alerts / Boards / Investigations / Space (Atlas) / LogQL / Traces / PromQL / Profiles | G | M-UI1 |
 | `⌘Z` / `⌘⇧Z` | Undo / redo (§9) | G | M-UI1 |
 | `Alt+←` / `Alt+→` | Camera history back / forward | G | M-UI1 |
 | `F6` / `Shift+F6` | Move keyboard focus to the next / previous region (sidebar, page header, page content, open panels; the Time Ribbon in Space scenes) | G | M-UI1 |
@@ -352,7 +352,7 @@ entity or open the selected item ([01a](01a-audiences-and-perspectives.md) AUD-0
 *Acceptance:* From a pod Lens with a selection and the Inspector open, `Esc` clears the selection,
 then closes the Inspector, then rises to the service Lens, then to the Atlas.
 
-*Note (#164, [T25](../technical/T25-inspector-and-pivots.md#t25-007--one-esc-ladder)):* on boards and Explore one host owns the ladder
+*Note (#164, [T25](../technical/T25-inspector-and-pivots.md#t25-007--one-esc-ladder)):* on boards and Query pages one host owns the ladder
 (T25-007); a kind's own steps go before (`pre`) and after (`post`) the host's clear selection and
 close Inspector steps.
 
@@ -717,7 +717,7 @@ investigations in one result list.
 Palette input that starts like PromQL (`rate(`), LogQL (`{app=`), TraceQL (`{ span.`) or a profile
 selector (`process_cpu:`) MUST open the matching workbench with that query.
 
-*Acceptance:* Each of the four prefixes opens the Metrics, Logs, Traces or Profiles workbench
+*Acceptance:* Each of the four prefixes opens the PromQL, LogQL, Traces or Profiles workbench
 respectively with the typed query in its editor.
 
 #### INT-039 — Natural language goes to the AI

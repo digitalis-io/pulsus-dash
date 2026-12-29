@@ -4,7 +4,7 @@
  * `queryVolume` record each call and return a deferred the test settles; the fixtures and small
  * readers of the page. The test file mocks the editor chunk with `fakeLogqlEditor.tsx`.
  */
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { QueryClient } from '@tanstack/react-query';
 import { expect } from 'vitest';
 import type { ReactNode } from 'react';
@@ -28,10 +28,10 @@ export { ABS, HOUR, W0, EMPTY_COMPLETENESS };
 /** The results column width of the tests: step 5 s on the 1 h window of ABS. */
 export const COLUMN_PX = 960;
 
-/** `/t/<tenant>/explore/logs?ABS[&q=…]<extra>`. */
+/** `/t/<tenant>/query/logql?ABS[&q=…]<extra>`. */
 export function logsUrl(q?: string, extra = '', tenant = 'demo', abs = ABS): string {
   const qs = q === undefined ? '' : `&q=${encodeURIComponent(q)}`;
-  return `/t/${tenant}/explore/logs?${abs}${qs}${extra}`;
+  return `/t/${tenant}/query/logql?${abs}${qs}${extra}`;
 }
 
 /**
@@ -147,7 +147,8 @@ export function resizeColumn(width = COLUMN_PX): void {
 
 /** Waits for the page, then gives the results column its width. */
 export async function sized(width = COLUMN_PX): Promise<void> {
-  await screen.findByRole('heading', { level: 2, name: 'Query' });
+  // The sidebar has a heading of the same name.
+  await within(await screen.findByRole('main')).findByRole('heading', { level: 2, name: 'Query' });
   await waitFor(() => {
     expect(document.querySelector('[data-logs-results]')).not.toBeNull();
   });

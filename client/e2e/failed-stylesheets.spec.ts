@@ -94,7 +94,7 @@ test.describe('e2e:failed-stylesheets', () => {
     await expect(page.locator('[data-panel="p-2"]').getByRole('alert')).toBeVisible();
     expect(css.count()).toBeGreaterThan(0);
     await css.end();
-    await nav(page, 'Logs').click();
+    await nav(page, 'LogQL logs').click();
     await expect(page.getByRole('textbox', { name: /query/i }).first()).toBeVisible();
     await expectStyled(page.locator('main'), ['LogStream']);
     await expectStayed(page);
@@ -106,7 +106,7 @@ test.describe('e2e:failed-stylesheets', () => {
     await page.goto(`/t/demo/boards?${WINDOW}`);
     await mark(page);
     const css = await abort(page, STREAM_CSS);
-    await nav(page, 'Logs').hover();
+    await nav(page, 'LogQL logs').hover();
     await expect.poll(css.count).toBeGreaterThan(0);
     await page.waitForLoadState('networkidle');
     await css.end();

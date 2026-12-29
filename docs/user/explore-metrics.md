@@ -1,10 +1,10 @@
-# Explore: metrics
+# Query: PromQL
 
-**Explore › Metrics** runs one PromQL query against the tenant's data source and shows the result
+**Query › PromQL** runs one PromQL query against the tenant's data source and shows the result
 as a chart and a series table. The tenant in the address chooses the data source. The time range,
 the auto-refresh interval and **Refresh now** in the header apply here as on boards. This page is
 for people who explore metrics; how the page is built is in
-[Explore: metrics](../client/explore.md).
+[Query: metrics and logs](../client/explore.md).
 
 The page has two cards: **Query**, where you write and run the query, and **Result**, where you
 read it.
@@ -57,8 +57,8 @@ A failed query shows its message in the status line, and the previous result sta
   longer waits.
 - **Unavailable** ("PulsusDB is unavailable: …"), a network error ("The server could not be
   reached.") and an unknown tenant are shown as such. Try again later, or check the data source.
-- A query with a variable (`$name` or `${name}`), such as a board panel's query opened in
-  Explore, fails with "The query failed: no value for variable $name": Explore has no variables.
+- A query with a variable (`$name` or `${name}`), such as a board panel's query pasted
+  here, fails with "The query failed: no value for variable $name": this page has no variables.
   Replace the variable with a value and run it again.
 
 ## How the result is drawn
@@ -123,7 +123,7 @@ tenant), the Result toolbar shows their badge after **Rank by**, for example **�
 line chart draws them as a board panel does: the firing tint, the alert line and its chip, the lanes
 under the plot with ⚠ at each onset, and ⚠ before each problem series in the table. Press the
 badge for the list of rules. Nothing is read while you type, and everything is hidden while another
-query's run is pending or after it failed. See [alerts in Explore](alerting.md#alerts-in-explore).
+query's run is pending or after it failed. See [alerts in Query](alerting.md#alerts-in-query).
 
 ## Inspect and select
 
@@ -132,19 +132,19 @@ result**) to open the **Inspector** over the right of the page: the value, its r
 labels, pivots and the query, as on [boards](boards.md#inspect-and-select). By keyboard: focus the
 chart's crosshair, move with the arrow keys and press **Enter**. In the series table, the round
 **Select `<series>`** toggle before each name selects that series without opening the Inspector.
-**Edit query** (✎) moves the focus to the query editor. Explore has no **Explore** chip; the
-**Logs ±1 min** chip opens Explore › Logs around the point for the series' service. **Escape**
+**Edit query** (✎) moves the focus to the query editor. This page has no **Query** chip; the
+**Logs ±1 min** chip opens Query › LogQL around the point for the series' service. **Escape**
 clears the selection, then closes the Inspector. The Inspector closes when you run another query.
 
 ## Label filters
 
-A link from a board (its **Explore** or **Label filter** pivot, or a panel's **Open in Explore**)
-brings the board's filters along as `f=<label>=<value>` in the address. Explore applies each to
+A link from a board (its **Query** or **Label filter** pivot, or a panel's **Open in Query**)
+brings the board's filters along as `f=<label>=<value>` in the address. The page applies each to
 every selector of the query as an equality matcher, on the server: `sum(rate(x[5m]))` with
 `f=env=prod` runs as `sum(rate(x{env="prod"}[5m]))`. A filter never replaces a matcher the query
 already has: `x{env="dev"}` with `f=env=prod` matches nothing. The filters show under the time
 summary as **Filters** chips; **Remove filter `label=value`** drops one and reruns (Back brings it
-back). Explore has no way to add a filter itself; the Inspector's **Label filter** chips add one
+back). The page has no way to add a filter itself; the Inspector's **Label filter** chips add one
 from a clicked series. With filters, a query the server cannot parse is refused with "label
 filters need a query the planner can parse" rather than run without them.
 

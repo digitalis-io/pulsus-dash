@@ -9,6 +9,7 @@ import {
   type UserNew,
   type UsersApi,
 } from '../users';
+import { StubTokens } from './tokens';
 
 type Row = { -readonly [K in keyof User]: User[K] };
 
@@ -38,6 +39,7 @@ const invalid = (field: 'email' | 'name'): ApiError =>
 export class StubUsers implements UsersApi {
   private rows: Row[] = [];
   private made = 0;
+  readonly tokens: StubTokens;
 
   constructor(
     private readonly now: () => number,
@@ -45,6 +47,12 @@ export class StubUsers implements UsersApi {
     rows?: readonly User[],
   ) {
     this.rows = (rows ?? this.seed()).map((r) => ({ ...r }));
+    this.tokens = new StubTokens({
+      now,
+      self,
+      person: (id) => this.rows.find((r) => r.id === id),
+      prove,
+    });
   }
 
   private at(ms: number): string {
@@ -148,6 +156,7 @@ export class StubUsers implements UsersApi {
     if (more || (r.role === 'admin' && less)) prove(password);
     if (next.active) delete r.resetWhileAway;
     Object.assign(r, rest, { etag: String(Number(etag) + 1) });
+    if (!r.active) this.tokens.endOf(id);
     return this.view(r);
   }
 
@@ -161,7 +170,9 @@ export class StubUsers implements UsersApi {
     r.resetByYou = true;
     if (!r.active) r.resetWhileAway = true;
     r.etag = String(Number(etag) + 1);
-    return this.answer(r);
+    this.tokens.endOf(id);
+    const madeTokens = this.tokens.madeBy(id);
+    return { ...this.answer(r), ...(madeTokens.length === 0 ? {} : { madeTokens }) };
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await -- as above

@@ -493,6 +493,7 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
     quickRange,
     menuItem,
     replaceText,
+    reach,
     drain,
     shellAfter,
     linkKeys,

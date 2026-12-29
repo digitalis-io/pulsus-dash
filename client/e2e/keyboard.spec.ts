@@ -98,8 +98,10 @@ test.describe('e2e:a11y-rooms keyboard', () => {
       await b.viewTools('b-1', { titles: B1_FIRST, view: false });
     },
   );
-  part('K6', 'b-1 view tools 2 (L24 b-1)', ['@kbd', '@kbd-b'], async (s) => {
-    await boardSteps(s).viewTools('b-1', { titles: B1_SECOND, shell: false });
+  part('K6', 'b-1 view tools 2, legend colours (L24 b-1, L27)', ['@kbd', '@kbd-b'], async (s) => {
+    const b = boardSteps(s);
+    await b.viewTools('b-1', { titles: B1_SECOND, shell: false });
+    await b.legendColours();
   });
   // K4 and K7 are the two halves of the `kbd-c` shard, split at the L24/L25 boundary (plan §3.5).
   part('K4', 'b-3 and b-2 view tools (L24 b-3 b-2)', ['@kbd', '@kbd-c'], async (s) => {
@@ -209,8 +211,8 @@ async function shellLoops(s: Script): Promise<void> {
       'button "New board or folder"',
       'button "List of boards"',
       'tree "Boards"',
-      'link "Metrics"',
-      'link "Logs"',
+      'link "PromQL metrics"',
+      'link "LogQL logs"',
       'link "History"',
       'link "Rules"',
       'link "Routing"',
@@ -256,12 +258,12 @@ async function shellLoops(s: Script): Promise<void> {
     const ctx = { from: 'now-6h', to: 'now', refresh: '30s' };
     await s.on('link "Skip to main content"');
     await expect(page.locator('main')).toBeFocused();
-    await s.goto('/t/demo/explore/metrics?from=now-6h&to=now&refresh=30s');
+    await s.goto('/t/demo/query/promql?from=now-6h&to=now&refresh=30s');
     await s.on('link "Pulsus Dash home"');
     await expect.poll(() => s.path()).toBe('/t/demo/boards');
     for (const [name, path] of [
-      ['Metrics', '/t/demo/explore/metrics'],
-      ['Logs', '/t/demo/explore/logs'],
+      ['PromQL metrics', '/t/demo/query/promql'],
+      ['LogQL logs', '/t/demo/query/logql'],
       ['History', '/t/demo/alerts/history'],
       ['Rules', '/t/demo/alerts/rules'],
       ['Routing', '/t/demo/alerts/routing'],
@@ -461,7 +463,7 @@ async function shellLoops(s: Script): Promise<void> {
   });
 
   await test.step('L10 Refresh now', async () => {
-    await s.goto('/t/demo/explore/metrics?from=now-1h&to=now&refresh=off');
+    await s.goto('/t/demo/query/promql?from=now-1h&to=now&refresh=off');
     await expect(page.getByText(/^Showing /)).toHaveText(/19 Nov 2026, 12:03:00 – 13:03:00/);
     await page.clock.setFixedTime(T + 60_000);
     await s.on('button "Refresh now"');
@@ -560,6 +562,21 @@ async function shellLoops(s: Script): Promise<void> {
     await expect(dialog).toContainText('The two passwords aren’t the same.');
     await s.on('button "Cancel"');
     await expect(dialog).toBeHidden();
+    await expect(user).toBeFocused();
+  });
+
+  await test.step('L13c Access tokens (#60)', async () => {
+    const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
+    const mine = page.getByRole('dialog', { name: 'Access tokens' });
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Access tokens…');
+    await expect(mine).toContainText('You have no tokens.');
+    await s.on('button "New token…"');
+    const form = page.getByRole('dialog', { name: 'New token' });
+    await expect(form).toBeVisible();
+    await press('Escape');
+    await expect(form).toBeHidden();
+    await s.on('button "Close"');
+    await expect(mine).toBeHidden();
     await expect(user).toBeFocused();
   });
 
@@ -728,8 +745,8 @@ async function shellLoops(s: Script): Promise<void> {
     for (const url of [
       '/t/demo/boards',
       '/t/demo/board/b-1',
-      '/t/demo/explore/metrics',
-      '/t/demo/explore/logs',
+      '/t/demo/query/promql',
+      '/t/demo/query/logql',
       '/t/demo/admin',
       '/t/demo/alerts/rules',
       '/t/demo/alerts/rules/new',

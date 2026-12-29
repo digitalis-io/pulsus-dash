@@ -471,7 +471,7 @@ an instant query. The result confirms the hint: rows 5, 6, 7 and 14 apply in tha
 with one point. The server refuses a planned text over 64 KiB (413), and a position arrives mapped
 to the editor text (T09-009).
 
-**v1 (#66).** Explore › Logs sends the text as typed to the range and volume routes. Row 4 shows the
+**v1 (#66).** Query › LogQL sends the text as typed to the range and volume routes. Row 4 shows the
 volume and the stream (patterns arrive with SRF-034, M-UI2). Row 14 for LogQL draws every metric
 query as a line in M-UI1; bars for `count_over_time` follow.
 

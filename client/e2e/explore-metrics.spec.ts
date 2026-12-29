@@ -18,7 +18,7 @@ const MIN = 60_000;
 function exploreUrl(q: string | null, fromMs = W0, toMs = W0 + HOUR, extra = ''): string {
   const iso = (ms: number) => encodeURIComponent(new Date(ms).toISOString());
   const qs = q === null ? '' : `&q=${encodeURIComponent(q)}`;
-  return `/t/demo/explore/metrics?from=${iso(fromMs)}&to=${iso(toMs)}&refresh=off${qs}${extra}`;
+  return `/t/demo/query/promql?from=${iso(fromMs)}&to=${iso(toMs)}&refresh=off${qs}${extra}`;
 }
 
 const canvas = (page: Page) => page.locator('[data-chart-frame] canvas');
@@ -269,7 +269,7 @@ test.describe('e2e:lazy-load explore', () => {
     expect(editorUrls).toEqual([]);
     await page
       .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Metrics', exact: true })
+      .getByRole('link', { name: 'PromQL metrics', exact: true })
       .click();
     await expect(editor(page)).toBeVisible();
     expect(editorUrls.length).toBeGreaterThanOrEqual(1);
