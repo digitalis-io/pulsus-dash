@@ -148,6 +148,7 @@ import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import { useResolvedTheme } from '../../theme/useResolvedTheme';
 import { barAction, type BarAction, type BarContext } from '../../vis/barAction';
+import { formatOf } from '../../vis/fieldFormat';
 import {
   crossed,
   displayText,
@@ -293,6 +294,11 @@ function useStatGround(view: PanelView) {
         style: { '--stat-ground': ground.colour, '--stat-on': ground.text } as CSSProperties,
       };
 }
+
+/** The unit of a stat's one tile, which its thresholds are in: its own, else the panel's (T28-003). */
+const tileUnit = ({ spec, stat }: FrameView): Unit =>
+  formatOf(spec.kind === 'stat' ? spec.fieldFormat : undefined, stat?.all[0]?.key ?? '', spec.unit)
+    .unit;
 
 /** The step that a stat tile's threshold text shows, and whether its value has crossed it (§4.4). */
 function statStep(t: Thresholds, view: FrameView) {
@@ -493,7 +499,7 @@ function StatStack({
           }
         >
           <span aria-hidden="true">{StateEncoding[s.step.state].glyph}</span>{' '}
-          {displayText(th, s.step, view.spec.unit)}
+          {displayText(th, s.step, tileUnit(view))}
         </p>
       )}
     </div>
