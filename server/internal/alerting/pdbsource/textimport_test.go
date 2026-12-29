@@ -33,7 +33,7 @@ func TestImportTextPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	const start = `{app="a"} |~ `
-	rnd := rand.New(rand.NewPCG(888, 5))
+	rnd := rand.New(rand.NewPCG(888, 5)) //nolint:gosec // a fixed seed: the same lines each time
 	compared, found, wrong := 0, 0, 0
 	for _, r := range rows {
 		want, ok := expression(r.Source)
@@ -108,7 +108,7 @@ func described(t *testing.T, re *regexp.Regexp, rnd *rand.Rand) string {
 		case syntax.OpCharClass:
 			if n := len(x.Rune) / 2; n > 0 {
 				i := 2 * rnd.IntN(n)
-				b.WriteRune(x.Rune[i] + rune(rnd.IntN(min(int(x.Rune[i+1]-x.Rune[i])+1, 40))))
+				b.WriteRune(x.Rune[i] + rnd.Int32N(min(x.Rune[i+1]-x.Rune[i]+1, 40)))
 			}
 		case syntax.OpAnyChar, syntax.OpAnyCharNotNL:
 			b.WriteByte("ab7x "[rnd.IntN(5)])
