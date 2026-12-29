@@ -77,11 +77,7 @@ export const inValues = ({ direction, steps }: Thresholds, of: ValueRange): Thre
  * unit, else the panel's. Null: nothing does, since there are none, the panel's are in another unit, or they are
  * percents of limits that nobody knows. `rate`: its query was rated (T22-017).
  */
-export function stepsInForce(
-  vis: JudgedVis,
-  field?: JudgedField,
-  rate = false,
-): Thresholds | null {
+export function stepsInForce(vis: JudgedVis, field?: JudgedField, rate = false): Thresholds | null {
   const t = field?.thresholds ?? vis.thresholds;
   if (t === undefined) return null;
   if (t.mode === undefined)
