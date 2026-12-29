@@ -77,11 +77,11 @@ func (b *back) state() string {
 	return b.q("SELECT state FROM alert_instances WHERE rule_id = $1", b.rule)
 }
 
-// tick runs the rule's next tick, 30 s of its time later.
+// tick runs the rule's next tick, 30 s of its time later, or now if that is later still: no tick is of a time before the rule was back.
 func (b *back) tick() {
 	b.t.Helper()
 	was := b.q("SELECT coalesce(last_eval_at::text, '') FROM alert_rules WHERE id = $1", b.rule)
-	b.ev.Add(30 * time.Second)
+	b.ev.Set(maxTime(b.ev.Now().Add(30*time.Second), time.Now().UTC()))
 	waitFor(b.t, 30*time.Second, "a tick", func() bool {
 		return b.q("SELECT coalesce(last_eval_at::text, '') FROM alert_rules WHERE id = $1", b.rule) != was
 	})

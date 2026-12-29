@@ -47,7 +47,7 @@ func (t *OrgTx) RuleTickState(ctx context.Context, id uuid.UUID) (core.RuleTick,
 	if err != nil {
 		return core.RuleTick{}, fmt.Errorf("store: rule tick state: %w", err)
 	}
-	return core.RuleTick{Paused: r.Paused, Epoch: r.Epoch, Fresh: r.Fresh, Back: time.Duration(max(r.BackMs, 0)) * time.Millisecond}, nil
+	return core.RuleTick{Paused: r.Paused, Epoch: r.Epoch, Fresh: r.Fresh, Back: r.BackAt.Time}, nil
 }
 
 // RuleEvalMarks reads last_eval_at of the given rules; a rule never evaluated is left out.

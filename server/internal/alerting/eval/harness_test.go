@@ -62,7 +62,7 @@ type fakeDB struct {
 	nInstances   int
 	writeHook    func(n int) (apply bool, err error)
 	instanceHook func(ctx context.Context, ids []uuid.UUID) error
-	fresh        map[uuid.UUID]bool       // the rules just brought back
+	back         map[uuid.UUID]time.Time  // the rules just brought back, and when
 	pauseErr     error                    // RuleTickState fails with it when set
 	frontiers    map[core.OrgID]time.Time // the grouper's persisted frontiers (#694)
 
@@ -290,7 +290,8 @@ func (o fakeOrg) RuleTickState(ctx context.Context, id uuid.UUID) (core.RuleTick
 		return core.RuleTick{}, o.f.pauseErr
 	}
 	// The fakes keep no epoch: -1 skips the check.
-	return core.RuleTick{Paused: o.f.refs[id].Paused, Epoch: -1, Fresh: o.f.fresh[id]}, nil
+	back, fresh := o.f.back[id]
+	return core.RuleTick{Paused: o.f.refs[id].Paused, Epoch: -1, Fresh: fresh, Back: back}, nil
 }
 
 func (o fakeOrg) GrouperFrontier(context.Context) (*time.Time, error) {

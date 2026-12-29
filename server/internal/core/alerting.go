@@ -547,12 +547,12 @@ type InstanceKey struct {
 }
 
 // RuleTick is what a tick reads of its rule as it starts: its pause flag (#616), its evaluation epoch (#682), and, when it was deleted and
-// brought back and no tick has run since, Fresh with how long ago that was.
+// brought back and no tick has run since, Fresh with when that was, by the database's clock.
 type RuleTick struct {
 	Paused bool
 	Epoch  int64
 	Fresh  bool
-	Back   time.Duration
+	Back   time.Time
 }
 
 // EvalMark is a rule's last evaluated tick and its status (ok, error or noData).

@@ -203,6 +203,7 @@ type ruleState struct {
 	reloadAt    time.Time // not queued before (backoff)
 	reloadFails int
 	retryAt     time.Time // not dispatched before
+	notBefore   time.Time // no tick is of a time before it: when the rule was brought back
 	held        bool      // held back by the running guard in the current gap
 	heartbeat   bool      // the organisation's heartbeat rule (#645)
 	// commitFailed: the rule's last commit failed (cleared by its next commit); no idle is
@@ -612,10 +613,14 @@ func (e *Evaluator) runJob(t *term, j *job) *result {
 		return &result{j: j, started: started, skip: true}
 	}
 	if st.Fresh {
-		// The rule was brought back since its last tick: it has missed nothing, and its first tick is not of a time before that, when it
-		// was deleted (a paused one asks nothing of a time).
-		j.fresh, j.missed = true, nil
-		if back := started.Add(-st.Back).UTC().Truncate(time.Millisecond); !st.Paused && j.tick.Before(back) {
+		// The rule was brought back since its last tick: it has missed nothing, and neither its first tick nor a later one is of a
+		// time before that, when it was deleted. The database says when it was; if this clock hasn't got there, the tick waits.
+		back, now := ceilMs(st.Back), e.o.Clock()
+		if now.Before(back) {
+			return &result{j: j, started: started, skip: true, notBefore: back}
+		}
+		j.fresh, j.missed, started = true, nil, now
+		if j.tick.Before(back) {
 			j.tick = back
 		}
 	}
@@ -884,12 +889,20 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 }
 
 // dueOf is the rule's due tick at now: dueTick, no tick below the organisation's floor (#694; the
-// heartbeat rule, which writes no transition, is not clamped).
+// heartbeat rule, which writes no transition, is not clamped), nor before the rule was brought back:
+// until then none is due, so the rule holds back neither the frontier nor the idle mark.
 func (e *Evaluator) dueOf(t *term, r *Rule, rs *ruleState, now time.Time) (time.Time, *core.MissedRange) {
 	if r.Heartbeat {
 		return dueTick(now, r.Offset, r.Interval, rs.lastDone)
 	}
-	return dueTickFloor(now, r.Offset, r.Interval, rs.lastDone, t.floor[r.Org])
+	floor := t.floor[r.Org]
+	if rs.notBefore.After(floor) {
+		floor = rs.notBefore
+	}
+	if now.Before(rs.notBefore) {
+		return time.Time{}, nil
+	}
+	return dueTickFloor(now, r.Offset, r.Interval, rs.lastDone, floor)
 }
 
 // taken records that the pass took the rule's result (committed or discarded): its job is no

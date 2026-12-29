@@ -765,10 +765,18 @@ only while the rule's epoch is still the one the tick read. A tick that began be
 (`alertcore.Restart`): one record to `paused`, in the history and for the dispatcher and the incidents, a millisecond before the tick. Then the tick's result counts from
 Normal: `for` starts anew, and flapping, holds and an acknowledgement of before are gone. Until that tick the rows show `normal`.
 So an alert that is still true is told again if the dispatcher had closed it at `deleted_at`. If it hadn't, because the rule was back before the group's next deadline, it goes on as the one alert it was, or is resolved
-when the first result says so. The time while the rule was deleted has no missed ticks, and the first tick is never of a time before the restore. A paused restore also
+when the first result says so. The time while the rule was deleted has no missed ticks. A paused restore also
 opens a pause span, which holds the deadlines until the rule runs again.
 
-`TestRuleBackFiresAgain`, `TestRuleBackQuickly`, `TestRuleBackCountsAnew`, `TestRuleBackHistory` (`internal/alerting/dispatch`, with the real evaluator, for each way back).
+**The first tick is never of a time before the restore** (`restored_at`, rounded up to a millisecond): the event list, the history and the dispatcher take what began before it as ended by the deletion.
+The tick is moved up to that time if it would have been earlier. `restored_at` is by the database's clock. While the evaluator's own clock is behind it, the rule has no due tick, and runs as soon as the
+clock gets there; other rules and the leader's lease don't wait for it.
+
+**During an update.** A leader of a release before migration 52 doesn't know `starts_fresh`. If a rule comes back in the minutes while such a server still leads, the start from Normal happens when a server of this release takes
+over. Until then: an alert that is firing at the handover is told then, but one that clears before it may never be told; and one with `for` that the old leader told after the restore may be resolved and told again. To avoid both,
+bring no rule back while an update is under way.
+
+`TestRuleBackFiresAgain`, `TestRuleBackQuickly`, `TestRuleBackCountsAnew`, `TestRuleBackHistory`, `TestRuleBackIsFiring` (`internal/alerting/dispatch`, with the real evaluator); `TestFirstTickAfterRestore` (`internal/alerting/eval`).
 
 ## Errors
 
@@ -780,7 +788,7 @@ opens a pause span, which holds the deadlines until the rule runs again.
 | 403 `scope_denied` | the data scope does not cover the queries |
 | 403 `forbidden` | a missing permission (#530): `hint.reason` the permission, `hint.request_access` `{owner_team}` or `{board}`, and a link's board at `/spec/links/<i>/board` `rule.links.board.forbidden` (on the batch route `/rules/<i>/spec/links/<j>/board`) ([Authorization](authorization.md#404-or-403)); a create or batch replayed for its key whose rule the caller cannot read (`hint.reason` `idempotency_replay_forbidden`, no rule data, #527) |
 | 404 `not_found` | no live rule with the uid in the organisation, a rule the caller cannot read, or no such version; on the detach route, also a link not on the head and every refusal of a caller who cannot read the rule ("alert rule link not found") |
-| 409 `conflict` | an import commit whose items changed since its dry run, a target row held, or a uid taken meanwhile (`hint.reason` `importChanged`, nothing written, #682); a stale `If-Match`, with the current rule; a save, delete, pause, resume, pin, detach or re-sync of a rule managed from its source (`hint.reason` `managed`, no `current`, #672); a re-sync of an unlinked link (`hint.reason` `unlinked`) or of a drifted one whose board moved from `expect` (`hint.reason` `panelChanged`, nothing written) |
+| 409 `conflict` | a create whose `uid` is in use (`hint.reason` `uid_taken`, with `hint.uid` if the caller may read that rule), or is that of a deleted rule that somebody else is changing (`uid_busy`: try again); an import commit whose items changed since its dry run, a target row held, or a uid taken meanwhile (`hint.reason` `importChanged`, nothing written, #682); a stale `If-Match`, with the current rule; a save, delete, pause, resume, pin, detach or re-sync of a rule managed from its source (`hint.reason` `managed`, no `current`, #672); a re-sync of an unlinked link (`hint.reason` `unlinked`) or of a drifted one whose board moved from `expect` (`hint.reason` `panelChanged`, nothing written) |
 | 422 `too_broad` | an export over 500 rules (`hint.reason` `export.tooMany`) or 16 MiB (`export.tooLarge`), with `count`; an import of more than 500 documents (`import.tooMany`, `count`, `max`) |
 | 422 `invalid` | an import commit with a refused item (`hint.reason` `import.refused`), with `report` |
 | 400 `invalid` "the import is not YAML" | `hint.reason` `import.yaml.syntax` with `document` and `line` |
