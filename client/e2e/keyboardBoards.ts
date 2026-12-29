@@ -815,10 +815,16 @@ export function boardSteps(s: Script) {
           await s.replaceText('textbox "Title"', 'Edge p99 by region');
           await closeEditor();
         };
+        const renamedFull = async (): Promise<void> => {
+          await renamed();
+          await s.on('button "Full screen: Edge p99 by region"');
+        };
         await renamed();
         await swatches();
         await s.on('button "Full screen: Edge p99 by region"');
         await swatches();
+        // Its button is operated now, so the panel's drain would not go in.
+        await s.drain('b-3 renamed panel full screen', renamedFull);
         await s.drain('b-3 renamed panel', renamed);
         // The renamed panel's menu has a Duplicate too: its copy's controls, once.
         const copied = async (): Promise<void> => {
@@ -832,6 +838,10 @@ export function boardSteps(s: Script) {
         await swatches({ n: ' #2' });
         await s.on('button "Full screen: Edge p99 by region (copy)"');
         await swatches();
+        await s.drain('b-3 copy full screen', async () => {
+          await copied();
+          await s.on('button "Full screen: Edge p99 by region (copy)"');
+        });
         await s.drain(
           'b-3 copy of the renamed panel',
           copied,
