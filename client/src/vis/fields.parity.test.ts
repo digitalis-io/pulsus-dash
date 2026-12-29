@@ -29,6 +29,7 @@ interface FormatRow {
   decimals: number | null;
   noValue: string | null;
   missing: string;
+  mappings?: FieldFormat['mappings'];
   out: string;
 }
 
@@ -45,11 +46,17 @@ describe('unit:field-format-parity', () => {
   it('format.json: every row', () => {
     const rows = load('format.json') as FormatRow[];
     expect(rows.length).toBeGreaterThanOrEqual(12_000);
+    expect(rows.filter((r) => r.mappings !== undefined)).toHaveLength(200);
     const bad: string[] = [];
     for (const r of rows) {
       const got = formatField(
         num(r.v),
-        { unit: r.unit, decimals: r.decimals, noValue: r.noValue },
+        {
+          unit: r.unit,
+          decimals: r.decimals,
+          noValue: r.noValue,
+          ...(r.mappings === undefined ? {} : { mappings: r.mappings }),
+        },
         r.missing,
       );
       if (got !== r.out) bad.push(`${String(r.v)} ${JSON.stringify(r.unit)}: ${got} != ${r.out}`);

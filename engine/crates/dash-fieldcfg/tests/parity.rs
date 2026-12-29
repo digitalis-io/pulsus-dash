@@ -52,6 +52,8 @@ fn resolve_matches_ts() {
 fn format_matches_ts() {
     let rows = rows("format.json");
     assert!(rows.len() >= 12_000, "format.json has {} rows", rows.len());
+    let mapped = rows.iter().filter(|r| !r["mappings"].is_null()).count();
+    assert_eq!(mapped, 200);
     let mut bad = Vec::new();
     for r in &rows {
         let f = FieldFormat {
@@ -61,6 +63,7 @@ fn format_matches_ts() {
             },
             decimals: r["decimals"].as_f64(),
             no_value: r["noValue"].as_str().map(str::to_owned),
+            mappings: serde_json::from_value(r["mappings"].clone()).unwrap_or_default(),
         };
         let got = format_field(
             value(&r["v"]),
