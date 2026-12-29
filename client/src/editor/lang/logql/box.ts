@@ -27,6 +27,8 @@ export interface KnownFields {
   };
   /** Whether these are all the fields there are; a sample may have missed some. */
   readonly complete: boolean;
+  /** The query has no lines, so nobody can tell what is a field. */
+  readonly noLines?: boolean;
 }
 
 export type BoxItem = Span &

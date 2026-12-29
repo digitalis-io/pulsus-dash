@@ -36,12 +36,14 @@ export interface LogFieldValuesRequest extends LogFieldsRequest {
 
 export interface LogFieldValuesResult {
   readonly values: readonly LogFieldValue[];
+  /** The lines looked at, of this question: what the counts are about unless `exact`. */
+  readonly sample: LogSample;
   /** Counted over all lines, not over a sample. */
   readonly exact: boolean;
   /** Why not. */
   readonly reason: LogFieldsReason | null;
-  /** The lines that the counts are about. */
-  readonly lines: number;
+  /** The lines that the counts are about; null when all were counted, but not how many they are. */
+  readonly lines: number | null;
   /** The field has more values than those listed. */
   readonly more: boolean;
 }

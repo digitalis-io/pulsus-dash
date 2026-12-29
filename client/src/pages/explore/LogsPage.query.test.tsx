@@ -137,6 +137,7 @@ describe('unit:log-page the box', () => {
           { value: '404', lines: 7 },
         ],
         exact: true,
+        sample: fieldsAnswer().sample,
         reason: null,
         lines: 5000,
         more: false,
@@ -302,6 +303,7 @@ describe('unit:log-page the fields', () => {
         { value: 'warn', lines: 3 },
       ],
       exact: true,
+      sample: fieldsAnswer().sample,
       reason: null,
       lines: 4336,
       more: false,
@@ -325,6 +327,7 @@ describe('unit:log-page the fields', () => {
     await call()?.resolve({
       values: [{ value: '200', lines: 700 }],
       exact: false,
+      sample: fieldsAnswer().sample,
       reason: 'many_lines',
       lines: 1000,
       more: false,
@@ -541,6 +544,10 @@ describe('unit:log-page states', () => {
     expect(s.logs[0]?.signal?.aborted).toBe(true);
     expect(s.volume[0]?.signal?.aborted).toBe(true);
     expect(screen.getByText('Stopped.')).toBeInTheDocument();
+    // Nothing says or shows that something is read.
+    expect(screen.queryByText('Loading log lines…')).toBeNull();
+    expect(screen.queryByText('Looking for fields…')).toBeNull();
+    expect(document.querySelector('[data-skeleton], main [aria-busy="true"]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);

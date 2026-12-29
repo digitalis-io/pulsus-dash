@@ -6,6 +6,8 @@
 import type { LogField, LogFieldsResult, LogSample } from '../../api/logFields';
 import { levelValues } from '../../editor/lang/logql/box';
 import type { Chip } from '../../editor/lang/logql/chips';
+import type { Bound } from '../../editor/lang/logql/edit';
+import { readQuery, unitsOf } from '../../editor/lang/logql/read';
 
 /** Fields in fewer of the lines, or with one value only, are under "More fields". */
 const LEAST_SHARE = 0.2;
@@ -141,6 +143,40 @@ function rounded(n: number): number {
   if (n < 10) return Math.max(1, Math.round(n));
   const unit = 10 ** (Math.floor(Math.log10(n)) - 1);
   return Math.round(n / unit) * unit;
+}
+
+/** The ends that a query asks of a number, as it writes them: the first of each side. */
+export interface Ends {
+  readonly from: Bound | null;
+  readonly to: Bound | null;
+}
+
+export function endsOf(text: string, name: string): Ends {
+  const { selector, stages } = readQuery(text);
+  const filters = [
+    ...(selector?.items ?? []).filter((m) => m.kind === 'condition'),
+    ...stages.flatMap((s) => (s.kind === 'filter' ? [s.filter] : [])),
+  ];
+  const end = (side: '>' | '<'): Bound | null => {
+    for (const u of filters.flatMap(unitsOf)) {
+      const c = u.condition;
+      if (u.name === name && c?.op.startsWith(side) === true) {
+        return { op: c.op as Bound['op'], value: c.value.text };
+      }
+    }
+    return null;
+  };
+  return { from: end('>'), to: end('<') };
+}
+
+/** Values from here on are cut in the middle where there is no room: names of pods and files differ at their ends. */
+const LONG = 16;
+const END = 8;
+
+/** A long value in two, the second to stay in sight; null for a short one. */
+export function inTwo(value: string): readonly [string, string] | null {
+  const all = [...value];
+  return all.length <= LONG ? null : [all.slice(0, -END).join(''), all.slice(-END).join('')];
 }
 
 /** What `lines` of the sample are of all lines: counted, estimated, or only a share when nobody knows how many there are. */

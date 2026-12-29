@@ -20,9 +20,17 @@ import type { Edit, FieldRef, Refusal } from '../../editor/lang/logql/edit';
 import { readQuery } from '../../editor/lang/logql/read';
 import type { Diagnostic } from '../../editor/lang/types';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
-import { closed, knownLabels, knownOf, longerRange, refusedFor } from '../../explore/logs/choices';
+import {
+  closed,
+  knownLabels,
+  knownOf,
+  longerRange,
+  placeLabel,
+  refusedFor,
+  takesPlace,
+} from '../../explore/logs/choices';
 import { Draft, useDraft } from '../../explore/logs/draft';
-import { planBox, type Notice } from '../../explore/logs/planBox';
+import { insteadOfText, planBox, type Notice } from '../../explore/logs/planBox';
 import { gatedApi, PAGE_READS, ReadGate } from '../../explore/logs/readGate';
 import { useLogFields, useLogLabels, type LogFieldsAsk } from '../../explore/logs/useLogFields';
 import { useLogQuery } from '../../explore/logs/useLogQuery';
@@ -234,7 +242,8 @@ function LogsView(): JSX.Element {
     if (counts) return knownLabels([]);
     if (q.trim() === '')
       return labels.values === null && !labels.failed ? null : knownLabels(labels.values ?? []);
-    if (fields.answer !== null && !fields.waiting) return knownOf(fields.answer);
+    if (fields.answer !== null && !fields.waiting)
+      return knownOf(fields.answer, labels.values ?? []);
     const failed = fields.failed || state?.phase === 'failed' || stopped;
     if (!failed) return null;
     // Of the query before, else only labels: better than to wait for what doesn't come.
@@ -248,6 +257,8 @@ function LogsView(): JSX.Element {
   // Outside the state of the page: a key re-renders the box, not the lines.
   const [box] = useState(() => new Draft(''));
   const [notices, setNotices] = useState<readonly Notice[]>(NO_NOTICES);
+  /** The fields that the box was read with: its notices are about these, not about those of the query that came of it. */
+  const readWith = useRef<KnownFields | null>(null);
   /** The box waits for the fields and goes on by itself. */
   const [waits, setWaits] = useState(false);
 
@@ -269,6 +280,7 @@ function LogsView(): JSX.Element {
   const submit = useCallback(
     (text: string) => {
       const plan = planBox(text, known, q.trim() === '');
+      readWith.current = known;
       if (plan.kind === 'query') {
         run(plan.text);
         box.set('');
@@ -318,8 +330,13 @@ function LogsView(): JSX.Element {
     },
     [box, waits, labels.values, edit],
   );
-  const onNear = (typed: string, name: string) => {
-    const next = box.get().replace(typed, name);
+  const onNear = (n: Notice, name: string) => {
+    const edits = insteadOfText(draft.get(), n, name, readWith.current);
+    if (edits !== null) {
+      edit(edits);
+      return;
+    }
+    const next = box.get().replace(n.name ?? '', name);
     box.set(next);
     submit(next);
   };
@@ -478,9 +495,15 @@ function LogsView(): JSX.Element {
 
   const mayAlert = useCan('alert.rule.write');
   // Create alert (#528 §3.5, T09): the query and the label filters go in navigation state.
-  const onCreateAlert = useCallback(() => {
+  const onCreateAlert = useCallback((): string | null => {
     // An alert compares numbers: that of the lines, for a query that lists them.
     const count = countQuery(q, { range: ALERT_RANGE });
+    if (!count.ok && !counts) {
+      const why = tl(count.reason === 'metric' ? 'alert.no.metric' : `no.${count.reason}`);
+      const no = tl('alert.no', { why });
+      setNotices(said(no));
+      return no;
+    }
     void navigate(`/t/${tenant}/alerts/rules/new${contextSearchString(search)}`, {
       state: {
         prefill: {
@@ -490,7 +513,8 @@ function LogsView(): JSX.Element {
         },
       },
     });
-  }, [navigate, tenant, search, q, exploreFilters.filters]);
+    return null;
+  }, [navigate, tenant, search, q, counts, exploreFilters.filters]);
   // `/` for the box, `j` and `k` for the lines, `a` for an alert; Undo and Redo where no text field has its own.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -522,16 +546,15 @@ function LogsView(): JSX.Element {
     };
   }, [undo, redo, mayAlert, q, onCreateAlert]);
 
-  // The Inspector's Create alert (#527 §4.1): a log line or a volume bar has no series to seed.
-  const onInspectorAlert = useCallback((): string | null => {
-    onCreateAlert();
-    return null;
-  }, [onCreateAlert]);
-
   // --- what shows ---
 
   const empty = q.trim() === '';
-  const places = empty || refused === 'streams';
+  // Places are offered where choosing one can be written into the query.
+  const place = useMemo(() => placeLabel(labels.values ?? [], q), [labels.values, q]);
+  const byText = refused === 'streams' && !empty && !takesPlace(q, place ?? 'app');
+  const places = empty || (refused === 'streams' && !byText);
+  // Nothing is read any more, and nothing came of it.
+  const idle = stopped || state?.phase === 'failed';
   // The text has an error, said under it, and there is nothing from before to show.
   const unread =
     isApiError(runError, 'queryInvalid') &&
@@ -546,6 +569,7 @@ function LogsView(): JSX.Element {
       draft={draft}
       onEdit={edit}
       onType={onType}
+      idle={idle}
     />
   );
   const over = stopped ? (
@@ -562,14 +586,15 @@ function LogsView(): JSX.Element {
   ) : null;
 
   return (
-    <InspectorHost
-      surface="explore"
-      filters={exploreFilters.filters}
-      originKey={originKey}
-      onEditQuery={onEditQuery}
-      {...(mayAlert ? { onCreateAlert: onInspectorAlert } : {})}
-    >
-      <LineActionsContext.Provider value={actions}>
+    // Around the Inspector too: it filters by the fields of its line.
+    <LineActionsContext.Provider value={actions}>
+      <InspectorHost
+        surface="explore"
+        filters={exploreFilters.filters}
+        originKey={originKey}
+        onEditQuery={onEditQuery}
+        {...(mayAlert ? { onCreateAlert } : {})}
+      >
         <div className={cx(pageStyles['page'])}>
           <ContextSummary />
           <ExploreFilters state={exploreFilters} />
@@ -603,7 +628,13 @@ function LogsView(): JSX.Element {
                   }
                 : null
             }
-            onCreateAlert={mayAlert ? onCreateAlert : null}
+            onCreateAlert={
+              mayAlert
+                ? () => {
+                    onCreateAlert();
+                  }
+                : null
+            }
             onCopyLink={onCopyLink}
             copied={link.status === 'idle' ? null : <CopyResult {...link} />}
             modules={modules}
@@ -615,7 +646,7 @@ function LogsView(): JSX.Element {
             onEscape={onEscape}
             runReady={runReady}
             status={
-              view.kind === 'ok' || refused !== null ? null : (
+              view.kind === 'ok' || (refused !== null && !byText) ? null : (
                 <>
                   <QueryStatus view={view} onNarrow={onNarrow} />
                   {fix !== null && (
@@ -658,7 +689,15 @@ function LogsView(): JSX.Element {
               </aside>
             )}
             <div ref={resultsRef} className={cx(styles['results'])} data-logs-results="">
-              {places ? null : refused === 'size' ? (
+              {places ? null : byText ? (
+                <Message
+                  alert
+                  title={tl('place.refused')}
+                  detail={tl('place.refused.text', { example: `${place ?? 'app'}="shop"` })}
+                >
+                  <Button onPress={onEditQuery}>{tl('place.refused.edit')}</Button>
+                </Message>
+              ) : refused === 'size' ? (
                 <Message
                   alert
                   title={tl('size.title')}
@@ -713,7 +752,6 @@ function LogsView(): JSX.Element {
                     q={q}
                     volume={volume}
                     showError={state?.phase === 'streams'}
-                    old={shown.old && !volume.settled}
                     onNarrow={onNarrow}
                     onLevel={onLevel}
                   />
@@ -722,7 +760,8 @@ function LogsView(): JSX.Element {
                     pager={shown.pager}
                     state={shown.state}
                     old={shown.old}
-                    busy={shown.kept}
+                    busy={shown.kept && !idle}
+                    idle={idle}
                     params={params}
                     onParams={onParams}
                     patternsApi={api}
@@ -741,7 +780,7 @@ function LogsView(): JSX.Element {
             </div>
           </div>
         </div>
-      </LineActionsContext.Provider>
-    </InspectorHost>
+      </InspectorHost>
+    </LineActionsContext.Provider>
   );
 }

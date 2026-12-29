@@ -10,6 +10,12 @@ const SAMPLE: LogSample = {
   partial: 0,
 };
 
+/** Each stage leaves half of the lines, so that no two queries have the same numbers by accident. */
+const sampleOf = (query: string): LogSample => ({
+  ...SAMPLE,
+  total: Math.round((SAMPLE.total ?? 0) / 2 ** (query.split('|').length - 1)),
+});
+
 const field = (
   name: string,
   source: LogField['source'],
@@ -77,10 +83,10 @@ const FIELDS: readonly LogField[] = [
 ];
 
 export const stubLogFields: LogFieldsApi = {
-  fields: (_tenant, _req, signal) => {
+  fields: (_tenant, req, signal) => {
     signal?.throwIfAborted();
     return Promise.resolve({
-      sample: SAMPLE,
+      sample: sampleOf(req.query),
       level: { field: 'level', source: 'label', parsers: [], lines: 1000 },
       fields: FIELDS,
       moreFields: false,
@@ -88,15 +94,17 @@ export const stubLogFields: LogFieldsApi = {
   },
   values: (_tenant, req, signal) => {
     signal?.throwIfAborted();
+    const sample = sampleOf(req.query);
     const values = (FIELDS.find((f) => f.name === req.field)?.values ?? []).map((v) => ({
       value: v.value,
-      lines: v.lines * 48,
+      lines: Math.round((v.lines * (sample.total ?? 0)) / sample.lines),
     }));
     return Promise.resolve({
       values,
       exact: values.length > 0,
       reason: values.length > 0 ? null : 'many_values',
-      lines: values.length > 0 ? 48_210 : SAMPLE.lines,
+      sample,
+      lines: values.length > 0 ? (sample.total ?? null) : sample.lines,
       more: false,
     });
   },

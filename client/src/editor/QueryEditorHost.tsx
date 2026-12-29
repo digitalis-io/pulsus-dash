@@ -34,7 +34,10 @@ export interface QueryEditorHandle {
 }
 
 export interface QueryEditorBaseProps {
-  /** When it changes and differs from the document, it replaces it. */
+  /**
+   * When it changes it replaces the document, unless it is the text that was run or changed here last: what was typed
+   * since then stays.
+   */
   readonly value: string;
   readonly onChange: (text: string) => void;
   /** Shift+Enter, Mod+Enter. */
@@ -66,6 +69,8 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
   const outer = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const latest = useRef(p);
+  /** The text of the last run, or of a change made here: `value` follows it a moment later. */
+  const own = useRef<string | null>(null);
   useLayoutEffect(() => {
     latest.current = p;
   });
@@ -93,6 +98,7 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
         latest.current.onChange(text);
       },
       onRun: () => {
+        own.current = v.state.doc.toString();
         latest.current.onRun();
       },
       onEscape: () => {
@@ -120,7 +126,9 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
   // an old text of the document, and replaced.
   useLayoutEffect(() => {
     const v = view.current;
-    if (v !== null && v.state.doc.toString() !== p.value) setDocument(v, p.value);
+    const typedOn = own.current === p.value;
+    own.current = null;
+    if (v !== null && !typedOn && v.state.doc.toString() !== p.value) setDocument(v, p.value);
   }, [p.value]);
 
   useEffect(() => {
@@ -145,10 +153,14 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
       },
       change: (c) => {
         const v = view.current;
-        if (v !== null) changeDocument(v, c);
+        if (v === null) return;
+        changeDocument(v, c);
+        own.current = v.state.doc.toString();
       },
       reset: (text) => {
-        if (view.current !== null) setDocument(view.current, text);
+        if (view.current === null) return;
+        setDocument(view.current, text);
+        own.current = text;
       },
     }),
     [],

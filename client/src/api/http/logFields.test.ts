@@ -53,12 +53,31 @@ describe('unit:log-fields-page requests', () => {
     });
   });
 
+  it('doesn’t take the size of the sample for the number of all lines', async () => {
+    const asked = { ...REQ, field: 'status', source: 'line', limit: 50 } as const;
+    const read = async (o: object) =>
+      (
+        await (
+          await api(200, { sample: SAMPLE, values: [], more: false, ...o }).fields
+        ).values('demo', asked)
+      ).lines;
+    expect(await read({ exact: true })).toBeNull();
+    expect(await read({ exact: false })).toBe(SAMPLE.lines);
+  });
+
   it('asks for the values of one field', async () => {
     const values = [{ value: '200', lines: 4000 }];
     const a = api(200, { sample: SAMPLE, exact: true, lines: 4500, values, more: false });
     const asked = { ...REQ, filters: [], field: 'status', source: 'line', limit: 50 } as const;
     const r = await (await a.fields).values('demo', asked);
-    expect(r).toEqual({ values, exact: true, reason: null, lines: 4500, more: false });
+    expect(r).toEqual({
+      values,
+      sample: SAMPLE,
+      exact: true,
+      reason: null,
+      lines: 4500,
+      more: false,
+    });
     expect(await a.requests[0]?.json()).toEqual({
       query: '{app="x"}',
       from: 1,

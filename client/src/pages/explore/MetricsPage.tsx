@@ -125,6 +125,8 @@ export function MetricsPage() {
 
   // The draft lives in a ref: typing re-renders nothing unless one of the flags below flips.
   const draftRef = useRef(q);
+  /** The text run last, until the address has it: what was typed since then is the draft. */
+  const ranRef = useRef<string | null>(null);
   const qRef = useRef(q);
   // `differs` of the draft against `q` when it was typed: a new `q` makes the draft clean again.
   const [draft, setDraft] = useState({ q, differs: false });
@@ -137,7 +139,10 @@ export function MetricsPage() {
   const runButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     qRef.current = q;
-    draftRef.current = q;
+    if (ranRef.current !== q) draftRef.current = q;
+    ranRef.current = null;
+    const differs = draftRef.current !== q;
+    setDraft((d) => (d.q === q && d.differs === differs ? d : { q, differs }));
   }, [q]);
 
   // The window the completion lookups read, kept current. The source reads it on each lookup,
@@ -177,8 +182,10 @@ export function MetricsPage() {
     // Only a key can reach this while not ready (the button is disabled): the status says why.
     if (!runReady) return;
     setRunRefusal(null);
-    if (d !== q) set({ q: d }, { replace: false });
-    else run.rerun();
+    if (d !== q) {
+      ranRef.current = d;
+      set({ q: d }, { replace: false });
+    } else run.rerun();
   }, [set, runReady, q, run]);
 
   const onEscape = useCallback(() => {

@@ -1,0 +1,84 @@
+/**
+ * The queries that ran on the log page, as Undo and Redo go through them (T09 §4.10). It knows at once what it is at, not
+ * only when the address has followed, so presses in one go are steps too. The browser's Back and Forward are its own: where
+ * they lead to the query before or after, that is a step back or on, any other query a new one.
+ */
+
+/** Steps kept of a visit. */
+const MOST = 200;
+
+export class Steps {
+  #texts: string[];
+  #at = 0;
+  /** Runs of this page that the address hasn't shown yet. */
+  #sent: string[] = [];
+  readonly #listeners = new Set<() => void>();
+
+  constructor(text: string) {
+    this.#texts = [text];
+  }
+
+  subscribe = (l: () => void): (() => void) => {
+    this.#listeners.add(l);
+    return () => {
+      this.#listeners.delete(l);
+    };
+  };
+
+  /** The query that runs, or is about to. */
+  get now(): string {
+    return this.#texts[this.#at] ?? '';
+  }
+
+  get canUndo(): boolean {
+    return this.#at > 0;
+  }
+
+  /** A new query; false when it is the one that runs already. */
+  run(text: string): boolean {
+    if (text === this.now) return false;
+    this.#push(text);
+    this.#sent.push(text);
+    return true;
+  }
+
+  /** The query before; null without one. */
+  undo(): string | null {
+    return this.#move(-1);
+  }
+
+  redo(): string | null {
+    return this.#move(1);
+  }
+
+  /** The address shows `text` now; true when that came from outside the page, not from its own runs. */
+  arrived(text: string): boolean {
+    const own = this.#sent.lastIndexOf(text);
+    // Several runs may show as one.
+    this.#sent = this.#sent.slice(own + 1);
+    if (own >= 0 || text === this.now) return false;
+    this.#sent = [];
+    if (text === this.#texts[this.#at - 1]) this.#go(this.#at - 1);
+    else if (text === this.#texts[this.#at + 1]) this.#go(this.#at + 1);
+    else this.#push(text);
+    return true;
+  }
+
+  #move(by: 1 | -1): string | null {
+    const text = this.#texts[this.#at + by];
+    if (text === undefined) return null;
+    this.#sent.push(text);
+    this.#go(this.#at + by);
+    return text;
+  }
+
+  #push(text: string): void {
+    this.#texts = [...this.#texts.slice(0, this.#at + 1), text].slice(-MOST);
+    this.#go(this.#texts.length - 1);
+  }
+
+  #go(to: number): void {
+    this.#at = to;
+    for (const l of [...this.#listeners]) l();
+  }
+}

@@ -45,6 +45,7 @@ function Card(p: { pager: LogPager; mode: LogMode; api: Pick<Api, 'queryPatterns
         state={state}
         old={false}
         busy={false}
+        idle={false}
         params={{ ...DEFAULT_LOGS, mode: p.mode }}
         onParams={vi.fn()}
         patternsApi={p.api}

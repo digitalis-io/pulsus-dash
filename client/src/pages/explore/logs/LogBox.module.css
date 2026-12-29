@@ -349,6 +349,10 @@ button.chipWords:hover {
   --level: var(--level-debug);
 }
 
+.actions:empty {
+  display: none;
+}
+
 @media (width < 700px) {
   .top {
     flex-wrap: wrap;

@@ -92,9 +92,10 @@ export class HttpLogFields implements LogFieldsApi {
     const sample = sampleOf(b['sample']);
     return {
       values: valuesOf(b['values']),
+      sample,
       exact: b['exact'] === true,
       reason: (b['reason'] ?? null) as LogFieldValuesResult['reason'],
-      lines: isCount(b['lines']) ? b['lines'] : sample.lines,
+      lines: isCount(b['lines']) ? b['lines'] : b['exact'] === true ? null : sample.lines,
       more: b['more'] === true,
     };
   }

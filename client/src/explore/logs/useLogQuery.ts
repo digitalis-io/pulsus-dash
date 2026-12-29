@@ -1,18 +1,22 @@
 /**
  * The one query of the log page (T09-018): its text is the truth, in the address when it runs and in the query field as it
- * is typed. Clicks, chips and the search box are edits of that text, and each that runs is a step for Back and for Undo.
+ * is typed. Clicks, chips and the search box are edits of that text, and each that runs is a step for the browser's Back and
+ * for Undo. Undo has a list of its own (`Steps`): it changes the query alone, and never leaves the page.
  */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
+import { useLocation } from 'react-router';
 import { editQuery, type Edit, type FieldParser, type Refusal } from '../../editor/lang/logql/edit';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
 import type { useLogsParams } from '../../state/useLogsParams';
 import { Draft } from './draft';
-
-/** What an entry of the history is marked with when the entry before it has the query before it. */
-const STEP = { logStep: true } as const;
-const isStep = (state: unknown): boolean =>
-  (state as { readonly logStep?: unknown } | null)?.logStep === true;
+import { Steps } from './steps';
 
 /** Texts remembered of a visit. */
 const MOST = 200;
@@ -45,80 +49,64 @@ export function useLogQuery(
   /** Names of labels and metadata, for `editQuery`; undefined while they aren't known. */
   labels: readonly string[] | undefined,
 ): LogQueryControl {
-  const navigate = useNavigate();
-  const { state } = useLocation() as { state: unknown };
+  const { key } = useLocation();
   const [draft] = useState(() => new Draft(q));
+  const [steps] = useState(() => new Steps(q));
+  const canUndo = useSyncExternalStore(steps.subscribe, () => steps.canUndo);
+  // In the commit of an entry of the history. The text of a run of this page changes nothing here: the draft had it already,
+  // and may have gone on since.
   useLayoutEffect(() => {
-    draft.set(q);
-  }, [draft, q]);
+    if (steps.arrived(q)) draft.set(q);
+  }, [draft, steps, q, key]);
 
-  // What was made by clicks in this visit: the parsers they added to a text, and the query before each.
-  const [made] = useState(() => ({
-    parsers: new Map<string, readonly FieldParser[]>(),
-    before: new Map<string, string>(),
-  }));
-  const [hasBefore, setHasBefore] = useState<ReadonlySet<string>>(() => new Set());
-  const undone = useRef<string[]>([]);
-
-  const step = useCallback(
-    (text: string) => {
-      remember(made.before, text, q);
-      setHasBefore(new Set(made.before.keys()));
-      set({ q: text }, { replace: false, state: STEP });
-    },
-    [made, q, set],
-  );
+  // The parsers that clicks added to a text in this visit.
+  const [parsers] = useState(() => new Map<string, readonly FieldParser[]>());
 
   const run = useCallback(
     (text: string) => {
-      undone.current = [];
-      if (text !== q) step(text);
+      draft.set(text);
+      if (steps.run(text)) set({ q: text }, { replace: false });
     },
-    [q, step],
+    [draft, steps, set],
   );
 
   const apply = useCallback(
     (edits: Edit | readonly Edit[]) => {
       const before = draft.get();
-      const r = editQuery({ text: before, added: made.parsers.get(before) ?? [] }, edits, {
+      const r = editQuery({ text: before, added: parsers.get(before) ?? [] }, edits, {
         labels,
       });
       if (!r.ok) return r.reason;
-      if (r.splices.length === 0 && before === q) return 'same';
-      remember(made.parsers, r.text, r.added);
+      if (r.splices.length === 0 && before === steps.now) return 'same';
+      remember(parsers, r.text, r.added);
       editor.current?.change({ before, splices: r.splices, stretches: r.stretches });
-      draft.set(r.text);
       run(r.text);
       return null;
     },
-    [draft, made, labels, q, editor, run],
+    [draft, steps, parsers, labels, editor, run],
   );
 
-  const stepHere = isStep(state);
+  const go = useCallback(
+    (text: string | null): boolean => {
+      if (text === null) return false;
+      editor.current?.reset(text);
+      draft.set(text);
+      set({ q: text }, { replace: false });
+      return true;
+    },
+    [draft, set, editor],
+  );
   const undo = useCallback(() => {
     // Typed and never run: that goes first.
-    if (draft.get() !== q && editor.current !== null) {
-      draft.set(q);
-      // The field follows the draft only through its value, which hasn't changed.
-      editor.current.reset(q);
+    if (draft.get() !== steps.now && editor.current !== null) {
+      editor.current.reset(steps.now);
+      draft.set(steps.now);
       return true;
     }
-    const before = made.before.get(q);
-    if (stepHere) void navigate(-1);
-    else if (before !== undefined) set({ q: before }, { replace: false });
-    else return false;
-    undone.current.push(q);
-    return true;
-  }, [draft, q, made, stepHere, navigate, set, editor]);
+    return go(steps.undo());
+  }, [draft, steps, editor, go]);
+  const redo = useCallback(() => go(steps.redo()), [steps, go]);
 
-  const redo = useCallback(() => {
-    const text = undone.current.pop();
-    if (text === undefined) return false;
-    step(text);
-    return true;
-  }, [step]);
-
-  const canUndo = stepHere || hasBefore.has(q);
   return useMemo(
     () => ({ draft, apply, run, undo, redo, canUndo }),
     [draft, apply, run, undo, redo, canUndo],

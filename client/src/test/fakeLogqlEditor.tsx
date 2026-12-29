@@ -2,7 +2,7 @@
  * A stand-in for the LogQL editor chunk in page tests (plan #66 Part C §5.2):
  * `vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'))`. `LogQLEditor`
  * is a labelled `<textarea>` controlled from `value` the way the real host is (a changed `value`
- * that differs from the text replaces it and is reported through `onChange`). Shift+Enter,
+ * that differs from the text replaces it, unless it was run here, and is reported through `onChange`). Shift+Enter,
  * Ctrl+Enter and Meta+Enter run; Escape leaves. The latest `diagnostics` are written to
  * `data-diagnostics` as JSON. `createLogSource` returns a `fakeLogSource` of
  * `fakeLogqlEditorSource.data`; `logql` is the real language module.
@@ -27,13 +27,16 @@ export function createLogSource(): LogSource {
 export function LogQLEditor({ ref, className, ...p }: LogQLEditorProps): JSX.Element {
   const el = useRef<HTMLTextAreaElement>(null);
   const latest = useRef(p);
+  const own = useRef<string | null>(null);
   useLayoutEffect(() => {
     latest.current = p;
   });
 
   useLayoutEffect(() => {
     const t = el.current;
-    if (t !== null && t.value !== p.value) {
+    const typedOn = own.current === p.value;
+    own.current = null;
+    if (t !== null && !typedOn && t.value !== p.value) {
       t.value = p.value;
       latest.current.onChange(p.value);
     }
@@ -57,6 +60,7 @@ export function LogQLEditor({ ref, className, ...p }: LogQLEditorProps): JSX.Ele
         const t = el.current;
         if (t === null) return;
         t.value = text;
+        own.current = text;
         latest.current.onChange(text);
       },
       change: (c) => {
@@ -70,6 +74,7 @@ export function LogQLEditor({ ref, className, ...p }: LogQLEditorProps): JSX.Ele
         }
         t.value = text + c.before.slice(at);
         t.dataset['lit'] = c.stretches.map((s) => t.value.slice(s.from, s.to)).join('|');
+        own.current = t.value;
         latest.current.onChange(t.value);
       },
     }),
@@ -79,6 +84,7 @@ export function LogQLEditor({ ref, className, ...p }: LogQLEditorProps): JSX.Ele
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key === 'Enter' && (e.shiftKey || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
+      own.current = e.currentTarget.value;
       latest.current.onRun();
     } else if (e.key === 'Escape') {
       e.preventDefault();

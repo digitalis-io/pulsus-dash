@@ -27,7 +27,7 @@ export interface LogQueryBarProps {
   readonly onEdit: (e: Edit) => void;
   readonly notices: readonly Notice[];
   /** Puts a name in place of the one that was typed. */
-  readonly onNear: (typed: string, name: string) => void;
+  readonly onNear: (n: Notice, name: string) => void;
   /** More beside Undo. */
   readonly tools: ReactNode;
   /** Little room: actions are icons. */
@@ -96,11 +96,11 @@ export function LogQueryBar({
             </Button>
           )}
           {p.tools}
-          {p.onCreateAlert !== null && p.narrow && (
+          {/* With little room it has no row of its own before there is a query. */}
+          {p.onCreateAlert !== null && p.narrow && p.q.trim() !== '' && (
             <IconButton
               icon="bell"
               aria-label={t('explore.createAlert')}
-              isDisabled={p.q.trim() === ''}
               onPress={p.onCreateAlert}
             />
           )}
@@ -162,7 +162,7 @@ export function LogQueryBar({
                 <Button
                   key={name}
                   onPress={() => {
-                    p.onNear(n.name ?? '', name);
+                    p.onNear(n, name);
                   }}
                 >
                   {tl('box.didYouMean', { name })}

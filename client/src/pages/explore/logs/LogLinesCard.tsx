@@ -26,6 +26,8 @@ export interface LogLinesCardProps {
   readonly old: boolean;
   /** Others are being read. */
   readonly busy: boolean;
+  /** Nothing is read: it was stopped, or has failed. */
+  readonly idle: boolean;
   readonly params: LogsParams;
   /** Changes how the lines are shown; the address follows. */
   readonly onParams: (p: Partial<LogsParams>) => void;
@@ -83,7 +85,7 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
     }),
     [onParams],
   );
-  const waits = p.pager === null || state === null || state.phase === 'pending';
+  const waits = !p.idle && (p.pager === null || state === null || state.phase === 'pending');
   return (
     <section className={cx(styles['card'])} aria-labelledby="log-lines-title">
       <header className={cx(styles['head'])}>
@@ -129,7 +131,7 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
           />
         )}
         {waits && params.mode === 'lines' && <LinesSkeleton />}
-        {p.pager === null && (
+        {p.pager === null && waits && (
           <p role="status" className={cx(styles['srOnly'])}>
             {t('logs.loading')}
           </p>

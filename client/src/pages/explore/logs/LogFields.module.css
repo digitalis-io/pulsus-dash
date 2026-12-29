@@ -8,7 +8,8 @@
 
 /* Of the query before: still good to click, and told apart from the new. */
 .rail[data-old] .grid,
-.rail[data-old] .sample {
+.rail[data-old] .sample,
+.rail:not([data-old]) .value[data-old] {
   opacity: 0.6;
 }
 
@@ -292,6 +293,41 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A long name gives way in its middle, so that its end shows. */
+.twoParts {
+  display: flex;
+}
+
+.twoParts > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.twoParts > [data-end] {
+  flex: none;
+}
+
+/* The whole of a name that is cut, over the row below. */
+.whole {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  right: 0;
+  left: 0;
+  display: none;
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: 0 0 var(--radius-xs) var(--radius-xs);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-1);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.value[data-cut]:is(:hover, :focus-within) .whole {
+  display: block;
 }
 
 /* Only and Not come over the count on hover and focus: nothing moves, and the value keeps its room. */

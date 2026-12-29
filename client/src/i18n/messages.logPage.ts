@@ -15,6 +15,9 @@ export const logPageMessages = {
   'box.values.one': '1 value',
   'box.values.many': 'many values',
   'box.type.number': 'number',
+  'box.last31': 'Fields and values of the last 31 days',
+  'box.noLines':
+    'The query has no lines to look at, so nobody can tell whether {field} is a field. Take a filter away or choose a longer time first.',
   'box.waiting': 'Looking up the fields…',
   'box.choose': 'Choose where to look first: a query needs a service or another label.',
   'box.didYouMean': 'Use {name}',
@@ -43,6 +46,11 @@ export const logPageMessages = {
   'no.no-part': 'This part can only be changed in the text.',
   'no.same': 'The query says so already.',
 
+  // Why no alert can be made.
+  'alert.no': 'An alert can’t be made from this query. {why}',
+  'alert.no.metric':
+    'It takes a number out of each line with “unwrap”. Write in its text what to do with the numbers, such as sum_over_time.',
+
   // Fields beside the lines.
   fields: 'Fields',
   'fields.find': 'Find a field',
@@ -54,6 +62,9 @@ export const logPageMessages = {
   'fields.loading': 'Looking for fields…',
   'fields.failed': 'The fields could not be read.',
   'fields.retry': 'Retry',
+  'fields.idle': 'No lines were read, so no fields.',
+  'fields.last31':
+    'These are the fields of the last 31 days: over a longer time they aren’t looked for.',
   'fields.list': 'Fields and their values',
   'fields.exact': 'Counted in all {lines} lines',
   'fields.about': 'Estimates, from {lines} of {total} lines',
@@ -88,6 +99,9 @@ export const logPageMessages = {
   'field.range.bad': 'Write a number such as {example}.',
   'field.counting': 'Counting all lines…',
   'field.counted': 'Counted in all {lines} lines',
+  'field.counted.all': 'Counted in all lines',
+  'field.counted.others': ', without what is asked of it',
+  'field.level.others': 'Counted without the level filter',
   'field.counted.failed': 'The values could not be counted.',
   'field.counted.more': 'There are more values. Type {field}: in the box to find one.',
   'field.estimate.not_in_sample': 'None of the lines looked at has it.',
@@ -105,6 +119,7 @@ export const logPageMessages = {
   // Volume.
   'volume.total': '{n} lines',
   'volume.total.one': '1 line',
+  'volume.old': 'of the query before',
   'volume.only': 'Only ',
 
   // States.
@@ -113,6 +128,9 @@ export const logPageMessages = {
   'place.refused': 'That is too much to read at once',
   'place.refused.detail':
     'The query covers more than 100,000 log streams, the most that is read at once. A shorter time doesn’t help; a {label} does:',
+  'place.refused.text':
+    'The query covers more than 100,000 log streams, the most that is read at once. A shorter time doesn’t help. Change the part in braces in its text, so that it names a service or another label, such as {example}.',
+  'place.refused.edit': 'Go to the text',
   'place.find': 'Find a {label}',
   'place.list': 'Values of {label}',
   'place.none': 'No {label} matches “{q}”',
@@ -143,6 +161,7 @@ export const logPageMessages = {
   'none.without.any': 'Without any one of the filters there are none either.',
   'none.without.last': 'Without any one of the last {n} filters there are none either.',
   'none.looking': 'Looking for the filter that leaves no lines…',
+  'none.last31': '{said} That is for the last 31 days.',
   'none.unknown': 'Which filter leaves no lines couldn’t be found out.',
   'none.remove': 'Remove {words}',
   'none.place': 'There are no lines here in this time range.',

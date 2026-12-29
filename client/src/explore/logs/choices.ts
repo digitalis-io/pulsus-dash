@@ -24,6 +24,9 @@ const PLACES = [
   'cluster',
 ] as const;
 
+/** A name of the level: nothing to choose a place by, and only the server knows which holds it. */
+const LEVEL = /level|severity/i;
+
 /** The label to choose a value of: the best that is there and that the query doesn't pin down already. */
 export function placeLabel(labels: readonly string[], text: string): string | null {
   const pinned = new Set(
@@ -32,8 +35,16 @@ export function placeLabel(labels: readonly string[], text: string): string | nu
       .map((c) => c.field),
   );
   const free = labels.filter((l) => !pinned.has(l));
-  return PLACES.find((p) => free.includes(p)) ?? free.find((l) => l !== 'level') ?? null;
+  return PLACES.find((p) => free.includes(p)) ?? free.find((l) => !LEVEL.test(l)) ?? null;
 }
+
+/** Whether choosing a value of `label` can be written into the query: not into one that counts, or that is written by hand. */
+export const takesPlace = (text: string, label: string): boolean =>
+  editQuery(text, {
+    do: 'only',
+    field: { name: label, source: 'label', parsers: [] },
+    values: ['x'],
+  }).ok;
 
 /** What was too much: the streams, of any time range, or something that a shorter time helps with. */
 export function refusedFor(e: unknown): 'streams' | 'size' | null {
@@ -125,9 +136,10 @@ export function closed(text: string): string | null {
   return `${text.slice(0, selector.to)}}${text.slice(selector.to)}`;
 }
 
-/** The fields as the search box takes them. */
-export function knownOf(answer: LogFieldsResult): KnownFields {
+/** The fields as the search box takes them. Without lines only the labels can be known. */
+export function knownOf(answer: LogFieldsResult, labels: readonly string[] = []): KnownFields {
   const { level, sample, fields, moreFields } = answer;
+  if (sample.lines === 0 && fields.length === 0) return { ...knownLabels(labels), noLines: true };
   return {
     fields,
     ...(level === null ? {} : { level }),
@@ -138,7 +150,7 @@ export function knownOf(answer: LogFieldsResult): KnownFields {
 /** Before any query: only the labels can be known, and none of them is the level's for certain. */
 export const knownLabels = (labels: readonly string[]): KnownFields => ({
   fields: labels
-    .filter((name) => !/level|severity/i.test(name))
+    .filter((name) => !LEVEL.test(name))
     .map((name) => ({ name, source: 'label', parsers: [], type: 'string', lines: 0, values: [] })),
   complete: false,
 });

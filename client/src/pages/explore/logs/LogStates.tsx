@@ -5,7 +5,13 @@ import { useApi } from '../../../app/providers';
 import { filtersOf, inTheWay, placeLabel, type Filter } from '../../../explore/logs/choices';
 import { cssVar } from '../../../explore/logs/cssVar';
 import { countText } from '../../../explore/logs/rail';
-import { useLogLabels, type LogFieldsAsk, type Names } from '../../../explore/logs/useLogFields';
+import {
+  isCut,
+  readSample,
+  useLogLabels,
+  type LogFieldsAsk,
+  type Names,
+} from '../../../explore/logs/useLogFields';
 import { tl } from '../../../i18n/messages.logPage';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
@@ -184,19 +190,16 @@ export function NoLines({
 }): JSX.Element {
   const api = useApi();
   const filters = useMemo(() => filtersOf(ask.q), [ask.q]);
+  const cut = isCut(ask.window);
   const { data } = useQuery({
     queryKey: ['logFields', 'way', ask.tenant, ask.q, ask.range, ask.epoch, ask.filters],
     enabled: filters.length > 0,
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
-      const fields = await api.logFields();
-      const { fromMs, toMs } = ask.window;
-      const read = async (query: string) => {
-        const req = { query, fromMs, toMs, filters: ask.filters };
-        return (await fields.fields(ask.tenant, req, signal)).sample;
-      };
-      return inTheWay(filters, read, signal);
+      const way = await inTheWay(filters, (q) => readSample(api, { ...ask, q }, signal), signal);
+      // Nobody looked at the days before.
+      return way.is === 'none' && cut ? null : way;
     },
   });
   const wider = (primary: boolean) =>
@@ -213,7 +216,7 @@ export function NoLines({
       </Message>
     );
   }
-  const filter = data === undefined || data.is === 'none' ? null : data.filter;
+  const filter = data == null || data.is === 'none' ? null : data.filter;
   const words = quoted((filter ?? last).chip.words);
   const remove = (primary: boolean, f: Filter) => (
     <Button
@@ -227,7 +230,7 @@ export function NoLines({
   );
   const said = (): string => {
     if (data === undefined) return tl('none.looking');
-    if (data.is === 'unknown') return tl('none.unknown');
+    if (data === null || data.is === 'unknown') return tl('none.unknown');
     if (data.is === 'none') {
       if (filters.length === 1) return tl('none.without.none', { words });
       return data.tried === filters.length
@@ -239,9 +242,11 @@ export function NoLines({
       ? tl('none.without.one', { words })
       : tl('none.without', { words, n: countText(data.lines) });
   };
+  const words31 = (s: string) =>
+    cut && data?.is === 'filter' ? tl('none.last31', { said: s }) : s;
   return (
     // The buttons come together with the answer, so none of them changes under the pointer.
-    <Message title={tl('none.title')} detail={<span role="status">{said()}</span>}>
+    <Message title={tl('none.title')} detail={<span role="status">{words31(said())}</span>}>
       {filter !== null && remove(true, filter)}
       {data !== undefined && wider(filter === null)}
       {data?.is === 'none' && longer === null && remove(false, last)}

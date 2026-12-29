@@ -1,0 +1,51 @@
+// unit:log-page steps (T09 §4.10): what Undo and Redo go through.
+import { describe, expect, it } from 'vitest';
+import { Steps } from './steps';
+
+const ran = (...texts: string[]) => {
+  const s = new Steps(texts[0] ?? '');
+  for (const t of texts.slice(1)) {
+    s.run(t);
+    s.arrived(t);
+  }
+  return s;
+};
+
+describe('unit:log-page steps', () => {
+  it('goes back and on by one, however the same texts repeat', () => {
+    const s = ran('a', 'b', 'a');
+    expect([s.undo(), s.undo(), s.undo()]).toEqual(['b', 'a', null]);
+    expect([s.redo(), s.redo(), s.redo()]).toEqual(['b', 'a', null]);
+  });
+
+  it('a new query ends what could be done again, the same one is none', () => {
+    const s = ran('a', 'b', 'c');
+    s.undo();
+    expect(s.run('b')).toBe(false);
+    expect(s.run('d')).toBe(true);
+    expect(s.redo()).toBeNull();
+    expect(s.undo()).toBe('b');
+  });
+
+  it('takes the page’s own runs for its own, also when the address shows only the last', () => {
+    const s = ran('a');
+    s.run('b');
+    s.run('c');
+    expect(s.arrived('b')).toBe(false);
+    expect(s.now).toBe('c');
+    expect(s.arrived('c')).toBe(false);
+    s.undo();
+    s.undo();
+    expect(s.arrived('a')).toBe(false);
+    expect([s.now, s.redo()]).toEqual(['a', 'b']);
+  });
+
+  it('follows the browser: back and on within the steps, anything else is new', () => {
+    const s = ran('a', 'b', 'c');
+    expect(s.arrived('b')).toBe(true);
+    expect(s.redo()).toBe('c');
+    s.arrived('c');
+    expect(s.arrived('x')).toBe(true);
+    expect(s.undo()).toBe('c');
+  });
+});

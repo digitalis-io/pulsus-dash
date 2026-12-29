@@ -32,8 +32,6 @@ export interface LogVolumeCardProps {
   readonly volume: LogsVolume;
   /** The lines are there: their own failure isn't told twice. */
   readonly showError: boolean;
-  /** Of the query before. */
-  readonly old: boolean;
   readonly onNarrow: () => void;
   /** Null where no field holds the level. */
   readonly onLevel: ((level: LogLevel) => void) | null;
@@ -58,7 +56,6 @@ export function LogVolumeCard({
   q,
   volume,
   showError,
-  old,
   onNarrow,
   onLevel,
 }: LogVolumeCardProps): JSX.Element {
@@ -86,13 +83,20 @@ export function LogVolumeCard({
   // No line in the range: no level, or only zeros.
   const none = shown !== null && emptyVolume(shown);
   return (
-    <section className={cx(styles['card'])} aria-label={t('explore.logs.volume.card')}>
+    <section
+      className={cx(styles['card'], styles['volume'])}
+      aria-label={t('explore.logs.volume.card')}
+      data-old={volume.old ? '' : undefined}
+    >
       <header className={cx(styles['head'])}>
         <h2 className={cx(styles['title'])}>{t('explore.logs.volume.card')}</h2>
         {shown !== null && !none && (
           <span className={cx(styles['total'])}>
             {total === 1 ? tl('volume.total.one') : tl('volume.total', { n: countText(total) })}
           </span>
+        )}
+        {volume.old && !volume.fetching && (
+          <span className={cx(styles['total'])}>{tl('volume.old')}</span>
         )}
         <ul className={cx(styles['legend'])}>
           {levels.map(({ level, n }) => {
@@ -140,11 +144,7 @@ export function LogVolumeCard({
           )}
         </p>
       )}
-      <div
-        className={cx(explore['chartHost'], styles['chart'])}
-        aria-busy={shimmer}
-        data-old={old ? '' : undefined}
-      >
+      <div className={cx(explore['chartHost'], styles['chart'])} aria-busy={shimmer}>
         {shimmer && <div className={cx(explore['shimmer'])} aria-hidden="true" data-shimmer="" />}
         {none && <NothingToDraw why="series" settled={volume.settled} fetching={volume.fetching} />}
         {plan !== null && !none && (

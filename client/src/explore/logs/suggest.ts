@@ -54,8 +54,15 @@ export function typedAt(text: string, caret: number): Typed | null {
     else if (c === '"') quoted = !quoted;
     else if (!quoted && /\s/.test(c)) from = i + 1;
   }
+  // To the end of the value: that of the quotes the caret is in, else before a space or the next value.
   let to = caret;
-  while (to < text.length && !/\s/.test(text.charAt(to))) to++;
+  for (; to < text.length; to++) {
+    const c = text.charAt(to);
+    if (c === '\\' && quoted) to++;
+    else if (c === '"') quoted = !quoted;
+    else if (!quoted && /[\s,]/.test(c)) break;
+  }
+  to = Math.min(to, text.length);
   // A slash that begins the box was meant for it (`readBox`): what is chosen takes its place too.
   const slash = /^\s*\/(?=[-\p{L}_])/u.exec(text)?.[0].length === from + 1;
   const word = text.slice(slash ? from + 1 : from, caret);

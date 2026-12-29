@@ -12,6 +12,7 @@ import {
   useState,
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
+  type SyntheticEvent,
 } from 'react';
 import type { LogSample } from '../../../api/logFields';
 import { chipsOf, type Chip } from '../../../editor/lang/logql/chips';
@@ -21,8 +22,10 @@ import { numberKind } from '../../../editor/lang/logql/literals';
 import { useDraftText, type Draft } from '../../../explore/logs/draft';
 import {
   askedOf,
+  endsOf,
   countText,
   findFields,
+  inTwo,
   railOf,
   shortCount,
   shownCount,
@@ -32,6 +35,7 @@ import {
 import { withoutField } from '../../../explore/logs/choices';
 import { cssVar } from '../../../explore/logs/cssVar';
 import {
+  isCut,
   useFieldValues,
   type LogFields,
   type LogFieldsAsk,
@@ -45,6 +49,8 @@ import styles from './LogFields.module.css';
 export interface LogFieldsRailProps {
   readonly fields: LogFields;
   readonly ask: LogFieldsAsk;
+  /** Nothing is read: the lines couldn't be, or were stopped. */
+  readonly idle: boolean;
   /** Its conditions are marked. */
   readonly draft: Draft;
   readonly onEdit: (e: Edit) => void;
@@ -83,6 +89,7 @@ export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps):
       sample={answer?.sample ?? NO_SAMPLE}
       ask={p.ask}
       chips={chips}
+      text={text}
       open={open.has(f.key)}
       listed={listed}
       onToggle={() => {
@@ -103,6 +110,8 @@ export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps):
             <p>{tl('fields.failed')}</p>
             <Button onPress={p.fields.retry}>{tl('fields.retry')}</Button>
           </div>
+        ) : p.idle ? (
+          <p className={cx(styles['note'])}>{tl('fields.idle')}</p>
         ) : (
           <Skeleton />
         )}
@@ -142,7 +151,7 @@ export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps):
           }}
         />
       </label>
-      <SampleNote sample={sample} />
+      <SampleNote sample={sample} cut={isCut(p.ask.window)} />
       {shown.length === 0 && rail.more.length === 0 ? (
         found !== null && <p className={cx(styles['note'])}>{tl('fields.none', { q })}</p>
       ) : found?.length === 0 ? (
@@ -191,7 +200,13 @@ export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps):
 const NO_SAMPLE: LogSample = { lines: 0, exact: true, reads: 0, missed: 0, partial: 0 };
 
 /** What the numbers are about, always there: they are guesses for most queries. */
-function SampleNote({ sample }: { readonly sample: LogSample }): JSX.Element {
+function SampleNote({
+  sample,
+  cut,
+}: {
+  readonly sample: LogSample;
+  readonly cut: boolean;
+}): JSX.Element {
   const lines = countText(sample.lines);
   return (
     <p className={cx(styles['sample'])} data-exact={sample.exact ? '' : undefined}>
@@ -200,6 +215,7 @@ function SampleNote({ sample }: { readonly sample: LogSample }): JSX.Element {
         : sample.total === undefined
           ? tl('fields.share', { lines })
           : tl('fields.about', { lines, total: countText(sample.total) })}
+      {cut && ` ${tl('fields.last31')}`}
       {sample.missed > 0 && ` ${tl('fields.missed')}`}
     </p>
   );
@@ -210,6 +226,8 @@ interface FieldProps {
   readonly sample: LogSample;
   readonly ask: LogFieldsAsk;
   readonly chips: readonly Chip[];
+  /** The query. */
+  readonly text: string;
   readonly open: boolean;
   /** Its values show without opening it. */
   readonly listed: boolean;
@@ -289,7 +307,7 @@ function Field(p: FieldProps): JSX.Element {
           </div>
         )}
       </div>
-      {shows && f.view === 'range' && <Range f={f} chips={own} onEdit={onEdit} />}
+      {shows && f.view === 'range' && <Range f={f} chips={own} text={p.text} onEdit={onEdit} />}
       {/* The level is what most people want first, and a sample can miss a burst of errors. */}
       {open || (f.isLevel && p.listed) ? (
         <Counted {...p} own={own} pick={pick} />
@@ -350,19 +368,29 @@ function Counted(
 ): JSX.Element {
   const { f, sample, ask, own } = p;
   const q = useMemo(() => withoutField(ask.q, f.field), [ask.q, f.field]);
-  const { answer, loading, failed } = useFieldValues({ ...ask, q }, f.field);
+  const { answer, old, loading, failed } = useFieldValues({ ...ask, q }, f.field);
+  // Of another query, so not said to be of this one: marked, until the new ones are there.
+  const others = q !== ask.q;
   const counted = answer !== null && answer.values.length > 0 ? answer : null;
   const values: readonly RailValue[] =
     counted === null
       ? f.values
       : counted.values.map((v) => ({ ...v, asked: askedOf(own, v.value) }));
-  const all = counted === null ? sample.lines : counted.lines;
+  // The counts are about the lines looked at for them: without this field's own filter these are others than the page's.
+  const about = counted?.sample ?? sample;
+  const all =
+    counted === null
+      ? sample.lines
+      : (counted.lines ?? counted.values.reduce((n, v) => n + v.lines, 0));
   const note = failed
     ? tl('field.counted.failed')
-    : answer === null
+    : answer === null || old
       ? tl('field.counting')
       : answer.exact
-        ? tl('field.counted', { lines: countText(answer.lines) })
+        ? (answer.lines === null
+            ? tl('field.counted.all')
+            : tl('field.counted', { lines: countText(answer.lines) })) +
+          (others ? tl('field.counted.others') : '')
         : answer.reason === null
           ? null
           : tl(`field.estimate.${answer.reason}`, { field: f.name });
@@ -377,18 +405,24 @@ function Counted(
           </div>
         </div>
       )}
+      {f.isLevel && others && !p.open && (
+        <div role="row" className={cx(styles['noteRow'])}>
+          <div role="gridcell">{tl('field.level.others')}</div>
+        </div>
+      )}
       {values.map((v) => (
         <Value
           key={v.value}
           f={f}
           v={v}
+          old={old && counted !== null}
           share={(v.lines ?? 0) / Math.max(1, all)}
           count={
             v.lines === null
               ? null
               : counted?.exact === true
                 ? { kind: 'exact', text: shortCount(v.lines) }
-                : shownCount(v.lines, sample)
+                : shownCount(v.lines, about)
           }
           onPick={p.pick}
         />
@@ -401,12 +435,15 @@ function Counted(
 function Value({
   f,
   v,
+  old = false,
   share,
   count,
   onPick,
 }: {
   readonly f: RailField;
   readonly v: RailValue;
+  /** Counted for another query. */
+  readonly old?: boolean;
   readonly share: number;
   readonly count: ReturnType<typeof shownCount> | null;
   readonly onPick: (v: RailValue, not: boolean) => void;
@@ -414,6 +451,7 @@ function Value({
   const words = v.value === '' ? tl('field.empty') : v.value;
   const what = { field: f.name, value: words };
   const asked = v.asked === null ? null : tl(`field.asked.${v.asked}`);
+  const parts = inTwo(words);
   return (
     <div
       role="row"
@@ -421,13 +459,14 @@ function Value({
       ref={cssVar('--share', String(Math.min(1, share)))}
       data-rail-row=""
       data-asked={v.asked ?? undefined}
+      data-old={old ? '' : undefined}
+      {...(parts === null ? {} : { onPointerEnter: markCut, onFocus: markCut })}
       {...(f.isLevel ? { 'data-level': levelValues(v.value)[0] } : {})}
     >
       <div role="gridcell" className={cx(styles['valueCell'])}>
         <button
           type="button"
           className={cx(styles['main'])}
-          title={words}
           tabIndex={-1}
           onClick={() => {
             onPick(v, false);
@@ -435,7 +474,17 @@ function Value({
         >
           {/* Its name is what it says, with what the eye sees around it. */}
           <span className={cx(styles['srOnly'])}>{`${f.name} `}</span>
-          <span className={cx(styles['words'])}>{words}</span>
+          {parts === null ? (
+            <span className={cx(styles['words'])}>{words}</span>
+          ) : (
+            <>
+              <span className={cx(styles['srOnly'])}>{words}</span>
+              <span className={cx(styles['words'], styles['twoParts'])} aria-hidden="true">
+                <span data-begin="">{parts[0]}</span>
+                <span data-end="">{parts[1]}</span>
+              </span>
+            </>
+          )}
           {count !== null && (
             <span className={cx(styles['srOnly'])}>
               {count.kind === 'about' ? tl('field.about') : ', '}
@@ -462,28 +511,56 @@ function Value({
           </button>
         </div>
       ))}
+      {parts !== null && (
+        <span className={cx(styles['whole'])} data-whole="" aria-hidden="true">
+          {words}
+        </span>
+      )}
     </div>
   );
 }
 
-/** Two ends for a number. */
+/** Whether the name has no room now; then the whole of it shows below, under the pointer and the focus (`data-cut`). */
+function markCut(e: SyntheticEvent<HTMLElement>): void {
+  const begin = e.currentTarget.querySelector('[data-begin]');
+  e.currentTarget.toggleAttribute(
+    'data-cut',
+    begin !== null && begin.scrollWidth > begin.clientWidth,
+  );
+}
+
+/** Two ends for a number: those of the query, until others are typed. */
 function Range({
   f,
   chips,
+  text,
   onEdit,
 }: {
   readonly f: RailField;
   readonly chips: readonly Chip[];
+  readonly text: string;
   readonly onEdit: (e: Edit) => void;
 }): JSX.Element {
-  const [ends, setEnds] = useState(['', '']);
+  const asked = useMemo(() => endsOf(text, f.field.name), [text, f.field.name]);
+  const written = [String(asked.from?.value ?? ''), String(asked.to?.value ?? '')];
+  const [ends, setEnds] = useState(written);
+  const [seen, setSeen] = useState(written.join(' '));
+  if (seen !== written.join(' ')) {
+    setSeen(written.join(' '));
+    setEnds(written);
+  }
   const [bad, setBad] = useState(false);
   const { type, min, max } = f.field;
   const errorId = useId();
   const example = type === 'duration' ? '2h' : type === 'bytes' ? '10KB' : '500';
   const apply = () => {
     const bounds = ends.flatMap((v, k): Bound[] =>
-      v.trim() === '' ? [] : [{ op: k === 0 ? '>=' : '<=', value: v.trim() }],
+      v.trim() === ''
+        ? []
+        : // An end that wasn't changed is compared as the query does: above 100 stays above 100.
+          v.trim() === written[k]
+          ? [(k === 0 ? asked.from : asked.to) ?? { op: '>=', value: v.trim() }]
+          : [{ op: k === 0 ? '>=' : '<=', value: v.trim() }],
     );
     const good = bounds.every((b) => numberKind(String(b.value)) !== null);
     setBad(!good);

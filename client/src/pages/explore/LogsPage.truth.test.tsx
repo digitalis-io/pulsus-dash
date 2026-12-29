@@ -143,7 +143,7 @@ describe('unit:log-page truth: what is of another question is marked', () => {
     expect(old(rowOf(/^status ?200/))).toBe(true);
   });
 
-  const volumeCard = () => document.querySelector('section[aria-label="Log volume"]');
+  const volumeCard = () => screen.getByRole('region', { name: 'Volume' });
   const next = async (): Promise<Opened> => {
     const s = await open(Q);
     expect(old(volumeCard())).toBe(false);
@@ -237,6 +237,7 @@ describe('unit:log-page truth: Undo has its own steps', () => {
     await enter();
     await answer(s);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Wrap lines' }));
+    await flush();
     fireEvent.click(screen.getByRole('radio', { name: 'Oldest first' }));
     await flush();
     await undoKey();
@@ -321,18 +322,16 @@ describe('unit:log-page truth: buttons that work', () => {
       await waitFor(() => {
         expect(s.logs).toHaveLength(1);
       });
-      const [row] = rowsOf(1);
+      const frame = logFrame(rowsOf(1), { streams: [{ app: 'a' }] });
       await s.logs[0]?.resolve({
         ...page([]),
-        frame: logFrame([{ ...row!, metadata: { pod: 'p1' }, parsed: { status: '502' } }], {
-          streams: [{ app: 'a' }],
-        }),
+        frame: { ...frame, metadata: [{ pod: 'p1' }], parsed: [{ status: '502' }] },
       });
       fireEvent.click(document.querySelector('[data-log-row]') as HTMLElement);
-      const inspector = await screen.findByRole('complementary', { name: /inspector/i });
-      await press(name, inspector);
+      await screen.findByRole('button', { name });
+      await press(name);
       expect(queryOf(s)).toBe(text);
-      s.unmount();
+      s.view.unmount();
     }
   });
 
@@ -406,7 +405,7 @@ describe('unit:log-page truth: the ends of a range are the query’s', () => {
     fireEvent.change(to(), { target: { value: '500' } });
     fireEvent.keyDown(to(), { key: 'Enter' });
     await flush();
-    expect(queryOf(s)).toBe('{app="a"} | json | took>100 and took<=500');
+    expect(queryOf(s)).toBe('{app="a"} | json | took>100 | took<=500');
     await answer(s);
     await undoKey();
     expect(to()).toHaveValue('');

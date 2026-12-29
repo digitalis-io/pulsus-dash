@@ -159,12 +159,12 @@ button.level:focus-visible {
   min-height: 0;
 }
 
-.chart > *,
+.volume :is(.chart > *, .legend),
 .stream > [data-log-stream] {
   transition: opacity var(--motion-fast) var(--motion-easing-out);
 }
 
-.chart[data-old] > *,
+.volume[data-old] :is(.chart > *, .legend),
 .stream[data-old] > [data-log-stream] {
   opacity: 0.55;
 }

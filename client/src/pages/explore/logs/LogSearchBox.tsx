@@ -20,6 +20,7 @@ import { useDraft, type Draft } from '../../../explore/logs/draft';
 import { shortCount, shownCount } from '../../../explore/logs/rail';
 import { fieldNamed, suggest, typedAt, type Suggestion } from '../../../explore/logs/suggest';
 import {
+  isCut,
   useFieldValues,
   useLogLabels,
   type LogFieldsAsk,
@@ -76,12 +77,13 @@ export function LogSearchBox({ ref, ...p }: LogSearchBoxProps): JSX.Element {
   const listed = useLogLabels(ask, named?.name ?? null, '', !inQuery && named !== null);
   const values = useMemo<readonly LogFieldValue[] | null>(() => {
     if (inQuery) {
-      const v = counted.answer?.values ?? null;
+      // Those of another query aren't offered as this one's.
+      const v = counted.old ? null : (counted.answer?.values ?? null);
       return v === null || v.length === 0 ? null : v;
     }
     // Not counted by anybody.
     return listed.values?.map((value) => ({ value, lines: Number.NaN })) ?? null;
-  }, [inQuery, counted.answer, listed.values]);
+  }, [inQuery, counted.old, counted.answer, listed.values]);
   const items = typed === null || known === null ? [] : suggest(typed, known, values);
   const at = active < items.length ? active : -1;
   const waits = open && known === null && typed?.name != null;
@@ -100,7 +102,7 @@ export function LogSearchBox({ ref, ...p }: LogSearchBoxProps): JSX.Element {
     if (typed === null) return;
     // A value ends the word: no second space where one follows already.
     const after = text.slice(typed.to);
-    const insert = after.startsWith(' ') ? s.insert.trimEnd() : s.insert;
+    const insert = /^[ ,]/.test(after) ? s.insert.trimEnd() : s.insert;
     write(text.slice(0, typed.from) + insert + after, typed.from + insert.length);
     input.current?.focus();
   };
@@ -168,10 +170,11 @@ export function LogSearchBox({ ref, ...p }: LogSearchBoxProps): JSX.Element {
   const count = (s: Suggestion): string => {
     if (s.kind === 'field') return hintOf(s.field);
     if (s.lines === null || Number.isNaN(s.lines) || answer === null) return '';
-    const own = s.name === typed?.name;
-    return own && counted.answer?.exact === true
+    // Counted without what the query asks of the field: about other lines than the page's.
+    const own = s.name === typed?.name && values !== null ? counted.answer : null;
+    return own?.exact === true
       ? shortCount(s.lines)
-      : shownCount(s.lines, answer.sample).text;
+      : shownCount(s.lines, (own ?? answer).sample).text;
   };
 
   return (
@@ -267,6 +270,7 @@ export function LogSearchBox({ ref, ...p }: LogSearchBoxProps): JSX.Element {
         )}
         {shows && !waits && !narrow && (
           <p className={cx(styles['menuNote'])} role="presentation">
+            {inQuery && isCut(ask.window) ? `${tl('box.last31')}. ` : ''}
             {tl('box.hint')}
           </p>
         )}

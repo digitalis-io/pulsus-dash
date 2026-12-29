@@ -652,7 +652,7 @@ class Plan {
     if (removes) this.#doomed.add(unit.node);
     else if (e.do === 'replace') {
       if (unit.change !== 'values') throw new Refused('no-part');
-      this.#set(unit, unit.not, values);
+      this.#set(unit, unit.not, values, unit.anyCase);
     } else {
       if (unit.change === 'none') throw new Refused('no-part');
       if (unit.condition === null) this.#set(unit, true, unit.values ?? []);
