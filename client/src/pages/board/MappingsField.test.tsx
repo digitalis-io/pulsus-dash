@@ -154,28 +154,30 @@ describe('mappings by hand', () => {
 
   it('the menu duplicates and removes; Undo stands in the place of what is gone', async () => {
     const m = mount([DOWN, UP]);
-    const menu = async (n: number, item: string): Promise<void> => {
-      await m.user.click(screen.getByRole('button', { name: `Mapping ${String(n)} menu` }));
+    const undo = (): HTMLElement => screen.getByRole('button', { name: 'Undo' });
+    const button = (n: number): HTMLElement =>
+      screen.getByRole('button', { name: `Mapping ${String(n)} menu` });
+    /** The focus comes a frame after the menu has gone, to `to`, and would close one that is opened before. */
+    const menu = async (n: number, item: string, to: () => HTMLElement): Promise<void> => {
+      await m.user.click(button(n));
       await m.user.click(await screen.findByRole('menuitem', { name: item }));
       await waitFor(() => {
         expect(screen.queryByRole('menu')).toBeNull();
+        expect(to()).toHaveFocus();
       });
     };
-    await menu(1, 'Duplicate');
+    await menu(1, 'Duplicate', () => m.when(2));
     expect(m.last()).toEqual([DOWN, DOWN, UP]);
-    await focused(m.when(2));
     expect(m.row(2)).toHaveTextContent('Row 1 already takes this.');
-    await menu(2, 'Remove');
+    await menu(2, 'Remove', undo);
     expect(m.last()).toEqual([DOWN, UP]);
     expect(screen.getByText('Removed the mapping of 0')).toBeInTheDocument();
-    const undo = screen.getByRole('button', { name: 'Undo' });
-    await focused(undo);
     await m.user.keyboard('{Enter}');
     expect(m.last()).toEqual([DOWN, DOWN, UP]);
-    await focused(within(m.row(2)).getByRole('button', { name: 'Mapping 2 menu' }));
-    await menu(2, 'Move down');
+    await focused(button(2));
+    await menu(2, 'Move down', () => button(3));
     expect(m.last()).toEqual([DOWN, UP, DOWN]);
-    for (const n of [3, 2, 1]) await menu(n, 'Remove');
+    for (const n of [3, 2, 1]) await menu(n, 'Remove', undo);
     expect(m.last()).toBeUndefined();
   });
 
