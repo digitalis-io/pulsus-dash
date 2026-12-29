@@ -276,6 +276,15 @@ func (r *response) close() {
 	r.release()
 }
 
+// onPanic, deferred, runs free when the function panics, and lets the panic go on: the process may live on
+// after it, and a tenant's place that nobody gives back is lost until a restart.
+func onPanic(free func()) {
+	if p := recover(); p != nil {
+		free()
+		panic(p)
+	}
+}
+
 // ctxError maps the caller's ctx error: Canceled (the browser went away) passes through,
 // a deadline is KindTimeout.
 func ctxError(ctx context.Context) error {
@@ -327,6 +336,7 @@ func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*respons
 		}
 		return nil, err
 	}
+	defer onPanic(release)
 	var facts callFacts
 	resp, attempts, last, err := c.attempts(ctx, rc, cl, cred, red, &facts)
 	if err != nil {

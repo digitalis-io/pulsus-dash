@@ -31,6 +31,11 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `POST /api/dash/v1/query/logql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "limit"?, "direction"?, "cursor"?, "timeout_ms"?, "vars"?, "min_step_ms"?, "scrape_ms"?, "filters"?}` (`query` is the raw text) | `LogqlRangeResponse`: a log page (`kind: streams`) or frames streamed on the grid (`kind: series`), `planned` after `kind` | `timeout_ms`, shared by every upstream request of the page |
 | `POST /api/dash/v1/query/logql/volume?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "filters"?}` | `LogqlVolumeResponse`, `planned` first, one frame per level | `timeout_ms` |
 | `POST /api/dash/v1/query/logql/patterns?tenant=<slug>` | `{"query", "from", "to", "baseline", "templates"?, "timeout_ms"?, "vars"?, "filters"?}` | `LogqlPatternsResponse`: `kind` (`patterns`, `statuses` or `pipeline`), then `planned` ([The patterns route](#the-patterns-route-t26-042)) | `timeout_ms`, shared by every upstream call |
+| `POST /api/dash/v1/query/logql/fields?tenant=<slug>` | `{"query", "from", "to", "values"?, "vars"?, "filters"?}` | `LogqlFieldsResponse` ([Log fields](#log-fields-t07-033)) | 20 s |
+| `POST /api/dash/v1/query/logql/field-values?tenant=<slug>` | as above without `values`; `"field"`, `"source"?`, `"limit"?` | `LogqlFieldValuesResponse` | 20 s |
+| `POST /api/dash/v1/query/logql/compare?tenant=<slug>` | `{"query", "from", "to", "ref_from"?, "ref_to"?, "vars"?, "filters"?}` | `LogqlCompareResponse` | 20 s |
+| `GET /api/dash/v1/prom/cardinality` | `tenant`, `prefix`, `name` (at most 50), `match`, `limit` (1 to 10 000, default 100) | `PromCardinalityResponse` ([Cardinality](#cardinality-t07-034)) | 20 s |
+| `GET /api/dash/v1/prom/cardinality/{metric}` | `metric` (1 to 256 bytes), `tenant` | `PromMetricCardinalityResponse` | 20 s |
 | `GET /api/dash/v1/logs/labels` | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit` | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/series` | `tenant`, `from`, `to`, `match` (repeatable, at least one), `limit` | `PromSeriesResponse` | 10 s |
@@ -38,7 +43,7 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 
 The schemas are in `api/openapi.yaml`. Every operation declares `x-permission: query.read`, the
 T06-023 declaration that M-UI6 will check, and the required `tenant` parameter
-(`^[a-z0-9-]{1,40}$`). The five POST routes are hand-written so that they can stream or write
+(`^[a-z0-9-]{1,40}$`). The POST routes and the two cardinality routes are hand-written so that they can stream or write
 their own body; the eight GET routes are generated strict handlers. A parameter the generated code cannot bind (missing, or not
 an integer) is answered with its field error (`field.required` or `field.type`, `tenant.invalid`
 for the tenant) by the gateway's request error handler.
@@ -1288,6 +1293,7 @@ record (T06-006, T06-009).
 | `LogVolume` | `logs_volume` | `GET /api/logs/v1/query_range` | `query` (the planned volume text below, byte for byte), `start` = grid start, `end` = grid end, `step` | yes | yes |
 | `LogQuery` | `logs_query` | `GET /api/logs/v1/query` (a POST form over 8 KiB) | `query` (byte for byte), `time` (ns), `limit=1000`, `direction=backward`; decoded whole: a vector or a scalar, anything else (a log query's `streams`) is `KindProtocol` | yes | yes |
 | `LogPatterns` | `logs_patterns` | `GET /api/logs/v1/patterns` (a POST form over 8 KiB) | `query` (a stream selector, byte for byte), `start`, `end` (ns), `step` (`<n>ms`); decoded whole, at most 1 000 entries kept ([the patterns route](#the-patterns-route-t26-042)) | yes | no (the route deadline) |
+| `LogSample` | `logs_query_range` | `GET /api/logs/v1/query_range`, once | as `LogQueryRange`, `direction=backward`; only the fields of the lines are returned, never the lines | yes | yes |
 | `LogLabels` | `logs_labels` | `GET /api/logs/v1/labels` | `start`, `end`; `query` only when set | yes | no (10 s) |
 | `LogLabelValues` | `logs_label_values` | `GET /api/logs/v1/label/<name, path-escaped>/values` | as `LogLabels` | yes | no (10 s) |
 | `LogSeries` | `logs_series` | `GET /api/logs/v1/series` | `match[]` in order, `start`, `end` | yes | no (10 s) |
@@ -1594,6 +1600,65 @@ counts and the request id; never the query, templates or fragments. A request ma
 `/patterns` calls and 10 counts (4 at a time) inside the tenant's concurrency cap. Limits:
 PulsusDB's top 1 000 per call, so a long tail can be missing from W or B, which the
 verification covers only for the first 10 candidates.
+
+### Log fields (T07-033)
+
+Three routes help with a query for log lines (`internal/gateway/logfields.go`; the counting is `internal/logfields`). How to use
+them is in [the API guide](../api/queries.md#fields-of-log-lines).
+
+**Why we count.** PulsusDB's `/detected_fields` gives names, types, parsers and numbers of values, from the newest lines
+up to a limit, without saying so and without counts of the values. The first view needs about ten fields with their top
+values, so it would take one call and then one for each field. One sample of lines gives all of it, every
+number about the same lines.
+
+**The sample.** At most 1,000 lines of the stretch `(from, to]`:
+
+1. One metric query counts the lines of its four quarters (`logs.CountLines`, at most 3 s).
+2. Up to 1,000 lines: one read has them all, and `exact` is `true`. More: the newest of each quarter, as many as the quarter's
+   part of all lines, each read at most 5 s and 16 MiB.
+3. Without the count (400, 422, 504 or a malformed answer) each quarter gives up to 250 lines, and `total` is missing. A quarter that isn't
+   read in time is left out and counted in `missed`; if none is, the answer is 504. A sample that PulsusDB calls truncated is never `exact`.
+
+**The fields** (`pulsusdb.LogSample`) are a line's stream labels, its structured metadata, what the query extracts,
+and what the `json` or `logfmt` parser would find in its text, under LogQL's names: nested keys joined by `_`, other characters `_`,
+`_extracted` behind a name that a label has. Lists, nulls and empty values are left out. The text of a line over 64 KiB is not read, nor
+are its fields after the 200th or more than ten levels deep: such a line counts in `partial`, and then no count of a field in the text is called exact. For `logfmt` at least half
+of the words must be pairs. Values pass the redaction of the line, and again after their escapes are undone.
+
+**More values of one field** (`field-values`) takes the sample first: it says where the field is. Then one metric query
+(`logs.CountValues`, at most 6 s) counts all lines, unless the sample had them all or `reason` names what speaks against it. It keeps one label
+and skips lines the parser fails on; without that PulsusDB refuses many real queries. The errors of the query's own stages are dropped before,
+or a line that is no JSON would be missing for `logfmt` too. If it is refused, cut, or the run's time ends, the sample's counts are answered with the reason.
+
+**What changed** (`compare`) takes two samples at once, at most ten calls, and compares the share of every value and of every field
+(`logfields.Compare`; the thresholds are T07-033's: hundreds of values are compared, and lines come in clusters). Fields in the text are compared
+over the lines read completely; with under 30 of them on a side they aren't, and `enough_in_text` is `false`. A sample counts 1,000 fields; one that a side has left out for want of room isn't compared, and `more_fields` is `true`.
+What it doesn't do is listed in [T07 §4.16](../../designs/technical/T07-scene-query-planner.md#416-looking-at-data-before-the-query-is-written).
+
+**Refusals** beside those of the range route: 400 `/query` `logs.linesOnly` for anything but one selector and its
+stages; 400 `/from` `range.too_long` over 31 days, or 7 for each stretch of `compare`; 400 `/ref_to` `compare.overlap`; 422 `too_broad` with `hint.reason`
+`too_many_streams` or `lines_too_large`. The text of an error to a query the server made itself is never passed on: PulsusDB quotes labels in it.
+
+**Budget** (`internal/gateway/analysis.go`, these routes and the next two). The reads of a tenant take at most a quarter of its
+[places](#tenant-concurrency) together, 4 of 16, each beside an ordinary one, so that they can't
+keep boards waiting. One run uses at most half of those (at least one) and its own reads wait for each other as long as it lasts, so it never refuses
+itself and leaves room for a second person. For places that others hold a read waits 7 s, then the answer is 429. When the run's 20 s end, the parts not read are `missed`. Requests with the same planned text, times, tenant binding and data
+scope at the same time are one run, whoever asks; those with access tokens are apart, since they have places of their own. The run is cancelled when the
+last request has gone. Nothing about log lines is kept after it.
+
+**Logs.** One debug record for each answer (`logql_fields`, `logql_field_values`, `logql_compare`) with numbers only.
+
+### Cardinality (T07-034)
+
+`GET …/prom/cardinality` reads `/api/v1/status/tsdb?limit=10000` (`SeriesCounts`): every metric with its number of series, from the
+database's index. `prefix`, `name` and `limit` are applied to that list by the BFF. With `match` it sends `count by (__name__) (<match>)` as an
+instant query of at most 10 s; `match` must be one selector. The list holds the 10,000 largest metrics: with `completeness.truncated` the totals and `matched` are lower bounds. `total` is the source's or the selector's, `matched` what `prefix` and `name` leave.
+
+`GET …/prom/cardinality/{metric}` reads the metric's series of the last 15 minutes (`MetricLabels`, at most 15 s) and counts the
+values of each label as they arrive, without keeping the series. An answer PulsusDB calls truncated isn't `complete`. After 50,000 series or 32 MiB it stops: `complete` is
+`false`, and since PulsusDB sends series in order, the numbers are lower bounds and no estimate.
+
+Both answers are kept for a minute, 32 of them at most, in the memory of the process; an error isn't.
 
 ### Completion
 

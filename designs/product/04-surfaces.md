@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-28 |
+| **Version** | 1.18-rc · 2026-12-29 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -612,6 +612,8 @@ exploding.
 *Acceptance:* Given a metric with 3.2k series of which 2.9k come from label `pod`, when the explorer
 opens, then `pod` is the largest tile with its count.
 
+> **Note (2026-12-29):** the server part is there (T07-034): series per metric, and values and series per label of a metric.
+
 ### 4.5 Logs workbench
 
 Mockup: [07-logs-workbench](../mockups/07-logs-workbench.svg).
@@ -650,11 +652,14 @@ stream on demand; and "exclude" on the top pattern removes it from the stream.
 #### SRF-035 — Detected fields
 **MUST** · M-UI2 · SRE, Engineer, Support
 
-A facet sidebar (PulsusDB `/detected_fields`) MUST show detected fields with value distributions;
+A facet sidebar MUST show detected fields with value distributions;
 clicking a value MUST filter.
 
 *Acceptance:* Given detected field `upstream` with 3 values, when the user clicks `payments`, then the
 query gains that filter and the stream updates.
+
+> **Note (2026-12-29):** the server part is there (T07-033). It counts over a sample of its own, since PulsusDB's
+> `/detected_fields` has no counts of values.
 
 #### SRF-036 — Log stream
 **MUST** · M-UI2 · SRE, Engineer, Support
@@ -1253,3 +1258,4 @@ release and in the team channel.
 | R13 | Diff flame used red/blue only | Added a non-colour cue (+/−) per 05 VIZ-067 |
 | R14 | Alert history storage was unstated | Dash-derived; PostgreSQL per D2 / ADR-0012 |
 | R15 | 1.1-rc: the top bar, the Time Ribbon on every space and "one GPU scene per board" assumed the previous shell (roadmap Q13) | SRF-001 uses the application layout of D9; SRF-014 and SRF-019 use one canvas per viewport drawn by one shared engine and GPU device (D7) |
+| 1.18-rc | 2026-12-29 | SRF-032, SRF-035: notes on the server part; SRF-035 no longer names the source of the fields |

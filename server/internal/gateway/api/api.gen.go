@@ -2450,6 +2450,78 @@ func (e LogDirection) Valid() bool {
 	}
 }
 
+// Defines values for LogFieldParser.
+const (
+	LogFieldParserJson   LogFieldParser = "json"
+	LogFieldParserLogfmt LogFieldParser = "logfmt"
+)
+
+// Valid indicates whether the value is a known member of the LogFieldParser enum.
+func (e LogFieldParser) Valid() bool {
+	switch e {
+	case LogFieldParserJson:
+		return true
+	case LogFieldParserLogfmt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogFieldSource.
+const (
+	LogFieldSourceLabel    LogFieldSource = "label"
+	LogFieldSourceLine     LogFieldSource = "line"
+	LogFieldSourceMetadata LogFieldSource = "metadata"
+	LogFieldSourceQuery    LogFieldSource = "query"
+)
+
+// Valid indicates whether the value is a known member of the LogFieldSource enum.
+func (e LogFieldSource) Valid() bool {
+	switch e {
+	case LogFieldSourceLabel:
+		return true
+	case LogFieldSourceLine:
+		return true
+	case LogFieldSourceMetadata:
+		return true
+	case LogFieldSourceQuery:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogFieldType.
+const (
+	LogFieldTypeBoolean  LogFieldType = "boolean"
+	LogFieldTypeBytes    LogFieldType = "bytes"
+	LogFieldTypeDuration LogFieldType = "duration"
+	LogFieldTypeFloat    LogFieldType = "float"
+	LogFieldTypeInt      LogFieldType = "int"
+	LogFieldTypeString   LogFieldType = "string"
+)
+
+// Valid indicates whether the value is a known member of the LogFieldType enum.
+func (e LogFieldType) Valid() bool {
+	switch e {
+	case LogFieldTypeBoolean:
+		return true
+	case LogFieldTypeBytes:
+		return true
+	case LogFieldTypeDuration:
+		return true
+	case LogFieldTypeFloat:
+		return true
+	case LogFieldTypeInt:
+		return true
+	case LogFieldTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogLevel.
 const (
 	LogLevelCritical LogLevel = "critical"
@@ -2492,6 +2564,45 @@ const (
 func (e LogPreviewPlannedLanguage) Valid() bool {
 	switch e {
 	case LogPreviewPlannedLanguageLogql:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogqlFieldValuesResponseReason.
+const (
+	LogqlFieldValuesResponseReasonBusy         LogqlFieldValuesResponseReason = "busy"
+	LogqlFieldValuesResponseReasonFailed       LogqlFieldValuesResponseReason = "failed"
+	LogqlFieldValuesResponseReasonManyLines    LogqlFieldValuesResponseReason = "many_lines"
+	LogqlFieldValuesResponseReasonManyPlaces   LogqlFieldValuesResponseReason = "many_places"
+	LogqlFieldValuesResponseReasonManyValues   LogqlFieldValuesResponseReason = "many_values"
+	LogqlFieldValuesResponseReasonNotCountable LogqlFieldValuesResponseReason = "not_countable"
+	LogqlFieldValuesResponseReasonNotInSample  LogqlFieldValuesResponseReason = "not_in_sample"
+	LogqlFieldValuesResponseReasonTooLarge     LogqlFieldValuesResponseReason = "too_large"
+	LogqlFieldValuesResponseReasonTooSlow      LogqlFieldValuesResponseReason = "too_slow"
+)
+
+// Valid indicates whether the value is a known member of the LogqlFieldValuesResponseReason enum.
+func (e LogqlFieldValuesResponseReason) Valid() bool {
+	switch e {
+	case LogqlFieldValuesResponseReasonBusy:
+		return true
+	case LogqlFieldValuesResponseReasonFailed:
+		return true
+	case LogqlFieldValuesResponseReasonManyLines:
+		return true
+	case LogqlFieldValuesResponseReasonManyPlaces:
+		return true
+	case LogqlFieldValuesResponseReasonManyValues:
+		return true
+	case LogqlFieldValuesResponseReasonNotCountable:
+		return true
+	case LogqlFieldValuesResponseReasonNotInSample:
+		return true
+	case LogqlFieldValuesResponseReasonTooLarge:
+		return true
+	case LogqlFieldValuesResponseReasonTooSlow:
 		return true
 	default:
 		return false
@@ -8315,6 +8426,13 @@ type JiraSettingsWrite struct {
 	Url *string `json:"url,omitempty"`
 }
 
+// LabelCardinality defines model for LabelCardinality.
+type LabelCardinality struct {
+	Distinct int                `json:"distinct"`
+	Name     string             `json:"name"`
+	Top      []LabelValueSeries `json:"top"`
+}
+
 // LabelFilter defines model for LabelFilter.
 type LabelFilter struct {
 	Name  string `json:"name"`
@@ -8323,6 +8441,12 @@ type LabelFilter struct {
 
 // LabelFilters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 type LabelFilters = []LabelFilter
+
+// LabelValueSeries defines model for LabelValueSeries.
+type LabelValueSeries struct {
+	Series int64  `json:"series"`
+	Value  string `json:"value"`
+}
 
 // Legend defines model for Legend.
 type Legend struct {
@@ -8402,6 +8526,20 @@ type LineStyleOptionsStack string
 // LineStyleOptionsTransform defines model for LineStyleOptions.Transform.
 type LineStyleOptionsTransform string
 
+// LogDifference defines model for LogDifference.
+type LogDifference struct {
+	Change    float64          `json:"change"`
+	Field     string           `json:"field"`
+	Parsers   []LogFieldParser `json:"parsers"`
+	Reference LogShare         `json:"reference"`
+	Selection LogShare         `json:"selection"`
+
+	// Source Where a field is, so how a query names it. label: in the selector. metadata: a label filter without a parser. query: the query extracts it already. line: a label filter after one of its parsers.
+	Source LogFieldSource `json:"source"`
+	Type   LogFieldType   `json:"type"`
+	Value  *string        `json:"value,omitempty"`
+}
+
 // LogDirection defines model for LogDirection.
 type LogDirection string
 
@@ -8414,8 +8552,49 @@ type LogEntry struct {
 	TsNs     string             `json:"ts_ns"`
 }
 
+// LogField defines model for LogField.
+type LogField struct {
+	Distinct int              `json:"distinct"`
+	Lines    int              `json:"lines"`
+	Max      *float64         `json:"max,omitempty"`
+	Min      *float64         `json:"min,omitempty"`
+	Name     string           `json:"name"`
+	Parsers  []LogFieldParser `json:"parsers"`
+	Path     *[]string        `json:"path,omitempty"`
+
+	// Source Where a field is, so how a query names it. label: in the selector. metadata: a label filter without a parser. query: the query extracts it already. line: a label filter after one of its parsers.
+	Source LogFieldSource  `json:"source"`
+	Type   LogFieldType    `json:"type"`
+	Values []LogFieldValue `json:"values"`
+}
+
+// LogFieldParser defines model for LogFieldParser.
+type LogFieldParser string
+
+// LogFieldSource Where a field is, so how a query names it. label: in the selector. metadata: a label filter without a parser. query: the query extracts it already. line: a label filter after one of its parsers.
+type LogFieldSource string
+
+// LogFieldType defines model for LogFieldType.
+type LogFieldType string
+
+// LogFieldValue defines model for LogFieldValue.
+type LogFieldValue struct {
+	Lines int64  `json:"lines"`
+	Value string `json:"value"`
+}
+
 // LogLevel defines model for LogLevel.
 type LogLevel string
+
+// LogLevelField The field that holds the level: of detected_level and level, from any source, the one with a known level in the most lines. Absent when there is none.
+type LogLevelField struct {
+	Field   string           `json:"field"`
+	Lines   int              `json:"lines"`
+	Parsers []LogFieldParser `json:"parsers"`
+
+	// Source Where a field is, so how a query names it. label: in the selector. metadata: a label filter without a parser. query: the query extracts it already. line: a label filter after one of its parsers.
+	Source LogFieldSource `json:"source"`
+}
 
 // LogPreviewPlanned defines model for LogPreviewPlanned.
 type LogPreviewPlanned struct {
@@ -8429,11 +8608,131 @@ type LogPreviewPlanned struct {
 // LogPreviewPlannedLanguage defines model for LogPreviewPlanned.Language.
 type LogPreviewPlannedLanguage string
 
+// LogSample The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed.
+type LogSample struct {
+	Exact   bool   `json:"exact"`
+	Lines   int    `json:"lines"`
+	Missed  int    `json:"missed"`
+	Partial int    `json:"partial"`
+	Reads   int    `json:"reads"`
+	Total   *int64 `json:"total,omitempty"`
+}
+
+// LogShare defines model for LogShare.
+type LogShare struct {
+	Lines int     `json:"lines"`
+	Share float64 `json:"share"`
+}
+
 // LogStream defines model for LogStream.
 type LogStream struct {
 	Entries []LogEntry        `json:"entries"`
 	Key     string            `json:"key"`
 	Labels  map[string]string `json:"labels"`
+}
+
+// LogStretch defines model for LogStretch.
+type LogStretch struct {
+	From int64 `json:"from"`
+
+	// Sample The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed.
+	Sample LogSample `json:"sample"`
+	To     int64     `json:"to"`
+}
+
+// LogqlCompareRequest defines model for LogqlCompareRequest.
+type LogqlCompareRequest struct {
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Query   string        `json:"query"`
+	RefFrom *int64        `json:"ref_from,omitempty"`
+	RefTo   *int64        `json:"ref_to,omitempty"`
+	To      int64         `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// LogqlCompareResponse defines model for LogqlCompareResponse.
+type LogqlCompareResponse struct {
+	Completeness Completeness    `json:"completeness"`
+	Differences  []LogDifference `json:"differences"`
+	Enough       bool            `json:"enough"`
+	EnoughInText bool            `json:"enough_in_text"`
+	MoreFields   bool            `json:"more_fields"`
+
+	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).
+	Planned   LogqlPlannedQuery `json:"planned"`
+	Reference LogStretch        `json:"reference"`
+	Selection LogStretch        `json:"selection"`
+}
+
+// LogqlFieldValuesRequest defines model for LogqlFieldValuesRequest.
+type LogqlFieldValuesRequest struct {
+	Field string `json:"field"`
+
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Limit   *int          `json:"limit,omitempty"`
+	Query   string        `json:"query"`
+
+	// Source Where a field is, so how a query names it. label: in the selector. metadata: a label filter without a parser. query: the query extracts it already. line: a label filter after one of its parsers.
+	Source *LogFieldSource `json:"source,omitempty"`
+	To     int64           `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// LogqlFieldValuesResponse defines model for LogqlFieldValuesResponse.
+type LogqlFieldValuesResponse struct {
+	Completeness Completeness `json:"completeness"`
+	Exact        bool         `json:"exact"`
+	Field        *LogField    `json:"field,omitempty"`
+	Lines        *int64       `json:"lines,omitempty"`
+	More         bool         `json:"more"`
+
+	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).
+	Planned LogqlPlannedQuery               `json:"planned"`
+	Reason  *LogqlFieldValuesResponseReason `json:"reason,omitempty"`
+
+	// Sample The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed.
+	Sample LogSample       `json:"sample"`
+	Values []LogFieldValue `json:"values"`
+}
+
+// LogqlFieldValuesResponseReason defines model for LogqlFieldValuesResponse.Reason.
+type LogqlFieldValuesResponseReason string
+
+// LogqlFieldsRequest defines model for LogqlFieldsRequest.
+type LogqlFieldsRequest struct {
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Query   string        `json:"query"`
+	To      int64         `json:"to"`
+	Values  *int          `json:"values,omitempty"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// LogqlFieldsResponse defines model for LogqlFieldsResponse.
+type LogqlFieldsResponse struct {
+	Completeness Completeness `json:"completeness"`
+	Fields       []LogField   `json:"fields"`
+
+	// Level The field that holds the level: of detected_level and level, from any source, the one with a known level in the most lines. Absent when there is none.
+	Level      *LogLevelField `json:"level,omitempty"`
+	MoreFields bool           `json:"more_fields"`
+
+	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).
+	Planned LogqlPlannedQuery `json:"planned"`
+
+	// Sample The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed.
+	Sample LogSample `json:"sample"`
 }
 
 // LogqlPattern defines model for LogqlPattern.
@@ -8624,6 +8923,12 @@ type MetricMetadata struct {
 	Help string `json:"help"`
 	Type string `json:"type"`
 	Unit string `json:"unit"`
+}
+
+// MetricSeries defines model for MetricSeries.
+type MetricSeries struct {
+	Name   string `json:"name"`
+	Series int64  `json:"series"`
 }
 
 // MoveConflict What a move between Shared and Personal does to others: takes from them (hint.reason confirm, with all counts) or shows to them (hint.reason share, with boards)
@@ -9204,6 +9509,15 @@ type Principal struct {
 // PrincipalRole defines model for Principal.Role.
 type PrincipalRole string
 
+// PromCardinalityResponse defines model for PromCardinalityResponse.
+type PromCardinalityResponse struct {
+	AsOf         int64          `json:"as_of"`
+	Completeness Completeness   `json:"completeness"`
+	Matched      SeriesTotals   `json:"matched"`
+	Top          []MetricSeries `json:"top"`
+	Total        SeriesTotals   `json:"total"`
+}
+
 // PromInstantRequest defines model for PromInstantRequest.
 type PromInstantRequest struct {
 	At int64 `json:"at"`
@@ -9240,6 +9554,16 @@ type PromInstantResponseResultType string
 type PromMetadataResponse struct {
 	Completeness Completeness                `json:"completeness"`
 	Metrics      map[string][]MetricMetadata `json:"metrics"`
+}
+
+// PromMetricCardinalityResponse defines model for PromMetricCardinalityResponse.
+type PromMetricCardinalityResponse struct {
+	AsOf         int64              `json:"as_of"`
+	Complete     bool               `json:"complete"`
+	Completeness Completeness       `json:"completeness"`
+	Labels       []LabelCardinality `json:"labels"`
+	Metric       string             `json:"metric"`
+	Series       int64              `json:"series"`
 }
 
 // PromPreviewPlanned defines model for PromPreviewPlanned.
@@ -9993,6 +10317,12 @@ type SeriesFrame struct {
 type SeriesLabels struct {
 	Key    string            `json:"key"`
 	Labels map[string]string `json:"labels"`
+}
+
+// SeriesTotals defines model for SeriesTotals.
+type SeriesTotals struct {
+	Metrics int   `json:"metrics"`
+	Series  int64 `json:"series"`
 }
 
 // ServiceAccount defines model for ServiceAccount.
