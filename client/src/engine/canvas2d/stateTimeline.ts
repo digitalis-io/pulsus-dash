@@ -15,7 +15,7 @@
  * glyph atlas (M9) and the axis text (M8). The draw keeps only the layout and the row marks for the
  * pick: hover, click and the keyboard all resolve through `hitTest`.
  */
-import { seriesName, type SeriesFrame } from '../../data/frames';
+import type { SeriesFrame } from '../../data/frames';
 import type {
   DisplayColour,
   FrameSummary,
@@ -46,6 +46,7 @@ import {
   type Mark,
   type Run,
 } from '../../vis/transforms/stateRuns';
+import { shownSeriesName } from '../../vis/legendFormat';
 import { summaryFacts } from '../../vis/transforms/summaryFacts';
 import { matchMapping } from '../../vis/valueMappings';
 import { darken, lighten } from './barFill';
@@ -170,7 +171,7 @@ function seriesWorst(
   return worstIn(s.timestamps, hit.alerts, step, w, newestMs);
 }
 
-const nameOf = (s: SeriesFrame): string => s.name ?? seriesName(s.labels);
+const nameOf = (s: SeriesFrame): string => s.name ?? shownSeriesName(s.labels);
 
 function fillOf(c: ThemeColours, colour: DisplayColour): string {
   if (colour.role === 'state') return c.state[colour.state];

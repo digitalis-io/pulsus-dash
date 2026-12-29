@@ -97,7 +97,8 @@ Names are compared *normalised*: line feed, carriage return, U+2028 and U+2029 r
 | `type` | its type equals `type` (`number`, `string`, `time`, `boolean`; series and tiles are `number`) |
 | `query` | the ref that produced it (`A` to `D`) equals `ref`; a one-query panel's fields are `A`, a multi-query panel's each its own part's |
 
-A display name set by an override is never matched, so overrides cannot chain.
+A display name set by an override is never matched, so overrides cannot chain. One whose `{{label}}`s leave nothing
+to read is not used: the field keeps its shown name.
 
 ### The portable regex subset
 
