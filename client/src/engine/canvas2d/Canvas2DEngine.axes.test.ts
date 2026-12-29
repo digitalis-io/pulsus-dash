@@ -91,6 +91,31 @@ describe('Canvas 2D log axis (T27-006, S4)', () => {
     );
   });
 
+  it('the first pile of stacked bars stands on the axis’s floor (#883)', () => {
+    const style: LineStyle = {
+      fill: { opacity: 100, gradient: 'none' },
+      stack: { mode: 'normal', group: 'A' },
+      draw: 'bars',
+    };
+    const data = seriesData(one(Array(10).fill(20)), one(Array(10).fill(200), K(2)));
+    const h = show(line([LOG10], { style }), data);
+    const colour = (key: string): string =>
+      seriesPalette.dark[seriesColourIndex({ key, labels: {} })] ?? '';
+    const bars = (key: string): number[][] =>
+      h
+        .layer()
+        .calls('fillRect')
+        .filter((c) => c.fillStyle.toLowerCase().startsWith(colour(key).toLowerCase()))
+        .map((c) => c.args as number[]);
+    const [low, high] = [bars(K(1)), bars(K(2))];
+    expect(low).toHaveLength(10);
+    expect(high).toHaveLength(10);
+    const foot = (r: number[] | undefined): number => (r?.[1] ?? NaN) + (r?.[3] ?? NaN);
+    // Decades 10 to 1000 on the plot's height: the first pile from its bottom, the second on it.
+    expect(foot(low[0])).toBeCloseTo(last(h).plot.y + last(h).plot.height, 6);
+    expect(foot(high[0])).toBeCloseTo(low[0]?.[1] ?? NaN, 6);
+  });
+
   it('a linear axis keeps today’s picture (no excluded counts)', () => {
     const h = show(line([AXIS]), seriesData(one(VS)));
     expect(last(h).excluded).toBeUndefined();

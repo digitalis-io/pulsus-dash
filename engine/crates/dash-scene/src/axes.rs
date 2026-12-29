@@ -343,6 +343,11 @@ pub fn scale_groups(
             .copied()
             .flatten();
         let map = |v: f64| m.map_or(v, |m| drawn(v, m, clip));
+        // A log axis has no 0: the first pile of a stack stands on the axis's floor (T27-004, #883).
+        let map_base = |v: f64| match m {
+            Some(m) if matches!(m.scale, AxisScale::Log { .. }) && v <= 0.0 => m.lo,
+            _ => map(v),
+        };
         let n = (c.offsets[s + 1] - c.offsets[s]) as usize;
         let times: Vec<f64> = (0..n).map(|k| c.t_ms(s, k)).collect();
         let values: Vec<f64> = c.series_values(s).iter().map(|v| map(*v)).collect();
@@ -351,7 +356,7 @@ pub fn scale_groups(
         let base = stacked
             .and_then(|st| st.bases.get(s))
             .and_then(|b| b.as_ref())
-            .map(|b| b.iter().map(|v| map(*v)).collect::<Vec<f64>>());
+            .map(|b| b.iter().map(|v| map_base(*v)).collect::<Vec<f64>>());
         bases.push(base);
     }
     let raw: Arc<[f64]> =

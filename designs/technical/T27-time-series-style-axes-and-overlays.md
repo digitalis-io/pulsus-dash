@@ -110,7 +110,8 @@ downward from 0 in their own pile, and so does a 0 of a negated series (T27-005)
 "stacked total" for each stack (axis, mode and group) of two or more series, in its axis's unit (a
 `percent` stack's in its series' unit): the sum of the raw values shown, a negated series' too. Its name
 has the axis only when both have a total, the group when its axis has several, and "100 %" when a
-`percent` stack shares its group's name with another. A stacked series' fill runs from its base to its top.
+`percent` stack shares its group's name with another. A stacked series' fill runs from its base to its top. On a log axis,
+which has no 0, the base of the first pile is the axis's floor, for bars and fills alike (#883).
 
 #### T27-005 — Negative-Y
 **MUST** — `transform: 'negativeY'` draws −v; tooltips, the legend's Last, the table view and the CSV

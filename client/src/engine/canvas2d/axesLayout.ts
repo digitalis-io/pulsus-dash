@@ -470,9 +470,16 @@ export function scaledFrame(st: StackedFrame, ax: LineAxes): StackedFrame {
     const own = (v: number): number => toScale(v, p.scale);
     const other = s === null ? own : (v: number): number => onPrimary(p, s, toScale(v, s.scale));
     const mapOf = (k: number): ((v: number) => number) => (ax.groups[k] === 1 ? other : own);
+    // A log axis has no 0: the first pile of a stack stands on the axis's floor (T27-004, #883). The
+    // second axis's floor is the primary's: both are the plot's bottom.
+    const baseOf = (k: number): ((v: number) => number) => {
+      const map = mapOf(k);
+      const log = (ax.groups[k] === 1 && s !== null ? s : p).scale.kind === 'log';
+      return log ? (v) => (v <= 0 ? p.lo : map(v)) : map;
+    };
     out = {
       series: st.series.map((sf, k) => ({ ...sf, values: sf.values.map(mapOf(k)) })),
-      bases: st.bases.map((b, k) => (b === null ? null : b.map(mapOf(k)))),
+      bases: st.bases.map((b, k) => (b === null ? null : b.map(baseOf(k)))),
       raw: st.raw,
       percent: st.percent,
     };
