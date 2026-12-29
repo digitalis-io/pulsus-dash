@@ -4205,6 +4205,21 @@ func (e ThresholdsDirection) Valid() bool {
 	}
 }
 
+// Defines values for ThresholdsMode.
+const (
+	ThresholdsModePercent ThresholdsMode = "percent"
+)
+
+// Valid indicates whether the value is a known member of the ThresholdsMode enum.
+func (e ThresholdsMode) Valid() bool {
+	switch e {
+	case ThresholdsModePercent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TokenState.
 const (
 	TokenStateDisabled TokenState = "disabled"
@@ -7935,6 +7950,7 @@ type FieldProps struct {
 	Min           *float32                 `json:"min,omitempty"`
 	NoValue       *string                  `json:"noValue,omitempty"`
 	Style         *LineStyleOptions        `json:"style,omitempty"`
+	Thresholds    *Thresholds              `json:"thresholds,omitempty"`
 	Unit          *PanelUnit               `json:"unit,omitempty"`
 }
 
@@ -10712,11 +10728,15 @@ type ThresholdStepState string
 // Thresholds defines model for Thresholds.
 type Thresholds struct {
 	Direction ThresholdsDirection `json:"direction"`
+	Mode      *ThresholdsMode     `json:"mode,omitempty"`
 	Steps     []ThresholdStep     `json:"steps"`
 }
 
 // ThresholdsDirection defines model for Thresholds.Direction.
 type ThresholdsDirection string
+
+// ThresholdsMode defines model for Thresholds.Mode.
+type ThresholdsMode string
 
 // TimeRange defines model for TimeRange.
 type TimeRange struct {
