@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameData, StatSpec, StatTile, VisSpec } from '../api';
 import { EMPTY_COVERAGE } from '../../data/frames';
+import { colour } from '../../styles/tokens';
 import { harness, type Harness } from '../../test/engineHarness';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { themeColours } from './palette';
@@ -26,6 +27,19 @@ const tiles = (n: number, of: (i: number) => Partial<StatTile> = () => ({})): St
     spark: null,
     ...of(i),
   }));
+
+/** The WCAG contrast of two `#RRGGBB` colours. */
+function contrast(x: string, y: string): number {
+  const lum = (hex: string): number => {
+    const [r = 0, g = 0, b = 0] = [1, 3, 5].map((k) => {
+      const v = parseInt(hex.slice(k, k + 2), 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [a, b] = [lum(x), lum(y)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
 
 /** The rectangles lie inside the frame, side by side, and none is empty. */
 function tidy(
@@ -121,29 +135,66 @@ describe('unit:stat-steps', () => {
     expect(at('horizontal', 102, 195, 57).step).toBe('wall');
   });
 
-  it('a refresh with other values of the same kind moves nothing', () => {
-    const pct = { ...SPEC, unit: { kind: 'percent' } } as const;
+  /** Every step's layout over many sizes, for tiles whose values are `v`. */
+  const everywhere = (spec: StatSpec, v: number, more: Partial<StatTile> = {}): string => {
+    const out: unknown[] = [];
     for (const n of [3, 8, 30, 102])
-      for (let w = 90; w <= 620; w += 37)
-        for (let h = 30; h <= 160; h += 13) {
-          const of = (v: (i: number) => number) =>
-            statLayout(
-              pct,
-              tiles(n, (i) => ({ value: v(i) })),
-              w,
-              h,
-            );
-          expect(of((i) => 90.4 + i / 100)).toEqual(of((i) => 9.87 + i / 100));
-          // Nor does a new problem.
-          expect(
-            statLayout(
-              pct,
-              tiles(n, () => ({ state: 'failing' })),
-              w,
-              h,
-            ).rects,
-          ).toEqual(statLayout(pct, tiles(n), w, h).rects);
+      for (let w = 90; w <= 1000; w += 37)
+        for (let h = 30; h <= 300; h += 17) {
+          const l = statLayout(
+            spec,
+            tiles(n, () => ({ value: v, ...more })),
+            w,
+            h,
+          );
+          out.push([l.step, l.rects]);
         }
+    return JSON.stringify(out);
+  };
+
+  it.each([
+    ['percent', { kind: 'percent' }, [0, 9.2, 10, 12.5, 99.4, 99.6, 100]],
+    ['a share', { kind: 'percentunit' }, [0.05, 0.994, 0.996, 1]],
+    ['a suffix', { kind: 'suffix', suffix: 'req' }, [0, 12, 12.5, 999, 1000, 1234, 0.0123]],
+    ['bytes', { kind: 'bytes' }, [1, 1000, 1100, 1023 * 1024, 2 ** 31]],
+    ['bits a second', { kind: 'bits', prefix: 'si', perSecond: true }, [1, 1000, 1100, 2 ** 31]],
+    ['time', { kind: 'time', base: 's' }, [0, 0.0012, 1, 59, 61, 3600, 1e6]],
+    ['a number', { kind: 'none' }, [0, 5, 99, 100, 1000, 12345, 0.0123, -7]],
+    ['a plain number', { kind: 'plain' }, [0, 5, 99, 100, 12345, 1234567]],
+  ] as const)('the values of the moment move nothing: %s', (_name, unit, values) => {
+    for (const states of [false, true]) {
+      const spec: StatSpec = { ...SPEC, unit, states };
+      const first = everywhere(spec, values[0]);
+      for (const v of [...values, NaN]) expect(everywhere(spec, v), String(v)).toBe(first);
+      // Nor does the first problem, its recovery, or no state at all.
+      for (const state of ['failing', 'ok', null] as const)
+        expect(everywhere(spec, values[1], { state }), String(state)).toBe(first);
+    }
+  });
+
+  it('nor do mapped values: the longest text that can show counts', () => {
+    const state = (x: 'ok' | 'failing') => ({ role: 'state', state: x }) as const;
+    const mappings = [
+      { match: { kind: 'value', value: 1 }, text: 'UP', colour: state('ok') },
+      { match: { kind: 'value', value: 0 }, text: 'DOWN', colour: state('failing') },
+    ] as const;
+    const f = { unit: { kind: 'none' }, decimals: null, noValue: 'no data', mappings } as const;
+    const fieldFormat = Object.fromEntries(tiles(102).map((x) => [x.key, f]));
+    const spec: StatSpec = { ...SPEC, fieldFormat, states: true };
+    const first = everywhere(spec, 1, { state: 'ok' });
+    for (const [v, s] of [
+      [0, 'failing'],
+      [7, null],
+      [NaN, null],
+    ] as const)
+      expect(everywhere(spec, v, { state: s }), String(v)).toBe(first);
+    // A longer text that no value has now counts too.
+    const more = { ...f, mappings: [...mappings, { ...mappings[1], text: 'BROKEN!' }] };
+    const longer = {
+      ...spec,
+      fieldFormat: Object.fromEntries(tiles(102).map((x) => [x.key, more])),
+    };
+    expect(everywhere(longer, 1, { state: 'ok' })).not.toBe(first);
   });
 });
 
@@ -181,7 +232,7 @@ describe('unit:stat-wall', () => {
     expect(found.filter((f) => f === red)).toHaveLength(2);
     expect(found[40]).toBe(red);
     expect(x.layer().calls('fillText')).toHaveLength(0);
-    // A problem has a mark of its own, so that it isn't told by its colour alone.
+    // A problem has a mark, so that it isn't told by its colour alone.
     expect(x.layer().calls('fillRect').length).toBe(
       show(tiles(102), 195, 57).layer().calls('fillRect').length + 2,
     );
@@ -197,7 +248,7 @@ describe('unit:stat-wall', () => {
       [760, 260],
       [530, 420],
     ] as const) {
-      const x = show(all, w, h, { unit: { kind: 'percent' } });
+      const x = show(all, w, h, { unit: { kind: 'percent' }, states: true });
       const texts = x
         .layer()
         .calls('fillText')
@@ -248,12 +299,181 @@ describe('unit:stat-wall', () => {
     }
   });
 
-  it('a series without a value is an empty cell', () => {
-    const x = show(
-      tiles(102, (i) => (i === 3 ? { value: NaN, state: null } : {})),
-      195,
-      57,
-    );
-    expect(cells(x)[3]).toBe(c.chip);
+  it('a value without a state is a neutral cell; without a value it is hollow', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      const t = themeColours(theme);
+      expect(contrast(t.neutral, colour[theme]['surface-1']), theme).toBeGreaterThanOrEqual(3);
+    }
+    const all = tiles(102, (i) => ({ state: null, value: i === 3 ? NaN : 1 }));
+    const none = show(all, 195, 57, { colourMode: 'none' });
+    expect(cells(none)[4]).toBe(c.neutral);
+    expect(cells(none)[3]).toBe(c.chip);
+    // Its edge alone.
+    const edges = none.layer().calls('stroke');
+    expect(edges.map((o) => o.strokeStyle)).toEqual([c.neutral]);
+    for (const colourMode of ['background', 'value'] as const) {
+      const x = show(all, 195, 57, { colourMode });
+      expect(cells(x)[3], colourMode).toBe(c.chip);
+      expect(cells(x)[4], colourMode).not.toBe(c.chip);
+      expect(x.layer().calls('stroke')).toHaveLength(1);
+    }
+  });
+
+  it('failing, degraded, watch and unknown have marks of their own shape from 6 px on', () => {
+    const states = ['failing', 'degraded', 'watch', 'unknown'] as const;
+    for (const [w, h, least] of [
+      [195, 48, 6],
+      [195, 57, 7],
+      [210, 85, 8],
+    ] as const) {
+      const shape = (state: StatTile['state']): string => {
+        const all = tiles(102, () => ({ state, ...(state === 'unknown' ? { mapped: true } : {}) }));
+        const x = show(all, w, h);
+        const { rects, step } = statLayout({ ...SPEC, states: true }, all, w, h);
+        const r = rects[0];
+        if (r === undefined) throw new Error('no cell');
+        expect(step).toBe('wall');
+        expect(Math.min(r.width, r.height)).toBe(least);
+        const marks = x
+          .layer()
+          .calls('fillRect')
+          .map((o) => o.args.map(Number))
+          .filter(([px = 0, py = 0]) => px >= r.x && px < r.x + r.width && py < r.y + r.height)
+          .filter(([, , mw = 0, mh = 0]) => mw <= r.width && mh <= r.height);
+        for (const [px = 0, py = 0, mw = 0, mh = 0] of marks) {
+          // Whole px inside the cell, with a px of its colour around.
+          for (const v of [px, py, mw, mh]) expect(Number.isInteger(v)).toBe(true);
+          expect(px).toBeGreaterThan(r.x);
+          expect(px + mw).toBeLessThan(r.x + r.width);
+        }
+        return JSON.stringify(marks);
+      };
+      expect(shape('ok')).toBe('[]');
+      expect(new Set(states.map(shape)).size, String(least)).toBe(4);
+    }
+  });
+
+  it('a problem in one row, as asked, has its value too', () => {
+    const all = tiles(4, (i) => ({ value: 12.4 + i, ...(i === 3 ? { state: 'failing' } : {}) }));
+    const ms = { unit: { kind: 'time', base: 'ms' }, orientation: 'horizontal' } as const;
+    const x = show(all, 252, 130, { ...ms, states: true });
+    const texts = x
+      .layer()
+      .calls('fillText')
+      .map((o) => String(o.args[0]));
+    expect(texts.filter((t) => /^1\d(\.\d)? ms$/.test(t))).toHaveLength(4);
+  });
+});
+
+describe('unit:stat-text (layout and canvas together)', () => {
+  const NAMES = {
+    hosts: (i: number) => `probe-host-${String(i)}`,
+    short: (i: number) => `n${String(i)}`,
+    long: (i: number) => `checkout-service-${String(i)}.example.org`,
+  };
+  const UNITS = [
+    { kind: 'percent' },
+    { kind: 'none' },
+    { kind: 'bytes' },
+    { kind: 'time', base: 'ms' },
+  ] as const;
+  const draw = (all: readonly StatTile[], w: number, h: number, spec: StatSpec): Harness => {
+    const x: Harness = harness(Canvas2DEngine);
+    x.frame.setSpec(spec);
+    x.frame.setData({ kind: 'stats', tiles: all, coverage: EMPTY_COVERAGE });
+    x.frame.setTimeWindow({ fromMs: 0, toMs: 60_000 });
+    x.frame.resize(w, h, 1);
+    x.flush();
+    return x;
+  };
+  /** The tiles of `l` that have a text in them. */
+  const written = (x: Harness, l: ReturnType<typeof statLayout>): number => {
+    const all = x.layer().calls('fillText');
+    return l.rects.filter((r) =>
+      all.some(({ args }) => {
+        const [tx, ty] = [Number(args[1]), Number(args[2])];
+        return tx >= r.x && tx < r.x + r.width && ty >= r.y && ty < r.y + r.height;
+      }),
+    ).length;
+  };
+  const SIZES = [90, 160, 195, 252, 300, 400, 500, 700, 1000].flatMap((w) =>
+    [30, 57, 60, 90, 130, 220].map((h) => [w, h] as const),
+  );
+
+  it('the sizes whose names were lost have them', () => {
+    for (const [n, w, h] of [
+      [12, 400, 90],
+      [3, 195, 57],
+      [6, 400, 60],
+      [8, 500, 57],
+    ] as const) {
+      const all = tiles(n, (i) => ({ name: NAMES.hosts(i), state: null }));
+      const spec: StatSpec = { ...SPEC, textMode: 'name' };
+      const x = draw(all, w, h, spec);
+      expect(statLayout(spec, all, w, h).step, `${String(n)} at ${String(w)}`).toBe('tiles');
+      expect(x.layer().calls('fillText'), `${String(n)} at ${String(w)}`).toHaveLength(n);
+    }
+  });
+
+  it.each(['hosts', 'short', 'long'] as const)(
+    'name mode, %s: every tile has its name, wherever the plain grid had room for one',
+    (kind) => {
+      for (const states of [false, true])
+        for (const n of [2, 3, 6, 8, 12, 30])
+          for (const [w, h] of SIZES) {
+            const at = `${String(n)} at ${String(w)} x ${String(h)}`;
+            const all = tiles(n, (i) => ({
+              name: NAMES[kind](i),
+              state: states && i === 1 ? 'failing' : null,
+            }));
+            const spec: StatSpec = { ...SPEC, textMode: 'name', states };
+            const l = statLayout(spec, all, w, h);
+            if (l.step === 'tiles') expect(written(draw(all, w, h, spec), l), at).toBe(n);
+            // What the grid of ⌈√n⌉ columns had room for (7 px a character here): six letters or the whole name.
+            const old = statGrid(n, w, h);
+            const room = Math.min(...old.map((r) => r.width)) - 16;
+            const least = Math.max(...all.map((x) => 7 * Math.min(x.name.length, 7)));
+            const had =
+              Math.min(...old.map((r) => r.height)) >= 18 && room >= least + (states ? 14 : 0);
+            if (had) expect(l.step, at).toBe('tiles');
+          }
+    },
+  );
+
+  it.each([undefined, 'value', 'valueAndName'] as const)(
+    'text mode %s: every tile has a text',
+    (textMode) => {
+      for (const unit of UNITS)
+        for (const colourMode of ['value', 'background', 'none'] as const)
+          for (const n of [2, 8, 30])
+            for (const [w, h] of SIZES) {
+              const spec: StatSpec = {
+                ...SPEC,
+                unit,
+                colourMode,
+                states: true,
+                ...(textMode === undefined ? {} : { textMode }),
+              };
+              const all = tiles(n, (i) => ({
+                value: [0.5, 9.87, 99.6, 100, 47.25][i % 5] ?? 0,
+                state: i === 1 ? 'degraded' : 'ok',
+              }));
+              const l = statLayout(spec, all, w, h);
+              const at = `${unit.kind} ${String(n)} at ${String(w)} x ${String(h)}`;
+              if (l.step === 'tiles') expect(written(draw(all, w, h, spec), l), at).toBe(n);
+            }
+    },
+  );
+
+  it('a value longer than its unit’s usual is shorter, not lost, and takes no text from the others', () => {
+    const all = tiles(8, (i) => ({ value: i === 2 ? -123.4 : i === 5 ? 0.00123 : 12.4 + i }));
+    const spec: StatSpec = { ...SPEC, unit: { kind: 'suffix', suffix: 'ms' } };
+    const x = draw(all, 500, 57, spec);
+    expect(written(x, statLayout(spec, all, 500, 57))).toBe(8);
+    const texts = x
+      .layer()
+      .calls('fillText')
+      .map((o) => o.args[0]);
+    expect(texts).toContain('12.4 ms');
   });
 });

@@ -42,8 +42,16 @@ function Stack({ coverage, failed }: { coverage: Coverage; failed: boolean }) {
     </div>
   );
 }
-function Panel({ coverage = CUT, failed = false }: { coverage?: Coverage; failed?: boolean }) {
-  const store = useStatNote();
+function Panel({
+  coverage = CUT,
+  failed = false,
+  badge = true,
+}: {
+  coverage?: Coverage;
+  failed?: boolean;
+  badge?: boolean;
+}) {
+  const store = useStatNote(badge);
   return (
     <StatNoteContext.Provider value={store}>
       <header>
@@ -90,6 +98,30 @@ describe('unit:stat-notes', () => {
     box = { w: 195, h: 57 };
     render(<Panel coverage={{ ...EMPTY_COVERAGE, total: 102, drawn: 102 }} />);
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  const warned = (text: string) => ({ truncated: false, warnings: [text], infos: [] });
+
+  it('the warnings of the comparison can be read in full', async () => {
+    box = { w: 195, h: 57 };
+    render(<Panel coverage={{ ...CUT, baseline: warned('store b answered late') }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Notes on Status' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('store b answered late');
+  });
+
+  it('a cut or warned query is said by the header’s badge, and by the sign where there is none', async () => {
+    box = { w: 195, h: 57 };
+    const coverage = {
+      ...EMPTY_COVERAGE,
+      query: { ...warned('store a answered late'), truncated: true },
+    };
+    const { unmount } = render(<Panel coverage={coverage} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    unmount();
+    render(<Panel coverage={coverage} badge={false} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Notes on Status' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('truncated');
+    expect(screen.getByRole('dialog')).toHaveTextContent('store a answered late');
   });
 
   it('without a header to say it, the line stays', () => {

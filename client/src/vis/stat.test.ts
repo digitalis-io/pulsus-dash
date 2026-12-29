@@ -11,6 +11,7 @@ import type { Unit } from '../i18n/format';
 import { COMPLETE, fkey, instant, range, stat3, STAT3_THRESHOLDS } from '../test/categoryFixtures';
 import type { ExploreResult } from './autovis';
 import { summaryFacts } from './reduce';
+import type { PlanFields } from './tileFields';
 import { capTiles, STAT_CAP, statDelta, statPlan, statTextMode, statTiles } from './stat';
 import type { Thresholds } from './thresholds';
 
@@ -21,7 +22,7 @@ type NonString = Exclude<ExploreResult, { kind: 'string' }>;
 function plan(
   r: ExploreResult,
   options: VisOptions | undefined,
-  o: { base?: ExploreResult | null; thresholds?: Thresholds | null } = {},
+  o: { base?: ExploreResult | null; thresholds?: Thresholds | null; fields?: PlanFields } = {},
 ) {
   return statPlan(r as NonString, {
     title: 'Latency',
@@ -30,6 +31,7 @@ function plan(
     thresholds: o.thresholds === undefined ? T3 : o.thresholds,
     legendFormat: null,
     base: (o.base ?? null) as NonString | null,
+    ...(o.fields === undefined ? {} : { fields: o.fields }),
   });
 }
 
@@ -112,6 +114,40 @@ describe('unit:stat-tiles', () => {
     const over = plan(many(500), { layout: 'grid' }, { thresholds: null });
     expect(over.data.tiles).toHaveLength(STAT_CAP);
     expect(over.coverage).toMatchObject({ total: 500, drawn: STAT_CAP, keptMin: true });
+  });
+});
+
+describe('unit:stat-states', () => {
+  it('the spec says whether a tile can have a state, whatever the values are now', () => {
+    expect(plan(stat3(), {}, { thresholds: null }).spec.states).toBeUndefined();
+    expect(plan(stat3(), {}).spec.states).toBe(true);
+    const mapped = (role: 'state' | 'series') =>
+      plan(
+        stat3(),
+        {},
+        {
+          thresholds: null,
+          fields: {
+            vis: {
+              kind: 'stat',
+              fields: {
+                defaults: {
+                  mappings: [
+                    {
+                      match: { kind: 'value', value: 77 },
+                      text: 'DOWN',
+                      colour: role === 'state' ? { role, state: 'failing' } : { role, index: 1 },
+                    },
+                  ],
+                },
+              },
+            },
+            sources: { keys: new Map(), refs: [] },
+          } as never,
+        },
+      ).spec.states;
+    expect(mapped('state')).toBe(true);
+    expect(mapped('series')).toBeUndefined();
   });
 });
 
