@@ -209,7 +209,8 @@ async function screenReaderOnly(root: Locator): Promise<string[]> {
 }
 
 export interface KeyboardHarness {
-  press: (keys: string) => Promise<void>;
+  /** `moves`: the arrow only moves the focus here, as Tab does, so the focused control is not operated. */
+  press: (keys: string, o?: { moves?: boolean }) => Promise<void>;
   type: (text: string) => Promise<void>;
   /** The state key of the current page and overlay. */
   state: () => Promise<string>;
@@ -440,9 +441,10 @@ export function keyboardHarness(
   }
 
   return {
-    async press(keys) {
+    async press(keys, o) {
       const overlayOpen = (await readState(page)).overlay.key !== 'none';
-      const f = OPERATING.test(keys) || (keys === 'Escape' && overlayOpen) ? await record() : null;
+      const operates = OPERATING.test(keys) && o?.moves !== true;
+      const f = operates || (keys === 'Escape' && overlayOpen) ? await record() : null;
       const dup = f !== null && OPERATING.test(keys) && DUPLICATE.test(f);
       const before = dup ? await panelIds() : [];
       const source = dup ? await sourcePanel() : null;
