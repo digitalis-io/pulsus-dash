@@ -40,7 +40,6 @@ var cspDirectives = []string{
 var cspRoutes = []string{
 	"/", "/t/:tenant", "/t/:tenant/boards", "/t/:tenant/board/:uid",
 	"/t/:tenant/query/promql", "/t/:tenant/query/logql", "/t/:tenant/admin",
-	"/t/:tenant/explore/metrics", "/t/:tenant/explore/logs", // the query pages' old addresses, which redirect
 }
 
 // cspBlockedKeywords are blockedURL values that name a category rather than a URL.

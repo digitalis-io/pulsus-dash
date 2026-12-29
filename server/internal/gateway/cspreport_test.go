@@ -424,13 +424,11 @@ func TestCSPReportDeadlineIsWallClock(t *testing.T) {
 	}
 }
 
-// The query pages are logged as their pattern, by their addresses of today and by the first ones, which redirect.
+// The query pages are logged as their pattern, and others as unknown.
 func TestCSPReportQueryRoutes(t *testing.T) {
 	for path, want := range map[string]string{
 		"/t/demo/query/promql?q=up": "/t/:tenant/query/promql",
 		"/t/demo/query/logql":       "/t/:tenant/query/logql",
-		"/t/demo/explore/metrics":   "/t/:tenant/explore/metrics",
-		"/t/demo/explore/logs":      "/t/:tenant/explore/logs",
 		"/t/demo/query/other":       "unknown",
 	} {
 		if got := (cspViolation{f: cspFields{"documentURL": json.RawMessage(`"http://x` + path + `"`)}}).route(); got != want {

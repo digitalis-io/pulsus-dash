@@ -61,46 +61,15 @@ describe('router explore canonical', () => {
   });
 });
 
-describe("the query pages' old addresses", () => {
-  const OLD = [
-    [
-      'explore/metrics?from=now-6h&to=now&refresh=30s&f=env%3Dprod&q=up%7Ba%3D%22b%22%7D&vis=bars#x',
-      'query/promql?from=now-6h&to=now&refresh=30s&f=env%3Dprod&q=up%7Ba%3D%22b%22%7D&vis=bars#x',
-    ],
-    [
-      'explore/logs?from=now-6h&to=now&refresh=30s&dir=forward&f=env%3Dprod&q=%7Ba%3D%22b%22%7D&wrap=on#x',
-      'query/logql?from=now-6h&to=now&refresh=30s&dir=forward&f=env%3Dprod&q=%7Ba%3D%22b%22%7D&wrap=on#x',
-    ],
-    // A search that is not canonical is made so, and keeps the hash.
-    ['explore/metrics?q=up&vis=radar#x', 'query/promql?from=now-1h&to=now&refresh=off&q=up#x'],
-    ['explore/logs?q=a&wrap=yes#x', 'query/logql?from=now-1h&to=now&refresh=off&q=a#x'],
-  ] as const;
-  const at = (router: ReturnType<typeof renderApp>['router']): string =>
-    locationOf(router) + router.state.location.hash;
-
-  it.each(OLD)('opened: /t/demo/%s → %s (REPLACE)', async (from, to) => {
+describe('a hash', () => {
+  it.each([
+    ['query/promql?q=up&vis=radar#x', 'query/promql?from=now-1h&to=now&refresh=off&q=up#x'],
+    ['query/logql?q=a&wrap=yes#x', 'query/logql?from=now-1h&to=now&refresh=off&q=a#x'],
+  ])('is kept when the search is made canonical: %s', async (from, to) => {
     const { router } = renderApp(`/t/demo/${from}`);
     await waitFor(() => {
-      expect(at(router)).toBe(`/t/demo/${to}`);
+      expect(locationOf(router) + router.state.location.hash).toBe(`/t/demo/${to}`);
     });
-    expect(router.state.historyAction).toBe('REPLACE');
-  });
-
-  it.each(OLD.slice(0, 2))('pushed: Back from /t/demo/%s is the page before', async (from, to) => {
-    const boards = '/t/demo/boards?from=now-6h&to=now&refresh=30s';
-    const { router } = renderApp(boards);
-    await settled(router, '/t/demo/boards');
-    await act(async () => {
-      await router.navigate(`/t/demo/${from}`);
-    });
-    await waitFor(() => {
-      expect(at(router)).toBe(`/t/demo/${to}`);
-    });
-    await act(async () => {
-      await router.navigate(-1);
-    });
-    await settled(router, '/t/demo/boards');
-    expect(at(router)).toBe(boards);
   });
 });
 
