@@ -681,7 +681,7 @@ A panel can have up to 8 **thresholds**: values that mark a state, set in the pa
 - **Values or percent.** On a **Stat**, **Gauge**, **Bullet** or **Bar gauge**, **Steps in** chooses **Values** or **Percent**. A
   percent is of the range from **Min** to **Max**: with 0 and 500 GB, 80 % is 400 GB. A tile with a Min or Max [of its
   own](#a-unit-or-a-range-per-tile) is judged by its own range, so one rule fits disks of every size. A unit in percent has its
-  range already, 0 to 100. Otherwise set both; until then nothing is judged, and the editor says **Percent needs Min and Max**. The
+  range already, 0 to 100. Otherwise set both; until then nothing is judged: a gauge or a bar is grey and says **No thresholds**, a stat has no colour, and the editor says **Percent needs Min and Max**. The
   range is never taken from the data, or a tile would change its state because its neighbour did. Switching converts the numbers.
 - **Its own for some.** Under [Overrides](#overrides-per-series), the property **Thresholds** gives chosen tiles, bars of a bar gauge or columns of a table
   thresholds of their own, in their own unit, in place of the panel's. It starts with a copy of the panel's. A column's are values.

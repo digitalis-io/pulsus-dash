@@ -186,7 +186,8 @@ source says it isn't. In a table, the mappings of all columns are for numbers an
 in the source. An infinite value has none of them.
 
 **Thresholds of single series and columns** come along as [their own](boards.md#thresholds). **Thresholds in percent** stay percent on a stat, a gauge and a bar gauge, of each
-series' own range. Where red is below a percentage, or on another kind, they become values.
+series' own range. Where red is below a percentage, on another kind, or on a gauge or a bar in another unit than the panel's, they become values. A series that takes the panel's
+thresholds there may have a copy of them here: change it too when you change the panel's.
 
 Where a mapping or a series' own thresholds can't come along and the thresholds would call its values healthy, they show as **Unknown**. Where releases of the source read a file differently, the board shows what looks worse, and the report says so.
 

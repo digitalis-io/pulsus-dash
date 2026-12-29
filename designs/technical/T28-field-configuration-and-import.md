@@ -105,7 +105,7 @@ tile when the panel has no unit (none, `none` or `count`) or the dimensions are 
 **Thresholds of a field's own** (#422, v44), on the tile kinds, a bar gauge's bars and a table's columns: they replace the panel's whole and are in the field's unit, so they always judge it. A mark
 with thresholds of its own alone MUST stay on the shared scale, which doesn't take them in. A line has none: its thresholds are lines across one axis (T27-003); nor have a bar chart and a pie: one axis, one whole.
 **Percent** (`mode: 'percent'`, the panel's or a field's own), where values have limits (stat, gauge, bullet, bar gauge): of the field's own `min` and `max`, else of the panel's where they apply to it, a missing one from its
-unit (percent 0 to 100, percentUnit 0 to 1). Where one isn't known, or min is not below max, **no thresholds are in force**, and the editor says so. It MUST NOT be of the range of the data: a state would change with
+unit (percent 0 to 100, percentUnit 0 to 1). Where one isn't known, or min is not below max, **no thresholds are in force**: the mark MUST be unjudged (T22-032), never drawn as if nobody had asked, and the editor says so. It MUST NOT be of the range of the data: a state would change with
 its neighbours. Its value is that of §4.3's formula. Everything that shows, counts, warns of or promotes a state reads the thresholds in force, as values, through one function.
 
 `noValue` (≤ 64 chars) replaces the
@@ -272,6 +272,9 @@ back when the kind returns; saving drops it.
 - Percents stay percents (#422) where the state is from a step on and every step is 0 to 100. A state below an edge ends at the largest double under it, which a percent can't be sure to be: those become values, each field's of its own limits.
 - **An override's thresholds** (#422) are its own only where all its fields are surely coloured by thresholds in the source, and no later override gives one of them a colour; one that brings a field back to thresholds has the panel's. Else, and
   where ours can't say its steps, they are lost, noted (approximated), and what they call bad MUST be Unknown wherever thresholds in force would call it healthy. A table's column has its own, as values; those of labels are noted.
+  Of steps that ours say in part (they rise and fall again) the rest counts as lost.
+- **What a percent is of** goes by the unit and the limits that a field has by all overrides together. In the source the panel's limits are of a field in any unit; here they aren't about a dial or a bar in another one (T28-003): it MUST have the thresholds as values of its own, or, where its fields may have different limits, count them as lost.
+- Which thresholds are in force beside a lost one is looked at for every combination of the overrides that may be of one field, up to five others. Past that every value that a lost one may call bad MUST be Unknown.
 - States that only get worse with the value: `above`, the same steps. States that only get better: `below`, each at the largest
   double under its upper edge, labelled `< edge`; for an edge of 0, −1e-9, noted.
 - Neither: the steps of one direction if they give no healthy value a state, noted; else none.
@@ -511,4 +514,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.13-rc | 2026-12-29 | #423 part B1: T28-005 rewritten: kinds of match, what is never matched, what wins over what, the panel's verdict, the exception to "refuse, never ignore"; no icon, pattern groups, true or false; the conflict row goes; §6 v43 and its rules; §10 F3, F4; ADR-0096; no pattern takes an empty text, and the defaults' mappings about numbers leave text columns alone |
 | 1.14-rc | 2026-12-29 | #423 part B2: §4.3 value mappings of a file, what is lost never leaves its values to a later one; a stat's steps that thresholds can't say as ranges |
 | 1.15-rc | 2026-12-29 | #423 part C: §4.2 the editor of value mappings: one field for what matches, the states worst first, the values of now, what it warns about |
-| 1.16-rc | 2026-12-29 | #422 part D: T28-003 thresholds of a field's own and in percent, what a percent is of, nothing in force without limits; §4.2 Steps in, the property Thresholds; §4.3 percents stay, an override's and a column's thresholds, what is lost of them; §6 v44 and its rules; §10 F4b |
+| 1.16-rc | 2026-12-29 | #422 part D: T28-003 thresholds of a field's own and in percent, what a percent is of, nothing in force without limits; §4.2 Steps in, the property Thresholds; §4.3 percents stay, an override's and a column's thresholds, what is lost of them, units and limits by all overrides together; §6 v44 and its rules; §10 F4b |

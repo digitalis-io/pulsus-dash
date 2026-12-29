@@ -235,11 +235,13 @@ the rules and `newer.ts` read `vis.thresholds` or `set.thresholds`.
 | The value (`percentAt`) | `min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit, so that a value at a step has its state |
 
 - **A mark with thresholds of its own alone stays on the shared scale**, which doesn't take them in, or its length would lie. `tileScale[key]` has its `thresholds`, `direction` and `ranges` with the shared `scale`, and `tileSpec`
-  puts them in the spec's place. `thresholds: []`: the panel's aren't in force here. `noTarget`: thresholds judge it, but the panel's target is in another unit.
+  puts them in the spec's place. `thresholds: []`: the panel's aren't in force here. `noTarget`: the panel's target is in another unit.
+- **Set, and none in force** (percents without limits): `hasThresholds(vis, field?)` is true and `stepsInForce` null. The mark is unjudged, never in a series colour: `spec.unjudged` for all on the shared scale of a gauge, bullet or bar gauge,
+  `tileScale[key].noThresholds` for one, `StatTile.unjudged` on a stat (`isUnjudged`: no mapping colours it either). `unjudgedText` and the stat's readout say "No thresholds". `hasStates` counts them, so a stat grid keeps a glyph's room and nothing moves when limits come.
 - **A plan's cache** is keyed by the stored thresholds as well: two sets of percents without limits are both null for the panel, and differ for a tile with limits.
 - **`view.thresholds`** of one stat, gauge or bullet are those of its field, so its threshold line and chip are right; of several, the panel's.
 - **A table's column**: `withFormats` works its states out anew, before the mappings, and marks the field `judged`.
-- **The editor.** `ThresholdsField` is the panel's and a card's. `inMode` converts the numbers where the limits are known. `judgesOf` gives what judges a card's fields (`judgesOfAll`: those of the panel's mappings), which
+- **The editor.** `ThresholdsField` is the panel's and a card's. `inMode` converts the numbers where the limits are known. It keeps 15 digits, as `percentAt` does: with fewer, 2 of 0 to 3 would come back as a little over 2, and a value of 2 look healthy. A percent outside 0 to 100 says which value it is, over Max or under Min. `judgesOf` gives what judges a card's fields (`judgesOfAll`: those of the panel's mappings), which
   `healthyOver` and `colourNote` go by. What is typed is stored as it is, as the panel's is, and a save stops on it.
 
 ## The mappings editor
@@ -398,7 +400,7 @@ has them too ([Tables](tables.md#setting-them-in-the-editor)).
 
 A property is held where the new kind doesn't take it, and also where it doesn't take its **value** (`refusedValues`): a date off a table, a
 colour on a stat that would read as a warning, thresholds in percent on a table. The panel's own in percent are held beside them (`HeldFields.thresholds`) on every kind
-without limits, with the Min and Max that they are of, until one takes them or the panel has others.
+without limits, until one takes them or the panel has others. The Min and Max that held percents are of, the panel's or an override's, are held with them.
 
 `changeKind` (`boards/heldFields.ts`) splits `fields` (`splitFields`) into what the new kind takes and
 the rest. The rest is `held` in the board page's editor state, by panel, set in the same action as the

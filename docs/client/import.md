@@ -143,8 +143,8 @@ link), `linkCredentials`, and `descriptionCut` over 2,000 characters. Without on
 **Settings of single series.** Decimals, no-value text, names, units and limits of a series become overrides of `vis.fields` on every kind that
 takes them (`FIELD_KIND_PROPS`); a bar chart and a pie have one unit and one scale, so a unit of a series is said there (`overrideValues`) and its
 limits too (`overrideDropped`). In the source the thresholds judge a value in any unit; here they do not reach a gauge's tile of another unit
-than the panel's, which `overrideValues` says ("thresholds of another unit"), unless they are percents and the series has both limits. Thresholds in percent are a share of each series' own limits
-in both ([below](#thresholds)); on a line they are values of the panel's, so a series with a `min` or `max` of its own has them said ("thresholds in percent of its own limits"). The fields of a bar chart over a table's rows are its columns, not
+than the panel's, which `overrideValues` says ("thresholds of another unit"). Percents stay such a tile's where it has both limits of its own; else it has them as values of the source's limits, the panel's (`sameLimits`). Thresholds in percent are a share of each series' own limits
+in both ([below](#thresholds)); on a line they are values of the panel's, so a series with a `min` or `max` of its own has them said ("thresholds in percent of its own limits"), and so has one on a stat whose unit takes the limits away. The fields of a bar chart over a table's rows are its columns, not
 its bars: only the decimals and the no-value text of all of them are carried. A heatmap, a histogram and a state timeline take no
 settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-value text and overrides are each said (`decimals`,
 `noValue`, `overrideDropped`, `overrideValues`).
@@ -288,6 +288,8 @@ has its own values.
 panel, and its steps are the last override's that has some. So an override that puts a series back on thresholds has the panel's as its own. They are ours only when that is sure for every field of the
 override, and no later one may give one of them a colour, since a state goes before a colour here. Else they are lost (`overrideValues`), and so are steps that ours can't say, such as red whatever the value.
 **No value may look healthier for it:** what lost steps call bad is Unknown in that override's list of mappings, wherever a set of thresholds that may be in force would call it healthy (`troubleIn`, `judgesOfLists`), under a mapping without a colour too.
+The part of steps that ours leave out (`thresholdsMixed`) is lost in this sense (`leftOut`), a column's of a table too. What a percent is of goes by the unit, min and max of all overrides together (`limitsOf`), whichever of them sets the steps. `together` looks at every combination
+of up to five other overrides that say what judges a field; past that there may be thresholds that nobody looked at (`Judges.others`), and everything that is lost is Unknown, whatever the known ones say.
 `fieldThresholds.test.ts` compares 6,000 random panels with the source's rules, series by series and value by value.
 
 ### Queries
