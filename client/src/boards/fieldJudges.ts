@@ -72,15 +72,25 @@ export function percentRange(
 }
 
 /**
- * `t` in percent, or in values, with its numbers converted where the limits are known; else as they are. A percent has
- * as many digits as `percentAt` takes: with fewer its value would be a little past the one that was typed.
+ * The percent of `min` to `max` whose value is `v`, with as few digits as it takes: with fewer its value would be a
+ * little past the one that was typed, and that one would look healthy.
  */
+function percentFor(v: number, { min, max }: ValueRange): number {
+  const p = ((v - min) / (max - min)) * 100;
+  for (let digits = 12; digits < 17; digits++) {
+    const short = Number(p.toPrecision(digits));
+    if (percentAt(short, min, max) === v) return short;
+  }
+  return p;
+}
+
+/** `t` in percent, or in values, with its numbers converted where the limits are known; else as they are. */
 export function inMode(t: Thresholds, percent: boolean, of: PercentRange): Thresholds {
   const { direction, steps } = t;
   const mode = percent ? ({ mode: 'percent' } as const) : {};
   if (typeof of === 'string' || percent === (t.mode === 'percent'))
     return { direction, ...mode, steps };
-  const to = ({ min, max }: ValueRange, v: number): number =>
-    percent ? Number((((v - min) / (max - min)) * 100).toPrecision(15)) : percentAt(v, min, max);
+  const to = (all: ValueRange, v: number): number =>
+    percent ? percentFor(v, all) : percentAt(v, all.min, all.max);
   return { direction, ...mode, steps: steps.map((s) => ({ ...s, value: to(of, s.value) })) };
 }

@@ -97,6 +97,16 @@ describe('unit:field-judges', () => {
         }
   });
 
+  it('where 15 digits don’t say it either', () => {
+    for (const [min, max, v] of [
+      [0, 9051, 4855],
+      [-920, 529, 513],
+      [672.3, 9496.2, 8696.4],
+      [0, 98.338, 89.412],
+    ] as const)
+      expect(inMode(inMode(steps(v), true, { min, max }), false, { min, max })).toEqual(steps(v));
+  });
+
   it('every whole percent comes back as it was', () => {
     for (const [min, max] of [
       [0, 1],
