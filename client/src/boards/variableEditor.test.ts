@@ -170,6 +170,18 @@ describe('unit:variable-editor steps', () => {
     expect(withKind(on, 'constant')).not.toHaveProperty('allMode');
   });
 
+  it('a text keeps the first value as its text, and a list doesn’t keep the text', () => {
+    const typed = withKind({ ...NODE, default: ['a', 'b'] }, 'text');
+    expect(typed).toEqual({ name: 'node', label: 'Node', kind: 'text', default: ['a'] });
+    expect(withKind(NODE, 'text')).toEqual({ name: 'node', label: 'Node', kind: 'text' });
+    for (const kind of ['query', 'custom', 'constant'] as const) {
+      const back = withKind({ ...typed, pattern: true }, kind);
+      expect(back).not.toHaveProperty('default');
+      expect(back).not.toHaveProperty('pattern');
+    }
+    expect(variableProblems([typed]).fields[0]?.size).toBe(0);
+  });
+
   it('defaults use the $ escape: $__all is All, a literal $x is stored $$x', () => {
     expect(encodeDefault({ all: true, values: [] })).toEqual(['$__all']);
     expect(encodeDefault({ all: false, values: ['$x', 'y'] })).toEqual(['$$x', 'y']);

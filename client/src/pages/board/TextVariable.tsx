@@ -4,7 +4,7 @@
  * key, so a panel asks once; Escape puts back what applies. A pattern that isn't an expression of its own, and a
  * text that makes the address too long, stay in the field with the reason, and nothing changes.
  */
-import { useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useRef, useState, type FocusEvent, type KeyboardEvent, type ReactElement } from 'react';
 import { FieldError, Input, Label, Text, TextField } from 'react-aria-components';
 import type { BoardVariable } from '../../api/types';
 import type { VarState } from '../../boards/resolveVariables';
@@ -24,7 +24,7 @@ export interface TextVariableProps {
 }
 
 const textOf = (s: VarState | undefined): string =>
-  s !== undefined && 'selection' in s && s.selection !== undefined && 'values' in s.selection
+  s !== undefined && 'selection' in s && 'values' in s.selection
     ? (s.selection.values[0] ?? '')
     : '';
 
@@ -35,6 +35,7 @@ export function TextVariable({ def, state, onCommit }: TextVariableProps): React
   const [seen, setSeen] = useState(applied);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   // Back, a link or another default: the field shows what applies.
   if (seen !== applied) {
     setSeen(applied);
@@ -58,8 +59,8 @@ export function TextVariable({ def, state, onCommit }: TextVariableProps): React
     const refused = onCommit([encodeValue(next)]);
     setError(refused === null ? null : t(refused));
   };
-  const onKeyDownCapture = (e: KeyboardEvent): void => {
-    if (e.target !== input.current || e.nativeEvent.isComposing) return;
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       apply(text);
@@ -70,6 +71,10 @@ export function TextVariable({ def, state, onCommit }: TextVariableProps): React
       setError(null);
     }
   };
+  // The field and its Clear are one: going from one to the other leaves nothing.
+  const onBlur = (e: FocusEvent): void => {
+    if (box.current?.contains(e.relatedTarget) !== true) apply(text);
+  };
   const waits = text !== applied;
   const shown = error ?? (waits ? null : problemOf(text));
   const hint = tp('variables.text.apply');
@@ -79,11 +84,6 @@ export function TextVariable({ def, state, onCommit }: TextVariableProps): React
       className={cx(styles['field'])}
       data-text-variable={def.name}
       data-waits={waits ? '' : undefined}
-      onKeyDownCapture={onKeyDownCapture}
-      onBlur={(e) => {
-        // The field and its Clear are one: going from one to the other leaves nothing.
-        if (!e.currentTarget.contains(e.relatedTarget)) apply(text);
-      }}
     >
       <TextField
         value={text}
@@ -95,7 +95,7 @@ export function TextVariable({ def, state, onCommit }: TextVariableProps): React
           setError(null);
         }}
       >
-        <div className={cx(styles['box'])}>
+        <div ref={box} className={cx(styles['box'])}>
           <Label className={cx(styles['label'])}>{label}</Label>
           {def.pattern === true && (
             <span className={cx(styles['regex'])} aria-hidden="true">
@@ -110,6 +110,8 @@ export function TextVariable({ def, state, onCommit }: TextVariableProps): React
             autoCorrect="off"
             spellCheck={false}
             enterKeyHint="go"
+            onKeyDown={onKeyDown}
+            onBlur={onBlur}
           />
           {waits && (
             <span className={cx(styles['enter'])} title={hint} aria-hidden="true">
@@ -121,6 +123,7 @@ export function TextVariable({ def, state, onCommit }: TextVariableProps): React
               icon="x"
               aria-label={tp('variables.text.clear', { label })}
               className={cx(styles['clear'])}
+              onBlur={onBlur}
               onPress={() => {
                 setText('');
                 apply('');

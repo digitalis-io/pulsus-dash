@@ -147,6 +147,17 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     expect(create.mock.calls[0]?.[0].condition.ref).toBe('B');
   });
 
+  it('says what the variables of its queries are bound to (#888)', async () => {
+    const api = new StubApi();
+    const r = await api.createAlertRule({
+      ...SPEC,
+      vars: { q: ['timeout'], re: [] },
+      varAll: { re: '(?:a|b)' },
+    });
+    open(`/t/demo/alerts/rules/${r.uid}`, api);
+    expect(await screen.findByText('With q = “timeout”; re matches “a|b”')).toBeInTheDocument();
+  });
+
   it('shows a data interval with Remove, and keeps it through other edits (#888 A3d)', async () => {
     const api = new StubApi();
     const r = await api.createAlertRule({
