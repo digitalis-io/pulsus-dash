@@ -109,6 +109,22 @@ describe('unit:held-fields', () => {
       const twice = changeKind(to.vis, to.held, 'line');
       expect(changeKind(twice.vis, twice.held, 'gauge').vis, kind).toEqual(full);
     }
+    // Those of an override are of the panel's limits too.
+    const theirs: Vis = {
+      kind: 'gauge',
+      options: { min: 0, max: 500 },
+      fields: { overrides: [over('a', { decimals: 1, thresholds: steps(80, 'percent') })] },
+    };
+    for (const kind of ['table', 'line', 'heatmap'] as const) {
+      const to = changeKind(theirs, null, kind);
+      expect(to.held?.limits, kind).toEqual({ min: 0, max: 500 });
+      const twice = changeKind(to.vis, to.held, 'line');
+      expect(changeKind(twice.vis, twice.held, 'gauge'), kind).toEqual({ vis: theirs, held: null });
+    }
+    // Of an override that is removed meanwhile nothing waits.
+    const table = changeKind(theirs, null, 'table');
+    const gone = takeHeld(table.held, 0, 1).held;
+    expect(changeKind({ kind: 'table' }, gone, 'gauge').vis.options).toBeUndefined();
     // What is held stays while the overrides are edited.
     const only = changeKind({ kind: 'gauge', thresholds: steps(80, 'percent') }, null, 'line');
     expect(only.held).toEqual({ overrides: [], thresholds: steps(80, 'percent') });

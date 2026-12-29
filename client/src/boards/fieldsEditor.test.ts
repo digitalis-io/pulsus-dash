@@ -10,6 +10,7 @@ import type { FieldInfo } from '../vis/fields';
 import { portableRegexIssue } from '../vis/fields';
 import { FIELD_KINDS } from './fields';
 import {
+  fitCard,
   isDraft,
   matchedFields,
   matchError,
@@ -48,6 +49,19 @@ const SAMPLE: Readonly<Record<FieldPropId, unknown>> = {
   thresholds: { direction: 'above', steps: [{ value: 80, state: 'failing', label: '' }] },
   style: { drawStyle: 'bars' },
 };
+
+describe('unit:fields-editor-model: a card on another kind', () => {
+  it('a property whose value goes leaves no row, so that it is offered again', () => {
+    const thresholds = {
+      direction: 'above' as const,
+      mode: 'percent' as const,
+      steps: [{ value: 80, state: 'failing' as const, label: '' }],
+    };
+    const c = { ...card('a', { thresholds }), rows: ['thresholds', 'decimals'] as const };
+    expect(fitCard(c, 'gauge')).toBe(c);
+    expect(fitCard(c, 'table')).toMatchObject({ set: {}, rows: ['decimals'] });
+  });
+});
 
 describe('unit:fields-editor-model', () => {
   it('edits are pure and drop an empty configuration', () => {

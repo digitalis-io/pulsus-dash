@@ -229,6 +229,21 @@ describe('thresholds in percent (#422, T28-003)', () => {
     expect(box.getAllByText('Use a percent from 0 to 100')).toHaveLength(2);
   });
 
+  it('a step that is outside Min and Max says so', async () => {
+    const e = await editor(gauge({ options: { min: 0, max: 2000 } }));
+    const box = within(e.d.querySelector<HTMLElement>('[data-thresholds]') as HTMLElement);
+    await e.t.user.click(box.getByRole('radio', { name: 'Percent' }));
+    expect(
+      await box.findByText('125 % is 2.5k, over Max. Use a percent from 0 to 100'),
+    ).toBeVisible();
+    const [first] = box.getAllByRole('textbox', { name: 'Percent' });
+    await e.t.user.clear(first as HTMLElement);
+    await e.t.user.type(first as HTMLElement, '-5');
+    expect(
+      await box.findByText('-5 % is -100, under Min. Use a percent from 0 to 100'),
+    ).toBeVisible();
+  });
+
   it('a line has values only', async () => {
     const e = await editor({ kind: 'line', thresholds: TWO });
     const box = within(e.d.querySelector<HTMLElement>('[data-thresholds]') as HTMLElement);

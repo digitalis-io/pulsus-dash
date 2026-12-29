@@ -83,8 +83,8 @@ const lost = (m: Made): unknown[] =>
   m.notes.filter((n) => n.code === 'overrideValues').map((n) => n.args?.['what']);
 const KINDS = ['stat', 'gauge', 'bargauge'] as const;
 
-/** The state that `v` of the series `name` shows here. */
-function shown(vis: Vis, name: string, v: number) {
+/** The settings that the series `name` has here. */
+function resolved(vis: Vis, name: string) {
   const info: FieldInfo = {
     key: name,
     shownName: name,
@@ -93,7 +93,10 @@ function shown(vis: Vis, name: string, v: number) {
     type: 'number',
     source: { ref: 'A', rateApplied: false },
   };
-  const [f] = resolveFields(vis, vis.kind === 'stat' ? 'stat' : 'tiles', [info]);
+  return resolveFields(vis, vis.kind === 'stat' ? 'stat' : 'tiles', [info])[0];
+}
+/** The state that `v` of it shows here. */
+function shown(vis: Vis, name: string, v: number, f = resolved(vis, name)) {
   const by = stateOf(stepsInForce(vis, f), v);
   return (lookOf(mappingOf(v, f?.mappings), by) ?? { state: by }).state;
 }
@@ -165,11 +168,86 @@ describe('thresholds in percent of a file', () => {
     expect(line.vis.thresholds).toEqual(above(400));
   });
 
-  it('of a unit of its own the panel’s limits say nothing: said', async () => {
-    const defaults = { unit: 'decbytes', min: 0, max: 100, thresholds: share(G, [80, 'red']) };
-    const m = await made(panel('gauge', defaults, over('b', { unit: 's' })));
-    expect(lost(m)).toEqual(['thresholds of another unit']);
+  it.each(['gauge', 'bargauge'] as const)(
+    '%s: a unit of its own alone changes no limits there: values of the panel’s',
+    async (kind) => {
+      const defaults = { unit: 's', min: 0, max: 50, thresholds: share(G, [80, 'red']) };
+      for (const unit of ['percent', 'percentunit', 'decbytes']) {
+        const m = await made(panel(kind, defaults, over('b', { unit })));
+        expect(m.vis.thresholds, unit).toEqual(above(80, 'percent'));
+        expect(setOf(m)?.thresholds, unit).toEqual(above(40));
+        expect(lost(m), unit).toEqual([]);
+        expect(
+          [30, 45, 85].map((v) => shown(m.vis, 'b', v)),
+          unit,
+        ).toEqual(['ok', 'failing', 'failing']);
+      }
+      // Of a pattern whose fields have different limits nobody knows which: Unknown, and said.
+      const some = await made(
+        panel(
+          kind,
+          defaults,
+          { ...over('', { unit: 'percent' }), matcher: { id: 'byRegexp', options: '/b.*/' } },
+          over('b1', { max: 10 }),
+        ),
+      );
+      expect(lost(some).join()).toContain('thresholds');
+      expect(shown(some.vis, 'b2', 45)).toBe('unknown');
+    },
+  );
+
+  it.each(['gauge', 'bargauge'] as const)(
+    '%s: the unit in one override and the steps, or the limits, in another',
+    async (kind) => {
+      const defaults = { unit: 'decbytes', min: 0, max: 100 };
+      const red = share(G, [80, 'red']);
+      const apart = await made(
+        panel(
+          kind,
+          { ...defaults, thresholds: abs(G) },
+          over('b', { unit: 's' }),
+          over('b', { thresholds: red }),
+        ),
+      );
+      expect(setOf(apart, 1)?.thresholds).toEqual(above(80));
+      expect([shown(apart.vis, 'b', 90), shown(apart.vis, 'b', 70)]).toEqual(['failing', 'ok']);
+      const limits = await made(
+        panel(
+          kind,
+          { ...defaults, thresholds: red },
+          over('b', { max: 10 }),
+          over('b', { unit: 's' }),
+        ),
+      );
+      expect([shown(limits.vis, 'b', 8), shown(limits.vis, 'b', 7)]).toEqual(['failing', 'ok']);
+      // With both limits of its own a percent is of the same.
+      const both = await made(
+        panel(
+          kind,
+          { ...defaults, thresholds: red },
+          over('b', { min: 0, max: 10 }),
+          over('b', { unit: 's' }),
+        ),
+      );
+      expect(JSON.stringify(both.vis.fields)).not.toContain('thresholds');
+      expect([both.verdict, shown(both.vis, 'b', 8), shown(both.vis, 'b', 7)]).toEqual([
+        'exact',
+        'failing',
+        'ok',
+      ]);
+    },
+  );
+
+  it('a unit that takes the limits away is said', async () => {
+    const defaults = { unit: 'percent', thresholds: share(G, [80, 'red']) };
+    const m = await made(panel('stat', defaults, over('b', { unit: 'bytes' })));
+    // The source takes the range of the data there.
     expect(shown(m.vis, 'b', 90)).toBeNull();
+    expect(lost(m)).toContain('thresholds in percent of its own limits');
+  });
+
+  it('beside limits of its own', async () => {
+    const defaults = { unit: 'decbytes', min: 0, max: 100, thresholds: share(G, [80, 'red']) };
     const both = await made(panel('gauge', defaults, over('b', { unit: 's', min: 0, max: 10 })));
     expect(lost(both)).toEqual([]);
     expect([shown(both.vis, 'b', 8), shown(both.vis, 'b', 7)]).toEqual(['failing', 'ok']);
@@ -247,6 +325,49 @@ describe('thresholds of an override', () => {
     ]);
   });
 
+  it.each(KINDS)('%s: steps that ours say in part are Unknown for the rest', async (kind) => {
+    const both = abs([null, 'red'], [20, 'green'], [80, 'red']);
+    const m = await made(
+      panel(kind, { thresholds: abs(G, [90, 'red']) }, over('b', { thresholds: both })),
+    );
+    expect(setOf(m)?.thresholds).toEqual(above(80));
+    expect(m.codes).toContain('thresholdsMixed');
+    expect([5, 19.9, 20, 50, 80].map((v) => shown(m.vis, 'b', v))).toEqual([
+      'unknown',
+      'unknown',
+      'ok',
+      'ok',
+      'failing',
+    ]);
+    expect(shown(m.vis, 'a', 5)).toBe('ok');
+  });
+
+  it('with many overrides that may meet, lost thresholds are Unknown whatever the rest say', async () => {
+    const all = (properties: Json): Json => ({
+      ...over('', properties),
+      matcher: { id: 'byRegexp', options: '/.*/' },
+    });
+    for (const more of [0, 2, 3, 6]) {
+      const m = await made(
+        panel(
+          'stat',
+          { min: 0, max: 100, thresholds: abs(G, [90, 'red']) },
+          // Its own three together: red from 950, and from no other number by any less of them.
+          over('c', { max: 1000 }),
+          over('c', { min: 500 }),
+          over('c', { thresholds: share(G, [90, 'red']) }),
+          ...Array.from({ length: more }, (_, i) => over(`e${String(i)}`, { max: 10 + i })),
+          ...Array.from({ length: more }, (_, i) => all({ decimals: i })),
+          // Constant: ours have none such.
+          all({ thresholds: abs([null, 'red']) }),
+        ),
+      );
+      for (const v of [0, 50, 600, 920, 949])
+        expect(shown(m.vis, 'c', v), `${String(more)}: ${String(v)}`).toBe('unknown');
+      expect(lost(m)).toEqual(['thresholds']);
+    }
+  });
+
   it('a mapping that is lost is Unknown by the thresholds of its own field', async () => {
     // The pattern of numbers has no place: its values are Unknown wherever some thresholds call them healthy.
     const mappings = [{ type: 'range', options: { from: 'odd', to: 5, result: { color: 'red' } } }];
@@ -286,6 +407,36 @@ describe('thresholds of a table’s columns', () => {
     ]);
     expect(m.vis.options?.columns).toEqual([{ field: 'Value #A', cell: { type: 'colorText' } }]);
     expect([m.verdict, m.codes.includes('columnThresholds')]).toEqual(['exact', false]);
+  });
+
+  it('steps that ours say in part are Unknown for the rest there too', async () => {
+    const both = abs([null, 'red'], [20, 'green'], [80, 'red']);
+    const texts = [{ type: 'value', options: { '7': { text: 'seven' } } }];
+    for (const mappings of [undefined, texts]) {
+      const m = await made(
+        table(
+          { thresholds: steps, ...(mappings === undefined ? {} : { mappings }) },
+          over('Value #A', { ...cell, thresholds: both }),
+        ),
+      );
+      expect(m.codes).toContain('thresholdsMixed');
+      const info: FieldInfo = {
+        key: 'Value #A',
+        shownName: 'Value #A',
+        labelText: 'Value #A',
+        labels: {},
+        type: 'number',
+        source: { ref: 'A', rateApplied: false },
+      };
+      const [f] = resolveFields(m.vis, 'table', [info]);
+      const at = (v: number) => {
+        const by = stateOf(stepsInForce(m.vis, f), v);
+        return (lookOf(mappingOf(v, f?.mappings), by) ?? { state: by }).state;
+      };
+      expect([5, 7, 50, 80].map(at)).toEqual(['unknown', 'unknown', 'ok', 'failing']);
+      // The other column isn't judged.
+      expect(JSON.stringify(m.vis.fields?.defaults ?? {})).not.toContain('unknown');
+    }
   });
 
   it('one that is coloured by the table’s has them as its own, where another isn’t coloured', async () => {
@@ -376,6 +527,20 @@ function sourceColour(f: Field, v: number): string | null {
   return colour;
 }
 
+/** The matchers of the random panels, and the series of each. */
+const TAKES: Readonly<Record<string, readonly string[]>> = {
+  'byName a': ['a'],
+  'byName b': ['b'],
+  'byName c': ['c'],
+  'byRegexp /^a/': ['a'],
+  'byRegexp /[bc]/': ['b', 'c'],
+  'byRegexp /.*/': ['a', 'b', 'c'],
+  'byFrameRefID A': ['a', 'b', 'c'],
+  'byFrameRefID B': [],
+  'byType number': ['a', 'b', 'c'],
+  'byType string': [],
+};
+
 it('6,000 random panels: no value of any series looks healthier than there, and an exact one is the same', async () => {
   const rnd = randomInts(422);
   const one = <T>(xs: readonly T[]): T => xs[rnd(xs.length)] as T;
@@ -397,7 +562,9 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
         ? { type: 'value', options: { [String(from)]: result } }
         : { type: 'range', options: { from, to: from + 10 * rnd(5), result } };
     });
+  const UNITS = ['percent', 'percentunit', 'decbytes', 's'];
   const limits = (few: number): Field => ({
+    ...(rnd(few) === 0 ? { unit: one(UNITS) } : {}),
     ...(rnd(few) === 0 ? { min: one([0, 0, 50, 600]) } : {}),
     ...(rnd(few) === 0 ? { max: one([100, 200, 500, 1000]) } : {}),
   });
@@ -406,14 +573,14 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
   const cases = Array.from({ length: 6000 }, () => ({
     kind: one(KINDS),
     defaults: {
-      ...(rnd(4) === 0 ? { unit: 'percent' } : {}),
       ...limits(2),
       ...(rnd(6) === 0 ? { color: colour() } : {}),
       ...(rnd(4) === 0 ? { mappings: mappings() } : {}),
       thresholds: steps(),
     },
-    overrides: Array.from({ length: 1 + rnd(3) }, () => ({
-      by: one(['a', 'b', '/^a/']),
+    // One in three has up to 12, most of them of one or two settings.
+    overrides: Array.from({ length: rnd(3) === 0 ? 4 + rnd(9) : 1 + rnd(3) }, () => ({
+      by: one(Object.keys(TAKES)),
       set: {
         ...limits(4),
         ...(rnd(3) > 0 ? { thresholds: steps() } : {}),
@@ -435,7 +602,7 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
         fieldConfig: {
           defaults: c.defaults,
           overrides: c.overrides.map((o) => ({
-            matcher: { id: o.by.startsWith('/') ? 'byRegexp' : 'byName', options: o.by },
+            matcher: { id: o.by.split(' ')[0], options: o.by.split(' ')[1] },
             properties: Object.entries(o.set).map(([id, value]) => ({ id, value })),
           })),
         },
@@ -447,9 +614,14 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
       if (m.verdict === 'exact') exact += 1;
       if (m.vis.fields?.overrides?.some((o) => o.set.thresholds !== undefined) === true) own += 1;
       for (const name of ['a', 'b', 'c']) {
-        const mine = c.overrides.filter((o) => o.by === name || (o.by === '/^a/' && name === 'a'));
+        const mine = c.overrides.filter((o) => TAKES[o.by]?.includes(name));
         const f = mine.reduce<Field>((all, o) => ({ ...all, ...o.set }), c.defaults);
-        const points = [0, 5, 10, 45, 50, 80, 100, 105, 250, 400, 500, 550, 640, 950, 1000];
+        /** The panel's thresholds judge it here, as they are written. */
+        const its = resolved(m.vis, name);
+        const panels = its?.thresholds === undefined;
+        const points = [
+          0, 0.05, 0.5, 0.8, 5, 10, 45, 50, 80, 100, 105, 250, 400, 500, 550, 640, 950, 1000,
+        ];
         for (const v of points.flatMap((e) => [e, justBelow(e), justAbove(e)])) {
           const there = sourceColour(f, v);
           // A fixed colour is a look, which this kind may not have; the import says so.
@@ -457,11 +629,13 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
           const { state, sure } =
             there === null ? { state: null, sure: false } : colourState(there);
           const want = sure ? state : null;
-          const here = shown(m.vis, name, v);
+          const here = shown(m.vis, name, v, its);
           const what = (): string =>
             `${JSON.stringify(c)}\n${name} at ${String(v)}: ${String(here)}, not ${String(want)}\n${JSON.stringify(m.vis)}\n${m.codes.join()}`;
-          // What the thresholds of the panel's rule leave out is said; it is no matter of whose they are.
-          const said = m.codes.some((x) => /^threshold(sMixed|Zero|Colours|sRange)$/.test(x));
+          // What the panel's own thresholds leave out is said. A step that ends at 0 is there a little below it.
+          const said =
+            (panels && m.codes.includes('thresholdsMixed')) ||
+            (v < 0 && v > -1e-6 && m.codes.includes('thresholdZero'));
           if (here === 'ok' && trouble(want) && !said) bad.push(what());
           if (m.verdict !== 'exact' || there === null) continue;
           if (here !== want && !(here === null && want === 'ok')) bad.push(what());

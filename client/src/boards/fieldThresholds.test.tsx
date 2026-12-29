@@ -5,7 +5,12 @@
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, DataVisKind, FieldProps } from '../api/types';
 import type { FieldMapping } from '../engine/api';
+import { tileLines, tileTarget } from '../charts/StatTiles';
+import type { StatTile } from '../data/frames';
+import type { StatSpec } from '../engine/api';
 import { tileSpec, unjudgedText } from '../engine/canvas2d/gaugeTiles';
+import { themeColours } from '../engine/canvas2d/palette';
+import { groundOf } from '../engine/canvas2d/statGround';
 import { specThresholds } from '../engine/canvas2d/gaugeLayout';
 import { panelHealth } from '../pages/board/PanelFrame';
 import { fkey, instant, type InstantSpec } from '../test/categoryFixtures';
@@ -61,6 +66,8 @@ const steps = (value: number, more: Partial<Thresholds> = {}): Thresholds => ({
 });
 const percent = (value: number): Thresholds => steps(value, { mode: 'percent' });
 const own = (name: string, set: FieldProps) => ({ match: { by: 'name' as const, name }, set });
+const NONE = 'No thresholds';
+const WINDOW = { fromMs: 0, toMs: 1 };
 const TILES = ['stat', 'gauge', 'bullet'] as const;
 const JUDGED = [...TILES, 'bargauge'] as const;
 const vis = (kind: DataVisKind, more: Partial<Vis> = {}): Vis => ({
@@ -263,6 +270,18 @@ describe('thresholds in percent', () => {
   it.each(JUDGED)('%s: without limits nothing is judged, however the values are', (kind) => {
     const v = view(vis(kind, { unit: { id: 'bytes' }, thresholds: percent(1) }), [1, 1e9]);
     expect(states(v)).toEqual([null, null]);
+    // The panel asked for a judgement that can't be made (T22-032): said, with no health.
+    expect(panelHealth(v)).toBeNull();
+    if (kind !== 'stat') {
+      const spec = specOf(v);
+      expect([1, 2].map((i) => unjudgedText(spec, fkey(i)))).toEqual([NONE, NONE]);
+      expect(tileSpec(spec, fkey(1)).thresholds).toBeUndefined();
+      const rows =
+        v.kind === 'bargauge'
+          ? fitBargauge(v.model, { width: 640, height: 400 }, (s) => 6 * s.length).rows
+          : (v as FrameView).stat?.rows;
+      expect(rows?.rows.map((r) => r.cells[rows.columns.indexOf('state')])).toEqual([NONE, NONE]);
+    }
     // Where one field has limits, it alone.
     const w = view(
       vis(kind, {
@@ -273,5 +292,74 @@ describe('thresholds in percent', () => {
       [9, 9],
     );
     expect(states(w)).toEqual([null, 'failing']);
+    if (kind !== 'stat')
+      expect([1, 2].map((i) => unjudgedText(specOf(w), fkey(i)))).toEqual([NONE, null]);
+  });
+
+  it.each(['gauge', 'bullet', 'bargauge'] as const)(
+    '%s: a field’s own percents without limits are said too, a target stays',
+    (kind) => {
+      const v = view(
+        vis(kind, {
+          options: { sort: 'none', ...(kind === 'bullet' ? { target: 7 } : {}) },
+          fields: { overrides: [own('b', { thresholds: percent(50) })] },
+        }),
+        [9, 9],
+      );
+      const spec = specOf(v);
+      expect([1, 2].map((i) => unjudgedText(spec, fkey(i)))).toEqual([null, NONE]);
+      const b = tileSpec(spec, fkey(2));
+      if (b.kind === 'bullet') expect(b.target).toBe(7);
+    },
+  );
+
+  it('a stat’s tile without limits: no colour of its own, and it says why', () => {
+    const v = view(
+      vis('stat', {
+        unit: { id: 'bytes' },
+        thresholds: percent(50),
+        fields: {
+          defaults: {
+            mappings: [
+              { match: { kind: 'value', value: 3 }, colour: { role: 'series', index: 2 } },
+            ],
+          },
+          overrides: [
+            own('b', { min: 0, max: 10 }),
+            own('c', { colour: { mode: 'fixed', token: 'series-1' } }),
+          ],
+        },
+      }),
+      [9, 2, 9, 3, NaN],
+    ) as FrameView;
+    const c = themeColours('dark');
+    const spec = v.spec as StatSpec;
+    const grounds = marks(v).map((x) => {
+      const y = x as StatTile;
+      return groundOf(c, { ...spec, colourMode: 'background' }, y, false) !== null;
+    });
+    expect(states(v)).toEqual([null, 'ok', null, null, null]);
+    expect(grounds).toEqual([false, true, false, true, false]);
+    const text = marks(v).map((x) => tileLines(spec, x as StatTile, null).includes(NONE));
+    expect(text).toEqual([true, false, true, false, true]);
+    const rows = v.stat?.rows;
+    expect(rows?.rows[0]?.cells[rows.columns.indexOf('state')]).toBe(NONE);
+    expect(tileTarget(marks(v)[0] as StatTile, spec, WINDOW)).toMatchObject({
+      target: { unjudged: NONE },
+    });
+    // Those that nothing judges count for nothing in the header.
+    expect(panelHealth(v)).toBe('ok');
+  });
+
+  it('a stat can have states by thresholds of a field, and by percents of limits of any', () => {
+    const can = (more: Partial<Vis>) =>
+      ((view(vis('stat', more), [1, 1]) as FrameView).spec as StatSpec).states === true;
+    expect(can({})).toBe(false);
+    expect(can({ fields: { overrides: [own('b', { thresholds: steps(10) })] } })).toBe(true);
+    expect(
+      can({ thresholds: percent(50), fields: { overrides: [own('b', { min: 0, max: 10 })] } }),
+    ).toBe(true);
+    // Limits that come with the next edit move no tile then.
+    expect(can({ thresholds: percent(50) })).toBe(true);
   });
 });

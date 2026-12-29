@@ -184,6 +184,28 @@ describe('unit:column-format-editor', () => {
     });
   });
 
+  it('a step being typed on the column’s card holds no name up', async () => {
+    const steps = { direction: 'above', steps: [{ value: 80, state: 'failing', label: '' }] };
+    const { t } = await open({
+      kind: 'table',
+      fields: { overrides: [{ match: by('Last'), set: { thresholds: steps } }] },
+    } as Vis);
+    const d = await editorInEdit(t, 'Hosts');
+    const card = await within(d).findByRole('group', { name: 'Override 1: Last' });
+    await t.user.clear(await within(card).findByRole('textbox', { name: 'Value' }));
+    expect(within(card).getByText('Enter a number')).toBeVisible();
+    const preview = await waitFor(() => {
+      const el = d.querySelector<HTMLElement>('[data-panel-preview]');
+      if (el?.querySelector('[role="grid"]') == null) throw new Error('no grid yet');
+      return el;
+    });
+    const dialog = await fromMenu(t, preview, 'Last', 'Rename…');
+    await t.user.type(within(dialog).getByRole('textbox', { name: 'Display name' }), 'Load');
+    await waitFor(() => {
+      expect(headerNames(preview)).toContain('Load');
+    });
+  });
+
   it('the section speaks of columns, and offers a date', async () => {
     const { t } = await open();
     const d = await editorInEdit(t, 'Hosts');

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, FieldProps } from '../api/types';
 import { info } from '../test/fieldsSectionKit';
-import type { Thresholds } from '../vis/thresholds';
+import { inValues, stateOf, type Thresholds } from '../vis/thresholds';
 import { inMode, judgesOf, judgesOfAll, percentRange } from './fieldJudges';
 import { apartFrom } from './fieldsEditor';
 
@@ -75,6 +75,26 @@ describe('unit:field-judges', () => {
     expect(inMode(steps(400), true, 'limits')).toEqual(steps(400, 'percent'));
     expect(inMode(steps(80, 'percent'), false, 'order')).toEqual(steps(80));
     expect(inMode(steps(80, 'percent'), true, of)).toEqual(steps(80, 'percent'));
+  });
+
+  it('the switch moves no step: a value at it keeps its state, and the numbers come back', () => {
+    for (const [min, max] of [
+      [0, 3],
+      [0, 7],
+      [0, 600],
+      [1, 8],
+      [0, 86400],
+      [-7, 11],
+    ] as const)
+      for (let v = min; v <= Math.min(max, 700); v++)
+        for (const direction of ['above', 'below'] as const) {
+          const values = { ...steps(v), direction };
+          const percent = inMode(values, true, { min, max });
+          const what = `${String(v)} of ${String(min)} to ${String(max)}, ${direction}`;
+          expect(inValues(percent, { min, max }), what).toEqual(values);
+          expect(stateOf(inValues(percent, { min, max }), v), what).toBe('failing');
+          expect(inMode(percent, false, { min, max }), what).toEqual(values);
+        }
   });
 
   it('every whole percent comes back as it was', () => {
