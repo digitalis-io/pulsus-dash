@@ -2,10 +2,10 @@
  * unit:mappings-editor (#423; VIZ-141, VIZ-144, VIZ-067, T28-005, T28 §4.2): the editor of value mappings, by its
  * keys: one field says what matches, the row that waits becomes a mapping, and a list says where it would mislead.
  */
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FieldMapping } from '../../api/types';
 import { MappingsField, type MappingsFieldProps } from './MappingsField';
 
@@ -179,6 +179,36 @@ describe('mappings by hand', () => {
     expect(m.last()).toEqual([DOWN, UP, DOWN]);
     for (const n of [3, 2, 1]) await menu(n, 'Remove', undo);
     expect(m.last()).toBeUndefined();
+  });
+
+  it('a menu that is opened before the focus comes stays open', async () => {
+    const m = mount([DOWN, UP]);
+    const waiting: FrameRequestCallback[] = [];
+    await m.user.click(screen.getByRole('button', { name: 'Mapping 1 menu' }));
+    const item = await screen.findByRole('menuitem', { name: 'Duplicate' });
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((f) => {
+      waiting.push(f);
+      return waiting.length;
+    });
+    try {
+      await m.user.click(item);
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBeNull();
+      });
+      frame.mockRestore();
+      await m.user.click(screen.getByRole('button', { name: 'Mapping 3 menu' }));
+      const opened = await screen.findByRole('menu');
+      act(() => {
+        for (const f of waiting) f(0);
+      });
+      await act(async () => {
+        await new Promise((done) => setTimeout(done, 30));
+      });
+      expect(opened).toBeInTheDocument();
+      expect(opened.contains(document.activeElement)).toBe(true);
+    } finally {
+      frame.mockRestore();
+    }
   });
 
   it('Up / down: both at once, on an empty list only', async () => {

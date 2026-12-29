@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, FieldProps } from '../api/types';
 import { info } from '../test/fieldsSectionKit';
 import { inValues, stateOf, type Thresholds } from '../vis/thresholds';
-import { inMode, judgesOf, judgesOfAll, percentRange } from './fieldJudges';
+import { inMode, judgesOf, judgesOfAll, percentRange, unsayable } from './fieldJudges';
 import { apartFrom } from './fieldsEditor';
 
 type Vis = DataPanelSpec['vis'];
@@ -105,6 +105,22 @@ describe('unit:field-judges', () => {
       [0, 98.338, 89.412],
     ] as const)
       expect(inMode(inMode(steps(v), true, { min, max }), false, { min, max })).toEqual(steps(v));
+  });
+
+  it('a step that no percent says stays, and all of them stay values', () => {
+    // "Red below 275" of an imported board: the largest number under it.
+    const below = {
+      direction: 'below' as const,
+      steps: [
+        { value: 274.99999999999994, state: 'failing' as const, label: '< 275' },
+        { value: 300, state: 'watch' as const, label: '' },
+      ],
+    };
+    for (const max of [500, 275, 1000]) expect(inMode(below, true, { min: 0, max })).toBe(below);
+    expect(unsayable(below, { min: 0, max: 500 })).toBe(274.99999999999994);
+    expect(unsayable(steps(400), { min: 0, max: 500 })).toBeNull();
+    // A number that is being typed holds nothing up.
+    expect(inMode(steps(NaN), true, { min: 0, max: 500 }).mode).toBe('percent');
   });
 
   it('every whole percent comes back as it was', () => {

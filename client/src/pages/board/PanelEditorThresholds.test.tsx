@@ -229,6 +229,30 @@ describe('thresholds in percent (#422, T28-003)', () => {
     expect(box.getAllByText('Use a percent from 0 to 100')).toHaveLength(2);
   });
 
+  it('a step that no percent says keeps the values, and says why', async () => {
+    const steps = [{ value: 274.99999999999994, state: 'failing' as const, label: '< 275' }];
+    const e = await editor({
+      kind: 'gauge',
+      thresholds: { direction: 'below', steps },
+      options: { min: 0, max: 500 },
+    });
+    const box = within(e.d.querySelector<HTMLElement>('[data-thresholds]') as HTMLElement);
+    await e.t.user.click(box.getByRole('radio', { name: 'Percent' }));
+    expect(
+      await box.findByText(
+        '274.99999999999994 has more digits than a percent can say, so the steps stay values.',
+      ),
+    ).toBeVisible();
+    expect(box.getByRole('radio', { name: 'Values' })).toBeChecked();
+    const value = await box.findByRole('textbox', { name: 'Value' });
+    expect(value).toHaveValue('274.99999999999994');
+    await e.t.user.clear(value);
+    await e.t.user.type(value, '275');
+    expect(box.queryByText(/more digits/)).toBeNull();
+    await e.t.user.click(box.getByRole('radio', { name: 'Percent' }));
+    expect(await box.findByRole('textbox', { name: 'Percent' })).toHaveValue('55');
+  });
+
   it('a step that is outside Min and Max says so', async () => {
     const e = await editor(gauge({ options: { min: 0, max: 2000 } }));
     const box = within(e.d.querySelector<HTMLElement>('[data-thresholds]') as HTMLElement);

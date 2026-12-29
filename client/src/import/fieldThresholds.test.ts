@@ -364,6 +364,23 @@ describe('thresholds of an override', () => {
     }
   });
 
+  it('one that nobody can place changes nothing where it says the panel’s limits', async () => {
+    const nowhere = (properties: Json): Json => ({
+      ...over('', properties),
+      matcher: { id: 'byValue', options: {} },
+    });
+    const d = { min: 0, max: 100, thresholds: share(G, [80, 'red']) };
+    const at = async (...overrides: Json[]) => {
+      const m = await made(panel('gauge', d, ...overrides));
+      return ['a', 'b'].map((x) => shown(m.vis, x, 5));
+    };
+    expect(await at(nowhere({ min: 0, max: 100 }))).toEqual(['ok', 'ok']);
+    expect(await at(nowhere({ max: 100 }), over('b', { max: 50 }))).toEqual(['ok', 'ok']);
+    expect(await at(nowhere({ max: 5 }))).toEqual(['unknown', 'unknown']);
+    // It takes limits of its own away from a field.
+    expect(await at(over('b', { max: 500 }), nowhere({ max: 100 }))).toContain('unknown');
+  });
+
   it('a mapping that is lost is Unknown by the thresholds of its own field', async () => {
     // The pattern of numbers has no place: its values are Unknown wherever some thresholds call them healthy.
     const mappings = [{ type: 'range', options: { from: 'odd', to: 5, result: { color: 'red' } } }];
@@ -379,19 +396,35 @@ describe('thresholds of an override', () => {
   });
 });
 
+/** The state that `v` shows in the column `name` of a table. */
+function shownIn(vis: Vis, name: string, v: number) {
+  const info: FieldInfo = {
+    key: name,
+    shownName: name,
+    labelText: name,
+    labels: {},
+    type: 'number',
+    source: { ref: 'A', rateApplied: false },
+  };
+  return shown(vis, name, v, resolveFields(vis, 'table', [info])[0]);
+}
+
+const tableOf = (refs: readonly string[], defaults: Json, ...overrides: Json[]): Json => ({
+  ...panel('table', defaults, ...overrides),
+  targets: refs.map((refId) => ({
+    refId,
+    expr: `sum by (a) (${refId})`,
+    format: 'table',
+    instant: true,
+  })),
+  transformations: refs.length > 1 ? [{ id: 'merge', options: {} }] : [],
+});
+const table = (defaults: Json, ...overrides: Json[]): Json =>
+  tableOf(['A', 'B'], defaults, ...overrides);
+
 describe('thresholds of a table’s columns', () => {
   const steps = abs(G, [80, 'red']);
   const cell = { 'custom.cellOptions': { type: 'color-text' } };
-  const table = (defaults: Json, ...overrides: Json[]): Json => ({
-    ...panel('table', defaults, ...overrides),
-    targets: ['A', 'B'].map((refId) => ({
-      refId,
-      expr: `sum by (a) (${refId})`,
-      format: 'table',
-      instant: true,
-    })),
-    transformations: [{ id: 'merge', options: {} }],
-  });
 
   it('a column has its own, and others none', async () => {
     const m = await made(
@@ -416,19 +449,7 @@ describe('thresholds of a table’s columns', () => {
         ),
       );
       expect(m.codes).toContain('thresholdsMixed');
-      const info: FieldInfo = {
-        key: 'Value #A',
-        shownName: 'Value #A',
-        labelText: 'Value #A',
-        labels: {},
-        type: 'number',
-        source: { ref: 'A', rateApplied: false },
-      };
-      const [f] = resolveFields(m.vis, 'table', [info]);
-      const at = (v: number) => {
-        const by = stateOf(stepsInForce(m.vis, f), v);
-        return (lookOf(mappingOf(v, f?.mappings), by) ?? { state: by }).state;
-      };
+      const at = (v: number) => shownIn(m.vis, 'Value #A', v);
       expect([5, 7, 50, 80].map(at)).toEqual(['unknown', 'unknown', 'ok', 'failing']);
       // The other column isn't judged.
       expect(JSON.stringify(m.vis.fields?.defaults ?? {})).not.toContain('unknown');
@@ -457,6 +478,37 @@ describe('thresholds of a table’s columns', () => {
       ),
     );
     expect(setOf(m)).toEqual({ thresholds: above(250) });
+  });
+
+  it('the table’s percents are of each column’s own limits', async () => {
+    const all = { custom: { cellOptions: { type: 'color-text' } }, min: 0, max: 200 };
+    const red = { ...all, thresholds: share(G, [80, 'red']) };
+    const at = (m: Made, name: string, ...vs: number[]) => vs.map((v) => shownIn(m.vis, name, v));
+    const two = await made(table(red, over('Value #B', { max: 50 })));
+    expect(at(two, 'Value #A', 100, 160)).toEqual(['ok', 'failing']);
+    expect(at(two, 'Value #B', 39, 40, 100)).toEqual(['ok', 'failing', 'failing']);
+    const one = await made(tableOf(['A'], red, over('Value', { max: 50 })));
+    expect(at(one, 'Value', 39, 40, 100)).toEqual(['ok', 'failing', 'failing']);
+    // Without limits a unit in percent has some, and the other column none: not judged, and said.
+    const unit = await made(
+      table(
+        { custom: all.custom, unit: 'bytes', thresholds: share(G, [80, 'red']) },
+        over('Value #B', { unit: 'percent' }),
+      ),
+    );
+    expect(at(unit, 'Value #A', 90)).toEqual([null]);
+    expect(at(unit, 'Value #B', 79, 80)).toEqual(['ok', 'failing']);
+    expect([unit.verdict, unit.codes.includes('thresholdsDropped')]).toEqual([
+      'approximated',
+      true,
+    ]);
+    // Limits that say the same, or steps that are values, leave the table's.
+    const same = await made(table(red, over('Value #B', { max: 200 })));
+    expect([same.vis.thresholds, JSON.stringify(same.vis.fields ?? {}).includes('thresh')]).toEqual(
+      [above(160), false],
+    );
+    const values = await made(table({ ...all, thresholds: steps }, over('Value #B', { max: 50 })));
+    expect(values.vis.thresholds).toEqual(above(80));
   });
 
   it('those of a label stay a note', async () => {
@@ -663,3 +715,84 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
   expect(exact).toBeGreaterThan(500);
   expect(own).toBeGreaterThan(1500);
 }, 120_000);
+
+it('2,000 random tables: no value of any column looks healthier than there, and an exact one is the same', async () => {
+  const rnd = randomInts(4222);
+  const one = <T>(xs: readonly T[]): T => xs[rnd(xs.length)] as T;
+  const steps = (): Field => ({
+    thresholds: {
+      mode: rnd(4) > 0 ? 'percentage' : 'absolute',
+      steps: [
+        { value: null, color: rnd(6) === 0 ? 'red' : 'green' },
+        ...Array.from({ length: 1 + rnd(2) }, (_, i) => ({
+          value: 10 + 40 * i + 10 * rnd(5),
+          color: one(['green', 'orange', 'red', 'red']),
+        })),
+      ],
+    },
+  });
+  const limits = (few: number): Field => ({
+    ...(rnd(few) === 0 ? { unit: one(['percent', 'percentunit', 'decbytes', 's']) } : {}),
+    ...(rnd(few) === 0 ? { min: one([-50, 0, 0, 50]) } : {}),
+    ...(rnd(few) === 0 ? { max: one([1, 20, 100, 200, 1000]) } : {}),
+  });
+  const cases = Array.from({ length: 2000 }, () => {
+    const refs = rnd(3) === 0 ? ['A'] : ['A', 'B'];
+    const names = refs.length === 1 ? ['Value'] : ['Value #A', 'Value #B'];
+    return {
+      refs,
+      names,
+      defaults: {
+        ...limits(3),
+        ...(rnd(2) === 0 ? { min: 0, max: one([20, 100, 200]) } : {}),
+        ...steps(),
+      },
+      sets: names.map(() => ({ ...limits(3), ...(rnd(5) === 0 ? steps() : {}) })),
+    };
+  });
+  const custom = { cellOptions: { type: 'color-text' } };
+  const bad: string[] = [];
+  let exact = 0;
+  for (let i = 0; i < cases.length; i += 200) {
+    const part = cases.slice(i, i + 200);
+    const got = await madeAll(
+      part.map((c) =>
+        tableOf(
+          c.refs,
+          { ...c.defaults, custom },
+          ...c.names.map((name, k) => over(name, { ...c.sets[k] })),
+        ),
+      ),
+    );
+    part.forEach((c, k) => {
+      const m = got[k];
+      if (m === undefined) throw new Error('no table');
+      if (m.verdict === 'exact') exact += 1;
+      c.names.forEach((name, n) => {
+        const f = { ...c.defaults, ...c.sets[n] };
+        for (const e of [0, 0.4, 0.8, 5, 10, 16, 20, 40, 50, 80, 100, 160, 200, 500, 800, 1000])
+          for (const v of [e, justBelow(e), justAbove(e)]) {
+            const there = sourceColour(f, v);
+            const want = there === null ? null : colourState(there).state;
+            const here = shownIn(m.vis, name, v);
+            // What the table's own steps leave out is said.
+            const said =
+              (m.vis.thresholds !== undefined && m.codes.includes('thresholdsMixed')) ||
+              (v < 0 && v > -1e-6 && m.codes.includes('thresholdZero'));
+            const healthier = here === 'ok' && want !== null && want !== 'ok' && !said;
+            const other =
+              m.verdict === 'exact' &&
+              there !== null &&
+              here !== want &&
+              !(here === null && want === 'ok');
+            if (healthier || other)
+              bad.push(
+                `${JSON.stringify(c)}\n${name} at ${String(v)}: ${String(here)}, not ${String(want)}\n${JSON.stringify(m.vis)}\n${m.codes.join()}`,
+              );
+          }
+      });
+    });
+  }
+  expect([...bad].sort((a, b) => a.length - b.length)[0]).toBeUndefined();
+  expect(exact).toBeGreaterThan(300);
+}, 60_000);

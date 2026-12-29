@@ -84,6 +84,9 @@ function percentFor(v: number, { min, max }: ValueRange): number {
   return p;
 }
 
+/** The first step of `t` whose value no percent of `of` says; null where each has one. */
+export const unsayable = (_t: Thresholds, _of: PercentRange): number | null => null;
+
 /** `t` in percent, or in values, with its numbers converted where the limits are known; else as they are. */
 export function inMode(t: Thresholds, percent: boolean, of: PercentRange): Thresholds {
   const { direction, steps } = t;
