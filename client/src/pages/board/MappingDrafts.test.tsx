@@ -233,4 +233,35 @@ describe('unit:mapping-drafts', () => {
     await m.user.click(await screen.findByRole('menuitem', { name: 'Mappings' }));
     expect(within(cardOf(m.d)).getByRole('textbox', { name: 'When' })).toHaveValue('');
   });
+
+  it('a removed card takes what is typed on it along: Undo brings it back, a new card of its name has none', async () => {
+    const m = await open();
+    // The first series that no card has: the same one each time.
+    const add = async (): Promise<string> => {
+      await m.user.click(within(m.d).getByRole('button', { name: 'Add override' }));
+      await m.user.click(within(cardOf(m.d)).getByRole('button', { name: 'Add property' }));
+      await m.user.click(await screen.findByRole('menuitem', { name: 'Mappings' }));
+      return within(cardOf(m.d)).getByRole<HTMLInputElement>('combobox', { name: 'Name' }).value;
+    };
+    const name = await add();
+    await typeOn(m, '1');
+    await typeOn(m, '5 to 1');
+    const remove = async (): Promise<void> => {
+      await m.user.click(within(cardOf(m.d)).getByRole('button', { name: 'Override 1 menu' }));
+      await m.user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBeNull();
+      });
+    };
+    const whens = (): string[] =>
+      within(cardOf(m.d))
+        .getAllByRole('textbox', { name: 'When' })
+        .map((x) => (x as HTMLInputElement).value);
+    await remove();
+    await m.user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(whens()).toEqual(['1', '5 to 1']);
+    await remove();
+    expect(await add()).toBe(name);
+    expect(whens()).toEqual(['']);
+  });
 });

@@ -38,7 +38,7 @@ import {
   rowIssue,
   rowsOf,
   sameList,
-  withEmpty,
+  settleRows,
   type MappingRow,
   type RowIssue,
 } from '../../boards/mappingRows';
@@ -59,7 +59,7 @@ import { textLooks } from '../../vis/table/textMappings';
 import type { Thresholds } from '../../vis/thresholds';
 import { MAX_MAPPING_TEXT, MAX_MAPPINGS } from '../../vis/valueMappings';
 import { useRevealedRows } from './afterFirstFrame';
-import { MappingDraftsContext } from './mappingDrafts';
+import { MappingDraftsContext, type Owner } from './mappingDrafts';
 import { MappingColour, mappingColourName } from './MappingColour';
 import styles from './MappingsField.module.css';
 
@@ -86,6 +86,8 @@ export interface MappingsFieldProps {
   readonly readOnly: boolean;
   /** The next list, `typing` when it came from a keystroke in a text field; undefined: none of its own. */
   readonly onChange: (next: readonly FieldMapping[] | undefined, typing: boolean) => void;
+  /** Whose they are, by which what is typed is held (`mappingDrafts.ts`). */
+  readonly owner: Owner;
   /** It is asked about what is typed (`mappingDrafts.ts`): the part it is in opens. */
   readonly onAsked?: () => void;
 }
@@ -155,7 +157,7 @@ function refusalText(when: string, holds: Holds): string {
   }
 }
 
-function issueText(issue: RowIssue | 'full', r: MappingRow, holds: Holds): string {
+function issueText(issue: RowIssue | 'full' | 'waits', r: MappingRow, holds: Holds): string {
   const was = r.stored;
   switch (issue) {
     case 'when':
@@ -175,6 +177,7 @@ function issueText(issue: RowIssue | 'full', r: MappingRow, holds: Holds): strin
       return tp('mappings.bad.full', { n: MAX_MAPPINGS });
     case 'texts':
     case 'ranges':
+    case 'waits':
       return tp(`mappings.bad.${issue}`);
   }
 }
@@ -214,8 +217,10 @@ const Row = memo(function Row(p: RowProps): JSX.Element {
   const newer = stored !== null && isNewer(stored);
   const lacks = rowIssue(row, holds);
   const issue =
-    lacks === null && stored === null && row.when !== '' && p.count >= MAX_MAPPINGS
-      ? 'full'
+    lacks === null && stored === null && row.when !== ''
+      ? p.count >= MAX_MAPPINGS
+        ? 'full'
+        : 'waits'
       : lacks;
   const waits =
     (issue === 'when' && focus === 'when' && !pressed) || (issue === 'nothing' && focus !== null);
@@ -245,7 +250,7 @@ const Row = memo(function Row(p: RowProps): JSX.Element {
     // Not the form's Enter.
     e.preventDefault();
     e.stopPropagation();
-    if (partOf(from) !== 'when') p.onNext(row.id);
+    if (partOf(from) !== 'when' || issue === 'waits') p.onNext(row.id);
     else if (issue === 'when') setPressed(true);
     else e.currentTarget.querySelector<HTMLElement>('[data-part="map-show"]')?.focus();
   };
@@ -378,7 +383,12 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
   const { value, holds, kind, at, readOnly, inherited, onAsked } = p;
   const root = useRef<HTMLDivElement>(null);
   const offId = useId();
-  const [rows, setRows] = useState(() => rowsOf(value));
+  const drafts = useContext(MappingDraftsContext);
+  const { id: ownerId, about: ownerOf } = p.owner;
+  const [rows, setRows] = useState(() => {
+    const kept = drafts?.kept({ id: ownerId, about: ownerOf }) ?? null;
+    return kept === null ? rowsOf(value) : reconcileRows(kept, value);
+  });
   const [seen, setSeen] = useState(value);
   if (!Object.is(seen, value)) {
     setSeen(value);
@@ -400,7 +410,6 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
     target.current = { sel: `[data-mapping="${String(id)}"] [data-part="map-${part}"]`, later };
   }, []);
   // What is typed and not stored: the window asks about it before it closes.
-  const drafts = useContext(MappingDraftsContext);
   const report = drafts?.report;
   const id = useId();
   const draft = readOnly ? undefined : rows.find((r) => isDraftRow(r, holds));
@@ -414,6 +423,18 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
       report?.(id, null);
     },
     [report, id],
+  );
+  // Held above the sections: another visualisation builds this anew, or has no mappings for a while.
+  const keep = drafts?.keep;
+  const leave = drafts?.leave;
+  useEffect(() => {
+    keep?.({ id: ownerId, about: ownerOf }, typed === null ? null : rows);
+  }, [keep, ownerId, ownerOf, typed, rows]);
+  useEffect(
+    () => () => {
+      leave?.({ id: ownerId, about: ownerOf });
+    },
+    [leave, ownerId, ownerOf],
   );
   const question = drafts?.asked ?? null;
   const asked = typed !== null && question?.typed.get(id) === typed;
@@ -456,7 +477,7 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
   }, []);
 
   const commit = (next: readonly MappingRow[], typing: boolean): void => {
-    const full = withEmpty(next, holds);
+    const full = settleRows(next, holds);
     setRows(full);
     const list = listOf(full);
     if (sameList(list, value)) return;
@@ -477,12 +498,12 @@ export function MappingsField(p: MappingsFieldProps): JSX.Element {
   }, []);
   const onNext = useCallback(
     (id: number): void => {
-      const { rows: all } = latest.current;
+      const { rows: all, commit: store } = latest.current;
       const next = all[all.findIndex((r) => r.id === id) + 1];
-      if (next === undefined) return;
-      focusOn(next.id, 'when');
-      // Nothing changes: the effect needs a render.
-      setRows([...all]);
+      if (next !== undefined) focusOn(next.id, 'when');
+      // A row that waits and is valid is stored now; else nothing changes, and the effect needs a render.
+      if (next === undefined) store(all, false);
+      else setRows([...all]);
     },
     [focusOn],
   );

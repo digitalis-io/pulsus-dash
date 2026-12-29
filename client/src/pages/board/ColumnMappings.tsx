@@ -25,6 +25,8 @@ export interface ColumnMappingsProps {
   readonly onCommit: (id: FieldPropId, v: unknown, typing: boolean) => void;
 }
 
+const COLUMN = { id: 'column', about: 'column' };
+
 export function ColumnMappings(p: ColumnMappingsProps): JSX.Element {
   const { vis, column, own, model, errorOf, readOnly, onCommit } = p;
   const root = useRef<HTMLDivElement>(null);
@@ -52,6 +54,7 @@ export function ColumnMappings(p: ColumnMappingsProps): JSX.Element {
       <MappingsField
         kind="table"
         at="column"
+        owner={COLUMN}
         value={own.mappings}
         holds={number ? 'numbers' : 'texts'}
         inherited={inherited}

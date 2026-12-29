@@ -100,21 +100,32 @@ export function editRow(
 
 /**
  * `rows` with a waiting one at the end while there is room for its mapping, and never more than 32 that store something:
- * the last row waits then with what is typed in it, or goes when it is empty.
+ * the last row waits then with what is typed in it, or goes when it is empty. A row that waits is never stored here.
  */
-export function withEmpty(
-  rows: readonly MappingRow[],
-  holds: Holds = 'both',
-): readonly MappingRow[] {
+export function withEmpty(rows: readonly MappingRow[]): readonly MappingRow[] {
   const last = rows.at(-1);
   if (last === undefined) return [newRow(null)];
   const before = rows.slice(0, -1);
-  const full = listOf(before).length >= MAX_MAPPINGS;
-  if (full) return isBlank(last) ? before : [...before, { ...last, stored: null }];
-  const now = last.stored === null && !isBlank(last) ? settled(last, holds) : last;
-  if (now.stored === null) return now === last ? rows : [...before, now];
-  const all = now === last ? rows : [...before, now];
-  return listOf(all).length >= MAX_MAPPINGS ? all : [...all, newRow(null)];
+  if (listOf(before).length >= MAX_MAPPINGS) {
+    if (isBlank(last)) return before;
+    return last.stored === null ? rows : [...before, { ...last, stored: null }];
+  }
+  return last.stored === null || listOf(rows).length >= MAX_MAPPINGS
+    ? rows
+    : [...rows, newRow(null)];
+}
+
+/**
+ * `rows` after an edit, for values that are `holds`: `withEmpty`, and a waiting row that is valid and has room now makes
+ * its mapping. Whoever calls it stores what comes of it.
+ */
+export function settleRows(rows: readonly MappingRow[], holds: Holds): readonly MappingRow[] {
+  const next = withEmpty(rows);
+  const last = next.at(-1);
+  if (last === undefined || last.stored !== null || isBlank(last)) return next;
+  if (listOf(next).length >= MAX_MAPPINGS) return next;
+  const now = settled(last, holds);
+  return now === last ? next : withEmpty([...next.slice(0, -1), now]);
 }
 
 export const rowsOf = (list: readonly FieldMapping[] | undefined): readonly MappingRow[] =>
@@ -138,17 +149,23 @@ export const sameList = (
   b: readonly FieldMapping[] | undefined,
 ): boolean => a === b || canonicalJson(a ?? []) === canonicalJson(b ?? []);
 
-/** The rows of `list`: `rows` themselves while they store it, else new ones, with the row that waits kept. */
+/**
+ * The rows of `list`, which has changed from outside: `rows` themselves while they store it; else each row whose mapping
+ * is still there, with what is typed in it, new ones for the others, and the row that waits, as it is.
+ */
 export function reconcileRows(
   rows: readonly MappingRow[],
   list: readonly FieldMapping[] | undefined,
 ): readonly MappingRow[] {
   if (sameList(listOf(rows), list)) return rows;
+  const left = rows.flatMap((r) =>
+    r.stored === null ? [] : [{ row: r, key: canonicalJson(r.stored) }],
+  );
+  const next = (list ?? []).map((m) => {
+    const key = canonicalJson(m);
+    const at = left.findIndex((x) => x.key === key);
+    return at < 0 ? newRow(m) : (left.splice(at, 1)[0]?.row ?? newRow(m));
+  });
   const last = rows.at(-1);
-  const waits = last !== undefined && last.stored === null && last.when + last.show !== '';
-  return withEmpty([...(list ?? []).map(newRow), ...(waits ? [last] : [])]);
+  return withEmpty([...next, ...(last?.stored === null && !isBlank(last) ? [last] : [])]);
 }
-
-/** Stub. */
-export const settleRows = (rows: readonly MappingRow[], holds: Holds): readonly MappingRow[] =>
-  withEmpty(rows, holds);

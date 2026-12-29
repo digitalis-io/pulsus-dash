@@ -139,9 +139,11 @@ export function sameOverrides(a: readonly FieldOverride[], b: readonly FieldOver
   return a.length === b.length && a.every((o, i) => key(o) === key(b[i] ?? o));
 }
 
+const withId = (id: number | undefined): Partial<FieldCard> => (id === undefined ? {} : { id });
+
 /**
  * The cards of the stored `overrides`: `cards` itself while it stores them; else (a kind change, a
- * discard) one new card per override, with every draft of `cards` kept at its place.
+ * discard) one card per override, with every draft of `cards` kept at its place.
  */
 export function reconcile(
   cards: readonly FieldCard[],
@@ -149,8 +151,15 @@ export function reconcile(
 ): readonly FieldCard[] {
   const stored = overrides ?? [];
   if (sameOverrides(overridesOf(cards), stored)) return cards;
+  // An override that is still there keeps its card's identity, and so what is typed on it.
+  const before = cards.filter((c) => !isDraft(c));
+  const idOf = (match: FieldMatcher): number | undefined => {
+    const at = before.findIndex((c) => canonicalJson(c.valid) === canonicalJson(match));
+    return at < 0 ? undefined : before.splice(at, 1)[0]?.id;
+  };
   const next = stored.map(({ match, set, ...other }): FieldCard => ({
     ...newCard(match, match),
+    ...withId(idOf(match)),
     set,
     ...(Object.keys(other).length === 0 ? {} : { other }),
   }));

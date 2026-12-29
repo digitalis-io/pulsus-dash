@@ -33,6 +33,7 @@ function mount(list: readonly FieldMapping[] | undefined, o: Partial<MappingsFie
       <MappingsField
         kind="stat"
         at="panel"
+        owner={{ id: 'panel', about: 'panel' }}
         holds="numbers"
         inherited={false}
         reads={null}

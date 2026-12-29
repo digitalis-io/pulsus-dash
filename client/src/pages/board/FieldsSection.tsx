@@ -14,6 +14,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -57,6 +58,7 @@ import {
 import { valuesNow, type FieldValues } from '../../boards/fieldValues';
 import { holdsOf, mapsElsewhere, readsOf, showsMean } from '../../boards/mappingNotes';
 import { seriesColourIndex } from '../../engine/canvas2d/seriesColour';
+import { canonicalJson } from '../../boards/spec';
 import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
 import { usePoliteAnnouncer } from '../../kit/announce';
@@ -79,6 +81,7 @@ import styles from './FieldsSection.module.css';
 import { hasStates } from '../../vis/mappedLooks';
 import { colourNote } from './colourNote';
 import { PropControl, propName, usePropEdits } from './FieldControls';
+import { MappingDraftsContext, type Owner } from './mappingDrafts';
 import { MappingsField } from './MappingsField';
 import { TextControl } from './StyleFields';
 import { OwnStyle } from './OwnStyle';
@@ -283,6 +286,12 @@ function MatchValue(p: {
 /** What an action does to the card list, and where the focus goes. */
 type CardAction = 'up' | 'down' | 'duplicate' | 'remove';
 
+/** Whose mappings a card's are: another card of the same matcher takes over what was typed on it. */
+const ownerOf = (c: FieldCard): Owner => ({
+  id: String(c.id),
+  about: canonicalJson(c.valid ?? c.match),
+});
+
 function Card(p: {
   readonly card: FieldCard;
   readonly index: number;
@@ -349,6 +358,8 @@ function Card(p: {
         : (p.scales.own?.[only.key]?.scale ?? p.scales.all);
   const { values } = p;
   const holds = holdsOf(vis.kind, matched ?? []);
+  const drafts = useContext(MappingDraftsContext);
+  const owner = ownerOf(card);
   const number = matched?.find((f) => f.type === 'number');
   const now = useMemo(
     () => (matched === null ? [] : valuesNow(values, new Set(matched.map((f) => f.key)))),
@@ -530,6 +541,8 @@ function Card(p: {
               className={cx(styles['styleDrop'])}
               isDisabled={readOnly}
               onPress={() => {
+                // What is typed goes with the property.
+                drafts?.keep(owner, null);
                 edits.remove('mappings');
                 p.onFocus(card.id, 'add');
               }}
@@ -538,6 +551,7 @@ function Card(p: {
           <MappingsField
             kind={vis.kind}
             at="card"
+            owner={owner}
             value={card.set.mappings}
             holds={holds}
             inherited={p.mappedBefore}
@@ -651,6 +665,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
   const headerId = useId();
   const allId = useId();
   const root = useRef<HTMLElement>(null);
+  const drafts = useContext(MappingDraftsContext);
   const [open, setOpen] = useState(true);
   const unfold = useCallback((): void => {
     setOpen(true);
@@ -804,6 +819,8 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     const card = cards[i];
     if (card === undefined) return;
     if (action === 'remove') {
+      // Only Undo brings back what is typed for its mappings, no other card of its name.
+      drafts?.onlyFor(String(card.id));
       // What its kind refuses goes with the card, and comes back with it.
       const place = isDraft(card) ? null : storedIds(cards.slice(0, i)).length;
       const { held, part } = takeHeld(p.held, place, card.id);

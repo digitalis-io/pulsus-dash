@@ -148,14 +148,15 @@
   opacity: 1;
 }
 
-/* No room for all in one line: the states on one, the other colours, the name and the reading on the next. */
+/* No room for all in one line: the states on one, the other colours, the name and the reading,
+   cut where it is too long, on the next. */
 @container (max-width: 340px) {
   .set:first-child {
     flex-basis: 100%;
   }
 
   .reading {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     text-align: start;
     opacity: 1;
   }
@@ -179,7 +180,7 @@
     }
 
     .reading {
-      flex: 1 1 auto;
+      flex: 1 1 0;
       text-align: start;
       opacity: 1;
     }

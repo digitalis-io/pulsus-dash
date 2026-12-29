@@ -1488,7 +1488,8 @@ colour. On an empty list **Up / down** makes both rows at once: `1` is UP and OK
 - **In a column of labels** every value is a text, so a range takes nothing there and is refused: write `"5-10"` in quotes for that text, or a pattern such as `/5\d\d/` for all codes from 500.
   `200` takes the cell `200`, and `007` the cell `007`. Where numbers count, write `7`, without zeros in front.
 - What isn't valid says why when you leave the field, and the row keeps what it had. A panel, an override and a column have up to 32 mappings each.
-- **Something typed and not finished** isn't lost without a word: **Done** or Escape stays open once, goes to the field and says what it lacks; close again to drop it. Folding a section keeps it.
+- **Something typed and not finished** isn't lost without a word: **Done** or Escape stays open once, goes to the field and says what it lacks; close again to drop it. Folding a section keeps it, and so does choosing another
+  visualisation: under one without mappings it waits, isn't asked about, and is there again when you change back.
 
 The editor also says where a list may mislead: a row that an earlier one makes useless, a row that shows as healthy what your thresholds call failing, numbers between 0
 and 1 that a mean can have, and a gap between two ranges.

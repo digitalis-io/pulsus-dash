@@ -174,6 +174,7 @@ export const panelMessages = {
   'mappings.bad.zerosText': 'For the text, "{text}".',
   'mappings.bad.full': 'There are {n} mappings already. Remove one to store this.',
   'mappings.bad.ranges': 'This column has texts. A range takes nothing here.',
+  'mappings.bad.waits': 'Not stored yet. Press Enter to store it.',
   'mappings.closing': 'Close again to drop it.',
   'mappings.bad.nothing': 'Give it a text or a colour.',
   'mappings.bad.long': 'Use at most {n} characters.',

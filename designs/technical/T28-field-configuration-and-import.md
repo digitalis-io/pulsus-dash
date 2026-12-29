@@ -227,7 +227,7 @@ matcher and the properties take one column.
 card, and **Values…** in a table column's menu, all one component. One row for each: **When**, one field that takes a number, a range (`1 to 5`, `1 to <5`,
 `>= 80`) and, where values can be texts, a text, a `/pattern/` or `""`; no menu of kinds, and what may have been meant as a number or a range and is neither MUST be refused, not
 taken for a text; where all values are texts a range takes nothing and MUST be refused, and `007` is a text. **Show**, the text. Then the colours in one tab stop: none, the states by their glyphs, the worst first, and the five series colours, with the choice's name. One empty row always
-waits, but at 32. What is typed and not stored is a draft: closing the window with one asks once, and folding keeps it. "0 is DOWN in red" takes under ten keys. Enter goes on, `Alt+↑/↓` moves, Remove leaves an Undo. The preview's values of now make rows, **as the full
+waits, but at 32. What is typed and not stored is a draft: closing the window with one asks once; folding keeps it, and so does another visualisation. It MUST NOT become a mapping by a change from outside. "0 is DOWN in red" takes under ten keys. Enter goes on, `Alt+↑/↓` moves, Remove leaves an Undo. The preview's values of now make rows, **as the full
 numbers** where their text is rounded. The section says which row is never reached, where a row calls healthy what a threshold calls bad and no row before takes, which numbers a mean can have between two
 mapped ones, a hole between two ranges, that a line shows no colour and a gauge no series colour, and on a table which mappings go for which columns.
 

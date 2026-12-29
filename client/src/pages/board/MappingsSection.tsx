@@ -28,6 +28,8 @@ export interface MappingsSectionProps {
   readonly onVis: (next: Vis, o?: { typing?: true }) => void;
 }
 
+const PANEL = { id: 'panel', about: 'panel' };
+
 export const MappingsSection = memo(function MappingsSection(p: MappingsSectionProps): JSX.Element {
   const { vis, infos, values, errorAt, readOnly } = p;
   const [open, setOpen] = useState(true);
@@ -87,6 +89,7 @@ export const MappingsSection = memo(function MappingsSection(p: MappingsSectionP
         <MappingsField
           kind={vis.kind}
           at="panel"
+          owner={PANEL}
           value={mappings}
           holds={vis.kind === 'table' ? 'both' : 'numbers'}
           inherited={false}

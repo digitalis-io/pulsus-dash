@@ -72,13 +72,11 @@ export function healthyOver(
   if (t === null || m?.colour?.role !== 'state' || m.colour.state !== 'ok' || aboutText(m.match))
     return null;
   const rows = list.slice(0, i + 1);
-  const ends = [...new Set([...endsOf(rows), ...t.steps.map((s) => s.value)])]
-    .filter(Number.isFinite)
-    .sort((a, b) => a - b);
-  const tried = ends.flatMap((x, k) => {
-    const next = ends[k + 1];
-    return [...(k === 0 ? [x - 1] : []), x, next === undefined ? x + 1 : (x + next) / 2];
-  });
+  const steps = t.steps.map((s) => s.value).filter(Number.isFinite);
+  const ends = [...new Set([...endsOf(rows), ...steps])].sort((a, b) => a - b);
+  const near = ends.flatMap((x, k) => [x, x - 1, x + 1, (x + (ends[k + 1] ?? x)) / 2]);
+  // The first of equally bad ones is named: a step's own number, or the one that is easiest to read.
+  const tried = [...steps, ...near.sort((a, b) => Math.abs(a) - Math.abs(b))];
   let worst: { readonly value: number; readonly state: ThresholdState } | null = null;
   for (const value of tried) {
     if (mappingAt(value, rows) !== i) continue;

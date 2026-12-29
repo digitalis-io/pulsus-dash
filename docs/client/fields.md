@@ -226,7 +226,7 @@ override's card (`FieldsSection.tsx`), and the popover of a table column's **Val
 | Module | What |
 |---|---|
 | `boards/mappingText.ts` | `parseMatch(text, holds)` and `matchText(match)`: what is typed under When, both ways. `parseMatch(matchText(m), 'both')` is `m` for every valid match. What looks like a number or a range and is neither is refused, not taken for a text; quotes make it one. `holds` says what the values can be (`holdsOf`): `numbers`, `texts` (a label column: no range, and `007` or `1e3` is a text) or `both`. `refusalOf` says why something is no match |
-| `boards/mappingRows.ts` | The rows: what is typed beside the last valid mapping (`stored`), which stays in force. Only the last row can have none; `withEmpty` adds it, and never lets more than 32 store something: at the limit the last row goes when it is empty, or waits with what is typed in it. `reconcileRows` takes in a list changed from outside |
+| `boards/mappingRows.ts` | The rows: what is typed beside the last valid mapping (`stored`), which stays in force. Only the last row can have none; `withEmpty` adds it, and never lets more than 32 store something: at the limit the last row goes when it is empty, or waits with what is typed in it. `reconcileRows` takes in a list changed from outside, and keeps what is typed in the rows whose mapping is still there |
 | `boards/mappingNotes.ts` | What a list is warned about: `takenBy`, `healthyOver` (of what no row before takes, one value of each part between two ends), `meanGap`, `rangeGap`; `readsOf`, how a number reads without a mapping; `mapsElsewhere`, whether others apply until there is one here |
 | `boards/fieldValues.ts` | `valuesOfView` and `valuesOfTable`: the preview's values by field, by reference; `valuesNow`: the six most frequent, none of more than twelve different ones. They are the raw numbers, never their rounded texts |
 
@@ -234,6 +234,8 @@ override's card (`FieldsSection.tsx`), and the popover of a table column's **Val
 - **Nothing moves with the focus**: how a number reads fades in on the colours' line, so a press on another row hits what it was aimed at.
 - **Drafts.** What is typed and not stored (`isDraftRow`) is reported to the window over a context (`mappingDrafts.ts`), the panel editor's or the column's. Its close asks once (`useMappingDrafts`): the
   first editor with a draft opens its section, focuses the field that lacks something and shows why; any edit asks anew. A folded section is hidden, not unmounted, so its rows stay.
+  The rows with something typed are held there too, by the card or the panel (`Owner`): another visualisation builds the sections anew, and one without mappings has none; they aren't asked about
+  then. Only `commit` makes a mapping of a row that waits (`settleRows`), and stores it in the same step; a list changed from outside never does (`reconcileRows`).
 - **A keystroke draws one row**: a row's props are strings, stable callbacks and `reads`, which is the same object while it says the same.
 - **A mapping of a newer version** (an unknown kind of match or role of colour, `isNewer`) shows as such, can be moved and removed, and is stored as it was; `propError` doesn't judge it. Unknown members beside a known match stay too.
 - **The colours** (`MappingColour.tsx`) have the states worst first, so that Failing is one arrow from No colour.
