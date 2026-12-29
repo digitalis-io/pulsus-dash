@@ -40,7 +40,11 @@ const KNOWN: KnownFields = {
     ),
   ],
 };
-const inserts = (text: string, caret = text.length, counted = null as null | [string, number][]) => {
+const inserts = (
+  text: string,
+  caret = text.length,
+  counted = null as null | [string, number][],
+) => {
   const typed = typedAt(text, caret);
   if (typed === null) return null;
   const more = counted?.map(([value, lines]) => ({ value, lines })) ?? null;

@@ -17,7 +17,11 @@ describe('unit:log-page choices', () => {
   it('knows a refusal that a shorter time doesn’t help', () => {
     const broad = (message: string, reason?: string) =>
       refusedFor(
-        new ApiError('tooBroad', message, reason === undefined ? {} : { detail: { hint: { reason } } }),
+        new ApiError(
+          'tooBroad',
+          message,
+          reason === undefined ? {} : { detail: { hint: { reason } } },
+        ),
       );
     expect(broad('x', 'too_many_streams')).toBe('streams');
     expect(broad('query too broad: resolved 100001 streams, exceeding the cap')).toBe('streams');

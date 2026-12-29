@@ -45,9 +45,7 @@ export function refusedFor(e: unknown): 'streams' | 'size' | null {
 }
 
 /** The last filter of a query that can go, and the query without it; null without one. */
-export function lastFilter(
-  text: string,
-): { readonly chip: Chip; readonly without: string } | null {
+export function lastFilter(text: string): { readonly chip: Chip; readonly without: string } | null {
   for (const chip of chipsOf(text).toReversed()) {
     if (!chip.can.includes('remove') || !['label', 'field', 'text'].includes(chip.kind)) continue;
     const r = editQuery(text, { do: 'remove', at: chip });

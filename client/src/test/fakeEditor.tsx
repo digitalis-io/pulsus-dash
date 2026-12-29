@@ -42,6 +42,8 @@ export function PromQLEditor({ ref, className, ...p }: PromQLEditorProps): JSX.E
   useImperativeHandle(
     ref,
     () => ({
+      change: () => undefined,
+      reset: () => undefined,
       focus: () => {
         el.current?.focus();
       },

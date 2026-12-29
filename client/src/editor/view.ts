@@ -16,8 +16,15 @@ import {
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
 import { bracketMatching, forceParsing, syntaxTree } from '@codemirror/language';
 import { setDiagnostics } from '@codemirror/lint';
-import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
-import { EditorView, keymap, placeholder } from '@codemirror/view';
+import {
+  Compartment,
+  EditorState,
+  Prec,
+  StateEffect,
+  StateField,
+  type Extension,
+} from '@codemirror/state';
+import { Decoration, EditorView, keymap, placeholder, type DecorationSet } from '@codemirror/view';
 import { completionGuard } from './completionGuard';
 import { probedDispatch } from './probe';
 import { PROMQL_COMPLETION } from './lang/promql/complete';
@@ -55,6 +62,77 @@ function readOnlyExtension(on: boolean): Extension {
 export function setReadOnly(view: EditorView, on: boolean): void {
   if (view.state.readOnly === on) return;
   view.dispatch({ effects: readOnlyCompartment.reconfigure(readOnlyExtension(on)) });
+}
+
+/** How long a changed part stays lit (T09 §4.10). */
+export const LIT_MS = 1_400;
+
+interface Stretch {
+  readonly from: number;
+  readonly to: number;
+}
+
+const setLit = StateEffect.define<readonly Stretch[]>();
+const litMark = Decoration.mark({ class: 'cm-lit' });
+
+/** The parts that a click has just changed. They go when something else is typed. */
+const litField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(lit, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setLit)) {
+        return Decoration.set(
+          e.value.filter((s) => s.to > s.from).map((s) => litMark.range(s.from, s.to)),
+        );
+      }
+    }
+    return tr.docChanged ? Decoration.none : lit;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+/** A change of the text made outside the editor: what is replaced in `before`, and where that stands after it. */
+export interface TextChange {
+  readonly before: string;
+  readonly splices: readonly (Stretch & { readonly insert: string })[];
+  readonly stretches: readonly Stretch[];
+}
+
+/**
+ * Makes just that change, one step of the undo history, and lights it up for a moment. False, and nothing happens, when
+ * the document isn't `before`.
+ */
+export function changeDocument(view: EditorView, c: TextChange): boolean {
+  if (view.state.doc.toString() !== c.before) return false;
+  view.dispatch({
+    changes: c.splices.map((s) => ({ from: s.from, to: s.to, insert: s.insert })),
+    effects: setLit.of(c.stretches),
+    userEvent: 'input.set',
+    annotations: isolateHistory.of('full'),
+  });
+  const lit = view.state.field(litField);
+  if (lit.size === 0) return true;
+  const still =
+    document.documentElement.dataset['motion'] === 'reduced' ||
+    typeof view.contentDOM.animate !== 'function';
+  if (!still) {
+    for (const el of view.contentDOM.querySelectorAll('.cm-lit')) {
+      el.animate(
+        [{ backgroundColor: 'var(--selection)', offset: 0.6 }, { backgroundColor: 'transparent' }],
+        {
+          duration: LIT_MS,
+          fill: 'forwards',
+        },
+      );
+    }
+  }
+  setTimeout(() => {
+    // Another change may have its own by now, and the view may be gone.
+    if (view.dom.isConnected && view.state.field(litField) === lit) {
+      view.dispatch({ effects: setLit.of([]) });
+    }
+  }, LIT_MS);
+  return true;
 }
 
 /**
@@ -172,6 +250,7 @@ export function createQueryView(o: QueryViewOptions): EditorView {
         if (u.docChanged) o.onChange(u.state.doc.toString());
       }),
       g.extension,
+      litField,
       readOnlyCompartment.of(readOnlyExtension(o.readOnly === true)),
       o.wrap === true ? EditorView.lineWrapping : [],
     ],

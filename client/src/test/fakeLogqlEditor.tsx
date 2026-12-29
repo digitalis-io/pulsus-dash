@@ -53,6 +53,25 @@ export function LogQLEditor({ ref, className, ...p }: LogQLEditorProps): JSX.Ele
         t.selectionStart = t.selectionEnd = at + text.length;
         latest.current.onChange(t.value);
       },
+      reset: (text) => {
+        const t = el.current;
+        if (t === null) return;
+        t.value = text;
+        latest.current.onChange(text);
+      },
+      change: (c) => {
+        const t = el.current;
+        if (t === null || t.value !== c.before) return;
+        let text = '';
+        let at = 0;
+        for (const s of c.splices) {
+          text += c.before.slice(at, s.from) + s.insert;
+          at = s.to;
+        }
+        t.value = text + c.before.slice(at);
+        t.dataset['lit'] = c.stretches.map((s) => t.value.slice(s.from, s.to)).join('|');
+        latest.current.onChange(t.value);
+      },
     }),
     [],
   );

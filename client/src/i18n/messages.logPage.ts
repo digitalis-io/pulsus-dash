@@ -1,0 +1,146 @@
+/** The words of the log page: its box, fields and states. A catalogue of its own (`tl`), loaded with the page. */
+import { fill } from './t';
+
+export const logPageMessages = {
+  // The search box.
+  'box.label': 'Search the logs',
+  'box.placeholder': 'Words, field:value, or -field:value to leave out',
+  'box.placeholder.short': 'Words or field:value',
+  'box.search': 'Search',
+  'box.suggestions': 'Suggestions',
+  'box.fields': 'Fields',
+  'box.values': '{field}',
+  'box.hint': 'Enter searches, ↑ and ↓ choose',
+  'box.values.n': '{n} values',
+  'box.values.one': '1 value',
+  'box.values.many': 'many values',
+  'box.type.number': 'number',
+  'box.waiting': 'Looking up the fields…',
+  'box.choose': 'Choose where to look first: a query needs a service or another label.',
+  'box.didYouMean': 'Use {name}',
+
+  // Chips.
+  chips: 'What the query asks for',
+  'chip.turn': 'Turn “{words}” into its opposite',
+  'chip.remove': 'Remove “{words}”',
+  'chip.fixed': '{words}. Change it in the text.',
+
+  // The text.
+  'text.copyLink': 'Copy link',
+  'text.undo': 'Undo',
+  'text.close': 'Add the closing bracket',
+
+  // Why a click can't be done.
+  'no.needs-label': 'A query needs a service or another label: this one has to stay.',
+  'no.taken-away':
+    'The query takes this field away or renames it. Change its text to filter by it.',
+  'no.metric': 'This query counts lines. Change it in its text.',
+  'no.by-hand': 'The query doesn’t begin with a label in braces. Change its text first.',
+  'no.unfinished': 'The text of the query isn’t finished. Complete it first.',
+  'no.name': 'No query can filter by this field.',
+  'no.number': 'That is no number a query can compare with.',
+  'no.no-part': 'This part can only be changed in the text.',
+  'no.same': 'The query says so already.',
+
+  // Fields beside the lines.
+  fields: 'Fields',
+  'fields.find': 'Find a field',
+  'fields.none': 'No field matches “{q}”',
+  'fields.empty': 'These lines have no fields.',
+  'fields.more': 'More fields',
+  'fields.fewer': 'Fewer fields',
+  'fields.loading': 'Looking for fields…',
+  'fields.failed': 'The fields could not be read.',
+  'fields.retry': 'Retry',
+  'fields.list': 'Fields and their values',
+  'fields.exact': 'Counted in all {lines} lines',
+  'fields.about': 'Estimates, from {lines} of {total} lines',
+  'fields.share': 'Shares of {lines} lines looked at; how many there are is unknown',
+  'fields.missed': 'Some of the time range didn’t answer in time.',
+  'fields.cut': 'There are more fields than these.',
+  'fields.close': 'Close fields',
+  'field.values': '{n} values',
+  'field.values.one': '1 value',
+  'field.values.many': 'over 50 values',
+  'field.values.range': '{min} to {max}',
+  'field.open': 'Count {field} in all lines',
+  'field.close': 'Show fewer values of {field}',
+  'field.only': 'Only',
+  'field.not': 'Not',
+  'field.only.of': 'Only {field} {value}',
+  'field.not.of': 'Not {field} {value}',
+  'field.all': 'Ask nothing of {field}',
+  'field.all.short': 'All',
+  'field.type': 'Type {field}: to find one',
+  'field.empty': '(empty)',
+  'field.asked.only': 'asked for',
+  'field.asked.not': 'left out',
+  'field.about': 'about {n}',
+  'field.from': 'From',
+  'field.to': 'To',
+  'field.from.of': '{field} from',
+  'field.to.of': '{field} to',
+  'field.range': 'Only this range of {field}',
+  'field.range.short': 'Only',
+  'field.range.bad': 'Write a number such as {example}.',
+  'field.counting': 'Counting all lines…',
+  'field.counted': 'Counted in all {lines} lines',
+  'field.counted.failed': 'The values could not be counted.',
+  'field.counted.more': 'There are more values. Type {field}: in the box to find one.',
+  'field.estimate.not_in_sample': 'None of the lines looked at has it.',
+  'field.estimate.many_values':
+    'Nearly every line has a value of its own. Type {field}: to find one.',
+  'field.estimate.many_lines':
+    'Still estimates: too many lines to count. A shorter time range helps.',
+  'field.estimate.many_places': 'Still estimates: it stands at several places in the lines.',
+  'field.estimate.not_countable': 'Still estimates: no query can count this field.',
+  'field.estimate.too_slow': 'Still estimates: counting took too long.',
+  'field.estimate.too_large': 'Still estimates: that is too much to count.',
+  'field.estimate.busy': 'Still estimates: the source of data has too much to do.',
+  'field.estimate.failed': 'Still estimates: counting failed.',
+
+  // Volume.
+  'volume.total': '{n} lines',
+  'volume.total.one': '1 line',
+  'volume.only': 'Only {level}: {n} lines',
+
+  // States.
+  'place.title': 'Where do you want to look?',
+  'place.detail': 'Choose one, or type above. Logs are read one {label} at a time.',
+  'place.refused': 'That is too much to read at once',
+  'place.refused.detail':
+    'The query covers more than 100,000 log streams, the most that is read at once. A shorter time doesn’t help; a {label} does:',
+  'place.find': 'Find a {label}',
+  'place.list': 'Values of {label}',
+  'place.none': 'No {label} matches “{q}”',
+  'place.more': 'The first {n} are listed. Type above to find others.',
+  'place.empty': 'No logs in this time range',
+  'place.empty.detail': 'Nothing has sent logs here, or not in this time. Try a longer range.',
+  'place.loading': 'Looking for places with logs…',
+  'place.failed': 'The list could not be read. Type a query above, or try again.',
+  'size.title': 'That took too much to read',
+  'size.detail': '{message} One of these asks for less:',
+  'size.error': 'Errors only',
+  'time.last15': 'Last 15 minutes',
+  'time.last24': 'Last 24 hours',
+  'slow.text': 'Still reading, {n} seconds so far',
+  'slow.stop': 'Stop',
+  'stopped.text': 'Stopped.',
+  'stopped.old': 'Stopped. These are the lines from before.',
+  'stopped.again': 'Read again',
+  'none.title': 'No lines match',
+  'none.without': 'Without “{words}” there are {n} lines.',
+  'none.without.one': 'Without “{words}” there is 1 line.',
+  'none.without.none': 'Without “{words}” there are none either.',
+  'none.remove': 'Remove “{words}”',
+  'none.place': 'There are no lines here in this time range.',
+  'lines.old': 'Reading the new lines…',
+} as const;
+
+export type LogPageMessageId = keyof typeof logPageMessages;
+
+/** The catalogue string for `id`, with each `{name}` replaced by `values[name]`. */
+export const tl = (
+  id: LogPageMessageId,
+  values?: Readonly<Record<string, string | number>>,
+): string => fill(logPageMessages[id], values);

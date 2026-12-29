@@ -10,18 +10,22 @@ import { useTimeContext } from './useTimeContext';
 
 export function useLogsParams(): {
   readonly params: LogsParams;
-  readonly set: (p: Partial<LogsParams>, o: { readonly replace: boolean }) => void;
+  /** A new entry gets `state`; one that is replaced keeps its own. */
+  readonly set: (
+    p: Partial<LogsParams>,
+    o: { readonly replace: boolean; readonly state?: unknown },
+  ) => void;
 } {
   const { search, rest } = useTimeContext();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation() as { pathname: string; state: unknown };
   const params = useMemo(() => readLogsParams(rest), [rest]);
   const set = useCallback(
-    (p: Partial<LogsParams>, o: { readonly replace: boolean }) => {
+    (p: Partial<LogsParams>, o: { readonly replace: boolean; readonly state?: unknown }) => {
       const next = contextSearchString(search, writeLogsParams(rest, { ...params, ...p }));
-      void navigate(pathname + next, { replace: o.replace });
+      void navigate(pathname + next, { replace: o.replace, state: o.replace ? state : o.state });
     },
-    [search, rest, params, navigate, pathname],
+    [search, rest, params, navigate, pathname, state],
   );
   return useMemo(() => ({ params, set }), [params, set]);
 }

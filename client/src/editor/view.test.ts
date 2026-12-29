@@ -7,7 +7,14 @@ import { F, fakePromSource, type FakePromSource } from '../test/fakePromSource';
 import { destroyViews, key, viewIn, wait } from '../test/viewIn';
 import { COMPLETION_PROBE_GLOBAL, EDITOR_PROBE_GLOBAL } from './probe';
 import { promqlHighlight } from './theme';
-import { insertAtSelection, setDocument, setReadOnly, showDiagnostics } from './view';
+import {
+  changeDocument,
+  insertAtSelection,
+  LIT_MS,
+  setDocument,
+  setReadOnly,
+  showDiagnostics,
+} from './view';
 
 afterEach(() => {
   destroyViews();
@@ -137,6 +144,53 @@ describe('unit:editor-doc', () => {
     onChange.mockClear();
     setDocument(view, 'upx');
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('unit:editor-change (T09 §4.10)', () => {
+  const change = {
+    before: '{a="1"} |= "x"',
+    splices: [
+      { from: 6, to: 6, insert: ', b="2"' },
+      { from: 7, to: 14, insert: '' },
+    ],
+    stretches: [
+      { from: 6, to: 13 },
+      { from: 14, to: 14 },
+    ],
+  };
+
+  it('changes just its places as one step to undo, and lights up what is new for a moment', () => {
+    vi.useFakeTimers();
+    try {
+      const onChange = vi.fn();
+      const { view } = viewIn({
+        doc: change.before,
+        caret: 2,
+        source: fakePromSource(F),
+        onChange,
+      });
+      const lit = () => [...view.contentDOM.querySelectorAll('.cm-lit')].map((e) => e.textContent);
+      expect(changeDocument(view, change)).toBe(true);
+      expect(view.state.doc.toString()).toBe('{a="1", b="2"}');
+      expect(onChange).toHaveBeenLastCalledWith('{a="1", b="2"}');
+      expect(lit().join('')).toBe(', b="2"');
+      // The caret stays where it was in the text.
+      expect(view.state.selection.main.head).toBe(2);
+      vi.advanceTimersByTime(LIT_MS);
+      expect(lit()).toEqual([]);
+      expect(undoDepth(view.state)).toBe(1);
+      undo(view);
+      expect(view.state.doc.toString()).toBe(change.before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves another text alone', () => {
+    const { view } = viewIn({ doc: 'other', source: fakePromSource(F) });
+    expect(changeDocument(view, change)).toBe(false);
+    expect(view.state.doc.toString()).toBe('other');
   });
 });
 

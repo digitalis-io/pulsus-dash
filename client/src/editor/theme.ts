@@ -58,6 +58,8 @@ export const promqlTheme = EditorView.theme({
     textDecoration: 'underline wavy var(--accent)',
     textUnderlineOffset: 'var(--space-1)',
   },
+  // What a click has just changed (T09 §4.10).
+  '.cm-lit': { backgroundColor: 'var(--selection)', borderRadius: 'var(--radius-tag)' },
   '.cm-tooltip': {
     background: 'var(--surface-2)',
     color: 'var(--text)',

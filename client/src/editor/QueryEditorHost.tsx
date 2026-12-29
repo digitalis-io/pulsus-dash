@@ -12,12 +12,14 @@ import type { EditorView } from '@codemirror/view';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type JSX, type Ref } from 'react';
 import type { Diagnostic } from './lang/types';
 import {
+  changeDocument,
   createQueryView,
   insertAtSelection,
   setDocument,
   setReadOnly,
   showDiagnostics,
   type CompletionTiming,
+  type TextChange,
 } from './view';
 
 export interface QueryEditorHandle {
@@ -25,6 +27,10 @@ export interface QueryEditorHandle {
   focus(): void;
   /** Replaces the selection with `text` (no-op before mount). */
   insert(text: string): void;
+  /** A change made by a click, lit up for a moment (T09 §4.10); no-op when the text isn't the one it was made for. */
+  change(c: TextChange): void;
+  /** Puts `text` in place of what was typed, one step of the undo history. */
+  reset(text: string): void;
 }
 
 export interface QueryEditorBaseProps {
@@ -136,6 +142,13 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
       insert: (text) => {
         const v = view.current;
         if (v !== null) insertAtSelection(v, text);
+      },
+      change: (c) => {
+        const v = view.current;
+        if (v !== null) changeDocument(v, c);
+      },
+      reset: (text) => {
+        if (view.current !== null) setDocument(view.current, text);
       },
     }),
     [],
