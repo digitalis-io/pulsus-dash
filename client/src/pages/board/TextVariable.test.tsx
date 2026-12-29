@@ -3,7 +3,15 @@ import { act, render as rtlRender, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createPath, parsePath, Router, type To } from 'react-router';
+import { useSyncExternalStore } from 'react';
+import {
+  createMemoryRouter,
+  NavigationType,
+  RouterProvider,
+  UNSAFE_LocationContext as LocationContext,
+  useLocation,
+  type Location,
+} from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type { BoardVariable } from '../../api/types';
 import { resolveVariables } from '../../boards/resolveVariables';
@@ -35,6 +43,8 @@ function Host({ def }: { def: BoardVariable }) {
 const field = (label = 'Search') => screen.getByRole<HTMLInputElement>('textbox', { name: label });
 const sent = (): unknown => JSON.parse(screen.getByTestId('sent').textContent);
 
+const marked = (): boolean => document.querySelector('[data-text-variable][data-waits]') !== null;
+
 function mount(def: BoardVariable = Q, search = '') {
   const r = renderRouted(<Host def={def} />, { url: BASE + search });
   const user = userEvent.setup();
@@ -52,44 +62,60 @@ function mount(def: BoardVariable = Q, search = '') {
 }
 
 /**
- * The board of a slow machine: a navigation is in the history at once, as with the app's router, and what it changes
- * renders only when it is let go. The bar is what it was until then.
+ * The board of a slow machine under the app's kind of router, with a loader as its route has: the address changes at
+ * once, and the board renders it only when it is let go. The bar's other parts are what they were until then.
  */
 function slow(def: BoardVariable = Q, search = '') {
-  const entries = [createPath(parsePath(BASE + search))];
-  let renders = 0;
-  const navigator = {
-    createHref: createPath,
-    go: () => undefined,
-    push: (to: To) => {
-      entries.push(typeof to === 'string' ? to : createPath(to));
-    },
-    replace: () => undefined,
-  };
-  const queryClient = new QueryClient();
-  const clock = createClock(() => T);
-  const at = (path: string) => (
-    <QueryClientProvider client={queryClient}>
-      <ClockContext.Provider value={clock}>
-        <Router
-          navigator={navigator}
-          location={{ ...parsePath(path), key: `k${String(renders++)}` }}
-        >
-          <Host def={def} />
-        </Router>
-      </ClockContext.Provider>
-    </QueryClientProvider>
+  let shown: Location | null = null;
+  const waiting = new Set<() => void>();
+  function Slow() {
+    const now = useLocation();
+    shown ??= now;
+    const held = useSyncExternalStore(
+      (tell) => {
+        waiting.add(tell);
+        return () => waiting.delete(tell);
+      },
+      () => shown ?? now,
+    );
+    return (
+      <LocationContext.Provider value={{ location: held, navigationType: NavigationType.Push }}>
+        <Host def={def} />
+      </LocationContext.Provider>
+    );
+  }
+  const router = createMemoryRouter(
+    [{ id: 'board', path: '*', element: <Slow />, loader: () => Promise.resolve(null) }],
+    { initialEntries: [BASE + search], hydrationData: { loaderData: { board: null } } },
   );
-  const view = rtlRender(at(entries[0] ?? ''));
+  let navigations = 0;
+  let key = router.state.location.key;
+  router.subscribe((s) => {
+    if (s.location.key !== key) navigations++;
+    key = s.location.key;
+  });
+  rtlRender(
+    <QueryClientProvider client={new QueryClient()}>
+      <ClockContext.Provider value={createClock(() => T)}>
+        <RouterProvider router={router} />
+      </ClockContext.Provider>
+    </QueryClientProvider>,
+  );
+  const go = (to: string | number): Promise<void> =>
+    act(() => (typeof to === 'number' ? router.navigate(to) : router.navigate(to)));
   return {
     user: userEvent.setup(),
     field,
     sent,
-    navigations: () => entries.length - 1,
-    address: () => new URLSearchParams(parsePath(entries.at(-1) ?? '').search).get('var-q'),
-    /** The board renders the address, or `path`. */
-    release: (path = entries.at(-1) ?? '') => {
-      view.rerender(at(path));
+    go,
+    navigations: () => navigations,
+    address: () => new URLSearchParams(router.state.location.search).get('var-q'),
+    /** The board renders the address. */
+    release: () => {
+      act(() => {
+        shown = router.state.location;
+        for (const tell of waiting) tell();
+      });
     },
   };
 }
@@ -126,15 +152,6 @@ describe('the field of a text variable on a slow board', () => {
     expect([m.sent(), m.field().value, m.address()]).toEqual([{ values: ['ab'] }, 'abc', 'ab']);
   });
 
-  it('the texts of two that render one by one: letters after both stay', async () => {
-    const m = slow();
-    await m.user.type(m.field(), 'a{Enter}b{Enter}c');
-    m.release(`${BASE}&var-q=a`);
-    expect([m.sent(), m.field().value]).toEqual([{ values: ['a'] }, 'abc']);
-    m.release();
-    expect([m.sent(), m.field().value]).toEqual([{ values: ['ab'] }, 'abc']);
-  });
-
   it('back to what the board still shows is a change too', async () => {
     const m = slow(Q, '&var-q=old');
     await m.user.type(m.field(), 'er{Enter}{Backspace}{Backspace}{Enter}');
@@ -147,12 +164,42 @@ describe('the field of a text variable on a slow board', () => {
     const m = slow(Q, '&var-q=old');
     await m.user.type(m.field(), 'er{Enter}x{Escape}');
     expect(m.field()).toHaveValue('older');
-    m.release(`${BASE}&var-q=other`);
+    await m.go(`${BASE}&var-q=other`);
     expect(m.field()).toHaveValue('other');
-    // The first one never came: it can be sent again.
     await m.user.clear(m.field());
     await m.user.type(m.field(), 'older{Enter}');
     expect(m.address()).toBe('older');
+  });
+
+  it('Back before the board has rendered: the field says what applies, and sends the text again', async () => {
+    const m = slow(Q, '&var-q=old');
+    await m.user.type(m.field(), 'er{Enter}');
+    await m.go(-1);
+    m.release();
+    expect([m.address(), m.sent(), m.field().value]).toEqual(['old', { values: ['old'] }, 'old']);
+    expect(marked()).toBe(false);
+    await m.user.type(m.field(), 'er');
+    expect(marked()).toBe(true);
+    await m.user.keyboard('{Enter}');
+    expect(m.address()).toBe('older');
+  });
+
+  it('a, b and a in one render, then Back', async () => {
+    const m = slow(Q, '&var-q=old');
+    await m.user.clear(m.field());
+    await m.user.type(m.field(), 'a{Enter}{Backspace}b{Enter}{Backspace}a{Enter}');
+    m.release();
+    expect([m.address(), m.sent(), m.field().value]).toEqual(['a', { values: ['a'] }, 'a']);
+    await m.go(-1);
+    m.release();
+    expect([m.address(), m.sent(), m.field().value]).toEqual(['b', { values: ['b'] }, 'b']);
+    expect(marked()).toBe(false);
+  });
+
+  it('on the way to another page the field stays as it is', async () => {
+    const m = slow(Q, '&var-q=old');
+    await m.go('/t/demo/boards');
+    expect(m.field()).toHaveValue('old');
   });
 });
 

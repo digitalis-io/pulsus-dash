@@ -842,6 +842,29 @@ describe('20: what a query itself says', () => {
   });
 });
 
+describe('a built-in or unknown variable with a format or a member', () => {
+  const one = (expr: string, title = 'P'): ReturnType<typeof convert> =>
+    convert({ ...panel('timeseries', [target('A', expr)]), title }, vars());
+  it.each(['__interval', '__rate_interval'])('%s: the plain macro', async (name) => {
+    const r = await one(`sum(rate(x[\${${name}:raw}]))`);
+    expect([r.texts[0], r.codes, r.verdict]).toEqual([`sum(rate(x[\${${name}}]))`, [], 'exact']);
+  });
+  it.each([
+    ['sum(x) > ${__from:date:seconds}', ['format', 'macro']],
+    ['sum(x{a="${__org.id}"})', ['format', 'macro']],
+    ['sum(x{a="${__user.login}"})', ['format', 'macro']],
+    ['sum(x{a="${zz:csv}"})', ['format', 'unknownVariable']],
+  ])('%s: said, and not exact', async (expr, codes) => {
+    const r = await one(expr);
+    expect(r.codes).toEqual(expect.arrayContaining(codes));
+    expect(r.verdict).toBe('approximated');
+  });
+  it('a title with one says so, and what isn’t known in brackets stays', async () => {
+    expect((await one('sum(x)', 'Of ${zz:csv}')).codes).toContain('titleVariable');
+    expect((await one('sum(x{a="[[zz:csv]]"})')).texts[0]).toBe('sum(x{a="[[zz:csv]]"})');
+  });
+});
+
 it('21: a filter that names a variable', async () => {
   const list = vars(
     { name: 'job', type: 'custom', query: 'a' },
