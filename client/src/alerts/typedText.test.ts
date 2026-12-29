@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardVariable, DataPanelSpec } from '../api/types';
 import { resolveVariables } from '../boards/resolveVariables';
 import { ruleVarsOf } from './fromPanel';
+import { checkRuleSpec } from './spec';
 import { boundRows, typedSentence, typedTexts } from './typedText';
 
 const LABELS = new Map([
@@ -23,6 +24,16 @@ const panel = (text: string, more: Partial<DataPanelSpec> = {}): DataPanelSpec =
   ...more,
 });
 const BOTH = panel('sum(rate({app="a",dc="$dc"} |= "$q" |~ "$re" [5m]))');
+const RULE = {
+  title: 'Errors',
+  ownerTeam: 'web',
+  kind: 'threshold',
+  queries: [{ ref: 'A', lang: 'logql', text: BOTH.query?.text ?? '' }],
+  condition: { type: 'threshold', ref: 'A', op: 'above', value: 1 },
+  interval: '1m',
+  for: '0',
+  severity: 'SEV2',
+};
 const states = (address: Record<string, string>) =>
   resolveVariables(DEFS, new Map(Object.entries(address).map(([k, v]) => [k, [v]])), new Map());
 
@@ -39,6 +50,16 @@ function made(address: Record<string, string>, p = BOTH) {
 }
 
 describe('a rule on a text', () => {
+  it('takes every text that the field takes, in any script', () => {
+    for (const c of ['é', '時', '😀', '\\'])
+      for (const n of [200, 201]) {
+        const { keep } = made({ q: c.repeat(n), re: '' });
+        // The field and the address hold 200 characters: a longer text is not one.
+        expect(keep.vars?.['q']).toEqual([n === 200 ? c.repeat(200) : '']);
+        expect(checkRuleSpec({ ...RULE, ...keep })).toEqual([]);
+      }
+  });
+
   it('binds the text of that moment and says so', () => {
     expect(made({ q: 'timeout', re: 'a|b' })).toEqual({
       keep: { vars: { dc: ['eu'], q: ['timeout'], re: [] }, varAll: { re: '(?:a|b)' } },

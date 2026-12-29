@@ -101,7 +101,7 @@ var allKeys = []string{
 	"rule.severity.invalid", "rule.noData.invalid", "rule.error.invalid",
 	"rule.labels.count", "rule.labels.key.invalid", "rule.labels.value.tooLong",
 	"rule.annotations.count", "rule.annotations.key.invalid", "rule.annotations.value.tooLong",
-	"rule.vars.count", "rule.vars.name.invalid", "rule.vars.values.count", "rule.vars.value.tooLong",
+	"rule.vars.count", "rule.vars.name.invalid", "rule.vars.values.count", "rule.vars.value.tooLong", "rule.vars.values.tooLong",
 	"rule.filters.count", "rule.filters.label.invalid",
 	"rule.varAll.unknown", "rule.varAll.invalid", "rule.varAll.values",
 	"rule.fanout.variable.invalid", "rule.fanout.variable.unknown", "rule.fanout.label.invalid", "rule.fanout.values.count",

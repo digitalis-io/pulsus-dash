@@ -83,6 +83,16 @@ describe('unit:text-variable', () => {
     expect(textValue(s, true)).toEqual({ all: `(?:${s})` });
   });
 
+  it('two texts in one expression, of which one opens a class that the other closes', () => {
+    // One class from the first `[` to the last `]`: an expression, though neither text is one.
+    expect(new RegExp('(?:[)x(?:[)])').test('x')).toBe(true);
+    expect(textValue('[', true)).toBeNull();
+    expect(textValue('[)]', true)).toEqual({ all: '(?:[)])' });
+    // The same with a quote that the other ends, for engines that have one.
+    expect(textValue('\\Q', true)).toBeNull();
+    expect(textValue('\\E', true)).toBeNull();
+  });
+
   it('reads a sent pattern back, and no other expression', () => {
     for (const s of ['', 'a|b', '(?i)x', '.+', '(?:a)']) expect(readPattern(`(?:${s})`)).toBe(s);
     for (const s of ['.+', '.*', 'a|b', '(?:a)|(?:b)', '(?:a', '(?:a)b', '(?:'])
