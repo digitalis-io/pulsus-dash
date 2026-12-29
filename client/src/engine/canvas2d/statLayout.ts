@@ -64,3 +64,19 @@ export function statTextMode(
   if (m === 'name' || m === 'valueAndName') return m;
   return n > 1 ? 'valueAndName' : 'value';
 }
+
+/** Stub. */
+export interface StatLayout {
+  readonly step: 'tiles' | 'wall';
+  readonly rects: readonly PlotRect[];
+  readonly hits: readonly PlotRect[];
+}
+export function statLayout(
+  spec: StatSpec,
+  tiles: readonly unknown[],
+  w: number,
+  h: number,
+): StatLayout {
+  const rects = statGrid(tiles.length, w, h, spec.orientation);
+  return { step: 'tiles', rects, hits: rects };
+}

@@ -11,7 +11,7 @@ import type { Unit } from '../i18n/format';
 import { COMPLETE, fkey, instant, range, stat3, STAT3_THRESHOLDS } from '../test/categoryFixtures';
 import type { ExploreResult } from './autovis';
 import { summaryFacts } from './reduce';
-import { capTiles, statDelta, statPlan, statTextMode, statTiles } from './stat';
+import { capTiles, STAT_CAP, statDelta, statPlan, statTextMode, statTiles } from './stat';
 import type { Thresholds } from './thresholds';
 
 const NONE: Unit = { kind: 'none' };
@@ -48,7 +48,6 @@ describe('unit:stat-defaults', () => {
       orientation: 'auto',
     });
     expect(p.layout).toBe('single');
-    expect(p.notice).toBeNull();
     // One tile: the value alone; a grid: value and name.
     expect(statTextMode(p.spec.textMode, 1)).toBe('value');
     expect(statTextMode(p.spec.textMode, 3)).toBe('valueAndName');
@@ -83,32 +82,35 @@ describe('unit:stat-tiles', () => {
     expect(tiles.every((x) => x.spark === null)).toBe(true);
   });
 
-  it('70 series with only value 3 failing: 64 tiles that keep the failing, min and max', () => {
-    const specs = Array.from({ length: 70 }, (_, i) => ({
-      labels: { n: String(70 - i) },
-      value: 70 - i,
-    }));
+  it('102 series are all drawn; over the cap no problem is left out, nor the min and max', () => {
+    const many = (n: number) =>
+      instant(Array.from({ length: n }, (_, i) => ({ labels: { n: String(i) }, value: n - i })));
+    const p = plan(many(102), { layout: 'grid' }, { thresholds: null });
+    expect(p.data.tiles).toHaveLength(102);
     const opts = {
       reducer: 'last',
       sort: 'valueDesc',
       thresholds: null,
       legendFormat: null,
     } as const;
-    // No threshold makes only the 3 fail: its state is set by hand, as the fixture says.
-    const all = statTiles(instant(specs), null, opts).map((x) =>
-      x.value === 3 ? { ...x, state: 'failing' as const } : { ...x, state: 'ok' as const },
+    // The low values are the problems: 60 failing and 20 on watch, at the end of the order.
+    const all = statTiles(many(500), null, opts).map((x) => ({
+      ...x,
+      state: x.value <= 60 ? ('failing' as const) : x.value <= 80 ? ('watch' as const) : ('ok' as const),
+    }));
+    const capped = capTiles(all, 100);
+    expect(capped.drawn).toHaveLength(100);
+    expect(capped.drawn.filter((x) => x.state === 'failing')).toHaveLength(60);
+    expect(capped.drawn.filter((x) => x.state === 'watch')).toHaveLength(20);
+    expect(capped.kept).toEqual({ min: true, max: true, worst: 60 });
+    expect(capped.drawn[0]?.value).toBe(500);
+    // Still in the order of the panel.
+    expect(capped.drawn.map((x) => x.value)).toEqual(
+      capped.drawn.map((x) => x.value).sort((a, b) => b - a),
     );
-    const capped = capTiles(all);
-    expect(capped.drawn).toHaveLength(64);
-    const keys = new Set(capped.drawn.map((x) => x.key));
-    expect(keys.has(fkey(68))).toBe(true); // value 3
-    expect(keys.has(fkey(70))).toBe(true); // value 1 (min)
-    expect(keys.has(fkey(1))).toBe(true); // value 70 (max)
-    expect(capped.kept).toEqual({ min: true, max: true, worst: 1 });
-    // The plan caps the same way and says so in its coverage.
-    const p = plan(instant(specs), { layout: 'grid' }, { thresholds: null });
-    expect(p.data.tiles).toHaveLength(64);
-    expect(p.coverage).toMatchObject({ total: 70, drawn: 64, keptMin: true, keptMax: true });
+    const over = plan(many(500), { layout: 'grid' }, { thresholds: null });
+    expect(over.data.tiles).toHaveLength(STAT_CAP);
+    expect(over.coverage).toMatchObject({ total: 500, drawn: STAT_CAP, keptMin: true });
   });
 });
 
@@ -119,10 +121,9 @@ describe('unit:stat-single-multi', () => {
     { labels: { series: 's3' }, value: 2 },
   ]);
 
-  it('single on 3 series is a grid of 3 in sort order, with the notice and matched baselines', () => {
+  it('single on 3 series is a grid of 3 in sort order, with matched baselines', () => {
     const p = plan(stat3(), { layout: 'single' }, { base });
     expect(p.layout).toBe('grid');
-    expect(p.notice).toBe('3 series: shown as a grid');
     expect(p.data.tiles.map((x) => x.name)).toEqual(['s1', 's2', 's3']);
     expect(p.data.tiles.map((x) => x.baseline)).toEqual([6, 5, 2]);
     expect(p.data.tiles.map((x) => statDelta(x.value, x.baseline, COMPLETE).text)).toEqual([
@@ -133,22 +134,20 @@ describe('unit:stat-single-multi', () => {
     expect(p.facts.current?.series).toBe('s1');
   });
 
-  it('a single series stays single, with no notice', () => {
+  it('a single series stays single', () => {
     const one = instant([{ labels: { series: 's1' }, value: 9 }]);
     const p = plan(one, { layout: 'single' });
     expect(p.layout).toBe('single');
-    expect(p.notice).toBeNull();
     expect(p.data.tiles).toHaveLength(1);
   });
 });
 
 describe('unit:stat-single-value-multi', () => {
-  it('value text on 3 series: a grid with names, the notice, and the saved options unchanged', () => {
+  it('value text on 3 series: a grid with names, and the saved options unchanged', () => {
     const options: VisOptions = { layout: 'single', textMode: 'value' };
     const saved = JSON.stringify(options);
     const p = plan(stat3(), options);
     expect(p.layout).toBe('grid');
-    expect(p.notice).toBe('3 series: shown as a grid with names');
     expect(p.spec.textMode).toBe('valueAndName');
     expect(statTextMode(p.spec.textMode, p.data.tiles.length)).toBe('valueAndName');
     expect(JSON.stringify(options)).toBe(saved);
