@@ -515,8 +515,8 @@ function StatStack({
 interface LegendColouring {
   readonly panel: DataPanelSpec;
   readonly sources: FieldSources | undefined;
-  /** The fields of the panel without its field configuration. */
-  readonly bare: () => readonly FieldInfo[] | null;
+  /** A pie's fields without its field configuration: its slices by their names before any display name. */
+  readonly slices: () => readonly FieldInfo[] | null;
   readonly onColour: OnSeriesColour;
   /** The editor's preview: editable whatever the mode of the board behind. */
   readonly preview: boolean;
@@ -534,12 +534,11 @@ function useSwatchEdit(
   const drawn = view.kind === 'pie' || view.spec.kind === 'line';
   const on = c !== undefined && (edit || c.preview) && drawn;
   const sources = c?.sources;
-  const bare = c?.bare;
-  // A pie's slices by the names they have before any display name (T28-002), as in the editor.
+  const slices = c?.slices;
   const infos = useMemo(() => {
     if (!on) return [];
-    return view.kind === 'pie' ? (bare?.() ?? []) : seriesInfosOf(view, sources);
-  }, [on, view, sources, bare]);
+    return view.kind === 'pie' ? (slices?.() ?? []) : seriesInfosOf(view, sources);
+  }, [on, view, sources, slices]);
   if (!on) return undefined;
   return {
     rowKeys: rowColourKeys(hintId),
@@ -1145,15 +1144,18 @@ function ViewBody({
   alerts,
 }: PanelBodyProps) {
   const { panel: coloured, onColour, preview = false, busy = false } = table ?? {};
-  const run = table?.run;
-  const sources = run?.outcome?.sources;
+  const sources = table?.run.outcome?.sources;
+  // A line reads its series off its view: a new run alone draws no line chart again.
+  const pieRun = coloured?.vis.kind === 'pie' ? table?.run : undefined;
   const colouring = useMemo<LegendColouring | undefined>(() => {
-    if (coloured === undefined || run === undefined || onColour === undefined) return undefined;
-    if (coloured.vis.kind !== 'line' && coloured.vis.kind !== 'pie') return undefined;
-    const vis = withFields(coloured.vis, undefined);
-    const bare = (): readonly FieldInfo[] | null => fieldInfosOf(panelView(run, vis, ''), sources);
-    return { panel: coloured, sources, bare, onColour, preview, busy };
-  }, [coloured, run, sources, onColour, preview, busy]);
+    if (coloured === undefined || onColour === undefined) return undefined;
+    if (coloured.vis.kind !== 'line' && pieRun === undefined) return undefined;
+    const slices = (): readonly FieldInfo[] | null =>
+      pieRun === undefined
+        ? null
+        : fieldInfosOf(panelView(pieRun, withFields(coloured.vis, undefined), ''), sources);
+    return { panel: coloured, sources, slices, onColour, preview, busy };
+  }, [coloured, pieRun, sources, onColour, preview, busy]);
   switch (view.kind) {
     case 'stream': {
       const s = view.stream;
