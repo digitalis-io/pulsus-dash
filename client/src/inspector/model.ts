@@ -17,6 +17,7 @@ import {
 import { t } from '../i18n/t';
 import { LEVEL_NAME } from '../logs/levels';
 import { formatField } from '../vis/fieldFormat';
+import type { TableRowField } from '../vis/table/rowTargetTypes';
 import { formatBoth, numberBeside, plainFormat } from '../vis/mappedLooks';
 import {
   checkFilterKey,
@@ -222,36 +223,31 @@ function body(req: InspectRequest, tz: string): Body {
     }
     case 'tableRow': {
       // A row (T22-026): its first value cell is the primary; every value cell is a fact, then
-      // the row's worst state; its label cells are the labels.
+      // the row's worst state, over its texts too (T28-005); its label cells are the labels.
       const r = target.target;
       const values = r.fields.filter((f) => f.unit !== null);
       const first = values[0];
+      const both = (f: TableRowField): string =>
+        f.beside === null ? f.text : `${f.text} ${f.beside}`;
       const primary =
         first === undefined
           ? (r.fields[0]?.text ?? '')
           : first.value === null
             ? t('inspector.noValue')
-            : first.text;
+            : both(first);
       const facts: InspectorFact[] = values.map((f) => ({
         label: f.header,
-        value: f.value === null ? t('inspector.noValue') : f.text,
+        value: f.value === null ? t('inspector.noValue') : both(f),
       }));
-      let worst: State | null = null;
-      for (const f of values) {
-        if (
-          f.state !== null &&
-          (worst === null || CROSSED.indexOf(f.state) > CROSSED.indexOf(worst))
-        )
-          worst = f.state;
-      }
-      if (worst !== null) {
-        facts.push({ label: t('inspector.fact.state'), value: t(StateEncoding[worst].label) });
+      if (r.worst !== null) {
+        facts.push({ label: t('inspector.fact.state'), value: t(StateEncoding[r.worst].label) });
       }
       const time = r.interval?.fromMs ?? null;
       return {
         ...base,
         subheading: time === null ? '' : formatClockMs(time, tz),
         primary,
+        ...(first === undefined || first.beside === null ? {} : { aside: first.beside }),
         primaryState:
           first?.state !== null && first !== undefined && CROSSED.includes(first.state)
             ? first.state

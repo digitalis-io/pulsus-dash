@@ -12,6 +12,7 @@ import { useLayoutEffect, useRef, useState, type JSX, type RefObject } from 'rea
 import type { VisOptions } from '../../api/types';
 import { OPTION_VALUES, TABLE_LIMITS, type OptionKey } from '../../boards/options';
 import type { Reducer } from '../../data/frames';
+import type { FieldMapping } from '../../engine/api';
 import type { MessageId } from '../../i18n/messages.en-GB';
 import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
@@ -111,6 +112,8 @@ function ColumnRow(p: {
   readonly header: string;
   readonly onFormat: () => string | null;
   readonly thresholds: boolean;
+  /** The column's value mappings, which can give it states and colours too (T28-005). */
+  readonly mappings: readonly FieldMapping[] | undefined;
   readonly readOnly: boolean;
   readonly first: boolean;
   readonly last: boolean;
@@ -125,7 +128,7 @@ function ColumnRow(p: {
   const badWidth =
     width.trim() !== '' &&
     (!Number.isInteger(w) || w < TABLE_LIMITS.minWidth || w > TABLE_LIMITS.maxWidth);
-  const note = cellNote(type, p.thresholds);
+  const note = cellNote(type, p.thresholds, p.mappings);
   const setCell = (cell: CellOption | undefined): void => {
     const rest = omit(e, 'cell');
     p.onEntry(cell === undefined ? rest : { ...rest, cell });
@@ -315,12 +318,7 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
   const stored = o?.columns ?? [];
   const seen = new Set(stored.map((c) => c.field));
   const headers = new Map((p.columns ?? []).map((f) => [f.id, f.header]));
-  // A column whose value mappings give a state or a colour needs no thresholds (T28-005).
-  const mapped = new Set(
-    (p.columns ?? [])
-      .filter((f) => f.format?.mappings?.some((m) => m.colour !== undefined))
-      .map((f) => f.id),
-  );
+  const mapped = new Map((p.columns ?? []).map((f) => [f.id, f.format?.mappings]));
   // A table over time can have hundreds of columns, one for each series.
   const cut = fields.length > MAX_LISTED ? fields.length : null;
   const entries: ColumnOption[] = [
@@ -464,7 +462,8 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
               onFormat={() => {
                 return p.onFormat(e.field);
               }}
-              thresholds={p.thresholds || mapped.has(e.field)}
+              thresholds={p.thresholds}
+              mappings={mapped.get(e.field)}
               readOnly={p.readOnly}
               first={i === 0}
               last={i === entries.length - 1}

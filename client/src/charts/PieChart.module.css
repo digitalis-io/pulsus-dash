@@ -110,9 +110,15 @@
   color: var(--text);
 }
 
-/* A mapping's text (T28-005) can be long: it gives way, so that the name keeps some room beside it. */
+/* A mapping's long text (T28-005) is cut first: the name's column grows to its names before the text's takes the rest,
+   and a number beside it is never cut. The legend may have more of the cell. (`:where`: the rules for small cells win.) */
+:where(.body[data-long-texts]) .legend {
+  grid-template-columns: auto minmax(0, max-content) 1fr auto;
+  max-width: 60%;
+}
+
 .mapped {
-  max-width: 15cqi;
+  min-width: 4em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -299,6 +305,26 @@
 
   .legend {
     flex: none;
+    max-width: 100%;
+    max-height: 60%;
+  }
+}
+
+/* A cell about as high as it is wide has free room above and below the pie: a legend with long texts goes there. */
+@container pie (min-width: 360.1px) and (max-width: 520px) and (max-aspect-ratio: 5 / 4) {
+  .body[data-long-texts] {
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .body[data-long-texts] .area {
+    flex: 1 1 0;
+    width: 100%;
+    height: auto;
+    aspect-ratio: auto;
+  }
+
+  .body[data-long-texts] .legend {
     max-width: 100%;
     max-height: 60%;
   }

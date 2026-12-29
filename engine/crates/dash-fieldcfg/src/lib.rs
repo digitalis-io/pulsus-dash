@@ -129,6 +129,60 @@ pub fn mapping_of(v: Option<f64>, mappings: &[FieldMapping]) -> Option<&FieldMap
     mappings.iter().find(|m| m.matches.takes(v))
 }
 
+/// Whether `t` is a number as people write one: no exponent, and no leading zero, which an id has.
+fn plain_number(t: &str) -> Option<f64> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let rest = t.strip_prefix('-').unwrap_or(t);
+    let (whole, fraction) = match rest.split_once('.') {
+        Some((w, f)) => (w, Some(f)),
+        None => (rest, None),
+    };
+    let plain =
+        digits(whole) && (whole == "0" || !whole.starts_with('0')) && fraction.is_none_or(digits);
+    if plain { t.parse().ok() } else { None }
+}
+
+/// For each of `texts`, the cells of a table's text column, the first of `mappings` that takes it
+/// (TS `textLooks`, T28-005). An empty text is a missing label or an empty one, which no pattern
+/// takes: only the empty `text` is about it.
+pub fn text_looks<'a>(
+    texts: &[&str],
+    mappings: &'a [FieldMapping],
+) -> Vec<Option<&'a FieldMapping>> {
+    let programs: Vec<Option<regex::Regex>> = mappings
+        .iter()
+        .map(|m| match m.matches.kind.as_str() {
+            "regex" => m.matches.pattern.as_deref().and_then(compile),
+            _ => None,
+        })
+        .collect();
+    texts
+        .iter()
+        .map(|text| {
+            let number = plain_number(text);
+            let subject = normalise_name(text);
+            let subject_fits = !text.is_empty() && subject.chars().count() <= MAX_SUBJECT;
+            mappings
+                .iter()
+                .zip(&programs)
+                .find(|(m, program)| match m.matches.kind.as_str() {
+                    "value" => number.is_some() && m.matches.value == number,
+                    "text" => m.matches.text.as_deref() == Some(*text),
+                    _ => subject_fits && program.as_ref().is_some_and(|p| p.is_match(&subject)),
+                })
+                .map(|(m, _)| m)
+        })
+        .collect()
+}
+
+/// The defaults' mappings that a column of texts takes: those about numbers are for the number
+/// columns (TS `aboutTexts`, T28-005).
+fn about_texts(m: Vec<FieldMapping>) -> Vec<FieldMapping> {
+    m.into_iter()
+        .filter(|m| matches!(m.matches.kind.as_str(), "text" | "regex"))
+        .collect()
+}
+
 /// A stored list of mappings; `None` where it sets none.
 fn mapping_list(v: &Value) -> Option<Vec<FieldMapping>> {
     serde_json::from_value(v.clone()).ok()
@@ -553,7 +607,7 @@ fn colour_index(c: &Value) -> Option<u8> {
 }
 
 /// Every field's resolved properties (TS `resolveFields`, T28-001): see the crate comment. `vis`
-/// is the panel's `vis` JSON, `kind` `line` or `stat`.
+/// is the panel's `vis` JSON, `kind` `line`, `stat` or `table`.
 pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<ResolvedField> {
     let line = kind == "line";
     let cfg = &vis["fields"];
@@ -593,7 +647,14 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 } else {
                     None
                 },
-                mappings: mapping_list(&d["mappings"]).unwrap_or_default(),
+                mappings: {
+                    let all = mapping_list(&d["mappings"]).unwrap_or_default();
+                    if f.field_type == "string" {
+                        about_texts(all)
+                    } else {
+                        all
+                    }
+                },
             };
             let shown = normalise_name(&f.shown_name);
             let label = normalise_name(&f.label_text);

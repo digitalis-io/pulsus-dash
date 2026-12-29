@@ -307,8 +307,9 @@ const isTileVis = (v: string): boolean => v === 'stat' || v === 'gauge' || v ===
 /**
  * What a panel of tiles says of itself (§4.4, T22-023): of the states that its tiles show, by thresholds or by value
  * mappings (T28-005), every tile before the cap. One tile: its state. Several: the worst of watch, degraded and
- * failing; else ok, only when at least one has a value and every one with a value is ok; else there is no state, or
- * Unknown under thresholds, which judge every value. A tile that they are not about (#565) doesn't count.
+ * failing; else Unknown, when one is; else ok, only when at least one has a value and every one with a value is ok; else
+ * there is no state, or Unknown under thresholds, which judge every value. But a tile whose state gave way to a mapped
+ * series colour is known: for it alone there is no state. A tile that thresholds are not about (#565) doesn't count.
  */
 export function panelHealth(view: PanelView): State | null {
   if (view.kind !== 'frame' || !isTileVis(view.vis)) return null;
@@ -335,7 +336,11 @@ export function panelHealth(view: PanelView): State | null {
     )
       worst = s;
   if (worst !== null) return worst;
-  return valued.length > 0 && valued.every((x) => x.state === 'ok') ? 'ok' : none;
+  if (valued.length === 0) return none;
+  if (valued.some((x) => x.state === 'unknown')) return 'unknown';
+  const rest = valued.filter((x) => x.state !== 'ok');
+  if (rest.length === 0) return 'ok';
+  return rest.every((x) => x.mapped === true) ? null : none;
 }
 
 /**

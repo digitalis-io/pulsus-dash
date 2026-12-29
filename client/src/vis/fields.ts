@@ -244,13 +244,20 @@ function colourIndexOf(c: FieldColour | undefined): number | undefined {
 }
 
 /**
+ * The defaults' mappings for a column of texts (T28-005): those about numbers are for its number columns. A label like
+ * `shard="0"` is a name, not a value that is down; an override for the column says so of itself.
+ */
+const aboutTexts = (m: readonly FieldMapping[] | undefined): readonly FieldMapping[] | undefined =>
+  m?.filter(({ match: { kind } }) => kind === 'text' || kind === 'regex');
+
+/**
  * Every field's resolved properties (T28-001): the panel unit (`panelUnits`, rated per the field's
  * own ref, T22-017), a stat's `options.min`/`max`, then `defaults` (min and max on a line only),
  * then each matching override in order; an override's unit is rated when its field's ref was; a
  * display name renders its `{{label}}`s on the field's labels; the axis placement is a line's, as is
  * the style, whose keys merge one by one (T28 §6, #565); the colour is a stat's default one, then the last override's
  * (T28-004), and none on a table, a gauge or a bullet; the value mappings are the last override's whole, else the
- * defaults' (T28-005).
+ * defaults', of which a column of texts takes those about texts alone (T28-005).
  */
 export function resolveFields(
   vis: PanelVis,
@@ -285,7 +292,8 @@ export function resolveFields(
     let placementSet = false;
     let style: LineStyleOptions | null = null;
     let colour = kind === 'stat' ? colourIndexOf(d?.colour) : undefined;
-    let mappings = d?.mappings;
+    let mappings: readonly FieldMapping[] | undefined =
+      f.type === 'string' ? aboutTexts(d?.mappings) : d?.mappings;
     const matchedBy: number[] = [];
     if (overrides.length > 0) {
       const shown = normaliseName(f.shownName);

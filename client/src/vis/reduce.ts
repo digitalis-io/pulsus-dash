@@ -632,9 +632,11 @@ function extreme(all: readonly Mark[], dir: 1 | -1): Mark | null {
   return best;
 }
 
-/** The `tooSmall` notice (T22-006): `too small: N bars (min <name> <v>, max <name> <v>[, K <state>])`. */
+/** The `tooSmall` notice (T22-006): `too small: N bars (min <name> <v>, max <name> <v>[, K <state>])`; numbers, as
+ * the words of a value mapping (T28-005) have no room there. */
 export function tooSmallText(all: readonly Mark[], unit: Unit, formats?: FieldFormats): string {
-  const text = (m: Mark): string => formatField(m.value, formatOf(formats, m.key, unit));
+  const text = (m: Mark): string =>
+    formatField(m.value, plainFormat(formatOf(formats, m.key, unit)));
   const parts: string[] = [];
   const min = extreme(all, 1);
   const max = extreme(all, -1);

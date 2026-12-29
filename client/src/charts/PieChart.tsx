@@ -93,6 +93,14 @@ function swatchOf(row: CategoryRow, pattern: string | undefined): string {
   );
 }
 
+/** More characters than a number has: a mapping's text over it gives way to the names beside it (T28-005). */
+const SHORT_TEXT = 8;
+const isLong = (text: string | undefined): boolean => Array.from(text ?? '').length > SHORT_TEXT;
+
+/** Whether values of the pie can read as a long text: by the mappings, so that no refresh moves the legend. */
+const hasLongTexts = ({ fieldFormat }: PieSpec): boolean =>
+  Object.values(fieldFormat ?? {}).some((f) => f.mappings?.some((m) => isLong(m.text)) === true);
+
 function Legend({
   title,
   spec,
@@ -175,7 +183,10 @@ function Legend({
                 className={cx(
                   styles['value'],
                   r.members === null &&
-                    mappedText(r.value, formatOf(spec.fieldFormat, r.key, spec.unit)) !== null &&
+                    isLong(
+                      mappedText(r.value, formatOf(spec.fieldFormat, r.key, spec.unit)) ??
+                        undefined,
+                    ) &&
                     styles['mapped'],
                 )}
               >
@@ -364,7 +375,10 @@ export function PieChart({
         )}
         {!table && (
           <div className={cx(styles['container'])}>
-            <div className={cx(styles['body'])}>
+            <div
+              className={cx(styles['body'])}
+              data-long-texts={spec !== null && hasLongTexts(spec) ? '' : undefined}
+            >
               <div ref={areaRef} className={cx(styles['area'])} data-pie-area="">
                 {fit !== null && spec !== null && size !== null && (
                   <div ref={hostRef} className={cx(styles['host'])}>

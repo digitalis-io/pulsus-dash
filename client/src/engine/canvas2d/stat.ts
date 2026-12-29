@@ -11,7 +11,8 @@
  * **A grid** (`statGrid`): each tile on a `surface-2` card of `radius-xs`, its name (T22-004), its
  * value fitted to the tile, the delta (T22-012) and, with room, its sparkline. Text never touches a
  * tile's edge: tiles too small for name and value show the value, and smaller ones nothing but their
- * colour and glyph (`tileText`); the DOM button over each has both. Colour (`statGround.ts`): figures and trend shine in the tile's own hue, its state's or
+ * colour and glyph (`tileText`); the DOM button over each has both. The text of a value mapping, which can be long, keeps
+ * further from the edges, and isn't there when a cut would leave nothing to read (`cutMapped`). Colour (`statGround.ts`): figures and trend shine in the tile's own hue, its state's or
  * its series'; under `background` that colour fills the tile; `none` leaves the figures in the text
  * colour. Every non-OK tile draws its glyph before the value (VIZ-067, T22-023), and state colours
  * come only from `StateColours` (T02-004). A selection dims the tiles it does not hold (T25-006) and rings the
@@ -45,6 +46,8 @@ const MIN_VALUE_PX = font.size.sm;
 const MIN_SPARK_PX = size['chart-sparkline'] / 2;
 /** The name and delta line: `font.size.sm` in the UI sans. */
 const LINE_H = Math.ceil(font.size.sm * font.lineHeight.tight);
+/** The room on each side of a mapping's text in a grid tile, where the tile is high enough for a name; a low one has `PAD`. */
+const MAPPED_PAD = space['3'];
 /** The padding of a tile too low for a name over its value: across, and above and below one line. */
 const LOW_PAD = 3;
 const LOW_PAD_Y = 3;
@@ -196,6 +199,12 @@ const mappedOf = (spec: StatSpec, x: StatTile): string | null =>
 /** `text` as far as it goes in `room`, at the least "…". */
 const cutTo = (ctx: Ctx2D, text: string, room: number): string =>
   ctx.measureText(text).width <= room ? text : (fitText(ctx, text, room) ?? '…');
+
+/** `text` in a grid tile's `room`: whole, or cut with at least `MIN_DISTINCT` of its characters, else ''. */
+function cutMapped(ctx: Ctx2D, text: string, room: number): string {
+  const cut = cutTo(ctx, text, room);
+  return cut === text || Array.from(cut.replaceAll('…', '')).length >= MIN_DISTINCT ? cut : '';
+}
 
 /**
  * The value of a small tile where the whole one has no room: a percentage without decimals, even where the
@@ -473,25 +482,28 @@ function drawTile(
         (v) => ctx.measureText(`${glyph}${gap}${v}`).width <= room,
       ) ?? '';
   }
+  // Beside its name a value has the name's own distance.
+  const side = mapped === null || text === 'beside' ? padX : low ? PAD : MAPPED_PAD;
+  const wide = r.width - 2 * side;
   let px = Math.min(statValuePx(r.height), Math.floor((free - sparkH) / font.lineHeight.tight));
   ctx.font = valueFont(font.size.display);
   let written = glyph === null ? main : main === '' ? glyph : `${glyph}${gap}${main}`;
   const at32 = ctx.measureText(written).width;
-  if (at32 > 0) px = Math.min(px, Math.floor((font.size.display * room) / at32));
+  if (at32 > 0) px = Math.min(px, Math.floor((font.size.display * wide) / at32));
   px = Math.max(MIN_VALUE_PX, px);
   // A name, and a mapping's text, is never cut while a smaller size fits it: the scale above is measured at the display
   // size, and a size rounds, so step down until the glyph and the name fit the room.
   if (mode === 'name' || mapped !== null) {
     ctx.font = valueFont(px);
-    while (px > MIN_VALUE_PX && ctx.measureText(written).width > room) {
+    while (px > MIN_VALUE_PX && ctx.measureText(written).width > wide) {
       px -= 1;
       ctx.font = valueFont(px);
     }
   }
-  if (mapped !== null && text !== 'none' && ctx.measureText(written).width > room) {
+  if (mapped !== null && text !== 'none' && ctx.measureText(written).width > wide) {
     const beside = glyph === null ? 0 : ctx.measureText(`${glyph}${gap}`).width;
-    main = cutTo(ctx, mapped, room - beside);
-    written = glyph === null ? main : `${glyph}${gap}${main}`;
+    main = cutMapped(ctx, mapped, wide - beside);
+    written = glyph === null ? main : main === '' ? glyph : `${glyph}${gap}${main}`;
   }
   // Without a trend the value (or the name) sits in the middle of what is left.
   const over = (free - px * font.lineHeight.tight) / 2;
@@ -504,7 +516,7 @@ function drawTile(
     const vy = y + (px * font.lineHeight.tight) / 2;
     const whole = ctx.measureText(written).width;
     // Beside its name the value ends at the tile's right edge, so that the values stand in a column.
-    let at = r.x + padX + Math.max(0, text === 'beside' ? room - whole : (room - whole) / 2);
+    let at = r.x + side + Math.max(0, text === 'beside' ? wide - whole : (wide - whole) / 2);
     if (text === 'beside') {
       fillSmall(ctx, i, x.name, r.x + PAD, r.y + r.height / 2, room - whole - PAD, on);
       ctx.font = valueFont(px);

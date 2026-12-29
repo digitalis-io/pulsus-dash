@@ -10,8 +10,9 @@ import type { State } from '../../data/frames';
 import type { VisOptions } from '../../api/types';
 import { formatLogTime, formatValue } from '../../i18n/format';
 import { formatField, mappedText } from '../fieldFormat';
+import { numberBeside } from '../mappedLooks';
 import { t } from '../../i18n/t';
-import type { TimeWindow } from '../../engine/api';
+import type { FieldMapping, TimeWindow } from '../../engine/api';
 import {
   cellLook,
   cellNumber,
@@ -104,6 +105,14 @@ export function displayText(m: TableModel, f: TableField, row: number, tz: strin
   return (mapped ?? cellText(m, f.id, row)) || none;
 }
 
+/** What stands after a mapped number in the Inspector, `· 0`, or its date; null without a mapped text. */
+export function besideText(f: TableField, v: number, tz: string): string | null {
+  if (f.type !== 'number' || f.format === undefined) return null;
+  const { date } = f.format;
+  if (date === null) return numberBeside(v, f.format);
+  return mappedText(v, f.format) === null ? null : `· ${dateText(v, date, tz)}`;
+}
+
 /** The inferred alignment: numbers and times right, strings left (an explicit `align` wins). */
 export function alignOf(f: TableField, align: 'auto' | Align = 'auto'): Align {
   if (align !== 'auto') return align;
@@ -178,12 +187,13 @@ export function cellContent(
   const colourIndex = typeof look === 'number' ? look : null;
   const plain = { kind: 'text', text, align: a, numeric, colourIndex } as const;
   switch (type) {
-    case 'state':
-      return {
-        kind: 'state',
-        state: cellState(m, f.id, row),
-        align: align === 'auto' ? 'left' : a,
-      };
+    case 'state': {
+      const state = cellState(m, f.id, row);
+      const at = align === 'auto' ? 'left' : a;
+      // A mapped colour in place of the state: its text with the swatch, or the cell would read as no data.
+      if (state === null && colourIndex !== null) return { ...plain, align: at, state, tint: null };
+      return { kind: 'state', state, align: at };
+    }
     case 'colorText':
       return { ...plain, state: cellState(m, f.id, row), tint: null };
     case 'colorBackground': {
@@ -219,9 +229,18 @@ export function rawText(m: TableModel, f: TableField, row: number, tz: string): 
   return cellText(m, f.id, row);
 }
 
-/** `Needs thresholds` when `type` needs states and the column has none (`thresholds`: by those or its mappings). */
-export function cellNote(type: CellType, thresholds: boolean): string | null {
-  return (type === 'colorText' || type === 'state' || type === 'colorBackground') && !thresholds
-    ? t('table.cell.needsThresholds')
-    : null;
+/**
+ * `Needs thresholds` when `type` shows states and the column can have none: neither by the panel's thresholds nor by its
+ * `mappings` (T28-005). A series colour is something to show in a coloured cell, but no state for a State one.
+ */
+export function cellNote(
+  type: CellType,
+  thresholds: boolean,
+  mappings: readonly FieldMapping[] = [],
+): string | null {
+  if (type !== 'colorText' && type !== 'state' && type !== 'colorBackground') return null;
+  const shows = mappings.some(({ colour: c }) =>
+    type === 'state' ? c?.role === 'state' : c !== undefined,
+  );
+  return thresholds || shows ? null : t('table.cell.needsThresholds');
 }
