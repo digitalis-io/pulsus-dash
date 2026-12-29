@@ -1312,7 +1312,8 @@ export const PanelPreview = memo(function PanelPreview({
     [run, panel.vis, title, panel.title],
   );
   const barsNote = useBarsNote();
-  const statNote = useStatNote();
+  // The preview has no badge for a cut or warned query.
+  const statNote = useStatNote(false);
   // The preview host's size, across message states (Appendix C §C.2).
   const frameSize = useRef<FrameSize | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -1554,7 +1555,7 @@ const DataPanelFrame = forwardRef<
   const [view3d, view3dSlot] = useView3dSlot();
   // The note of merged bars stands in the header (#849).
   const barsNote = useBarsNote();
-  const statNote = useStatNote();
+  const statNote = useStatNote(true);
   const { widths } = useContext(BoardRunContext);
   // The panel's alert window shows its chart (#527 §4.2): the run goes on while it is open.
   const alertWindow = useContext(AlertWindowPanelContext) === panel.id;
@@ -2047,7 +2048,6 @@ const DataPanelFrame = forwardRef<
         }
         note={
           <>
-            <StatNote store={statNote} title={title} />
             <PanelAbout description={panel.description} title={title} />
             <PanelWideNote all={wide} />
             {ageNote(panel, view, run)}

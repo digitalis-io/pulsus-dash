@@ -324,7 +324,8 @@ describe('unit:stat-wall', () => {
     for (const [w, h, least] of [
       [195, 48, 6],
       [195, 57, 7],
-      [210, 85, 8],
+      [195, 66, 8],
+      [210, 85, 10],
     ] as const) {
       const shape = (state: StatTile['state']): string => {
         const all = tiles(102, () => ({ state, ...(state === 'unknown' ? { mapped: true } : {}) }));

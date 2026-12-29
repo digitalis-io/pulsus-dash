@@ -100,7 +100,7 @@ describe('unit:stat-notes', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  const warned = (text: string) => ({ truncated: false, warnings: [text], infos: [] });
+  const warned = (text: string) => ({ ...EMPTY_COVERAGE.query, warnings: [text] });
 
   it('the warnings of the comparison can be read in full', async () => {
     box = { w: 195, h: 57 };

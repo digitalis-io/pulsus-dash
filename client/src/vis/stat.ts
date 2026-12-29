@@ -36,6 +36,7 @@ import {
 } from './reduce';
 import { stateOf, type Thresholds } from './thresholds';
 import { formatter, mappedMarks, shownAs, type PlanFields } from './tileFields';
+import { hasStates } from './mappedLooks';
 import { baselineSpec } from './statDelta';
 
 export { statTextMode } from '../engine/canvas2d/statLayout';
@@ -207,6 +208,12 @@ function statFields(
   };
 }
 
+/** Whether a tile can have a state (T22-004): by the thresholds, or by a mapping of any field. */
+const canHaveStates = (o: {
+  readonly thresholds: Thresholds | null;
+  readonly fields?: PlanFields;
+}): boolean => o.thresholds !== null || hasStates({ fields: o.fields?.vis.fields });
+
 /**
  * The stat plan of `r` (T22 §4.1): `statOptions`, the tiles with `base`'s values, the cap, the
  * effective layout and text, the fixed value axis when `min` or `max` is set (over the drawn
@@ -280,6 +287,7 @@ export function statPlan(
     textMode: promoted ? 'valueAndName' : so.textMode,
     graphMode: so.graphMode === 'none' || instant ? 'none' : 'sparkline',
     orientation: so.orientation,
+    ...(canHaveStates(o) ? { states: true } : {}),
     ...(valueRange === undefined ? {} : { valueRange }),
     ...baselineSpec(so.baselineOffset, o.base !== null, o.comparison),
     ...(formats === undefined ? {} : { fieldFormat: formats }),

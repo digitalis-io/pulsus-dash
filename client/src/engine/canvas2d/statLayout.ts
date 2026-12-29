@@ -4,12 +4,13 @@
  * a button covers its tile exactly. No CSS modules, so the e2e specs can read it.
  *
  * `statLayout` steps down as the frame gets smaller: tiles with name and value, tiles with the value alone, then a wall
- * of cells, one for each series, which fits any frame. It reads the frame's size, the number of tiles and how long
- * their texts are, never what was drawn before, so a size has one layout and a resize can't flip between two.
+ * of cells, one for each series, which fits any frame. It reads the frame's size, the number of tiles and the panel's
+ * configuration, never the values or what was drawn before: neither a refresh nor a resize flips between two layouts.
  */
 import { font, space } from '../../styles/tokens';
+import { formatTick, formatValue, type Unit } from '../../i18n/format';
 import { formatField, formatOf, mappedText } from '../../vis/fieldFormat';
-import type { FrameData, PlotRect, StatSpec, StatTile } from '../api';
+import type { FieldFormat, FrameData, PlotRect, StatSpec, StatTile } from '../api';
 
 /** The gap between tiles: `space-1`. */
 export const TILE_GAP = space['1'];
@@ -85,11 +86,13 @@ export const NAME_LINE = Math.ceil(font.size.sm * font.lineHeight.tight);
 /** The least height of a tile with its name over its value, and with the value alone. */
 const NAMED_H = 2 * TILE_PAD + NAME_LINE + MIN_VALUE_PX;
 const VALUE_H = MIN_VALUE_PX + 2 * LOW_PAD;
-/** The least widths: six letters of a name, and three digits after a glyph. */
+/** The least widths: a cut name or mapped text, and three digits. */
 const NAME_W = 40;
 const VALUE_W = 36;
-/** A problem's glyph before its value, with a thin space. */
+/** A problem's glyph before its text, with a thin space. */
 const GLYPH_W = 13;
+/** The letters that a cut name keeps at the least. */
+const NAME_LETTERS = 5;
 /** The room between a wall and the frame's edges: at the sides and the foot, and under the panel's header. */
 const WALL_PAD = space['2'];
 const WALL_TOP = space['1'];
@@ -97,6 +100,8 @@ const WALL_TOP = space['1'];
 export interface StatLayout {
   /** `tiles`: cards with room for a value; `wall`: a cell of colour for each series. */
   readonly step: 'tiles' | 'wall';
+  /** The tiles have room for their names over their values. */
+  readonly named: boolean;
   /** What is drawn, in reading order. */
   readonly rects: readonly PlotRect[];
   /** What answers the pointer: the same, but in a wall with half of the gap around it, so none is dead. */
@@ -111,38 +116,137 @@ function textWidth(text: string): number {
   return w * MIN_VALUE_PX;
 }
 
+const isPercent = (u: Unit): boolean => u.kind === 'percent' || u.kind === 'percentunit';
+
 /**
  * The value of a small tile where the whole one has no room: a percentage without decimals, even where the
- * panel asks for some. "60 %" fits where "59.7 %" doesn't, and the tile's button has it in full.
+ * panel asks for some, else three digits. "60 %" fits where "59.7 %" doesn't, and the tile's button has it in full.
  */
 export function smallValueText(spec: StatSpec, key: string, v: number): string {
   const f = formatOf(spec.fieldFormat, key, spec.unit);
   const mapped = mappedText(v, f);
   if (mapped !== null) return mapped;
-  if (f.unit.kind !== 'percent' && f.unit.kind !== 'percentunit') return formatField(v, f);
+  if (!isPercent(f.unit)) return formatField(v, { ...f, decimals: null });
   const some = f.unit.kind === 'percentunit' ? v * 100 : v;
   // Some isn't none.
   return some > 0 && some < 0.5 ? '<1 %' : formatField(v, { ...f, decimals: 0 });
 }
 
-/**
- * The width that the texts of `tiles` need. Figures with a point count as four characters at the least ("9.9" as
- * "88.8"), so that a refresh moves nothing; a mapping's long text is cut, and asks for no more than a name.
- */
-function needed(spec: StatSpec, tiles: readonly StatTile[]): number {
-  let w = 0;
-  for (const x of tiles) {
-    if (spec.textMode === 'name') {
-      w = Math.max(w, Math.min(NAME_W, textWidth(x.name)));
-      continue;
+/** Ever shorter texts for the finite value `v` whose `smallValueText` has no room either: two digits, a prefix, "<1 ms". */
+export function shorterValueTexts(spec: StatSpec, key: string, v: number): readonly string[] {
+  const f = formatOf(spec.fieldFormat, key, spec.unit);
+  if (isPercent(f.unit)) return [smallValueText(spec, key, v).replace(' %', '%')];
+  const size = Math.abs(v);
+  if (size < 1 && v !== 0 && f.unit.kind !== 'time')
+    return [formatTick(v, f.unit, 2), ...(v > 0 && v < 0.5 ? [`<${formatValue(1, f.unit)}`] : [])];
+  const two = formatValue(v, f.unit, 2);
+  return [
+    ...(two.includes('e') ? [] : [two]),
+    ...(f.unit.kind === 'plain' ? [formatValue(v, { kind: 'none' })] : []),
+  ];
+}
+
+/** The largest usual scale of a unit, after its figures. */
+function scaleText(u: Unit): string {
+  switch (u.kind) {
+    case 'none':
+      return 'k';
+    case 'plain':
+      return '8';
+    case 'suffix':
+      return `k ${u.suffix}`;
+    case 'percent':
+    case 'percentunit':
+      return ' %';
+    case 'time':
+      return ' ms';
+    case 'bytes':
+    case 'bits': {
+      const base = u.kind === 'bytes' ? 'B' : 'b';
+      const iec = u.prefix === 'iec' || (u.kind === 'bytes' && u.prefix === undefined);
+      return ` M${iec ? 'i' : ''}${base}${u.perSecond === true ? '/s' : ''}`;
     }
-    const mapped = mappedText(x.value, formatOf(spec.fieldFormat, x.key, spec.unit)) !== null;
-    const text = smallValueText(spec, x.key, x.value);
-    const own = textWidth(mapped ? text : text.replace(/\d*\.\d+/, (f) => f.padEnd(4, '8')));
-    // A mapping's text keeps a name's distance from the edges, in a low tile too.
-    w = Math.max(w, mapped ? Math.min(NAME_W, own) + 2 * (TILE_PAD - LOW_PAD) : own);
   }
-  return w;
+}
+
+/**
+ * What a value of the format `f` is reserved room for, whatever it is now: `full` with its decimals, `short` as
+ * `smallValueText` and `shorterValueTexts` write it. The rare longer value (a sign, more digits) is written shorter.
+ */
+export function reservedTexts(f: Pick<FieldFormat, 'unit' | 'decimals'>): {
+  readonly full: string;
+  readonly short: string;
+} {
+  const tail = scaleText(f.unit);
+  const usual = `88.8${tail}`;
+  const full =
+    f.decimals === null
+      ? usual
+      : f.decimals === 0
+        ? `888${tail}`
+        : `88.${'8'.repeat(f.decimals)}${tail}`;
+  return { full, short: isPercent(f.unit) ? '100%' : usual };
+}
+
+/** The formats of `tiles`, each once. */
+export function formatsOf(spec: StatSpec, tiles: readonly StatTile[]): ReadonlySet<FieldFormat> {
+  const own = spec.fieldFormat;
+  const out = new Set<FieldFormat>();
+  let plain = own === undefined;
+  if (own !== undefined)
+    for (const x of tiles) {
+      const f = own[x.key];
+      if (f === undefined) plain = true;
+      else out.add(f);
+    }
+  if (plain) out.add(formatOf(undefined, '', spec.unit));
+  return out;
+}
+
+/** The widths that the texts of a grid need, by its configuration alone: no value is asked, so none moves a tile. */
+interface Need {
+  /** With the decimals asked for, and without. */
+  readonly full: number;
+  readonly short: number;
+  /** `short` beside a problem's glyph. */
+  readonly marked: number;
+}
+
+/**
+ * `Need` by the units and the mappings of the tiles' fields. The longest text of a mapping counts, up to a cut name's
+ * width, with its glyph if it is a problem's, and a name's distance from the edges.
+ */
+function needed(spec: StatSpec, tiles: readonly StatTile[]): Need {
+  const glyph = spec.states === true ? GLYPH_W : 0;
+  let [full, short, marked] = [0, 0, 0];
+  for (const f of formatsOf(spec, tiles)) {
+    const r = reservedTexts(f);
+    const least = textWidth(r.short);
+    let text = f.noValue === null ? 0 : Math.min(NAME_W, textWidth(f.noValue));
+    for (const m of f.mappings ?? []) {
+      if (m.text === undefined) continue;
+      const state = m.colour?.role === 'state' && m.colour.state !== 'ok';
+      const beside = (state ? GLYPH_W : 0) + 2 * (TILE_PAD - LOW_PAD);
+      text = Math.max(text, Math.min(NAME_W, textWidth(m.text)) + beside);
+    }
+    full = Math.max(full, textWidth(r.full), text);
+    short = Math.max(short, least, text);
+    marked = Math.max(marked, least + glyph, text);
+  }
+  return { full, short, marked };
+}
+
+/** `Need` of names in the values' place: `short` the whole name or a cut one, with a glyph's room. */
+function neededNames(spec: StatSpec, tiles: readonly StatTile[]): Pick<Need, 'full' | 'short'> {
+  const glyph = spec.states === true ? GLYPH_W : 0;
+  let [full, short] = [0, 0];
+  for (const { name } of tiles) {
+    const whole = textWidth(name);
+    const cut = textWidth(`${Array.from(name).slice(0, NAME_LETTERS).join('')}…`);
+    full = Math.max(full, whole);
+    short = Math.max(short, Math.min(whole, cut));
+  }
+  return { full: full + glyph, short: short + glyph };
 }
 
 /** The size of a tile where `n` stand in `cols` columns, whole px at the least. */
@@ -225,15 +329,15 @@ function wall(n: number, w: number, h: number): StatLayout {
       height: best.h + gap,
     });
   }
-  return { step: 'wall', rects, hits };
+  return { step: 'wall', named: false, rects, hits };
 }
 
 /**
  * Where the tiles of a stat are drawn (T22-004, ADR-0097): name over value, else the value alone, else the wall. A
  * step keeps the panel's orientation or ⌈√n⌉ columns if they have room, else takes those that make the values largest.
  *
- * In a grid with states every tile first asks for a glyph's room too, so that a problem keeps its value; whether there is
- * a problem isn't asked, so that a new one moves nothing.
+ * It follows from the frame, the number of tiles and the panel's configuration (units, decimals, mappings, whether there can
+ * be states), and in name mode from the names. No value and no state of the moment is asked, so no refresh moves a tile.
  */
 export function statLayout(
   spec: StatSpec,
@@ -243,41 +347,45 @@ export function statLayout(
 ): StatLayout {
   const n = tiles.length;
   const usual = columnsOf(n, spec.orientation);
-  const of = (cols: number): StatLayout => {
-    const rects = gridOf(n, cols, w, h);
-    return { step: 'tiles', rects, hits: rects };
-  };
-  if (n <= 1) return of(1);
-  const own = needed(spec, tiles);
-  const marked = own + (tiles.some((x) => x.state !== null) ? GLYPH_W : 0);
-  const named = (text: number): Least => ({
-    w: Math.max(NAME_W, Math.ceil(text)) + 2 * TILE_PAD,
-    h: NAMED_H,
-    text,
-    padX: 2 * TILE_PAD,
-    padY: 2 * TILE_PAD + NAME_LINE,
-  });
-  // In name mode the name is in the value's place, cut or not: never at a value's narrow distance.
-  const low = (text: number): Least => ({
-    w: spec.textMode === 'name' ? named(text).w : Math.max(VALUE_W, Math.ceil(text) + 2 * LOW_PAD),
-    h: VALUE_H,
-    text,
-    padX: 2 * LOW_PAD,
-    padY: 2 * LOW_PAD,
-  });
-  const fits = (cols: number, least: Least): boolean => {
+  const fits = (cols: number, least: Pick<Least, 'w' | 'h'>): boolean => {
     const s = tileSize(n, cols, w, h);
     return s.w >= least.w && s.h >= least.h;
   };
   const best = (least: Least): number | null =>
     fits(usual, least) ? usual : bestColumns(n, w, h, least);
-  if (fits(usual, named(own))) return of(usual);
-  // A wish for one row or column goes before the names.
-  if (spec.orientation !== undefined && spec.orientation !== 'auto' && fits(usual, low(own)))
-    return of(usual);
-  // A frame too low for two rows of names is one row, if that has least.
-  const row = h < 2 * NAMED_H + TILE_GAP && fits(n, low(marked)) ? n : null;
-  const cols =
-    best(named(marked)) ?? row ?? best(low(marked)) ?? best(named(own)) ?? best(low(own));
-  return cols === null ? wall(n, w, h) : of(cols);
+  const of = (cols: number | null, named: Least | null): StatLayout => {
+    if (cols === null) return wall(n, w, h);
+    const rects = gridOf(n, cols, w, h);
+    return { step: 'tiles', named: named !== null && fits(cols, named), rects, hits: rects };
+  };
+  if (n <= 1) return of(1, null);
+  if (spec.textMode === 'name') {
+    const { full, short } = neededNames(spec, tiles);
+    const padX = 2 * TILE_PAD;
+    return of(
+      best({ w: Math.ceil(short) + padX, h: VALUE_H, text: full, padX, padY: 2 * LOW_PAD }),
+      null,
+    );
+  }
+  const need = needed(spec, tiles);
+  const named: Least = {
+    w: Math.max(NAME_W, Math.ceil(need.full)) + 2 * TILE_PAD,
+    h: NAMED_H,
+    text: need.full,
+    padX: 2 * TILE_PAD,
+    padY: 2 * TILE_PAD + NAME_LINE,
+  };
+  const low = (text: number): Least => ({
+    w: Math.max(VALUE_W, Math.ceil(text) + 2 * LOW_PAD),
+    h: VALUE_H,
+    text,
+    padX: 2 * LOW_PAD,
+    padY: 2 * LOW_PAD,
+  });
+  // A wish for one row or column goes before the names, and before a problem's value in full.
+  const wish = spec.orientation === 'horizontal' || spec.orientation === 'vertical';
+  if (fits(usual, named) || (wish && fits(usual, low(need.short)))) return of(usual, named);
+  // A frame too low for two rows of names is one row, if that has room.
+  const row = h < 2 * NAMED_H + TILE_GAP && fits(n, low(need.short)) ? n : null;
+  return of(best(named) ?? row ?? best(low(need.marked)) ?? best(low(need.short)), named);
 }

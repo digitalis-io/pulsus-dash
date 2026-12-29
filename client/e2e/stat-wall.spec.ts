@@ -132,7 +132,141 @@ test.describe('e2e:stat-wall (fake)', () => {
     await expect(page.getByRole('dialog', { name: 'Notes on Many' })).toContainText(
       'showing 400 of 450',
     );
+    await page.keyboard.press('Escape');
+    // Full screen has the line under its own tiles, and no sign for it.
+    await many.hover();
+    await many.getByRole('button', { name: 'Full screen: Many' }).click();
+    const full = page.getByRole('dialog', { name: 'Many' });
+    await expect(full.locator('[data-stat-footer]')).toContainText('showing 400 of 450');
+    await expect(full.locator('[data-stat-note]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     // No panel says that it is a grid.
     await expect(page.getByText('shown as a grid')).toHaveCount(0);
+  });
+
+  test('e2e:stat-wall refreshes: new values, a first problem and its end move no cell', async ({
+    page,
+    request,
+  }, info) => {
+    test.setTimeout(120_000);
+    const answers: Record<string, Record<string, number>> = {};
+    const answer = (load: number, days: number, up: number): void => {
+      for (const n of [8, 24, 60, 102]) {
+        answers[`load${String(n)}`] = named(n, (i) => (i === 0 ? load : 9.2 + (i % 60)));
+        answers[`days${String(n)}`] = named(n, (i) => (i === 0 ? days : 3600 * (i + 1)));
+        answers[`up${String(n)}`] = named(n, (i) => (i === 0 ? up : 1));
+      }
+    };
+    answer(99.4, 59, 1);
+    await answerValues(page, answers);
+    const panels = [8, 24, 60, 102].flatMap((n, row) =>
+      (['load', 'days', 'up'] as const).map((kind, k) => ({
+        id: `p-${String(row * 3 + k + 1)}`,
+        title: `${kind} ${String(n)}`,
+        text: `${kind}${String(n)}`,
+        grid: [k * 3, row * 2, 3, 2],
+        vis: {
+          kind: 'stat',
+          legendFormat: '{{service}}',
+          ...(kind === 'load' ? { unit: { id: 'percent' } } : {}),
+          ...(kind === 'days' ? { unit: { id: 'seconds' } } : {}),
+          ...(kind === 'up' ? { fields: { defaults: { mappings: UP_DOWN } } } : {}),
+        },
+      })),
+    ) as unknown as PanelInput[];
+    uid = await createBoard(request, `walls ${info.project.name} ${crypto.randomUUID()}`, panels);
+    await page.goto(boardUrl(uid));
+    const tiles = page.locator('[data-stat-tile]');
+    await expect(tiles).toHaveCount(3 * (8 + 24 + 60 + 102));
+    const places = () =>
+      page
+        .locator('[data-panel]')
+        .evaluateAll((all) =>
+          all.map((p) => [
+            p.querySelector('[data-stat-tiles]')?.getAttribute('data-stat-tiles'),
+            ...[...p.querySelectorAll<HTMLElement>('[data-stat-tile]')].map((x) =>
+              [x.style.left, x.style.top, x.style.width, x.style.height].join(),
+            ),
+          ]),
+        );
+    const before = await places();
+    expect(before.flat()).toContain('wall');
+    const first = panel(page, 'up 102').locator('[data-stat-tile][data-state="failing"]');
+    for (const [load, days, up] of [
+      [99.6, 61, 0],
+      [100, 90_000, 1],
+      [9.87, 0.012, 0],
+    ] as const) {
+      answer(load, days, up);
+      await page.getByRole('button', { name: 'Refresh now' }).click();
+      await expect(first).toHaveCount(up === 0 ? 1 : 0);
+      await expect(
+        panel(page, 'load 102').locator(`[data-stat-tile][data-value="${String(load)} %"]`),
+      ).toHaveCount(1);
+      expect(await places()).toEqual(before);
+    }
+  });
+
+  test.describe('at 1.5 device pixels', () => {
+    test.use({ deviceScaleFactor: 1.5 });
+
+    test('e2e:stat-wall hover and click at a pixel ratio of 1.5', async ({
+      page,
+      request,
+    }, info) => {
+      test.setTimeout(120_000);
+      await answerValues(page, ANSWERS);
+      uid = await createBoard(
+        request,
+        `wall 1.5 ${info.project.name} ${crypto.randomUUID()}`,
+        PANELS,
+      );
+      await page.goto(boardUrl(uid));
+      const status = panel(page, 'Status');
+      const down = status.locator('[data-stat-tile][data-state="failing"]');
+      await expect(down).toHaveCount(3);
+      expect(await page.evaluate(() => devicePixelRatio)).toBe(1.5);
+      const tip = status.locator('[data-stat-tooltip]:not([hidden])');
+      // Each button lies over its own cell: what is drawn under a problem's middle is its colour, and over its
+      // neighbours' it isn't; and the pointer from edge to edge reads one name.
+      for (let k = 0; k < 3; k++) {
+        const name = (await down.nth(k).getAttribute('aria-label')) ?? '';
+        const b = await down.nth(k).boundingBox();
+        const c = await status.locator('canvas').first().boundingBox();
+        if (b === null || c === null) throw new Error('no box');
+        const red = await status
+          .locator('canvas')
+          .first()
+          .evaluate(
+            (el: HTMLCanvasElement, r) => {
+              const flat = document.createElement('canvas');
+              flat.width = el.width;
+              flat.height = el.height;
+              const ctx = flat.getContext('2d');
+              ctx?.drawImage(el, 0, 0);
+              const scale = el.width / el.clientWidth;
+              const at = (x: number, y: number): boolean => {
+                const [red = 0, green = 0] =
+                  ctx?.getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1).data ?? [];
+                return red > 150 && green < 90;
+              };
+              // Beside the mark, 1.5 px from the cell's left edge; and as far outside of it on the row above.
+              return [at(r.x + 2, r.y + r.h / 2), at(r.x + r.w / 2, r.y - r.h / 2)];
+            },
+            { x: b.x - c.x, y: b.y - c.y, w: b.width, h: b.height },
+          );
+        expect(red).toEqual([true, false]);
+        for (const x of [b.x + 0.5, b.x + b.width / 2, b.x + b.width - 0.5]) {
+          await page.mouse.move(x, b.y + b.height / 2);
+          await expect(tip).toContainText(name.slice(0, name.indexOf(':')));
+        }
+      }
+      const name = (await down.nth(1).getAttribute('aria-label')) ?? '';
+      await down.nth(1).click();
+      await expect(page.locator('[data-inspector-value]')).toContainText('DOWN');
+      await expect(page.locator('[data-inspector]').first()).toContainText(
+        name.slice(0, name.indexOf(':')),
+      );
+    });
   });
 });

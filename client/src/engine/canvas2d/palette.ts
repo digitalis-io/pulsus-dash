@@ -26,6 +26,8 @@ export interface ThemeColours {
   chip: string;
   /** A raised surface (`surface-hover`): a gauge's OK band ring (T22-032). */
   raised: string;
+  /** A value without a state, where a mark must have a colour (`border-field`, 3:1): a cell of a stat's wall. */
+  neutral: string;
   text: string;
   /** Text on a state or series fill (`text-on-tint`): a pie's wedge labels. */
   textOnTint: string;
@@ -79,6 +81,7 @@ export function themeColours(t: ThemeName): ThemeColours {
     brush: c.brush,
     chip: c['surface-2'],
     raised: c['surface-hover'],
+    neutral: c['border-field'],
     text: c.text,
     textOnTint: c['text-on-tint'],
     hairline: c.hairline,

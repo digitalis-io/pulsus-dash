@@ -17,7 +17,7 @@ import {
 } from 'react';
 import { DialogTrigger } from 'react-aria-components';
 import { tp } from '../../boards/t';
-import { CoverageMeter } from '../../charts/CoverageMeter';
+import { CoverageMeter, CoverageNotices } from '../../charts/CoverageMeter';
 import type { Coverage } from '../../data/frames';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
@@ -32,21 +32,30 @@ import styles from './Board.module.css';
 export const NOTES_MIN_H = 120;
 export const NOTES_MIN_W = 240;
 
-/** The texts of the header's sign, one line each; '' for none. A store, so that a change renders the sign alone. */
+/** What the header's sign says; null: nothing. */
+interface Notes {
+  readonly coverage: Coverage;
+  readonly baselineFailed: boolean;
+}
+
+/** A store, so that a change renders the sign alone. */
 export interface StatNoteStore {
-  readonly get: () => string;
-  readonly set: (texts: string) => void;
+  /** Whether the header has a badge of its own for a cut or warned query (`PanelNotices`). */
+  readonly queryBadge: boolean;
+  readonly get: () => Notes | null;
+  readonly set: (notes: Notes | null) => void;
   readonly subscribe: (cb: () => void) => () => void;
 }
 
-function store(): StatNoteStore {
-  let now = '';
+function store(queryBadge: boolean): StatNoteStore {
+  let now: Notes | null = null;
   const all = new Set<() => void>();
   return {
+    queryBadge,
     get: () => now,
-    set: (texts) => {
-      if (texts === now) return;
-      now = texts;
+    set: (notes) => {
+      if (notes === now) return;
+      now = notes;
       for (const cb of all) cb();
     },
     subscribe: (cb) => {
@@ -61,8 +70,8 @@ function store(): StatNoteStore {
 /** The panel's store, for the tiles inside; null: no header to say it. */
 export const StatNoteContext = createContext<StatNoteStore | null>(null);
 
-export function useStatNote(): StatNoteStore {
-  return useState(store)[0];
+export function useStatNote(queryBadge: boolean): StatNoteStore {
+  return useState(() => store(queryBadge))[0];
 }
 
 /** Whether `ref`'s element is too small for a line of notes; not before it has a size. */
@@ -88,13 +97,13 @@ export function useSmallStack(ref: RefObject<HTMLElement | null>): boolean {
 
 const isWhole = (c: Coverage): boolean => coverageText(c) === t('coverage.complete');
 
-/** The sign's coverage: a cut or warned query has a badge of its own in the header (`PanelNotices`). */
+/** `c` without its query's part, which the header's badge says. */
 const besidesQuery = (c: Coverage): Coverage => ({
   ...c,
   query: { ...c.query, truncated: false, warnings: [] },
 });
 
-/** The line under the tiles, or, in a small panel, its texts for the header's sign. */
+/** The line under the tiles, or, in a small panel, what the header's sign says. */
 export function StatNotes({
   coverage,
   baselineFailed,
@@ -106,19 +115,14 @@ export function StatNotes({
 }): JSX.Element | null {
   const to = useContext(StatNoteContext);
   const away = small && to !== null;
-  const rest = besidesQuery(coverage);
-  const texts = away
-    ? [
-        ...(baselineFailed ? [t('panel.baselineFailed')] : []),
-        ...(isWhole(rest) ? [] : [coverageText(rest)]),
-      ].join('\n')
-    : '';
   useEffect(() => {
-    to?.set(texts);
-  }, [to, texts]);
+    if (to === null) return;
+    const rest = to.queryBadge ? besidesQuery(coverage) : coverage;
+    to.set(away && (baselineFailed || !isWhole(rest)) ? { coverage: rest, baselineFailed } : null);
+  }, [to, away, coverage, baselineFailed]);
   useEffect(
     () => () => {
-      to?.set('');
+      to?.set(null);
     },
     [to],
   );
@@ -144,12 +148,16 @@ export function StatNote({
   readonly store: StatNoteStore;
   readonly title: string;
 }): JSX.Element | null {
-  const texts = useSyncExternalStore(s.subscribe, s.get);
-  if (texts === '') return null;
+  const notes = useSyncExternalStore(s.subscribe, s.get);
+  if (notes === null) return null;
+  const texts = [
+    ...(notes.baselineFailed ? [t('panel.baselineFailed')] : []),
+    ...(isWhole(notes.coverage) ? [] : [coverageText(notes.coverage)]),
+  ];
   const label = tp('panel.notes', { title });
   return (
     <DialogTrigger>
-      <Tooltip label={texts.replaceAll('\n', ' · ')} placement="bottom end" wide>
+      <Tooltip label={texts.join(' · ')} placement="bottom end" wide>
         <IconButton
           icon="info"
           aria-label={label}
@@ -160,11 +168,12 @@ export function StatNote({
       </Tooltip>
       <Popover placement="bottom">
         <Dialog aria-label={label} className={cx(styles['panelNotices'])}>
-          {texts.split('\n').map((x) => (
+          {texts.map((x) => (
             <p key={x} className={cx(styles['statNoteText'])}>
               {x}
             </p>
           ))}
+          <CoverageNotices coverage={notes.coverage} />
         </Dialog>
       </Popover>
     </DialogTrigger>

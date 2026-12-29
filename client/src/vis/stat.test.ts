@@ -142,7 +142,7 @@ describe('unit:stat-states', () => {
                 },
               },
             },
-            sources: { keys: new Map(), refs: [] },
+            sources: { all: { ref: 'A', rateApplied: false } },
           } as never,
         },
       ).spec.states;

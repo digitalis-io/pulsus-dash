@@ -22,9 +22,9 @@ import { font, radius, size, space } from '../../styles/tokens';
 import { type FrameData, type SeriesFrame, type StatTile } from '../../data/frames';
 import { formatField, formatOf, mappedText } from '../../vis/fieldFormat';
 import { plainFormat } from '../../vis/mappedLooks';
-import { glyphState, StateColours } from '../../theme/stateColours';
+import { glyphState, StateColours, type State } from '../../theme/stateColours';
 import { statDelta } from '../../vis/statDelta';
-import type { PlotRect, StatSpec, ValueRange } from '../api';
+import type { FieldFormat, PlotRect, StatSpec, ValueRange } from '../api';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import { BAR_FONT, layoutPlot, SPARK_MIN_H, statHead, statValuePx, statValueY } from './layout';
@@ -35,7 +35,10 @@ import { groundOf, lightOf, tilesOf, type Ground } from './statGround';
 import {
   LOW_PAD,
   MIN_VALUE_PX,
+  formatsOf,
   NAME_LINE as LINE_H,
+  reservedTexts,
+  shorterValueTexts,
   smallValueText,
   statHasTrend,
   statLayout,
@@ -51,6 +54,8 @@ import { distinctLabels, fitText } from './text';
 const MIN_SPARK_PX = size['chart-sparkline'] / 2;
 /** The room on each side of a mapping's text in a grid tile, where the tile is high enough for a name; a low one has `PAD`. */
 const MAPPED_PAD = space['3'];
+/** The most room that the text of a mapping keeps beside its name. */
+const BESIDE_MAPPED = 80;
 /** A low tile's gap between glyph and value: a thin space. */
 const LOW_GAP = '\u2009';
 /** A cut name says something with this many characters; one cut where the names differ, with fewer. */
@@ -60,9 +65,9 @@ const MIN_DISTINCT = 3;
 /**
  * What the tiles of a grid show, the same in all: `stack` name over value; `beside` both on one line;
  * `one` the value alone (or, in name mode, the name); `short` the value alone in its short form
- * (`smallValueText`); `none` no text.
+ * (`smallValueText`).
  */
-type TileText = 'stack' | 'beside' | 'one' | 'short' | 'none';
+type TileText = 'stack' | 'beside' | 'one' | 'short';
 
 const valueFont = (px: number): string =>
   `${String(font.weight.bold)} ${String(px)}px ${font.family.ui}`;
@@ -355,45 +360,55 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
 
 const baselineOf = (d: FrameData) => (d.kind === 'stats' ? d.coverage.baseline : null);
 
-/** The text that every tile of the grid has room for, at the smallest size (`w` × `h`: the smallest tile). */
+/** The width of the widest of `texts` in the context's font. */
+const widestOf = (ctx: Ctx2D, texts: readonly string[]): number =>
+  Math.max(0, ...texts.map((x) => ctx.measureText(x).width));
+
+/**
+ * The text of every tile of the grid (`w` × `h`: the smallest tile), by the room that the layout reserved for its values
+ * (`reservedTexts`), not by the values: a refresh takes no name away and brings none.
+ */
 function tileText(
   ctx: Ctx2D,
-  mode: ReturnType<typeof statTextMode>,
-  tiles: readonly {
-    readonly name: string;
-    readonly label: string;
-    readonly value: string;
-    readonly short: string;
-  }[],
-  distinct: boolean,
-  w: number,
-  h: number,
+  spec: StatSpec,
+  tiles: readonly { readonly name: string; readonly label: string }[],
+  o: {
+    readonly distinct: boolean;
+    readonly named: boolean;
+    readonly formats: ReadonlySet<FieldFormat>;
+    readonly w: number;
+    readonly h: number;
+  },
 ): TileText {
-  if (h < MIN_VALUE_PX + 2 * LOW_PAD) return 'none';
+  const { w, h } = o;
+  if (spec.textMode === 'name') return 'one';
   const useful = (name: string, shown: string | null, least: number): boolean =>
     shown === name || (shown !== null && Array.from(shown.replaceAll('…', '')).length >= least);
-  if (mode === 'name') {
-    ctx.font = valueFont(MIN_VALUE_PX);
-    const named = tiles.every((x) => useful(x.name, fitText(ctx, x.name, w - 2 * PAD), MIN_CUT));
-    return named ? 'one' : 'none';
-  }
   ctx.font = BAR_FONT;
-  const names = tiles.map((x) => ctx.measureText(x.name).width);
+  const name = widestOf(
+    ctx,
+    tiles.map((x) => x.name),
+  );
   const named = tiles.every((x) =>
-    distinct
+    o.distinct
       ? useful(x.name, x.label, MIN_DISTINCT)
       : useful(x.name, fitText(ctx, x.label, w - 2 * PAD), MIN_CUT),
   );
+  if (o.named && named) return 'stack';
   ctx.font = valueFont(MIN_VALUE_PX);
-  const values = tiles.map((x) => ctx.measureText(x.value).width);
-  const widest = Math.max(...values);
-  if (h >= 2 * PAD + LINE_H + MIN_VALUE_PX && named && widest <= w - 2 * PAD) return 'stack';
+  const full = widestOf(
+    ctx,
+    [...o.formats].flatMap((f) => [
+      reservedTexts(f).full,
+      // A mapping's long text is cut, so it asks for no more than a number.
+      ...(f.mappings ?? []).map((m) => cutTo(ctx, m.text ?? '', BESIDE_MAPPED)),
+    ]),
+  );
   if (h < 2 * PAD + LINE_H + MIN_VALUE_PX) {
-    const glyphs = ctx.measureText('◐ ').width;
-    if (values.every((v, k) => (names[k] ?? 0) + PAD + glyphs + v <= w - 2 * PAD)) return 'beside';
+    const glyph = ctx.measureText('◐ ').width;
+    if (name + PAD + glyph + full <= w - 2 * PAD) return 'beside';
   }
-  if (widest <= w - 2 * LOW_PAD) return 'one';
-  return tiles.every((x) => ctx.measureText(x.short).width <= w - 2 * LOW_PAD) ? 'short' : 'none';
+  return full <= w - 2 * LOW_PAD ? 'one' : 'short';
 }
 
 /** One grid tile in `r` (see the module comment). */
@@ -410,7 +425,6 @@ function drawTile(
   text: TileText,
 ): void {
   const { ctx } = i;
-  if (r.width < 2 * PAD || r.height < 2 * PAD) return;
   ctx.save();
   if (dim) ctx.globalAlpha = i.colours.dimmed;
   roundRect(ctx, r, radius.xs);
@@ -437,9 +451,7 @@ function drawTile(
   // With a baseline run every tile keeps the delta's line, its delta still out or none (#828); a
   // tile too short for both keeps its value.
   const line =
-    spec.baselineOffset !== undefined &&
-    text !== 'none' &&
-    r.y + r.height - PAD - y - LINE_H >= MIN_VALUE_PX;
+    spec.baselineOffset !== undefined && r.y + r.height - PAD - y - LINE_H >= MIN_VALUE_PX;
   const below = line ? LINE_H : 0;
   // The value fills what is left, at most the display size; a sparkline needs MIN_SPARK_PX more.
   const wantSpark =
@@ -459,25 +471,31 @@ function drawTile(
       ? x.name
       : (text === 'short' ? smallValueText : statValueText)(spec, x.key, x.value);
   ctx.font = valueFont(MIN_VALUE_PX);
-  if (text === 'none') main = '';
-  else if (mode !== 'name' && mapped === null && glyph !== null) {
-    // Beside its glyph a value can be too wide where the others fit: then a shorter one, else the glyph alone.
+  if (mode !== 'name' && mapped === null) {
+    // Beside its glyph, or with more digits than usual, a value can be too wide where the others fit: then a shorter
+    // one, else the glyph alone. Under its name it first comes as near to the edges as a value alone does.
     const f = formatOf(spec.fieldFormat, x.key, spec.unit);
-    const short = smallValueText(spec, x.key, x.value);
-    const forms = [
-      main,
-      short,
-      formatField(x.value, { ...f, decimals: 1 }),
-      short.replace(' %', '%'),
-    ];
-    const fitting = (across: number): string =>
-      forms.find((v) => ctx.measureText(`${glyph}${gap}${v}`).width <= across) ?? '';
-    main = fitting(room);
-    if (main === '' && text === 'stack') {
-      // Under its name too it comes as near to the edges as a value alone does, before it goes.
+    const forms = !Number.isFinite(x.value)
+      ? [main]
+      : [
+          main,
+          smallValueText(spec, x.key, x.value),
+          ...(f.unit.kind.startsWith('percent')
+            ? [formatField(x.value, { ...plainFormat(f), decimals: 1 })]
+            : []),
+          ...shorterValueTexts(spec, x.key, x.value),
+        ];
+    const fitting = (across: number): string | undefined => {
+      const before = glyph === null ? '' : `${glyph}${gap}`;
+      return forms.find((v) => ctx.measureText(`${before}${v}`).width <= across);
+    };
+    let fit = fitting(room);
+    if (fit === undefined && near > LOW_PAD) {
       [gap, near] = [LOW_GAP, LOW_PAD];
-      main = fitting(r.width - 2 * near);
+      fit = fitting(r.width - 2 * near);
     }
+    // The text of a missing value is cut like a mapping's.
+    main = fit ?? (Number.isNaN(x.value) ? cutMapped(ctx, main, r.width - 2 * near) : '');
   }
   // Beside its name a value has the name's own distance.
   let side = mapped === null || text === 'beside' ? near : low ? PAD : MAPPED_PAD;
@@ -497,7 +515,7 @@ function drawTile(
       ctx.font = valueFont(px);
     }
   }
-  if (mapped !== null && text !== 'none' && ctx.measureText(written).width > wide) {
+  if (mapped !== null && ctx.measureText(written).width > wide) {
     const beside = glyph === null ? 0 : ctx.measureText(`${glyph}${gap}`).width;
     const whole = r.width - 2 * PAD;
     main = cutMapped(ctx, mapped, wide - beside);
@@ -531,7 +549,7 @@ function drawTile(
       at += ctx.measureText(`${glyph}${gap}`).width;
     }
     ctx.fillStyle = c.text;
-    const fitted = mode === 'name' ? (fitText(ctx, main, r.x + r.width - PAD - at) ?? main) : main;
+    const fitted = mode === 'name' ? (fitText(ctx, main, r.x + r.width - PAD - at) ?? '') : main;
     if (fitted !== '') ctx.fillText(fitted, at, vy);
     y += px * font.lineHeight.tight;
     if (d !== null && line) {
@@ -539,6 +557,8 @@ function drawTile(
       y += LINE_H;
     }
   }
+  // No text at all: the tile is a cell, never blank.
+  if (written === '' && text !== 'stack') fillCell(i, spec, x, r);
   if (sparkH > 0 && spark !== null) {
     drawSparkline(
       ctx,
@@ -563,13 +583,13 @@ export function drawStat(i: LayerInput): LayerModel {
   const tiles = tilesOf(i.data);
   const first = tiles[0];
   if (tiles.length <= 1 || first === undefined) return drawOne(i, spec, first ?? NO_TILE, i.data);
-  const { step, rects } = statLayout(spec, tiles, i.cssW, i.cssH);
+  const { step, named, rects } = statLayout(spec, tiles, i.cssW, i.cssH);
   const matched = matchedKeys(
     i.selection,
     tiles.map((x) => x.key),
   );
   if (step === 'wall') drawWall(i, spec, tiles, rects, matched);
-  else drawTiles(i, spec, tiles, rects, matched);
+  else drawTiles(i, spec, tiles, rects, matched, named);
   const finite = tiles.map((x) => x.value).filter((v) => Number.isFinite(v));
   const cov = i.data.kind === 'stats' ? i.data.coverage : null;
   const summary = frameSummary(
@@ -603,6 +623,7 @@ function drawTiles(
   tiles: readonly StatTile[],
   rects: readonly PlotRect[],
   matched: ReadonlySet<string> | null,
+  named: boolean,
 ): void {
   // Names too long for their tile are cut where they still differ (`…-00`, not three `dev-pulsus…`).
   i.ctx.font = BAR_FONT;
@@ -614,22 +635,15 @@ function drawTiles(
   );
   const text = tileText(
     i.ctx,
-    statTextMode(spec.textMode, tiles.length),
-    tiles.map((x, k) => {
-      const mapped = mappedOf(spec, x);
-      // A long mapped text is cut, so it takes no room from the tiles' other texts.
-      i.ctx.font = valueFont(MIN_VALUE_PX);
-      const cut = mapped === null ? null : cutTo(i.ctx, mapped, w - 2 * PAD);
-      return {
-        name: x.name,
-        label: labels?.[k] ?? x.name,
-        value: cut ?? statValueText(spec, x.key, x.value),
-        short: cut ?? smallValueText(spec, x.key, x.value),
-      };
-    }),
-    labels !== null,
-    w,
-    Math.min(...rects.map((r) => r.height)),
+    spec,
+    tiles.map((x, k) => ({ name: x.name, label: labels?.[k] ?? x.name })),
+    {
+      distinct: labels !== null,
+      named,
+      formats: formatsOf(spec, tiles),
+      w,
+      h: Math.min(...rects.map((r) => r.height)),
+    },
   );
   tiles.forEach((x, k) => {
     const r = rects[k];
@@ -650,13 +664,74 @@ function drawTiles(
   });
 }
 
-/** The least side of a cell that holds a glyph, and that holds a problem's dot. */
+/** The least side of a cell that holds a glyph, a mark of its state's own shape, and a dot for any problem. */
 const GLYPH_CELL = 11;
+const MARK_CELL = 6;
 const DOT_CELL = 4;
 
+/** Whether a cell has its own or its state's colour: not under forced colours, nor in `none`, but for a problem. */
+const isColoured = (i: LayerInput, spec: StatSpec, x: StatTile): boolean =>
+  i.plain !== true && (spec.colourMode !== 'none' || glyphState(x) !== null);
+
 /**
- * A wall (T22-004, ADR-0097): each series a cell in its state's colour, or its own. A problem has its glyph where
- * there is room, else a dot, so that it isn't told by its colour alone; its text is with its button.
+ * A cell in `r`: its state's colour, or its own; a neutral where it has neither; a mere edge without a value. Under forced
+ * colours a problem's is inked.
+ */
+function fillCell(i: LayerInput, spec: StatSpec, x: StatTile, r: PlotRect): Ground | null {
+  const { ctx } = i;
+  const state = glyphState(x);
+  const g = isColoured(i, spec, x)
+    ? groundOf(i.colours, { ...spec, colourMode: 'background' }, x, false)
+    : null;
+  const least = Math.min(r.width, r.height);
+  roundRect(ctx, r, Math.min(radius.xs, least / 4));
+  const valued = Number.isFinite(x.value) || state !== null;
+  ctx.fillStyle =
+    g?.colour ??
+    (i.plain === true && state !== null
+      ? i.colours.stateText[state]
+      : valued
+        ? i.colours.neutral
+        : i.colours.chip);
+  ctx.fill();
+  if (!valued && g === null && least >= 3) {
+    // Inside the cell, so that it is as large as the others.
+    const edge = { x: r.x + 0.5, y: r.y + 0.5, width: r.width - 1, height: r.height - 1 };
+    roundRect(ctx, edge, Math.min(radius.xs, least / 4));
+    ctx.strokeStyle = i.colours.neutral;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  return g;
+}
+
+/**
+ * The mark of a problem in a cell too small for its glyph, after the glyph's form: failing a square, degraded a ring, watch
+ * the left half, unknown a bar. Of whole px, in the middle; in a cell under `MARK_CELL` a dot for any of them.
+ */
+function drawMark(ctx: Ctx2D, state: State, r: PlotRect): void {
+  const least = Math.min(r.width, r.height);
+  const size = least >= MARK_CELL ? Math.round(least * 0.6) : 2;
+  // As even or odd as the side it is centred in, so that its edges are sharp.
+  const side = (extent: number): number => size + ((extent - size) % 2 === 0 ? 0 : 1);
+  const [w, h] = [side(r.width), side(r.height)];
+  const [x, y] = [r.x + (r.width - w) / 2, r.y + (r.height - h) / 2];
+  if (least < MARK_CELL || state === 'failing') ctx.fillRect(x, y, w, h);
+  else if (state === 'watch') ctx.fillRect(x, y, Math.floor(w / 2), h);
+  else if (state === 'unknown') {
+    const bar = h % 2 === 0 ? 2 : 1;
+    ctx.fillRect(x, y + (h - bar) / 2, w, bar);
+  } else {
+    ctx.fillRect(x, y, w, 1);
+    ctx.fillRect(x, y + h - 1, w, 1);
+    ctx.fillRect(x, y + 1, 1, h - 2);
+    ctx.fillRect(x + w - 1, y + 1, 1, h - 2);
+  }
+}
+
+/**
+ * A wall (T22-004, ADR-0097): each series a cell in its state's colour, its own, or the neutral. A problem has its glyph where
+ * there is room, else a mark of its state's shape, so that it isn't told by its colour alone; its text is with its button.
  */
 function drawWall(
   i: LayerInput,
@@ -666,29 +741,16 @@ function drawWall(
   matched: ReadonlySet<string> | null,
 ): void {
   const { ctx } = i;
-  // `none` colours no figures; its cells have only their problems coloured.
-  const ground: StatSpec = { ...spec, colourMode: 'background' };
   tiles.forEach((x, k) => {
     const r = rects[k];
     if (r === undefined) return;
     const state = glyphState(x);
     const hit = matched?.has(x.key) === true;
-    const plain = i.plain === true || (spec.colourMode === 'none' && state === null);
-    const g = plain ? null : groundOf(i.colours, ground, x, false);
     ctx.save();
     if (matched !== null && !hit) ctx.globalAlpha = i.colours.dimmed;
+    const g = fillCell(i, spec, x, r);
     const least = Math.min(r.width, r.height);
-    roundRect(ctx, r, Math.min(radius.xs, least / 4));
-    // Without colours of its own a problem's cell is the inked one.
-    const inked = i.plain === true && state !== null;
-    ctx.fillStyle = g?.colour ?? (inked ? i.colours.stateText[state] : i.colours.chip);
-    ctx.fill();
-    if (i.plain === true && !inked && least >= DOT_CELL) {
-      ctx.strokeStyle = i.colours.axisText;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-    if (state !== null) {
+    if (state !== null && least >= DOT_CELL) {
       ctx.fillStyle = g?.text ?? i.colours.background;
       if (least >= GLYPH_CELL) {
         ctx.font = valueFont(Math.min(font.size.md, least - 3));
@@ -697,15 +759,7 @@ function drawWall(
         const { glyph } = StateColours[state];
         const at = r.x + (r.width - ctx.measureText(glyph).width) / 2;
         ctx.fillText(glyph, at, r.y + r.height / 2);
-      } else if (least >= DOT_CELL) {
-        // As even or odd as the side it is centred in, so that its edges are sharp.
-        const side = (extent: number): number => {
-          const d = Math.max(2, Math.round(least / 3));
-          return (extent - d) % 2 === 0 ? d : d + 1;
-        };
-        const [dw, dh] = [side(r.width), side(r.height)];
-        ctx.fillRect(r.x + (r.width - dw) / 2, r.y + (r.height - dh) / 2, dw, dh);
-      }
+      } else drawMark(ctx, state, r);
     }
     if (hit) drawFocusRing(ctx, i.colours, r.x, r.y, r.width, r.height);
     ctx.restore();
