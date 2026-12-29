@@ -187,8 +187,8 @@ replace the grid without an API change.
   - Shift+T shows `This panel is its own table` in the caption for 2 s.
 - **Header.** A click on the name cycles the sort through asc, desc and none. Shift+click adds or
   cycles a secondary key (at most 3), and `aria-sort` is on the first key.
-  - Where the table is edited (`formatEditor`), the menu starts with Rename…, and on a number column Unit… and
-    Decimals… ([below](#setting-them-in-the-editor)). A renamed header has its built-in name in its tooltip.
+  - Where the table is edited (`formatEditor`), the menu starts with Rename…, on a number column Unit… and
+    Decimals…, and Values… except on a time ([below](#setting-them-in-the-editor)). A renamed header has its built-in name in its tooltip.
   - The menu has Sort ascending, Sort descending, Clear sort, `Filter…`, Hide, Freeze columns up
     to here (or Unfreeze), and Move left and Move right.
   - A filtered column shows a funnel. A header can also be dragged onto another; the drop line is
@@ -238,12 +238,13 @@ store (`storable`: an id over 256 characters, columns past the 256th).
 
 ## Setting them in the editor
 
-A column's name, unit, decimals and no-value text can be set in three places. Each stores the same thing: one
+A column's name, unit, decimals, value mappings and no-value text can be set in three places. Each stores the same thing: one
 override of the column's id in `vis.fields` (`boards/columnFormat.ts`, pure).
 
 - **From the column's header**, in the panel editor's preview and on a board in Edit mode: Rename…, Unit… and
   Decimals… open `ColumnFormatPopover` on the control asked for. Every valid edit is stored and drawn at once;
   Reset takes back what this column has of its own. A text column has a name and a no-value text.
+  Values… opens it on the column's [mappings](fields.md#the-mappings-editor) and no-value text, and Reset is then about those two.
 - **From the Columns list** of the panel editor: *Name and format…* goes to the column's card in the Overrides
   section, or to a new one of its id that waits for a value (`useColumnFormat`).
 - **In the Overrides section**, which speaks of columns on a table and offers the two dates among the units.

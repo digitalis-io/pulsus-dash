@@ -321,7 +321,7 @@
 | [VIZ-105](product/05-visualisation-catalogue.md#viz-105--3d-flame) | 3D flame | MUST | M-UI3 | T23 §4 (T23-001, T23-008 to T23-012, T23-016) | `e2e:flame3d-nav`; `golden:flame3d`; `e2e:flame3d-modes` |
 | [VIZ-106](product/05-visualisation-catalogue.md#viz-106--flame-top-suspects) | Flame top suspects | MUST | M-UI2 | T23 §4 (T23-006, T23-007) | `unit:flame-suspects`; `unit:flame-suspects-diff`; `e2e:flame-two-actions` |
 | [VIZ-140](product/05-visualisation-catalogue.md#viz-140--field-defaults-and-overrides) | Field defaults and overrides | MUST | M-UI1 | T28 T28-001, T28-002, T28-003 | `unit:field-config`, `e2e:panel-fields-editor` |
-| [VIZ-141](product/05-visualisation-catalogue.md#viz-141--value-and-range-mappings) | Value and range mappings | MUST | M-UI1 | T28 T28-005 | `unit:value-mappings`, `golden:field-mappings` |
+| [VIZ-141](product/05-visualisation-catalogue.md#viz-141--value-and-range-mappings) | Value and range mappings | MUST | M-UI1 | T28 T28-005 | `unit:value-mappings`, `golden:field-mappings`, `e2e:mappings-editor` |
 | [VIZ-142](product/05-visualisation-catalogue.md#viz-142--field-level-import-is-exact-or-disclosed) | Field-level import is exact or disclosed | MUST | M-UI5 | T28 T28-009, §4.3 | `unit:import-fields` |
 | [VIZ-143](product/05-visualisation-catalogue.md#viz-143--data-links-on-fields) | Data links on fields | MUST | M-UI5 | T28 T28-007 | `unit:data-links`, `e2e:panel-data-links` |
 | [VIZ-144](product/05-visualisation-catalogue.md#viz-144--field-editor-at-the-product-bar) | Field editor at the product bar | MUST | M-UI1 | T28 §4.2 | `e2e:panel-fields-editor`, `golden:panel-fields-editor` |

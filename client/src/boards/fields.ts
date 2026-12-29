@@ -28,7 +28,7 @@ export const MAX_FIELD_NAME = 256;
 /** A no-value text: at most this many code points. */
 export const MAX_NO_VALUE = 64;
 /** |min|, |max| and a mapping's numbers at most this (T28-003). */
-const FIELD_LIMIT = 1e15;
+export const FIELD_LIMIT = 1e15;
 
 const MATCHERS: readonly string[] = ['name', 'regex', 'type', 'query'];
 const TYPES: readonly string[] = ['number', 'string', 'time', 'boolean'];

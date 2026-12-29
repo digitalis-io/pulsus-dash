@@ -833,7 +833,7 @@ The caption above the grid reads `<shown> of <n> rows`.
   column left or right. A filtered column shows a funnel. An expression names a renamed column as it was
   before (`` `Last #B` ``, in back quotes); the filter window says which.
 - **Name, unit and decimals.** In Edit mode, and in the panel editor's preview, the column menu starts with
-  **Rename…** and, on a column of numbers, **Unit…** and **Decimals…**. They open a small window at the
+  **Rename…**, on a column of numbers **Unit…** and **Decimals…**, and **Values…** ([value mappings](#value-mappings)). They open a small window at the
   column: give it a **Name** (`Memory` instead of `Last #B`), a **Unit** of its own (or **As the table**),
   **Decimals**, and a text to show **When empty**. The table changes as you type; **Reset** gives back what the
   column had. Only the header changes with the name: sorting, filters, links and the column's place stay.
@@ -1401,7 +1401,7 @@ series in bits on the right axis beside two in bytes.
    **matches 0 series** is not an error: the override waits for such a series. Selecting always uses the
    series' own name, not one an override gives it.
 2. **Add property** adds a control for **Unit**, **Decimals**, **Min**, **Max**, **No value**,
-   **Display name**, **Colour** ([a colour of its own](#a-colour-of-its-own)) and, on a line, **Axis** (Left, Right or Hidden) and **Style** ([a style per
+   **Display name**, **Colour** ([a colour of its own](#a-colour-of-its-own)), **Mappings** ([value mappings](#value-mappings)) and, on a line, **Axis** (Left, Right or Hidden) and **Style** ([a style per
    series](#a-style-per-series)). A property changes nothing until you
    give it a value; the cross beside it removes it.
 
@@ -1461,14 +1461,45 @@ A server that does not know colours yet refuses the save with "This server does 
 ### Value mappings
 
 A value can show as words: `0` as **DOWN** in red, `1` as **UP** in green, everything from 90 % as **Overloaded**. **Line**, **Stat**, **Gauge**, **Bullet**,
-**Bar gauge**, **Bar chart**, **Pie** and **Table** panels can have such mappings, for all their values or, in an [override](#overrides-per-series), for some. The
-editor can't set them yet: they come with a board's JSON over the [boards API](../server/boards-api.md#value-mappings-v43). Under **Overrides** a
-card shows how many it has, and its cross takes them off.
+**Bar gauge**, **Bar chart**, **Pie** and **Table** panels can have such mappings, for all their values or, in an [override](#overrides-per-series), for some.
+
+**Set them** in the panel editor under **Mappings**, one row each. For "0 is DOWN in red" go to the empty field under **When** and type `0`, Tab, `DOWN`, Tab, and press
+the right arrow once: the first colour after **No colour** is **Failing**. There is always one empty row, which becomes a mapping as soon as it has a **When** and a text or a
+colour. On an empty list **Up / down** makes both rows at once: `1` is UP and OK, `0` is DOWN and Failing.
+
+**When** is one field for everything:
+
+| You type | It takes |
+|---|---|
+| `0`, `-1.5`, `1e3` | this number |
+| `1 to 5`, `1..5` or `1 - 5` | from 1 to 5, both included |
+| `1 to <5` | from 1, below 5 |
+| `>= 80`, `> 80`, `< 5`, `<= 5` | everything on that side |
+| `error`, in a table | this text; a text that begins as a number does is shown as one: "The text 1,5" |
+| `/err.*/`, in a table | texts that the pattern fits as a whole |
+| `""`, in a table | an empty cell |
+| `"200"`, in a table | the text 200: in quotes everything is a text |
+
+- **Values that are there now** stand under the rows. Press one to get a row for it. You see the whole number, `0.99999`, where the panel shows `100 %`. One that a row
+  already takes shows the glyph of its state, and a press goes to that row. With more than 12 different values there are none to choose from.
+- **Colours**: none, the five states by their glyphs, and five other colours. The arrow keys choose, and the name stands at the end. With a unit, the same line says how the number reads: "0.8 is 80 %".
+- **Order.** The first row that fits counts. Alt+↑ and Alt+↓ move a row; its menu also has **Duplicate** and **Remove**, which leaves an **Undo**. Enter goes on to the next row.
+- **No value shows as** is the text of a value that isn't there. It is the same setting as **No value** under **Overrides**.
+- **In a column of labels** every value is a text, so a range takes nothing there and is refused: write `"5-10"` in quotes for that text, or a pattern such as `/5\d\d/` for all codes from 500.
+  `200` takes the cell `200`, and `007` the cell `007`. Where numbers count, write `7`, without zeros in front.
+- What isn't valid says why when you leave the field, and the row keeps what it had. A panel, an override and a column have up to 32 mappings each.
+- **Something typed and not finished** isn't lost without a word: **Done** or Escape stays open once, goes to the field and says what it lacks; close again to drop it. Folding a section keeps it, and so does choosing another
+  visualisation: under one without mappings it waits, isn't asked about, and is there again when you change back.
+
+The editor also says where a list may mislead: a row that an earlier one makes useless, a row that shows as healthy what your thresholds call failing, numbers between 0
+and 1 that a mean can have, and a gap between two ranges.
+
+**For some series, tiles or columns**, add the property **Mappings** to their [override](#overrides-per-series). Its list replaces the panel's whole; **None here** leaves them without any.
+**For one column of a table**, choose **Values…** in the column's menu.
 
 A mapping says when, and what then:
 
-- **When**: a number, or a range with one end or two. In a text column of a table also a text, an empty cell, or a pattern that fits the whole text. The first mapping that fits
-  counts.
+- **When**: a number or a range; in a text column of a table also a text, an empty cell or a pattern. The first mapping that fits counts.
 - **What**: a text, a state (OK, Watch, Degraded, Failing or Unknown) or one of five colours, or a text with one of them.
 
 **The number itself is compared, not what you read.** 0.99999 may read as `100 %` and is not `1`. A panel that shows a mean of zeros and ones has 0.5 at
@@ -1476,7 +1507,7 @@ times: neither "up" nor "down", so the number shows. **No data is never matched*
 without the label counts as empty: no pattern fits it, not even one for "everything else", and only a mapping for the empty cell does.
 
 **In a table, mappings of numbers for all columns are for the columns of numbers.** With "0 is DOWN" for all, a shard named `0` stays `0`. Mappings of texts and patterns
-for all columns do go for the labels. To map a label's numbers, such as a status code `200`, give that column an override with the mapping: it counts whole there.
+for all columns do go for the labels. To map a label's numbers, such as a status code `200`, use **Values…** in that column's menu: a column's own list counts whole there.
 
 **What wins over what:**
 

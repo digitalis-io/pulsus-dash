@@ -485,6 +485,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
 export const DRAIN_OWNED: Readonly<Record<string, KeyboardPart>> = {
   '[data-style-section]': 'K8',
   '[data-overrides-section]': 'K8',
+  '[data-mappings-section]': 'K8',
 };
 
 /** The selector of the regions `part`'s drains pass over (others own them), or undefined. */
