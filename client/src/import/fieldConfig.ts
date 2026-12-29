@@ -112,7 +112,6 @@ function propsOf(
   notes: Note[],
   at: string,
   how: ReadOptions,
-  fallback: string,
 ) {
   const takes = FIELD_KIND_PROPS[kind]?.set ?? [];
   const set: FieldProps = {};
@@ -197,8 +196,8 @@ function propsOf(
     }
   }
   if (set.min !== undefined && set.max !== undefined && set.min >= set.max) delete set.max;
-  // A mapping goes before the text for no value; without one the panel's is in force again.
-  const none = nulls ?? noValue ?? (maps === null || fallback === '' ? null : fallback);
+  // A mapping goes before the text for no value.
+  const none = nulls ?? noValue;
   if (none !== null) set.noValue = cps(none, MAX_NO_VALUE);
   if (maps !== null) {
     if (maps.lost.length > 0) lost.values.push('mappings');
@@ -360,8 +359,40 @@ function importOverrides(
     });
     entries = gapsOf(gone);
   };
-  /** Whose text for no data is a mapping's: a later list takes it away. */
-  const nulled: Clear[] = nullText === '' ? [] : [NUMBERS];
+  /** The overrides whose text for no data is a mapping's: a later list takes it away. */
+  const nulled: Clear[] = [];
+  /** Those with a text of their own. */
+  const texted: FieldMatcher[] = [];
+  const differs = (said: string): void => {
+    notes.push(note('mappedNull', at, { text: said }));
+  };
+  /** The text for no data of an override's fields, where mappings say one, which goes before `noValue` in the source. */
+  const settleNull = (match: Clear, set: FieldProps, own1: boolean, its: string | null): void => {
+    const fallback = text(d, 'noValue');
+    const meets = (xs: readonly Clear[]): boolean => xs.some((x) => mayMeet(match, x));
+    if (!own1) {
+      // The panel's mapping, or an earlier override's, is still in force over this text.
+      if (set.noValue === undefined) return;
+      if (meets(nulled)) differs(set.noValue);
+      else if (nullText !== '') {
+        if (mappedAny) differs(set.noValue);
+        else delete set.noValue;
+      }
+    } else if (set.noValue === undefined) {
+      if (meets(nulled)) differs(nullText || 'its own');
+      else if (nullText !== '') {
+        const before = texted.filter((x) => mayMeet(match, x));
+        if (before.length > 0) {
+          // An earlier override's own text is in force again, if it is surely of them.
+          if (match === null || !before.every((x) => surelyCovers(x, match))) differs(nullText);
+        } else if (fallback === '') differs(nullText);
+        else set.noValue = cps(fallback, MAX_NO_VALUE);
+      }
+    }
+    if (its !== null) nulled.push(match);
+    else if (set.noValue !== undefined && match !== null) texted.push(match);
+  };
+  const mappedAny = xs.some((o) => mappingsIn(list(o, 'properties')) !== null);
   /** Takes away the colours so far of what `takes` says. */
   const clear = (takes: (of: FieldMatcher) => boolean): void => {
     reads.forEach((r, i) => {
@@ -374,15 +405,10 @@ function importOverrides(
     const props = list(o, 'properties');
     if (props.length === 0) continue;
     const here: Note[] = [];
-    const { set, lost, mine, colour, source, maps, nulls } = propsOf(
-      props,
-      kind,
-      panel,
-      here,
-      at,
-      { coloured: colouring.plain !== true, ends: colouring.ends ?? 'unsure' },
-      nullText === '' ? '' : text(d, 'noValue'),
-    );
+    const { set, lost, mine, colour, source, maps, nulls } = propsOf(props, kind, panel, here, at, {
+      coloured: colouring.plain !== true,
+      ends: colouring.ends ?? 'unsure',
+    });
     const match = matcherOf(own(o, 'matcher'), refOf);
     if (match === 'elsewhere') continue;
     // A colour that means trouble; `unknown`: of the fields with some values, as thresholds are.
@@ -421,12 +447,10 @@ function importOverrides(
     look.push(...lost.look);
     values.push(...lost.values);
     notes.push(...here);
+    settleNull(match, set, maps !== null, nulls);
     if (maps !== null) {
-      if (set.noValue === undefined && nulled.some((x) => mayMeet(match, x)))
-        notes.push(note('mappedNull', at, { text: nullText || 'its own' }));
       if (maps.unsure.length > 0)
         notes.push(note('mappedReleases', at, { what: maps.unsure.join(', ') }));
-      if (nulls !== null) nulled.push(match);
     }
     // An empty list says something only where it takes others away.
     if (maps !== null && (maps.entries.length > 0 || isMapped())) {
@@ -746,6 +770,7 @@ export function importFieldConfig(
           const rest = unmapped(o);
           return Object.keys(rest.set).length === 0 ? [] : [rest];
         });
+      leftOut.push(...maps.cut);
       for (const n of maps.notes) say(n.code, n.args);
       alike = sharedColours([...painted, ...maps.colours]);
     }

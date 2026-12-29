@@ -6,14 +6,14 @@ import { HIST_BINS, OPTION_VALUES } from '../boards/options';
 import { FILTER_LABEL } from '../state/boardParams';
 import type { MappedColour, ValueMapping } from '../engine/api';
 import { importSpecialMapping, MAX_MAPPINGS, MAX_MAPPING_TEXT } from '../vis/valueMappings';
-import { clamp, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
+import { at, clamp, flag, line, list, number, own, rec, text, type Rec } from './json';
 import { styleOf } from './lineStyle';
 import { note, type Note, type NoteCode } from './report';
 import { reducerOf } from './tables';
 import { COLOUR_TOKENS, type ColourToken } from '../boards/fields';
 import { mappedTokens, sharedColours } from './colours';
-import { type Ends, isPale } from './mappings';
-import { colourState } from './thresholds';
+import { entryName, isPale, lostArgs, numberMappings, type Ends, type Entry } from './mappings';
+import { colourState, justAbove } from './thresholds';
 
 type LegendSort = NonNullable<NonNullable<PanelVis['legend']>['sort']>;
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -307,6 +307,8 @@ export function logOptions(raw: Rec, n: Notes): Options {
   };
 }
 
+/** The largest number of a mapping. */
+const LIMIT = 1e15;
 const CALM: readonly ColourToken[] = ['series-1', 'series-4', 'series-5', 'series-7'];
 
 /**
@@ -333,77 +335,97 @@ function mappedColours(sources: readonly string[], n: Notes): MappedColour[] {
   });
 }
 
-/** A state timeline's mappings; null for one that can't be carried. */
-function mappings(xs: readonly unknown[], n: Notes, ends: Ends): ValueMapping[] {
-  const out: (Pick<ValueMapping, 'match' | 'text'> & { colour: string; special?: string })[] = [];
-  let lost = 0;
-  const label = (r: unknown, d: string): string => line(text(r, 'text') || d, MAX_MAPPING_TEXT);
-  xs.forEach((m) => {
-    const o = rec(m, 'options');
-    const type = text(m, 'type');
-    if (type === 'value') {
-      for (const [k, r] of Object.entries(o)) {
-        const v = Number(k);
-        if (k.trim() === '' || !Number.isFinite(v) || !isRec(r)) lost += 1;
-        else
-          out.push({
-            match: { kind: 'value', value: v },
-            text: label(r, k),
-            colour: text(r, 'color'),
-          });
-      }
-    } else if (type === 'range') {
-      const colour = text(o, 'result', 'color');
-      const { state, sure } = colourState(colour);
-      // Where nobody knows the release, a trouble is of the most values and any other of the fewest.
-      const open = ends === 'open' || (ends === 'unsure' && sure && state !== 'ok');
-      const from = number(o, 'from') ?? (open ? -1e15 : 0);
-      const to = number(o, 'to') ?? (open ? 1e15 : 0);
-      if (!(from < to)) lost += 1;
-      else {
-        const name = `${String(from)}–${String(to)}`;
-        out.push({
-          match: { kind: 'range', from, to },
-          text: label(own(o, 'result'), name),
-          colour,
-        });
-        // Our range ends below its upper edge, the source's holds it.
-        n.say('stateColours', { what: name });
-      }
-    } else if (type === 'special') {
-      const match = { null: 'null', nan: 'nan', 'null+nan': 'null', true: 'true', false: 'false' }[
-        text(o, 'match')
-      ];
-      const result = own(o, 'result');
-      if (match === undefined) lost += 1;
-      else
-        out.push({
-          match: { kind: 'nan' },
-          text: label(result, match),
-          colour: text(result, 'color'),
-          special: match,
-        });
-    } else if (type !== '') lost += 1;
+/** What a state timeline's mapping of numbers takes: from `from` up to under `to`, so an end that is included is the next double. */
+function stateMatches(m: Entry['match']): ValueMapping['match'][] {
+  if (m.kind === 'value') return [{ kind: 'value', value: m.value ?? 0 }];
+  const from = m.gte ?? (m.gt === undefined ? -LIMIT : justAbove(m.gt));
+  const to = m.lt ?? (m.lte === undefined || m.lte >= LIMIT ? LIMIT : justAbove(m.lte));
+  // The next one after 0 is 1e-9 here: 0 has a mapping of its own.
+  if (m.lte === 0)
+    return [
+      { kind: 'range', from, to: 0 },
+      { kind: 'value', value: 0 },
+    ];
+  return from < to ? [{ kind: 'range', from, to }] : [];
+}
+
+/**
+ * `xs` for the reader of numbers: `true` and `false` are 1 and 0 on a state timeline, and one without a text shows what it
+ * takes, since a mapping has a text there.
+ */
+function forStates(xs: readonly unknown[]): unknown[] {
+  const said = (r: unknown, d: string): Rec => ({
+    ...rec({ r }, 'r'),
+    text: text(r, 'text').trim() === '' ? d : text(r, 'text'),
   });
-  if (lost > 0 || out.length > MAX_MAPPINGS)
-    n.say('mappings', { count: lost + Math.max(0, out.length - MAX_MAPPINGS) });
-  const kept = out.slice(0, MAX_MAPPINGS);
-  // No data has the look of its own here, and takes none.
-  const isNone = (x: (typeof kept)[number]): boolean => x.special === 'null' || x.special === 'nan';
-  const seen = kept.filter((x) => !isNone(x));
+  return xs.map((m): unknown => {
+    const o = rec(m, 'options');
+    const result = own(o, 'result');
+    switch (text(m, 'type')) {
+      case 'value':
+        return {
+          type: 'value',
+          options: Object.fromEntries(Object.entries(o).map(([k, r]) => [k, said(r, k)])),
+        };
+      case 'range': {
+        const end = (k: string): string => String(number(o, k) ?? '');
+        return {
+          ...rec({ m }, 'm'),
+          options: { ...o, result: said(result, `${end('from')}–${end('to')}`) },
+        };
+      }
+      case 'special': {
+        const match = text(o, 'match');
+        if (match !== 'true' && match !== 'false') return m;
+        return { type: 'value', options: { [match === 'true' ? '1' : '0']: said(result, match) } };
+      }
+      default:
+        return m;
+    }
+  });
+}
+
+/** A state timeline's mappings. */
+function mappings(xs: readonly unknown[], n: Notes, ends: Ends): ValueMapping[] {
+  // No data has the look of its own here, whatever its colour is.
+  const none = xs.flatMap((m): ValueMapping[] => {
+    const match = text(m, 'options', 'match');
+    if (text(m, 'type') !== 'special' || !['null', 'nan', 'null+nan'].includes(match)) return [];
+    const result = at(m, 'options', 'result');
+    const said = line(text(result, 'text') || match, MAX_MAPPING_TEXT);
+    const { state, sure } = colourState(text(result, 'color'));
+    const colour: MappedColour = sure ? { role: 'state', state } : { role: 'series', index: 0 };
+    const got = importSpecialMapping('nan', said, colour);
+    if (got.note !== null) n.say('stateColours', { what: `${match} ${text(result, 'color')}` });
+    return [got.mapping];
+  });
+  const numbers = numberMappings(
+    forStates(xs).filter(
+      (m) => !(text(m, 'type') === 'special' && text(m, 'options', 'match') === 'nan'),
+    ),
+    { ends },
+  );
+  const all = numbers.entries
+    .filter((e) => e.gap !== true)
+    .flatMap((e) => stateMatches(e.match).map((match) => ({ match, e })));
+  const head = none.slice(0, 1);
+  const kept = all.slice(0, MAX_MAPPINGS - head.length);
+  const lost = [...numbers.lost, ...all.slice(kept.length).map((x) => entryName(x.e))];
+  if (lost.length > 0) n.say('mappings', lostArgs([...new Set(lost)]));
+  if (numbers.unsure.length > 0) n.say('mappedReleases', { what: numbers.unsure.join(', ') });
+  if (numbers.look.length > 0) n.say('mappedLook', { what: numbers.look.join(', ') });
   const colours = mappedColours(
-    seen.map((x) => x.colour),
+    kept.map((x) => x.e.colour),
     n,
   );
-  return kept.map(({ special, colour, match, text: said }): ValueMapping => {
-    const { state, sure } = colourState(colour);
-    const none: MappedColour = sure ? { role: 'state', state } : { role: 'series', index: 0 };
-    const as = colours[seen.findIndex((y) => y.match === match)] ?? none;
-    if (special === undefined) return { match, text: said, colour: as };
-    const got = importSpecialMapping(special as 'null', said, as);
-    if (got.note !== null) n.say('stateColours', { what: `${special} ${colour}` });
-    return got.mapping;
-  });
+  return [
+    ...kept.map(({ match, e }, i): ValueMapping => ({
+      match,
+      text: e.text ?? entryName(e),
+      colour: colours[i] ?? { role: 'series', index: 0 },
+    })),
+    ...head,
+  ];
 }
 
 export function stateOptions(raw: Rec, n: Notes, ends: Ends): Options {

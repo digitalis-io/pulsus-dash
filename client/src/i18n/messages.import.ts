@@ -68,7 +68,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   mappedReleases:
     'Releases of the source read these texts for values differently; of two colours it is the worse one here: {what}',
   mappedNull:
-    'Some series have texts for values of their own, and none for no data in the source; here they have that of the panel: {text}',
+    'The text for no data of some series may be another one: in the source it goes with their texts for values ({text})',
   mappedInfinite: 'An infinite value has no colour here: {what}',
   fixedColour: 'Colours of its own are not kept',
   colourByValue: 'Colours by value are not kept ({mode})',

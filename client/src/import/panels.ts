@@ -86,7 +86,15 @@ import {
   type SourceTypes,
 } from './sources';
 import { tablePlan } from './tables';
-import { type Ends, isPale, mappingsIn, mapsColour, needsRanges } from './mappings';
+import {
+  isPale,
+  lostArgs,
+  mappingsIn,
+  mapsColour,
+  needsRanges,
+  type Ends,
+  withoutLists,
+} from './mappings';
 import {
   colourSteps,
   fieldThresholds,
@@ -1147,25 +1155,20 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     // The unit is the plan's to say: a table has several values.
     n.all.push(...f.notes.filter((x) => x.code !== 'unit' && x.code !== 'unitTime'));
     return parts.map((part) => {
-      /** Thresholds could call healthy what such a column has in red. */
-      let lostSteps = false;
       const options = plan.part(part.sources);
       const columns = [...(f.vis.fields?.overrides ?? []), ...plan.overrides(part.sources)];
       const over = columns.splice(MAX_FIELD_OVERRIDES);
       if (over.length > 0) n.all.push(note('overridesCut', p.at, { count: over.length }));
-      // Mappings of a column that lost its own would say of its values what the source doesn't.
-      const known1 = !over.some((o) => o.set.mappings !== undefined);
-      if (!known1) {
-        const all = [plan.mappings ?? [], ...over.map((o) => o.set.mappings ?? [])];
-        n.say('mappings', {
-          count: all.flat().length,
-          what: 'all of the table’s, since columns lost their own',
-        });
-        lostSteps = true;
-      }
+      // A column that lost its own mappings would show the table's in their place.
+      const gone = over.flatMap((o) => (o.set.mappings === undefined ? [] : [o.set.mappings]));
+      const its =
+        gone.length === 0
+          ? { mappings: plan.mappings ?? [], names: [] }
+          : withoutLists(plan.mappings ?? [], gone, plan.thresholds);
+      if (its.names.length > 0) n.say('mappings', lostArgs(its.names));
       const defaults: FieldDefaults = {
         ...f.vis.fields?.defaults,
-        ...(plan.mappings === undefined || !known1 ? {} : { mappings: [...plan.mappings] }),
+        ...(its.mappings.length === 0 ? {} : { mappings: [...its.mappings] }),
       };
       const fields: FieldConfig = {
         ...(Object.keys(defaults).length === 0 ? {} : { defaults }),
@@ -1174,7 +1177,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       const legend = part.refs.length === 1 ? part.refs[0]?.legendFormat : undefined;
       const vis: DataPanelSpec['vis'] = {
         kind: 'table',
-        ...(plan.thresholds === undefined || lostSteps ? {} : { thresholds: plan.thresholds }),
+        ...(plan.thresholds === undefined ? {} : { thresholds: plan.thresholds }),
         ...(plan.unit === undefined ? {} : { unit: plan.unit }),
         ...(legend === undefined ? {} : { legendFormat: legend }),
         ...(Object.keys(fields).length === 0 ? {} : { fields }),

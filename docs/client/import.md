@@ -229,7 +229,7 @@ Old kinds have their own: a single stat shows the average.
 | value, a number | `value`; only one written as the source writes numbers (`007` takes none there) |
 | value, a text; pattern; `empty`; `true`, `false` | in a table's label column `text`, `regex`, `text: ''`, `text`. On numbers nothing: they take none there either |
 | range, ends included | `gte`, `lte`; equal ends a `value`; the wrong way round nothing. An end without a number: below |
-| `null`, `null+nan` | the no-value text, before `noValue`. A series with a list of its own that has none gets the panel's `noValue`, or `mappedNull` (approximated) says that the text stays |
+| `null`, `null+nan` | the no-value text, before `noValue`. A series with a list of its own that has none gets the panel's `noValue`, and a series' own `noValue` under the panel's mapping goes. Where another override may meet it, or there is no text, `mappedNull` (approximated) says so |
 | `nan`; what lies beyond ±1e15; the 33rd; one that nobody can read | lost. A trouble's range that ends beyond 1e15 is open |
 | green, yellow, orange, red in any shade | the state |
 | another hue | one of blue, magenta, teal and violet (`mappedTokens`), told apart from each other and from the panel's own colours. Never our green, which reads as healthy |
@@ -242,8 +242,10 @@ Old kinds have their own: a single stat shows the average.
 - **Nor to thresholds that call them healthy.** For the values of a lost mapping that had another colour than green a list ends in a mapping to Unknown, only where the thresholds are fine (`gap` in an entry). The
   same goes for lists that are left out as a whole; and their fields lose their own colour.
 - **A list is read up to 2,000 mappings, and until ours is full.** The rest is lost as it is, so a hostile file takes no time.
-- **Releases of the source differ**, and the file doesn't always say which reads it. An open end is open from release 12 on and was 0 before: schema 42 and later is the one, up to 40 the other. For schema 41, a file without one,
-  and old lists (their order, an empty end, `1.0` as a number) both readings are made, and each value has the one that looks worse, else the newest (`worstOf`); `mappedReleases`, approximated, says where they differ.
+- **Releases of the source differ.** An open end is open from release 12 on and was 0 before. A schema tells which release saved the file last, not which one shows it, and a new one reads an old file as open. So only schema 42 and later,
+  and the nested form, are surely open. For every other file, and for old lists (their order, an empty end, `1.0` as a number), both readings are made, and each value has the one that looks worse, else the newest (`worstOf`);
+  `mappedReleases`, approximated, says where they differ. A warning of one reading gives way to a worse step by thresholds, so it is split at the steps; its neighbours of one look are one again, and the list is cut to 32 once more.
+- **A table over 32 columns' settings**: where a column loses its list, the table's own mappings of that kind (numbers, texts) go too, the thresholds stay, and the values that lost a colour are Unknown (`withoutLists`).
 - **An infinite value** takes no mapping here. Where a range without an end gives it a colour in the source, `mappedInfinite` (info) says so, or `mappedState` if the thresholds call it something else.
 - **`mappedState`**, approximated: the source hides a state by a colour, and here it shows. White or grey where the thresholds give any state; another hue where they give one that isn't OK, or on a gauge; a state's colour on
   a line, which has the texts alone. **`mappedLook`**: icons, cut texts, white and grey.
@@ -262,7 +264,7 @@ unless surely no label column shows them. It also says a pattern that takes an e
 `thresholdsMapped` (info). A mapping without a colour gets that of its step. Thresholds stay, with their notes, if a mapping without a colour spans two steps, over 32 would come of it, or an override has a colour or steps of
 its own. An infinite value takes no mapping, so it has no state there.
 
-**A state timeline** has mappings of its own (`options.ts`), with the same colours: a hue that is no state is never one that reads as trouble. One without a colour takes one that is free; when none is, `coloursShared` says it. Its ranges end below their upper edge (`stateColours`).
+**A state timeline** has mappings of its own (`options.ts`), with the same colours: a hue that is no state is never one that reads as trouble. One without a colour takes one that is free; when none is, `coloursShared` says it. Its ranges end below their upper edge, so an end that is included is the next double above it (`stateMatches`); up to 0, whose next one is 1e-9 here, 0 has a mapping of its own.
 
 `mappings.test.ts` compares 10,000 random panels, 4,000 with overrides and 5,000 lists of labels with the source's rules, written down apart (`test/randomInts.ts`; a test says how many differ).
 

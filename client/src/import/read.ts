@@ -511,7 +511,8 @@ function nestedBoard(r: Reading, s: Rec): SourceBoard {
     from: text(time, 'from'),
     to: text(time, 'to'),
     refresh: text(time, 'autoRefresh'),
-    schema: null,
+    // This form is of releases that read an open end as open.
+    schema: 42,
     timeZone: text(time, 'timezone'),
     variables: list(s, 'variables').map((v, i) => ({
       raw: nestedVariable(v),

@@ -13,6 +13,7 @@ import { compileRegex, fullMatch } from '../vis/regexVm';
 import { dateOf } from '../vis/units';
 import { cps, decimalsOf, displayTemplate } from './fieldConfig';
 import {
+  ANY_GAP,
   entryName,
   fit,
   gapsOf,
@@ -549,7 +550,8 @@ export function tablePlan(
         }
       }
     }
-    let none = nulls ?? said;
+    // The table's mapping goes before a text of the column's own, as long as it has no list.
+    let none = nulls ?? (out.maps === null && nullText !== null ? null : said);
     if (none === null && out.maps !== null && nullText !== null) {
       none = text(defaults, 'noValue') || null;
       if (none === null) s.say('mappedNull', { text: nullText });
@@ -739,11 +741,17 @@ export function tablePlan(
   const unsureMaps = [...numbers.unsure];
   if (anywhere) {
     // The values that some list gives a colour are never healthy by the thresholds then.
-    const lists = [...matcher.used, ...overrides]
-      .flatMap((o) => o.properties)
-      .filter((x) => x.id === 'mappings' && Array.isArray(x.value))
+    const [placed, others1] = [true, false].map((x) =>
+      overrides
+        .filter((o) => matcher.used.has(o) === x)
+        .flatMap((o) => o.properties)
+        .filter((p) => p.id === 'mappings' && Array.isArray(p.value)),
+    );
+    const every = [...(others1 ?? []), ...(placed ?? [])];
+    const lists = every
       .slice(0, MAX_LISTS)
       .map((x) => read(x.value as unknown[], true, 'numbers').entries);
+    if (every.length > MAX_LISTS) lists.push([ANY_GAP]);
     lostMaps.push(...real(numbers.entries).map(entryName));
     numbers = { ...numbers, entries: gapsOf([...numbers.entries, ...lists.flat()]) };
   }
@@ -891,6 +899,7 @@ export function tablePlan(
     return mappings.length > 0 || tableMaps.length > 0 ? { ...set, mappings } : rest;
   };
   for (const n of painted1?.notes ?? []) s.say(n.code, n.args);
+  lostMaps.push(...(painted1?.cut ?? []));
   if (lostMaps.length > 0) s.say('mappings', lostArgs(lostMaps));
   if (unsureMaps.length > 0) s.say('mappedReleases', { what: unsureMaps.join(', ') });
   if (lookMaps.length > 0) s.say('mappedLook', { what: [...new Set(lookMaps)].join(', ') });
