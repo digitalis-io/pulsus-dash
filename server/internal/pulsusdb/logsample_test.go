@@ -111,7 +111,7 @@ func TestLogSampleBounds(t *testing.T) {
 		t.Errorf("requests %+v", reqs)
 	}
 	deep := strings.Repeat(`{"a":`, 200) + "1" + strings.Repeat("}", 200)
-	if s, _, err = sampleOf(t, sampleBody(map[string]string{"app": "x"}, nil, nil, deep), nil, ""); err != nil || len(s.Lines[0].Fields) != 1 {
+	if s, _, err = sampleOf(t, sampleBody(map[string]string{"app": "x"}, nil, nil, deep), nil, ""); err != nil || len(s.Lines[0].Fields) != 1 || !s.Lines[0].Partial {
 		t.Errorf("a deep line: %v %v", s, err)
 	}
 	if _, _, err = sampleOf(t, sampleBody(map[string]string{"app": "x"}, nil, nil, strings.Repeat("x", 5000)), func(q *SampleQuery) { q.MaxBodyBytes = 1000 }, ""); !IsBodyCap(err) {

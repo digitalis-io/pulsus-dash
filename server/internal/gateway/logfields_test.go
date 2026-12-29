@@ -581,6 +581,13 @@ func TestAPanicInAReadIsAnAnswer(t *testing.T) {
 		if !strings.Contains(logs.String(), "stack") || strings.Contains(logs.String(), "a private line") {
 			t.Errorf("%s: log %s", name, logs)
 		}
+		// Nor does it keep the tenant's place: there are 16, and the boards share them.
+		for range 20 {
+			postJSON(h, path, fieldsBody(`{app="x"}`, ""))
+		}
+		if rec := postJSON(h, path, fieldsBody(`{app="z"}`, "")); rec.Code != 200 {
+			t.Errorf("%s, after the panics: %d %s", name, rec.Code, rec.Body)
+		}
 	}
 }
 
@@ -649,6 +656,51 @@ func TestLogCompareLeavesOutPartlyReadLines(t *testing.T) {
 	h, _ := queryGateway(t, u.URL, pulsusdb.Options{})
 	out := getJSON[api.LogqlCompareResponse](t, postJSON(h, comparePath, fieldsBody(`{app="x"}`, "")))
 	if !out.Enough || len(out.Differences) != 0 || out.Selection.Sample.Partial != 90 || out.Reference.Sample.Partial != 0 {
+		t.Errorf("%+v", out)
+	}
+}
+
+// Of a line with too many fields the first are read. They count for what is there, not in a share.
+func TestLogCompareSharesAreOfWholeLines(t *testing.T) {
+	src := &lineSource{everyMs: 20_000, line: func(ms int64) string {
+		if ms <= fromMs {
+			return `{"svc":"b"}`
+		}
+		l := fmt.Sprintf(`{"svc":"a","id":"i%d"`, ms)
+		if ms/20_000%2 == 0 {
+			l += "," + strings.TrimPrefix(strings.Replace(manyFields(0, 250), `,"svc":"a"`, "", 1), "{")
+			return l
+		}
+		return l + "}"
+	}}
+	u := newLogUpstream(t, src.serve)
+	h, _ := queryGateway(t, u.URL, pulsusdb.Options{})
+	out := getJSON[api.LogqlCompareResponse](t, postJSON(h, comparePath, fieldsBody(`{app="x"}`, "")))
+	got := map[string]api.LogShare{}
+	for _, d := range out.Differences {
+		v := ""
+		if d.Value != nil {
+			v = *d.Value
+		}
+		got[d.Field+"="+v] = d.Selection
+	}
+	if len(got) != 3 || got["svc=a"] != (api.LogShare{Lines: 90, Share: 1}) || got["id="] != (api.LogShare{Lines: 90, Share: 1}) || !out.EnoughInText ||
+		out.Selection.Sample.Partial != 90 {
+		t.Errorf("%+v, sample %+v", got, out.Selection.Sample)
+	}
+}
+
+func TestLogCompareSaysWhenTheTextWasNotRead(t *testing.T) {
+	src := &lineSource{everyMs: 20_000, line: func(ms int64) string {
+		if ms > fromMs {
+			return `{"status":502,"text":"` + strings.Repeat("x", 70_000) + `"}`
+		}
+		return `{"status":200}`
+	}}
+	u := newLogUpstream(t, src.serve)
+	h, _ := queryGateway(t, u.URL, pulsusdb.Options{})
+	out := getJSON[api.LogqlCompareResponse](t, postJSON(h, comparePath, fieldsBody(`{app="x"}`, "")))
+	if !out.Enough || out.EnoughInText || len(out.Differences) != 0 {
 		t.Errorf("%+v", out)
 	}
 }

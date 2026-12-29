@@ -2987,6 +2987,7 @@ export interface components {
             selection: components["schemas"]["LogStretch"];
             reference: components["schemas"]["LogStretch"];
             enough: boolean;
+            enough_in_text: boolean;
             differences: components["schemas"]["LogDifference"][];
             more_fields: boolean;
             completeness: components["schemas"]["Completeness"];

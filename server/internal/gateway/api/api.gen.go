@@ -8659,6 +8659,7 @@ type LogqlCompareResponse struct {
 	Completeness Completeness    `json:"completeness"`
 	Differences  []LogDifference `json:"differences"`
 	Enough       bool            `json:"enough"`
+	EnoughInText bool            `json:"enough_in_text"`
 	MoreFields   bool            `json:"more_fields"`
 
 	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).

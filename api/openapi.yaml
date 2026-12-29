@@ -2809,12 +2809,13 @@ components:
     LogqlCompareResponse:
       type: object
       additionalProperties: false
-      required: [planned, selection, reference, enough, differences, more_fields, completeness]
+      required: [planned, selection, reference, enough, enough_in_text, differences, more_fields, completeness]
       properties:
         planned: { $ref: '#/components/schemas/LogqlPlannedQuery' }
         selection: { $ref: '#/components/schemas/LogStretch' }
         reference: { $ref: '#/components/schemas/LogStretch' }
         enough: { type: boolean }                      # false: a side has under 30 lines, so nothing is said
+        enough_in_text: { type: boolean }              # false: a side has under 30 lines that aren't partial, so nothing is said about fields of source line
         differences: { type: array, items: { $ref: '#/components/schemas/LogDifference' } }   # at most 20: hints from two samples, not proof; none doesn't mean that nothing changed
         more_fields: { type: boolean }                   # a side has more fields than are counted; those it lacks are not compared
         completeness: { $ref: '#/components/schemas/Completeness' }
