@@ -162,8 +162,8 @@ describe('unit:log-page rail', () => {
 
   it('cuts long names before their ends', () => {
     expect(inTwo('checkout')).toBeNull();
-    expect(inTwo('traefik-agents-7bfbf8f66c-x2k9p')).toEqual([
-      'traefik-agents-7bfbf8f6',
+    expect(inTwo('checkout-agent-7bfbf8f66c-x2k9p')).toEqual([
+      'checkout-agent-7bfbf8f6',
       '6c-x2k9p',
     ]);
     // The end that others have as well doesn't tell them apart.
