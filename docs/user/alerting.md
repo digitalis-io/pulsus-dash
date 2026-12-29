@@ -269,15 +269,15 @@ on any board. Restoring the chart, or an earlier version of the board, puts the 
 Duplicating a board or a chart does not copy its links.
 
 **Re-sync** copies the chart's current queries into the rule as its next version: each query the
-link covers takes the chart's text and language, keeping its rate, step and data interval; a query that is new to
-the rule brings the chart's data interval, and an expression's own is raised if one of its queries now has a longer one; the rule's variables,
+link covers takes the chart's text and language, keeping its rate and step; a query that is new to
+the rule brings the chart's data interval, one whose text changes takes the chart's if that is longer than its own, and an expression's own is raised if one of its queries now has a longer one (**Compare** says "Data interval becomes 5m"); the rule's variables,
 filters and fan-out are kept, and evaluation starts using the new query at its next tick. It is
 refused when:
 
 - the link is unlinked (the chart is not on the board);
 - the chart uses a board variable the rule does not bind (save the rule with that variable bound
   first) (`rule.resync.var.unbound`);
-- the chart has a query that the rule doesn't have yet, whose data interval is a variable the rule has no value
+- the chart has a query that is new to the rule or has another text, and its data interval is a variable the rule has no value
   for (give that query a fixed one on the chart, such as `1m`) (`rule.resync.interval.unbound`);
 - the rule watches every value of a variable (`.+`, also where All means [the values in the list](boards.md#what-all-means)), the board's All isn't `.+` itself, or the board has the variable no longer, and the chart now uses it otherwise than as
   `label=~"$pod"`, where that would watch the wrong series (`rule.resync.var.every`). **Compare** says so before.

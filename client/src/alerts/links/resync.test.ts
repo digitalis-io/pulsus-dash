@@ -117,7 +117,7 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
       resyncedSpec(spec, x).queries.map((q) => [q.ref, q.scrapeMs]);
     const five = withB({ dataInterval: '5m', scrapeMs: 300_000 });
     expect(scrapes(five)).toEqual([
-      ['A', 60_000],
+      ['A', 300_000],
       ['D', undefined],
       ['B', 300_000],
     ]);
@@ -128,8 +128,12 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
     expect(unboundInterval(SPEC, open)).toBe(true);
     // Bound, but to no duration: the panel has none either.
     expect(unboundInterval({ ...SPEC, vars: { res: ['auto'] } }, open)).toBe(false);
-    // Only of what is added.
-    expect(unboundInterval(SPEC, { ...open, refs: open.refs.slice(0, 1) })).toBe(false);
+    // Of what is added or replaced, not of what stays (#883).
+    const A = open.refs.slice(0, 1);
+    expect(unboundInterval(SPEC, { ...open, refs: A })).toBe(true);
+    expect(unboundInterval(SPEC, { ...open, refs: A.map((r) => ({ ...r, same: true })) })).toBe(
+      false,
+    );
   });
 
   // #888 A3f: `.+` watches other series there than the panel's values.
@@ -171,7 +175,7 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
     expect(refs({ ...SPEC, vars: { pod: ['a'] } }, to('x{pod!~"$pod"}'))).toEqual([]);
   });
 
-  it('raises the interval of an expression as the drift names it, and no data query’s', () => {
+  it('raises an interval as the drift names it, and the expressions over it that are not linked', () => {
     const d = drift();
     const spec: AlertRuleSpec = {
       ...SPEC,
@@ -196,15 +200,22 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
       scrapeMs: 300_000,
     });
     expect(after(C())?.scrapeMs).toBe(60_000);
-    // A data query that the rule has keeps its own, whatever the panel's is.
-    const a = {
+    // A data query whose text is replaced (#883), and C over it, which this link doesn't have.
+    const a = (panel: object) => ({
       ...d,
-      refs: d.refs.map((r) => ({
-        ...r,
-        panel: { lang: 'promql', text: 'z', dataInterval: '5m', scrapeMs: 300_000 },
-      })),
-    };
-    expect(resyncedSpec(SPEC, a).queries[0]?.scrapeMs).toBe(60_000);
+      refs: d.refs.map((r) => ({ ...r, panel: { lang: 'promql', text: 'z', ...panel } })),
+    });
+    const all = (x: LinkDrift, s = spec) => resyncedSpec(s, x).queries.map((q) => q.scrapeMs);
+    expect(all(a({ dataInterval: '5m', scrapeMs: 300_000 }))).toEqual([
+      300_000,
+      undefined,
+      300_000,
+      300_000,
+    ]);
+    expect(all(a({ dataInterval: '1m' }))).toEqual([60_000, undefined, 60_000, undefined]);
+    // C was set lower than its input by hand: nothing it reads is slower now.
+    const low = spec.queries.map((q) => (q.ref === 'C' ? { ...q, scrapeMs: 30_000 } : q));
+    expect(all(a({}), { ...spec, queries: low })[2]).toBe(30_000);
   });
 
   it('keeps each query its own language in the preview draft', () => {

@@ -678,12 +678,11 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 			}
 			d.Rule = lq
 		} else {
-			lq.DataInterval, lq.ScrapeMs, _ = panelInterval(panel, q.Ref, r)
-			// An expression has none on a panel: it is named when a re-sync raises the rule's.
-			if i := slices.IndexFunc(r.Queries, func(x rulespec.Query) bool { return x.Ref == q.Ref }); i >= 0 && q.Lang == langExpression {
-				if ms := after[i].ScrapeMs; ms != nil && (r.Queries[i].ScrapeMs == nil || *ms != *r.Queries[i].ScrapeMs) {
-					lq.ScrapeMs = ms
-				}
+			lq.DataInterval, _, _ = panelInterval(panel, q.Ref, r)
+			// Named when a re-sync gives the rule's query another than its own.
+			i := slices.IndexFunc(after, func(x rulespec.Query) bool { return x.Ref == q.Ref })
+			if ms := after[i].ScrapeMs; ms != nil && (i >= len(r.Queries) || r.Queries[i].ScrapeMs == nil || *ms != *r.Queries[i].ScrapeMs) {
+				lq.ScrapeMs = ms
 			}
 			d.Panel = lq
 		}
@@ -709,12 +708,13 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 // with board.read only; then the link on the head (else core.ErrNotFound), the link locks and its
 // evaluation: unlinked is core.ErrLinkUnlinked, a board of a newer spec spec.ErrSchemaTooNew, in
 // sync unchanged (Changed false, nothing written). Else each query of the panel's closure of the
-// link's refs replaces the language and text of the rule's query with its ref (its rate,
-// planStepMs and scrapeMs kept; a ref the rule lacks is appended with the panel query's data interval as
-// its scrapeMs, ADR-0092, and an expression's own scrapeMs is raised to the largest of its inputs') and the link's source becomes the head
+// link's refs replaces the language and text of the rule's query with its ref (its rate
+// and planStepMs kept; its scrapeMs, ADR-0092, raised to the panel query's data interval if the text is
+// new and that is longer; a ref the rule lacks is appended with the panel's; an expression's own scrapeMs
+// is raised to the largest of its inputs') and the link's source becomes the head
 // version and panel hash; vars, varAll, fanOut and filters are kept. A board variable the rule
 // does not bind used in a changed query is refused (rule.resync.var.unbound), and so is
-// one that is an appended query's data interval (rule.resync.interval.unbound), and a query that uses a variable bound to every value of a
+// one that is the data interval of an appended or replaced query (rule.resync.interval.unbound), and a query that uses a variable bound to every value of a
 // label where that watches other series than the panel shows (misusesEvery; rule.resync.var.every); then the rule
 // passes the spec's validation and the data scope (T16-036). Audit alert_rule.resync and a
 // notification at commit, so the evaluator re-plans (T16-031). With expect (#674 §3.1), a drifted
@@ -782,18 +782,23 @@ func raisedInterval(qs []rulespec.Query, q rulespec.Query) *int64 {
 	if q.Lang != langExpression || q.ScrapeMs == nil {
 		return nil
 	}
-	inputs := q
-	inputs.ScrapeMs = nil
-	if ms := rulespec.DataInterval(qs, inputs); ms > *q.ScrapeMs {
+	if ms := inputsInterval(qs, q); ms > *q.ScrapeMs {
 		return &ms
 	}
 	return nil
 }
 
+// inputsInterval is the largest data interval of the inputs that the expression q has among qs.
+func inputsInterval(qs []rulespec.Query, q rulespec.Query) int64 {
+	q.ScrapeMs = nil
+	return rulespec.DataInterval(qs, q)
+}
+
 // resyncedQueries are the queries of old with those of closure, panel p's, copied in: the text and language
-// of the refs it has, the rest appended, and an expression's own data interval raised to its inputs'. changed
-// are the indices whose text is new, unbound the added ones whose data interval is a variable that old
-// doesn't bind.
+// of the refs it has, the rest appended. A query whose text is new has the panel's data interval, unless its
+// own is longer: else slower data would be rated over too short a window, and the rule would stay silent.
+// An expression's own is raised to its inputs', outside closure too if they got slower. changed are the
+// indices whose text is new, unbound those of them whose data interval is a variable that old doesn't bind.
 func resyncedQueries(old rulespec.Rule, p spec.Panel, closure []alertlinks.Query) (qs []rulespec.Query, changed, unbound []int) {
 	qs = slices.Clone(old.Queries)
 	at := func(ref string) int {
@@ -801,25 +806,32 @@ func resyncedQueries(old rulespec.Rule, p spec.Panel, closure []alertlinks.Query
 	}
 	for _, q := range closure {
 		i := at(q.Ref)
-		switch {
-		case i < 0:
-			_, ms, open := panelInterval(p, q.Ref, old)
-			if open {
-				unbound = append(unbound, len(qs))
-			}
-			changed = append(changed, len(qs))
-			qs = append(qs, rulespec.Query{Ref: q.Ref, Lang: q.Lang, Text: q.Text, ScrapeMs: ms})
-		case qs[i].Lang != q.Lang || qs[i].Text != q.Text:
-			qs[i].Lang, qs[i].Text = q.Lang, q.Text
-			changed = append(changed, i)
+		if i < 0 {
+			i = len(qs)
+			qs = append(qs, rulespec.Query{Ref: q.Ref})
+		} else if qs[i].Lang == q.Lang && qs[i].Text == q.Text {
+			continue
+		}
+		qs[i].Lang, qs[i].Text = q.Lang, q.Text
+		changed = append(changed, i)
+		_, ms, open := panelInterval(p, q.Ref, old)
+		if open {
+			unbound = append(unbound, i)
+		}
+		if ms != nil && (qs[i].ScrapeMs == nil || *ms > *qs[i].ScrapeMs) {
+			qs[i].ScrapeMs = ms
 		}
 	}
-	for _, q := range closure {
-		if ms := raisedInterval(qs, qs[at(q.Ref)]); ms != nil {
-			qs[at(q.Ref)].ScrapeMs = ms
+	for range qs { // an expression may be over another
+		for i, q := range qs {
+			linked := slices.ContainsFunc(closure, func(c alertlinks.Query) bool { return c.Ref == q.Ref })
+			if ms := raisedInterval(qs, q); ms != nil && (linked || *ms > inputsInterval(old.Queries, q)) {
+				qs[i].ScrapeMs = ms
+			}
 		}
 	}
 	slices.Sort(changed)
+	slices.Sort(unbound)
 	return qs, changed, unbound
 }
 

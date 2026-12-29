@@ -19,7 +19,6 @@ import { checkRuleSpec } from '../../alerts/spec';
 import { detachFromPanel } from '../../alerts/linkIntent';
 import { closure, queryHash, type HashQuery } from '../../alerts/links/hash';
 import {
-  raisedInterval,
   resyncedSpec,
   ruleInterval,
   everyValueUnfit,
@@ -458,16 +457,17 @@ export class StubRules {
         ? allPanels(head.spec).find((x) => x.panel.id === panel)?.panel
         : undefined;
     const shown = found !== undefined && isDataPanel(found) ? panelQueries(found) : [];
-    // Each side's data interval (ADR-0092): the rule's own; the panel's is what a re-sync gives a new ref.
+    // Each side's data interval (ADR-0092): the rule's own; the panel's is what a re-sync gives the rule's query.
     const ruleSet = (ref: string) => {
       const scrapeMs = r.spec.queries.find((q) => q.ref === ref)?.scrapeMs;
       return scrapeMs === undefined ? {} : { scrapeMs };
     };
-    const panelSet = (ref: string) => {
+    const panelSet = (ref: string, same: boolean) => {
       const dataInterval = shown.find((q) => q.ref === ref)?.dataInterval;
       if (dataInterval === undefined) return {};
       const ms = ruleInterval(r.spec, dataInterval);
-      return { dataInterval, ...(typeof ms === 'number' ? { scrapeMs: ms } : {}) };
+      const longer = typeof ms === 'number' && ms > (ruleSet(ref).scrapeMs ?? 0);
+      return { dataInterval, ...(longer && !same ? { scrapeMs: ms } : {}) };
     };
     const panelSide = pq === null ? [] : safe(() => closure(pq, l.refs));
     const refs = [...new Set([...ruleSide, ...panelSide].map((q) => q.ref))].sort();
@@ -499,11 +499,14 @@ export class StubRules {
       refs: refs.map((ref) => {
         const a = ruleSide.find((q) => q.ref === ref);
         const b = panelSide.find((q) => q.ref === ref);
+        const same = a !== undefined && b !== undefined && a.lang === b.lang && a.text === b.text;
         return {
           ref: ref as LinkDrift['refs'][number]['ref'],
           ...(a === undefined ? {} : { rule: { lang: a.lang, text: a.text, ...ruleSet(ref) } }),
-          ...(b === undefined ? {} : { panel: { lang: b.lang, text: b.text, ...panelSet(ref) } }),
-          same: a !== undefined && b !== undefined && a.lang === b.lang && a.text === b.text,
+          ...(b === undefined
+            ? {}
+            : { panel: { lang: b.lang, text: b.text, ...panelSet(ref, same) } }),
+          same,
         };
       }),
     };
@@ -512,8 +515,8 @@ export class StubRules {
     return {
       ...drift,
       refs: drift.refs.map((x) => {
-        const ms = x.panel === undefined ? undefined : raisedInterval(queries, x.ref);
-        return x.panel === undefined || ms === undefined
+        const ms = queries.find((q) => q.ref === x.ref)?.scrapeMs;
+        return x.panel === undefined || ms === undefined || ms === x.rule?.scrapeMs
           ? x
           : { ...x, panel: { ...x.panel, scrapeMs: ms } };
       }),

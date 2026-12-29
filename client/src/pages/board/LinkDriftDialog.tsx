@@ -128,9 +128,42 @@ function Interval({
   );
 }
 
-/** The per-ref diff of the rule's and the panel's sides. */
-function DiffTable({ pair }: { readonly pair: LinkPair }): JSX.Element {
+/** A query that stays, and what its interval is raised to. */
+function SameRow(p: {
+  readonly query: string;
+  readonly text: string;
+  readonly raised: string | undefined;
+}): JSX.Element {
+  return (
+    <tr data-ref={p.query} data-same="">
+      <th scope="row">{p.query}</th>
+      <td colSpan={2}>
+        <code className={cx(styles['code'])}>{p.text}</code>
+        <span className={cx(styles['same'])}>{ta('alerts.drift.same')}</span>
+        <Interval text={p.raised} raised />
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * The per-ref diff of the rule's and the panel's sides, and the expressions of the rule outside the link whose
+ * interval a re-sync to `after` raises.
+ */
+function DiffTable({
+  pair,
+  after,
+}: {
+  readonly pair: LinkPair;
+  readonly after: AlertRuleSpec;
+}): JSX.Element {
   const { drift, head } = pair;
+  const others = head.spec.queries.flatMap((q) => {
+    const ms = after.queries.find((x) => x.ref === q.ref)?.scrapeMs;
+    return ms === undefined || ms === q.scrapeMs || drift.refs.some((r) => r.ref === q.ref)
+      ? []
+      : [{ ...q, raised: formatSpan(0, ms) }];
+  });
   return (
     <table className={cx(styles['diff'])} data-link-diff="">
       <thead>
@@ -151,22 +184,13 @@ function DiffTable({ pair }: { readonly pair: LinkPair }): JSX.Element {
         {drift.refs.map((r) => {
           const rule = r.rule;
           const panel = r.panel;
-          // What the re-sync raises an expression's interval to (ADR-0092).
+          // What the re-sync raises the rule's interval to (ADR-0092).
           const raised =
-            rule !== undefined && panel?.lang === 'expression' && panel.scrapeMs !== undefined
+            rule !== undefined && panel?.scrapeMs !== undefined
               ? formatSpan(0, panel.scrapeMs)
               : undefined;
           if (r.same && rule !== undefined) {
-            return (
-              <tr key={r.ref} data-ref={r.ref} data-same="">
-                <th scope="row">{r.ref}</th>
-                <td colSpan={2}>
-                  <code className={cx(styles['code'])}>{rule.text}</code>
-                  <span className={cx(styles['same'])}>{ta('alerts.drift.same')}</span>
-                  <Interval text={raised} raised />
-                </td>
-              </tr>
-            );
+            return <SameRow key={r.ref} query={r.ref} text={rule.text} raised={raised} />;
           }
           const d =
             rule !== undefined && panel !== undefined ? textDiff(rule.text, panel.text) : null;
@@ -194,7 +218,7 @@ function DiffTable({ pair }: { readonly pair: LinkPair }): JSX.Element {
                   <>
                     {langs && <span className={cx(styles['lang'])}>{panel.lang}</span>}
                     <Parts parts={d?.panel ?? [{ kind: 'add', text: panel.text }]} />
-                    {/* Of a query that the rule gets: a data query that it has keeps its own (ADR-0092). */}
+                    {/* Of a query that the rule gets; one that it has names what it is raised to (ADR-0092). */}
                     {rule === undefined && <Interval text={panel.dataInterval} />}
                     <Interval text={raised} raised />
                   </>
@@ -203,6 +227,9 @@ function DiffTable({ pair }: { readonly pair: LinkPair }): JSX.Element {
             </tr>
           );
         })}
+        {others.map((q) => (
+          <SameRow key={q.ref} query={q.ref} text={q.text} raised={q.raised} />
+        ))}
       </tbody>
     </table>
   );
@@ -330,7 +357,7 @@ function Drifted(p: {
           <span key={t}>{t}</span>
         ))}
       </p>
-      <DiffTable pair={p.pair} />
+      <DiffTable pair={p.pair} after={p.after} />
       {p.afterError !== null && (
         <p className={cx(styles['error'], StateEncoding.failing.className)} role="alert">
           {p.afterError}
@@ -471,7 +498,7 @@ export function LinkDriftDialog(p: LinkDriftDialogProps): JSX.Element {
   } else if (state === 'inSync') {
     body = (
       <>
-        <DiffTable pair={pair} />
+        <DiffTable pair={pair} after={pair.head.spec} />
         <p className={cx(styles['message'], StateEncoding.ok.className)} role="status">
           {ta('alerts.drift.inSync')}
         </p>

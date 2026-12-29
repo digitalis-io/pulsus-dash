@@ -45,29 +45,23 @@ export function ruleInterval(spec: AlertRuleSpec, text: string): number | null |
   return ms === null || ms <= DEFAULT_INTERVAL_MS ? null : ms;
 }
 
-/**
- * What a re-sync makes of the interval that the expression `ref` has of its own among the rule's `queries`
- * after it (the server's `raisedInterval`): the largest of its inputs', if that is longer; else undefined.
- */
-export function raisedInterval(queries: readonly RuleQuery[], ref: string): number | undefined {
+/** The largest data interval of the inputs that the expression `ref` has among `queries` (the server's `inputsInterval`). */
+function inputsInterval(queries: readonly RuleQuery[], ref: string): number {
   const of = (name: string, seen: readonly string[], own: boolean): number => {
     const q = queries.find((x) => x.ref === name);
     if (own && q?.scrapeMs !== undefined) return q.scrapeMs;
     if (q?.lang !== 'expression' || seen.includes(name)) return 0;
     return Math.max(0, ...referencedRefs(q.text).map((r) => of(r, [...seen, name], true)));
   };
-  const q = queries.find((x) => x.ref === ref);
-  if (q?.lang !== 'expression' || q.scrapeMs === undefined) return undefined;
-  const ms = of(ref, [], false);
-  return ms > q.scrapeMs ? ms : undefined;
+  return of(ref, [], false);
 }
 
-/** Whether a query that the re-sync adds has a data interval that the rule can't know (refused by the server). */
+/** Whether a query that the re-sync adds or replaces has a data interval that the rule can't know (refused by the server). */
 export function unboundInterval(spec: AlertRuleSpec, drift: LinkDrift): boolean {
   return drift.refs.some(
     (r) =>
       r.panel?.dataInterval !== undefined &&
-      !spec.queries.some((q) => q.ref === r.ref) &&
+      !r.same &&
       ruleInterval(spec, r.panel.dataInterval) === 'unbound',
   );
 }
@@ -117,26 +111,31 @@ export type ResyncOutcome =
 
 /**
  * The spec the server saves on a re-sync (its steps 2 to 4 without the refusals): each drift ref
- * with a panel side overwrites the language and text of the rule's query of that ref (its rate,
- * planStepMs and scrapeMs kept, but an expression's scrapeMs raised as the drift names it); refs the rule lacks are appended in ref order with the
- * data interval that the drift names (ADR-0092); the link's source becomes the
- * drift's board version and panel hash. Everything else is kept, each query with its own language.
+ * with a panel side overwrites the language and text of the rule's query of that ref (its rate and
+ * planStepMs kept); refs the rule lacks are appended in ref order; each has the data interval that the
+ * drift names, if it does (ADR-0092). An expression's own is raised to its inputs', outside the link too
+ * if they got slower; the link's source becomes the drift's board version and panel hash. Everything else is kept, each query with its own language.
  */
 export function resyncedSpec(spec: AlertRuleSpec, drift: LinkDrift): AlertRuleSpec {
   const queries: RuleQuery[] = [...spec.queries];
+  const linked = new Set<string>();
   for (const r of drift.refs) {
     if (r.panel === undefined) continue;
+    linked.add(r.ref);
     const i = queries.findIndex((q) => q.ref === r.ref);
-    const q = queries[i];
-    if (q === undefined) {
-      const { lang, text, scrapeMs } = r.panel;
-      queries.push({ ref: r.ref, lang, text, ...(scrapeMs === undefined ? {} : { scrapeMs }) });
-    } else {
-      const { lang, text, scrapeMs } = r.panel;
-      // An expression's own is raised to its inputs' (ADR-0092); a data query keeps its own.
-      const raised = lang === 'expression' && scrapeMs !== undefined ? { scrapeMs } : {};
-      queries[i] = { ...q, lang, text, ...raised };
-    }
+    const { lang, text, scrapeMs } = r.panel;
+    const next = { ref: r.ref, lang, text, ...(scrapeMs === undefined ? {} : { scrapeMs }) };
+    if (i < 0) queries.push(next);
+    else queries[i] = { ...queries[i], ...next };
+  }
+  // Once per query: an expression may be over another.
+  for (let n = queries.length; n > 0; n--) {
+    queries.forEach((q, i) => {
+      if (q.lang !== 'expression' || q.scrapeMs === undefined) return;
+      const ms = inputsInterval(queries, q.ref);
+      if (ms > q.scrapeMs && (linked.has(q.ref) || ms > inputsInterval(spec.queries, q.ref)))
+        queries[i] = { ...q, scrapeMs: ms };
+    });
   }
   const { board, panel } = drift.link;
   const links = (spec.links ?? []).map((l) =>

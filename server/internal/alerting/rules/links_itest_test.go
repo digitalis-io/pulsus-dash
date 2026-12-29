@@ -1223,3 +1223,87 @@ func TestResyncRaisesExpressionInterval(t *testing.T) {
 		})
 	}
 }
+
+// itest:rule-link-lifecycle, ADR-0092 (#883): a query whose text a re-sync replaces takes the panel's data
+// interval when that is longer than the rule's own, as the drift answer says: else the new text, of slower
+// data, would be read over too short a window and the rule stay silent. It never lowers one, an unchanged
+// query keeps its own, and every expression over a raised query is raised with it, linked or not.
+func TestResyncRaisesQueryInterval(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			h := handler(e.svc, e.org)
+			const was, now = "rate(x[5m])", "rate(y[$__rate_interval])"
+			for _, tc := range []struct {
+				name, text, interval string
+				own                  any // A's scrapeMs before
+				want, named          any // A's after, and what the drift answer says A gets
+				wantD                any // D's after: an expression over A that is not linked, 60 000 before
+				refused              bool
+			}{
+				{"none of its own", now, "5m", nil, float64(300000), float64(300000), float64(300000), false},
+				{"a shorter one", now, "5m", 60000, float64(300000), float64(300000), float64(300000), false},
+				{"a longer one", now, "1m", 600000, float64(600000), nil, float64(60000), false},
+				{"equal", now, "5m", 300000, float64(300000), nil, float64(60000), false},
+				{"the panel has none", now, "", 60000, float64(60000), nil, float64(60000), false},
+				{"text unchanged", was, "5m", 60000, float64(60000), nil, float64(60000), false},
+				{"a variable without a value", now, "$res", 60000, nil, nil, nil, true},
+				{"text unchanged, a variable without a value", was, "$res", 60000, float64(60000), nil, float64(60000), false},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					b := e.boardAt(t, e.org, 42)
+					uid := e.linkedRule(t, b, func(m map[string]any) {
+						a := map[string]any{"ref": "A", "lang": "promql", "text": was}
+						if tc.own != nil {
+							a["scrapeMs"] = tc.own
+						}
+						m["queries"] = []any{a, map[string]any{"ref": "B", "lang": "promql", "text": "up"},
+							map[string]any{"ref": "D", "lang": "expression", "text": "A * 2", "scrapeMs": 60000}}
+						m["condition"].(map[string]any)["ref"] = "D"
+						m["links"].([]any)[0].(map[string]any)["refs"] = []string{"A", "B"}
+					})
+					// B drifts always, so there is something to re-sync.
+					e.saveBoard(t, b, boardJSON(t, "Checkout 43", []any{ratioPanel([4]string{"A", "promql", tc.text, tc.interval},
+						[4]string{"B", "promql", "up == 1", ""})}, nil))
+					var drift struct {
+						Refs []struct {
+							Ref   string
+							Panel map[string]any
+						} `json:"refs"`
+					}
+					r := do(t, h, http.MethodGet, linkPath(uid, b, "p-1", "/drift"), nil, "")
+					if err := json.Unmarshal(r.raw, &drift); err != nil || len(drift.Refs) != 2 {
+						t.Fatalf("drift %d %s", r.status, r.raw)
+					}
+					if got := drift.Refs[0].Panel["scrapeMs"]; got != tc.named {
+						t.Errorf("the drift names %v for A, want %v", got, tc.named)
+					}
+					writes := e.writes(t)
+					r = do(t, h, http.MethodPost, linkPath(uid, b, "p-1", "/resync"), nil, e.etagOf(t, uid))
+					if tc.refused {
+						if r.status != http.StatusBadRequest || !slices.Equal(fieldsOf(r), []string{"/queries/0/scrapeMs rule.resync.interval.unbound"}) {
+							t.Errorf("resync %d %s, want 400 /queries/0/scrapeMs rule.resync.interval.unbound", r.status, r.raw)
+						}
+						if e.writes(t) != writes {
+							t.Error("the refusal wrote")
+						}
+						return
+					}
+					if r.status != http.StatusOK {
+						t.Fatalf("resync %d %s", r.status, r.raw)
+					}
+					rule, _ := r.body["rule"].(map[string]any)
+					spec, _ := rule["spec"].(map[string]any)
+					got := map[string]any{}
+					for _, q := range spec["queries"].([]any) {
+						m := q.(map[string]any)
+						got[m["ref"].(string)] = m["scrapeMs"]
+					}
+					if got["A"] != tc.want || got["B"] != nil || got["D"] != tc.wantD {
+						t.Errorf("scrapeMs after the re-sync %v, want A %v, B none, D %v", got, tc.want, tc.wantD)
+					}
+				})
+			}
+		})
+	}
+}

@@ -46,7 +46,7 @@ const boardSpec = (
   const [only] = queries;
   const q =
     queries.length === 1 && only !== undefined
-      ? { query: { lang: only.lang, text: only.text } }
+      ? { query: Object.fromEntries(Object.entries(only).filter(([k]) => k !== 'ref')) }
       : { queries };
   return {
     title,
@@ -268,6 +268,33 @@ describe('a data interval of an added query (ADR-0092)', () => {
         'Data interval becomes 1m',
       );
     });
+  });
+
+  it('a replaced query says that its interval is raised, and so does an expression over it (#883)', async () => {
+    const own = { ...E, scrapeMs: 60_000 };
+    const f = await fixture({
+      rule: [{ ...A5, scrapeMs: 60_000 }, own],
+      panel: [A5],
+      refs: ['A'],
+      next: [{ ...A1, dataInterval: '5m' } as RuleQuery],
+    });
+    const r = await renderDialog(f);
+    await waitFor(() => {
+      const row = r.dialog.querySelector('[data-ref="A"]');
+      expect(row).toHaveTextContent('Data interval 1m');
+      expect(row).toHaveTextContent('Data interval becomes 5m');
+    });
+    // C is no part of the link.
+    expect(r.dialog.querySelector('[data-ref="C"][data-same]')).toHaveTextContent(
+      'Data interval becomes 5m',
+    );
+    await r.user.click(within(r.dialog).getByRole('button', { name: 'Re-sync…' }));
+    await r.user.click(confirmOf(r.dialog));
+    await waitFor(() => {
+      expect(r.onClose).toHaveBeenCalled();
+    });
+    const saved = await f.api.getAlertRule(f.uid);
+    expect(saved.spec.queries.map((q) => q.scrapeMs)).toEqual([300_000, 300_000]);
   });
 
   it.each([
