@@ -250,8 +250,8 @@ test.describe('e2e:stat-wall (fake)', () => {
                   ctx?.getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1).data ?? [];
                 return red > 150 && green < 90;
               };
-              // Beside the mark, 1.5 px from the cell's left edge; and as far outside of it on the row above.
-              return [at(r.x + 2, r.y + r.h / 2), at(r.x + r.w / 2, r.y - r.h / 2)];
+              // Beside the mark, just inside the cell's left edge; and as far outside of it on the row above.
+              return [at(r.x + 1.2, r.y + r.h / 2), at(r.x + r.w / 2, r.y - r.h / 2)];
             },
             { x: b.x - c.x, y: b.y - c.y, w: b.width, h: b.height },
           );

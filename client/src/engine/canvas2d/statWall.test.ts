@@ -466,6 +466,21 @@ describe('unit:stat-text (layout and canvas together)', () => {
     },
   );
 
+  it('a value alone keeps 8 px from the edges where it has room for them', () => {
+    const spec: StatSpec = { ...SPEC, unit: { kind: 'suffix', suffix: 'd' } };
+    const all = tiles(8, () => ({ value: 5 }));
+    const l = statLayout(spec, all, 480, 57);
+    expect(l.named).toBe(false);
+    for (const { args } of draw(all, 480, 57, spec).layer().calls('fillText')) {
+      const x = Number(args[1]);
+      const r = l.rects.find((q) => x >= q.x && x < q.x + q.width);
+      expect(x - (r?.x ?? Infinity)).toBeGreaterThanOrEqual(8);
+      expect((r?.x ?? 0) + (r?.width ?? 0) - x - 7 * String(args[0]).length).toBeGreaterThanOrEqual(
+        8,
+      );
+    }
+  });
+
   it('a value longer than its unit’s usual is shorter, not lost, and takes no text from the others', () => {
     const all = tiles(8, (i) => ({ value: i === 2 ? -123.4 : i === 5 ? 0.00123 : 12.4 + i }));
     const spec: StatSpec = { ...SPEC, unit: { kind: 'suffix', suffix: 'ms' } };

@@ -494,6 +494,8 @@ function drawTile(
       [gap, near] = [LOW_GAP, LOW_PAD];
       fit = fitting(r.width - 2 * near);
     }
+    // Alone in its tile a value has a name's distance from the edges too, where it has room for it.
+    if (near === LOW_PAD && text !== 'stack' && fitting(r.width - 2 * PAD) === main) near = PAD;
     // The text of a missing value is cut like a mapping's.
     main = fit ?? (Number.isNaN(x.value) ? cutMapped(ctx, main, r.width - 2 * near) : '');
   }
@@ -711,7 +713,9 @@ function fillCell(i: LayerInput, spec: StatSpec, x: StatTile, r: PlotRect): Grou
  */
 function drawMark(ctx: Ctx2D, state: State, r: PlotRect): void {
   const least = Math.min(r.width, r.height);
-  const size = least >= MARK_CELL ? Math.round(least * 0.6) : 2;
+  // Failing is the smallest: a full square is the heaviest, and its cell keeps its red.
+  const share = state === 'failing' ? 0.4 : 0.6;
+  const size = least >= MARK_CELL ? Math.round(least * share) : 2;
   // As even or odd as the side it is centred in, so that its edges are sharp.
   const side = (extent: number): number => size + ((extent - size) % 2 === 0 ? 0 : 1);
   const [w, h] = [side(r.width), side(r.height)];
