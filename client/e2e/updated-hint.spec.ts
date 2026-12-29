@@ -20,16 +20,20 @@ test.describe('e2e:updated-hint', () => {
     ]);
     await page.clock.install();
     const hint = page.getByRole('status').filter({ hasText: 'PulsusIX was updated.' });
+    // Whether the data source has anything for the panel doesn't matter here.
+    const query = () => page.waitForResponse((r) => r.url().includes('/api/dash/v1/query/'));
     /** Lets the board refresh, and gives the commit that its answer named. */
     const refresh = async (): Promise<string> => {
-      const answer = page.waitForResponse((r) => r.url().includes('/api/dash/v1/query/'));
+      const answer = query();
       await page.clock.fastForward(REFRESH_MS + 1000);
       const r = await answer;
       await r.finished();
       return (await r.allHeaders())[HEADER] ?? '';
     };
+    const first = query();
     await page.goto(`/t/demo/board/${uid}?from=now-1h&to=now&refresh=30s`);
-    await page.locator('[data-panel-id="a"] [data-frame-ready="true"]').waitFor();
+    await first;
+    await page.locator('html[data-shell-ready="true"]').waitFor();
     // The page and the server are of one commit.
     for (let i = 0; i < 6; i++) expect(await refresh()).toMatch(/^[0-9a-f]{40}$/);
     await expect(hint).toHaveCount(0);
