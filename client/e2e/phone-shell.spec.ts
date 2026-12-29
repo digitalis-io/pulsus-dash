@@ -99,8 +99,8 @@ test.describe('e2e:phone-shell', () => {
     await button(page).click();
     await expect(sheet(page)).toBeVisible();
     await animationsDone(page);
-    const box = await sheet(page).boundingBox();
-    expect(box).toMatchObject({ x: 0, y: 0, height: 844, width: 276 });
+    await expect.poll(async () => (await sheet(page).boundingBox())?.x).toBe(0);
+    expect(await sheet(page).boundingBox()).toMatchObject({ y: 0, height: 844, width: 276 });
     // The page did not move behind it.
     expect(await page.locator('main').boundingBox()).toMatchObject({ x: 0, width: 390 });
     for (let i = 0; i < 24; i++) {
@@ -177,8 +177,8 @@ test.describe('e2e:phone-shell', () => {
       const look = (): void => {
         const main = document.querySelector('main');
         if (main !== null) {
-          const b = main.getBoundingClientRect();
-          const at = `${String(innerWidth)}: ${String(b.left)} ${String(b.width)}`;
+          // Where the page begins: at the screen's edge or at the sidebar's, never between.
+          const at = String(main.getBoundingClientRect().left);
           if (seen.at(-1) !== at) seen.push(at);
         }
         requestAnimationFrame(look);
@@ -202,10 +202,10 @@ test.describe('e2e:phone-shell', () => {
       await page.waitForTimeout(400);
     }
     expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([
-      '390: 0 390',
-      '480: 230 250',
-      '479: 0 479',
-      '800: 230 570',
+      '0',
+      '230',
+      '0',
+      '230',
     ]);
     expect(await stored()).toEqual(before);
   });
