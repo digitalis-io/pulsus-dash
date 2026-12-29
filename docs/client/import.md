@@ -374,11 +374,25 @@ Constants stay. More than 32 variables are written into the queries.
 
 | Every use | Then |
 |---|---|
-| in a pattern (`=~`, `!~`, `\|~`) | `text` with `pattern`, if the saved text is an expression of its own. With alternatives in a longer pattern it isn't: there the source's `x$q` with `a\|b` is `xa\|b`, and ours `x(?:a\|b)` |
+| in a pattern (`=~`, `!~`, `\|~`) | `text` with `pattern`, if the saved text is an expression of its own |
+| in a pattern with the format `regex`, which escapes the text; other uses may be bare comparisons | `text`, which is sent escaped in a pattern |
 | in a comparison (`=`, `!=`, `\|=`), or outside strings in PromQL and as a minimum step while the saved text is a number or a duration | `text` |
 | both, or a place that takes no value (a function's argument, a stage, a class, a range of a log query), or a saved text over 200 characters or with a control | the saved text is written in, `varText`, approximated |
+| one where the text wouldn't mean the same here (`textPlace`, below) | the same |
 
-The saved text is the default.
+The saved text is the default. The formats `pipe`, `glob` and `raw` write one text as it is, so they change nothing; any other is said (`format`).
+
+The source puts the text into the query before anything is read. Ours is one unit of the pattern, `(?:text)`, whatever is around it. The two differ, and the text is written in, when
+
+- a quantifier follows, also behind flags: `$q+` with `ab` repeats the `b` there and `ab` here;
+- the text stands in something that isn't at its end: a class, a count (`x{$q}`), an escape (`\\$q`, `\x$q`, `\p$q`, `\0$q`), `\Q…\E`, the head of a group (`(?$q:a)`), or beside a brace, where the server takes no value;
+- in a longer pattern, the saved text has alternatives or flags in no group (`x$q` with `a|b` is `xa|b` there), starts with a count, or ends in an open escape, count or brace;
+- it is escaped (`regex`) after a flag `i`, which a plain text doesn't follow, or in a comparison;
+- the saved text has the string's own quote, or in double quotes an escape that the string would read (`\\d`), or the string has a backslash of its own before it.
+
+What a variable written in beside it brings counts too. Whether a text box can stay is decided with the saved text: alternatives or flags that somebody types later into `x$q` are one unit, as in
+every text variable. `npm run text-import-fixtures -- --write` writes random patterns and texts that stayed variables to `wire/fixtures/plan/text-import.json`, and `TestImportTextPlaces` checks on
+lines of both expressions that the planned query finds what the source's does.
 
 ## Adding a rule
 
