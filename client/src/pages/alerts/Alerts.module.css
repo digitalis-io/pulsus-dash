@@ -1239,9 +1239,17 @@
     display: none;
   }
 
+  .colTitle {
+    width: 50%;
+  }
+
   .footer {
     flex-wrap: wrap;
     justify-content: flex-end;
+  }
+
+  .footer .kbd {
+    display: none;
   }
 
   .footerMessage {
