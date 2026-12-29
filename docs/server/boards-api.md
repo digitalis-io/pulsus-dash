@@ -1453,7 +1453,6 @@ into `folder`, or into the organisation's root folder without one.
 - **Links of alert rules** to the deleted board don't go over to the new one ([rule link lifecycle](rule-link-lifecycle.md#a-uid-used-again)).
 - **A deleted folder's alert rules** go to the top level of Shared when its uid is used again: they would show its random uid otherwise.
 - Only one of several creates at once gets the uid (`TestOwnUIDRace`).
-- With a server of the release before beside this one: that one refuses `uid` with 400 (`board.json.unknownKey`), and serves everything else as before (`TestOwnUIDsOldBinary`).
 
 ### Listing and search
 
@@ -1573,7 +1572,7 @@ keep their own folder and stay in the deleted one: their filter, export and impo
 **`ifEmpty=true`** on the delete refuses a folder with a live board, folder or alert rule in it: 409, `hint.reason` `not_empty`, and nothing about what it is, since it
 may be a rule that the caller can't read. The folder's row is held first, so a board or rule that is on its way into it counts.
 
-**ETag.** A folder's `ETag` is a hash of its inner id, title and parent, so no column holds it, and a change by an older server changes it as well. What is in the
+**ETag.** A folder's `ETag` is a hash of its inner id, title and parent, so no column holds it. What is in the
 folder doesn't change it. `If-Match` on `PATCH` and `DELETE` is optional: without it the later wins, with another ETag than the folder's the answer is 409, `hint.reason` `stale`, with `current`. Anything but one
 strong ETag is 400.
 

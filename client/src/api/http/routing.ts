@@ -24,12 +24,11 @@ export class HttpRouting {
     return call(() => this.client.GET(POLICY, sig(signal)));
   }
 
-  /** `newRoutes=asWritten`: nothing the user did not change is filled in. */
   save(etag: string, body: PolicyTree): Promise<PolicySaveResult> {
     return call(
       () =>
         this.client.PUT(POLICY, {
-          params: { header: { 'If-Match': `"${etag}"` }, query: { newRoutes: 'asWritten' } },
+          params: { header: { 'If-Match': `"${etag}"` } },
           body,
         }),
       (current: NotificationPolicy) => new PolicyConflictError(current),

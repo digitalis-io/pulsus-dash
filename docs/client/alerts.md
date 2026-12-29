@@ -1479,7 +1479,7 @@ back, so it is not given as a cause; the refusal's own count is.
 The client names a new contact point (12 random characters), so a create whose answer is lost is
 looked for by that uid: found, it is the created one; not found, the next save uses the same uid, and
 `uid_taken` then means the first one landed. The draft gets a new uid only when the lookup after
-`uid_taken` says not found (a server from before migration 52 keeps the uid of a deleted contact point); after any other failure it keeps
+`uid_taken` says not found; after any other failure it keeps
 its uid, so the next save finds the first one and never stores a second (#798). Found at version 1 it holds what this page sent; at any later
 version someone else has changed it, so it goes to the conflict dialog. After a create answered 5xx,
 which may have stored it, a later save that finds version 1 asks to save again and keeps the form. **Load theirs** goes to the contact
@@ -1505,8 +1505,7 @@ it go" is the server's ([destinations](../server/alert-routing.md#destinations),
 
 **One change.** The page holds one change, never a draft of the tree. `applyChange` clones the policy
 and writes only the form's members; inhibition, `ownerOfOrigin`, nested routes and members this
-client does not know pass through. The save sends `newRoutes=asWritten`, for a server of
-an earlier release: this one always stores what is sent. A new route's form starts with one message per incident.
+client does not know pass through. A new route's form starts with one message per incident.
 
 **One version on screen.** An answer has the `version` it is about. The policy and its counts are
 read and shown as a pair. `useAnswer` (the preview, Try it) drops an answer for another version, has

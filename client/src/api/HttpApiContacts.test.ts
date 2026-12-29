@@ -140,7 +140,7 @@ describe('routing over HTTP (#764 §3)', () => {
     expect((await s.api.savePolicy('8', tree)).policy.version).toBe(9);
     const [req] = s.requests;
     expect(req?.method).toBe('PUT');
-    expect(req?.url).toContain('/alerting/notification-policy?newRoutes=asWritten');
+    expect(req?.url).toMatch(/\/alerting\/notification-policy$/);
     expect(req?.headers.get('If-Match')).toBe('"8"');
     expect(await req?.json()).toEqual(tree);
   });

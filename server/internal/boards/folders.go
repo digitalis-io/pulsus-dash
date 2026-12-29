@@ -186,7 +186,7 @@ func folderAs(f store.FolderRow, title, parent string) core.Folder {
 }
 
 // folderTag is a folder's ETag: 16 hex digits over what a change of it changes, and its id, so that the next folder of a uid has
-// another. No column holds it, so a change by a server of an earlier release changes it too.
+// another. No column holds it.
 func folderTag(id uuid.UUID, title, parent string) string {
 	sum := sha256.Sum256([]byte(id.String() + "\x00" + parent + "\x00" + title))
 	return hex.EncodeToString(sum[:8])

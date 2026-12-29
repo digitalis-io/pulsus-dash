@@ -42,7 +42,7 @@ func TestMigration47(t *testing.T) {
 				SELECT org_id, gen_random_uuid(), uid || '-b-' || g, id, 'b ' || g, 1, 1 FROM folders, generate_series(1, 25) g`)
 			state := func() string {
 				return str(`SELECT (SELECT string_agg((to_jsonb(f) - 'owner_id')::text, ',' ORDER BY id) FROM folders f)
-					|| (SELECT md5(string_agg((to_jsonb(b) - 'shared_version')::text, ',' ORDER BY id)) FROM boards b)
+					|| (SELECT md5(string_agg((to_jsonb(b) - 'shared_version' - 'links_gone')::text, ',' ORDER BY id)) FROM boards b)
 					|| (SELECT string_agg(relname || relfilenode, ',' ORDER BY relname) FROM pg_class WHERE relkind = 'r' AND relname IN ('folders', 'boards'))`)
 			}
 			before := state()

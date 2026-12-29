@@ -1512,21 +1512,17 @@ rewritten. The release at schema 50 serves this schema (`TestTokensOldBinary`).
 
 ## Schema (migration 52)
 
-Ids of the caller's choice ([boards and folders](boards-api.md#ids-of-the-callers-choice), [rules](alert-rules-api.md#ids-of-the-callers-choice)). Additive: three columns with constant defaults; no row is read or rewritten. The
-release at schema 51 serves this schema (`TestOwnUIDsOldBinary`).
+Ids of the caller's choice ([boards and folders](boards-api.md#ids-of-the-callers-choice), [rules](alert-rules-api.md#ids-of-the-callers-choice)). Additive: three columns with constant defaults; no row is read or rewritten.
 
 | Object | What it is |
 |---|---|
 | `alert_rules.starts_fresh` | The rule was deleted and is back, and no tick has run since: the next one [starts every instance anew](alert-rules-api.md#import-and-restore) and clears it with its mark |
-| `boards.links_gone` | The board's delete marked the links to it. False for a live board, and for one that an earlier release deleted |
+| `boards.links_gone` | The board's delete marked the links to it. False for a live board, and for one deleted before this migration |
 | `alert_rule_links.board_gone` | The link was made for a board that is deleted; it doesn't bind to the next board of the uid ([a uid used again](rule-link-lifecycle.md#a-uid-used-again)) |
 
 - `UNIQUE (org_id, uid)` stays on `boards`, `folders`, `alert_rules` and `contact_points`. A deleted board, folder or contact point gives its uid up by an update of its own `uid`, under its row lock.
 - **The migration's locks** on the three tables come first. It waits for `alert_rules` alone, 1.2 s at most, and takes the others only if they are free; else it lets go and tries again, 35 times. So it never
   waits while it holds one, and can't deadlock with a reader (`TestMigration52BesideWriter`).
-- **During the upgrade don't use the uid of a deleted board or rule again until every server is updated.** The release at schema 51 doesn't know the columns. A rule saved there loses the mark of its link
-  for good, so the link can bind to the next board of the uid, and nothing finds that later. While such a server leads the alerting, it goes on from a returned rule's old state, so an alert that
-  goes on firing is told only once a new one leads.
 - There is no Down section; the reverse drops the columns.
 
 ## Row-level security

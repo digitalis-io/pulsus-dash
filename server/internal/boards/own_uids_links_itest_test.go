@@ -215,7 +215,7 @@ func TestOwnUIDLinkBesideDelete(t *testing.T) {
 	}
 }
 
-// A board that an earlier release deleted says nothing of which links are older than that: none binds to the next board of the uid.
+// A board deleted before migration 52 says nothing of which links are older than that: none binds to the next board of the uid.
 func TestOwnUIDLinksDeletedBefore(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {

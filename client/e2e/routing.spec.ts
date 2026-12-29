@@ -40,7 +40,7 @@ async function edit(
   change: (p: Policy['policy']) => Policy['policy'],
 ): Promise<void> {
   const { policy, etag } = await readPolicy(request);
-  const r = await request.put(`${POLICY_API}?newRoutes=asWritten`, {
+  const r = await request.put(POLICY_API, {
     headers: { 'If-Match': `"${etag}"` },
     data: change(policy),
   });

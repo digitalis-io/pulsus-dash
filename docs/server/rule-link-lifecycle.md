@@ -42,7 +42,7 @@ Once a board is deleted, a create may give its uid to a new one ([ids of the cal
 isn't linked to its successor by that, even if a panel has the same id:
 
 - The board's delete marks its link rows (`board_gone`, migration 52) under the board's link lock, so a link is either there and marked, or made later and
-  sees the deletion. For a board that a release before migration 52 deleted (`boards.links_gone` false) nobody knows which links are older: then the create marks all there are. A marked link to a live board is
+  sees the deletion. For a board deleted before migration 52 (`boards.links_gone` false) the create marks all there are. A marked link to a live board is
   `unlinked` · `boardDeleted`, with that board's `(head version, false)` as its checked head. It is on no board, names none, and can't be re-synced.
 - The mark stays when the rule is saved with the same link (board, panel and source). A link taken out and added again, or with another source, is a new
   one, and binds.

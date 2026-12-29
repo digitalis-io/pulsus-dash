@@ -1250,7 +1250,6 @@ the merge train), nightly (release blocker).
 | `itest:watchdog-restored-rule` | A rule that is back is due from then, not from before its deletion | PR | yes |
 | `itest:contact-uid-again` | The uid of a deleted contact point: the next version, no secret, no role, and a waiting message ends undelivered | PR | yes |
 | `itest:folder-etag`, `itest:folder-if-empty-race` | A folder's ETag, a stale one, `ifEmpty` with a board, a folder and a rule, and with a board on its way | PR | yes |
-| `itest:own-uid-old-binary` | `make itest-old-binary`: the schema-51 release on schema 52, back and forth over reused uids | local | yes |
 | `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `golden:tokens` | #60: Service accounts, everybody's tokens, one's own, and their dialogs, in both themes and on a phone | PR | yes |

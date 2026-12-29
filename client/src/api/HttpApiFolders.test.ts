@@ -94,26 +94,19 @@ describe('HttpApi folders', () => {
     expect(e?.detail.hint).toEqual({ title: 'Kafka' });
   });
 
-  it('a taken title is the same refusal from this server and from an older one', async () => {
-    const fields = [{ pointer: '/title', message_key: 'folders.title.taken' }];
-    for (const answer of [
-      json(400, { error: { code: 'invalid', message: 'invalid request', fields } }),
+  it('a taken title is a refused field', async () => {
+    const { api } = client(
       json(409, {
         error: {
           code: 'conflict',
           message: 'a folder with this title is here already',
-          fields,
+          fields: [{ pointer: '/title', message_key: 'folders.title.taken' }],
           hint: { reason: 'title_taken', uid: 'f9' },
         },
       }),
-    ]) {
-      const { api } = client(answer);
-      const e = await api.createFolder('demo', 'Kafka', 'root').catch((x: unknown) => x);
-      expect(refusal(e)).toEqual({
-        at: '/title',
-        text: 'A folder with this name is already here',
-      });
-    }
+    );
+    const e = await api.createFolder('demo', 'Kafka', 'root').catch((x: unknown) => x);
+    expect(refusal(e)).toEqual({ at: '/title', text: 'A folder with this name is already here' });
   });
 });
 

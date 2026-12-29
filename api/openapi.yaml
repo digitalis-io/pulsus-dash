@@ -1797,7 +1797,6 @@ paths:
       x-permission: alert.policy.write
       parameters:
         - { name: If-Match, in: header, required: false, schema: { type: string, pattern: '^"(0|[1-9][0-9]{0,18})"$' } }
-        - { name: newRoutes, in: query, required: false, schema: { type: string, enum: [asWritten] }, description: 'asWritten says what every save does: the tree is stored as sent. Another value is 400. Earlier releases stored a new route without groupBy with ["@incident"] unless this was given' }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PolicyTree' } } } }
       responses:
         '200': { description: 'Saved, or unchanged', headers: { ETag: { description: Strong entity tag of the head version, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationPolicySaveResult' } } } }

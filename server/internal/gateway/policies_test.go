@@ -270,18 +270,3 @@ func TestDestinationsGateway(t *testing.T) {
 		t.Errorf("the service was asked %+v", d)
 	}
 }
-
-// TestNewRoutesParameter: newRoutes=asWritten is accepted and changes nothing, another value is 400.
-func TestNewRoutesParameter(t *testing.T) {
-	f := &fakePolicies{}
-	h := New(Deps{Policies: f, Org: core.OrgID{1}})
-	for i, c := range []struct {
-		query         string
-		status, saves int
-	}{{"", 200, 1}, {"?newRoutes=asWritten", 200, 2}, {"?newRoutes=x", 400, 2}, {"?newRoutes=", 400, 2}} {
-		r := doRule(t, h, "PUT", policyPath+c.query, `{"routes":[]}`, map[string]string{"If-Match": `"` + strconv.FormatInt(f.version, 10) + `"`})
-		if r.status != c.status || f.saves != c.saves {
-			t.Errorf("%d: %q = %d, %d saves, want %d, %d", i, c.query, r.status, f.saves, c.status, c.saves)
-		}
-	}
-}

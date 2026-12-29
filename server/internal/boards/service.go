@@ -269,7 +269,7 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 			return err
 		}
 		if freed != nil && !freed.LinksGone {
-			// Deleted by an earlier release: nobody knows which links are older than the deletion, so none binds.
+			// Deleted before migration 52: nobody knows which links are older than the deletion, so none binds.
 			if err := tx.MarkGoneLinks(ctx, uid); err != nil {
 				return err
 			}

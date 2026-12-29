@@ -472,7 +472,7 @@ async function call<T>(request: () => Promise<Result<T>>, ok: number): Promise<T
   if (status === ok) return r.data;
   if (status === 404) throw new ApiError('notFound', messageOf(r.error, status));
   const hint = (r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint;
-  // A folder's title that is taken was a 400 until migration 52: the same field and key.
+  // A folder's title that is taken is a refused field for the page, though the server answers 409.
   if (status === 400 || hint?.['reason'] === 'title_taken') {
     throw new ApiError('invalid', messageOf(r.error, status), {
       fields: fieldsOf(r.error),

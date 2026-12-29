@@ -117,8 +117,7 @@ api -X PUT "$POLICY" -H "If-Match: $(jq .etag policy.json)" -H 'Content-Type: ap
 ```
 
 - **What you send is what is stored.** The same again, with the new mark, answers `"changed": false`.
-- **A route without `groupBy` groups as the one above it, also a new one.** For one message per incident, as the page suggests for a new route, write `"groupBy": ["@incident"]`. Before December 2026 the
-  server put that into a new route by itself: a script that relied on it has to send it now.
+- **A route without `groupBy` groups as the one above it, also a new one.** For one message per incident, as the page suggests for a new route, write `"groupBy": ["@incident"]`.
 - All fields: [the developers' page](../server/alert-routing.md).
 
 Here the route goes out again, since it would keep the contact point from being deleted:

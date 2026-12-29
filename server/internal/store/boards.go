@@ -120,8 +120,8 @@ func (t *OrgTx) BoardOfUID(ctx context.Context, viewer uuid.UUID, uid string) (U
 	return UIDHolder{ID: uuid.UUID(r.ID.Bytes), Deleted: r.Deleted, Personal: r.Personal}, nil
 }
 
-// FreedBoard is a deleted board that gave its uid up: the uid it has now, its last ETag, and whether its delete marked the links to it. A
-// server of schema 51 marks none.
+// FreedBoard is a deleted board that gave its uid up: the uid it has now, its last ETag, and whether its delete marked the links to it
+// (not before migration 52).
 type FreedBoard struct {
 	UID       string
 	ETag      int64

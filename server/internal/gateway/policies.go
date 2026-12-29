@@ -264,12 +264,6 @@ func (a *policyRoutes) put(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, api.Invalid, msgIfMatchBad)
 		return
 	}
-	// asWritten says what every save does. Pages still send it: a server of an earlier release groups a new route by
-	// incident without it.
-	if q := r.URL.Query(); q.Has("newRoutes") && q.Get("newRoutes") != "asWritten" {
-		WriteError(w, http.StatusBadRequest, api.Invalid, "newRoutes must be asWritten")
-		return
-	}
 	raw, ok := policyBody(w, r)
 	if !ok {
 		return

@@ -936,17 +936,6 @@ once every outbox event up to the boundary is folded and no group due before it 
 - No leader, or a schema-16 leader during a roll: see
   [upgrading to schema 17](#upgrading-to-schema-17).
 
-### Routing during a rolling upgrade
-
-A server older than the Routing page (#764) has no `POST …/routing/destinations`, and ignores
-`newRoutes=asWritten`. While both run:
-
-- the page says that it could not check where the older server answered; **Retry**, or save without
-  checking. The rule editor says it could not check where the alerts go;
-- a save the older server takes groups a route that is new, or whose labels changed, by incident if
-  it had no grouping of its own. Look at **One message per** of the routes changed during the upgrade;
-- a program that saves the policy without `newRoutes=asWritten` gets the same from a server of before migration 52. Later ones store what it sends.
-
 ### A policy switch is frozen
 
 Over 2 000 open alerts a policy switch runs as a **chunked cut** (#635): the organisation's

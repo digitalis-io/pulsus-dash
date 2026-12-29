@@ -1557,8 +1557,6 @@ fallback) until part 2 (#723) maps teams to contact points.
 - **`nobody`** says why a route or a destination notifies nobody: `no_default`, `missing`,
   `no_integration`. Paused rules count, notify off does not (T16-029); only rules the caller reads
   (T16-036).
-- **`PUT …/notification-policy?newRoutes=asWritten`** says what every save does. The page sends it for a server of
-  an earlier release beside this one, which without it stores a new route without `groupBy` as `["@incident"]`.
 - **The page** (ALR-071 without the Sankey; ALR-072 without silences and mute timings, which do not
   exist yet) changes one route at a time on the version shown, says which rules it moves before it is
   saved, and never shows an answer computed for another version. On a conflict nothing is written: the

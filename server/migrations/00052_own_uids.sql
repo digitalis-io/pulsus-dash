@@ -1,8 +1,7 @@
 -- +goose Up
 -- Ids of the caller's choice (T11 §4.3, §4.6): once a board is deleted its uid can be given to a new one, and a deleted rule
 -- comes back under its own. Metadata only (T11-012): three columns with constant defaults, no row is read or rewritten, and no uid changes here.
--- The release at schema 51 serves this schema: it names its columns. There is no Down section (T11-012); the
--- reverse drops the columns.
+-- There is no Down section (T11-012); the reverse drops the columns.
 --   alert_rules.starts_fresh: a rule just brought back; its next tick starts every instance anew, and clears it.
 --   boards.links_gone: the board's delete marked the links to it.
 --   alert_rule_links.board_gone: the link was made for a board that is deleted. It doesn't bind to the next board of the uid.
