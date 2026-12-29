@@ -522,3 +522,17 @@ func TestAnalysisTakesAQuarterOfThePlaces(t *testing.T) {
 	close(src.hold)
 	wg.Wait()
 }
+
+// The work runs outside the request's goroutine, where nothing else would catch a panic.
+func TestAPanicInTheWorkIsAnAnswer(t *testing.T) {
+	logs := &syncBuffer{}
+	a := analysisServer("http://127.0.0.1:1", pulsusdb.Options{})
+	a.q.d.Logger = slog.New(slog.NewJSONHandler(logs, nil))
+	_, err := a.run(context.Background(), "k", func(context.Context) (any, error) { panic("a private line") })
+	if err == nil || !strings.Contains(logs.String(), "stack") || strings.Contains(logs.String(), "a private line") {
+		t.Errorf("%v, log %s", err, logs)
+	}
+	if e := a.q.failure(context.Background(), err); e.status != 500 || a.flights.waitingFor() != 0 {
+		t.Errorf("%+v", e)
+	}
+}
