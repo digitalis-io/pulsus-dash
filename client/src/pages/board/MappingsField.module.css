@@ -30,6 +30,10 @@
   grid-row: 1;
 }
 
+.heads > :nth-child(2) {
+  grid-column: 2;
+}
+
 .small {
   min-height: var(--size-target-min);
   padding: 0 var(--space-2);
