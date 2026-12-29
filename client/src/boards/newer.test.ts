@@ -437,6 +437,91 @@ describe('unit:board-newer-values: what is drawn', () => {
     });
   });
 
+  // Plan #423 §3.4 (11): the value mappings of fields on a board of a later version.
+  describe('value mappings of a later version', () => {
+    const drawnVis = (vis: object) => drawnBoard(one({ vis })).panels[0]?.vis;
+    const at = (value: number, rest: object) => ({ match: { kind: 'value', value }, ...rest });
+    const ok = { role: 'state', state: 'ok' };
+    const failing = { role: 'state', state: 'failing' };
+    const unknown = { role: 'state', state: 'unknown' };
+    const FINE = at(1, { text: 'UP', colour: ok });
+    const DOWN = at(1, { text: 'DOWN', colour: failing });
+    const thresholds = {
+      direction: 'above',
+      steps: [{ value: 80, state: 'failing', label: '' }],
+    };
+    const name = (n: string) => ({ by: 'name', name: n });
+    const panel = (defaults: object[], set?: object, match: object = name('a')) => ({
+      kind: 'stat',
+      thresholds,
+      fields: {
+        defaults: { mappings: defaults },
+        ...(set === undefined ? {} : { overrides: [{ match, set }] }),
+      },
+    });
+
+    it('an override that nobody can match takes the mappings of all along', () => {
+      const vis = panel([FINE], { mappings: [DOWN] }, { by: LATER });
+      expect(drawnVis(vis)).toEqual({
+        kind: 'stat',
+        options: { colourMode: 'none' },
+        fields: { defaults: {}, overrides: [] },
+      });
+    });
+
+    it('a list ends at a match that nobody knows, and then nothing judges its values', () => {
+      for (const match of [{ kind: LATER }, { kind: 'value', value: 0, later: 1 }]) {
+        const drawn = drawnVis(panel([DOWN, { ...FINE, match }, FINE]));
+        expect(drawn).not.toHaveProperty('thresholds');
+        expect(drawn?.fields).toEqual({ defaults: {} });
+        const own = drawnVis(panel([FINE], { decimals: 1, mappings: [{ ...FINE, match }] }));
+        expect(own).not.toHaveProperty('thresholds');
+        expect(own?.fields).toEqual({
+          defaults: {},
+          overrides: [{ match: name('a'), set: { decimals: 1 } }],
+        });
+      }
+    });
+
+    it('an unknown role or state is Unknown, and the rest stays', () => {
+      for (const colour of [
+        { role: LATER, of: 1 },
+        { role: 'state', state: LATER },
+        { ...ok, later: 1 },
+      ]) {
+        const vis = panel([at(0, { text: 'x', colour }), FINE], { mappings: [DOWN] });
+        expect(drawnVis(vis)).toEqual(
+          panel([at(0, { text: 'x', colour: unknown }), FINE], { mappings: [DOWN] }),
+        );
+      }
+    });
+
+    it('a key beside a mapping’s members goes alone', () => {
+      expect(drawnVis(panel([{ ...FINE, icon: 'x' }]))).toEqual(panel([FINE]));
+    });
+
+    it('another number, or a key anywhere else, leaves no mapping', () => {
+      const vis = panel([FINE]);
+      Reflect.deleteProperty(vis, 'thresholds');
+      for (const cut of [{ options: { reducer: LATER } }, { later: 1 }])
+        expect(JSON.stringify(drawnVis({ ...vis, ...cut }))).not.toContain('UP');
+      expect(JSON.stringify(drawnVis({ ...vis, options: { graphMode: LATER } }))).toContain('UP');
+    });
+
+    it('a line keeps its lines, their states too, and loses its mappings only by its fields', () => {
+      const line = (more: object, set: object = { decimals: 1 }) => ({
+        ...panel([FINE], set),
+        kind: 'line',
+        ...more,
+      });
+      expect(drawnVis(line({ later: 1 }))).toEqual(line({}));
+      const steps = [{ value: 80, state: LATER, label: '' }];
+      const drawn = drawnVis(line({ thresholds: { ...thresholds, steps } }, { later: 1 }));
+      expect(drawn?.fields).toEqual({ defaults: {}, overrides: [] });
+      expect(drawn?.thresholds?.steps[0]?.state).toBe('unknown');
+    });
+  });
+
   it('a panel is not drawn from some of its queries', () => {
     const q = (ref: string, lang = 'promql') => ({ ref, lang, text: 'up' });
     const three = { query: undefined, queries: [q('A'), q('B'), q('F')], vis: { kind: 'line' } };

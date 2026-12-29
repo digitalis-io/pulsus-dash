@@ -46,7 +46,13 @@ export function lookOf(m: FieldMapping | null, byThresholds: State | null): Look
 }
 
 /** Whether values of the panel can have a state: by its thresholds, or by a mapping of any of its fields. */
-export function hasStates({ thresholds, fields }: PanelVis): boolean {
+export function hasStates({
+  thresholds,
+  fields,
+}: {
+  readonly thresholds?: unknown;
+  readonly fields?: PanelVis['fields'];
+}): boolean {
   const sets = [fields?.defaults, ...(fields?.overrides ?? []).map((o) => o.set)];
   return (
     thresholds !== undefined ||

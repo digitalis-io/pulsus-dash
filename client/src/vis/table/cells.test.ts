@@ -1,0 +1,171 @@
+/**
+ * `unit:table-cells` (VIZ-141, T22-025, T28-005; #423): the value mappings of a table's columns. A number and a text
+ * show their mapping's text; a mapped state or colour shows in an `auto` cell too; what sorts, filters, links and
+ * exports stays raw.
+ */
+import { describe, expect, it } from 'vitest';
+import type { PanelVis } from '../../api/types';
+import { instant } from '../../dev/categorySynth';
+import type { FieldMapping } from '../../engine/api';
+import type { Thresholds } from '../thresholds';
+import { cellContent, cellNote, displayText, rowTint, type CellOption } from './cells';
+import { withFormats } from './columns';
+import { DEFAULT_TABLE_OPTIONS, tableModel, type TableModel } from './model';
+import { tableCsv } from './tableExport';
+import { tableView } from './view';
+import { NO_QUERY } from './viewCore';
+
+const FAILING: Thresholds = {
+  direction: 'above',
+  steps: [{ value: 80, state: 'failing', label: '' }],
+};
+const base = (values: readonly number[], thresholds: Thresholds | null = null): TableModel =>
+  tableModel(
+    [
+      {
+        ref: 'A',
+        legendFormat: null,
+        result: instant(
+          values.map((value, i) => ({ labels: { code: ['200', '503', ''][i % 3] ?? '' }, value })),
+        ),
+      },
+    ],
+    null,
+    DEFAULT_TABLE_OPTIONS,
+    { unit: { kind: 'none' }, thresholds, legendFormat: null },
+  );
+const mapped = (m: TableModel, on: Record<string, readonly FieldMapping[]>): TableModel => {
+  const vis: PanelVis = {
+    kind: 'table',
+    fields: {
+      overrides: Object.entries(on).map(([name, mappings]) => ({
+        match: { by: 'name', name },
+        set: { mappings: [...mappings] },
+      })),
+    },
+  };
+  return withFormats(m, vis, [{ ref: 'A', rateApplied: false }]);
+};
+const value = (v: number, rest: Omit<FieldMapping, 'match'>): FieldMapping => ({
+  match: { kind: 'value', value: v },
+  ...rest,
+});
+const state = (s: 'ok' | 'failing' | 'unknown') => ({ role: 'state', state: s }) as const;
+const cell = (m: TableModel, id: string, row: number, option: CellOption | null = null) => {
+  const f = m.fields.find((x) => x.id === id);
+  if (f === undefined) throw new Error(`no column ${id}`);
+  return cellContent(m, f, row, option, 'auto', { timeZone: 'UTC', window: null });
+};
+const UP_DOWN = [
+  value(1, { text: 'UP', colour: state('ok') }),
+  value(0, { text: 'DOWN', colour: state('failing') }),
+];
+
+describe('table cells with value mappings', () => {
+  it('an auto cell with a mapped state is coloured text with its glyph; without a mapping it is plain', () => {
+    const m = mapped(base([0, 1, 0.5]), { Value: UP_DOWN });
+    expect(cell(m, 'Value', 0)).toMatchObject({ kind: 'text', text: 'DOWN', state: 'failing' });
+    expect(cell(m, 'Value', 1)).toMatchObject({ kind: 'text', text: 'UP', state: 'ok' });
+    expect(cell(m, 'Value', 2)).toMatchObject({ kind: 'text', text: '0.5', state: null });
+  });
+
+  it('a text alone leaves an auto cell plain, and the state by thresholds where a cell shows one', () => {
+    const m = mapped(base([90, 10], FAILING), { Value: [value(90, { text: 'DOWN' })] });
+    expect(cell(m, 'Value', 0)).toMatchObject({ text: 'DOWN', state: null });
+    expect(cell(m, 'Value', 0, { type: 'colorText' })).toMatchObject({
+      text: 'DOWN',
+      state: 'failing',
+    });
+  });
+
+  it('a series colour: the text in it, but no state that is not OK is hidden', () => {
+    const blue = { role: 'series', index: 0 } as const;
+    const m = mapped(base([90, 10], FAILING), {
+      Value: [value(90, { colour: blue }), value(10, { colour: blue })],
+    });
+    expect(cell(m, 'Value', 0)).toMatchObject({ state: null, colourIndex: null });
+    expect(cell(m, 'Value', 0, { type: 'state' })).toMatchObject({ state: 'failing' });
+    expect(cell(m, 'Value', 1)).toMatchObject({ text: '10', state: null, colourIndex: 0 });
+    expect(cell(m, 'Value', 1, { type: 'colorBackground' })).toMatchObject({
+      tint: null,
+      colourIndex: 0,
+    });
+  });
+
+  it('a column of texts: by value, by text, by pattern and the empty cell', () => {
+    const m = mapped(base([1, 2, 3]), {
+      code: [
+        value(200, { text: 'OK' }),
+        { match: { kind: 'regex', pattern: '5\\d\\d' }, text: 'Error', colour: state('failing') },
+        { match: { kind: 'text', text: '' }, text: 'none' },
+      ],
+    });
+    expect([0, 1, 2].map((r) => cell(m, 'code', r))).toMatchObject([
+      { text: 'OK', state: null },
+      { text: 'Error', state: 'failing' },
+      { text: 'none', state: null },
+    ]);
+  });
+
+  it('no value is healthy: an infinite one, a missing one and a time have no mapping', () => {
+    const open: FieldMapping = {
+      match: { kind: 'range', gte: 1 },
+      text: 'fine',
+      colour: state('ok'),
+    };
+    const m = mapped(base([Infinity, NaN, 1]), { Value: [open] });
+    expect([0, 1, 2].map((r) => cell(m, 'Value', r))).toMatchObject([
+      // A reducer takes no infinite sample: the cell is empty.
+      { text: '', state: null },
+      { text: '', state: null },
+      { text: 'fine', state: 'ok' },
+    ]);
+    const overTime: TableModel = {
+      ...base([5]),
+      fields: [
+        {
+          id: 'Value',
+          name: 'Time',
+          header: 'Time',
+          type: 'time',
+          unit: null,
+          ref: null,
+          reducer: null,
+        },
+      ],
+    };
+    const t = withFormats(overTime, { kind: 'table', fields: { defaults: { mappings: [open] } } }, [
+      { ref: 'A', rateApplied: false },
+    ]);
+    expect(displayText(t, t.fields[0]!, 0, 'UTC')).toBe('1970-01-01 00:00:00');
+  });
+
+  it('a mapped row colour, issues only and the worst state go by the mapped states', () => {
+    const plain = base([0, 1, 2]);
+    const m = mapped(plain, { Value: UP_DOWN });
+    const field = m.fields.find((f) => f.id === 'Value')!;
+    const row = { type: 'colorBackground', row: true } as const;
+    expect(rowTint(m, [{ field, cell: row }], 0)).toMatchObject({ state: 'failing' });
+    expect(rowTint(m, [{ field, cell: row }], 2)).toBeNull();
+    expect(Array.from(tableView(m, { ...NO_QUERY, issuesOnly: true }).order)).toEqual([0]);
+    expect(m.coverage.worstState).toBe('failing');
+    expect(plain.states.size).toBe(0);
+  });
+
+  it('the CSV, the raw value of a link and the filters have the number', () => {
+    const m = mapped(base([0, 1, 2]), { Value: UP_DOWN });
+    const csv = tableCsv(m, m.fields, tableView(m, NO_QUERY).order, 'UTC');
+    expect(csv).not.toContain('DOWN');
+    expect(cell(m, 'Value', 0, { type: 'link', url: '/x?v=${__value.raw}&t=${__value}' })).toEqual({
+      kind: 'link',
+      text: 'DOWN',
+      href: '/x?v=0&t=DOWN',
+      align: 'right',
+    });
+  });
+
+  it('"Needs thresholds" goes when a mapping gives the column a colour', () => {
+    expect(cellNote('colorText', false)).toBe('Needs thresholds');
+    expect(cellNote('colorText', true)).toBeNull();
+  });
+});

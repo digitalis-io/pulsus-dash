@@ -106,17 +106,11 @@ describe('unit:value-mappings: hasStates', () => {
     const over = (m: FieldMapping[]) => ({
       fields: { overrides: [{ match: { by: 'name' as const, name: 'a' }, set: { mappings: m } }] },
     });
-    expect(hasStates({ kind: 'stat' })).toBe(false);
-    expect(hasStates({ kind: 'stat', thresholds: { ...steps, steps: [...steps.steps] } })).toBe(
-      true,
-    );
-    expect(hasStates({ kind: 'stat', fields: { defaults: { mappings: [value(0), blue] } } })).toBe(
-      false,
-    );
-    expect(hasStates({ kind: 'stat', fields: { defaults: { mappings: [state('ok')] } } })).toBe(
-      true,
-    );
-    expect(hasStates({ kind: 'stat', ...over([blue]) })).toBe(false);
-    expect(hasStates({ kind: 'stat', ...over([state('failing')]) })).toBe(true);
+    expect(hasStates({})).toBe(false);
+    expect(hasStates({ thresholds: steps })).toBe(true);
+    expect(hasStates({ fields: { defaults: { mappings: [value(0), blue] } } })).toBe(false);
+    expect(hasStates({ fields: { defaults: { mappings: [state('ok')] } } })).toBe(true);
+    expect(hasStates({ ...over([blue]) })).toBe(false);
+    expect(hasStates({ ...over([state('failing')]) })).toBe(true);
   });
 });

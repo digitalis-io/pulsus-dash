@@ -293,6 +293,32 @@
   color: var(--state-text);
 }
 
+/* A series colour that a value mapping gives a text (T28-005): a fifth of the text's own colour keeps 4.5:1 on a
+   hovered row in both themes (VL-009). Only the calm ones (T22-023). */
+.seriesText {
+  color: color-mix(in srgb, var(--hue) 80%, var(--text));
+}
+
+.seriesText[data-series='0'] {
+  --hue: var(--series-1);
+}
+
+.seriesText[data-series='2'] {
+  --hue: var(--series-3);
+}
+
+.seriesText[data-series='3'] {
+  --hue: var(--series-4);
+}
+
+.seriesText[data-series='4'] {
+  --hue: var(--series-5);
+}
+
+.seriesText[data-series='6'] {
+  --hue: var(--series-7);
+}
+
 /* `colorBackground` (T22-025): the state colour at 20 % alpha behind the cell (or, `gradient`, the
    threshold ramp up to its state), under the text, which keeps the text colour; the glyph keeps
    its state text colour. 0.2 is T22-025's alpha, as the stat's background (`BACKGROUND_ALPHA`). */
@@ -430,6 +456,7 @@
   }
 
   .stateText,
+  .seriesText,
   .tintText,
   .glyph {
     color: CanvasText;

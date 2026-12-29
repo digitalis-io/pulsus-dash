@@ -4,6 +4,7 @@
  */
 import type { DataPanelSpec } from '../../api/types';
 import { tp } from '../../boards/t';
+import { hasStates } from '../../vis/mappings';
 
 export function colourNote(vis: DataPanelSpec['vis'], apart = false): string | null {
   const o = vis.options;
@@ -15,6 +16,7 @@ export function colourNote(vis: DataPanelSpec['vis'], apart = false): string | n
       o.graphMode === 'none' || o.queryType === 'instant' ? 'colour.nowhere' : 'colour.trendOnly',
     );
   // With thresholds in force every value has a state, a healthy one too.
-  if (vis.thresholds === undefined || apart) return null;
+  if (vis.thresholds === undefined || apart)
+    return hasStates({ ...vis, thresholds: undefined }) ? tp('colour.byMappings') : null;
   return tp('colour.byThresholds');
 }

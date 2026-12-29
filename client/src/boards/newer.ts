@@ -42,7 +42,10 @@ const MAX_CUTS = 200;
 const STATE = /^\/vis\/thresholds\/steps\/\d+\/state$/;
 
 /** A mapping that the rules refuse, and the member they point at. */
-const MAPPING = /^\/vis\/options\/mappings\/(\d+)(?:$|\/(match|text|colour)(?:\/|$))/;
+const MAPPING =
+  /^(\/vis\/(?:options|fields\/defaults|fields\/overrides\/\d+\/set)\/mappings)\/(\d+)(?:$|\/(match|text|colour)(?:\/|$))/;
+/** A key beside a mapping's members: no part of what it says of a value. */
+const BESIDE = /\/mappings\/\d+\/[^/]+$/;
 /** What a value's state or colour comes from. */
 const JUDGES = /^\/vis\/(?:fields|thresholds)(?:\/|$)/;
 const UNKNOWN_COLOUR = { role: 'state', state: 'unknown' };
@@ -70,15 +73,26 @@ function takeOut(root: Rec, path: readonly string[]): readonly string[] {
 // A line's values stay what they are, whatever its options and overrides say.
 const isLine = (kind: unknown): boolean => kind === 'line' || kind === 'bars';
 
+/** The value mappings of its fields (T28-005) out of `vis`: a default's may be for a series that an override had taken. */
+function unmap({ fields }: PanelSpec['vis']): void {
+  delete fields?.defaults?.mappings;
+  for (const o of fields?.overrides ?? []) delete o.set.mappings;
+}
+const isMapped = ({ fields }: PanelSpec['vis']): boolean =>
+  [fields?.defaults, ...(fields?.overrides ?? []).map((o) => o.set)].some(
+    (s) => s?.mappings !== undefined,
+  );
+
 /**
  * Takes out of a cut panel's `vis` all that gives a value a state or a colour: what was taken out before may have
- * changed what a value means, or say itself that one is bad. The figures stay.
+ * changed what a value means, or say itself that one is bad. The figures stay, as numbers: a text says as much.
  */
 function judgeNothing(vis: PanelSpec['vis']): void {
   const { kind, fields } = vis;
   delete vis.thresholds;
   delete fields?.defaults?.colour;
   for (const o of fields?.overrides ?? []) delete o.set.colour;
+  unmap(vis);
   if (kind === 'stateTimeline') delete vis.options?.mappings;
   if (kind === 'stat') vis.options = { ...vis.options, colourMode: 'none' };
 }
@@ -108,9 +122,10 @@ function drawnPanel(p: PanelSpec): PanelSpec {
   if (isNewerPanel(p)) return p;
   const work = structuredClone(p) as unknown as Rec;
   const states: Rec[] = [];
-  /** Whether what was taken out may have been part of a judgement, and whether that is settled. */
+  /** Whether what was taken out may have been part of a judgement, whether of a field's, and whether that is settled. */
+  let cutFields = false;
   let unsure = false;
-  let settled = isLine(p.vis.kind);
+  let settled = false;
   const probe = {
     title: 'x',
     panels: [work],
@@ -123,13 +138,20 @@ function drawnPanel(p: PanelSpec): PanelSpec {
       const out = work as unknown as PanelSpec;
       if (unsure && !settled) {
         settled = true;
-        judgeNothing(out.vis);
-        states.length = 0;
+        // A line judges nothing, but a mapping's text would for a series that is no longer its own.
+        if (isLine(out.vis.kind)) {
+          if (cutFields) unmap(out.vis);
+        } else {
+          judgeNothing(out.vis);
+          states.length = 0;
+        }
         continue;
       }
       for (const s of states) s['state'] = 'unknown';
       // Another number, or a step fewer, under the same thresholds would be a judgement that nobody made.
-      if (out.vis.thresholds !== undefined && judgedBy(p) !== judgedBy(out)) {
+      const judges =
+        out.vis.thresholds !== undefined || (!isLine(out.vis.kind) && isMapped(out.vis));
+      if (judges && judgedBy(p) !== judgedBy(out)) {
         // Without them a colour of a field would show that a state had hidden.
         if (isLine(out.vis.kind)) delete out.vis.thresholds;
         else judgeNothing(out.vis);
@@ -147,10 +169,17 @@ function drawnPanel(p: PanelSpec): PanelSpec {
     // A mapping that is left out would leave its values to a later one, which may call them healthy.
     const mapping = MAPPING.exec(at);
     if (mapping !== null) {
-      const all = ((work['vis'] as Rec)['options'] as Rec)['mappings'] as Rec[];
-      const i = Number(mapping[1]);
-      if (mapping[2] === 'colour') Object.assign(all[i] ?? {}, { colour: UNKNOWN_COLOUR });
-      else all.splice(i);
+      const [, list = '', i, member] = mapping;
+      const all = list
+        .split('/')
+        .slice(1)
+        .reduce<unknown>((x, k) => (x as Rec)[k], work) as Rec[];
+      if (member === 'colour') Object.assign(all[Number(i)] ?? {}, { colour: UNKNOWN_COLOUR });
+      else {
+        all.splice(Number(i));
+        // The values it leaves would fall to thresholds that call them healthy; a state timeline has none.
+        if (list.startsWith('/vis/fields')) unsure = cutFields = true;
+      }
       continue;
     }
     if (STATE.test(at)) {
@@ -160,10 +189,11 @@ function drawnPanel(p: PanelSpec): PanelSpec {
       states.push(step);
       continue;
     }
-    // A mapping of a state timeline says itself what it lost: a key beside its members is no part of a judgement.
-    unsure ||=
-      JUDGES.test(at) ||
-      (f.messageKey === 'board.json.unknownKey' && !/^\/vis\/options\/mappings\/\d/.test(at));
+    // A mapping says itself what it lost: a key beside its members is no part of a judgement.
+    if (!BESIDE.test(at)) {
+      cutFields ||= at.startsWith('/vis/fields');
+      unsure ||= JUDGES.test(at) || f.messageKey === 'board.json.unknownKey';
+    }
     const gone = takeOut(work, path);
     const query = gone[0] === 'query' ? 2 : gone[0] === 'queries' ? 3 : 1;
     if (gone.length < query) return undrawable(p);

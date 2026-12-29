@@ -69,6 +69,12 @@ export interface TableModel {
   readonly dict: readonly string[];
   /** Value columns' states by field id (`stateCode`, `STATE_NONE`); empty without thresholds. */
   readonly states: ReadonlyMap<string, Uint8Array>;
+  /**
+   * What the value mappings of a column make of its cells (`columns.ts`, T28-005), by field id: where a cell's state
+   * or colour is a mapping's (`lookCode`), and the texts of a string column, by the codes into `dict`.
+   */
+  readonly looks?: ReadonlyMap<string, Uint8Array>;
+  readonly texts?: ReadonlyMap<string, readonly (string | undefined)[]>;
   /** A series row's series (range results only), by row key; null when there is none. */
   readonly spark: ReadonlyMap<string, SeriesFrame> | null;
   readonly coverage: Coverage;
@@ -589,8 +595,18 @@ function timeRows(rows: readonly Row[], ctx: TableContext, multi: boolean): Buil
   };
 }
 
+/** A cell's look: 0 none by a mapping, 1 a mapped state (in `states`), 2 and more a series colour's index. */
+export const lookCode = (colourIndex?: number): number =>
+  colourIndex === undefined ? 1 : 2 + colourIndex;
+
+/** What a value mapping gives a cell: a state of its own, or a series colour (0..7); null: neither. */
+export function cellLook(m: TableModel, fieldId: string, row: number): 'state' | number | null {
+  const c = m.looks?.get(fieldId)?.[row] ?? 0;
+  return c === 0 ? null : c === 1 ? 'state' : c - 2;
+}
+
 /** The worst non-OK state over every state column; null when none is non-OK. */
-function worstState(states: ReadonlyMap<string, Uint8Array>): State | null {
+export function worstState(states: ReadonlyMap<string, Uint8Array>): State | null {
   let worst = 0;
   for (const a of states.values())
     for (const c of a) if (c !== STATE_NONE && c <= 3 && c > worst) worst = c;

@@ -74,6 +74,7 @@ import { rated, unitOf, type PanelUnit } from '../../vis/units';
 import { unitName } from './UnitField';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './FieldsSection.module.css';
+import { hasStates } from '../../vis/mappings';
 import { colourNote } from './colourNote';
 import { PropControl, propName, usePropEdits } from './FieldControls';
 import { TextControl } from './StyleFields';
@@ -325,7 +326,8 @@ function Card(p: {
   const offered = propsOf(vis.kind, 'override');
   const shown = offered.filter((id) => card.set[id] !== undefined || card.rows.includes(id));
   const fields = shown.filter((id) => id !== 'style');
-  const addable = offered.filter((id) => !shown.includes(id));
+  // Mappings are set elsewhere: a card names the ones it has.
+  const addable = offered.filter((id) => !shown.includes(id) && id !== 'mappings');
   const newer = newerIn(card);
   const apart = apartText(vis, card.set, matched);
   // The range that the card's one tile has now: several have several.
@@ -711,7 +713,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     // A table has no colour of a column's own.
     kind !== 'table' &&
     // A state colours these.
-    !(kind !== 'line' && vis.thresholds !== undefined);
+    !(kind !== 'line' && hasStates(vis));
   const full = cards.length >= MAX_FIELD_OVERRIDES;
 
   const add = (): void => {
@@ -897,7 +899,8 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
             <div className={cx(styles['props'])}>
               {propsOf(vis.kind, 'defaults').map(
                 (id) =>
-                  id !== 'style' && (
+                  id !== 'style' &&
+                  (id !== 'mappings' || defaults.mappings !== undefined) && (
                     <div
                       key={id}
                       className={cx(styles['prop'], id === 'colour' && styles['wide'])}
@@ -916,17 +919,18 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
                         readOnly={readOnly}
                         onCommit={allEdits.commit}
                       />
-                      {id === 'colour' && defaults.colour !== undefined && (
+                      {(id === 'colour' || id === 'mappings') && defaults[id] !== undefined && (
                         <IconButton
                           icon="x"
                           aria-label={t('editor.fields.removeProperty', { name: propName(id) })}
                           className={cx(styles['drop'])}
                           isDisabled={readOnly}
                           onPress={() => {
-                            allEdits.commit('colour', null, false);
-                            // Its button goes with the colour.
+                            allEdits.commit(id, null, false);
+                            // Its button goes with what it removes.
+                            const next = id === 'colour' ? id : 'noValue';
                             root.current
-                              ?.querySelector<HTMLElement>('[data-part="colour"] input')
+                              ?.querySelector<HTMLElement>(`[data-part="${next}"] input`)
                               ?.focus();
                           }}
                         />

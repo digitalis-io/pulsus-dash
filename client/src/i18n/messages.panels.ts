@@ -120,6 +120,11 @@ export const panelMessages = {
   'board.save.legendTableUnsupported': 'This server does not support this legend setting yet',
   // A colour of its own for a series, tile, bar or slice (board spec v42).
   'editor.fields.colour': 'Colour',
+  'editor.fields.mappings': 'Value mappings',
+  'editor.fields.mappings.none': 'None for these',
+  'editor.fields.mappings.one': '1 mapping',
+  'editor.fields.mappings.n': '{n} mappings',
+  'colour.byMappings': 'A value with a mapped state shows that state’s colour.',
   'colour.byThresholds': 'Thresholds colour this panel: this colour doesn’t show.',
   'colour.byValue': 'The chart is coloured by value: this colour shows only on a second axis.',
   'colour.nowhere': 'This panel’s colour is None: this colour doesn’t show.',

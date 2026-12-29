@@ -41,11 +41,12 @@ export const FIELD_PROPS: readonly FieldPropId[] = [
   'displayName',
   'axisPlacement',
   'colour',
+  'mappings',
   'style',
 ];
 
 /** `defaults` in the order shown: what a value looks like, then its limits. */
-const DEFAULT_PROPS = ['decimals', 'noValue', 'min', 'max', 'colour'] as const;
+const DEFAULT_PROPS = ['decimals', 'noValue', 'min', 'max', 'colour', 'mappings'] as const;
 
 /** The properties a panel of `kind` takes in its defaults or in an override, in order. */
 export function propsOf(kind: PanelVisKind, at: 'defaults' | 'override'): readonly FieldPropId[] {

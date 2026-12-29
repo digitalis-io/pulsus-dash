@@ -9,10 +9,17 @@
 import type { State } from '../../data/frames';
 import type { VisOptions } from '../../api/types';
 import { formatLogTime, formatValue } from '../../i18n/format';
-import { formatField } from '../fieldFormat';
+import { formatField, mappedText } from '../fieldFormat';
 import { t } from '../../i18n/t';
 import type { TimeWindow } from '../../engine/api';
-import { cellNumber, cellState, cellText, type TableField, type TableModel } from './model';
+import {
+  cellLook,
+  cellNumber,
+  cellState,
+  cellText,
+  type TableField,
+  type TableModel,
+} from './model';
 
 export type CellOption = NonNullable<NonNullable<VisOptions['columns']>[number]['cell']>;
 export type CellType = CellOption['type'];
@@ -42,6 +49,8 @@ export type CellContent =
       readonly numeric: boolean;
       /** `colorText`: the text in the state colour with the glyph; null for plain text. */
       readonly state: State | null;
+      /** 0..7: the series colour that a value mapping gives the text (T28-005); null for none. */
+      readonly colourIndex: number | null;
       /** `colorBackground` (T22-025): the cell's fill; null for none. */
       readonly tint: CellTint | null;
     }
@@ -75,7 +84,7 @@ function dateText(v: number, base: 'ms' | 's', tz: string): string {
 }
 
 /**
- * A cell's text as shown: a number in its column's format, a time in the zone, a string as it is; the
+ * A cell's text as shown: what a value mapping says (T28-005), else a number in its column's format, a time in the zone, a string as it is; the
  * column's no-value text in an empty cell.
  */
 export function displayText(m: TableModel, f: TableField, row: number, tz: string): string {
@@ -84,13 +93,15 @@ export function displayText(m: TableModel, f: TableField, row: number, tz: strin
     const v = cellNumber(m, f.id, row);
     if (Number.isNaN(v)) return none;
     if (f.format === undefined) return formatValue(v, f.unit ?? { kind: 'none' });
-    return f.format.date === null ? formatField(v, f.format) : dateText(v, f.format.date, tz);
+    if (f.format.date === null) return formatField(v, f.format);
+    return mappedText(v, f.format) ?? dateText(v, f.format.date, tz);
   }
   if (f.type === 'time') {
     const v = cellNumber(m, f.id, row);
     return Number.isNaN(v) ? none : tableTime(v, tz);
   }
-  return cellText(m, f.id, row) || none;
+  const mapped = m.texts?.get(f.id)?.[m.str.get(f.id)?.[row] ?? 0];
+  return (mapped ?? cellText(m, f.id, row)) || none;
 }
 
 /** The inferred alignment: numbers and times right, strings left (an explicit `align` wins). */
@@ -163,6 +174,9 @@ export function cellContent(
   const text = displayText(m, f, row, ctx.timeZone);
   const a = alignOf(f, align);
   const numeric = f.type === 'number' || f.type === 'time';
+  const look = cellLook(m, f.id, row);
+  const colourIndex = typeof look === 'number' ? look : null;
+  const plain = { kind: 'text', text, align: a, numeric, colourIndex } as const;
   switch (type) {
     case 'state':
       return {
@@ -171,10 +185,10 @@ export function cellContent(
         align: align === 'auto' ? 'left' : a,
       };
     case 'colorText':
-      return { kind: 'text', text, align: a, numeric, state: cellState(m, f.id, row), tint: null };
+      return { ...plain, state: cellState(m, f.id, row), tint: null };
     case 'colorBackground': {
       const state = cellState(m, f.id, row);
-      return { kind: 'text', text, align: a, numeric, state, tint: tintOf(cell, state) };
+      return { ...plain, state, tint: tintOf(cell, state) };
     }
     case 'link': {
       const vars = (name: string): string | undefined => {
@@ -191,7 +205,8 @@ export function cellContent(
       return { kind: 'link', text: label, href, align: a };
     }
     default:
-      return { kind: 'text', text, align: a, numeric, state: null, tint: null };
+      // A state or a colour that a mapping chose shows, as `colorText` has it; one by thresholds asks for that type.
+      return { ...plain, state: look === 'state' ? cellState(m, f.id, row) : null, tint: null };
   }
 }
 
@@ -204,7 +219,7 @@ export function rawText(m: TableModel, f: TableField, row: number, tz: string): 
   return cellText(m, f.id, row);
 }
 
-/** `Needs thresholds` when `type` needs them and the panel has none (the editor's note). */
+/** `Needs thresholds` when `type` needs states and the column has none (`thresholds`: by those or its mappings). */
 export function cellNote(type: CellType, thresholds: boolean): string | null {
   return (type === 'colorText' || type === 'state' || type === 'colorBackground') && !thresholds
     ? t('table.cell.needsThresholds')

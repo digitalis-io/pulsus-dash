@@ -59,15 +59,23 @@ interface Slot {
 }
 
 const slots = new Map<string, Slot>();
-/** By the rows: new names or formats over the same rows (`withFormats`) are the same model here. */
-const modelIds = new WeakMap<TableModel['num'], number>();
+/**
+ * By the rows and their states: new names or formats over the same rows (`withFormats`) are the same model here, and
+ * states that a value mapping changes are another (T28-005).
+ */
+const modelIds = new WeakMap<TableModel['num'], WeakMap<TableModel['states'], number>>();
 let nextModelId = 1;
 
 function idOf(m: TableModel): number {
-  let id = modelIds.get(m.num);
+  let byStates = modelIds.get(m.num);
+  if (byStates === undefined) {
+    byStates = new WeakMap();
+    modelIds.set(m.num, byStates);
+  }
+  let id = byStates.get(m.states);
   if (id === undefined) {
     id = nextModelId++;
-    modelIds.set(m.num, id);
+    byStates.set(m.states, id);
   }
   return id;
 }

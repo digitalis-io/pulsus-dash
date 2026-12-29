@@ -151,7 +151,6 @@ import { barAction, type BarAction, type BarContext } from '../../vis/barAction'
 import {
   crossed,
   displayText,
-  knowsStates,
   nextStep,
   SEVERITY,
   stateOf as thresholdState,
@@ -294,53 +293,49 @@ function useStatGround(view: PanelView) {
       };
 }
 
-/** The stat tile's chip state and the step its threshold text shows (§4.4). */
-function statState(t: Thresholds, view: FrameView) {
+/** The step that a stat tile's threshold text shows, and whether its value has crossed it (§4.4). */
+function statStep(t: Thresholds, view: FrameView) {
   const raw = statValue(view.data);
   const v = Number.isFinite(raw) ? raw : null;
   const hit = v === null ? null : crossed(t, v);
-  return {
-    chip: v === null ? 'unknown' : (hit?.state ?? 'ok'),
-    hit,
-    step: hit ?? nextStep(t, v),
-  } as const;
+  return { hit, step: hit ?? nextStep(t, v) } as const;
 }
 
-/** The worst state of a stat grid's tiles (every tile before the cap): ok when none is non-OK. */
-function worstTile(all: NonNullable<FrameView['stat']>['all']): State {
-  let worst: State = all.some((x) => x.state !== null) ? 'ok' : 'unknown';
-  for (const x of all) {
-    const s = x.state;
-    if (s === 'watch' || s === 'degraded' || s === 'failing') {
-      if (worst !== 'watch' && worst !== 'degraded' && worst !== 'failing') worst = s;
-      else if (SEVERITY[s] > SEVERITY[worst]) worst = s;
-    }
-  }
-  return worst;
-}
-
-/**
- * A stat frame with thresholds: its chip state (statState(...).chip), or a grid's worst tile;
- * otherwise null (§4.4).
- */
 /** The tile kinds (ADR-0051, ADR-0057): the stat, the gauge and the bullet. */
 const isTileVis = (v: string): boolean => v === 'stat' || v === 'gauge' || v === 'bullet';
 
+/**
+ * What a panel of tiles says of itself (§4.4, T22-023): of the states that its tiles show, by thresholds or by value
+ * mappings (T28-005), every tile before the cap. One tile: its state. Several: the worst of watch, degraded and
+ * failing; else ok, only when at least one has a value and every one with a value is ok; else there is no state, or
+ * Unknown under thresholds, which judge every value. A tile that they are not about (#565) doesn't count.
+ */
 export function panelHealth(view: PanelView): State | null {
-  if (view.kind !== 'frame' || !isTileVis(view.vis) || view.thresholds === null) return null;
-  const { spec, stat } = view;
-  // The panel's thresholds are in another unit than every tile here (#565): there is no state to show.
-  if (spec.kind === 'gauge' || spec.kind === 'bullet') {
-    const all = stat?.all ?? [];
-    if (all.length > 0 && all.every((x) => unjudgedText(spec, x.key) !== null)) return null;
+  if (view.kind !== 'frame' || !isTileVis(view.vis)) return null;
+  const { spec, stat, thresholds } = view;
+  const none = thresholds === null ? null : 'unknown';
+  if (stat === undefined) {
+    const v = statValue(view.data);
+    return Number.isFinite(v) ? thresholdState(thresholds, v) : none;
   }
-  if (stat !== undefined && stat.all.length > 1) {
-    const worst = worstTile(stat.all);
-    // A tile over a step whose state this version doesn't know: nobody can say that all is well.
-    const unsure = !knowsStates(view.thresholds) && stat.all.some((x) => x.state === 'unknown');
-    return worst === 'ok' && unsure ? 'unknown' : worst;
-  }
-  return statState(view.thresholds, view).chip;
+  const judged = stat.all.filter(
+    (x) =>
+      x.state !== null ||
+      (spec.kind !== 'gauge' && spec.kind !== 'bullet') ||
+      unjudgedText(spec, x.key) === null,
+  );
+  const valued = judged.filter((x) => Number.isFinite(x.value));
+  if (judged.length === 0) return null;
+  if (stat.all.length === 1) return valued[0] === undefined ? none : valued[0].state;
+  let worst: ThresholdState | null = null;
+  for (const { state: s } of judged)
+    if (
+      (s === 'watch' || s === 'degraded' || s === 'failing') &&
+      (worst === null || SEVERITY[s] > SEVERITY[worst])
+    )
+      worst = s;
+  if (worst !== null) return worst;
+  return valued.length > 0 && valued.every((x) => x.state === 'ok') ? 'ok' : none;
 }
 
 /**
@@ -385,7 +380,9 @@ function StatStack({
   // The threshold text names one stat tile's value: a grid's tiles carry their own states, and a
   // gauge's or bullet's bands and glyphs show them.
   const one = view.stat === undefined || view.stat.all.length <= 1;
-  const s = th === null || !one || view.vis !== 'stat' ? null : statState(th, view);
+  // A state that a value mapping gives has no step to name.
+  const mapped = view.stat?.all[0]?.mapped === true;
+  const s = th === null || !one || mapped || view.vis !== 'stat' ? null : statStep(th, view);
   const stat = view.stat;
   // A gauge's or bullet's grid (T22-023 (b)): the issue chip goes to the first worst tile.
   const stackRef = useRef<HTMLDivElement>(null);
@@ -421,7 +418,10 @@ function StatStack({
     to?.focus();
   }, [table]);
   const counts =
-    view.vis !== 'stat' && stat !== undefined && stat.all.length > 1 && th !== null
+    view.vis !== 'stat' &&
+    stat !== undefined &&
+    stat.all.length > 1 &&
+    (th !== null || stat.all.some((x) => x.state !== null))
       ? issueCounts(stat.all.map((x) => x.state))
       : null;
   const meter = stat !== undefined && coverageText(stat.coverage) !== t('coverage.complete');
@@ -668,13 +668,12 @@ const PanelChart = memo(function PanelChart({
   // A stat's value target carries its chip's state (plan #192 §3).
   const baseInspect = inspect?.onInspect;
   const onInspect = useMemo<ChartFrameProps['onInspect']>(() => {
-    const th = view.thresholds;
     // A grid's tile targets carry their own states (`StatTiles`).
     const grid = view.data.kind === 'stats' && view.data.tiles.length > 1;
-    if (baseInspect === undefined || view.vis !== 'stat' || th === null || grid) return baseInspect;
+    if (baseInspect === undefined || view.vis !== 'stat' || grid) return baseInspect;
     return (target, source, returnFocus) => {
       baseInspect(
-        target.type === 'value' ? { ...target, state: statState(th, view).chip } : target,
+        target.type === 'value' ? { ...target, state: panelHealth(view) } : target,
         source,
         returnFocus,
       );

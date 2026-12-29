@@ -60,3 +60,42 @@ describe('table view worker (T03-026)', () => {
     expect(posted).toEqual(['model', 'view', 'view']);
   });
 });
+
+it('a mapping added over the same rows sends the new states, once (#423)', () => {
+  setTableViewEnv(null);
+  posted.length = 0;
+  const m = tableModel(manyHosts(5000), null, DEFAULT_TABLE_OPTIONS, CTX);
+  const mapped = (displayName: string) =>
+    withFormats(
+      m,
+      {
+        kind: 'table',
+        fields: {
+          overrides: [
+            {
+              match: { by: 'name', name: 'Value' },
+              set: {
+                displayName,
+                mappings: [
+                  {
+                    match: { kind: 'range', gte: 0 },
+                    colour: { role: 'state', state: 'failing' },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      [{ ref: 'A', rateApplied: false }],
+    );
+  for (const x of [m, mapped('CPU'), mapped('Load')])
+    void runTableView(
+      'p',
+      x,
+      { ...NO_QUERY, issuesOnly: true },
+      new AbortController().signal,
+    ).catch(() => undefined);
+  // Another name over the same mapped cells is the same model.
+  expect(posted).toEqual(['model', 'view', 'model', 'view', 'view']);
+});

@@ -18,7 +18,16 @@ export type CellRenderer = (c: CellContent) => ReactNode;
 export const renderCell: CellRenderer = (c) => {
   switch (c.kind) {
     case 'text':
-      if (c.state === null || c.text === '') return c.text;
+      // An empty cell under thresholds is Unknown, and says so by being empty.
+      if (c.state === null || (c.text === '' && c.state === 'unknown')) {
+        return c.colourIndex === null || c.text === '' ? (
+          c.text
+        ) : (
+          <span className={cx(styles['seriesText'])} data-series={c.colourIndex}>
+            {c.text}
+          </span>
+        );
+      }
       // `colorBackground` (T22-025): the cell carries the fill; the glyph keeps the state, in its
       // text colour, and the value stays in the text colour for contrast on the tint.
       if (c.tint !== null) {

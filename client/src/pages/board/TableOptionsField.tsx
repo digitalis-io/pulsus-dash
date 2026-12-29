@@ -315,6 +315,12 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
   const stored = o?.columns ?? [];
   const seen = new Set(stored.map((c) => c.field));
   const headers = new Map((p.columns ?? []).map((f) => [f.id, f.header]));
+  // A column whose value mappings give a state or a colour needs no thresholds (T28-005).
+  const mapped = new Set(
+    (p.columns ?? [])
+      .filter((f) => f.format?.mappings?.some((m) => m.colour !== undefined))
+      .map((f) => f.id),
+  );
   // A table over time can have hundreds of columns, one for each series.
   const cut = fields.length > MAX_LISTED ? fields.length : null;
   const entries: ColumnOption[] = [
@@ -458,7 +464,7 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
               onFormat={() => {
                 return p.onFormat(e.field);
               }}
-              thresholds={p.thresholds}
+              thresholds={p.thresholds || mapped.has(e.field)}
               readOnly={p.readOnly}
               first={i === 0}
               last={i === entries.length - 1}
