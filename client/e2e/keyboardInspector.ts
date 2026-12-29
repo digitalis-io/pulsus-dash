@@ -57,7 +57,7 @@ export async function inspectorSheet(s: Script, o: SheetSteps): Promise<void> {
   // and the later steps of this part no longer find them where they expect).
   const alertWindow = page.getByRole('dialog', { name: /^New alert · / });
   const refusal = sheet.locator('[data-action-refusal]');
-  if (path.includes('/explore/')) {
+  if (path.includes('/query/')) {
     await s.focus('button "Create alert"');
     await expect(sheet.getByRole('button', { name: 'Create alert' })).not.toHaveAttribute(
       'aria-disabled',
