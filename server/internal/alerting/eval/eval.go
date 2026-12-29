@@ -203,7 +203,7 @@ type ruleState struct {
 	reloadAt    time.Time // not queued before (backoff)
 	reloadFails int
 	retryAt     time.Time // not dispatched before
-	notBefore   time.Time // no tick is of a time before it: when the rule was brought back
+	notBefore   time.Time // no tick is of a time before it: when the rule was brought back, or resumed after that
 	held        bool      // held back by the running guard in the current gap
 	heartbeat   bool      // the organisation's heartbeat rule (#645)
 	// commitFailed: the rule's last commit failed (cleared by its next commit); no idle is

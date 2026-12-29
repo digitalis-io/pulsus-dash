@@ -769,14 +769,14 @@ when the first result says so. The time while the rule was deleted has no missed
 opens a pause span, which holds the deadlines until the rule runs again.
 
 **The first tick is never of a time before the restore** (`restored_at`, rounded up to a millisecond): the event list, the history and the dispatcher take what began before it as ended by the deletion.
-The tick is moved up to that time if it would have been earlier. `restored_at` is by the database's clock. While the evaluator's own clock is behind it, the rule has no due tick, and runs as soon as the
+The tick is moved up to that time if it would have been earlier. For a rule that was back paused and is resumed before its first tick, the time is that of the resume: the tick then ends the pause span, and what fires is told at once. `restored_at` is by the database's clock. While the evaluator's own clock is behind it, the rule has no due tick, and runs as soon as the
 clock gets there; other rules and the leader's lease don't wait for it.
 
 **During an update.** A leader of a release before migration 52 doesn't know `starts_fresh`. If a rule comes back in the minutes while such a server still leads, the start from Normal happens when a server of this release takes
 over. Until then: an alert that is firing at the handover is told then, but one that clears before it may never be told; and one with `for` that the old leader told after the restore may be resolved and told again. To avoid both,
 bring no rule back while an update is under way.
 
-`TestRuleBackFiresAgain`, `TestRuleBackQuickly`, `TestRuleBackCountsAnew`, `TestRuleBackHistory`, `TestRuleBackIsFiring` (`internal/alerting/dispatch`, with the real evaluator); `TestFirstTickAfterRestore` (`internal/alerting/eval`).
+`TestRuleBackFiresAgain`, `TestRuleBackQuickly`, `TestRuleBackCountsAnew`, `TestRuleBackHistory`, `TestRuleBackIsFiring`, `TestRuleBackToldAtOnce` (`internal/alerting/dispatch`, with the real evaluator); `TestFirstTickAfterRestore` (`internal/alerting/eval`).
 
 ## Errors
 
