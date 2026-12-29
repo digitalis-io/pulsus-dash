@@ -2,10 +2,11 @@
  * unit:distinct-colours on a board (#888; T02-005, ADR-0095): a refresh that brings the same series sends no spec, and
  * neither the legend's sort nor a series on its own changes a colour.
  */
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { VisSpec } from '../../engine/api';
 import { seriesColourOf } from '../../engine/canvas2d/seriesColour';
+import accentStyles from '../../inspector/accent.module.css';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import { frameOf, openBoard, ready, settled, show } from '../../test/boardPanelKit';
 import { panel, panelOf } from '../../test/boardTestKit';
@@ -66,5 +67,30 @@ describe('unit:distinct-colours, a board panel', () => {
       expect((sent('setData').at(-1)?.[0] as { series: unknown[] }).series).toHaveLength(1);
     });
     expect(drawnIn()).toEqual([1, 3, 2]);
+  });
+
+  it('the Inspector has the colour that its series is drawn in', async () => {
+    const vis = { kind: 'line', legendFormat: '{{svc}}' } as const;
+    const t = openBoard([{ ...panel('p-1', 'Load', 'up'), vis }]);
+    t.range.mockResolvedValue(range(SERIES));
+    await ready('Load');
+    show('Load');
+    await settled(t, 'Load');
+    const [, b] = SERIES;
+    if (b === undefined) throw new Error('no series');
+    act(() => {
+      frameOf(t, 'Load')?.emit('select', {
+        source: 'pointer',
+        item: { kind: 'point', key: b.key, tMs: b.timestamps[0] ?? 0, value: 2 },
+      });
+    });
+    const layer = await waitFor(() => {
+      const el = document.querySelector('[data-inspector] [data-accent="series"]');
+      expect(el).not.toBeNull();
+      return el as Element;
+    });
+    // Its key asks for the second colour, which another has.
+    expect(layer.classList).toContain(accentStyles['s4']);
+    expect(layer.classList).not.toContain(accentStyles['s2']);
   });
 });

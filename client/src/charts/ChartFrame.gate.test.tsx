@@ -10,7 +10,7 @@ import { act, render, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { useMemo, useSyncExternalStore } from 'react';
 import { createMemoryRouter, RouterProvider, type DataRouter } from 'react-router';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
 import { Providers } from '../app/providers';
 import type { RouterDeps } from '../app/router';
@@ -60,6 +60,8 @@ type Flag = ReturnType<typeof flag>;
 const respec = flag();
 /** Set by the test: the run's held data is not fresh for the view (#304 stale spans). */
 const staleNow = flag();
+/** Set by the test: the colour of the series in the spec of a render, by its window; and the title. */
+let colourOf: (w: TimeWindow) => number | undefined = () => undefined;
 const NO_SPANS: readonly TimeWindow[] = [];
 
 function Chart({ title, loading }: { title: string; loading: Flag }) {
@@ -74,7 +76,13 @@ function Chart({ title, loading }: { title: string; loading: Flag }) {
     [isStale, w],
   );
   // A new object on every render, as a panel's run makes it.
-  const spec: VisSpec = { kind: 'line', title, unit: { kind: 'none' } };
+  const colour = colourOf(w);
+  const spec: VisSpec = {
+    kind: 'line',
+    title,
+    unit: { kind: 'none' },
+    ...(colour === undefined ? {} : { seriesStyle: { [K1]: { colour } } }),
+  };
   return <ChartFrame spec={spec} data={data} fetching={fetching} stale={stale} />;
 }
 
@@ -141,6 +149,7 @@ beforeEach(() => {
   installResizeObserver();
   respec.set(false);
   staleNow.set(false);
+  colourOf = () => undefined;
 });
 
 /** A drawn summary over the whole window, so stale spans have a plot to cover. */
@@ -191,6 +200,85 @@ describe('board follow, ChartFrame', () => {
     expect(a.last('setData')).toEqual([next]);
     expect(b.last('setData')).toEqual([next]);
     expect(setData(b, fb)).toHaveLength(1);
+  });
+
+  /** What `f` was given since `from`, but for its events and its size. */
+  const given = (f: FakeFrame, from: number): string[] =>
+    f.calls
+      .slice(from)
+      .map((c) => c.method)
+      .filter((m) => m === 'setSpec' || m === 'setData' || m === 'setTimeWindow');
+
+  it('the colours of another set of series wait for its data, and go after the window that glides', async () => {
+    const la = flag();
+    const lb = flag();
+    colourOf = (w) => (w.toMs > T ? 4 : undefined);
+    const { a, refresh } = await renderBoard(fakeEngine(), la, lb);
+    act(() => {
+      la.set(true);
+      lb.set(true);
+    });
+    const n = a.calls.length;
+    refresh(10_000);
+    act(() => {
+      la.set(false);
+    });
+    // A's answer waits for B's: what is on screen keeps its colours.
+    expect(given(a, n)).toEqual([]);
+    act(() => {
+      lb.set(false);
+    });
+    expect(given(a, n)).toEqual(['setTimeWindow', 'setSpec', 'setData']);
+    expect(a.last('setTimeWindow')?.[1]).toBe('follow');
+    expect(a.last('setSpec')?.[0]).toMatchObject({ seriesStyle: { [K1]: { colour: 4 } } });
+  });
+
+  it('without a wait the colours go just before their data; over the data on screen at once', async () => {
+    colourOf = (w) => (w.toMs > T ? 4 : undefined);
+    const { router, a } = await renderBoard(fakeEngine(), flag(), flag());
+    let n = a.calls.length;
+    await act(() => router.navigate(`/t/demo/x?from=${iso(T)}&to=${iso(T + HOUR)}&refresh=off`));
+    const got = given(a, n).filter((m) => m !== 'setTimeWindow');
+    expect(got.slice(0, 2)).toEqual(['setSpec', 'setData']);
+    expect(got.filter((m) => m === 'setSpec')).toHaveLength(1);
+    // A person gives the series another: no new data.
+    n = a.calls.length;
+    colourOf = () => 6;
+    act(() => {
+      respec.set(true);
+    });
+    expect(given(a, n)).toEqual(['setSpec']);
+    expect(a.last('setSpec')?.[0]).toMatchObject({ seriesStyle: { [K1]: { colour: 6 } } });
+  });
+
+  it('a hold that runs out leaves the old colours on the old data; an edit goes at once then', async () => {
+    const la = flag();
+    const lb = flag();
+    colourOf = (w) => (w.toMs > T ? 4 : undefined);
+    const { a, refresh } = await renderBoard(fakeEngine(), la, lb);
+    act(() => {
+      la.set(true);
+    });
+    const n = a.calls.length;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      refresh(10_000);
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(given(a, n)).toEqual(['setTimeWindow', 'setData']);
+      colourOf = () => 6;
+      act(() => {
+        respec.set(true);
+      });
+      expect(given(a, n)).toEqual(['setTimeWindow', 'setData', 'setSpec']);
+      act(() => {
+        la.set(false);
+      });
+      expect(given(a, n)).toEqual(['setTimeWindow', 'setData', 'setSpec', 'setData']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('board follow wait ends with a new range', async () => {
