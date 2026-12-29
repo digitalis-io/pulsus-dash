@@ -210,10 +210,11 @@ A renderer that finds `mapped` asks no threshold about that mark: an LCD bar's l
 What is easy to get wrong:
 
 - **Whether a panel has states isn't `thresholds !== null`.** Of a configuration ask `hasStates(vis)`; of what is drawn, its marks. `panelHealth` goes by the states that the tiles
-  show, and a grid is ok only if a tile has a value and every one with a value is ok.
+  show, and a grid is ok only if a tile has a value and every one with a value is ok; one whose state gave way to a mapped series colour leaves it without a verdict.
 - **`looksOnly`**: a configuration of colours and mappings alone moves no axis and changes no unit. Its formats have the panel's unit and three digits.
 - **A refresh** doesn't count from one mapped value to another, and a number that counts through a mapped range is written as a number (`Canvas2DEngine`, `drawOne`).
-- **±∞, NaN and null** never match, so a row or tile without a value is never healthy.
+- **±∞, NaN and null** never match, so a row or tile without a value is never healthy. No more does an empty text match a pattern: a missing label is one.
+- **A table's text columns** get from `resolveFields` those of the defaults' mappings that are about texts (`aboutTexts`); an override's list they get whole.
 - **A line** has the texts and no colour. The engine in WebAssembly gets neither.
 - **A board of a newer version** ([`newer.ts`](boards.md)): an unknown colour is Unknown; a match that nobody knows ends the list, and nothing is judged then.
 

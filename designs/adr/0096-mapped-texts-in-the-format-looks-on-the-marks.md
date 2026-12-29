@@ -24,7 +24,8 @@ panel's chip, the order by the worst, the cap, the issue counts. Two rules for o
 3. **A stat's mapped colour is a member of its own** (`StatTile.mappedColour`). A stat's colours are settled after its plan, from
    `colourIndex`; a mapped one there would move the colours of the tiles beside it.
 4. **A line has the texts alone.** Its colour is its identity. Its engine in WebAssembly gets no texts and doesn't change.
-5. **The matching is in one place** for numbers (`vis/mappings.ts`, in Rust `dash-fieldcfg`, equal on `format.json`) and in one for texts, where the patterns are.
+5. **The matching is in one place** for numbers (`vis/mappings.ts`, in Rust `dash-fieldcfg`, equal on `format.json`) and in one for texts, where the patterns are (`vis/table/textMappings.ts`, equal to `dash-fieldcfg` on `mappings.json`).
+   The server checks a list when it is stored and matches nothing.
    Neither says what a state timeline does with its own list (T21-011).
 
 ## Consequences

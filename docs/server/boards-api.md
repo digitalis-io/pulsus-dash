@@ -655,8 +655,11 @@ stored as written.
 |---|---|---|
 | `value` | `value` | the number itself, not as it is rounded; in a text column of a table also a text that is that number (`200`, not `007`) |
 | `range` | one or both of `gt` or `gte`, and `lt` or `lte` | a number between them |
-| `text` | `text`, at most 256 characters | in a text column of a table that very text; `""` an empty cell |
-| `regex` | `pattern`, the [portable subset](../client/fields.md#the-portable-regex-subset) | in a text column of a table a whole text |
+| `text` | `text`, at most 256 characters | in a text column of a table that very text; `""` an empty cell, whose label is missing or empty |
+| `regex` | `pattern`, the [portable subset](../client/fields.md#the-portable-regex-subset) | in a text column of a table a whole text, but never an empty one, not even `.*` |
+
+In a table, the mappings of the `defaults` that are about numbers (`value`, `range`) apply to number columns only, so that a label like `shard="0"` isn't shown as
+"DOWN"; those with `text` and `regex` apply to its text columns. An override applies its whole list to the columns that it matches, text columns too.
 
 Nothing matches a value that is missing, not a number or infinite: `noValue` is the text for it. `text` has 1 to 64 characters (code points) and isn't
 blank. `colour` is `{ "role": "state", "state": … }` with `ok`, `watch`, `degraded`, `failing` or `unknown`, or `{ "role": "series", "index": … }` with 0, 2, 3, 4 or

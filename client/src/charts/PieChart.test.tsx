@@ -126,6 +126,50 @@ describe('unit:pie-chart lit wedge (T22 §4.2, the pie and donut finish)', () =>
   });
 });
 
+// #423 (T28-005): the names of a legend come before the long texts of value mappings.
+describe('unit:pie-chart (mapped texts)', () => {
+  const mapped = (text: string, value: number) => {
+    const p = piePlan(
+      instant([{ labels: { version: 'a' }, value }]) as Exclude<ExploreResult, { kind: 'string' }>,
+      {
+        title: 'Versions',
+        unit: { kind: 'none' },
+        options: undefined,
+        thresholds: null,
+        legendFormat: null,
+        fields: {
+          vis: {
+            kind: 'pie',
+            fields: { defaults: { mappings: [{ match: { kind: 'range', gte: 50 }, text }] } },
+          },
+          sources: { all: { ref: 'A', rateApplied: false }, byKey: new Map() },
+        },
+      },
+    );
+    if (p.kind !== 'pie') throw new Error('not a pie');
+    renderChart(fakeEngine(), <PieChart model={p.model} title="Versions" onNarrow={vi.fn()} />);
+    const area = document.querySelector('[data-pie-area]');
+    if (area === null) throw new Error('no area');
+    act(() => {
+      resizeOf(area, 136, 136);
+    });
+    return document.querySelector('[data-long-texts]') !== null;
+  };
+
+  it.each([
+    ['a long text', 'Overloaded: scale out', 90, true],
+    [
+      'a long text that no value has now: a refresh must not move the legend',
+      'Overloaded: scale out',
+      1,
+      true,
+    ],
+    ['a short text', 'UP', 90, false],
+  ])('%s', (_n, text, value, long) => {
+    expect(mapped(text, value)).toBe(long);
+  });
+});
+
 describe('unit:pie-chart (one thin wedge, review r1)', () => {
   it('the legend lists other (1) with its member as a button', () => {
     const p = piePlan(

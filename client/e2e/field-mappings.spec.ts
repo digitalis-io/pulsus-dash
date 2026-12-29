@@ -9,7 +9,7 @@ import { expect, test } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { BOARDS_API, createBoard, deleteBoard } from './boardApi.ts';
 import { boardUrl, panel } from './legendBeside.ts';
-import { answerValues, PANELS, UP_DOWN } from './mappedBoard.ts';
+import { answerValues, LONG_PANELS, PANELS, UP_DOWN } from './mappedBoard.ts';
 
 test.describe('e2e:field-mappings (fake)', () => {
   test.skip(PREVIEW, NEEDS_BFF);
@@ -86,5 +86,36 @@ test.describe('e2e:field-mappings (fake)', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
     );
+  });
+
+  test('e2e:field-mappings long texts', async ({ page, request }, info) => {
+    test.setTimeout(90_000);
+    await answerValues(page);
+    uid = await createBoard(request, `FL ${info.project.name} ${crypto.randomUUID()}`, LONG_PANELS);
+    // 'Slices' is about as high as it is wide, so its legend goes under the pie; that of 'Wide' stands beside it.
+    for (const width of [1440, 1000, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto(boardUrl(uid));
+      for (const title of ['Slices', 'Wide']) {
+        const entries = panel(page, title).locator('[data-legend-key]');
+        await expect(entries).toHaveCount(3);
+        const cut = await entries.evaluateAll((els) =>
+          els.map((el) => {
+            const [, name, value] = [...el.children] as HTMLElement[];
+            const over = (x?: HTMLElement) => x !== undefined && x.scrollWidth > x.clientWidth;
+            return { name: over(name), value: over(value), text: el.textContent };
+          }),
+        );
+        const at = `${title} at ${String(width)}`;
+        expect(
+          cut.map((x) => x.name),
+          at,
+        ).toEqual([false, false, false]);
+        expect(cut.find((x) => x.text.startsWith('cart'))?.value, at).toBe(false);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+    }
   });
 });

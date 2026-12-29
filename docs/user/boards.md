@@ -1472,7 +1472,11 @@ A mapping says when, and what then:
 - **What**: a text, a state (OK, Watch, Degraded, Failing or Unknown) or one of five colours, or a text with one of them.
 
 **The number itself is compared, not what you read.** 0.99999 may read as `100 %` and is not `1`. A panel that shows a mean of zeros and ones has 0.5 at
-times: neither "up" nor "down", so the number shows. **No data is never matched**: it shows the text under **No value**, whatever the mappings say.
+times: neither "up" nor "down", so the number shows. **No data is never matched**: it shows the text under **No value**, whatever the mappings say. A row of a table
+without the label counts as empty: no pattern fits it, not even one for "everything else", and only a mapping for the empty cell does.
+
+**In a table, mappings of numbers for all columns are for the columns of numbers.** With "0 is DOWN" for all, a shard named `0` stays `0`. Mappings of texts and patterns
+for all columns do go for the labels. To map a label's numbers, such as a status code `200`, give that column an override with the mapping: it counts whole there.
 
 **What wins over what:**
 
@@ -1483,10 +1487,11 @@ times: neither "up" nor "down", so the number shows. **No data is never matched*
 | only a text | the text, in the state and colour that the number has without it |
 
 A mapped state counts as any other: in the panel's header, under **Worst first**, in **Show issues only**, and on the board's health. A panel of several tiles
-says OK only when every tile that has a value is OK.
+says OK only when every tile that has a value is OK. When one of the five colours stands in for an OK, the header says nothing: the value is known, but it isn't
+judged.
 
 The text stands wherever the value does: on the tile, bar or slice, in the cell, the legend, the tooltip and the Inspector. The Inspector and the tooltip of a tile, bar or slice have the
-number beside it: `DOWN · 0`. Axes, targets and totals keep their numbers, and a line keeps its colour. A text too long for its place ends in "…"; its tooltip has it whole.
+number beside it: `DOWN · 0`. The Inspector of a table's row names the worst state of all its cells. Axes, targets and totals keep their numbers, and a line keeps its colour. A text too long for its place ends in "…"; its tooltip has it whole.
 Sorting and filtering go by the number. The table view and its CSV have the number under `value` and the words in a last column, `text`; a table exports its numbers.
 
 An alert knows nothing of mappings: its message says `0`, which is what its rule compares ([Alerting](alerting.md)).

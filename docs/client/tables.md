@@ -87,8 +87,9 @@ first answer, keyed by what shapes the rows. A new name or format builds no rows
 (`vis/table/textMappings.ts`, whose patterns run in the linear VM), however many rows have it; a time column has none. The model then has the
 resulting `states`, `looks` (whose state or colour is a mapping's) and `texts` (of a string column, by dictionary code), and its coverage the worst of
 those states. The result is kept for a model while the mappings are the same, so a new name sends the worker nothing. In `cellContent` an `auto`
-cell shows a mapped state as `colorText` does, and a mapped series colour (`colourIndex`) as a swatch before its text; one that is only over a threshold stays plain. `Needs
-thresholds` goes when the column has a mapped colour.
+cell shows a mapped state as `colorText` does, and a mapped series colour (`colourIndex`) as a swatch before its text, as a `state` cell does whose state gave way to it; one that is only over a threshold stays plain. `Needs
+thresholds` goes when the column's mappings give what its type shows: a state for `state`, any colour for the coloured types. `tableRowTarget` gives the Inspector the row's
+worst state (`rowWorst`) and, beside a mapped text, the number.
 
 Read cells with `cellNumber`, `cellText` (raw text, as the filters read it), `cellState`,
 `rowWorst` and `fieldOf`. A string result gives no rows. With one ref, `joinBy` is ignored.

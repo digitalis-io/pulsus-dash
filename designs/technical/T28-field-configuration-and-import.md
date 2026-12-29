@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2026-12-29 |
+| **Version** | 1.13-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md), [ADR-0096](../adr/0096-mapped-texts-in-the-format-looks-on-the-marks.md) |
 | **Source draft** | plans (not tracked) |
@@ -129,19 +129,24 @@ override's list replaces the one before it whole (T28-001); an empty one means n
 |---|---|
 | `value` | a number equal to `value`; on a table's text column also a text that is that number as people write it (`200`; not `007`, an id) |
 | `range` | a number between `gt` or `gte` and `lt` or `lte`; at least one bound |
-| `text` | on a table's text column a text equal to `text`; an empty one is an empty cell |
-| `regex` | on a table's text column a whole text, by the portable subset (T28-002) |
+| `text` | on a table's text column a text equal to `text`; an empty one takes an empty cell: a label that is missing or empty |
+| `regex` | on a table's text column a whole text, by the portable subset (T28-002); never an empty one, whatever the pattern (`.*`, `(up)?`), or "all the rest is fine" would call a missing label healthy |
 
 What is compared is the number as it is, after the panel's reducer and rate, never its rounded text: a mean of 0 and 1 is neither. **A
 value that is missing, not a number or infinite MUST NOT match, on any surface**: it reads as the no-value text, which is the one home of
 that text, and has the state it has without mappings. A time column has no mappings.
+
+**In a table the defaults' mappings about numbers (`value`, `range`) are for number columns only.** A label column takes of the defaults those about
+texts (`text`, `regex`), in their order: `shard="0"` is a name, and MUST NOT read as DOWN because 0 does elsewhere. An override's list counts whole for the columns it
+matches, label columns too: there `value` takes `200`.
 
 A mapping has a `text` (1 to 64 code points, plain), a `colour`, or both. There is no icon: a state always has its glyph (VIZ-067), a mapped
 Unknown too.
 
 - **`text`** replaces the figure and its unit wherever a value stands: tile, dial, bar, slice, table cell, legend, tooltip, Inspector,
   accessible text. The Inspector and the tooltip of a mark have the number beside it (`DOWN · 0`). A target, a pie's total, a scale and its ticks and a stacked
-  total are none of the field's values: they stay numbers. A long text is cut like a name, never to nothing, and takes no room from a number.
+  total are none of the field's values: they stay numbers. A long text is cut before the name beside it, and takes no room from a number; in a stat's tile it keeps clear of the edges, and where
+  nothing readable would be left of it the tile shows its glyph and colour alone. The notice of a panel too small for its marks has the numbers.
   From one text to another there is no percentage: the tooltip says what it was (`was UP 1 d ago`), and a refresh MUST NOT count through the numbers between.
 - **`colour` of role `state`**: the value has that state **instead of** the one by thresholds, `ok` too: its author judged this very value.
   It is a state as any other: the panel's chip, the order by the worst, caps, the issue counts and "Show issues only" go by it (T22-023), on a tile that
@@ -152,12 +157,14 @@ Unknown too.
 
 A line shows the texts and no colour, since a colour is its identity; a gauge and a bullet show no series colour, as they have none of their
 own. Both are kept there and not refused, so that a change of kind keeps the list whole: the one exception to "refuse, never ignore"
-(T28-008). An `auto` table cell shows a mapped state as `colorText` does, and a mapped series colour as a swatch before its text.
+(T28-008). An `auto` table cell shows a mapped state as `colorText` does, and a mapped series colour as a swatch before its text; so does a `state` cell
+whose state gave way to a series colour, which would be empty otherwise.
 A list of nothing but mappings and colours changes no unit, axis or side (ADR-0094).
 
-**A panel's own verdict** goes by the states its tiles show. One tile: its state. Several: the worst of watch, degraded and failing; else ok,
-**only if at least one has a value and every one with a value is ok**; else none, or Unknown under thresholds. A tile that the thresholds are not about
-doesn't count.
+**A panel's own verdict** goes by the states its tiles show. One tile: its state. Several: the worst of watch, degraded and failing; else Unknown, if a tile is; else ok,
+**only if at least one has a value and every one with a value is ok**; else none, or Unknown under thresholds. Where all that keeps it from ok is a tile whose mapped series colour took
+the place of its state, there MUST be none, neither ok nor Unknown: the value is known, and nobody judged it. Unknown stays for a grid without any value. A tile that the
+thresholds are not about doesn't count.
 
 A state timeline keeps `options.mappings` (T21-011) and takes no `vis.fields`, so the two never meet. It matches the same values, but
 its range is `from` ≤ v < `to`, and its `nan` names missing data, which here the no-value text does. Not taken over from other tools: groups of a
@@ -411,7 +418,7 @@ draw is a defect (T27-010).
 | F2 | same | Decimals 2: 1 234 → `1.23k`, 0.5 → `0.50`, a zero time `0.00 s`; noValue "n/a" on an all-NaN stat; min/max of two fields on one axis → least and greatest (a hidden field's included) |
 | F3 | `vis/mappings.test.ts` (`unit:value-mappings`) | First match wins, whole; `gte 0, lt 10` excludes 10, `lte` includes it; open ranges; null, NaN and ±∞ match nothing; 0.5 is neither 0 nor 1; every state and a series colour over every state by thresholds; texts by value, text, pattern and empty, once each (`vis/table/textMappings.test.ts`); on panels one text on every surface, states that count, the verdict (`boards/mappedPanels.test.tsx`) |
 | F4 | `golden:field-mappings`, `golden:greyscale` | A stat grid, a gauge, a bar gauge and a table with mappings in both themes; a mapped state keeps its glyph; `e2e:field-mappings` |
-| F5 | `fields.parity` (`unit:field-format-parity`) | `api/fixtures/field-config/*.json`: TS `formatField` = Rust `dash-fieldcfg` byte for byte |
+| F5 | `fields.parity` (`unit:field-format-parity`) | `api/fixtures/field-config/*.json`: TS `formatField`, `resolveFields` and `textLooks` (`mappings.json`) = Rust `dash-fieldcfg` byte for byte |
 | F6 | `boards/spec.test.ts` + Go (`unit:board-spec-fields`) | `vN-fields.json` round-trips with one hash; every §6 row; the previous version upcasts unchanged |
 | F7 | `import/fieldConfig.test.ts` (`unit:import-fields`) | The import corpus fixture: every §4.3 row converts and its note is listed in order; `#73BF69` → `ok` with a note; a `javascript:` link removed with a note; T21's `import-null-mapping.json` keeps its text and Unknown |
 | F8 | `vis/links.test.ts` (`unit:data-links`); `e2e:panel-data-links` | `${__field.labels.pod}` with `a b/c` encodes to `a%20b%2Fc`; a template producing `data:` is not offered; the pinned tooltip shows the link |
@@ -461,6 +468,6 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.8-rc | 2026-12-28 | #888 part D1: §4.3 the style of single series |
 | 1.9-rc | 2026-12-28 | #888 part D4: T28-004 `fixed` with the series tokens alone, a state wins; §4.2 the swatches, in the editor and in the legend; §4.3 colours by hue; §6 v42, the field-colour version; #422 keeps schemes, thresholds and percent |
 | 1.10-rc | 2026-12-28 | #423 part A: §4.3 a stat with one step, and percent steps as a person writes them |
-| 1.12-rc | 2026-12-29 | #423 part B1: T28-005 rewritten: kinds of match, what is never matched, what wins over what, the panel's verdict, the exception to "refuse, never ignore"; no icon, pattern groups, true or false; the conflict row goes; §6 v43 and its rules; §10 F3, F4; ADR-0096 |
 | 1.11-rc | 2026-12-29 | #888: T28-004 the others settle round a chosen colour; §4.3 colours of a file that are one of ours are told apart (ADR-0095) |
 | 1.12-rc | 2026-12-29 | #888: T28-009, §4.3 a colour for a name that no series of the panel can have takes none of ours |
+| 1.13-rc | 2026-12-29 | #423 part B1: T28-005 rewritten: kinds of match, what is never matched, what wins over what, the panel's verdict, the exception to "refuse, never ignore"; no icon, pattern groups, true or false; the conflict row goes; §6 v43 and its rules; §10 F3, F4; ADR-0096; no pattern takes an empty text, and the defaults' mappings about numbers leave text columns alone |

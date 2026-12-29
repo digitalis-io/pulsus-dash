@@ -129,3 +129,21 @@ export const PANELS: readonly PanelInput[] = [
     vis: { kind: 'gauge', ...NAMED, fields: { defaults: { mappings: UP_DOWN } } },
   },
 ];
+
+/** Two pies whose values read as a sentence, beside short names (T28-005: the name comes first). */
+const LONG = [
+  {
+    match: { kind: 'range', gte: 50 },
+    text: 'Overloaded: scale the service out before the evening peak',
+    colour: state('degraded'),
+  },
+  { match: { kind: 'range', lt: 20 }, text: 'Idle', colour: { role: 'series', index: 0 } },
+];
+const SLICES = {
+  text: 'load',
+  vis: { kind: 'pie', ...NAMED, unit: { id: 'percent' }, fields: { defaults: { mappings: LONG } } },
+} as const;
+export const LONG_PANELS: readonly PanelInput[] = [
+  { id: 'p-1', title: 'Slices', grid: [0, 0, 4, 7], ...SLICES },
+  { id: 'p-2', title: 'Wide', grid: [4, 0, 8, 7], ...SLICES },
+];

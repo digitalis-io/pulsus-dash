@@ -319,7 +319,7 @@ watch` (worst first, zero counts left out), a button that focuses the first wors
 and scrolls to it; a table or bar gauge adds `Show issues only`, a session filter keeping non-OK
 rows; (c) in 3D keep non-OK marks fully lit with a glyph billboard (VIZ-076) and fog OK marks to 60 %
 (VL-024), as VIZ-085's outlier lanes; (d) use state colours only for states (T02-004). A state that a value
-mapping gives is one of them (T28-005), before the order by the worst and the cap; a panel of tiles is ok only when a tile has a value and every one with a value is ok. Without
+mapping gives is one of them (T28-005), before the order by the worst and the cap; a panel of tiles is ok only when a tile has a value and every one with a value is ok (T28-005 has the other cases). Without
 any state there is no chip. In forced colours the chip (`CanvasText`) and marks keep their glyphs.
 
 #### 4.7.2 The table model (`client/src/vis/table/model.ts`)
@@ -409,7 +409,8 @@ drawing chart cells on the engine (T22-021). No cell MAY execute markup (T02-019
 column's format; one with a date unit (v36) reads `YYYY-MM-DD HH:mm:ss` in the board's zone, and an empty cell
 of any column shows the column's no-value text. Sorts, filters, `${__value.raw}`, copy and export keep the raw value.
 Where a value mapping takes a cell's value (T28-005), its text is the cell's; an `auto` cell shows a mapped state as `colorText` does and a mapped series colour as a
-swatch before the text, and the other types show the mapped state.
+swatch before the text, and the other types show the mapped state. A `state` cell whose state gave way to a series colour shows its text with the swatch.
+In the Inspector a row's state is the worst of all its cells, those of texts too, as in the table's issue count (T22-023), and a mapped number stands beside its text.
 
 
 DOM text cells are React. Gauge, sparkline and mini-heatmap cells are drawn by one `tableCells`

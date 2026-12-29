@@ -89,7 +89,11 @@ describe('the Inspector of a row with value mappings', () => {
     text: 'Error',
     colour: { role: 'state', state: 'failing' },
   } as const;
-  const row = (value: number, fields: PanelVis['fields'], thresholds: Thresholds | null = null) => {
+  const row = (
+    value: number,
+    fields: NonNullable<PanelVis['fields']>,
+    thresholds: Thresholds | null = null,
+  ) => {
     const m = withFormats(
       tableModel(
         [
