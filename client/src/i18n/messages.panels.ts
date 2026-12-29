@@ -2,6 +2,8 @@
 export const panelMessages = {
   // A complete answer with nothing to draw.
   'panel.noData': 'No data',
+  // The sign in a small panel's header for what its tiles leave no room to say.
+  'panel.notes': 'Notes on {title}',
   'panel.noData.range': 'Nothing in this time range',
   'panel.noData.values': 'The series have no values in this time range',
   // Several queries of one panel: at least one answers a scalar or a string, and none a series.

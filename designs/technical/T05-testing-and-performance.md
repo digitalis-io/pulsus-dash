@@ -1735,9 +1735,12 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `bench:frame-interim-categories` | VIZ-004: the 200-bar `barchart-cap` over 50 theme changes; p50 and p95 reported, no threshold | PR (report) |
 | `unit:stat-defaults` | T22 §6.1, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (#174): a stat without options plans `colourMode` background, `textMode` auto, `graphMode` sparkline, `orientation` auto; one stateless tile draws exactly the series stat (`stat-sparkline`); a grid's text is value and name | PR |
 | `unit:stat-grid-text` | T22-004: `layout: 'grid'` with `textMode: 'value'` is `board.options.textMode.invalid`, `single` with `value` valid (`unit:board-spec`); the editor's Grid drops a value-only text | PR |
-| `unit:stat-tiles` | T22-006: `stat3` keys, values, states and labels; 70 series capped at 64 keeping the failing, the min and the max | PR |
-| `unit:stat-single-multi` | T22 §6.1, T22-012, T22-014: `single` over `stat3` is a grid of 3 with `3 series: shown as a grid`, baselines by key (`▲ 50 %`, `= 0 %`, `▼ 50 %`), facts on s1; one series stays single | PR |
-| `unit:stat-single-value-multi` | T22 §6.1: `single` with `value` text over 3 series names every tile, `3 series: shown as a grid with names`, the saved options unchanged; one series shows the value alone | PR |
+| `unit:stat-tiles` | T22-006: `stat3` keys, values, states and labels; 102 series all drawn; a cap keeps the min, the max and every problem | PR |
+| `unit:stat-steps`, `unit:stat-wall`, `unit:stat-text`, `unit:stat-notes` | T22-004, [ADR-0097](../adr/0097-a-stat-grid-steps-down-to-a-wall.md) (#423): name over value, the value alone, a wall of cells; the same size always gives the same layout; the notes' line or the header's sign | PR |
+| `e2e:stat-wall` | T22-004, T22-006, T22-023 (#423): 102 series in a small panel, hover, focus and click on a cell; eight in one row; problems never left out; refreshes move no tile; a pixel ratio of 1.5 | PR |
+| `golden:stat-wall` | T22-004 (#423): walls by state, in `none` and without values, and a grid of names, in dark, light and greyscale | PR |
+| `unit:stat-single-multi` | T22 §6.1, T22-012, T22-014: `single` over `stat3` is a grid of 3, baselines by key (`▲ 50 %`, `= 0 %`, `▼ 50 %`), facts on s1; one series stays single | PR |
+| `unit:stat-single-value-multi` | T22 §6.1: `single` with `value` text over 3 series names every tile, the saved options unchanged; one series shows the value alone | PR |
 | `unit:stat-delta` | T22-012, T22-006 (3): `▲ 20 %`, no delta with its reason (0, missing), `= 0 %`, an unmatched key null, ratio 1.2 only for a complete baseline, `(baseline limited)` and `(baseline truncated)` with the readout notes | PR |
 | `unit:stat-bounds` | T22 §6.1, ADR-0022: `min`/`max` set the sparklines' axis; `min` 300 alone gives 300–350 and 3 values outside | PR |
 | `unit:stat-grid-draw` | ADR-0051, T22-004, T22-023: every grid tile named and valued (also with value-only text), name mode, the failing value in its text colour with glyphs, the background mode at 20 % alpha, ⌈√n⌉ columns, the summary counts and the sparkline axis | PR |

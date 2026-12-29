@@ -12,7 +12,7 @@ import type { RecordedOp } from '../../test/recordingContext';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { themeColours, withAlpha } from './palette';
 import { groundOf, lightOf } from './statGround';
-import { statGrid } from './statLayout';
+import { statGrid, statLayout } from './statLayout';
 
 const KEY = '0000000000000003';
 const SPEC: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' }, colourMode: 'value' };
@@ -258,7 +258,9 @@ describe('unit:stat-grid-draw', () => {
     };
     const at = (w_: number, h_: number, o: Partial<StatSpec> = {}) => {
       const h = show(stats(hosts), w, w_, h_, { ...SPEC, graphMode: 'none', ...o });
-      inside(h, statGrid(hosts.length, w_, h_, o.orientation));
+      const spec: StatSpec = { ...SPEC, kind: 'stat', graphMode: 'none', ...o };
+      const { step, rects } = statLayout(spec, hosts, w_, h_);
+      if (step === 'tiles') inside(h, rects);
       return texts(h);
     };
 
@@ -284,10 +286,25 @@ describe('unit:stat-grid-draw', () => {
       expect(draw({ fieldFormat })).toEqual(expect.arrayContaining(['<1 %', '2 %', '24 %']));
     });
 
-    it('no text at all where not even the values fit, but for the glyph', () => {
+    it('a wall where not even the values fit: no text but for the glyph', () => {
       expect(at(106, 110)).toEqual(['◐']);
-      expect(at(230, 80)).toEqual([]);
+      expect(at(230, 80)).toEqual(['◐']);
       expect(at(230, 110, { textMode: 'name' })).toEqual(['◐']);
+    });
+
+    it('the value stands on the line of its name', () => {
+      const h = show(stats(hosts.slice(0, 3)), w, 500, 130, {
+        ...SPEC,
+        graphMode: 'none',
+        orientation: 'vertical',
+      });
+      const at = (text: string) =>
+        h
+          .layer()
+          .calls('fillText')
+          .find((o) => o.args[0] === text)?.args[2];
+      expect(at('10')).toBeDefined();
+      expect(Math.abs(Number(at('10')) - Number(at('dev-pulsusdb-00')))).toBeLessThanOrEqual(1);
     });
 
     it('low but wide tiles have both on one line', () => {
@@ -642,17 +659,24 @@ describe('mapped stat tiles', () => {
       [x, 80, 12] as const,
       [x, 34, 8] as const,
     ])) {
-      const h = drawn([at(5, failing), at(5, failing, 2)], w, height, {
-        orientation: 'horizontal',
-      });
-      const tile = w / 2 - 2;
+      const two = [at(5, failing), at(5, failing, 2)];
+      const h = drawn(two, w, height, { orientation: 'horizontal' });
+      const row = statOf(two, { orientation: 'horizontal' });
+      const { rects } = statLayout(row as StatSpec, two, w, height);
       for (const c of h.layer().calls('fillText')) {
         const s = String(c.args[0]);
         if (!s.startsWith('L')) continue;
         expect(Array.from(s).length, `${String(w)}: ${s}`).toBeGreaterThanOrEqual(4);
-        const from = Number(c.args[1]) % (w / 2 + 2);
-        expect(from, `${String(w)}: ${s}`).toBeGreaterThanOrEqual(pad);
-        expect(from + 7 * s.length, `${String(w)}: ${s}`).toBeLessThanOrEqual(tile - pad);
+        const [x, y] = [Number(c.args[1]), Number(c.args[2])];
+        const r = rects.find(
+          (q) => x >= q.x && x < q.x + q.width && y >= q.y && y < q.y + q.height,
+        );
+        const from = x - (r?.x ?? Infinity);
+        const near = (r?.height ?? 0) < 43 ? 8 : pad;
+        expect(from, `${String(w)}: ${s}`).toBeGreaterThanOrEqual(near);
+        expect(from + 7 * s.length, `${String(w)}: ${s}`).toBeLessThanOrEqual(
+          (r?.width ?? 0) - near,
+        );
       }
       expect(texts(h)).not.toContain('…');
     }
@@ -660,21 +684,23 @@ describe('mapped stat tiles', () => {
 
   it('a short text that fits whole at 8 px stands there before it goes', () => {
     // 'UP' cannot be cut; the four letters of 'DOWN' take 28 px, beside no glyph.
-    const plain = (w: number) => drawn([at(0), at(0, {}, 2)], w, 80, { orientation: 'horizontal' });
-    for (const [w, shown] of [
-      // Tiles of 60, 46, 44 and 43 px.
-      [124, true],
-      [96, true],
-      [92, true],
-      [90, false],
+    for (const [w, height, shown] of [
+      // Two tiles of 60 and 52 px; without room for either a wall.
+      [124, 80, true],
+      [108, 80, true],
+      [90, 34, false],
     ] as const) {
-      const h = plain(w);
+      const two = [at(0), at(0, {}, 2)];
+      const h = drawn(two, w, height, { orientation: 'horizontal' });
+      const row = statOf(two, { orientation: 'horizontal' }) as StatSpec;
+      const { rects } = statLayout(row, two, w, height);
       expect(texts(h).includes('DOWN'), String(w)).toBe(shown);
       for (const c of h.layer().calls('fillText'))
         if (c.args[0] === 'DOWN') {
-          const from = Number(c.args[1]) % (w / 2 + 2);
-          expect(from, String(w)).toBeGreaterThanOrEqual(8);
-          expect(from + 28, String(w)).toBeLessThanOrEqual(w / 2 - 2 - 8);
+          const x = Number(c.args[1]);
+          const r = rects.find((q) => x >= q.x && x < q.x + q.width);
+          expect(x - (r?.x ?? Infinity), String(w)).toBeGreaterThanOrEqual(8);
+          expect(x - (r?.x ?? Infinity) + 28, String(w)).toBeLessThanOrEqual((r?.width ?? 0) - 8);
         }
     }
   });

@@ -85,7 +85,6 @@ import { CategoryChart } from '../../charts/CategoryChart';
 import { BeforeDrawContext, SETTLE_MS, type BeforeDraw } from '../../charts/beforeDraw';
 import { HistogramChart } from '../../charts/HistogramChart';
 import { PieChart } from '../../charts/PieChart';
-import { CoverageMeter } from '../../charts/CoverageMeter';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
 import {
   ChartFrame,
@@ -158,7 +157,6 @@ import {
   type Thresholds,
   stepsInForce,
 } from '../../vis/thresholds';
-import { coverageText } from '../../vis/reduce';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { ThresholdDragLayer } from './ThresholdDragLayer';
@@ -171,6 +169,7 @@ import { panelCard } from './panelCard';
 import { PanelFullScreen } from './PanelFullScreen';
 import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
 import { View3dTool } from '../../panels/View3DButton';
+import { StatNote, StatNoteContext, StatNotes, useSmallStack, useStatNote } from './statNotes';
 import { PanelTitles } from './PanelTitles';
 import { PanelNotices } from './PanelNotices';
 import { PanelAbout } from './PanelAbout';
@@ -396,6 +395,7 @@ function StatStack({
   const stat = view.stat;
   // A gauge's or bullet's grid (T22-023 (b)): the issue chip goes to the first worst tile.
   const stackRef = useRef<HTMLDivElement>(null);
+  const small = useSmallStack(stackRef);
   // A gauge's or bullet's table view (T22-034): Shift+T flips it, as the bar gauge's.
   const tileTable = view.vis !== 'stat' && stat !== undefined;
   const [table, setTable] = useState(false);
@@ -434,8 +434,6 @@ function StatStack({
     (th !== null || stat.all.some((x) => x.state !== null))
       ? issueCounts(stat.all.map((x) => x.state))
       : null;
-  const meter = stat !== undefined && coverageText(stat.coverage) !== t('coverage.complete');
-  const footer = stat !== undefined && (stat.notice !== null || stat.baselineFailed || meter);
   return (
     <div
       ref={stackRef}
@@ -444,7 +442,6 @@ function StatStack({
       data-trend={
         view.spec.kind === 'stat' && statHasTrend(view.spec.graphMode, view.data) ? '' : undefined
       }
-      data-footer={footer ? '' : undefined}
       data-issues={counts !== null && worstIssue(counts) !== null ? '' : undefined}
     >
       {counts !== null && (
@@ -471,20 +468,8 @@ function StatStack({
           chart
         )}
       </div>
-      {footer && (
-        <div className={cx(styles['statFooter'])}>
-          {stat.notice !== null && (
-            <p className={cx(styles['statNotice'])} role="status" data-stat-notice="">
-              {stat.notice}
-            </p>
-          )}
-          {stat.baselineFailed && (
-            <p className={cx(styles['statNotice'])} role="status" data-stat-notice="">
-              {t('panel.baselineFailed')}
-            </p>
-          )}
-          {meter && <CoverageMeter coverage={stat.coverage} />}
-        </div>
+      {stat !== undefined && (
+        <StatNotes coverage={stat.coverage} baselineFailed={stat.baselineFailed} small={small} />
       )}
       {th !== null && s?.step != null && (
         <p
@@ -1332,6 +1317,8 @@ export const PanelPreview = memo(function PanelPreview({
     [run, panel.vis, title, panel.title],
   );
   const barsNote = useBarsNote();
+  // The preview has no badge for a cut or warned query.
+  const statNote = useStatNote(false);
   // The preview host's size, across message states (Appendix C §C.2).
   const frameSize = useRef<FrameSize | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -1395,31 +1382,34 @@ export const PanelPreview = memo(function PanelPreview({
           <BarsNote store={barsNote} />
           {ageNote(panel, view, run)}
         </PanelTitles>
+        <StatNote store={statNote} title={title} />
         <PanelAbout description={panel.description} title={title} />
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
         <div ref={hostRef} className={cx(styles['previewHost'])} data-preview-host="">
           <PanelBoundary of={view} fallback={(again) => <PanelBroken again={again} />}>
-            <BarsNoteContext.Provider value={barsNote}>
-              <PanelBody
-                title={title}
-                view={view}
-                sizeMemo={frameSize}
-                onNarrow={onNarrow}
-                category={category}
-                geo={panelGeo(panel, run, false)}
-                table={{
-                  panel,
-                  title,
-                  refs: refs ?? [{ ref: 'A', run }],
-                  run,
-                  inspectorSource: false,
-                  preview: true,
-                  ...(onColumn === undefined ? {} : { onColumn }),
-                  ...(onColour === undefined ? {} : { onColour }),
-                }}
-              />
-            </BarsNoteContext.Provider>
+            <StatNoteContext.Provider value={statNote}>
+              <BarsNoteContext.Provider value={barsNote}>
+                <PanelBody
+                  title={title}
+                  view={view}
+                  sizeMemo={frameSize}
+                  onNarrow={onNarrow}
+                  category={category}
+                  geo={panelGeo(panel, run, false)}
+                  table={{
+                    panel,
+                    title,
+                    refs: refs ?? [{ ref: 'A', run }],
+                    run,
+                    inspectorSource: false,
+                    preview: true,
+                    ...(onColumn === undefined ? {} : { onColumn }),
+                    ...(onColour === undefined ? {} : { onColour }),
+                  }}
+                />
+              </BarsNoteContext.Provider>
+            </StatNoteContext.Provider>
           </PanelBoundary>
         </div>
       </div>
@@ -1570,6 +1560,7 @@ const DataPanelFrame = forwardRef<
   const [view3d, view3dSlot] = useView3dSlot();
   // The note of merged bars stands in the header (#849).
   const barsNote = useBarsNote();
+  const statNote = useStatNote(true);
   const { widths } = useContext(BoardRunContext);
   // The panel's alert window shows its chart (#527 §4.2): the run goes on while it is open.
   const alertWindow = useContext(AlertWindowPanelContext) === panel.id;
@@ -2003,33 +1994,36 @@ const DataPanelFrame = forwardRef<
           </RouterProvider>
           <PanelLayoutTool title={title} readOnly={readOnly} onKeyDown={onLayoutKey} />
         </div>
+        <StatNote store={statNote} title={title} />
         <PanelAbout description={panel.description} title={title} />
       </PanelHeader>
       <div ref={bodyRef} className={cx(styles['body'])} aria-busy={shimmer ? true : undefined}>
         {shimmer && <div className={cx(styles['shimmer'])} data-shimmer="" aria-hidden="true" />}
-        <BarsNoteContext.Provider value={barsNote}>
-          <View3dSlotContext.Provider value={view3dSlot}>
-            <PanelBody
-              title={title}
-              view={view}
-              sizeMemo={frameSize}
-              onNarrow={
-                view.kind === 'category' || view.kind === 'bargauge' || view.kind === 'pie'
-                  ? onCategoryNarrow
-                  : onNarrow
-              }
-              streamHidden={full}
-              inspect={inspect}
-              selectPanelId={panel.id}
-              category={bodyCategory}
-              geo={geo}
-              table={tableBody}
-              {...(expanded === null ? {} : { query: expanded })}
-              thresholdPanel={panel}
-              alerts={chartAlerts}
-            />
-          </View3dSlotContext.Provider>
-        </BarsNoteContext.Provider>
+        <StatNoteContext.Provider value={statNote}>
+          <BarsNoteContext.Provider value={barsNote}>
+            <View3dSlotContext.Provider value={view3dSlot}>
+              <PanelBody
+                title={title}
+                view={view}
+                sizeMemo={frameSize}
+                onNarrow={
+                  view.kind === 'category' || view.kind === 'bargauge' || view.kind === 'pie'
+                    ? onCategoryNarrow
+                    : onNarrow
+                }
+                streamHidden={full}
+                inspect={inspect}
+                selectPanelId={panel.id}
+                category={bodyCategory}
+                geo={geo}
+                table={tableBody}
+                {...(expanded === null ? {} : { query: expanded })}
+                thresholdPanel={panel}
+                alerts={chartAlerts}
+              />
+            </View3dSlotContext.Provider>
+          </BarsNoteContext.Provider>
+        </StatNoteContext.Provider>
       </div>
       <PanelFullScreen
         isOpen={full}

@@ -235,8 +235,10 @@ export const MAX_CATEGORIES = 200;
 /** The most rows a bar gauge's `categories` frame holds (T22-029, ADR-0047): virtualised. */
 export const MAX_GAUGE_ROWS = 2000;
 
-/** The most tiles a `stats` frame holds (T22-006, T22 §5.1). */
-export const MAX_STAT_TILES = 64;
+/** The most tiles a stat's `stats` frame holds (T22-006, ADR-0097): a small panel has them as a wall. */
+export const MAX_STAT_TILES = 400;
+/** The most tiles of a gauge or a bullet (ADR-0057). */
+export const MAX_GAUGE_TILES = 64;
 
 /** A coverage with nothing in it: no rows, a complete run and no baseline. */
 export const EMPTY_COVERAGE: Coverage = Object.freeze({
@@ -363,7 +365,7 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
       return data.kind === 'heatmap' ? heatmapIssue(data.heatmap) : { code: 'kind' };
     case 'stat':
       if (data.kind === 'scalar') return null;
-      if (data.kind === 'stats') return tilesIssue(data.tiles);
+      if (data.kind === 'stats') return tilesIssue(data.tiles, MAX_STAT_TILES);
       return data.kind === 'series' ? seriesIssue(data.series) : { code: 'kind' };
     case 'barchart':
       return data.kind === 'categories'
@@ -379,7 +381,7 @@ export function validateFrameData(spec: VisSpec, data: FrameData): FrameDataIssu
     case 'bullet':
       // ADR-0057: the stat's tiles; none draws an empty frame.
       if (data.kind !== 'stats') return { code: 'kind' };
-      return data.tiles.length === 0 ? null : tilesIssue(data.tiles);
+      return data.tiles.length === 0 ? null : tilesIssue(data.tiles, MAX_GAUGE_TILES);
     case 'geomap':
       return data.kind === 'geo' ? null : { code: 'kind' };
     case 'stateTimeline':
@@ -416,12 +418,12 @@ function wedgesIssue(rows: readonly CategoryRow[]): FrameDataIssue | null {
 }
 
 /**
- * ADR-0051: 1 to `MAX_STAT_TILES` tiles, then the first key that is malformed or repeated, then the
+ * ADR-0051: 1 to `max` tiles, then the first key that is malformed or repeated, then the
  * first sparkline whose lengths differ or whose times do not increase.
  */
-function tilesIssue(tiles: readonly StatTile[]): FrameDataIssue | null {
-  if (tiles.length === 0 || tiles.length > MAX_STAT_TILES) {
-    return { code: 'cap', count: tiles.length, max: MAX_STAT_TILES };
+function tilesIssue(tiles: readonly StatTile[], max: number): FrameDataIssue | null {
+  if (tiles.length === 0 || tiles.length > max) {
+    return { code: 'cap', count: tiles.length, max };
   }
   const seen = new Set<string>();
   for (const x of tiles) {

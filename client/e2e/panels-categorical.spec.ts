@@ -836,9 +836,9 @@ test.describe('panels-categorical (fake)', () => {
     await statDrawn(p);
     const tiles = p.locator('[data-stat-tile]');
     await expect(tiles).toHaveCount(5);
-    // Sorted by value, each tile named; the failing one first, and the notice says why.
+    // Sorted by value, each tile named; the failing one first; that it is a grid is seen, not said.
     await expect(tiles.first()).toHaveAccessibleName('2.31: 120, Failing');
-    await expect(p.locator('[data-stat-notice]')).toContainText('5 series: shown as a grid');
+    await expect(p.locator('[data-stat-footer]')).toHaveCount(0);
     // The tiles are one tab stop; arrows move through them in reading order.
     await tiles.first().focus();
     await page.keyboard.press('ArrowRight');

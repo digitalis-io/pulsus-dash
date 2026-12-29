@@ -10,7 +10,7 @@
 import type { VisOptions } from '../api/types';
 import { bulletOptions, gaugeOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
-import type { Coverage, StatTile } from '../data/frames';
+import { MAX_GAUGE_TILES, type Coverage, type StatTile } from '../data/frames';
 import type {
   BulletSpec,
   GaugeRange,
@@ -94,8 +94,6 @@ export interface GaugePlanOf<S> {
   readonly all: readonly StatTile[];
   /** `grid` whenever more than one tile is drawn. */
   readonly layout: 'single' | 'grid';
-  /** `N series: shown as a grid` when a `single` panel has several; else null. */
-  readonly notice: string | null;
   readonly coverage: Coverage;
   /** The baseline run's completeness; null without a baseline run. */
   readonly baseline: Completeness | null;
@@ -248,7 +246,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
   );
   const own = f === null ? set.tiles : judgedMarks(set.tiles, f).map(f.shown);
   const all = mappedMarks(withDistinct(own), f);
-  const capped = capTiles(all);
+  const capped = capTiles(all, MAX_GAUGE_TILES);
   const drawn = capped.drawn;
   const bands = gaugeBands(th, scale);
   const several = all.length > 1;
@@ -292,7 +290,6 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     }),
     all,
     layout,
-    notice: c.layout === 'single' && several ? t('stat.grid', { n: all.length }) : null,
     coverage,
     baseline,
     rows: gaugeRows(all, drawn, spec, c.target),
