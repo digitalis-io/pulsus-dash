@@ -756,9 +756,9 @@ series is on the **right** when a right axis is specified and its style says `ri
 series (`left`, `hidden` or none) is on the left.
 
 A board panel reads its stored [`vis.axes`](../server/boards-api.md#value-axes-v24) (`boards/axes.ts`
-`axisSpecs`). With no left axis stored, and every finite value above 0 and spanning more than 3
-decades, it takes a log 10 left axis (`panelRun.ts` `withAxes`, VIZ-014). The right axis for two
-series with incompatible units waits for field units (T28).
+`axisSpecs`). With no left axis stored, and every finite value on its scale above 0 and spanning more
+than 3 decades, it takes a log 10 left axis (`panelRun.ts` `withAxes`, VIZ-014). The values of series on
+the right axis don't count, those of hidden ones do.
 
 The geometry is `vis/axes.ts`, mirrored in `dash_axes::scale` on `engine/fixtures/axes.json`. Every
 domain end, tick and label is equal; scale positions agree within 1e-12, because each runtime

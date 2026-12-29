@@ -180,6 +180,20 @@ export function lineSides(
   return sides.map((s) => split && s === 'right');
 }
 
+/**
+ * Whether the series `key` of a line's `input` is drawn on the right axis's scale; none is without a
+ * configuration that sets more than looks (a hidden one is on the left scale).
+ */
+export function onRight(
+  panelVis: DataPanelSpec['vis'],
+  input: ExploreResult,
+  sources: FieldSources,
+): (key: string) => boolean {
+  const lf = looksOnly(panelVis.fields) ? null : lineFields(panelVis, input, sources);
+  const keys = new Set(lf?.resolved.flatMap((f, i) => (lf.sides[i] === 'right' ? [f.key] : [])));
+  return (key) => keys.has(key);
+}
+
 /** The fields of `input` under `panelVis` and `sources`, cached; null without a configuration. */
 function lineFields(
   panelVis: DataPanelSpec['vis'],

@@ -141,8 +141,8 @@ and bits, any prefix, each split by per second; time by base; `percent`; `percen
 `plain` together; a suffix by its text); among the visible left fields in field order the first
 dimension stays left, the unplaced fields of the second go right, and a third or later stays left with
 the header note "Some series use other units than their axis" (any side mixing dimensions). A field
-an override placed keeps its side. It sets log when the drawn range spans more than 3 decades and the
-axis is not stored. A series' own style never changes how the others are stacked, which axis they are on
+an override placed keeps its side. It sets a log left axis when what is drawn on its scale
+(never the right axis's series, #883) spans more than 3 decades and the axis is not stored. A series' own style never changes how the others are stacked, which axis they are on
 or how they look, and never puts two units into one percent stack: the sides are first those of the
 units alone. Then, with no field on the right, the unplaced fields that their own style takes out of the
 panel's percent stack, or into one, go right (those of the first one's dimension). With the right axis

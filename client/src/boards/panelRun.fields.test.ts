@@ -191,6 +191,28 @@ describe('unit:field-config panel plan', () => {
     expect(v.unitsNote).toBe(true);
   });
 
+  it('the automatic logarithmic axis counts the left axis’s values alone (#883)', () => {
+    const over: Override[] = [
+      { match: name('bars'), set: { unit: { id: 'bytes' } } },
+      { match: name('p99'), set: { unit: { id: 's' } } },
+    ];
+    const bars = S('bars', [100, 200, 300]);
+    const scales = (v: FrameView) => lineSpec(v).axes?.map((a) => [a.side, a.scale?.kind]);
+    // A latency far below the bars, on the right: the left axis stays linear.
+    const beside = frame(vis(over), [bars, S('p99', [0.01, 0.02, 0.03])]);
+    expect(scales(beside)).toEqual([
+      ['left', 'linear'],
+      ['right', 'linear'],
+    ]);
+    // The left values themselves, whatever is on the right; a hidden series is on the left scale.
+    const wide = frame(vis(over), [S('bars', [1, 200, 9000]), S('p99', [0, 1, 2])]);
+    expect(scales(wide)?.[0]).toEqual(['left', 'log']);
+    const hide: Override = { match: name('h'), set: { axisPlacement: 'hidden' } };
+    expect(scales(frame(vis([hide]), [bars, S('h', [0.01, 0.02, 0.03])]))).toEqual([
+      ['left', 'log'],
+    ]);
+  });
+
   it('sides: an explicit placement wins; a stored right axis keeps the sides', () => {
     const bits = { match: name('rx0'), set: { unit: { id: 'bits' } } };
     const series = [S('rx0'), S('tx0')];
