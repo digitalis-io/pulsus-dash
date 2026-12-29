@@ -69,10 +69,11 @@
   font-family: var(--font-mono);
 }
 
-.clear {
+.box .clear {
   flex: 0 0 auto;
   width: var(--space-6);
   height: var(--space-6);
+  min-height: 0;
 }
 
 .error {
