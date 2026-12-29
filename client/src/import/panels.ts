@@ -30,7 +30,7 @@ import { isLegendFormat } from '../vis/legendFormat';
 import { panelApplies } from '../vis/tileFields';
 import { importBoardList } from './boardList';
 import { fixedColourOf, nearColour } from './colours';
-import { importFieldConfig, type RefPlace } from './fieldConfig';
+import { coloursSome, importFieldConfig, type RefPlace } from './fieldConfig';
 import { clean, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { modernise, type Modern } from './legacy';
 import { sizesFor } from './lineStyle';
@@ -84,7 +84,7 @@ import {
   type SourceTypes,
 } from './sources';
 import { tablePlan } from './tables';
-import { fieldThresholds, type ThresholdResult } from './thresholds';
+import { fieldThresholds, oneColour, type ThresholdResult } from './thresholds';
 
 export interface PanelContext {
   readonly plans: VarPlans;
@@ -1212,13 +1212,24 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     const coloured = ['stat', 'gauge', 'bargauge'].includes(as);
     const mode = text(defaults, 'color', 'mode');
     const own1 = m.thresholds ?? null;
+    const uncoloured = text(raw, 'options', 'colorMode') === 'none';
+    const byStep = mode === '' || mode === 'thresholds';
+    /** The colour of its only step, where that is no state: one of its own, as a fixed one is. */
+    const step =
+      as === 'stat' && byStep && !uncoloured && own1 === null ? oneColour(defaults) : null;
+    const hueless = step !== null && nearColour(step) === 'none';
     // A stat's one colour without a hue: its figures are in the text's, and it has no ground here (T28-004).
-    const said = as === 'stat' ? fixedColourOf(own(defaults, 'color')) : null;
+    const said =
+      as !== 'stat'
+        ? null
+        : hueless && !coloursSome(rec(raw, 'fieldConfig'))
+          ? step
+          : fixedColourOf(own(defaults, 'color'));
     const plain = said !== null && nearColour(said) === 'none';
-    const paints = as !== 'stat' || (!plain && text(raw, 'options', 'colorMode') !== 'none');
+    const paints = as !== 'stat' || (!plain && !uncoloured);
     /** The steps that colour the tiles; there they aren't in force under a colour of its own. */
     const tileSteps: ThresholdResult | null =
-      coloured && paints && (mode === '' || mode === 'thresholds')
+      coloured && paints && byStep
         ? (own1 ?? fieldThresholds(defaults, false))
         : coloured
           ? own1
@@ -1232,6 +1243,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       {
         // A state wins here over a colour of its own; there the colour does.
         none: plain || tileSteps?.thresholds !== undefined,
+        step: hueless ? null : step,
         named: part.refs.every((r) => r.legendFormat !== undefined),
       },
     );
@@ -1271,7 +1283,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
         if (plain) {
           options.colourMode = 'none';
           if (text(raw, 'options', 'colorMode').startsWith('background'))
-            to.say('lineOption', { what: `color ${mode} ${said}` });
+            to.say('lineOption', { what: `color ${mode || 'thresholds'} ${said}` });
         }
         break;
       case 'gauge':
@@ -1327,7 +1339,9 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       if (table) to.say('tableRows');
     }
     if (tileSteps !== null) steps = tileSteps;
-    for (const code of steps.codes) to.say(code);
+    // The one step's colour is the panel's own now.
+    const kept = step !== null && field.vis.fields?.defaults?.colour !== undefined;
+    for (const code of steps.codes) if (!kept || code !== 'fixedColour') to.say(code);
     // Steps in percent are a share of each series' own limits there; here they are values, of the panel's.
     const shares = steps.codes.some((x) => x === 'thresholdsPercent' || x === 'thresholdsAssumed');
     const bounded = (field.vis.fields?.overrides ?? []).filter(

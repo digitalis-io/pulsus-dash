@@ -68,6 +68,11 @@ func (a access) role() string {
 	return ""
 }
 
+// versionHeader names the build's commit in every answer to a caller who is known (#423). The client is built from the
+// same commit, so a page that has been open since before an update sees that it is older. Nobody hears it before
+// sign-in, and it says no more than GET /version.
+const versionHeader = "X-Pulsus-Version"
+
 // guard registers routes on r and wraps each in authorise. It implements every method of chi.Router itself, so that
 // a new way to register a route doesn't compile until it is guarded here.
 type guard struct {
@@ -120,12 +125,16 @@ func (g *guard) authorise(route string, a access, h http.Handler) http.Handler {
 		return h
 	}
 	az := authz.Or(g.d.Authz)
+	commit := g.d.Build.Commit
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		rc := rcFrom(ctx)
 		if rc.Principal.ID == "" {
 			writeReqError(w, errSignedOut)
 			return
+		}
+		if commit != "" && commit != core.NoCommit {
+			w.Header().Set(versionHeader, commit)
 		}
 		if a.closed(rc.Actor) {
 			g.log(r, route, "x-token")

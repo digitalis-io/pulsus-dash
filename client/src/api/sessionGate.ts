@@ -67,10 +67,12 @@ export interface GateEvents {
   readonly onShut: (why: SessionEnd) => void;
   /** The page belongs to this user. */
   readonly onUser: (user: string) => void;
+  /** The commit of the server that answered; null when it didn't say. */
+  readonly onVersion?: (commit: string | null) => void;
 }
 
 export function createSessionGate(
-  { onShut, onUser }: GateEvents,
+  { onShut, onUser, onVersion }: GateEvents,
   send: (request: Request) => Promise<Response> = (r) => fetch(r),
 ): SessionGate {
   let user: string | null = null;
@@ -99,6 +101,7 @@ export function createSessionGate(
     });
     if (user !== null) copy.headers.set(USER_HEADER, user);
     const r = await send(copy);
+    onVersion?.(r.headers.get('X-Pulsus-Version'));
     return ended ? never : r;
   };
 

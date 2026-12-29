@@ -166,6 +166,53 @@ describe('thresholds keep the edge', () => {
     }
   });
 
+  it('percent of a span, in tenths: the value itself has the step’s state', () => {
+    for (const [min, max] of [
+      [0, 1],
+      [0, 100],
+      [0, 200],
+      [0, 500],
+      [-50, 50],
+    ] as const) {
+      for (let tenths = 0; tenths <= 1000; tenths++) {
+        const p = tenths / 10;
+        // As a person writes the number: 0.999, not what a product comes to.
+        const v = Number((min + ((max - min) * tenths) / 1000).toFixed(3));
+        const name = `${String(p)} % of ${String(min)}..${String(max)}`;
+        const rising = field(
+          [
+            [null, 'green'],
+            [p, 'red'],
+          ],
+          { min, max },
+          'percentage',
+        );
+        expect(at(rising, v), name).toBe('failing');
+        expect(at(rising, justBelow(v)), name).toBe('ok');
+        const falling = field(
+          [
+            [null, 'red'],
+            [p, 'green'],
+          ],
+          { min, max },
+          'percentage',
+        );
+        expect(at(falling, v), name).toBe('ok');
+        if (v !== 0) expect(at(falling, justBelow(v)), name).toBe('failing');
+      }
+    }
+    // A percent unit's own span.
+    const own = field(
+      [
+        [null, 'green'],
+        [55, 'red'],
+      ],
+      { unit: 'percent' },
+      'percentage',
+    );
+    expect(own.thresholds?.steps[0]?.value).toBe(55);
+  });
+
   it('percent of a span', () => {
     const steps: Step[] = [
       [null, 'green'],

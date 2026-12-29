@@ -146,11 +146,13 @@ its bars: only the decimals and the no-value text of all of them are carried. A 
 settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-value text and overrides are each said (`decimals`,
 `noValue`, `overrideDropped`, `overrideValues`).
 
-**Colours** (`colours.ts`, converter 11). A name, a hex or an `rgb()` text becomes the series colour that is nearest **in hue** (OKLab), in either theme;
+**Colours** (`colours.ts`, converter 10). A name, a hex or an `rgb()` text becomes the series colour that is nearest **in hue** (OKLab), in either theme;
 white, grey and black are none. A series' colour is an override; neighbours that only colour a name are joined (`joinColours`) into one anchored,
 escaped pattern for each of our colours, or several where 200 characters don't hold them. An old graph's colours by series name go before its overrides,
 which win in the source too. One colour for a whole panel is a stat's `defaults.colour`, and on a line, bar gauge, bar chart and pie an override of all numbers; a stat whose
-figures are in the text's colour has `colourMode: 'none'`. Said and not written: a colour without a hue, a scheme, a red, orange or yellow on a stat, and
+figures are in the text's colour has `colourMode: 'none'`. **One step** (converter 11): a stat coloured by thresholds of one step, in a colour that is no
+state, has that colour as a fixed one (`oneColour`), under all the rules here; one without a hue only where no override or mapping brings a colour or steps (`coloursSome`). An
+override with steps of its own takes the panel's one away. Where it isn't kept, `fixedColour` says so. Said and not written: a colour without a hue, a scheme, a red, orange or yellow on a stat, and
 every colour where thresholds are in force on tiles, bars or slices, since a state wins here. **What the source can paint in a state's colour never gets a
 colour here:** a field that an override puts back on thresholds or on a scale by value, one whose value mappings have a colour, in any order, and a red, orange or yellow
 that has no place here. Whatever may be such a field counts (`mayMeet`), the panel's one colour included, since no override here can take it back. Lost states are
@@ -158,7 +160,7 @@ that has no place here. Whatever may be such a field counts (`mayMeet`), the pan
 (`surelyCovers`). Names are joined only where ours are the source's: on a line, or with a legend name, and never a
 name in label form. Over 32 overrides the colours go first, the earliest of them first, with any earlier colour that would come out in their place
 (`cutOverrides`), so a series has its colour or none; that is `overridesCut` too. Several colours of the source that are
-one of ours are told apart (`apartColours`): the first keeps it, and each other takes the nearest one that no colour of the panel has. A red, orange or yellow takes only one that reads as
+one of ours are told apart (`apartColours`, converter 12): the first keeps it, and each other takes the nearest one that no colour of the panel has. A red, orange or yellow takes only one that reads as
 at least as bad, and any other colour none of those. Where none is left, or more overrides than 32 would come of it, they share one, said once for each panel (`coloursShared`).
 
 **The legend** (`options.ts`). A time chart's (`chartLegendOf`): the place, the values as `columns`, and `sort`; what a board has by default isn't
@@ -218,6 +220,8 @@ The source has a state from `v ≥ step` on. States that get worse with the valu
 get better become `below`, which here fires at `v ≤ value`. So each gets the largest double under its edge, and the label `< edge`: with "red,
 green from 1" the value 1 is healthy. An edge of 0 becomes −1e-9, approximated. If they do neither, they are kept only
 where no healthy value would get a state. An old graph's `gt` and `lt` are both strict.
+
+Steps in percent become values: `min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit (`share`), so that 55 % of 0 to 100 is 55, and 99.9 % of 0 to 1 is 0.999 and not a little over it.
 
 ### Queries
 

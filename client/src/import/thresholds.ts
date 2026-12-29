@@ -184,6 +184,14 @@ export function thresholdsOf(raw: readonly Band[], banded: boolean): ThresholdRe
   return { codes: ['thresholdsDropped'] };
 }
 
+/** `percent` of min to max, as a person writes the number: 99.9 % of 0 to 1 is 0.999, not a little over it. */
+function share(percent: number, min: number, max: number): number {
+  // To 15 digits of the larger limit: what is left of −50 + 49.1 has the error of the 50.
+  const places = 14 - Math.floor(Math.log10(Math.max(Math.abs(min), Math.abs(max))));
+  const v = min + (percent * (max - min)) / 100;
+  return Number(v.toFixed(Math.min(Math.max(places, 0), 100)));
+}
+
 /**
  * The thresholds of a field configuration's `defaults`. Percent steps need a span: min and max, or a percent
  * unit's own.
@@ -200,10 +208,10 @@ export function fieldThresholds(defaults: Rec, banded: boolean): ThresholdResult
     const max = number(defaults, 'max');
     const span = percentSpan(text(defaults, 'unit'));
     if (min !== null && max !== null && min < max) {
-      scale = (v) => min + (v / 100) * (max - min);
+      scale = (v) => share(v, min, max);
       codes.push('thresholdsPercent');
     } else if (span !== null) {
-      scale = (v) => (min ?? 0) + (v / 100) * ((max ?? span) - (min ?? 0));
+      scale = (v) => share(v, min ?? 0, max ?? span);
       codes.push('thresholdsAssumed');
     } else if (steps.length > 1) return { codes: ['thresholdsDropped'] };
   }
@@ -218,6 +226,13 @@ export function fieldThresholds(defaults: Rec, banded: boolean): ThresholdResult
   if (!trouble) return { codes: sure ? [] : ['fixedColour'] };
   if (!sure) codes.push('thresholdColours');
   return { ...got, codes: [...(got.thresholds === undefined ? [] : codes), ...got.codes] };
+}
+
+/** The colour of `defaults`' only step, when it stands for no state; null for a state, or more steps. */
+export function oneColour(defaults: Rec): string | null {
+  const [step, ...more] = list(rec(defaults, 'thresholds'), 'steps');
+  const colour = text(step, 'color');
+  return step === undefined || more.length > 0 || colourState(colour).sure ? null : colour;
 }
 
 /** The oldest form: `a,b` and three colours. */

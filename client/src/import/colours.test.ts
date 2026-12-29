@@ -538,6 +538,120 @@ describe('unit:import-colours', () => {
     }
   });
 
+  describe('a stat with one step', () => {
+    const step = (color: string) => ({
+      thresholds: { mode: 'absolute', steps: [{ value: null, color }] },
+    });
+    const stat = async (color: string, more: object = {}, options: object = {}) => {
+      const { overrides = [], ...defaults } = more as { overrides?: object[] };
+      return made({
+        type: 'stat',
+        options: { colorMode: 'value', ...options },
+        fieldConfig: { defaults: { ...step(color), ...defaults }, overrides },
+      });
+    };
+    const codes = (x: { notes: readonly Note[] }) => x.notes.map((n) => n.code);
+    const colour = (x: { vis: DataPanelSpec['vis'] }) => x.vis.fields?.defaults?.colour?.token;
+
+    it('in a colour that is no state: it is the panel’s one colour, and nothing is said', async () => {
+      for (const [color, token] of [
+        ['blue', 'series-1'],
+        ['purple', 'series-4'],
+        ['light-blue', 'series-1'],
+      ] as const)
+        for (const mode of [{}, { color: { mode: 'thresholds' } }]) {
+          const x = await stat(color, mode);
+          expect(colour(x), color).toBe(token);
+          expect(x.vis.options?.colourMode, color).not.toBe('none');
+          expect(x.vis.thresholds).toBeUndefined();
+          expect(codes(x), color).not.toContain('fixedColour');
+        }
+      const ground = await stat('blue', {}, { colorMode: 'background' });
+      expect([colour(ground), ground.vis.options?.colourMode]).toEqual(['series-1', 'background']);
+    });
+
+    it('without a hue: its figures are in the text’s colour, and a ground is said', async () => {
+      const x = await stat('white');
+      expect([x.vis.options?.colourMode, x.vis.fields]).toEqual(['none', undefined]);
+      expect(codes(x)).not.toContain('fixedColour');
+      expect(args(x.notes, 'lineOption')).toBeUndefined();
+      const ground = await stat('text', {}, { colorMode: 'background' });
+      expect(ground.vis.options?.colourMode).toBe('none');
+      expect(args(ground.notes, 'lineOption')).toEqual({ what: 'color thresholds text' });
+    });
+
+    it('a state stays what it is: green says nothing, red is said', async () => {
+      const green = await stat('green');
+      expect([green.vis.fields, green.vis.options?.colourMode === 'none']).toEqual([
+        undefined,
+        false,
+      ]);
+      expect(codes(green)).not.toContain('fixedColour');
+      const red = await stat('red');
+      expect(red.vis.fields).toBeUndefined();
+      expect(codes(red)).toContain('thresholdsConstant');
+    });
+
+    it('figures without a colour, two steps, or another kind: as before', async () => {
+      const none = await stat('blue', {}, { colorMode: 'none' });
+      expect([none.vis.fields, none.vis.options?.colourMode]).toEqual([undefined, 'none']);
+      const two = {
+        thresholds: {
+          mode: 'absolute',
+          steps: [
+            { value: null, color: 'blue' },
+            { value: 5, color: 'purple' },
+          ],
+        },
+      };
+      const x = await stat('blue', two);
+      expect(x.vis.fields).toBeUndefined();
+      expect(codes(x)).toContain('fixedColour');
+      const gauge = await made({ type: 'gauge', fieldConfig: { defaults: step('blue') } });
+      expect(gauge.vis.fields).toBeUndefined();
+      expect(codes(gauge)).toContain('fixedColour');
+    });
+
+    it('no colour where an override or a mapping brings one', async () => {
+      const red = { id: 'thresholds', value: RED };
+      const cases: [string, object][] = [
+        ['a mapped red', { mappings: [DOWN('0', 'red')] }],
+        [
+          'a mapped red of one',
+          { overrides: [byName('a', { id: 'mappings', value: [DOWN('0', 'red')] })] },
+        ],
+        ['steps of its own', { overrides: [byName('a', red)] }],
+        ['back on thresholds', { overrides: [byName('a', back, red)] }],
+        [
+          'the same, by an unknown matcher',
+          { overrides: [{ matcher: { id: 'byValue' }, properties: [back, red] }] },
+        ],
+        ['a red', { overrides: [byName('a', fixed('red'))] }],
+        [
+          'a scale by value',
+          { overrides: [byName('a', { id: 'color', value: { mode: 'continuous-GrYlRd' } })] },
+        ],
+      ];
+      for (const [name, more] of cases)
+        for (const color of ['blue', 'white']) {
+          const x = await stat(color, more);
+          expect(colour(x), `${color}, ${name}`).toBeUndefined();
+          expect(x.vis.options?.colourMode, `${color}, ${name}`).not.toBe('none');
+          expect(codes(x), `${color}, ${name}`).toContain('fixedColour');
+        }
+      // Another colour of one series goes over the panel's.
+      const own1 = await stat('blue', { overrides: [byName('a', fixed('green'))] });
+      expect(own1.vis.fields).toEqual({
+        defaults: { colour: { mode: 'fixed', token: 'series-1' } },
+        overrides: [own('a', 3)],
+      });
+      // A unit of one series is no colour.
+      const unit = { overrides: [byName('a', { id: 'unit', value: 'bytes' })] };
+      expect(colour(await stat('blue', unit))).toBe('series-1');
+      expect((await stat('white', unit)).vis.options?.colourMode).toBe('none');
+    });
+  });
+
   it('bars that are rows of a table: no one colour over states, mappings or another colour', async () => {
     const rows = (...properties: object[]) =>
       made({
