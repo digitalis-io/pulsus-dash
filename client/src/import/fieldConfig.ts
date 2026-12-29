@@ -241,6 +241,8 @@ const count = (xs: readonly string[]): string =>
 export interface Colouring {
   /** Its thresholds colour the tiles here, or its figures have the text's colour: no colour of its own would show. */
   readonly none: boolean;
+  /** The colour of its only step, where that is no state: it stands for one of the panel's own. */
+  readonly step?: string | null;
   /** Its series have the names here that they have in the source, so names can be joined into a pattern. */
   readonly named: boolean;
 }
@@ -253,6 +255,17 @@ function givesStates(defaults: Rec): boolean {
   const got = fieldThresholds(defaults, false);
   return got.thresholds !== undefined || got.codes.some((c) => c !== 'fixedColour');
 }
+
+/** Whether an override or a mapping of `source` can give a value a colour or a state of its own. */
+export const coloursSome = (source: unknown): boolean =>
+  mapsColour(list(source, 'defaults', 'mappings')) ||
+  list(source, 'overrides').some((o) => {
+    const props = list(o, 'properties');
+    return (
+      props.some((p) => ['color', 'thresholds'].includes(text(p, 'id'))) ||
+      mapsColour(mappingsIn(props) ?? [])
+    );
+  });
 
 /** Whether an override's properties colour its fields by thresholds that give a state, where the panel's don't. */
 function backOnStates(
@@ -330,6 +343,15 @@ function importOverrides(
       } else if (unknown) clear(() => true);
       if (unknown) values.push('color');
     }
+    // Steps of its own go before the panel's one step, which is read as a colour: `lost` says them.
+    if (
+      reads[0] !== undefined &&
+      all !== null &&
+      typeof colouring.step === 'string' &&
+      ['', 'thresholds'].includes(text(colour, 'mode')) &&
+      props.some((p) => text(p, 'id') === 'thresholds')
+    )
+      reads[0] = uncoloured(reads[0]);
     const own1 = mappingsIn(props);
     if (own1 !== null) {
       const same = JSON.stringify(match);
@@ -496,7 +518,7 @@ export function importFieldConfig(
     else first.push({ match: NUMBERS, set: { displayName: t } });
   }
   const mode = text(d, 'color', 'mode');
-  const fixed = fixedColourOf(own(d, 'color'));
+  const fixed = colouring.step ?? fixedColourOf(own(d, 'color'));
   const kindTakes = FIELD_KIND_PROPS[kind];
   const xs = list(source, 'overrides');
   // Every bar that is a row of a table has the one colour as well, unless a column has colours of another kind.

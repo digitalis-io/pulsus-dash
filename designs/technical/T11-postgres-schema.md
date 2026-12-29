@@ -1639,9 +1639,14 @@ The web client may be older than the server. For a board, it MUST take a member 
 of a member with a list of values (a kind of panel or of variable, an option, a state, a unit), for a newer version's. A wrong type, a number out
 of its limits or a text too long is none. The rules themselves say which lists they ask (`boards/listed.ts`), so there is no second list to keep.
 For such a board the client writes nothing and draws what its own rules allow of each panel: without the setting, and with a note; a threshold's
-state that it doesn't know, or a value mapping's, is Unknown, and nothing that is left out makes a bad value a good one; a panel of an unknown kind, language or query, and what uses a variable that it doesn't
+state that it doesn't know, or a value mapping's, is Unknown, and nothing that is left out makes a bad value a good one. **A cut panel MUST judge nothing** (#423): where a key that it doesn't know was
+taken out anywhere in a panel, or anything of its fields or thresholds, or where the panel's unit is one that it doesn't know, the panel has no thresholds, no mappings and no colour of a field; the figures stay. Lines and bars over time keep
+theirs. A setting that gives values a state is released only after the clients that do this. A panel of an unknown kind, language or query, and what uses a variable that it doesn't
 understand, says so instead (`unit:board-newer-values`). On any board, a panel that throws while it is drawn MUST NOT take the board with it: it
 says so in its place, and is tried again with its next data (`unit:panel-boundary`).
+
+An open page SHOULD hear of an update: the server names its commit to callers who are known ([T18](T18-security.md) T18-002), and a page of another commit offers to reload, once only other
+commits have answered for 2 minutes, until only its own have for as long. It MUST NOT reload by itself, nor say so when either side doesn't know its commit (`unit:another-version`, `unit:updated-hint`).
 
 ### 4.9 Config-as-code: YAML, Git sync, Terraform
 
@@ -2615,3 +2620,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.44-rc | 2026-12-15 | #703 part 1 (migration 37, [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md)): §4.6 the owner groups' `effective_ref` and `routing_entity_key`, `nflog_lineages.superseded_at`, the gated rows' `lineage_id`, `gate_due_at` and `gate_expires_at`, the members' `lineage_id`, the roll-barrier trigger, the in-use check of `@owner:` groups, no outcome for a superseded job, the retention of a superseded lineage, three follow-up indexes |
 | 1.41-rc | 2026-12-14 | #695 part 1 (migration 34): §4.5 `incidents.acked_at`, `acked_by`, `unacked_at`, `resolved_by`; the resolve guard on `incidents` and `incident_alerts`; the incident feed's NOTIFY triggers; the grouper's reopen clears the ack; the follow-up index `incident_alerts_member_active` |
 | 1.67-rc | 2026-12-28 | #888: T11-016 an unknown value of a known member is a newer board's too, from board spec v40 on |
+| 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |

@@ -1,4 +1,5 @@
 /** "About Pulsus Dash": version, build, the server version (when the BFF reports one) and licence. */
+import { COMMIT } from '../app/serverVersion';
 import { t } from '../i18n/t';
 import { Button } from '../kit/Button';
 import { ModalDialog } from '../kit/Dialog';
@@ -29,9 +30,7 @@ export function AboutDialog({
           {t('about.serverVersion', { version: serverVersion })}
         </p>
       )}
-      <p className={cx(styles['aboutLine'])}>
-        {t('about.build', { sha: buildId(import.meta.env.VITE_GIT_SHA) })}
-      </p>
+      <p className={cx(styles['aboutLine'])}>{t('about.build', { sha: buildId(COMMIT) })}</p>
       <p className={cx(styles['aboutLine'])}>{t('about.licence')}</p>
       <div className={cx(styles['aboutActions'])}>
         <Button

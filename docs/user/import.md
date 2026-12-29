@@ -171,7 +171,8 @@ The most common reasons for "approximated", and what to do:
 Alert rules, permissions, snapshots, links and annotation queries of the board. Queries in SQL and of traces and profiles become
 text panels. Colours of single series come along as the nearest of the eight series
 colours ([A colour of its own](boards.md#a-colour-of-its-own)). The source has more colours than that: when several of them are one of ours, the report says how many and which.
-White, grey and black are not carried over. Where single series are coloured by thresholds
+White, grey and black are not carried over. A single-value panel with one threshold colour only, such as always blue, has that colour as
+its own; in white or grey its figure has the text's colour. If single series or mapped values have colours of their own there, it gets none, or only theirs. Where single series are coloured by thresholds
 and the rest of the panel isn't, those states are lost, and the panel counts as approximated. A series whose values are mapped to colours, such as 0 to a red "DOWN", gets
 no colour of its own, so it never looks healthy when the source says it isn't.
 
