@@ -138,7 +138,7 @@ describe('picker copy link', () => {
     let now = T;
     const clock = createClock(() => now);
     const writeText = vi.fn<(s: string) => Promise<void>>(() => Promise.resolve());
-    const { user } = renderApp('/t/demo/explore/metrics?from=now-1h&to=now&refresh=off', { clock });
+    const { user } = renderApp('/t/demo/query/promql?from=now-1h&to=now&refresh=off', { clock });
     stubClipboard(writeText); // after userEvent.setup(), which installs its own clipboard
     await screen.findByText(/^Showing 19 Nov 2026, 12:03:00 – 13:03:00/);
     now = T + 600_000; // the wall clock moves on; the anchor does not
@@ -165,7 +165,7 @@ describe('picker copy link', () => {
     });
     const input = share as HTMLInputElement;
     expect(input.value).toBe(
-      `${location.origin}/t/demo/explore/metrics?from=${enc('2026-11-19T12:03:00.000Z')}&to=${enc('2026-11-19T13:03:00.000Z')}&refresh=off`,
+      `${location.origin}/t/demo/query/promql?from=${enc('2026-11-19T12:03:00.000Z')}&to=${enc('2026-11-19T13:03:00.000Z')}&refresh=off`,
     );
     expect(input.selectionStart).toBe(0);
     expect(input.selectionEnd).toBe(input.value.length);
@@ -260,7 +260,7 @@ describe('calendar across DST', () => {
 // unit:time-zone-select (#294): the session's zone, in the URL's `tz`.
 describe('time zone', () => {
   it('UTC for the session, then the browser zone again', async () => {
-    const url = `/t/demo/explore/metrics?from=${enc('2026-11-18T09:00:00.000Z')}&to=${enc('2026-11-18T10:00:00.000Z')}`;
+    const url = `/t/demo/query/promql?from=${enc('2026-11-18T09:00:00.000Z')}&to=${enc('2026-11-18T10:00:00.000Z')}`;
     const { router, user } = renderApp(url);
     let dialog = await openPicker(user);
     await user.click(await within(dialog).findByRole('button', { name: /Time zone$/ }));

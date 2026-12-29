@@ -408,7 +408,7 @@ only from the elevation tokens (VL-004)`. Visualisations never have shadows.
 
 A visual change is shown to the owner before merge as before and after screenshots, kept out of the
 repository: Chromium at 1440 × 900 on the stub build with the suite's fixed time, of the boards
-list, board b-1 (view and Edit), Explore Metrics and Logs with a result, the New board dialog and
+list, board b-1 (view and Edit), Query PromQL and LogQL with a result, the New board dialog and
 the user menu open, each in dark and light (14 per set), once from the base build and once from the
 branch build. Part 1's set was `shots`; Part 2a's is `shots-2` (`before` and `after`), captured the
 same way. Only the committed goldens hold images.

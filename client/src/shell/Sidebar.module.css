@@ -259,6 +259,16 @@
   text-overflow: ellipsis;
 }
 
+.note {
+  margin-left: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.link[aria-current='page'] .note {
+  color: inherit;
+}
+
 .star {
   display: inline-flex;
   align-items: center;

@@ -78,7 +78,7 @@ func TestDocumentHeaders(t *testing.T) {
 // H2
 func TestDeepLinkFallback(t *testing.T) {
 	h := assetHandler(t)
-	for _, p := range []string{"/t/demo/boards", "/t/demo/explore/logs?from=now-6h"} {
+	for _, p := range []string{"/t/demo/boards", "/t/demo/query/logql?from=now-6h"} {
 		t.Run(p, func(t *testing.T) {
 			wantDocument(t, do(h, http.MethodGet, p, "Accept", "text/html"), true)
 		})

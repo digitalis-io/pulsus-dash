@@ -45,7 +45,7 @@ function Basic(): JSX.Element {
         columns: [
           {
             field: 'instance',
-            cell: { type: 'link', url: '/t/demo/explore?q=up{instance="${instance}"}' },
+            cell: { type: 'link', url: '/t/demo/query/promql?q=up{instance="${instance}"}' },
           },
           { field: 'Value #A', cell: { type: 'colorText' } },
           { field: 'Value #B' },

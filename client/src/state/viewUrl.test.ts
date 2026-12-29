@@ -42,7 +42,7 @@ describe('unit:url-codec copy link', () => {
   const v: ViewUrl = { route: metrics, context: { from: 'now-1h', to: 'now', refresh: 'off' } };
   it('pins relative times to the anchor unless kept relative', () => {
     expect(buildShareUrl('http://x', v, { keepRelative: false, anchorMs: T, timeZone: TZ })).toBe(
-      'http://x/t/demo/explore/metrics?from=2026-11-19T12%3A03%3A00.000Z&to=2026-11-19T13%3A03%3A00.000Z&refresh=off',
+      'http://x/t/demo/query/promql?from=2026-11-19T12%3A03%3A00.000Z&to=2026-11-19T13%3A03%3A00.000Z&refresh=off',
     );
     expect(
       buildShareUrl('http://x', v, { keepRelative: true, anchorMs: T, timeZone: TZ }),

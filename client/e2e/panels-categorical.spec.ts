@@ -299,7 +299,7 @@ test.describe('panels-categorical (fake)', () => {
       .getByRole('dialog')
       .getByRole('button', { name: /^Narrow/ })
       .click();
-    await expect(page).toHaveURL(/\/t\/demo\/explore\/metrics\?/);
+    await expect(page).toHaveURL(/\/t\/demo\/query\/promql\?/);
     const s = new URL(page.url()).searchParams;
     expect(s.get('q')).toBe('bars_trunc');
     expect(s.get('vis')).toBe('barchart');

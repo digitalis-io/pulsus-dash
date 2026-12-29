@@ -29,9 +29,9 @@ export function routePath(route: AppRoute): string {
     case 'board':
       return `${base}/board/${route.uid}`;
     case 'exploreMetrics':
-      return `${base}/explore/metrics`;
+      return `${base}/query/promql`;
     case 'exploreLogs':
-      return `${base}/explore/logs`;
+      return `${base}/query/logql`;
     case 'admin':
       return `${base}/admin`;
   }
@@ -52,9 +52,9 @@ function parseRoute(path: string): AppRoute | null {
   switch (rest) {
     case 'boards':
       return { page: 'boards', tenant };
-    case 'explore/metrics':
+    case 'query/promql':
       return { page: 'exploreMetrics', tenant };
-    case 'explore/logs':
+    case 'query/logql':
       return { page: 'exploreLogs', tenant };
     case 'admin':
       return { page: 'admin', tenant };

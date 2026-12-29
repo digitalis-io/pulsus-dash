@@ -350,9 +350,9 @@ tooltip), or **Never**. During an upgrade a server of the previous version shows
 **—**. Rule titles in the list are masked by the organisation's redaction policy, like the
 history.
 
-From Explore, **Create alert** (beside Run) opens a new rule with the query you ran as query A,
-with the rate chip's choice (rate off is kept) and Explore's label filters. **Create alert** in the
-Inspector of an Explore chart does the same and also carries the point you inspected: the
+From Query › PromQL or LogQL, **Create alert** (beside Run) opens a new rule with the query you ran as query A,
+with the rate chip's choice (rate off is kept) and the page's label filters. **Create alert** in the
+Inspector of such a chart does the same and also carries the point you inspected: the
 threshold (just above the largest value that series shows), its `entity_id` as an **Entity** chip
 and **Only this series**, unchecked, which adds the series' labels to the filters. The window is
 the one you were looking at. Nothing of the query goes into the address: it is handed over once,
@@ -397,7 +397,7 @@ nothing is downloaded. **Import**, after it, reads such a file back ([importing 
 
 | Card | What it holds |
 |---|---|
-| Queries | The tenant the rule queries (the default is the organisation's first; a rule without one stays portable), the data language (PromQL or LogQL) and refs A to D: queries in the same editors as Explore, and expressions over them such as `A / B`. A query runs on Run, Mod+Enter, Shift+Enter or when you leave it; an expression on Enter or when you leave it. **Rate off** sends a bare counter as written. A query with a **Data interval** shows it with **Remove**: how often its data arrives, so its rates span at least four of it ([data interval](#data-interval)) |
+| Queries | The tenant the rule queries (the default is the organisation's first; a rule without one stays portable), the data language (PromQL or LogQL) and refs A to D: queries in the same editors as under Query, and expressions over them such as `A / B`. A query runs on Run, Mod+Enter, Shift+Enter or when you leave it; an expression on Enter or when you leave it. **Rate off** sends a bare counter as written. A query with a **Data interval** shows it with **Remove**: how often its data arrives, so its rates span at least four of it ([data interval](#data-interval)) |
 | Condition | **Threshold**, **Range**, **Change**, **No data** or **SLO burn** (Anomaly is shown, disabled, with why). When ‹query› ‹comparison› ‹value› (the query is A until you choose another; removing it falls back to the first query), then **For**, **Keep firing for** and **Interval** (at least 30 s). The No data and Error policies (No data does not apply to a No data condition) and **Hold while flapping**. The strip across the top is the severity's colour |
 | Details | Title, owner team (remembered in this browser) and severity SEV1 to SEV4 |
 | Labels & annotations | Labels route and group notifications; the Summary, Description and Runbook URL annotations, and any of your own. Empty rows are not saved |
@@ -2132,7 +2132,7 @@ lines, the firing tint and the problem series ([on the chart](#on-the-chart)).
 **Which alerts a chart marks.** Those of the rules that are **linked to that panel** and that you may read: a rule
 that was made on the panel or pinned to it. A rule that only asks the same query isn't marked on a board, so a chart
 without a mark doesn't say that nothing alerted. [The History page](#the-history-page) has every alert, and
-[Explore](#alerts-in-explore) marks the rules that ask the query on screen. To have a rule on a panel, pin it there.
+[Query](#alerts-in-query) marks the rules that ask the query on screen. To have a rule on a panel, pin it there.
 
 A panel whose chart has a time axis draws its linked rules on it, apart from the panel's own display thresholds
 (which stay dashed). Nothing is drawn while
@@ -2187,9 +2187,9 @@ the board is in **Edit** mode; full screen shows the same as the panel.
   returns to the same span); at a pending or unknown span it opens the rules at that rule. **Esc** clears. A screen reader reads each span, for example "checkout
   p99, Firing, since 12:40, 3 firing".
 
-## Alerts in Explore
+## Alerts in Query
 
-Explore draws the alert rules that cover the query it shows (#647, ALR-040), as a board panel draws
+The PromQL and LogQL pages draw the alert rules that cover the query they show (#647, ALR-040), as a board panel draws
 its linked rules ([on the chart](#on-the-chart)), on a line, bars, a heatmap and a state timeline: each what its kind
 shows there. Under a line, ⚠ stands before each problem series in the table. A bar chart by category and a pie have the badge
 and its list without marks; a stat shows neither.
@@ -2198,16 +2198,16 @@ and its list without marks; a stat shows neither.
   query: the same language and exactly the same text, byte for byte. The rule must query the tenant
   you are in; a rule without a tenant queries the organisation's first tenant. Every covered rule
   you may read is shown, however many; rules you may not read never are. Nothing compares
-  variables (`{service="$service"}` does not cover `{service="checkout"}`, so **Open in Explore**
+  variables (`{service="$service"}` does not cover `{service="checkout"}`, so **Open in Query**
   from a board panel with variables shows no rule), the rate chip, or label filters, and an
-  expression such as `A / B` is never Explore's query.
+  expression such as `A / B` is never the page's query.
 - **The line or the note.** The alert line is drawn only when the rule's threshold compares the
   query you see. When it compares another of the rule's queries (an error ratio `C = A / B` whose A
   you are looking at), the rule keeps its lane, tint and marks but draws no line, and its lane and
   list row say **Threshold on query C** (or **Threshold on another query of this rule**). No query
   text of the rule is shown.
-- **The badge and the list.** The badge sits in the Result toolbar after **Rank by** (on Explore ›
-  Logs, in a row above a metric chart). Pressing it lists the covering rules: state, title,
+- **The badge and the list.** The badge sits in the Result toolbar after **Rank by** (on Query ›
+  LogQL, in a row above a metric chart). Pressing it lists the covering rules: state, title,
   severity, condition chip in the chart's unit, **Matches ref B** when your query is the rule's B
   rather than its A, the note above, **Open rule** and **History**. A lane span or a mark opens its alert, as on a board; a chart chip opens the list at
   its rule; **Esc** closes it and returns to where you were.
@@ -2544,9 +2544,9 @@ here.
 | Anomaly conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
 | Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
 | The alert lines, lanes, ⚠/✓ marks and firing tint on line and bars panels, the lanes and marks on heatmaps and state timelines, the problem series on line panels, the alert line on bar charts | available ([on the chart](#on-the-chart)) |
-| The same in Explore | available ([alerts in Explore](#alerts-in-explore)) |
+| The same in Query | available ([alerts in Query](#alerts-in-query)) |
 | The same in 3D | coming |
-| Authoring on the chart: Add alert, Create alert from the Inspector (boards and Explore), Promote thresholds, Edit in the panel's window | available ([making an alert on a panel](#making-an-alert-on-a-panel)) |
+| Authoring on the chart: Add alert, Create alert from the Inspector (boards and Query), Promote thresholds, Edit in the panel's window | available ([making an alert on a panel](#making-an-alert-on-a-panel)) |
 | The backtest on the chart, the threshold handle, lanes, the rule switcher, drag to create, and the Re-sync figures | available ([the backtest on the chart](#the-backtest-on-the-chart)) |
 | Drift, Compare and Re-sync on the chart | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | Rules list and the standalone rule editor: conditions, preview at the rule's step, labels, annotations, notifications, pin and detach | available ([writing a rule in the app](#writing-a-rule-in-the-app)) |

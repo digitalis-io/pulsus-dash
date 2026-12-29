@@ -20,7 +20,7 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [getReadyz](../../api/openapi.yaml#L12) | `GET /readyz` | Whether the server can serve: its database and schema | public | not needed |
 | [getVersion](../../api/openapi.yaml#L22) | `GET /api/dash/v1/version` | The server's version and commit | any | yes |
 | [getBootstrap](../../api/openapi.yaml#L32) | `GET /api/dash/v1/bootstrap` | Who you are and what you may do; the organisation and its tenants | any | yes |
-| [getDatasourceCheck](../../api/openapi.yaml#L2066) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
+| [getDatasourceCheck](../../api/openapi.yaml#L2065) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
 
 ## Sign-in and users
 
@@ -55,16 +55,16 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 
 | Operation | Request | What it does | Role | Token |
 |---|---|---|---|---|
-| [postPromqlRange](../../api/openapi.yaml#L1869) | `POST /api/dash/v1/query/promql/range` | Query metrics over a time range | viewer | yes |
-| [postPromqlInstant](../../api/openapi.yaml#L1893) | `POST /api/dash/v1/query/promql/instant` | Query metrics at one moment | viewer | yes |
-| [getPromLabels](../../api/openapi.yaml#L1918) | `GET /api/dash/v1/prom/labels` | List the label names of metrics | viewer | yes |
-| [getPromLabelValues](../../api/openapi.yaml#L1934) | `GET /api/dash/v1/prom/label/{name}/values` | List the values of a metric label; of `__name__`, the metrics | viewer | yes |
-| [getPromSeries](../../api/openapi.yaml#L1951) | `GET /api/dash/v1/prom/series` | List the series that match a selector | viewer | yes |
-| [getPromMetadata](../../api/openapi.yaml#L1967) | `GET /api/dash/v1/prom/metadata` | The type and help text of metrics | viewer | yes |
-| [postLogqlRange](../../api/openapi.yaml#L1981) | `POST /api/dash/v1/query/logql/range` | Read log lines, or a metric computed from them | viewer | yes |
-| [getLogsLabels](../../api/openapi.yaml#L2017) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
-| [getLogsLabelValues](../../api/openapi.yaml#L2033) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
-| [getLogsSeries](../../api/openapi.yaml#L2050) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
+| [postPromqlRange](../../api/openapi.yaml#L1868) | `POST /api/dash/v1/query/promql/range` | Query metrics over a time range | viewer | yes |
+| [postPromqlInstant](../../api/openapi.yaml#L1892) | `POST /api/dash/v1/query/promql/instant` | Query metrics at one moment | viewer | yes |
+| [getPromLabels](../../api/openapi.yaml#L1917) | `GET /api/dash/v1/prom/labels` | List the label names of metrics | viewer | yes |
+| [getPromLabelValues](../../api/openapi.yaml#L1933) | `GET /api/dash/v1/prom/label/{name}/values` | List the values of a metric label; of `__name__`, the metrics | viewer | yes |
+| [getPromSeries](../../api/openapi.yaml#L1950) | `GET /api/dash/v1/prom/series` | List the series that match a selector | viewer | yes |
+| [getPromMetadata](../../api/openapi.yaml#L1966) | `GET /api/dash/v1/prom/metadata` | The type and help text of metrics | viewer | yes |
+| [postLogqlRange](../../api/openapi.yaml#L1980) | `POST /api/dash/v1/query/logql/range` | Read log lines, or a metric computed from them | viewer | yes |
+| [getLogsLabels](../../api/openapi.yaml#L2016) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
+| [getLogsLabelValues](../../api/openapi.yaml#L2032) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
+| [getLogsSeries](../../api/openapi.yaml#L2049) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
 
 ## Boards and folders
 
@@ -147,9 +147,9 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [deleteNotificationTemplate](../../api/openapi.yaml#L1766) | `DELETE /api/dash/v1/alerting/notification-templates/{name}` | Delete a message template | admin | yes |
 | [getNotificationPolicy](../../api/openapi.yaml#L1783) | `GET /api/dash/v1/alerting/notification-policy` | Read the notification policy: which alerts go where | editor | yes |
 | [putNotificationPolicy](../../api/openapi.yaml#L1792) | `PUT /api/dash/v1/alerting/notification-policy` | Save the notification policy | admin | yes |
-| [importNotificationPolicy](../../api/openapi.yaml#L1810) | `POST /api/dash/v1/alerting/notification-policy/import` | Import a notification policy from YAML | admin | yes |
-| [exportNotificationPolicy](../../api/openapi.yaml#L1830) | `GET /api/dash/v1/alerting/notification-policy/export` | Export the notification policy as YAML | editor | yes |
-| [simulateRouting](../../api/openapi.yaml#L1843) | `POST /api/dash/v1/alerting/routing/simulate` | Where an alert with given labels would go | editor | yes |
+| [importNotificationPolicy](../../api/openapi.yaml#L1809) | `POST /api/dash/v1/alerting/notification-policy/import` | Import a notification policy from YAML | admin | yes |
+| [exportNotificationPolicy](../../api/openapi.yaml#L1829) | `GET /api/dash/v1/alerting/notification-policy/export` | Export the notification policy as YAML | editor | yes |
+| [simulateRouting](../../api/openapi.yaml#L1842) | `POST /api/dash/v1/alerting/routing/simulate` | Where an alert with given labels would go | editor | yes |
 
 ## Masking and retention
 
@@ -190,11 +190,11 @@ This is how things are today, not a promise about the operations above.
 | [getAlertEventSeries](../../api/openapi.yaml#L1380) | `GET /api/dash/v1/alerting/events/{rule}/{instance}/{at}/series` | The data behind one alert event | viewer | yes |
 | [openAlertFeed](../../api/openapi.yaml#L1531) | `GET /api/dash/v1/alerting/feed` | Alerts as they change, over a WebSocket | viewer | yes |
 | [getBoardAlertOverlays](../../api/openapi.yaml#L1590) | `GET /api/dash/v1/alerting/boards/{uid}/overlays` | The alerts that a board draws on its panels | viewer | yes |
-| [getExploreAlertOverlays](../../api/openapi.yaml#L1608) | `GET /api/dash/v1/alerting/explore/overlays` | The alerts that Explore draws on its chart | viewer | yes |
+| [getExploreAlertOverlays](../../api/openapi.yaml#L1608) | `GET /api/dash/v1/alerting/explore/overlays` | The alerts that a query page draws on its chart | viewer | yes |
 | [openAlertLink](../../api/openapi.yaml#L1661) | `GET /a/{uid}/{fp}/{win}` | Follow the short link of a push message | viewer | yes |
 | [previewAlertNotification](../../api/openapi.yaml#L1677) | `POST /api/dash/v1/alerting/preview` | What messages a rule would send | editor | yes |
 | [previewTemplates](../../api/openapi.yaml#L1692) | `POST /api/dash/v1/alerting/templates/preview` | Try message templates on a sample alert | admin | yes |
-| [routingDestinations](../../api/openapi.yaml#L1856) | `POST /api/dash/v1/alerting/routing/destinations` | Where the alerts of given rules go | editor | yes |
-| [postVariableValues](../../api/openapi.yaml#L1905) | `POST /api/dash/v1/variables/values` | The values of a board's variable | viewer | yes |
-| [postLogqlVolume](../../api/openapi.yaml#L1993) | `POST /api/dash/v1/query/logql/volume` | How many log lines there are, by level | viewer | yes |
-| [postLogqlPatterns](../../api/openapi.yaml#L2005) | `POST /api/dash/v1/query/logql/patterns` | Recurring patterns in log lines, and what changed | viewer | yes |
+| [routingDestinations](../../api/openapi.yaml#L1855) | `POST /api/dash/v1/alerting/routing/destinations` | Where the alerts of given rules go | editor | yes |
+| [postVariableValues](../../api/openapi.yaml#L1904) | `POST /api/dash/v1/variables/values` | The values of a board's variable | viewer | yes |
+| [postLogqlVolume](../../api/openapi.yaml#L1992) | `POST /api/dash/v1/query/logql/volume` | How many log lines there are, by level | viewer | yes |
+| [postLogqlPatterns](../../api/openapi.yaml#L2004) | `POST /api/dash/v1/query/logql/patterns` | Recurring patterns in log lines, and what changed | viewer | yes |

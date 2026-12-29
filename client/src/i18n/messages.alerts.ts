@@ -17,7 +17,7 @@ export const alertsMessages = {
   'alerts.rules.drifted': 'Drifted {n}',
   'alerts.rules.new': 'New rule',
   'alerts.rules.empty': 'No rules yet',
-  'alerts.rules.emptyBody': 'Write a rule from a query, or create one from a chart in Explore.',
+  'alerts.rules.emptyBody': 'Write a rule from a query, or create one from a chart under Query.',
   'alerts.rules.none': 'No rule matches',
   'alerts.rules.failed': 'The rules could not be read',
   'alerts.rules.retry': 'Retry',

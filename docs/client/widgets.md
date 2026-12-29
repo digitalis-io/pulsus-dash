@@ -86,7 +86,7 @@ panel as it was before widgets). Both keep `PanelFrame`'s props, its `memo` and 
   <WidgetBody>: text → TextBody (named by the <h3>); a PENDING_WIDGETS kind → EmptyState "This widget isn't available in this version yet."
 ```
 
-A widget has no run, viewport tracking, `ChartFrame`, Inspector, Open in Explore, Copy query or
+A widget has no run, viewport tracking, `ChartFrame`, Inspector, Open in Query, Copy query or
 Full screen (T24-002). In Edit mode its header is the drag handle and Move or resize works as for
 any panel; Duplicate and Remove are the panel menu's ([the panel menu](boards.md#the-panel-menu)).
 A selected widget never opens the panel editor: `BoardPage` opens that only for a data panel. A

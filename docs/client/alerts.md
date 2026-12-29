@@ -902,11 +902,11 @@ anchored at the chip or timeline that opened it, and full screen stays open. `Al
 focuses that rule's row (`tabIndex=-1`) a frame after the dialog's own first focus. Closing the
 list puts focus back on the opener; the timeline keeps its active option.
 
-## Alerts in Explore (#647)
+## Alerts in Query (#647)
 
 Explore shows the rules covering the query on screen (ALR-040): the badge and list in the Result
 toolbar, and on a chart with a time axis (`marksTime`) the board panel's alert layer and underlay. How to use it is in
-[Alerting](../user/alerting.md#alerts-in-explore); the route is the
+[Alerting](../user/alerting.md#alerts-in-query); the route is the
 [Explore overlay read](../server/alert-history-api.md#explore-overlay-read). Designs: ALR-040 in
 [07 Alerting](../../designs/product/07-alerting.md); T16-032 and T16-035 in
 [T16](../../designs/technical/T16-alert-evaluator.md); T27-013 and T27-009 (c) in

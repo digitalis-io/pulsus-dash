@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" role="img" aria-labelledby="t d">
 <title id="t">Application layout: board with sidebar and page header</title>
-<desc id="d">The conventional application layout of decision D9. A 240 px left navigation sidebar lists Boards (current), Explore with Metrics and Logs, and Admin, and collapses to a 56 px icon rail. A 56 px page header shows the breadcrumb Boards, Payments overview on the left and, on the right, the command palette entry, the time range picker set to Last 1 hour with the UTC time zone, the refresh control set to 30 s, and the user menu. The board below has 24 px padding and 16 px gaps on a 12-column grid: four stat panels (requests, error rate failing, p99 latency degraded, Apdex), a POST /pay p99 latency time series with the 12:19 config change marker, a psp-api call-duration heatmap with a 2.0 s ceiling, a log volume chart stacked by level, and a log stream. Callouts: 1 sidebar, 2 page title, 3 time range and refresh, 4 user menu, 5 board grid spacing.</desc>
+<desc id="d">The conventional application layout of decision D9. A 240 px left navigation sidebar lists Boards (current), Query with PromQL and LogQL, and Admin, and collapses to a 56 px icon rail. A 56 px page header shows the breadcrumb Boards, Payments overview on the left and, on the right, the command palette entry, the time range picker set to Last 1 hour with the UTC time zone, the refresh control set to 30 s, and the user menu. The board below has 24 px padding and 16 px gaps on a 12-column grid: four stat panels (requests, error rate failing, p99 latency degraded, Apdex), a POST /pay p99 latency time series with the 12:19 config change marker, a psp-api call-duration heatmap with a 2.0 s ceiling, a log volume chart stacked by level, and a log stream. Callouts: 1 sidebar, 2 page title, 3 time range and refresh, 4 user menu, 5 board grid spacing.</desc>
 <defs>
 <style>
 text{font-family:Inter, system-ui, sans-serif;font-variant-numeric:tabular-nums;fill:#E6E8EB}
@@ -25,9 +25,9 @@ text{font-family:Inter, system-ui, sans-serif;font-variant-numeric:tabular-nums;
 <text x="28" y="88" class="s13 ac">▦</text>
 <text x="52" y="88" class="s13 sb">Boards</text>
 <text x="28" y="124" class="s13 mu">⌕</text>
-<text x="52" y="124" class="s13 mu">Explore</text>
-<text x="64" y="156" class="s13 mu">Metrics</text>
-<text x="64" y="188" class="s13 mu">Logs</text>
+<text x="52" y="124" class="s13 mu">Query</text>
+<text x="64" y="156" class="s13 mu">PromQL</text>
+<text x="64" y="188" class="s13 mu">LogQL</text>
 <text x="28" y="224" class="s13 mu">⚙</text>
 <text x="52" y="224" class="s13 mu">Admin</text>
 <text x="28" y="876" class="s13 mu">«</text><text x="48" y="876" class="s12 di">Collapse</text>

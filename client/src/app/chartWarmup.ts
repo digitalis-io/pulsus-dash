@@ -22,7 +22,7 @@ import { preloadQueryLanguage } from '../boards/useQueryLanguage';
 import type { LangId } from '../editor/lang/types';
 
 /** A board, or Explore › Metrics: the routes whose first view is charts. */
-const CHART_PATH = /^\/t\/[^/]+\/(?:board\/[^/]+|explore\/metrics)$/;
+const CHART_PATH = /^\/t\/[^/]+\/(?:board\/[^/]+|query\/promql)$/;
 /** A board: its tenant (1) and uid (2). */
 const BOARD_PATH = /^\/t\/([^/]+)\/board\/([^/]+)$/;
 

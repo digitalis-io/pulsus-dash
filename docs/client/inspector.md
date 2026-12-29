@@ -48,8 +48,8 @@ ran another query) or the path changes. Leaving the page (another route, tenant 
 the host, and everything goes with it. A tenant change that keeps the page mounted (Back or Forward
 between two tenants on the same Explore route) resets the host before it renders: the selection, the
 sheet (with no close fade), and the live region's text and pending write all go, so nothing of one
-tenant shows in another (T25 §8). The pages' result areas are keyed by tenant as well (Explore ›
-Metrics' Result card, Explore › Logs' results column), so a cached result of the new tenant is drawn
+tenant shows in another (T25 §8). The pages' result areas are keyed by tenant as well (Query ›
+PromQL's Result card, Query › LogQL's results column), so a cached result of the new tenant is drawn
 on a new canvas and engine frame and in a new log list; a board is keyed by tenant and board, so its
 panels' canvases are new too. The selection survives a close.
 
@@ -229,7 +229,7 @@ reason, which is also listed under the chips.
 | Chip | Available when | Goes to |
 |---|---|---|
 | Explore | the board panel has run (`origin.query`) | `exploreHrefFor(tenant, lang, vis, search, text, filters)`: the panel's expanded query, with the Context's time and refresh and the board's `f=` in URL order, which Explore applies (#193) |
-| Logs ±1 min | the logs selector has a matcher | Explore › Logs at the target's instant ± 1 min (a bucket: its column ± 1 min; a bar over time: the step it covers ± 1 min, #849; no instant: the origin window), refresh off, `q` the selector |
+| Logs ±1 min | the logs selector has a matcher | Query › LogQL at the target's instant ± 1 min (a bucket: its column ± 1 min; a bar over time: the step it covers ± 1 min, #849; no instant: the origin window), refresh off, `q` the selector |
 | Traces, Profiles, Entity | never in I1 | — |
 | Label filter | the origin has a query and the target a label pair to add | one chip per label pair, in the Labels order (`job=shop/checkout`): Explore on the origin's query with the Context's filters and `f=<k>=<v>` added, replacing a filter with the same key (#193; on Explore, Explore's own filters) |
 
@@ -242,7 +242,7 @@ too, so the destination honestly matches nothing.
 
 **Label filter chips** skip the metric name (`__name__`), a pair `f=` cannot hold (a key outside `^[A-Za-z_][A-Za-z0-9_.]{0,99}$`, an empty or over-200-character value)
 and a new key past the 20-filter limit. With no pair left the one chip is disabled, "No label to
-filter by"; without a query it is disabled, "Run the panel to open it in Explore". The enabled
+filter by"; without a query it is disabled, "Run the panel to open it in Query". The enabled
 chips wrap as one group under the **Label filter** heading and one Context line; each chip shows
 `key=` muted, then the value (ellipsised past 192 px), and is named "Filter Explore by
 `key=value`".

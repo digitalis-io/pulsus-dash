@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-12-28 |
+| **Version** | 1.22-rc · 2026-12-28 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -224,7 +224,7 @@ their milestones) MUST be GPU-rendered, and movement between its scenes MUST be 
 transition of ≤ 250 ms (PRF-007 in [09](09-performance-contract.md)), with the previous scene
 resident.
 
-*Acceptance:* Opening a board from the Boards list, then Explore → Metrics, then pressing the browser's
+*Acceptance:* Opening a board from the Boards list, then Query → PromQL, then pressing the browser's
 back button triggers no document navigation, and the board shows its previous data in the first frame
 with no new query. Once the Space exists, diving from the Atlas into a Lens and pressing `Esc`
 triggers no document navigation and each transition completes in ≤ 250 ms.
@@ -253,9 +253,9 @@ board panel gap.
 │ ◉ Demo Org   │ Boards / Service overview ☆        ⌘K  ⚠ 3  ✦ AI │ ◷ Last 1 hour ▾ │ ⟳ │ ● 30s ▾ │ AA │ ← page header
 │   Tenant: ▾  ├───────────────────────────────────────────────────────────────────────────────┤
 │ ▦ Boards     │                                                                               │
-│ Explore      │      page content: a board grid, a workbench, a room, or a Space scene        │
-│   Metrics    │      (Space scenes add a minimap and the Time Ribbon at the bottom)           │
-│   Logs       │                                                                               │
+│ Query        │      page content: a board grid, a workbench, a room, or a Space scene        │
+│   PromQL     │      (Space scenes add a minimap and the Time Ribbon at the bottom)           │
+│   LogQL      │                                                                               │
 │ Starred ★ …  │                                                                               │
 │ Recent …     │                                                                               │
 │ ⚙ Admin      │                                                                               │
@@ -266,7 +266,7 @@ board panel gap.
 
 | Element | Behaviour | Requirement |
 |---|---|---|
-| Left navigation sidebar | Top: product mark and the org and tenant switcher; groups Boards (a tree of folders and boards), Explore (Metrics, Logs; Traces and Profiles when they exist), Starred, Recent, Alerts and Investigations when they exist; footer: Admin and the collapse control; collapsible to an icon rail | IA-021 |
+| Left navigation sidebar | Top: product mark and the org and tenant switcher; groups Boards (a tree of folders and boards), Query (PromQL, LogQL; Traces and Profiles when they exist), Starred, Recent, Alerts and Investigations when they exist; footer: Admin and the collapse control; collapsible to an icon rail | IA-021 |
 | Page header, left | Breadcrumb of ancestors, page title (truncates first), star toggle on boards; in the Space, the depth-gauge breadcrumb | IA-016, IA-017 |
 | Page header, right | ⌘K entry, alert count, AI dock toggle, time range picker, refresh control, user menu | IA-016 |
 | Breadcrumb | Depth gauge; each crumb is a dropdown of siblings | IA-017 |
@@ -352,7 +352,7 @@ and variable request is bounded by a client timeout (60 s), after which it shows
 runs again at the next tick. Refresh now always fetches everything again
 ([T07](../technical/T07-scene-query-planner.md) T07-012 v1).
 
-*Acceptance:* On a board and in Explore → Metrics, choosing "Last 6 hours" in the header picker
+*Acceptance:* On a board and in Query → PromQL, choosing "Last 6 hours" in the header picker
 re-queries every visible chart and updates the URL; brushing 10 minutes on any chart sets the picker
 to that absolute range; choosing a 30 s auto-refresh re-queries every visible panel every 30 s, and
 "Off" stops it; at 1280 px the inline "1h" preset sets the last hour and is shown selected, and at
@@ -367,7 +367,7 @@ header) shows the product mark and the org and current tenant; with two or more 
 is a menu of the user's bindings that switches tenant and keeps the time Context, and with one it is
 static text. Below it, the sidebar lists the rooms and workbenches that exist at the milestone and
 that the user's role may open, in groups: Boards, with every
-folder and board as a tree under it that opens and closes from its row, in the areas Shared and Personal (IA-029); Explore with Metrics and Logs
+folder and board as a tree under it that opens and closes from its row, in the areas Shared and Personal (IA-029); Query with PromQL and LogQL
 (Traces and Profiles when they exist); Starred, the user's starred boards; Recent, the last five boards the user opened,
 newest first; and Alerts, with History first, then Rules, Routing and Contact points, and
 Investigations when they exist. Starred and Recent are stored per user
@@ -382,11 +382,11 @@ folders around it. Boards and folders MUST be movable by dragging and by a dialo
 too. The groups below the tree MUST stay in reach however many boards it has. The sidebar MUST collapse to an icon rail, and its state MUST
 persist per user. Its width MUST be adjustable at its edge by pointer and keyboard, and one control MUST switch between
 that width and one that shows the names of all listed boards and folders whole, up to 640 px or half of the window. Every sidebar destination MUST also be reachable from the command palette and by
-its `g` chord (`g b` Boards, `g m` Metrics, `g l` Logs; the full set is in
+its `g` chord (`g b` Boards, `g m` PromQL, `g l` LogQL; the full set is in
 [03](03-interaction-model.md) §4.2).
 
 *Acceptance:* A fresh session at 1440×900 shows the expanded sidebar with the org and tenant block,
-Boards, Explore → Metrics and Logs, Starred and Recent (each with its empty text when empty), and,
+Boards, Query → PromQL and Logs, Starred and Recent (each with its empty text when empty), and,
 for an administrator only, Admin; with two tenant bindings, choosing the other tenant opens its
 Boards with the same time range, and with one binding the block is not a control; starring a board
 adds it to Starred and opening it adds it to the front of Recent; a board starred and opened in one
@@ -440,7 +440,7 @@ Every view is deep-linkable and reproducible. The URL encodes Context + scene + 
 | Pattern | Opens |
 |---|---|
 | `/t/{tenant}/space/{scene}?e={entityRef,...}&from=…&to=…&cmp=-7d&f={filters}&cam={compact camera}&persp={perspective}` | A Space scene (Atlas, Lens, Edge Lens) with Context and camera |
-| `/t/{tenant}/explore/{signal}?q={queries}&from=…&to=…&f={filters}` | An Explore workbench, `signal` = `metrics` \| `logs` (later `traces` \| `profiles`), with its queries and Context |
+| `/t/{tenant}/query/{language}?q={queries}&from=…&to=…&f={filters}` | A Query workbench, `language` = `promql` \| `logql` (later those of traces and profiles), with its queries and Context |
 | `/t/{tenant}/boards` | The Boards list |
 | `/t/{tenant}/board/{boardUid}?e={entityRef,...}&var-x=…&f={filters}&collapse={sectionId}&expand={sectionId}&from=…&to=…&vp={focusedViewport}&map={mapView}&geo={mapArea}&panel={panelId}&alert={ruleUid}.{instance}.{at}` | A Board with the entity set, variables, filters, View-mode section state, time, focused viewport, map views and map area; with `panel` and `alert`, that alert marked on that panel (ALR-105) |
 | `/t/{tenant}/inv/{investigationId}#evidence-{n}` | An Investigation, scrolled to evidence item n |
@@ -611,8 +611,8 @@ tenant table, with the acceptance unchanged.
 4. **Pinned Perspective in links.** [01a](01a-audiences-and-perspectives.md) lets a sender pin a
    Perspective, but the draft URL had no parameter for it. Added `persp`.
 5. **Lens and workbench routes.** The draft had no distinct route for Lens, Edge Lens or workbench;
-   they are Space scenes under `/space/{scene}`. Since 1.1-rc (D9) workbenches are Explore pages under
-   `/explore/{signal}`; Lens and Edge Lens stay under `/space/{scene}`.
+   they are Space scenes under `/space/{scene}`. Since 1.1-rc (D9) workbenches are Query pages under
+   `/query/{language}` (1.22-rc); Lens and Edge Lens stay under `/space/{scene}`.
 6. **Alerts-room view names.** The URL `list` view is the Explorer with alert columns
    (`Alt+6` in [03](03-interaction-model.md)); `timeline` is `Alt+7`, which exists in the Alerts room.
 7. **Minimap scope.** The chrome sketch shows a minimap always; a minimap is meaningless on a single
@@ -651,3 +651,4 @@ tenant table, with the acceptance unchanged.
 | 1.19-rc | 2026-12-27 | IA-021 the sidebar's width: the edge, and whole names |
 | 1.20-rc | 2026-12-28 | #60 part E: IA-029 the day sign-in is turned on, and the boards of somebody who left |
 | 1.21-rc | 2026-12-28 | #877 part 2: IA-021 boards and folders can be dragged and filtered; IA-029 nothing private is shared without a press |
+| 1.22-rc | 2026-12-28 | The sidebar's section Explore is Query, with PromQL and LogQL in place of Metrics and Logs (owner): IA-021, §3.1, and §4 their addresses, the first ones kept as redirects. Code, message ids, API and gate names keep `explore`, and "Explore" in the technical designs is this section |

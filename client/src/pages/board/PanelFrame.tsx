@@ -1,6 +1,6 @@
 /**
  * Panel chrome (plan #61 Part B §4.3, plan #64 §3.7, A.11; #282 Part 2a §4.3): a 36 px header with
- * the title, the unit subtitle, a stat's state tag, the completeness badge and the tools (View in 3D, Open in Explore, Full screen, Panel menu and, in
+ * the title, the unit subtitle, a stat's state tag, the completeness badge and the tools (View in 3D, Open in Query, Full screen, Panel menu and, in
  * Edit mode, Move or resize), and the body drawn through `<ChartFrame>`. The header is the drag
  * handle in Edit mode. Tools stay in the tab order and show on hover and focus. The panel runs its
  * query through `usePanelRuns` (one run per query ref, #204) while it is in the viewport or at full screen (T07-012); a refetch

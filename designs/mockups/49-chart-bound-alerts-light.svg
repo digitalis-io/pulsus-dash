@@ -24,7 +24,7 @@
 <text x="22" y="72" font-size="12" fill="#185FCC" >▦</text>
 <text x="42" y="72" font-size="12.5" fill="#1B1E25" font-weight="500" >Boards</text>
 <text x="22" y="100" font-size="12" fill="#565E6B" >⌁</text>
-<text x="42" y="100" font-size="12.5" fill="#1B1E25" >Explore</text>
+<text x="42" y="100" font-size="12.5" fill="#1B1E25" >Query</text>
 <text x="16" y="134" font-size="10" fill="#565E6B" font-weight="600" letter-spacing="0.6">ALERTS</text>
 <text x="22" y="150" font-size="12" fill="#565E6B" >●</text>
 <text x="42" y="150" font-size="12.5" fill="#1B1E25" >Active</text>
@@ -307,7 +307,7 @@
 <text x="770" y="709" font-size="12" fill="#1B1E25" >Edit panel</text>
 <text x="770" y="731" font-size="12" fill="#1B1E25" >Duplicate</text>
 <text x="770" y="753" font-size="12" fill="#1B1E25" >Remove</text>
-<text x="770" y="775" font-size="12" fill="#1B1E25" >Open in Explore</text>
+<text x="770" y="775" font-size="12" fill="#1B1E25" >Open in Query</text>
 <text x="770" y="797" font-size="12" fill="#1B1E25" >Copy query</text>
 <line x1="764" y1="808.5" x2="970" y2="808.5" stroke="#1C223314" stroke-width="1" />
 <text x="770" y="828" font-size="12" fill="#185FCC" font-weight="500" >Add alert…</text>

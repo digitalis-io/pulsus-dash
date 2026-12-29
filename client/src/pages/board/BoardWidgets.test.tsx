@@ -163,8 +163,8 @@ describe('unit:widget-frame', () => {
       const p = panelOf(title);
       expect(p, title).toHaveAttribute('data-widget');
       expect(p, title).toHaveAttribute('data-panel-state', 'widget');
-      expect(within(p).queryByRole('link', { name: `Open in Explore: ${title}` })).toBeNull();
-      expect(within(p).queryByRole('button', { name: `Open in Explore: ${title}` })).toBeNull();
+      expect(within(p).queryByRole('link', { name: `Open in Query: ${title}` })).toBeNull();
+      expect(within(p).queryByRole('button', { name: `Open in Query: ${title}` })).toBeNull();
       expect(within(p).queryByRole('button', { name: `Full screen: ${title}` })).toBeNull();
       expect(p.querySelector('[data-chart-frame]'), title).toBeNull();
     }
