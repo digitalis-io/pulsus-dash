@@ -59,6 +59,23 @@ function hueOf(rgb: readonly number[]): number {
   return degrees(a, b);
 }
 
+/** What a colour of ours reads as beside others: a trouble by how bad it is, healthy below 0, else 0. */
+const READS_AS: Readonly<Partial<Record<ColourToken, number>>> = {
+  'series-6': 3,
+  'series-2': 2,
+  'series-8': 1,
+  'series-3': -1,
+};
+const readsAs = (t: ColourToken): number => READS_AS[t] ?? 0;
+const TROUBLE = { ok: 0, watch: 1, degraded: 2, failing: 3 } as const;
+
+/** How bad `source` is, 0 for no trouble; null for a hue that says nothing of it, such as blue. */
+function badness(source: string): number | null {
+  const { state, sure } = colourState(source);
+  return sure ? TROUBLE[state] : null;
+}
+
+/** The nearest of ours in hue; one that is healthy in the source never becomes one that reads as trouble. */
 export function nearColour(colour: string): NearColour {
   const c = colour.trim().toLowerCase();
   const name = c.replace(/^(super-light|semi-dark|light|dark)-/, '');
@@ -68,7 +85,12 @@ export function nearColour(colour: string): NearColour {
   const [, a, b] = oklabOf(hexOf(rgb));
   if (Math.hypot(a, b) < GREY) return 'none';
   const hue = hueOf(rgb);
-  const far = HUES.map((of) => Math.min(...of.map((h) => apart(hue, h))));
+  const healthy = badness(c) === 0;
+  const far = HUES.map((of, i) => {
+    const t = COLOUR_TOKENS[i];
+    if (healthy && t !== undefined && readsAs(t) > 0) return Infinity;
+    return Math.min(...of.map((h) => apart(hue, h)));
+  });
   return COLOUR_TOKENS[far.indexOf(Math.min(...far))] ?? null;
 }
 
@@ -129,15 +151,6 @@ export function surelyCovers(a: FieldMatcher, b: FieldMatcher): boolean {
   return a.by === 'regex' && isPlainName(name) && patternTakes(a.pattern, name) === true;
 }
 
-/** What a colour of ours reads as beside others: a trouble by how bad it is, healthy below 0, else 0. */
-const READS_AS: Readonly<Partial<Record<ColourToken, number>>> = {
-  'series-6': 3,
-  'series-2': 2,
-  'series-8': 1,
-  'series-3': -1,
-};
-const TROUBLE = { ok: 0, watch: 1, degraded: 2, failing: 3 } as const;
-
 /** The nearest of ours to `source`, which would be `token`, that is not `taken`; `token` where there is none. */
 function nextNearest(
   source: string,
@@ -145,10 +158,11 @@ function nextNearest(
   kind: DataVisKind,
   taken: ReadonlySet<ColourToken>,
 ): ColourToken {
-  const as = (t: ColourToken): number => READS_AS[t] ?? 0;
-  // One that reads as trouble in the source never comes to read as less, and another never as trouble.
-  const bad = TROUBLE[colourState(source).state] || as(token);
-  const free = tokensOf(kind).filter((t) => !taken.has(t) && (bad > 0 ? as(t) >= bad : as(t) <= 0));
+  // A trouble in the source never comes to read as less, nor as more than one step worse; another never as trouble.
+  // Our colour says how bad it is only where the source's doesn't.
+  const bad = badness(source) ?? Math.max(0, readsAs(token));
+  const fits = (as: number): boolean => (bad > 0 ? as >= bad && as <= bad + 1 : as <= 0);
+  const free = tokensOf(kind).filter((t) => !taken.has(t) && fits(readsAs(t)));
   const rgb = channels(source.trim().toLowerCase());
   // A name is of our own colour for it.
   const from = rgb === null ? (HUES[COLOUR_TOKENS.indexOf(token)] ?? []) : [hueOf(rgb)];
@@ -166,8 +180,9 @@ function nextNearest(
 
 /**
  * `reads` of one panel with the colours of the source told apart where they can be (T28-009): of several that are one of
- * ours, the first keeps it and each other takes the nearest that is free (`nextNearest`), else they share it. One colour of
- * the source stays one here. A colour that a later override replaces takes no place.
+ * ours, the worst trouble keeps it, else the first, and each other takes the nearest that is free (`nextNearest`), else they
+ * share it. So a yellow gives ochre up to an orange. One colour of the source stays one here. A colour that a later
+ * override replaces takes no place.
  */
 export function apartColours(reads: readonly Read[], kind: DataVisKind): Read[] {
   const shown = reads.filter(
@@ -178,15 +193,24 @@ export function apartColours(reads: readonly Read[], kind: DataVisKind): Read[] 
   const named = (r: Read): string => (r.source ?? '').trim().toLowerCase();
   const to = new Map<string, ColourToken>();
   const taken = new Set<ColourToken>();
-  const later: (readonly [string, ColourToken])[] = [];
+  const asked: (readonly [string, ColourToken])[] = [];
   for (const r of shown) {
     const token = r.set.colour?.token;
     const source = named(r);
     if (token === undefined || source === '' || to.has(source)) continue;
     to.set(source, token);
-    if (taken.has(token)) later.push([source, token]);
-    else taken.add(token);
+    asked.push([source, token]);
   }
+  // The worst first, among those that a colour of trouble is the nearest of; the others in the order of the file.
+  const rank = ([source, token]: readonly [string, ColourToken]): number =>
+    readsAs(token) > 0 ? (badness(source) ?? readsAs(token)) : 0;
+  const later = asked
+    .sort((a, b) => rank(b) - rank(a))
+    .filter(([, token]) => {
+      if (taken.has(token)) return true;
+      taken.add(token);
+      return false;
+    });
   for (const [source, token] of later) {
     const next = nextNearest(source, token, kind, taken);
     to.set(source, next);

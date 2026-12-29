@@ -24,6 +24,7 @@ const fixedIndex = (x: Coloured): number | null => x.colourIndex ?? levelColourI
  * the palette lasts. The `fixed` ones stay, alike or not. Every other keeps its `usual` colour where that is free, and
  * else takes the next free one after it. They are asked in the order of their keys, so that the same series have the same
  * colours whatever their values and their order. Past the palette the rest have their usual colour.
+ * Two of one key are one series.
  */
 export function settleColours(
   xs: readonly Coloured[],
@@ -33,6 +34,7 @@ export function settleColours(
 ): ReadonlyMap<string, number> {
   const out = new Map<string, number>();
   const taken = new Set<number>();
+  const seen = new Set<string>();
   const give = (x: Coloured, i: number): void => {
     taken.add(i);
     out.set(x.key, i);
@@ -41,7 +43,8 @@ export function settleColours(
   for (const beyond of [false, true]) {
     const free: Coloured[] = [];
     for (const x of xs) {
-      if ((x.beyond ?? false) !== beyond) continue;
+      if ((x.beyond ?? false) !== beyond || seen.has(x.key)) continue;
+      seen.add(x.key);
       const i = fixed(x);
       if (i === null) free.push(x);
       else give(x, i);

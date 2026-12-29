@@ -102,6 +102,18 @@ describe('unit:distinct-colours', () => {
     ).toEqual([1, 1]);
   });
 
+  it('two frames of one key are one series: they have its usual colour and take up one', () => {
+    const twice = at(1, 3);
+    expect(list([twice, { ...twice }])).toEqual([3, 3]);
+    expect(list([twice, { ...twice }, at(2, 4)])).toEqual([3, 3, 4]);
+    expect(list([twice, { ...twice }, at(2, 3)])).toEqual(list([twice, twice, at(2, 3)]));
+    // Eight series, one of them twice, are still all told apart.
+    const eight = Array.from({ length: 8 }, (_, i) => at(i, 3));
+    expect(new Set(list([...eight, { ...(eight[0] ?? twice) }])).size).toBe(8);
+    // Inside the time shown and beyond it: the one inside counts.
+    expect(list([{ ...twice, beyond: true }, twice, at(2, 3)])).toEqual([3, 3, 4]);
+  });
+
   it('past eight: the first eight by key are told apart, the others keep their own', () => {
     const xs = Array.from({ length: 12 }, (_, i) => at(i, i < 8 ? 3 : i % 8));
     const got = list(xs);
