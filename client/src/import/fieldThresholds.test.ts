@@ -616,7 +616,10 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
           defaults: c.defaults,
           overrides: c.overrides.map((o) => ({
             matcher: { id: o.by.split(' ')[0], options: o.by.split(' ')[1] },
-            properties: Object.entries(o.set).map(([id, value]) => ({ id, value })),
+            properties: Object.entries(o.set).map(([id, value]: [string, unknown]) => ({
+              id,
+              value,
+            })),
           })),
         },
       })),
