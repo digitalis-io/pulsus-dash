@@ -174,7 +174,7 @@ test.describe('e2e:log-page', () => {
     await page.getByRole('radio', { name: 'Patterns' }).click();
     // Baseline and Sort are in Display: one row.
     await expect(page.getByRole('button', { name: /Baseline/ })).toHaveCount(0);
-    expect(await height()).toBeLessThanOrEqual(44);
+    await expect.poll(height).toBeLessThanOrEqual(44);
     await page.getByRole('button', { name: 'Display' }).click();
     await page.getByRole('menuitemradio', { name: '1 day earlier' }).click();
     await expect.poll(() => page.url()).toContain('1d');
