@@ -28,7 +28,7 @@ import (
 const (
 	maxPlaces         = 1000 // names
 	maxPlaceBytes     = 256  // of a name; longer ones aren't counted
-	placeReads        = 8    // of counts, in one run, refused or not
+	placeReads        = 10   // of counts, in one run, refused or not: enough to find one of 100 names and count the rest
 	placeTimeout      = 10 * time.Second
 	maxPlacesRange    = 24 * time.Hour
 	placesAge         = time.Minute

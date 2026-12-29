@@ -1221,7 +1221,7 @@ Test: `unit:cardinality`.
 #### T07-035 — The lines of each service are counted once for everybody
 **MUST** — The lines and errors of every value of a label MUST be counted by the server, with one query where the
 database takes it, over a day at most. Values that the database refuses for their number of streams MUST be found by halving, following a refused
-half first, with at most 8 counts in a run, one at a time. What was learned MUST be kept for hours, so that
+half first, with at most 10 counts in a run, one at a time. What was learned MUST be kept for hours, so that
 the next run goes on from there, and once all are found a count takes one query whatever their number. The counts MUST be kept for a minute. Both MUST be kept per tenant
 binding, data scope and filters, bounded in number, and answered only after the permission and the scope of the asker were checked. Errors MUST be
 those of the log volume. An answer MUST tell apart a value without lines, one that is too big and one that wasn't looked at.

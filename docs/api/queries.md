@@ -223,7 +223,7 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{label: "app", from: $from
   | `not_counted` | Nobody has looked yet |
 
 - **With `complete` `false` ask again, and the count goes on.** That happens at first when many services are too big: which ones they are has to be
-  found out, in up to 8 counts for each request. It is remembered for 6 hours, for everybody, and then one count is enough.
+  found out, in up to 10 counts for each request. It is remembered for 6 hours, for everybody, and then one count is enough.
 - **The numbers may be a minute old.** They are kept so long, and `from`, `to` and `as_of` say what was counted and when.
 - The time range may be a day long. `filters`, such as `[{"name": "env", "value": "prod"}]`, counts only lines with these labels.
 - At most 1,000 services are counted, and none whose name is longer than 256 bytes. When there are others, `more` is `true` and `complete` is `false`.

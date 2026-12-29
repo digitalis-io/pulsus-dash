@@ -1677,7 +1677,7 @@ pattern and the string, and no variable is replaced in them. Levels are those of
 2. A name refused alone is too big. Everything that is left is then asked for at once again.
 3. When no single name was to blame, there were only too many together: from then on no read asks for more than half as many. An answer that PulsusDB cut counts as refused.
 
-A run makes 8 counts at most, one after the other. With one too big name among 61 that is enough for all; with more the next run goes on.
+A run makes 10 counts at most, one after the other. With one too big name among 100 that is enough for all; with more the next run goes on.
 
 | Known | Of | For | At most |
 |---|---|---|---|

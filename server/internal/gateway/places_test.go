@@ -45,7 +45,7 @@ func placesWith(n int, big ...int) *placeSource {
 	s := &placeSource{streams: map[string]int{}}
 	for i := range n {
 		s.streams[placeName(i)] = 1
-		if n > 90 { // all together stay under the limit
+		if n > 100 { // all together stay under the limit
 			s.streams[placeName(i)] = i % 5 / 4
 		}
 	}
@@ -223,7 +223,7 @@ func TestPlacesSettle(t *testing.T) {
 		n   int
 		big []int
 	}{
-		{61, nil}, {61, []int{10}}, {61, []int{60}}, {61, []int{10, 50}}, {61, []int{10, 11}}, {61, []int{0, 30, 60}}, {61, []int{20, 21, 22}},
+		{61, nil}, {61, []int{10}}, {61, []int{60}}, {64, []int{42}}, {100, []int{77}}, {61, []int{10, 50}}, {61, []int{10, 11}}, {61, []int{0, 30, 60}}, {61, []int{20, 21, 22}},
 		{200, nil}, {200, []int{0}}, {200, []int{199}}, {200, []int{70, 150}}, {200, []int{99, 100}}, {200, []int{5, 6, 7}}, {200, []int{1, 100, 198}},
 	} {
 		t.Run(fmt.Sprint(c.n, c.big), func(t *testing.T) {
@@ -248,6 +248,9 @@ func TestPlacesSettle(t *testing.T) {
 				}
 				if out.Complete {
 					break
+				}
+				if len(c.big) < 2 && c.n <= 100 {
+					t.Errorf("one too big of %d: %d left after the first visit", c.n, len(placesIn(out, api.NotCounted)))
 				}
 				if visits > 6 {
 					t.Fatalf("not settled: %v left", placesIn(out, api.NotCounted))
@@ -474,7 +477,7 @@ func TestPlacesEndWithTheLastRequest(t *testing.T) {
 		t.Fatal("the database still works on it")
 	}
 	close(src.hold)
-	if _, reads, _ := v.load(); reads != placeReads-1 {
+	if _, reads, _ := v.load(); reads != 7 { // of the 8 that it takes from the start
 		t.Errorf("%d reads: what was learned is lost", reads)
 	}
 }
