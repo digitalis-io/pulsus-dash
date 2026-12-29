@@ -200,7 +200,7 @@ func eventPages(t *testing.T, h http.Handler, path string) (items []map[string]a
 		if r.next() == "" {
 			return items, first, last
 		}
-		if i > 3000 {
+		if i > 20000 { // more than any test has events: they are read one to a page too
 			t.Fatal("no last page")
 		}
 		p = path + "&cursor=" + r.next()
