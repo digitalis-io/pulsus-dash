@@ -200,7 +200,6 @@ export function BoardFilterBar({
             <TextVariable
               key={`def-${d.name}`}
               def={d}
-              state={lists.states.get(d.name)}
               onCommit={(encoded) => state.setVarValues(d.name, encoded)}
             />
           ) : (

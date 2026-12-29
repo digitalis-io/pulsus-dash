@@ -82,13 +82,17 @@ export function oneForm(
   /** Where in `text` the references are that the source escapes for a regular expression. */
   readonly escaped: ReadonlySet<number>;
 } {
-  const formats: string[] = [];
+  // Those in square brackets first, as they are noted.
+  const square: string[] = [];
+  const long: string[] = [];
   const escaped = new Set<number>();
   let out = '';
   let from = 0;
   for (const m of text.matchAll(FORMS)) {
     const name = m[1] ?? m[3] ?? '';
-    if (!known(name)) continue;
+    // Brackets are only a reference where there is such a variable.
+    if (m[1] !== undefined && !known(name)) continue;
+    const formats = m[1] === undefined ? long : square;
     const [field, format = ''] = [m[4], m[2] ?? m[5]];
     // The text of a value is another one than the value.
     if (field !== undefined && field !== 'value') formats.push(`${name}.${field}`);
@@ -98,7 +102,7 @@ export function oneForm(
     out += `\${${name}}`;
     from = m.index + m[0].length;
   }
-  return { text: out + text.slice(from), formats, escaped };
+  return { text: out + text.slice(from), formats: [...square, ...long], escaped };
 }
 
 /** A duration in ms, `1m30s`, or a number of seconds; null for anything else. */
@@ -376,6 +380,26 @@ class Writer {
   }
 }
 
+/** A log query without its comments, which the server refuses there (T09-002). */
+function withoutComments(one: ReturnType<typeof oneForm>, lang: QueryLang): typeof one {
+  const comments = lang === 'logql' ? scan(one.text, lang).comments : [];
+  if (comments.length === 0) return one;
+  const cut = (i: number): number =>
+    comments.reduce((n, [from, to]) => (to <= i ? n + to - from : n), 0);
+  return {
+    ...one,
+    text: apply(
+      one.text,
+      comments.map(([from, to]) => ({ from, to, text: '' })),
+    ),
+    escaped: new Set(
+      [...one.escaped]
+        .filter((i) => !comments.some(([from, to]) => from <= i && i < to))
+        .map((i) => i - cut(i)),
+    ),
+  };
+}
+
 /**
  * The text boxes after a backslash of a string's own, `"\\$q"`: the source writes them in as anywhere, and here the string
  * would have a `$` that is none.
@@ -408,14 +432,9 @@ export function convertRefs(
   /** What a text box held is in the text already, and isn't read for references to write in. */
   filled = false,
 ): ConvertedText {
-  // The server refuses a comment in a log query (T09-002).
-  const comments = lang === 'logql' ? scan(text, lang).comments : [];
-  const one = oneForm(
-    apply(
-      text,
-      comments.map(([from, to]) => ({ from, to, text: '' })),
-    ),
-    (n) => plans.has(n),
+  const one = withoutComments(
+    oneForm(text, (n) => plans.has(n)),
+    lang,
   );
   const notes: Note[] = one.formats.map((f) => note('format', at, { format: f }));
   const slashed = filled ? [] : slashedBoxes(one.text, lang, plans);

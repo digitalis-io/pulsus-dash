@@ -4,60 +4,69 @@
  * key, so a panel asks once; Escape puts back what applies. A pattern that isn't an expression of its own, and a
  * text that makes the address too long, stay in the field with the reason, and nothing changes.
  */
-import { useRef, useState, type FocusEvent, type KeyboardEvent, type ReactElement } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactElement,
+} from 'react';
 import { FieldError, Input, Label, Text, TextField } from 'react-aria-components';
-import { useLocation } from 'react-router';
 import type { BoardVariable } from '../../api/types';
-import type { VarState } from '../../boards/resolveVariables';
+import { resolveVariables } from '../../boards/resolveVariables';
 import { tp } from '../../boards/t';
 import { cleanText, patternProblem } from '../../boards/textValue';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import { IconButton } from '../../kit/IconButton';
-import { encodeValue, MAX_PARAM_VALUE, type ParamError } from '../../state/boardParams';
+import {
+  encodeValue,
+  MAX_PARAM_VALUE,
+  readBoardParams,
+  type ParamError,
+} from '../../state/boardParams';
+import { useAddress } from '../../state/useAddress';
 import styles from './TextVariable.module.css';
 
 export interface TextVariableProps {
   readonly def: BoardVariable;
-  readonly state: VarState | undefined;
   /** Writes the encoded address value. */
   readonly onCommit: (encoded: readonly string[]) => ParamError | null;
 }
 
-const textOf = (s: VarState | undefined): string =>
-  s !== undefined && 'selection' in s && 'values' in s.selection
+/** The text of `def` with the address `search`, whether it can be sent or not. */
+function textOf(def: BoardVariable, search: string): string {
+  const names = new Set([def.name]);
+  const { vars } = readBoardParams([...new URLSearchParams(search)], names, names);
+  const s = resolveVariables([def], vars, new Map()).get(def.name);
+  return s !== undefined && 'selection' in s && 'values' in s.selection
     ? (s.selection.values[0] ?? '')
     : '';
+}
 
-export function TextVariable({ def, state, onCommit }: TextVariableProps): ReactElement {
+export function TextVariable({ def, onCommit }: TextVariableProps): ReactElement {
   const label = def.label === '' ? def.name : def.label;
-  const applied = textOf(state);
+  // What applies is what the address says, also while the board still renders it.
+  const search = useAddress();
+  const applied = useMemo(() => textOf(def, search), [def, search]);
   const [text, setText] = useState(applied);
-  const { key } = useLocation();
-  const [seen, setSeen] = useState({ applied, key });
-  // The texts that are in the address and that the board, which can be slow to render, doesn't show yet.
-  const [sent, setSent] = useState<readonly string[]>([]);
+  const [seen, setSeen] = useState(applied);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  if (seen.applied !== applied || seen.key !== key) {
-    const own = sent.indexOf(applied);
-    setSeen({ applied, key });
-    // Another navigation without them: they didn't come, and can be sent again.
-    setSent(own < 0 ? [] : sent.slice(own + 1));
-    // Back, a link or another default: the field shows what applies. Of its own text it knows, and more may be typed.
-    if (own < 0 && seen.applied !== applied) {
-      setText(applied);
-      setError(null);
-    }
+  // Back, a link or another default: the field shows what applies.
+  if (seen !== applied) {
+    setSeen(applied);
+    setText(applied);
+    setError(null);
   }
-  const latest = sent.at(-1) ?? applied;
   const problemOf = (s: string): string | null => {
     const p = def.pattern === true ? patternProblem(s) : null;
     return p === null ? null : tp(`variables.pattern.${p}`);
   };
   const apply = (next: string): void => {
-    if (next === latest) {
+    if (next === applied) {
       setError(null);
       return;
     }
@@ -68,17 +77,16 @@ export function TextVariable({ def, state, onCommit }: TextVariableProps): React
     }
     const refused = onCommit([encodeValue(next)]);
     setError(refused === null ? null : t(refused));
-    if (refused === null) setSent([...sent, next]);
   };
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       apply(text);
-    } else if (e.key === 'Escape' && (text !== latest || error !== null)) {
+    } else if (e.key === 'Escape' && (text !== applied || error !== null)) {
       e.preventDefault();
       e.stopPropagation();
-      setText(latest);
+      setText(applied);
       setError(null);
     }
   };
@@ -86,7 +94,7 @@ export function TextVariable({ def, state, onCommit }: TextVariableProps): React
   const onBlur = (e: FocusEvent): void => {
     if (box.current?.contains(e.relatedTarget) !== true) apply(text);
   };
-  const waits = text !== latest;
+  const waits = text !== applied;
   const shown = error ?? (waits ? null : problemOf(text));
   const hint = tp('variables.text.apply');
 
