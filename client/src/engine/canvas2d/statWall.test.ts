@@ -6,12 +6,13 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameData, StatSpec, StatTile, VisSpec } from '../api';
 import { EMPTY_COVERAGE } from '../../data/frames';
+import type { Unit } from '../../i18n/format';
 import { colour } from '../../styles/tokens';
 import { harness, type Harness } from '../../test/engineHarness';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { themeColours } from './palette';
 import { groundOf } from './statGround';
-import { statGrid, statLayout } from './statLayout';
+import { shorterValueTexts, smallValueText, statGrid, statLayout } from './statLayout';
 
 const key = (n: number): string => n.toString(16).padStart(16, '0');
 const SPEC: StatSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' }, graphMode: 'none' };
@@ -491,5 +492,180 @@ describe('unit:stat-text (layout and canvas together)', () => {
       .calls('fillText')
       .map((o) => o.args[0]);
     expect(texts).toContain('12.4 ms');
+  });
+
+  it('a problem has its value where two rows have room for it, not its glyph alone in one', () => {
+    for (const [n, w, bad, unit] of [
+      [4, 195, 100, { kind: 'percent' }],
+      [6, 303, 100, { kind: 'percent' }],
+      [4, 192, -12.3, { kind: 'percent' }],
+      [4, 248, 7447 * 86_400, { kind: 'time', base: 's' }],
+    ] as const) {
+      const all = tiles(n, (i) => (i === 0 ? { value: bad, state: 'failing' } : { value: 40 + i }));
+      const spec: StatSpec = { ...SPEC, unit, states: true };
+      const texts = draw(all, w, 57, spec)
+        .layer()
+        .calls('fillText')
+        .map((o) => String(o.args[0]));
+      expect(texts, `${String(bad)} at ${String(w)}`).toContain('■');
+      expect(
+        texts.filter((t) => /\d/.test(t)),
+        `${String(bad)} at ${String(w)}`,
+      ).toHaveLength(n);
+    }
+  });
+});
+
+/** What a drawn number says: the least and the greatest value that it can stand for, in the unit's base. */
+function readBack(text: string, unit: Unit): readonly [number, number] {
+  const m = /^([<>]?)(-?\d+(?:\.\d+)?(?:e[+-]\d+)?) ?(.*)$/.exec(text);
+  if (m === null) throw new Error(`not a number: ${text}`);
+  const [, bound = '', digits = '', rest = ''] = m;
+  const tail =
+    unit.kind === 'suffix'
+      ? rest.replace(new RegExp(` ?${unit.suffix}$`), '')
+      : unit.kind === 'percent' || unit.kind === 'percentunit'
+        ? rest.replace(/ ?%$/, '')
+        : rest.replace(/\/s$/, '');
+  const TIME = { ns: 1e-9, µs: 1e-6, ms: 1e-3, s: 1, min: 60, h: 3600, d: 86_400 } as const;
+  const si = (x: string): number => 1000 ** ['', 'k', 'M', 'G', 'T', 'P'].indexOf(x);
+  const scale =
+    unit.kind === 'time'
+      ? TIME[tail as keyof typeof TIME] / TIME[unit.base === 'us' ? 'µs' : unit.base]
+      : unit.kind === 'bytes'
+        ? 1024 ** ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'].indexOf(tail)
+        : unit.kind === 'bits'
+          ? si(tail.replace(/b$/, ''))
+          : si(tail) * (unit.kind === 'percentunit' ? 0.01 : 1);
+  if (!(scale > 0)) throw new Error(`no scale: ${text}`);
+  const v = Number(digits) * scale;
+  if (bound === '<') return [Number.MIN_VALUE, v];
+  if (bound === '>') return [v, -Number.MIN_VALUE];
+  const [mantissa = '', exponent = '0'] = digits.split('e');
+  const half = (0.5 * scale * 10 ** Number(exponent)) / 10 ** (mantissa.split('.')[1]?.length ?? 0);
+  // An integer of three digits is a rounded one; the rest is the arithmetic's.
+  const slack = half * (1 + 1e-6) + Math.abs(v) * 1e-9;
+  return [v - slack, v + slack];
+}
+
+describe('unit:stat-short-values', () => {
+  const UNITS: readonly Unit[] = [
+    { kind: 'none' },
+    { kind: 'plain' },
+    { kind: 'suffix', suffix: 'cores' },
+    { kind: 'suffix', suffix: 'req/s' },
+    { kind: 'percent' },
+    { kind: 'percentunit' },
+    { kind: 'bytes' },
+    { kind: 'bits', prefix: 'si', perSecond: true },
+    { kind: 'time', base: 's' },
+    { kind: 'time', base: 'ns' },
+  ];
+  const VALUES = Array.from({ length: 22 }, (_, k) => 10 ** (k - 6)).flatMap((e) =>
+    [1, 1.23, 4.2, 4.96, 9.96].flatMap((m) => [m * e, -m * e]),
+  );
+  /** `text` stands for `v`: within its own rounding, and never as zero. */
+  const says = (text: string, v: number, unit: Unit): void => {
+    const [lo, hi] = readBack(text, unit);
+    const at = `${String(v)} ${JSON.stringify(unit)} as ${text}`;
+    expect(v, at).toBeGreaterThanOrEqual(lo);
+    expect(v, at).toBeLessThanOrEqual(hi);
+    expect(Number(/-?\d+(\.\d+)?/.exec(text)?.[0]), at).not.toBe(0);
+  };
+
+  it('every shorter form, read back, is the value within its own rounding, and never zero', () => {
+    for (const unit of UNITS)
+      for (const v of VALUES.filter((x) => Math.abs(x) <= 1e15))
+        for (const text of [
+          smallValueText({ ...SPEC, unit }, '', v),
+          ...shorterValueTexts({ ...SPEC, unit }, '', v),
+        ])
+          says(text, v, unit);
+  });
+
+  it('and so is every number that a grid draws, at every size', () => {
+    for (const unit of UNITS)
+      for (const states of [false, true])
+        for (const [n, w, h] of [
+          [4, 192, 57],
+          [4, 192, 108],
+          [4, 346, 57],
+          [8, 512, 57],
+          [6, 303, 57],
+          [2, 130, 60],
+        ] as const)
+          for (let k = 0; k < VALUES.length; k += n) {
+            const some = VALUES.slice(k, k + n).filter((x) => Math.abs(x) <= 1e15);
+            if (some.length < 2) continue;
+            const all = tiles(some.length, (i) => ({
+              name: 'abcdefgh'.charAt(i).repeat(5),
+              value: some[i] ?? 0,
+              state: states && i === 1 ? 'failing' : null,
+            }));
+            const spec: StatSpec = { ...SPEC, unit, states };
+            const l = statLayout(spec, all, w, h);
+            const x: Harness = harness(Canvas2DEngine);
+            x.frame.setSpec(spec);
+            x.frame.setData({ kind: 'stats', tiles: all, coverage: EMPTY_COVERAGE });
+            x.frame.setTimeWindow({ fromMs: 0, toMs: 60_000 });
+            x.frame.resize(w, h, 1);
+            x.flush();
+            for (const { args } of x.layer().calls('fillText')) {
+              const text = String(args[0]);
+              if (!/\d/.test(text)) continue;
+              const [tx, ty] = [Number(args[1]), Number(args[2])];
+              const at = l.rects.findIndex(
+                (r) => tx >= r.x && tx < r.x + r.width && ty >= r.y && ty < r.y + r.height,
+              );
+              says(text, some[at] ?? NaN, unit);
+            }
+          }
+  });
+
+  it('small values say that they are some', () => {
+    const at = (v: number, unit: Unit) => shorterValueTexts({ ...SPEC, unit }, '', v);
+    const cores: Unit = { kind: 'suffix', suffix: 'cores' };
+    expect(at(0.00123, { kind: 'none' })).toEqual(['<0.01', '<1']);
+    expect(at(-0.00123, { kind: 'none' })).toEqual(['>-0.01', '>-1']);
+    expect(at(0.0042, cores)).toEqual(['<0.01 cores', '<1 cores']);
+    expect(at(0.126, cores)).toEqual(['0.13 cores', '<1 cores']);
+    expect(smallValueText({ ...SPEC, unit: { kind: 'percent' } }, '', -0.2)).toBe('>-1 %');
+    // The unit's own letters are no exponent.
+    expect(at(12.34, cores)).toEqual(['12 cores']);
+    expect(at(1235, { kind: 'percent' })).toEqual(['1235%', '1.24k%', '1.2k%']);
+  });
+
+  it('zero as the panel’s own decimals write it stays', () => {
+    const all = tiles(4, () => ({ value: 0.0012 }));
+    const f = { unit: { kind: 'none' }, decimals: 2, noValue: null } as const;
+    const fieldFormat = Object.fromEntries(all.map((x) => [x.key, f]));
+    const x: Harness = harness(Canvas2DEngine);
+    x.frame.setSpec({ ...SPEC, fieldFormat });
+    x.frame.setData({ kind: 'stats', tiles: all, coverage: EMPTY_COVERAGE });
+    x.frame.setTimeWindow({ fromMs: 0, toMs: 60_000 });
+    x.frame.resize(400, 120, 1);
+    x.flush();
+    expect(
+      x
+        .layer()
+        .calls('fillText')
+        .map((o) => o.args[0]),
+    ).toContain('0.00');
+  });
+
+  it('a percentage of four digits has a text in every tile', () => {
+    const all = tiles(4, () => ({ value: 1235 }));
+    const x: Harness = harness(Canvas2DEngine);
+    x.frame.setSpec({ ...SPEC, unit: { kind: 'percent' } });
+    x.frame.setData({ kind: 'stats', tiles: all, coverage: EMPTY_COVERAGE });
+    x.frame.setTimeWindow({ fromMs: 0, toMs: 60_000 });
+    x.frame.resize(172, 57, 1);
+    x.flush();
+    expect(
+      x
+        .layer()
+        .calls('fillText')
+        .filter((o) => /^1.*%$/.test(String(o.args[0]))),
+    ).toHaveLength(4);
   });
 });
