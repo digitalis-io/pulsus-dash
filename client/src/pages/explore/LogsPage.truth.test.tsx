@@ -472,7 +472,10 @@ describe('unit:log-page truth: the places of the start', () => {
       fireEvent.blur(place(name));
       expect(screen.queryByRole('tooltip')).toBeNull();
     };
-    const matches = Element.prototype.matches;
+    const matches = Object.getOwnPropertyDescriptor(Element.prototype, 'matches')?.value as (
+      this: Element,
+      selector: string,
+    ) => boolean;
     const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
       this: Element,
       selector,
