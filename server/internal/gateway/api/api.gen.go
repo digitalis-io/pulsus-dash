@@ -2579,6 +2579,27 @@ func (e LogLevel) Valid() bool {
 	}
 }
 
+// Defines values for LogPlaceState.
+const (
+	Counted    LogPlaceState = "counted"
+	NotCounted LogPlaceState = "not_counted"
+	TooBig     LogPlaceState = "too_big"
+)
+
+// Valid indicates whether the value is a known member of the LogPlaceState enum.
+func (e LogPlaceState) Valid() bool {
+	switch e {
+	case Counted:
+		return true
+	case NotCounted:
+		return true
+	case TooBig:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogPreviewPlannedLanguage.
 const (
 	LogPreviewPlannedLanguageLogql LogPreviewPlannedLanguage = "logql"
@@ -8664,6 +8685,17 @@ type LogLevelField struct {
 	Source LogFieldSource `json:"source"`
 }
 
+// LogPlace defines model for LogPlace.
+type LogPlace struct {
+	Errors *int64        `json:"errors,omitempty"`
+	Lines  *int64        `json:"lines,omitempty"`
+	Name   string        `json:"name"`
+	State  LogPlaceState `json:"state"`
+}
+
+// LogPlaceState defines model for LogPlace.State.
+type LogPlaceState string
+
 // LogPreviewPlanned defines model for LogPreviewPlanned.
 type LogPreviewPlanned struct {
 	Bytes    int                       `json:"bytes"`
@@ -8878,6 +8910,25 @@ type LogqlPatternsRequest struct {
 // LogqlPatternsResponse defines model for LogqlPatternsResponse.
 type LogqlPatternsResponse struct {
 	union json.RawMessage
+}
+
+// LogqlPlacesRequest defines model for LogqlPlacesRequest.
+type LogqlPlacesRequest struct {
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Label   string        `json:"label"`
+	To      int64         `json:"to"`
+}
+
+// LogqlPlacesResponse defines model for LogqlPlacesResponse.
+type LogqlPlacesResponse struct {
+	AsOf     int64      `json:"as_of"`
+	Complete bool       `json:"complete"`
+	From     int64      `json:"from"`
+	More     bool       `json:"more"`
+	Places   []LogPlace `json:"places"`
+	To       int64      `json:"to"`
 }
 
 // LogqlPlannedQuery What the server planned and sent for a LogQL query (ADR-0021, T06-029).

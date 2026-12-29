@@ -2149,6 +2149,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/query/logql/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * How many log lines and errors each value of a label has
+         * @description For a label such as service_name: the lines and errors of each of its values in the time range, at most a day. A value with too many log streams to be counted is remembered as such for hours, the numbers for a minute, for everybody (T07-035). One request looks at a part only when many are too big: complete is then false, and the next one goes on. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postLogqlPlaces"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/prom/cardinality": {
         parameters: {
             query?: never;
@@ -2995,6 +3015,34 @@ export interface components {
             differences: components["schemas"]["LogDifference"][];
             more_fields: boolean;
             completeness: components["schemas"]["Completeness"];
+        };
+        LogqlPlacesRequest: {
+            label: string;
+            filters?: components["schemas"]["LabelFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+        };
+        LogPlace: {
+            name: string;
+            /** @enum {string} */
+            state: "counted" | "too_big" | "not_counted";
+            /** Format: int64 */
+            lines?: number;
+            /** Format: int64 */
+            errors?: number;
+        };
+        LogqlPlacesResponse: {
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** Format: int64 */
+            as_of: number;
+            places: components["schemas"]["LogPlace"][];
+            complete: boolean;
+            more: boolean;
         };
         SeriesTotals: {
             metrics: number;
@@ -14620,6 +14668,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogqlCompareResponse"];
+                };
+            };
+            /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postLogqlPlaces: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogqlPlacesRequest"];
+            };
+        };
+        responses: {
+            /** @description The values by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogqlPlacesResponse"];
                 };
             };
             /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
