@@ -606,10 +606,18 @@ func TestProgressFrontier(t *testing.T) {
 		db := newFakeDB()
 		db.bindings[orgB] = []core.TenantBinding{{OrgID: orgB, ID: uuid.New(), Slug: "default"}}
 		now := time.Now()
+		// No rule has another tick while the test runs, which would be due, or in flight, as well.
+		newID := func() uuid.UUID {
+			for {
+				if id := uuid.New(); grid(id, iv, now).Sub(now) > 10*time.Second {
+					return id
+				}
+			}
+		}
 		// R1 and R2 are due at their newest ticks T1 < T2; R3 and org B's R4 are done.
 		var r1, r2 uuid.UUID
 		for {
-			r1, r2 = uuid.New(), uuid.New()
+			r1, r2 = newID(), newID()
 			if a, b := before(r1, iv, now), before(r2, iv, now); a.Before(b) {
 				break
 			}
@@ -617,8 +625,8 @@ func TestProgressFrontier(t *testing.T) {
 		t1, t2 := before(r1, iv, now), before(r2, iv, now)
 		db.addRule(t, r1, defaultSpec())
 		db.addRule(t, r2, defaultSpec())
-		r3 := db.addRule(t, uuid.UUID{}, defaultSpec())
-		r4 := db.addRule(t, uuid.UUID{}, defaultSpec())
+		r3 := db.addRule(t, newID(), defaultSpec())
+		r4 := db.addRule(t, newID(), defaultSpec())
 		db.setRef(r4, func(r *core.EvalRuleRef) { r.Org = orgB })
 		db.setMark(r1, t1.Add(-iv))
 		db.setMark(r2, t2.Add(-iv))

@@ -16,6 +16,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
@@ -151,11 +153,67 @@ func (s *Service) CreateBoard(ctx context.Context, rc *core.RequestCtx, raw []by
 
 // CreateBoardIn is CreateBoard in a folder; one that doesn't exist is a *core.FolderError at /folder.
 func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []byte, in string) (core.Board, error) {
-	return s.create(ctx, rc, raw, in, nil)
+	return s.create(ctx, rc, raw, in, "", nil)
 }
 
-// create is CreateBoardIn, of an import when i is set (#888).
-func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, in string, i *core.BoardImport) (core.Board, error) {
+// freedBoard is a deleted board that gave its uid up, and whether it is in a Personal area.
+type freedBoard struct {
+	store.FreedBoard
+	personal bool
+}
+
+// CreateBoardAs implements core.Folders.
+func (s *Service) CreateBoardAs(ctx context.Context, rc *core.RequestCtx, raw []byte, in, uid string) (core.Board, error) {
+	return s.create(ctx, rc, raw, in, uid, nil)
+}
+
+// insertBoard inserts the board's head under asked, or under a uid it makes when that is "", and returns the uid and, when a
+// deleted board gave the uid up for it, that board. The caller audits that: the link locks come before the audit chain.
+func (s *Service) insertBoard(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, id, folder uuid.UUID, b spec.Board, asked string) (string, *freedBoard, error) {
+	etag := int64(1)
+	var freed *freedBoard
+	for range uidAttempts {
+		fresh, err := s.newUID()
+		if err != nil {
+			return "", nil, err
+		}
+		uid := asked
+		if asked == "" {
+			uid = fresh
+		}
+		ok, err := tx.InsertBoard(ctx, id, uid, folder, b.Title, b.Tags, etag)
+		switch {
+		case err != nil:
+			return "", nil, err
+		case ok:
+			return uid, freed, nil
+		case asked == "":
+			continue
+		}
+		have, err := tx.BoardOfUID(ctx, rc.Actor.Viewer(), uid)
+		switch {
+		case errors.Is(err, core.ErrNotFound):
+			return "", nil, &core.UIDTakenError{}
+		case err != nil:
+			return "", nil, err
+		case !have.Deleted:
+			return "", nil, &core.UIDTakenError{UID: uid}
+		}
+		f, err := tx.FreeBoardUID(ctx, have.ID, uid, fresh)
+		if errors.Is(err, core.ErrNotFound) {
+			continue // another create took it while this one waited
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		// A page that still shows the deleted board has its ETag, and must not save over the new one.
+		freed, etag = &freedBoard{f, have.Personal}, f.ETag+1
+	}
+	return "", nil, errNoFreeUID
+}
+
+// create is CreateBoardIn, under asked unless that is "", of an import when i is set (#888).
+func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, in, asked string, i *core.BoardImport) (core.Board, error) {
 	b, err := spec.ParseNewBoard(raw)
 	if err != nil {
 		return core.Board{}, err
@@ -187,23 +245,9 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 		if err != nil {
 			return fmt.Errorf("boards: new board id: %w", err)
 		}
-		uid := ""
-		for range uidAttempts {
-			candidate, err := s.newUID()
-			if err != nil {
-				return err
-			}
-			ok, err := tx.InsertBoard(ctx, id, candidate, folder, b.Title, b.Tags)
-			if err != nil {
-				return err
-			}
-			if ok {
-				uid = candidate
-				break
-			}
-		}
-		if uid == "" {
-			return errNoFreeUID
+		uid, freed, err := s.insertBoard(ctx, tx, rc, id, folder, b, asked)
+		if err != nil {
+			return err
 		}
 		if err := tx.InsertBoardVersion(ctx, store.NewBoardVersion{BoardID: id, Version: 1, SchemaVersion: spec.BoardSchemaVersion,
 			Spec: canon, ContentHash: hash[:], Author: rc.Actor, Source: sourceOf(i)}); err != nil {
@@ -218,9 +262,25 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 			s.afterInsert()
 		}
 		// A rule may have linked this uid before the board existed (boardMissing): its rows are
-		// recomputed under the uid's link lock, which serialises the two (#579 §4).
-		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
+		// recomputed under the uid's link lock, which serialises the two (#579 §4). Links to a deleted board of the
+		// uid stay with that one.
+		locks, err := tx.LockLinkBoards(ctx, []string{uid})
+		if err != nil {
 			return err
+		}
+		if freed != nil && !freed.LinksGone {
+			// Deleted before migration 52: nobody knows which links are older than the deletion, so none binds.
+			if err := tx.MarkGoneLinks(ctx, uid); err != nil {
+				return err
+			}
+		}
+		if err := linkstate.RecomputeLocked(ctx, tx, locks, uid); err != nil {
+			return err
+		}
+		if freed != nil {
+			if err := s.change(ctx, tx, rc, "board", "board.uid.free", uid, unless(freed.personal, replaced("/uid", uid, freed.UID))...); err != nil {
+				return err
+			}
 		}
 		ev, err := s.event(rc, "board.create", uid, unless(personal, diff))
 		if err != nil {
@@ -362,7 +422,14 @@ func (s *Service) DeleteBoard(ctx context.Context, rc *core.RequestCtx, uid stri
 		if err := tx.SoftDeleteBoard(ctx, at.ID); err != nil {
 			return err
 		}
-		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
+		locks, err := tx.LockLinkBoards(ctx, []string{uid})
+		if err != nil {
+			return err
+		}
+		if err := tx.MarkGoneLinks(ctx, uid); err != nil {
+			return err
+		}
+		if err := linkstate.RecomputeLocked(ctx, tx, locks, uid); err != nil {
 			return err
 		}
 		ev, err := s.event(rc, "board.delete", uid, nil)

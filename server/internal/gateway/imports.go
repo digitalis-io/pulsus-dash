@@ -161,7 +161,7 @@ func textReport(raw json.RawMessage) []byte {
 }
 
 // importIn creates a board with its record.
-func (b *boards) importIn(ctx context.Context, req *api.CreateBoardJSONRequestBody) (core.Board, error) {
+func (b *boards) importIn(ctx context.Context, req *api.CreateBoardJSONRequestBody, uid string) (core.Board, error) {
 	if b.deps.BoardImports == nil {
 		return core.Board{}, errNoImports
 	}
@@ -173,7 +173,7 @@ func (b *boards) importIn(ctx context.Context, req *api.CreateBoardJSONRequestBo
 		return core.Board{}, &core.FolderError{Pointer: "/folder", Key: core.BoardFolderUnknown}
 	}
 	rec := coreImport(*createImport(req.Import))
-	rec.Again = confirmed(req.Import.Again)
+	rec.Again, rec.UID = confirmed(req.Import.Again), uid
 	return b.deps.BoardImports.ImportBoard(ctx, rcFrom(ctx), req.Spec, folder, rec)
 }
 

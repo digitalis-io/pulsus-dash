@@ -443,6 +443,7 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 | More due ticks than the queue holds | The rest wait for a later pass; no idle is confirmed meanwhile, so if no chunk commits for 10 s the lease is lost (ADR-0084) |
 | A queued tick outlives its interval | Superseded: dropped unqueried, recorded as missed (`notRun`) at the rule's next commit |
 | Rule left out of the cache and back in the same term | Reloaded before dispatch: timers, state and flags carry on; the ticks it was out are missed (`notRun`) |
+| A deleted rule brought back | Its first tick [starts every instance anew](alert-rules-api.md#import-and-restore) and is never of a time before it was back; with a clock behind the database's, the rule has no due tick until then |
 | Missing partition leaf | The insert fails and the tick is retried (never silently lost). Maintenance keeps 3 months and 7 days ahead |
 | A version that changes only links, the title or annotations | The instances are kept (keyed by rule id): no transition (T16-030) |
 

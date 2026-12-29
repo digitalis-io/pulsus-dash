@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.87-rc · 2026-12-28 |
+| **Version** | 1.88-rc · 2026-12-28 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -426,7 +426,7 @@ every 30 s, lease-free, on the Postgres clock, one replica at a time per organis
 `pipeline_notify_state` row locked `FOR UPDATE SKIP LOCKED`, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)).
 It MUST raise `rule_not_evaluating` to the organisation's fallback contact point (T16-017) for any
 live, unpaused rule whose reference time (the newest of `last_eval_at`, its first version's
-creation and its last resume) is more than **2 intervals** old, so a rule that stops evaluating for
+creation, its last resume and its last restore) is more than **2 intervals** old, so a rule that stops evaluating for
 any reason (stuck query, no leader) pages within 3 intervals. Ten or more lagging rules, half of
 four or more live rules, or no leader collapse into one `evaluation_stalled`. The same watchdog
 raises `no_leader` (the bootstrap organisation, leader gap above 30 s), `outbox_stalled` (oldest
@@ -1412,10 +1412,9 @@ any `groupBy` ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)).
   incident is the organisation's (its RLS-bound read) and every payload alert is an episode of the
   group; templates get `.Incident.ID` and `.Incident.Title` = the routed alerts' common
   `alertname`. Nothing else of the incident is read.
-- **The new-route default.** A save through the API stores a route whose id is not in the head
-  (version 0: none) and whose `groupBy` is unset with `["@incident"]`, before the unchanged-head
-  comparison; the root, the routes already in the head, version 0 and every timing are untouched
-  (T16-025). The 10 s incident default of the bullets above is the root's default.
+- **A save stores what is sent.** A new route without `groupBy` groups as the one above it, and the same
+  tree again changes nothing. The page writes `["@incident"]` into the form of a new route, where a
+  person can choose otherwise. The 10 s incident default of the bullets above is the root's default.
 - **The simulator** shows an incident node's group key as `r1|<ref>|@incident` with no labels.
 - **`owner_of_origin`** (ALR-073) is `ownerOfOrigin` (§4.8.2): its groups are placed under
   `@owner:<ref>`. The stage-1 RCA hold, victim inhibition and `incident_id` on
@@ -1530,7 +1529,7 @@ fallback) until part 2 (#723) maps teams to contact points.
 - **YAML import** (T16-025): a route block (`route` with `inhibit_rules`, or a bare block) from one
   plain YAML document; receivers by uid or unique name, the root's default stored as `@default`;
   timings as written, an omitted root `group_by` is `[]`, omitted root timings stay unset; a commit
-  is a save without the new-route default, audited `notification_policy.import`. The export writes
+  is a save, audited `notification_policy.import`. The export writes
   the head or the routed version back; re-importing it changes nothing but two roots: one without
   `groupBy` (one group per `alertname`) is written without the key and read as `[]`, and one that
   names today's default contact point by its uid is read as `@default`.
@@ -1558,7 +1557,6 @@ fallback) until part 2 (#723) maps teams to contact points.
 - **`nobody`** says why a route or a destination notifies nobody: `no_default`, `missing`,
   `no_integration`. Paused rules count, notify off does not (T16-029); only rules the caller reads
   (T16-036).
-- **`PUT …/notification-policy?newRoutes=asWritten`** stores the tree without the new-route default.
 - **The page** (ALR-071 without the Sankey; ALR-072 without silences and mute timings, which do not
   exist yet) changes one route at a time on the version shown, says which rules it moves before it is
   saved, and never shows an answer computed for another version. On a conflict nothing is written: the
@@ -2776,8 +2774,12 @@ live again and paused with a new pause span, its ETag and `eval_epoch` moved, au
 |---|---|
 | State | Same id, the instance rows kept. A cache refresh that saw the delete gives the rule a new generation and reloads it; inside one refresh, the same generation, state from the rows |
 | A tick that read the epoch before the restore committed | Each tick reads `(paused, eval_epoch)` as it starts (`RuleTickState`; a deleted rule is not paused); its marks carry the epoch, and `MarkEvaluated` moves a mark only while the rule's epoch is still it (an `UPDATE`: it waits on the restore's row lock, then re-checks), whatever the tick's time. `WriteEvalBatch` returns the rules whose mark did not move (`stale`); the commit drops their results and marks them dirty, so they are reloaded (rows and mark) before they run again |
-| The first tick after the restore | Reads paused and the new epoch: every instance `Paused`, no query |
-| Spans, `closeDeleted` | The restore opens a span. Episodes are ended at `deleted_at` if a deadline saw the deletion, else held by the pause (#616) |
+| The first tick after the restore, paused or not | Reads the new epoch and `starts_fresh` (migration 52). It MUST first end every instance that is not Normal or was last told as something else, with one record to `paused` whatever damping says, and take its result from Normal: no timer, flap, hold or acknowledgement of before the deletion counts. It MUST NOT be of a time before `restored_at` (or a resume after that and before the tick, so that the tick settles the span), rounded up to a millisecond, which is by the database's clock: an earlier due tick is moved up to it, and while the evaluator's clock is behind it the rule has no due tick, so neither the frontier nor the idle mark (ADR-0084) waits. Nothing was missed |
+| What was firing | Told again if its condition holds and `closeDeleted` had ended it; the same episode if it had not (a paused record holds an episode, the next one goes on with it or ends it) |
+| Spans, `closeDeleted` | A paused restore opens a span. Episodes are ended at `deleted_at` if a deadline saw the deletion |
+| Watchdog, event list | The restore is a reference time, as a resume |
+
+A create under a deleted rule's uid (T11 §4.3) is a restore too, live or paused as asked, at the top of Shared, audited `alert_rule.restore`.
 
 #### T16-030 — Links are not evaluation input
 **MUST** — The evaluator, backtest, router and notifier MUST load the rule spec without `links`.
@@ -2812,7 +2814,8 @@ without a tenant: the organisation's first binding by slug, as the evaluator res
 #### T16-033 — Unlinking never deletes, pauses or copies
 **MUST** — No board or panel operation MUST delete, pause, re-own or duplicate a rule, or change its
 spec. Board and panel duplication MUST NOT create `alert_rule_links` rows. A permanently purged
-board leaves its links `unlinked · boardDeleted` until a user detaches them.
+board leaves its links `unlinked · boardDeleted` until a user detaches them. So does a deleted board whose uid is given to a new one: the links that rules had
+to it MUST NOT bind to the new board until they are made anew; a link made after the deletion binds when the board comes (`board_gone`, T11 §4.3).
 
 #### T16-034 — Variables are bound, or fanned out on one label
 **MUST** — At save, every `$name` and `${name}` in the copied texts that is a board variable MUST be
@@ -2972,7 +2975,7 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/incidents/{id}/{assign,merge,split,escalate}`, bulk variants | List and mobile actions (merge and split: #695 part 3) |
 | `POST /api/dash/v1/alerting/silences` (`?preview=true`), `/maintenance`, `/mute-timings`, `/escalation-chains` | |
 | `GET /api/dash/v1/alerting/maintenance/occurrences` | Expanded windows for charts |
-| `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete with the uid kept reserved; `managedBy` on a read and a list item, and a list item's `routeCount`, the routes its used-by lists (#763; absent while the policy cannot be read) |
+| `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete; the uid of a deleted one can be used again (T11 §4.3); `managedBy` on a read and a list item, and a list item's `routeCount`, the routes its used-by lists (#763; absent while the policy cannot be read) |
 | `POST /api/dash/v1/alerting/contact-points/{uid}/roles/{role}` | Moves the default, fallback or heartbeat role from the holder the caller was shown (`from`) in one transaction (#764): no read sees none or two; another holder is 409 `holder_changed`, a repeat `changed: false`, a provisioned contact point 409 |
 | `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`, `GET …/{uid}/used-by` | Real test send (T16-028); blast radius (#635, §4.8.3: routes, rules by basis, scope, digest); `DELETE …/{uid}?confirm=` of a contact point routes use: 403 `org_wide_required`, 428 `confirm_required`, 409 `used_by_changed` |
 | `GET /api/dash/v1/alerting/rules/{uid}/history?from&to&instance&kind&limit&cursor` | A rule's transitions newest first in a window (default 24 h, at most 400 d, carried in the cursor), the window's summary (fired, flaps, last evaluation, acked and MTTA, #640) on the first page; deleted rules by uid with `rule.deleted` (#576 part A, ALR-045, ALR-047) |
@@ -3473,6 +3476,7 @@ credentials.
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
 | 1.87-rc | 2026-12-28 | #888 part A3f: T16-034, how an All of listed values is stored; §4.17, a re-sync that would misuse every value is refused |
+| 1.88-rc | 2026-12-28 | §4.17 every way back of a deleted rule starts from Normal, and a create under its uid is one; T16-033 a uid used again binds no old link; §4.8.4 the policy is stored as it is sent, without the new-route default; §5.1 the uid of a deleted contact point |
 | 1.86-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): §4.17, a re-sync's added query and a pin's new panel keep the data interval |
 | 1.85-rc | 2026-12-27 | #888 part A3d ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): §4.2, T16-031 and §5.3: a query's data interval `scrapeMs`, spec version 2 only with it; the gauge `dash_alerting_rules_skipped` |
 | 1.84-rc | 2026-12-26 | #879: §5.3 personal boards are missing boards to alerting, personal folders unknown ones |

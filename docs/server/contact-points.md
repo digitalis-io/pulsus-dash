@@ -308,7 +308,7 @@ A create or save runs in one transaction of the organisation, in the secret stor
 | unknown or malformed uid or integration uid | 404 | `not_found` | envelope |
 | invalid members | 422 | `invalid` | envelope with `fields[]` |
 | stale `If-Match` | 409 | `conflict` | `ContactPointConflict {error, current}` (read under the lock) |
-| uid taken (also a deleted one), second default, second fallback, second heartbeat point, test running, integration disabled, test send with `alerting.delivery.enabled: false` | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `fallback_taken`, `heartbeat_taken`, `test_running`, `integration_disabled`, `delivery_disabled` |
+| uid taken, second default, second fallback, second heartbeat point, test running, integration disabled, test send with `alerting.delivery.enabled: false` | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `fallback_taken`, `heartbeat_taken`, `test_running`, `integration_disabled`, `delivery_disabled` |
 | PUT of a provisioned contact point (`managed_by` starts `provisioning:`, #645), or DELETE of one other than the deployment heartbeat's | 409 | `conflict` | envelope, `hint.reason` `contact_point_managed` |
 | delete of a contact point that a notification policy version that can still send (#771) or a group's receiver reference names (#575) | 409 | `conflict` | envelope, `hint.reason` `contact_point_in_use`, `hint.refs` `{versions: [...], groups: n}`, `hint.sendingOff` |
 | delete that waited too long for the alerting leader (#771) | 409 | `conflict` | envelope, `hint.reason` `contact_point_busy`: try again |
@@ -346,9 +346,10 @@ curl -s -X POST "$BASE/api/dash/v1/alerting/contact-points/db-pager/roles/defaul
 ```
 
 **Delete.** `DELETE` with `If-Match` deletes every secret of the contact point (`secret.delete`
-each), sets `deleted_at` and clears `isDefault`, then appends `contact_point.delete`. The uid stays
-reserved (a create with it answers `uid_taken`), and pending jobs of the contact point fail as
-`contact point deleted`. A contact point that a notification group's receiver reference names, or a
+each), sets `deleted_at` and clears `isDefault`, then appends `contact_point.delete`. Pending jobs of the contact point fail as
+`contact point deleted`. **A create may use the uid again** (`TestContactUIDAgain`): outwardly the contact point's next version, inside a new row with a new inner id. The deleted
+row gets a random uid (`contact_point.uid.free`), and keeps its jobs, digests and record of failures, so no message for the old one goes to the new address, and no secret comes back.
+`fallback_generation` and `receiver_revision` go on, since the watchdog and the dispatcher compare them by uid. A deleted provisioned contact point keeps its uid (`uid_taken`). A contact point that a notification group's receiver reference names, or a
 [notification policy](alert-routing.md) version that can still send (below), cannot be deleted: the
 `contact_points_in_use` trigger refuses the update (SQLSTATE `PD409`), whichever binary runs it,
 after taking the organisation's routing lock (so a delete racing a save that names the contact

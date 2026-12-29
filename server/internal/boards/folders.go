@@ -2,6 +2,8 @@ package boards
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -60,6 +62,11 @@ func (s *Service) lockTree(ctx context.Context, tx *store.OrgTx, viewer uuid.UUI
 			return nil, err
 		}
 	}
+	return readTree(ctx, tx, viewer, title)
+}
+
+// readTree is lockTree without the lock, for a read.
+func readTree(ctx context.Context, tx *store.OrgTx, viewer uuid.UUID, title string) (*folderTree, error) {
 	rows, err := tx.FoldersForWrite(ctx, viewer, title)
 	if err != nil {
 		return nil, err
@@ -163,18 +170,43 @@ func (t *folderTree) own(uid string) (store.FolderRow, error) {
 	return f, nil
 }
 
-// clash reports whether same holds for a folder in parent, those with an id in but left out.
-func (t *folderTree) clash(parent uuid.UUID, same func(store.FolderRow) bool, but uuid.UUID) bool {
+// clash is the uid of a folder in parent that same holds for, but the folder but; "" for none.
+func (t *folderTree) clash(parent uuid.UUID, same func(store.FolderRow) bool, but uuid.UUID) string {
 	for _, c := range t.children[parent] {
 		if c.ID != but && same(c) {
-			return true
+			return c.UID
 		}
 	}
-	return false
+	return ""
 }
 
-// asked is the clash with the title the tree was read with; sameAs with the title of f.
-func asked(c store.FolderRow) bool { return c.Same }
+// folderAs is f as an answer has it, with the title and parent given.
+func folderAs(f store.FolderRow, title, parent string) core.Folder {
+	return core.Folder{UID: f.UID, Title: title, Parent: parent, ETag: folderTag(f.ID, title, parent)}
+}
+
+// folderTag is a folder's ETag: 16 hex digits over what a change of it changes, and its id, so that the next folder of a uid has
+// another. No column holds it.
+func folderTag(id uuid.UUID, title, parent string) string {
+	sum := sha256.Sum256([]byte(id.String() + "\x00" + parent + "\x00" + title))
+	return hex.EncodeToString(sum[:8])
+}
+
+// unchanged is a *core.FolderConflictError unless f still has the ETag, "" for any.
+func (t *folderTree) unchanged(f store.FolderRow, etag string) error {
+	if cur := folderAs(f, f.Title, t.parent(f).UID); etag != "" && etag != cur.ETag {
+		return &core.FolderConflictError{Current: cur}
+	}
+	return nil
+}
+
+// titleTaken refuses a title that the folder uid has.
+func titleTaken(pointer, uid string) error {
+	return &core.FolderError{Pointer: pointer, Key: core.FolderTitleTaken, UID: uid}
+}
+
+// askedTitle is the clash with the title the tree was read with; sameAs with the title of f.
+func askedTitle(c store.FolderRow) bool { return c.Same }
 func sameAs(f store.FolderRow) func(store.FolderRow) bool {
 	return func(c store.FolderRow) bool { return c.Fold == f.Fold }
 }
@@ -219,11 +251,68 @@ func (s *Service) Tree(ctx context.Context, rc *core.RequestCtx) (core.BoardTree
 	return out, err
 }
 
+// GetFolder implements core.Folders.
+func (s *Service) GetFolder(ctx context.Context, rc *core.RequestCtx, uid string) (core.Folder, error) {
+	var out core.Folder
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		t, err := readTree(ctx, tx, rc.Actor.Viewer(), "")
+		if err != nil {
+			return err
+		}
+		f, ok := t.byUID[uid]
+		if !ok || isArea(uid) {
+			return core.ErrFolderNotFound
+		}
+		out = folderAs(f, f.Title, t.parent(f).UID)
+		return nil
+	})
+	return out, err
+}
+
 // CreateFolder creates a folder in parent, with a folder.create audit event.
 func (s *Service) CreateFolder(ctx context.Context, rc *core.RequestCtx, title, parent string) (core.Folder, error) {
+	return s.CreateFolderAs(ctx, rc, title, parent, "")
+}
+
+// freeFolder takes the uid from a deleted folder that the caller may see: it gets the uid fresh, and the alert rules that are still filed
+// in it go to the top of Shared, since they would show that one. No such folder is a *core.UIDTakenError.
+func (s *Service) freeFolder(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, root uuid.UUID, uid, fresh string) error {
+	f, err := tx.DeletedFolder(ctx, rc.Actor.Viewer(), uid)
+	if errors.Is(err, core.ErrNotFound) {
+		return &core.UIDTakenError{}
+	}
+	if err != nil {
+		return err
+	}
+	if err := tx.FreeFolderUID(ctx, f, uid, fresh); err != nil {
+		return err
+	}
+	rules, err := tx.RulesForMove(ctx, []uuid.UUID{f.ID})
+	if err != nil {
+		return err
+	}
+	ops := replaced("/uid", uid, fresh)
+	if len(rules) > 0 {
+		ids, uids := make([]uuid.UUID, 0, len(rules)), make([]string, 0, len(rules))
+		for _, r := range rules {
+			ids, uids = append(ids, r.ID), append(uids, r.UID)
+		}
+		if err := tx.RefileRules(ctx, ids, root); err != nil {
+			return err
+		}
+		ops = append(ops, map[string]any{"op": "add", "path": "/rules", "value": uids})
+	}
+	return s.change(ctx, tx, rc, "folder", "folder.uid.free", uid, unless(f.Personal, ops)...)
+}
+
+// CreateFolderAs implements core.Folders.
+func (s *Service) CreateFolderAs(ctx context.Context, rc *core.RequestCtx, title, parent, asked string) (core.Folder, error) {
 	title, err := folderTitle(title)
 	if err != nil {
 		return core.Folder{}, err
+	}
+	if isArea(asked) {
+		return core.Folder{}, refuse("/uid", core.FolderUIDReserved)
 	}
 	out := core.Folder{Title: title, Parent: parent}
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
@@ -231,14 +320,19 @@ func (s *Service) CreateFolder(ctx context.Context, rc *core.RequestCtx, title, 
 		if err != nil {
 			return err
 		}
+		// First, so that a create sent twice hears of its uid and not of its title.
+		if _, taken := t.byUID[asked]; taken {
+			return &core.UIDTakenError{UID: asked}
+		}
 		p, ok := t.byUID[parent]
+		have := t.clash(p.ID, askedTitle, uuid.Nil)
 		switch {
 		case !ok:
 			return refuse("/parent", core.FolderParentUnknown)
 		case t.depth(p) >= core.FolderDepthMax:
 			return refuse("/parent", core.FolderParentTooDeep)
-		case t.clash(p.ID, asked, uuid.Nil):
-			return refuse("/title", core.FolderTitleTaken)
+		case have != "":
+			return titleTaken("/title", have)
 		case t.size(p) >= core.FoldersMax:
 			return refuse("", core.FolderTooMany)
 		}
@@ -247,18 +341,27 @@ func (s *Service) CreateFolder(ctx context.Context, rc *core.RequestCtx, title, 
 			return fmt.Errorf("boards: new folder id: %w", err)
 		}
 		for range uidAttempts {
-			uid, err := s.newUID()
+			fresh, err := s.newUID()
 			if err != nil {
 				return err
+			}
+			uid := asked
+			if asked == "" {
+				uid = fresh
 			}
 			ok, err := tx.InsertFolder(ctx, store.NewFolder{ID: id, Parent: p.ID, UID: uid, Title: title, Path: p.Path + uid + "/"})
 			if err != nil {
 				return err
 			}
 			if ok {
-				out.UID = uid
+				out.UID, out.ETag = uid, folderTag(id, title, parent)
 				return s.change(ctx, tx, rc, "folder", "folder.create", uid,
 					unless(p.Personal, []map[string]any{{"op": "add", "path": "", "value": map[string]any{"title": title, "parent": parent}}})...)
+			}
+			if asked != "" {
+				if err := s.freeFolder(ctx, tx, rc, t.root.ID, asked, fresh); err != nil {
+					return err
+				}
 			}
 		}
 		return errNoFreeUID
@@ -300,8 +403,11 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 		if err != nil {
 			return err
 		}
+		if err := t.unchanged(f, c.IfMatch); err != nil {
+			return err
+		}
 		from := t.parent(f)
-		to, same, titleAt := from, asked, "/title"
+		to, same, titleAt := from, askedTitle, "/title"
 		if c.Title == nil {
 			title, same, titleAt = f.Title, sameAs(f), "/parent"
 		}
@@ -311,10 +417,11 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 				return refuse("/parent", core.FolderParentUnknown)
 			}
 		}
-		out = core.Folder{UID: uid, Title: title, Parent: to.UID}
+		out = folderAs(f, title, to.UID)
 		renamed, moved := title != f.Title, to.ID != from.ID
 		// Whether either side is personal: the audit then says nothing of titles or places.
 		hidden := from.Personal || to.Personal
+		have := t.clash(to.ID, same, f.ID)
 		switch {
 		case !renamed && !moved:
 			return nil
@@ -322,8 +429,8 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 			return refuse("/parent", core.FolderParentSubtree)
 		case moved && t.depth(to)+t.height(f) > core.FolderDepthMax:
 			return refuse("/parent", core.FolderParentTooDeep)
-		case t.clash(to.ID, same, f.ID):
-			return refuse(titleAt, core.FolderTitleTaken)
+		case have != "":
+			return titleTaken(titleAt, have)
 		case from.Personal != to.Personal && t.size(to)+t.count(f) > core.FoldersMax:
 			return refuse("", core.FolderTooMany)
 		}
@@ -363,7 +470,7 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 
 // DeleteFolder soft-deletes a folder and moves its boards and folders to its parent; no board is
 // deleted. A child folder whose title another folder there has refuses the whole delete.
-func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid string) (core.FolderDeleted, error) {
+func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid string, d core.FolderDelete) (core.FolderDeleted, error) {
 	if isArea(uid) {
 		return core.FolderDeleted{}, refuse("", core.FolderIsRoot)
 	}
@@ -377,13 +484,25 @@ func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid str
 		if err != nil {
 			return err
 		}
+		if err := t.unchanged(f, d.IfMatch); err != nil {
+			return err
+		}
+		if d.IfEmpty {
+			used, err := tx.FolderInUse(ctx, f.ID)
+			if err != nil {
+				return err
+			}
+			if used || len(t.children[f.ID]) > 0 {
+				return core.ErrFolderNotEmpty
+			}
+		}
 		to := t.parent(f)
 		folders := []string{}
 		for _, c := range t.children[f.ID] {
 			switch {
 			case c.Managed:
 				return core.ErrFolderManaged
-			case t.clash(to.ID, sameAs(c), f.ID):
+			case t.clash(to.ID, sameAs(c), f.ID) != "":
 				return &core.FolderError{Key: core.FolderDeleteNameTaken, Title: c.Title}
 			}
 			folders = append(folders, c.UID)

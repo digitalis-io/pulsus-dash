@@ -20,9 +20,9 @@ import (
 // systemStatements are the statements that may say system: locks and writes after a visible read, and
 // the tag repair, which answers nothing.
 var systemStatements = []string{
-	"BoardsForMove", "DeleteFolder", "EnsurePersonalRoot", "EnsureRootFolder", "InsertBoard", "InsertFolder", "LockBoardRow", "LockFolderTree",
+	"BoardsForMove", "DeleteFolder", "EnsurePersonalRoot", "EnsureRootFolder", "FolderInUse", "FreeBoardUID", "HoldFolder", "InsertBoard", "InsertFolder", "LockBoardRow", "LockFolderTree",
 	"MoveBoardHead", "MoveFolderPaths", "RepairBoardTags", "ReparentBoards", "ReparentFolders", "RootFolderID", "SetBoardFolder",
-	"SetFolder", "ShareBoards", "SoftDeleteBoard", "SubtreeFolders",
+	"SetFolder", "SetFolderUID", "ShareBoards", "SoftDeleteBoard", "SubtreeFolders",
 }
 
 var (

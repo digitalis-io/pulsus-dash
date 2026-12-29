@@ -9,7 +9,7 @@ import (
 	boardspec "github.com/digitalis-io/pulsus-dash/server/internal/spec"
 )
 
-// CheckEnvelope checks a whole request body of POST or PUT /alerting/rules (AlertRuleWrite): the
+// CheckEnvelope checks a whole request body of PUT /alerting/rules/{uid} (AlertRuleWrite): the
 // raw pass, then exactly one object {"spec": …} with no other, repeated or wrongly cased key and
 // no trailing data. The spec's own value is not inspected; Parse checks it, with pointers
 // relative to the spec. Pointers here are relative to the body.
@@ -18,6 +18,14 @@ func CheckEnvelope(body []byte) []FieldError {
 		return f
 	}
 	return checkShape(body, tEnvelope)
+}
+
+// CheckCreateEnvelope is CheckEnvelope for POST /alerting/rules (AlertRuleCreate), {"uid": "…", "spec": …} with uid optional.
+func CheckCreateEnvelope(body []byte) []FieldError {
+	if f := checkRaw(body); f != nil {
+		return f
+	}
+	return checkShape(body, tCreate)
 }
 
 // Parse validates a spec (the raw pass, the shape pass, then the rules pass; each stops the

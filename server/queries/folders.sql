@@ -161,3 +161,25 @@ FROM (SELECT b.uid, b.title, (f.owner_id IS NOT NULL) AS personal,
       FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
       WHERE b.org_id = sqlc.arg(org_id) AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid)) t
 WHERE t.k <= sqlc.arg(n)::bigint ORDER BY lower(t.title), t.uid;
+
+-- name: DeletedFolder :one
+-- audience: viewer
+-- A deleted folder with the uid, if the viewer may see it. The caller holds the tree lock.
+SELECT id, path, (owner_id IS NOT NULL)::boolean AS personal FROM folders
+WHERE org_id = sqlc.arg(org_id) AND uid = sqlc.arg(uid) AND deleted_at IS NOT NULL AND parent_id IS NOT NULL
+  AND (owner_id IS NULL OR owner_id = sqlc.arg(viewer)::uuid);
+
+-- name: SetFolderUID :exec
+-- audience: system
+UPDATE folders SET uid = sqlc.arg(uid) WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NOT NULL;
+
+-- name: HoldFolder :exec
+-- audience: system
+-- FOR UPDATE: it waits for a board or a rule that is being put into the folder, and they for it.
+SELECT 1 FROM folders WHERE org_id = $1 AND id = $2 FOR UPDATE;
+
+-- name: FolderInUse :one
+-- audience: system
+-- Whether a live board or a live rule is in the folder. The caller holds its row.
+SELECT (EXISTS (SELECT 1 FROM boards b WHERE b.org_id = sqlc.arg(org_id) AND b.folder_id = sqlc.arg(id) AND b.deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM alert_rules r WHERE r.org_id = sqlc.arg(org_id) AND r.folder_id = sqlc.arg(id) AND r.deleted_at IS NULL))::boolean AS used;

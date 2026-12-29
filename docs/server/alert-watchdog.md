@@ -68,7 +68,7 @@ the same order, so they never deadlock (#817).
 
 | Kind | Fires when | Subject | Clears |
 |---|---|---|---|
-| `rule_not_evaluating` | a live, unpaused rule whose reference time is more than 2 intervals old. The reference is the newest of `last_eval_at`, the creation of its first version and its last resume. Not raised while `evaluation_stalled` fires | the rule id | the reference is fresh, or the rule is paused or deleted |
+| `rule_not_evaluating` | a live, unpaused rule whose reference time is more than 2 intervals old. The reference is the newest of `last_eval_at`, the creation of its first version, its last resume and its last restore after a deletion. Not raised while `evaluation_stalled` fires | the rule id | the reference is fresh, or the rule is paused or deleted |
 | `evaluation_stalled` | at least 10 rules lag; or at least 4 live rules with half or more lagging; or no leader (gap above 30 s) in an organisation with rules | `org` | no rule lags and the leader is live |
 | `no_leader` | the bootstrap organisation only: the leader gap is above 30 s | `deployment` | the leader is live |
 | `outbox_stalled` | delivery enabled, leader live, the oldest pending outbox event became visible more than 60 s ago | `org` | 60 s or less |

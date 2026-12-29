@@ -456,7 +456,7 @@ interface Result<T> {
 
 /**
  * Runs one boards request: a thrown fetch error is `network` (an abort is re-thrown), 404
- * `notFound`, 400 `invalid` with the envelope's fields, 409 `BoardConflictError` or a move's
+ * `notFound`, 400 (or a folder's taken title) `invalid` with the envelope's fields, 409 `BoardConflictError` or a move's
  * `conflict` (#879), 503 `unavailable` (the configuration store; plan #216 Part 2a); any other status without a body of
  * the success type is `unknown` with the envelope's message.
  */
@@ -471,8 +471,9 @@ async function call<T>(request: () => Promise<Result<T>>, ok: number): Promise<T
   const status = r.response.status;
   if (status === ok) return r.data;
   if (status === 404) throw new ApiError('notFound', messageOf(r.error, status));
-  if (status === 400) {
-    const hint = (r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint;
+  const hint = (r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint;
+  // A folder's title that is taken is a refused field for the page, though the server answers 409.
+  if (status === 400 || hint?.['reason'] === 'title_taken') {
     throw new ApiError('invalid', messageOf(r.error, status), {
       fields: fieldsOf(r.error),
       ...(hint === undefined ? {} : { detail: { hint } }),

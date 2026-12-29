@@ -331,7 +331,16 @@ func (s *Service) apply(ctx context.Context, tx *store.OrgTx, rc *core.RequestCt
 
 func deliveryJSON(d core.ContactPointDelivery) ([]byte, error) { return spec.Canonical(d) }
 
-// CreateContactPoint creates a contact point at version 1 (#600 §4): the row is inserted with no
+// auditFreed records that a deleted contact point gave uid up and has the uid fresh now.
+func (s *Service) auditFreed(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, uid, fresh string) error {
+	diff, err := spec.Canonical([]map[string]any{{"op": "test", "path": "/uid", "value": uid}, {"op": "replace", "path": "/uid", "value": fresh}})
+	if err != nil {
+		return err
+	}
+	return s.audit(ctx, tx, rc, "contact_point.uid.free", uid, diff)
+}
+
+// CreateContactPoint creates a contact point at version 1, or at the next version of a deleted one whose uid it asks for (#600 §4): the row is inserted with no
 // integrations, the secrets are sealed, then the integrations are written with refs only, and
 // contact_point.create is audited last. A create sent again under its uid is uid_taken, whatever
 // roles it asks for (#801).
@@ -385,9 +394,19 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 				return err
 			}
 		}
+		// A deleted contact point gives its uid up. This is a new row, which nothing of that one hangs on: no secret, and no message that
+		// still waits for it.
+		fresh, err := randomID(contactPointUIDs)
+		if err != nil {
+			return err
+		}
+		freed, err := tx.FreeContactPointUID(ctx, p.UID, fresh)
+		if err != nil {
+			return err
+		}
 		// The insert locks the new row: ApplyAll's precondition.
 		ok, err := tx.CreateContactPoint(ctx, store.ContactPointRow{ID: id, UID: p.UID, Name: p.Name, Delivery: delivery, IsDefault: p.IsDefault,
-			IsFallback: fallback, IsHeartbeat: heartbeat, Templates: tpl})
+			IsFallback: fallback, IsHeartbeat: heartbeat, Templates: tpl}, freed)
 		if err != nil {
 			return err
 		}
@@ -409,6 +428,11 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		diff, err := spec.Diff(nil, view)
 		if err != nil {
 			return err
+		}
+		if freed != nil { // after the secrets, whose events come first
+			if err := s.auditFreed(ctx, tx, rc, p.UID, fresh); err != nil {
+				return err
+			}
 		}
 		if err := s.audit(ctx, tx, rc, "contact_point.create", p.UID, diff); err != nil {
 			return err
@@ -632,8 +656,8 @@ func secretsChanged(p *prepared) bool {
 }
 
 // DeleteContactPoint soft-deletes a contact point when ifMatch equals its version: its secrets
-// are deleted (secret.delete each), then contact_point.delete is audited. Its uid stays
-// reserved; its pending jobs fail as "contact point deleted". One that a route of the routed or
+// are deleted (secret.delete each), then contact_point.delete is audited. Its uid can be
+// given to a new one; its pending jobs fail as "contact point deleted". One that a route of the routed or
 // head version places alerts under needs an organisation-wide caller and confirm, its used-by
 // digest, recomputed under the contact point's and the routing lock (#635 §3.3): a
 // *policy.UsedByRefusal otherwise. When only a policy version that nothing goes by any more stands in the

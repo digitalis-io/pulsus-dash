@@ -20,8 +20,17 @@ WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid)::text AND f.owner_id
 
 -- name: BoardLinkRows :many
 -- The link rows of a board, by rule and panel.
-SELECT rule_id, panel_id, refs, source_query_hash, rule_query_hash FROM alert_rule_links
+SELECT rule_id, panel_id, refs, source_query_hash, rule_query_hash, board_gone FROM alert_rule_links
 WHERE org_id = $1 AND board_uid = $2 ORDER BY rule_id, panel_id;
+
+-- name: MarkGoneLinks :exec
+-- The board of the uid is deleted: the links there are were made for it. The caller holds the uid's link lock, so a link that is
+-- made afterwards sees the deletion, and is meant for a board to come.
+UPDATE alert_rule_links SET board_gone = true WHERE org_id = sqlc.arg(org_id) AND board_uid = sqlc.arg(uid)::text AND NOT board_gone;
+
+-- name: GoneLinks :many
+-- The links of a rule that are marked, with the source each was made with.
+SELECT board_uid, panel_id, source_board_version, source_query_hash FROM alert_rule_links WHERE org_id = $1 AND rule_id = $2 AND board_gone;
 
 -- name: SetLinkStates :exec
 -- The computed states of a board's rows, one statement; checked_at is now() (display only), and an

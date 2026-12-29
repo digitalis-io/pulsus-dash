@@ -13,11 +13,24 @@ SELECT id FROM folders WHERE org_id = $1 AND uid = 'root';
 -- audience: system
 -- The head at version 1 with its tags cache fresh (tags_version = head_version, T24-029).
 INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag, tags, tags_version)
-VALUES ($1, $2, $3, $4, $5, 1, 1, sqlc.arg(tags)::text[], 1) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id;
+VALUES ($1, $2, $3, $4, $5, 1, sqlc.arg(etag)::bigint, sqlc.arg(tags)::text[], 1) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id;
 
 -- name: InsertBoardVersion :exec
 INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, author_id, message, source)
 VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(author_id), sqlc.narg(message), $8);
+
+-- name: BoardOfUID :one
+-- audience: viewer
+-- The board with the uid, deleted or not, if the viewer may see it.
+SELECT b.id, (b.deleted_at IS NOT NULL)::boolean AS deleted, (f.owner_id IS NOT NULL)::boolean AS personal
+FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid) AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid);
+
+-- name: FreeBoardUID :one
+-- audience: system
+-- After BoardOfUID: a deleted board gives its uid up and gets another. All that hangs on its id stays with it.
+UPDATE boards SET uid = sqlc.arg(new_uid) WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND uid = sqlc.arg(uid) AND deleted_at IS NOT NULL
+RETURNING etag, links_gone;
 
 -- name: LockBoardRow :one
 -- audience: system
@@ -41,7 +54,8 @@ WHERE org_id = $1 AND id = $2;
 
 -- name: SoftDeleteBoard :exec
 -- audience: system
-UPDATE boards SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2;
+-- The caller marks the links to the board (MarkGoneLinks).
+UPDATE boards SET deleted_at = now(), etag = etag + 1, links_gone = true WHERE org_id = $1 AND id = $2;
 
 -- name: RepairBoardTags :execrows
 -- audience: system

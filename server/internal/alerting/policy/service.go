@@ -25,10 +25,6 @@ type Options struct {
 	Logger *slog.Logger
 	// Cache holds compiled versions (one per process is enough; nil makes one).
 	Cache *Cache
-	// IncidentDefault is the policy editor's default (#694 §3.2): a save stores a route new to the
-	// head (by id; version 0 at a first save) whose groupBy is unset with groupBy ["@incident"].
-	// Off, a tree is stored as written (the routing corpus, a future import path).
-	IncidentDefault bool
 	// BeforeCommit runs inside a save's transaction after its writes (an itest hook; nil in
 	// production). An error rolls the save back.
 	BeforeCommit func(ctx context.Context) error
@@ -234,23 +230,13 @@ func liveSet(ctx context.Context, tx *store.OrgTx) (map[string]store.LiveContact
 	return out, nil
 }
 
-// Save writes raw as the next version when ifMatch is the head (§3.4), in one transaction under the
+// Save writes raw, as it was sent, as the next version when ifMatch is the head (§3.4), in one transaction under the
 // organisation's routing lock: a head other than ifMatch is a *ConflictError; the tree is parsed and
 // validated (receivers against the live contact points: a *ValidationError); a tree equal to the
 // head's writes nothing (Changed false); otherwise version ifMatch + 1 is inserted (a concurrent
 // insert is a conflict), audited as notification_policy.create or .update, and the versions below
 // min(head − 99, routed) are pruned. The dispatcher's state is never written.
 func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (SaveResult, error) {
-	return s.save(ctx, rc, ifMatch, raw, s.o.IncidentDefault)
-}
-
-// SaveAsWritten is Save without the @incident fill (#764): the tree is stored as sent, an unset
-// groupBy too.
-func (s *Service) SaveAsWritten(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (SaveResult, error) {
-	return s.save(ctx, rc, ifMatch, raw, false)
-}
-
-func (s *Service) save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte, fill bool) (SaveResult, error) {
 	var res SaveResult
 	err := s.o.DB.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := tx.LockRouting(ctx); err != nil {
@@ -267,7 +253,7 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 			return &ValidationError{Fields: fe}
 		}
 		var err error
-		res, _, err = s.saveTree(ctx, tx, rc, ifMatch, t, fill, "")
+		res, _, err = s.saveTree(ctx, tx, rc, ifMatch, t, "")
 		return err
 	})
 	var ce *ConflictError
@@ -285,10 +271,9 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 }
 
 // saveTree is a save of the tree t in tx under the routing lock (Save, and an import's commit with
-// fill false and action notification_policy.import): the head check, the validation against the
-// live contact points, the @incident fill when fill is set, the unchanged check, the insert, the
-// audit (action, or create or update when ""), the prune. It returns the result and the diff.
-func (s *Service) saveTree(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, ifMatch int64, t Tree, fill bool, action string) (SaveResult,
+// action notification_policy.import): the head check, the validation against the live contact
+// points, the unchanged check, the insert, the audit (action, or create or update when ""), the prune. It returns the result and the diff.
+func (s *Service) saveTree(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, ifMatch int64, t Tree, action string) (SaveResult,
 	ImportDiff, error) {
 	cur, row, found, err := head(ctx, tx)
 	if err != nil {
@@ -305,14 +290,10 @@ func (s *Service) saveTree(ctx context.Context, tx *store.OrgTx, rc *core.Reques
 		return SaveResult{}, ImportDiff{}, &ValidationError{Fields: fe}
 	}
 	old := Builtin()
-	var oldC *Compiled
 	if found {
-		if old, oldC, err = parseStored(row); err != nil {
+		if old, _, err = parseStored(row); err != nil {
 			return SaveResult{}, ImportDiff{}, err
 		}
-	}
-	if fill {
-		t = fillIncident(t, oldC)
 	}
 	diff := diffTrees(old, t)
 	canon := canonical(t)
@@ -353,36 +334,6 @@ func (s *Service) saveTree(ctx context.Context, tx *store.OrgTx, rc *core.Reques
 		return SaveResult{}, ImportDiff{}, err
 	}
 	return SaveResult{View: v, Changed: true}, diff, nil
-}
-
-// fillIncident is the policy editor's default (#694 §3.2): every route of t whose id is not a node
-// of the head (nil: version 0, no node) and whose groupBy is unset groups by incident. The root
-// and the routes already in the head are kept as written; timings are untouched (T16-025).
-func fillIncident(t Tree, head *Compiled) Tree {
-	c, fe := Compile(t, 0)
-	if fe != nil { // validated by the caller
-		return t
-	}
-	var fill func(rs []Route, path []int) []Route
-	fill = func(rs []Route, path []int) []Route {
-		out := make([]Route, len(rs))
-		for i, r := range rs {
-			p := append(slices.Clone(path), i)
-			inHead := false
-			if head != nil {
-				_, inHead = head.Node(c.idAt(p))
-			}
-			if !inHead && r.GroupBy == nil {
-				gb := []string{IncidentGroup}
-				r.GroupBy = &gb
-			}
-			r.Routes = fill(r.Routes, p)
-			out[i] = r
-		}
-		return out
-	}
-	t.Routes = fill(t.Routes, nil)
-	return t
 }
 
 // routeSigs maps each node id of t to its own settings (children excluded), for the audit diff.

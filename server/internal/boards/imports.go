@@ -15,7 +15,7 @@ var _ core.BoardImports = (*Service)(nil)
 
 // ImportBoard implements core.BoardImports.
 func (s *Service) ImportBoard(ctx context.Context, rc *core.RequestCtx, raw []byte, in string, i core.BoardImport) (core.Board, error) {
-	return s.create(ctx, rc, raw, in, &i)
+	return s.create(ctx, rc, raw, in, i.UID, &i)
 }
 
 // ReplaceImport implements core.BoardImports.

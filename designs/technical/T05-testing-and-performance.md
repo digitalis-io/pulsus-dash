@@ -1243,6 +1243,13 @@ the merge train), nightly (release blocker).
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
 | `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
+| `itest:own-uid-board`, `itest:own-uid-folder`, `itest:own-uid-rule` | Creates under the caller's uid, twice, and after a deletion: nothing of the deleted board or folder comes back, the rule does as its next version | PR | yes |
+| `itest:own-uid-private`, `itest:own-uid-race` | A uid that is taken out of the caller's sight tells no more, and changes nothing; of creates at once one gets it | PR | yes |
+| `itest:own-uid-links` | A rule linked to a deleted board isn't linked to the next one of its uid, whatever is saved, until the link is made anew | PR | yes |
+| `itest:rule-back-fires`, `itest:rule-back-quick`, `itest:rule-back-for`, `itest:rule-back-history`, `itest:rule-back-firing-now`, `itest:rule-back-told-at-once` | A deleted rule that comes back, by create or import, live or paused, with the evaluator and the dispatcher: told again after its resolution, one alert when the deletion went unseen, `for` anew, two events in the history; firing from the first tick on, with the evaluator's clock right, behind or ahead, and told at that tick | PR | yes |
+| `itest:watchdog-restored-rule` | A rule that is back is due from then, not from before its deletion | PR | yes |
+| `itest:contact-uid-again` | The uid of a deleted contact point: the next version, no secret, no role, and a waiting message ends undelivered | PR | yes |
+| `itest:folder-etag`, `itest:folder-if-empty-race` | A folder's ETag, a stale one, `ifEmpty` with a board, a folder and a rule, and with a board on its way | PR | yes |
 | `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `golden:tokens` | #60: Service accounts, everybody's tokens, one's own, and their dialogs, in both themes and on a phone | PR | yes |
@@ -2125,6 +2132,7 @@ Meta-testing:
 | 1.228-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings` and `e2e:field-mappings`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.226-rc | 2026-12-28 | #423 part A: §7.1 adds `unit:another-version`, `unit:updated-hint`, `unit:version-header` and `e2e:updated-hint`; `unit:board-newer-values` and `unit:import-colours` grow |
 | 1.227-rc | 2026-12-29 | #888: §7.1 adds `unit:distinct-colours` and `e2e:distinct-colours` |
+| 1.228-rc | 2026-12-29 | §7.1 the tests of the ids that callers choose |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |
 | 1.223-rc | 2026-12-28 | #60 access tokens part B: §7.1 adds `itest:token-feed-places`, `itest:me-tokens`, `itest:service-accounts-api`, `itest:own-password`, `itest:stolen-session-waits`, `itest:password-reset-told`, `itest:stolen-session-guesses` and `itest:password-changed-meanwhile` |
 | 1.219-rc | 2026-12-28 | #877 part 2: §7.1 the tests of dragging and filtering in the board tree |

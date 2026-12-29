@@ -103,6 +103,7 @@ var (
 		{"condition", true, valueType{kind: kObject, shape: []field{{"ref", true, tString}}}},
 		ruleField("interval"), ruleField("vars"), ruleField("varAll"), ruleField("filters"), ruleField("fanOut")}}
 	tEnvelope = valueType{kind: kObject, shape: []field{{"spec", true, valueType{kind: kAny}}}}
+	tCreate   = valueType{kind: kObject, shape: []field{{"uid", false, tString}, {"spec", true, valueType{kind: kAny}}}}
 )
 
 // errSyntax aborts the shape pass: the text is not one JSON value.

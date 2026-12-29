@@ -411,6 +411,16 @@ other and foreign key checks pass. Lock order: root, folders, rules, boards, lin
 folder's folders and boards, deleted ones too, to its parent; alert rules keep their `folder_id`. The index on
 `path` above comes with the per-folder grants (ENT-005).
 
+**Ids of the caller's choice (migration 52).** A create of a board, a folder, a rule or a contact point may name its uid, so that a program can
+create a thing under an id it knows and try again after a lost answer. `UNIQUE (org_id, uid)` stays. What a uid means after a deletion:
+- *Boards, folders, contact points.* The create makes a new row with a new `id`, and the deleted row gets a random uid in the same transaction. Whatever hangs on
+  the `id` (versions, stars, views, import records, secrets, delivery jobs) MUST stay with the deleted row. A board's `etag` and a contact point's `version` go on from the deleted
+  row's, so that an `If-Match` from before never fits the new one. Rules filed in the deleted folder go to the root.
+- *Rules.* The same row comes back as its next version, as an import does it (T11-020): its history is that of the uid. `alert_rules.starts_fresh` makes the next tick start it from Normal (T16 §4.17).
+- *Not seen.* What the caller may not see keeps its uid, live or deleted. The answer is that the uid is taken, and no more.
+- *Links.* `alert_rule_links.board_gone` is set by the board's delete under its link lock (`boards.links_gone` says that it was), and keeps the link from binding to the next one ([T16](T16-alert-evaluator.md) T16-033).
+A folder's ETag is a hash of its `id`, title and parent, and no column.
+
 **Areas (#879, migration 47, IA-029).** A user's Personal area is the subtree of a root of its own: parent null,
 `managed_by` `system`, a random uid that no answer carries, made by the first write to it. The API calls it `personal`,
 as it calls Shared `root`. A trigger gives every folder below a root the owner of the root its path
@@ -852,6 +862,7 @@ CREATE TABLE alert_rule_links (org_id uuid, rule_id uuid, board_uid text, panel_
   checked_at timestamptz,                                           -- null while unverified; display only
   checked_board_version bigint CHECK (checked_board_version >= 0),  -- migration 27 (#579)
   checked_board_deleted bool,
+  board_gone boolean NOT NULL DEFAULT false,                        -- migration 52: made for a board that is deleted
   CHECK ((checked_board_version IS NULL) = (checked_board_deleted IS NULL)),
   CHECK ((link_state = 'drifted') = (drift IS NOT NULL)),
   CHECK ((link_state = 'unlinked') = (unlinked_reason IS NOT NULL)),
@@ -1256,7 +1267,7 @@ whose owner is `(contact_points, id, "<integration uid>.<key>")` (§4.7), never 
 `delivery` is `{retries, timeoutSeconds, sendResolved}`. A create inserts the row at version 1 with
 `'[]'` integrations, seals the secrets, then writes the integrations, so no plaintext reaches the
 table or the WAL. A delete is soft (`deleted_at`, `is_default` cleared; `pulsus_app` has no
-`DELETE` on the table) and the uid stays reserved by `UNIQUE (org_id, uid)`. A test send's job
+`DELETE` on the table); a later create may take the uid (§4.3, migration 52), but not that of a provisioned one. A test send's job
 (`kind` `test`) carries an absolute `expires_at` passed in by the API.
 
 **#754 delivery order** (migration 41): the send order of ordered integrations (PagerDuty,
@@ -2587,6 +2598,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.65-rc | 2026-12-27 | #888 part A3d ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T11-001 note and §4.6: an alert rule with a data interval (`scrapeMs`) is stored at `schema_version` 2, any other at 1 |
 | 1.66-rc | 2026-12-28 | #60 part E (migration 50): §4.3 row security by viewer, the shared Personal area on the day sign-in is turned on, leavers |
 | 1.67-rc | 2026-12-28 | #60 access tokens part A (migration 51, [ADR-0093](../adr/0093-access-tokens-for-programs.md)): §4.2 `service_accounts`, `api_tokens` and `audit_events.token_id` as built; T11-027 no access to `api_tokens` at all |
+| 1.68-rc | 2026-12-28 | Migration 52: §4.3 ids of the caller's choice for boards, folders, rules and contact points, and what a uid means after a deletion; §4.6 `alert_rules.starts_fresh`, `boards.links_gone`, `alert_rule_links.board_gone` |
 | 1.64-rc | 2026-12-27 | #888 part A1 (migration 49, [ADR-0091](../adr/0091-one-dashboard-converter-in-the-client.md)): §4.3 `board_imports`, recognition and replace; §4.10 the dashboard converter is the client's; §3 SRF-025 |
 | 1.63-rc | 2026-12-26 | #60 part A (migration 48, [ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.2 `users`, `user_passwords`, `sessions`, `known_devices`, `sign_in_failures` and the switch as built, the two forms of `pulsus_bind_org`, `job_leases_sign_in_bar`; T11-027 the password hashes |
 | 1.62-rc | 2026-12-26 | #879 part A, code review: §4.3 one lock order for rules in any locale, at most 10 000 boards in a move between areas |

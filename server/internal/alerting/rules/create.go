@@ -46,6 +46,9 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 	if key != "" && render == nil {
 		return core.RuleCreateResult{}, errNoRender
 	}
+	if o.UID == reservedUID {
+		return core.RuleCreateResult{}, errUIDReserved
+	}
 	p, err := s.prepare(ctx, rc, raw)
 	if err != nil {
 		return core.RuleCreateResult{}, err
@@ -60,25 +63,46 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 		if err != nil {
 			return fmt.Errorf("rules: new rule id: %w", err)
 		}
+		holder, err := uidHolder(ctx, tx, o.UID)
+		if err != nil {
+			return err
+		}
+		if holder != nil && holder.Deleted {
+			id = holder.ID // the rule that comes back is the key's
+		}
 		if key != "" {
-			holder, claimed, err := s.claimKey(ctx, tx, key, createHash(p.hash, o.Paused), id)
+			first, claimed, err := s.claimKey(ctx, tx, key, createHash(p.hash, o), id)
 			if err != nil || !claimed {
 				if err == nil {
-					err = s.checkReplay(ctx, rc, tx, holder.UID)
+					err = s.checkReplay(ctx, rc, tx, first.UID)
 				}
 				if err == nil {
-					res = core.RuleCreateResult{UID: holder.UID, ETag: holder.ETag, Body: holder.Response, Replayed: true}
+					res = core.RuleCreateResult{UID: first.UID, ETag: first.ETag, Body: first.Response, Replayed: true}
 				}
 				return err
 			}
 		}
-		// No rule row lock on a create (the rule is new): the link locks of its boards, once, before
+		var old *importTarget
+		if holder != nil {
+			if old, err = s.deletedRule(ctx, rc, tx, *holder); err != nil {
+				return err
+			}
+		}
+		// No rule row lock on a create (the rule is new, or deletedRule locked it): the link locks of its boards, once, before
 		// any board read (#579 §4).
 		locks, err := s.lockLinks(ctx, tx, p.rule.Links)
 		if err != nil {
 			return err
 		}
-		if out, err = s.insertRule(ctx, rc, tx, id, p, "", locks, insertOpts{Paused: o.Paused}); err != nil {
+		if old != nil {
+			out, err = s.restoreRule(ctx, rc, tx, *old, p, locks, o.Paused)
+		} else {
+			out, err = s.insertRule(ctx, rc, tx, id, p, "", locks, insertOpts{UID: o.UID, Paused: o.Paused})
+		}
+		if errors.Is(err, errUIDTaken) {
+			return &core.UIDTakenError{}
+		}
+		if err != nil {
 			return err
 		}
 		res = core.RuleCreateResult{Rule: out, UID: out.UID, ETag: out.ETag}
@@ -108,11 +132,95 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 // createHash is the request hash a single create's Idempotency-Key is claimed with (#627): the
 // canonical spec's hash h for a live create (as before the flag existed, so a stored key of a live
 // create still replays), sha256(h || "\x00paused") for a paused one.
-func createHash(h [32]byte, paused bool) [32]byte {
-	if !paused {
+//
+// A uid the caller asks for is bound in the same way, after the flag.
+func createHash(h [32]byte, o core.RuleCreateOptions) [32]byte {
+	b := h[:]
+	if o.Paused {
+		b = append(b, "\x00paused"...)
+	}
+	if o.UID != "" {
+		b = append(b, "\x00uid:"+o.UID...)
+	}
+	if len(b) == len(h) {
 		return h
 	}
-	return sha256.Sum256(append(h[:], "\x00paused"...))
+	return sha256.Sum256(b)
+}
+
+// uidHolder is the rule with the uid, live or deleted, nil for none or for no uid. It holds the uid as an import does, so that two
+// creates of it run one after the other.
+func uidHolder(ctx context.Context, tx *store.OrgTx, uid string) (*store.ImportTarget, error) {
+	if uid == "" {
+		return nil, nil
+	}
+	if err := tx.LockImportUIDs(ctx, []string{uid}); err != nil {
+		return nil, err
+	}
+	rows, err := tx.ImportTargets(ctx, []string{uid})
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return &rows[0], nil
+}
+
+// deletedRule locks the deleted rule have, which a create brings back. A rule that is live, that the caller may
+// not read, or that is managed from its source is a *core.UIDTakenError; one that they may read but not change a
+// *core.ForbiddenError.
+func (s *Service) deletedRule(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, have store.ImportTarget) (*importTarget, error) {
+	ref := core.RuleAuthzRef{ID: have.ID, UID: have.UID, OwnerTeam: have.OwnerTeam, Deleted: have.Deleted}
+	ok, err := s.authz.RuleAllowed(ctx, rc, core.PermRuleRead, ref)
+	switch {
+	case err != nil:
+		return nil, authzFailed(err)
+	case !ok, have.Deleted && have.ManagedBy != "":
+		return nil, &core.UIDTakenError{}
+	case !have.Deleted:
+		return nil, &core.UIDTakenError{UID: have.UID}
+	}
+	if err := s.checkWrite(ctx, rc, ref); err != nil {
+		return nil, err
+	}
+	head, err := rulespec.Decode(have.Spec, have.SchemaVersion)
+	if err != nil {
+		return nil, err
+	}
+	locked, err := lockTargets(ctx, tx, []importTarget{{row: have, head: head}})
+	if errors.Is(err, core.ErrImportChanged) {
+		return nil, core.ErrUIDBusy
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !locked[0].Deleted || locked[0].ETag != have.ETag {
+		return nil, core.ErrUIDBusy
+	}
+	return &importTarget{row: have, head: head}, nil
+}
+
+// errUIDReserved is a uid that is a path of its own.
+var errUIDReserved = &rulespec.ValidationError{Fields: []rulespec.FieldError{{Pointer: "/uid", MessageKey: "rule.uid.reserved"}}}
+
+// restoreRule brings a deleted rule back as its next version with p, at the top of Shared as any rule just created.
+func (s *Service) restoreRule(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, old importTarget, p prepared, locks store.LinkLocks, paused bool) (core.AlertRule, error) {
+	if err := checkTenant(ctx, tx, p.rule); err != nil {
+		return core.AlertRule{}, err
+	}
+	root, err := tx.EnsureRootFolder(ctx)
+	if err != nil {
+		return core.AlertRule{}, err
+	}
+	if err := tx.RefileRules(ctx, []uuid.UUID{old.row.ID}, root); err != nil {
+		return core.AlertRule{}, err
+	}
+	as := restoreLive
+	if paused {
+		as = restorePaused
+	}
+	if err := s.writeVersion(ctx, rc, tx, old.row.ID, old.row.UID, old.row.Version, old.head, p.rule, "alert_rule.restore", locks, "", as); err != nil {
+		return core.AlertRule{}, err
+	}
+	return readBack(ctx, tx, old.row.UID)
 }
 
 // errUIDTaken is an import's create whose uid a rule took since its read (#682): the import
@@ -179,7 +287,7 @@ func (s *Service) insertRule(ctx context.Context, rc *core.RequestCtx, tx *store
 	if err := checkTenant(ctx, tx, p.rule); err != nil {
 		return core.AlertRule{}, withPrefix(err, prefix)
 	}
-	rows, err := linkstate.RuleRows(ctx, tx, locks, p.rule)
+	rows, err := linkstate.RuleRows(ctx, tx, locks, id, p.rule)
 	if err != nil {
 		return core.AlertRule{}, err
 	}

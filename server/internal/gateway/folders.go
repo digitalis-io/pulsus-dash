@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 )
 
 // folders implements the board folder routes (#877, IA-006, SRF-026) over Deps.Folders, with the board
@@ -20,14 +22,19 @@ var errNoFolders = errors.New("no folder service")
 func (f *folders) available() bool { return f.b.deps.Folders != nil && !f.b.deps.Org.IsZero() }
 
 func (e errResponse) VisitGetBoardTreeResponse(w http.ResponseWriter) error { return e.write(w) }
+func (e errResponse) VisitGetFolderResponse(w http.ResponseWriter) error    { return e.write(w) }
 func (e errResponse) VisitCreateFolderResponse(w http.ResponseWriter) error { return e.write(w) }
 func (e errResponse) VisitUpdateFolderResponse(w http.ResponseWriter) error { return e.write(w) }
 func (e errResponse) VisitDeleteFolderResponse(w http.ResponseWriter) error { return e.write(w) }
 func (e errResponse) VisitMoveBoardResponse(w http.ResponseWriter) error    { return e.write(w) }
 
 // folderRefusal is the 400 of a refused folder: its field error, and the title that clashes as
-// hint.title.
+// hint.title. A title that another folder has is a 409 with that one's uid.
 func folderRefusal(e *core.FolderError) errResponse {
+	if e.Key == core.FolderTitleTaken {
+		return errResponse{status: http.StatusConflict, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Conflict, Message: "a folder with this title is here already",
+			Hint: hint("reason", "title_taken", "uid", e.UID), Fields: &[]api.FieldError{{Pointer: e.Pointer, MessageKey: e.Key}}}}}
+	}
 	body := api.ErrorBody{Code: api.Invalid, Message: msgInvalidRequest, Fields: &[]api.FieldError{{Pointer: e.Pointer, MessageKey: e.Key}}}
 	if e.Title != "" {
 		body.Hint = hint("title", e.Title)
@@ -49,23 +56,68 @@ func shareConflict(e *core.MoveShareError) errResponse {
 		Error: api.ErrorBody{Code: api.Conflict, Message: e.Error(), Hint: hint("reason", "share")}, Boards: &e.Boards}}
 }
 
+// uidTaken is the 409 of a create whose uid is in use; hint.uid only when the caller may see what has it.
+func uidTaken(e *core.UIDTakenError) api.ErrorBody {
+	h := hint("reason", core.ConflictUIDTaken)
+	if e.UID != "" {
+		h = hint("reason", core.ConflictUIDTaken, "uid", e.UID)
+	}
+	return api.ErrorBody{Code: api.Conflict, Message: e.Error(), Hint: h}
+}
+
+// askedUID is the uid a create asks for, "" for none; its shape is that of every uid. key is the refusal's.
+func askedUID(uid *string, key string) (string, *errResponse) {
+	if uid == nil {
+		return "", nil
+	}
+	if !uidPattern.MatchString(*uid) {
+		return "", invalidFields([]spec.FieldError{{Pointer: "/uid", MessageKey: key}})
+	}
+	return *uid, nil
+}
+
+// folderIfMatch is an optional If-Match on a folder: "" when absent, false for anything but one ETag of a folder.
+func folderIfMatch(v *string) (string, bool) {
+	if v == nil {
+		return "", true
+	}
+	m := folderTagPattern.FindStringSubmatch(*v)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+var folderTagPattern = regexp.MustCompile(`^"([0-9a-f]{16})"$`)
+
+func folderETag(f core.Folder) *string {
+	tag := `"` + f.ETag + `"`
+	return &tag
+}
+
 // confirmed is an optional confirm member.
 func confirmed(c *bool) bool { return c != nil && *c }
 
 // createIn creates a board at the top level, or in the folder the request names; with its record when it is
 // an import (#888).
-func (b *boards) createIn(ctx context.Context, req *api.CreateBoardJSONRequestBody) (core.Board, error) {
+func (b *boards) createIn(ctx context.Context, req *api.CreateBoardJSONRequestBody, uid string) (core.Board, error) {
+	folder := core.RootFolder
+	if req.Folder != nil {
+		folder = *req.Folder
+	}
 	switch {
 	case req.Import != nil:
-		return b.importIn(ctx, req)
-	case req.Folder == nil || *req.Folder == core.RootFolder:
+		return b.importIn(ctx, req, uid)
+	case folder == core.RootFolder && uid == "":
 		return b.deps.Boards.CreateBoard(ctx, rcFrom(ctx), req.Spec)
 	case b.deps.Folders == nil:
 		return core.Board{}, errNoFolders
-	case !uidPattern.MatchString(*req.Folder):
+	case !uidPattern.MatchString(folder):
 		return core.Board{}, &core.FolderError{Pointer: "/folder", Key: core.BoardFolderUnknown}
+	case uid != "":
+		return b.deps.Folders.CreateBoardAs(ctx, rcFrom(ctx), req.Spec, folder, uid)
 	}
-	return b.deps.Folders.CreateBoardIn(ctx, rcFrom(ctx), req.Spec, *req.Folder)
+	return b.deps.Folders.CreateBoardIn(ctx, rcFrom(ctx), req.Spec, folder)
 }
 
 func toAPIFolder(f core.Folder) api.Folder {
@@ -91,15 +143,34 @@ func (f *folders) GetBoardTree(ctx context.Context, _ api.GetBoardTreeRequestObj
 	return out, nil
 }
 
+func (f *folders) GetFolder(ctx context.Context, req api.GetFolderRequestObject) (api.GetFolderResponseObject, error) {
+	if !f.available() {
+		return errUnavailable, nil
+	}
+	if !uidPattern.MatchString(req.Uid) {
+		return f.b.fail(ctx, "get_folder", core.ErrFolderNotFound, nil), nil
+	}
+	got, err := f.b.deps.Folders.GetFolder(ctx, rcFrom(ctx), req.Uid)
+	if err != nil {
+		return f.b.fail(ctx, "get_folder", err, nil), nil
+	}
+	return api.GetFolder200JSONResponse{Body: toAPIFolder(got), Headers: api.GetFolder200ResponseHeaders{ETag: folderETag(got)}}, nil
+}
+
 func (f *folders) CreateFolder(ctx context.Context, req api.CreateFolderRequestObject) (api.CreateFolderResponseObject, error) {
 	if !f.available() {
 		return errUnavailable, nil
 	}
-	got, err := f.b.deps.Folders.CreateFolder(ctx, rcFrom(ctx), req.Body.Title, req.Body.Parent)
+	uid, bad := askedUID(req.Body.Uid, "folders.uid.invalid")
+	if bad != nil {
+		return *bad, nil
+	}
+	got, err := f.b.deps.Folders.CreateFolderAs(ctx, rcFrom(ctx), req.Body.Title, req.Body.Parent, uid)
 	if err != nil {
 		return f.b.fail(ctx, "create_folder", err, nil), nil
 	}
-	return api.CreateFolder201JSONResponse(toAPIFolder(got)), nil
+	loc := "/api/dash/v1/folders/" + got.UID
+	return api.CreateFolder201JSONResponse{Body: toAPIFolder(got), Headers: api.CreateFolder201ResponseHeaders{ETag: folderETag(got), Location: &loc}}, nil
 }
 
 func (f *folders) UpdateFolder(ctx context.Context, req api.UpdateFolderRequestObject) (api.UpdateFolderResponseObject, error) {
@@ -109,11 +180,16 @@ func (f *folders) UpdateFolder(ctx context.Context, req api.UpdateFolderRequestO
 	if !uidPattern.MatchString(req.Uid) {
 		return f.b.fail(ctx, "update_folder", core.ErrFolderNotFound, nil), nil
 	}
-	got, err := f.b.deps.Folders.UpdateFolder(ctx, rcFrom(ctx), req.Uid, core.FolderChange{Title: req.Body.Title, Parent: req.Body.Parent, Confirm: confirmed(req.Body.Confirm), Shares: req.Body.Shares})
+	ifMatch, ok := folderIfMatch(req.Params.IfMatch)
+	if !ok {
+		return envelope(http.StatusBadRequest, api.Invalid, msgIfMatchBad), nil
+	}
+	got, err := f.b.deps.Folders.UpdateFolder(ctx, rcFrom(ctx), req.Uid, core.FolderChange{Title: req.Body.Title, Parent: req.Body.Parent,
+		Confirm: confirmed(req.Body.Confirm), Shares: req.Body.Shares, IfMatch: ifMatch})
 	if err != nil {
 		return f.b.fail(ctx, "update_folder", err, nil), nil
 	}
-	return api.UpdateFolder200JSONResponse(toAPIFolder(got)), nil
+	return api.UpdateFolder200JSONResponse{Body: toAPIFolder(got), Headers: api.UpdateFolder200ResponseHeaders{ETag: folderETag(got)}}, nil
 }
 
 func (f *folders) DeleteFolder(ctx context.Context, req api.DeleteFolderRequestObject) (api.DeleteFolderResponseObject, error) {
@@ -123,7 +199,11 @@ func (f *folders) DeleteFolder(ctx context.Context, req api.DeleteFolderRequestO
 	if !uidPattern.MatchString(req.Uid) {
 		return f.b.fail(ctx, "delete_folder", core.ErrFolderNotFound, nil), nil
 	}
-	got, err := f.b.deps.Folders.DeleteFolder(ctx, rcFrom(ctx), req.Uid)
+	ifMatch, ok := folderIfMatch(req.Params.IfMatch)
+	if !ok {
+		return envelope(http.StatusBadRequest, api.Invalid, msgIfMatchBad), nil
+	}
+	got, err := f.b.deps.Folders.DeleteFolder(ctx, rcFrom(ctx), req.Uid, core.FolderDelete{IfMatch: ifMatch, IfEmpty: confirmed(req.Params.IfEmpty)})
 	if err != nil {
 		return f.b.fail(ctx, "delete_folder", err, nil), nil
 	}

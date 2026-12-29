@@ -583,12 +583,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Read a folder
+         * @description The title and place of one folder. What is in it is in the board tree. root and personal are no folders here: 404.
+         */
+        get: operations["getFolder"];
         put?: never;
         post?: never;
         /**
          * Delete a folder; what is in it moves up
-         * @description Deletes a folder and moves its boards and folders to its parent. No board is deleted.
+         * @description Deletes a folder and moves its boards and folders to its parent. No board is deleted. With ifEmpty=true a folder that holds something is not deleted.
          */
         delete: operations["deleteFolder"];
         options?: never;
@@ -728,7 +732,7 @@ export interface paths {
         put?: never;
         /**
          * Create an alert rule
-         * @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its link rows are stored with their states against the board heads (#579); boards are not changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation.
+         * @description Creates a rule at version 1 at the top level of Shared (with the uid of a deleted rule: that rule at its next version, starting from Normal, with an alert_rule.restore audit event, for a caller who may change it), with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its link rows are stored with their states against the board heads (#579); boards are not changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec (and of the uid, when one is given): the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation.
          */
         post: operations["createAlertRule"];
         delete?: never;
@@ -1164,7 +1168,7 @@ export interface paths {
         put?: never;
         /**
          * Create a contact point
-         * @description Creates a contact point at version 1. Secret settings are SecretInput (write-only, ALR-062); they are sealed in the secret store and the row keeps references only; secret.set audit events precede contact_point.create. Hand-written handler; excluded from server generation.
+         * @description Creates a contact point at version 1, or, with the uid of a deleted one, at the version after its last; nothing else of that one comes back, no secret either. Secret settings are SecretInput (write-only, ALR-062); they are sealed in the secret store and the row keeps references only; secret.set audit events precede contact_point.create. Hand-written handler; excluded from server generation.
          */
         post: operations["createContactPoint"];
         delete?: never;
@@ -1807,7 +1811,7 @@ export interface paths {
         get: operations["getNotificationPolicy"];
         /**
          * Save the notification policy
-         * @description Saves the tree as the next version when If-Match equals the head ("0" for the first save), under the organisation's routing lock; an unchanged tree writes nothing. Audited as notification_policy.create or notification_policy.update with the route ids added, removed and changed. Durations are <int><unit> terms (y, w, d, h, m, s, ms), at most 365 days, groupInterval at least 1s and repeatInterval at least groupInterval (ADR-0077). Every receiver names a live contact point. The save never touches dispatch state: the dispatcher applies it at its next pass (§4.1). Hand-written handler; excluded from server generation.
+         * @description Saves the tree, as it is sent, as the next version when If-Match equals the head ("0" for the first save), under the organisation's routing lock; an unchanged tree writes nothing. Audited as notification_policy.create or notification_policy.update with the route ids added, removed and changed. Durations are <int><unit> terms (y, w, d, h, m, s, ms), at most 365 days, groupInterval at least 1s and repeatInterval at least groupInterval (ADR-0077). Every receiver names a live contact point. The save never touches dispatch state: the dispatcher applies it at its next pass (§4.1). Hand-written handler; excluded from server generation.
          */
         put: operations["putNotificationPolicy"];
         post?: never;
@@ -1828,7 +1832,7 @@ export interface paths {
         put?: never;
         /**
          * Import a notification policy from YAML
-         * @description Imports a YAML route block (#635, T16-025): a top-level route (with inhibit_rules; other keys are listed in ignored) or a bare route block; one plain YAML document (no anchors, aliases, repeated keys or other tags). Receivers name a live contact point by uid, else by a unique name (the root's default is stored as no receiver); timings are kept as written, an omitted root group_by is [] and omitted root timings stay unset (10s / 5m / 4h); matchers, match and match_re are read, time intervals are unsupported. A dry run (alert.policy.read) writes nothing; a commit (alert.policy.write) saves the tree as the next version when If-Match is the head, without the @incident default for new routes, audited as notification_policy.import. Hand-written handler; excluded from server generation.
+         * @description Imports a YAML route block (#635, T16-025): a top-level route (with inhibit_rules; other keys are listed in ignored) or a bare route block; one plain YAML document (no anchors, aliases, repeated keys or other tags). Receivers name a live contact point by uid, else by a unique name (the root's default is stored as no receiver); timings are kept as written, an omitted root group_by is [] and omitted root timings stay unset (10s / 5m / 4h); matchers, match and match_re are read, time intervals are unsupported. A dry run (alert.policy.read) writes nothing; a commit (alert.policy.write) saves the tree as the next version when If-Match is the head, audited as notification_policy.import. Hand-written handler; excluded from server generation.
          */
         post: operations["importNotificationPolicy"];
         delete?: never;
@@ -3649,6 +3653,8 @@ export interface components {
             tag?: components["schemas"]["AnnotationTag"];
         };
         BoardCreate: {
+            /** @description The uid of the board to make; absent, the server chooses one. The uid of a deleted board is free: the new board has nothing of that one, but its etag goes on from there */
+            uid?: string;
             spec: components["schemas"]["BoardSpec"];
             /** @description The uid of the folder the board goes into, root or personal; absent, root (#877) */
             folder?: string;
@@ -3735,7 +3741,7 @@ export interface components {
              */
             shares?: number;
         };
-        /** @description What a move between Shared and Personal does to others: takes from them (hint.reason confirm, with all counts) or shows to them (hint.reason share, with boards) */
+        /** @description What a move between Shared and Personal does to others: takes from them (hint.reason confirm, with all counts) or shows to them (hint.reason share, with boards); or another refusal of a change of a folder: current is there with hint.reason stale */
         MoveConflict: {
             error: components["schemas"]["ErrorBody"];
             /**
@@ -3745,6 +3751,12 @@ export interface components {
             boards?: number;
             links?: components["schemas"]["MoveRuleCount"];
             filed?: components["schemas"]["MoveRuleCount"];
+            current?: components["schemas"]["Folder"];
+        };
+        /** @description A folder that is not deleted; current is there with hint.reason stale */
+        FolderConflict: {
+            error: components["schemas"]["ErrorBody"];
+            current?: components["schemas"]["Folder"];
         };
         /** @description Alert rules that lose their link (links) or their folder (filed) */
         MoveRuleCount: {
@@ -3763,6 +3775,8 @@ export interface components {
             parent: string;
         };
         FolderCreate: {
+            /** @description The uid of the folder to make, not root or personal; absent, the server chooses one. The uid of a deleted folder is free */
+            uid?: string;
             /** @description Trimmed; 1–100 characters, no Cc */
             title: string;
             /** @description A folder uid, root or personal */
@@ -4063,6 +4077,11 @@ export interface components {
                 panel?: components["schemas"]["AlertRuleLinkQuery"];
                 same: boolean;
             }[];
+        };
+        AlertRuleCreate: {
+            /** @description The uid of the rule to make, not export; absent, the server chooses one. The uid of a deleted rule brings that rule back as its next version, as an import does */
+            uid?: string;
+            spec: components["schemas"]["AlertRuleSpec"];
         };
         AlertRuleWrite: {
             spec: components["schemas"]["AlertRuleSpec"];
@@ -5202,7 +5221,7 @@ export interface components {
         };
         /** @description <int><unit> terms in this order, kept as written; at most 365 days */
         PolicyDuration: string;
-        /** @description Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"], unless newRoutes is asWritten; the root and the routes already in the head are kept as written */
+        /** @description Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. Unset, a route groups as the one above it, also a new route */
         PolicyGroupBy: string[];
         PolicyRoute: {
             /** @description r + 16 hex of the route key (the matcher sets from the root); ignored on input */
@@ -8791,7 +8810,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description An import of a board that is imported already in the area, without again (hint.reason imported, hint.uid the board); nothing was written */
+            /** @description The uid is taken (hint.reason uid_taken; hint.uid when the caller may see the board that has it), or an import of a board that is imported already in the area, without again (imported, hint.uid the board); nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9218,6 +9237,10 @@ export interface operations {
             /** @description Folder created */
             201: {
                 headers: {
+                    /** @description Strong entity tag of its title and place; what is in the folder does not change it */
+                    ETag?: string;
+                    /** @description URL of the new folder */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9226,6 +9249,15 @@ export interface operations {
             };
             /** @description Refused, with the field and its message key */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The uid is taken (hint.reason uid_taken; hint.uid when the caller may see the folder that has it), or a folder in the same place has the title (title_taken, with its uid as hint.uid); nothing was written */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9253,10 +9285,58 @@ export interface operations {
             };
         };
     };
-    deleteFolder: {
+    getFolder: {
         parameters: {
             query?: never;
             header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The folder */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of its title and place; what is in the folder does not change it */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description Folder not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteFolder: {
+        parameters: {
+            query?: {
+                /** @description true: only when no board, folder or alert rule is in it */
+                ifEmpty?: boolean;
+            };
+            header?: {
+                /** @description The ETag of the folder as it was read; without it the change is made whatever the folder is now */
+                "If-Match"?: string;
+            };
             path: {
                 uid: string;
             };
@@ -9291,13 +9371,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The folder or one in it is managed from its source (hint.reason managed) */
+            /** @description The folder or one in it is managed from its source (hint.reason managed), or something is in it and ifEmpty was given (not_empty; what it is, or how much, is not told), or it is not as If-Match says (stale, with current); nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
+                    "application/json": components["schemas"]["FolderConflict"];
                 };
             };
             /** @description Configuration store unavailable */
@@ -9314,7 +9394,10 @@ export interface operations {
     updateFolder: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The ETag of the folder as it was read; without it the change is made whatever the folder is now */
+                "If-Match"?: string;
+            };
             path: {
                 uid: string;
             };
@@ -9329,6 +9412,8 @@ export interface operations {
             /** @description The folder as it is now */
             200: {
                 headers: {
+                    /** @description Strong entity tag of its title and place; what is in the folder does not change it */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -9353,7 +9438,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The folder is managed from its source (hint.reason managed), or the move to Personal needs confirm (hint.reason confirm, with the counts), or the move to Shared needs shares (hint.reason share, with boards); nothing was written */
+            /** @description The folder is managed from its source (hint.reason managed), or the move to Personal needs confirm (hint.reason confirm, with the counts), or the move to Shared needs shares (hint.reason share, with boards), or a folder in the same place has the title (title_taken, with its uid as hint.uid), or the folder is not as If-Match says (stale, with current); nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9804,7 +9889,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AlertRuleWrite"];
+                "application/json": components["schemas"]["AlertRuleCreate"];
             };
         };
         responses: {
@@ -9834,6 +9919,15 @@ export interface operations {
             };
             /** @description forbidden: the caller lacks the permission (hint reason, request_access owner_team or board; a link's board at its /spec/links/<i>/board pointer, rule.links.board.forbidden), or the request replayed for its Idempotency-Key made a rule the caller cannot read (hint reason idempotency_replay_forbidden; no rule, uid or ETag; #527), or scope_denied: the data scope does not cover the rule's queries */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The uid is taken (hint.reason uid_taken; hint.uid when the caller may read the rule that has it), or the deleted rule that has it is being changed at this moment (uid_busy: try again); nothing written */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11464,7 +11558,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The uid is taken (hint.reason uid_taken; a deleted uid stays reserved), or another contact point is the default (default_taken), the fallback (fallback_taken) or the heartbeat point (heartbeat_taken, #645) */
+            /** @description The uid is taken (hint.reason uid_taken; that of a deleted one is free, but for one that the deployment made), or another contact point is the default (default_taken), the fallback (fallback_taken) or the heartbeat point (heartbeat_taken, #645) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13758,10 +13852,7 @@ export interface operations {
     };
     putNotificationPolicy: {
         parameters: {
-            query?: {
-                /** @description asWritten (#764) stores the tree as sent. Absent, a route new to the head whose groupBy is unset is stored with ["@incident"]; another value is 400 */
-                newRoutes?: "asWritten";
-            };
+            query?: never;
             header?: {
                 "If-Match"?: string;
             };

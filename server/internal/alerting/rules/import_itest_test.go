@@ -434,19 +434,16 @@ func TestImportBoardMissing(t *testing.T) {
 	}
 }
 
-func TestImportRestoreKeepsInstances(t *testing.T) {
+// A restored rule keeps its instances' rows, with what the dispatcher was last told of each; until the next tick, which starts them anew,
+// none is shown as firing or acknowledged.
+func TestImportRestoreStartsAnew(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
 			uid := e.createRule(t, e.org, ruleSpec(t, "R", "a", "up", "threshold", "SEV2", nil))
-			storetest.Exec(t, e.db.SuperURL, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since,
-				fencing, eval_state, history_since) SELECT org_id, id, int8send(7), '{"job":"a"}', '{"job":"a"}', 'firing', now(), 1, '{"state":"firing"}', now()
-				FROM alert_rules WHERE uid = $1`, uid)
-			inst := func() string {
-				return fmt.Sprint(storetest.QueryRows(t, e.db.SuperURL, `SELECT i.state, i.labels::text, i.eval_state::text, i.state_since::text
-					FROM alert_instances i JOIN alert_rules r ON r.id = i.rule_id WHERE r.uid = $1`, uid))
-			}
-			before := inst()
+			storetest.Exec(t, e.db.SuperURL, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since, fired_at,
+				fencing, eval_state, history_since, flags, acked_by, acked_at, acked_episode) SELECT org_id, id, int8send(7), '{"job":"a"}', '{"job":"a"}', 'firing', now(), now(), 1,
+				'{"state":"firing"}', now(), 1, gen_random_uuid(), now(), 0 FROM alert_rules WHERE uid = $1`, uid)
 			body := e.headDoc(t, uid)
 			if err := e.svc.DeleteRule(itestCtx(t), e.rc(e.org), uid, 1); err != nil {
 				t.Fatal(err)
@@ -455,8 +452,9 @@ func TestImportRestoreKeepsInstances(t *testing.T) {
 			if _, err := commit(e.svc, itestCtx(t), e.rc(e.org), body, rep.Digest); err != nil || !slices.Equal(actions(rep), []string{uid + ":restore"}) {
 				t.Fatalf("restore: %v %v", actions(rep), err)
 			}
-			if after := inst(); after != before {
-				t.Errorf("instances %s, want %s", after, before)
+			if got := storetest.QueryString(t, e.db.SuperURL, `SELECT i.state || ' ' || (i.eval_state->>'state') || ' ' || (i.fired_at IS NULL) || ' ' || (i.acked_by IS NULL) || ' ' || i.flags
+				|| ' ' || (i.episode > i.acked_episode) || ' ' || r.starts_fresh FROM alert_instances i JOIN alert_rules r ON r.id = i.rule_id WHERE r.uid = $1`, uid); got != "normal firing true true 0 true true" {
+				t.Errorf("the instance after the restore: %s", got)
 			}
 			if got := storetest.QueryString(t, e.db.SuperURL, `SELECT r.paused || '/' || count(s.*) FILTER (WHERE s.resumed_at IS NULL) FROM alert_rules r
 				LEFT JOIN rule_pause_spans s ON s.rule_id = r.id WHERE r.uid = $1 GROUP BY r.paused`, uid); got != "true/1" {

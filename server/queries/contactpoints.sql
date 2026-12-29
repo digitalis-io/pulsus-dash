@@ -1,6 +1,6 @@
 -- The contact-point API (#600, T11 §4.6). Every statement runs in an organisation-bound
 -- transaction (RLS) and names org_id explicitly (T11-002). Deleted contact points are kept with
--- deleted_at set, so their uids stay reserved.
+-- deleted_at set; one gives its uid up when a new one asks for it (FreeContactPointUID).
 
 -- ListContactPoints projects each integration to (uid, kind, disabled) in its order: the settings
 -- never leave Postgres on a list (#600 review r2).
@@ -21,20 +21,28 @@ SELECT id, uid, name, integrations::text AS integrations, delivery::text AS deli
   managed_by, created_at, updated_at, COALESCE(templates::text, '')::text AS templates
 FROM contact_points WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL;
 
--- CreateContactPoint inserts at version 1 with no integrations (they are set once the secrets
+-- CreateContactPoint inserts at the given version (1, or the next of a deleted one with the uid) with no integrations (they are set once the secrets
 -- are sealed, so no plaintext is ever written). A taken uid inserts nothing; a second default
 -- raises 23505 on contact_points_default, a second fallback on contact_points_fallback (#577), a
 -- second heartbeat point on contact_points_heartbeat (#645); both flags 23514.
 -- name: CreateContactPoint :execrows
 INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, is_heartbeat, version, managed_by,
-  created_at, updated_at, templates)
+  created_at, updated_at, templates, fallback_generation, receiver_revision)
 VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), '[]'::jsonb, sqlc.arg(delivery)::jsonb,
-  sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(is_heartbeat), 1, sqlc.narg(managed_by), now(), now(), sqlc.narg(templates)::jsonb)
+  sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(is_heartbeat), sqlc.arg(version)::bigint, sqlc.narg(managed_by), now(), now(), sqlc.narg(templates)::jsonb,
+  sqlc.arg(fallback_generation)::bigint, sqlc.arg(receiver_revision)::bigint)
 ON CONFLICT (org_id, uid) DO NOTHING;
 
--- ContactPointUIDTaken reports whether the uid has a row, live or deleted (#801).
+-- FreeContactPointUID takes the uid from a deleted contact point, which gets another: its secrets are gone, and
+-- its jobs, digests and record of failures stay with its id. A provisioned one keeps its uid (#645). No row: the uid is in use.
+-- name: FreeContactPointUID :one
+UPDATE contact_points SET uid = sqlc.arg(new_uid) WHERE org_id = sqlc.arg(org_id) AND uid = sqlc.arg(uid) AND deleted_at IS NOT NULL AND managed_by IS NULL
+RETURNING version, fallback_generation, receiver_revision;
+
+-- ContactPointUIDTaken reports whether a create can't have the uid (#801).
 -- name: ContactPointUIDTaken :one
-SELECT EXISTS (SELECT 1 FROM contact_points WHERE org_id = sqlc.arg(org_id) AND uid = sqlc.arg(uid))::boolean AS taken;
+SELECT EXISTS (SELECT 1 FROM contact_points WHERE org_id = sqlc.arg(org_id) AND uid = sqlc.arg(uid)
+  AND (deleted_at IS NULL OR managed_by IS NOT NULL))::boolean AS taken;
 
 -- name: SetContactPointIntegrations :exec
 UPDATE contact_points SET integrations = sqlc.arg(integrations)::jsonb

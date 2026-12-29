@@ -457,7 +457,7 @@ func (s *Service) SaveRule(ctx context.Context, rc *core.RequestCtx, uid string,
 		if err != nil {
 			return err
 		}
-		rows, err := linkstate.RuleRows(ctx, tx, locks, p.rule)
+		rows, err := linkstate.RuleRows(ctx, tx, locks, id, p.rule)
 		if err != nil {
 			return err
 		}
@@ -806,7 +806,7 @@ func (s *Service) DetachLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 		if len(next.Links) == 0 {
 			next.Links = nil
 		}
-		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.detach", locks, "", false); err != nil {
+		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.detach", locks, "", restoreNone); err != nil {
 			return err
 		}
 		res.Reader = reader

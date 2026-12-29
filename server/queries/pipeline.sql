@@ -49,11 +49,12 @@ WHERE org_id = sqlc.arg(org_id);
 SELECT x::uuid AS id FROM public.pipeline_org_ids() AS x;
 
 -- PipelineRules are the live rules: the head's interval, the last completed tick, the first
--- version's creation and the newest resume.
+-- version's creation and the newest resume, or the restore of a deleted rule.
 -- name: PipelineRules :many
 SELECT r.id, r.uid, r.paused, coalesce(v.spec->>'interval', '')::text AS interval, r.last_eval_at,
   (SELECT v1.created_at FROM alert_rule_versions v1 WHERE v1.org_id = r.org_id AND v1.rule_id = r.id AND v1.version = 1)::timestamptz AS created_at,
-  (SELECT max(s.resumed_at) FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id)::timestamptz AS resumed_at
+  greatest((SELECT max(s.resumed_at) FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id),
+         (SELECT max(d.restored_at) FROM alert_rule_deletions d WHERE d.org_id = r.org_id AND d.rule_id = r.id))::timestamptz AS resumed_at
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.deleted_at IS NULL;
 

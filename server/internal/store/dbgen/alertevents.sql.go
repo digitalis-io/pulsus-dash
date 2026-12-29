@@ -645,7 +645,7 @@ func (q *Queries) EventNotifications(ctx context.Context, arg EventNotifications
 const eventPanels = `-- name: EventPanels :many
 SELECT l.board_uid, b.title AS board_title, l.panel_id, coalesce(p.panel->>'title', '')::text AS panel_title
 FROM alert_rule_links l
-JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL
+JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL AND NOT l.board_gone
 JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL
 JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
 CROSS JOIN LATERAL (SELECT coalesce(
@@ -699,7 +699,8 @@ const eventRuleByUID = `-- name: EventRuleByUID :many
 SELECT r.id, r.uid, r.title, r.paused, r.deleted_at, r.last_eval_at, r.head_version, c.created_at,
        coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, coalesce(v.spec->>'interval', '')::text AS interval,
        coalesce(v.spec->>'severity', '')::text AS severity,
-       (SELECT max(s.resumed_at) FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id)::timestamptz AS resumed_at
+       greatest((SELECT max(s.resumed_at) FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id),
+         (SELECT max(d.restored_at) FROM alert_rule_deletions d WHERE d.org_id = r.org_id AND d.rule_id = r.id))::timestamptz AS resumed_at
 FROM alert_rules r
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (SELECT f.created_at FROM alert_rule_versions f
@@ -807,7 +808,8 @@ const eventRules = `-- name: EventRules :many
 SELECT r.id, r.uid, r.title, r.paused, r.deleted_at, r.last_eval_at, r.head_version, c.created_at,
        coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, coalesce(v.spec->>'interval', '')::text AS interval,
        coalesce(v.spec->>'severity', '')::text AS severity,
-       (SELECT max(s.resumed_at) FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id)::timestamptz AS resumed_at
+       greatest((SELECT max(s.resumed_at) FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id),
+         (SELECT max(d.restored_at) FROM alert_rule_deletions d WHERE d.org_id = r.org_id AND d.rule_id = r.id))::timestamptz AS resumed_at
 FROM alert_rules r
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (SELECT f.created_at FROM alert_rule_versions f
@@ -839,7 +841,7 @@ type EventRulesRow struct {
 // Evaluator rows chain: from_since is the time of the instance's evaluator row before, whatever its
 // kind, so the first one after a time names the state at that time. A human row's from_since is the
 // start of the run it was written in.
-// EventRules is every rule of the organisation, deleted too, with its creation, its newest resume and
+// EventRules is every rule of the organisation, deleted too, with its creation, its newest resume (or restore) and
 // what its head says: the read check is asked about all of them before anything else is read.
 func (q *Queries) EventRules(ctx context.Context, orgID pgtype.UUID) ([]EventRulesRow, error) {
 	rows, err := q.db.Query(ctx, eventRules, orgID)

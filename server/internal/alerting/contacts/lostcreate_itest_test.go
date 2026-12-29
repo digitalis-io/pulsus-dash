@@ -90,7 +90,8 @@ func TestContactCreateTwice(t *testing.T) {
 				if r := e.do(t, http.MethodPost, cpRoute, fallbackBody("other", `,"isFallback":true`)); r.status != http.StatusCreated {
 					t.Fatalf("create the next fallback: %d %s", r.status, r.raw)
 				}
-				refused(t, e.do(t, http.MethodPost, cpRoute, fallbackBody("mine", `,"isFallback":true`)), "uid_taken")
+				// The uid is free again, so it is the role that refuses.
+				refused(t, e.do(t, http.MethodPost, cpRoute, fallbackBody("mine", `,"isFallback":true`)), "fallback_taken")
 			})
 			t.Run("beside provisioning", func(t *testing.T) {
 				// Provisioning takes the flag lock and then the uid's row; a create under the same uid

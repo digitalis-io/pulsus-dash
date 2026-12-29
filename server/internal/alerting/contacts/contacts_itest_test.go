@@ -104,7 +104,7 @@ func slotsOnlyRefs(t *testing.T, stored string, pointers ...string) {
 }
 
 // TestContactPointCRUD (itest:contact-point-crud, T11-005): create, read, list, save, a no-op
-// save, delete, the reserved uid, and the audit chain.
+// save, delete, and the audit chain.
 func TestContactPointCRUD(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -141,10 +141,6 @@ func TestContactPointCRUD(t *testing.T) {
 			}
 			if g := e.do(t, http.MethodGet, cpRoute+"/pager", ""); g.status != http.StatusNotFound {
 				t.Errorf("get after delete: %d", g.status)
-			}
-			again := e.do(t, http.MethodPost, cpRoute, body.json(t))
-			if code, reason := errorOf(again); again.status != http.StatusConflict || code != "conflict" || reason != "uid_taken" || again.body["current"] != nil {
-				t.Errorf("create a deleted uid: %d %s", again.status, again.raw)
 			}
 			want := "secret.set,secret.set,contact_point.create,contact_point.update,secret.delete,secret.delete,contact_point.delete"
 			if got := strings.Join(e.audits(t), ","); got != want {

@@ -47,7 +47,7 @@ func TestRulesOfADeletedFolder(t *testing.T) {
 			if !slices.Equal(before.titles, []string{"lag"}) {
 				t.Fatalf("the folder's rules are %v", before.titles)
 			}
-			got, err := e.boards.DeleteFolder(ctx, rc, f.UID)
+			got, err := e.boards.DeleteFolder(ctx, rc, f.UID, core.FolderDelete{})
 			if err != nil || got != (core.FolderDeleted{Parent: core.RootFolder}) {
 				t.Fatalf("delete = %+v, %v", got, err)
 			}

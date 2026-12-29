@@ -189,6 +189,7 @@ type job struct {
 	tick   time.Time
 	missed *core.MissedRange
 	insts  map[instKey]*instance
+	fresh  bool // the rule was brought back since its last tick: every instance starts anew
 }
 
 // ruleState is a rule's state in a term.
@@ -202,6 +203,7 @@ type ruleState struct {
 	reloadAt    time.Time // not queued before (backoff)
 	reloadFails int
 	retryAt     time.Time // not dispatched before
+	notBefore   time.Time // no tick is of a time before it: when the rule was brought back, or resumed after that
 	held        bool      // held back by the running guard in the current gap
 	heartbeat   bool      // the organisation's heartbeat rule (#645)
 	// commitFailed: the rule's last commit failed (cleared by its next commit); no idle is
@@ -600,7 +602,7 @@ func (e *Evaluator) runJob(t *term, j *job) *result {
 	if !started.Before(j.tick.Add(j.rule.Interval)) {
 		return &result{j: j, started: started, superseded: true}
 	}
-	paused, epoch, ok := e.tickState(t.ctx, j.rule)
+	st, ok := e.tickState(t.ctx, j.rule)
 	if t.ctx.Err() != nil {
 		return &result{j: j, started: started, cancelled: true}
 	}
@@ -610,14 +612,26 @@ func (e *Evaluator) runJob(t *term, j *job) *result {
 	if !ok {
 		return &result{j: j, started: started, skip: true}
 	}
-	res := e.runTick(t, j, paused, started)
+	if st.Fresh {
+		// The rule was brought back since its last tick: it has missed nothing, and neither its first tick nor a later one is of a
+		// time before that, when it was deleted. The database says when it was; if this clock hasn't got there, the tick waits.
+		back, now := ceilMs(st.Back), e.o.Clock()
+		if now.Before(back) {
+			return &result{j: j, started: started, skip: true, notBefore: back}
+		}
+		j.fresh, j.missed, started = true, nil, now
+		if j.tick.Before(back) {
+			j.tick = back
+		}
+	}
+	res := e.runTick(t, j, st.Paused, started)
 	if t.ctx.Err() != nil {
 		res.cancelled = true
 	}
 	// Every mark carries the epoch the tick read (#682): a restore committed since moves the
 	// rule's epoch, and the commit then writes nothing of this tick.
 	for i := range res.b.Marks {
-		res.b.Marks[i].Epoch = epoch
+		res.b.Marks[i].Epoch = st.Epoch
 	}
 	return res
 }
@@ -674,6 +688,9 @@ func (e *Evaluator) runTick(t *term, j *job, paused bool, started time.Time) *re
 	if res, err = e.evalTick(j, Answer{}, err, false, started, dur); err == nil {
 		return res
 	}
+	if j.fresh {
+		return &result{j: j, started: started, skip: true} // the instances have yet to start anew: again on a later pass
+	}
 	return &result{j: j, started: started, next: j.insts,
 		b: core.EvalBatch{Marks: []core.EvalMark{{Rule: j.rule.ID, At: j.tick, Status: statusError}}}}
 }
@@ -681,31 +698,31 @@ func (e *Evaluator) runTick(t *term, j *job, paused bool, started time.Time) *re
 // pauseReadLimit bounds a tick's read of its rule's pause flag.
 const pauseReadLimit = 2 * time.Second
 
-// tickState is the rule's pause flag and evaluation epoch as the tick starts, read in the tick's
+// tickState is the rule's pause flag, evaluation epoch and restore as the tick starts, read in the tick's
 // own short transaction (#616, #682): the cached rule's flag can be up to a debounced refresh
 // old, so a pause or resume committed before the tick would otherwise be missed, and the epoch
 // fences the tick against a restore committed before its result. ok is false when the read
 // failed: the tick is then skipped (no query, nothing written) and runs again on the next pass, so
 // neither a stale cached flag nor a transient failure evaluates a paused rule. Without a reader
 // (the unit fakes) the cached flag is used and the epoch is -1 (not checked).
-func (e *Evaluator) tickState(ctx context.Context, r *Rule) (paused bool, epoch int64, ok bool) {
+func (e *Evaluator) tickState(ctx context.Context, r *Rule) (st core.RuleTick, ok bool) {
 	if e.rd == nil {
-		return r.Paused, -1, true
+		return core.RuleTick{Paused: r.Paused, Epoch: -1}, true
 	}
 	rctx, cancel := context.WithTimeout(ctx, pauseReadLimit)
 	defer cancel()
 	err := e.rd.ReadOrg(rctx, r.Org, func(ctx context.Context, or orgReader) error {
 		var err error
-		paused, epoch, err = or.RuleTickState(ctx, r.ID)
+		st, err = or.RuleTickState(ctx, r.ID)
 		return err
 	})
 	if err != nil {
 		if ctx.Err() == nil {
 			e.log.Warn("alerting_pause_read_failed", "rule", r.ID.String(), "error", err.Error())
 		}
-		return false, 0, false
+		return core.RuleTick{}, false
 	}
-	return paused, epoch, true
+	return st, true
 }
 
 // abdicate calls OnWedged once, under its own deadline.
@@ -872,12 +889,20 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 }
 
 // dueOf is the rule's due tick at now: dueTick, no tick below the organisation's floor (#694; the
-// heartbeat rule, which writes no transition, is not clamped).
+// heartbeat rule, which writes no transition, is not clamped), nor before the rule was brought back:
+// until then none is due, so the rule holds back neither the frontier nor the idle mark.
 func (e *Evaluator) dueOf(t *term, r *Rule, rs *ruleState, now time.Time) (time.Time, *core.MissedRange) {
 	if r.Heartbeat {
 		return dueTick(now, r.Offset, r.Interval, rs.lastDone)
 	}
-	return dueTickFloor(now, r.Offset, r.Interval, rs.lastDone, t.floor[r.Org])
+	floor := t.floor[r.Org]
+	if rs.notBefore.After(floor) {
+		floor = rs.notBefore
+	}
+	if now.Before(rs.notBefore) {
+		return time.Time{}, nil
+	}
+	return dueTickFloor(now, r.Offset, r.Interval, rs.lastDone, floor)
 }
 
 // taken records that the pass took the rule's result (committed or discarded): its job is no
