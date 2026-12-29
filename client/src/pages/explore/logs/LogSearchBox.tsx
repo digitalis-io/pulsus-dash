@@ -15,6 +15,7 @@ import {
 } from 'react';
 import type { LogField, LogFieldsResult, LogFieldValue } from '../../../api/logFields';
 import { levelValues, type KnownFields } from '../../../editor/lang/logql/box';
+import { withoutField } from '../../../explore/logs/choices';
 import { useDraft, type Draft } from '../../../explore/logs/draft';
 import { shortCount, shownCount } from '../../../explore/logs/rail';
 import { fieldNamed, suggest, typedAt, type Suggestion } from '../../../explore/logs/suggest';
@@ -68,7 +69,10 @@ export function LogSearchBox({ ref, ...p }: LogSearchBoxProps): JSX.Element {
   const typed = open ? typedAt(text, caret) : null;
   const named = typed?.name == null || known === null ? null : fieldNamed(known, typed.name);
   const inQuery = ask.q !== '';
-  const counted = useFieldValues(ask, inQuery ? named : null);
+  const counted = useFieldValues(
+    inQuery && named !== null ? { ...ask, q: withoutField(ask.q, named) } : ask,
+    inQuery ? named : null,
+  );
   const listed = useLogLabels(ask, named?.name ?? null, '', !inQuery && named !== null);
   const values = useMemo<readonly LogFieldValue[] | null>(() => {
     if (inQuery) {

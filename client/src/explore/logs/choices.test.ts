@@ -1,7 +1,15 @@
 // unit:log-page states: what is offered when a query can't be answered as it stands.
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
-import { closed, knownLabels, knownOf, lastFilter, placeLabel, refusedFor } from './choices';
+import {
+  closed,
+  knownLabels,
+  knownOf,
+  lastFilter,
+  placeLabel,
+  refusedFor,
+  withoutField,
+} from './choices';
 
 describe('unit:log-page choices', () => {
   it('chooses a label that the query leaves open', () => {
@@ -43,6 +51,14 @@ describe('unit:log-page choices', () => {
     expect(last('{app="x", pod="p"} | json')).toEqual(['pod is p', '{app="x"} | json']);
     expect(last('{app="x"}')).toBeNull();
     expect(last('sum(rate({app="x"}[5m]))')).toBeNull();
+  });
+
+  it('leaves out what is asked of one field', () => {
+    const level = { name: 'l', source: 'metadata', parsers: [] } as const;
+    expect(withoutField('{app="x"} | l="error" |= "y"', level)).toBe('{app="x"} |= "y"');
+    // The only label has to stay.
+    const app = { name: 'app', source: 'label', parsers: [] } as const;
+    expect(withoutField('{app="x"}', app)).toBe('{app="x"}');
   });
 
   it('closes a selector', () => {

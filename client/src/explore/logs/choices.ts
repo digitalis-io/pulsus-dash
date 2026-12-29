@@ -6,7 +6,7 @@ import { isApiError } from '../../api/types';
 import type { LogFieldsResult } from '../../api/logFields';
 import type { KnownFields } from '../../editor/lang/logql/box';
 import { chipsOf, type Chip } from '../../editor/lang/logql/chips';
-import { editQuery } from '../../editor/lang/logql/edit';
+import { editQuery, type FieldRef } from '../../editor/lang/logql/edit';
 import { readQuery } from '../../editor/lang/logql/read';
 
 /** Labels to choose a place by, the best first. */
@@ -52,6 +52,12 @@ export function lastFilter(text: string): { readonly chip: Chip; readonly withou
     if (r.ok) return { chip, without: r.text };
   }
   return null;
+}
+
+/** The query without what it asks of a field, so that the values it leaves out are counted too. */
+export function withoutField(text: string, { name, source, parsers }: FieldRef): string {
+  const r = editQuery(text, { do: 'only', field: { name, source, parsers }, values: [] });
+  return r.ok ? r.text : text;
 }
 
 /** A text whose selector isn't closed, with the bracket put in; null for any other. */

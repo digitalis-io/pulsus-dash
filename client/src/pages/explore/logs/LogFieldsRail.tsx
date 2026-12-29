@@ -16,7 +16,7 @@ import {
 import type { LogSample } from '../../../api/logFields';
 import { chipsOf, type Chip } from '../../../editor/lang/logql/chips';
 import { levelValues } from '../../../editor/lang/logql/box';
-import { editQuery, type Bound, type Edit } from '../../../editor/lang/logql/edit';
+import type { Bound, Edit } from '../../../editor/lang/logql/edit';
 import { numberKind } from '../../../editor/lang/logql/literals';
 import { useDraftText, type Draft } from '../../../explore/logs/draft';
 import {
@@ -29,6 +29,7 @@ import {
   type RailField,
   type RailValue,
 } from '../../../explore/logs/rail';
+import { withoutField } from '../../../explore/logs/choices';
 import { cssVar } from '../../../explore/logs/cssVar';
 import {
   useFieldValues,
@@ -348,11 +349,7 @@ function Counted(
   },
 ): JSX.Element {
   const { f, sample, ask, own } = p;
-  const q = useMemo(() => {
-    const { name, source, parsers } = f.field;
-    const r = editQuery(ask.q, { do: 'only', field: { name, source, parsers }, values: [] });
-    return r.ok ? r.text : ask.q;
-  }, [ask.q, f.field]);
+  const q = useMemo(() => withoutField(ask.q, f.field), [ask.q, f.field]);
   const { answer, loading, failed } = useFieldValues({ ...ask, q }, f.field);
   const counted = answer !== null && answer.values.length > 0 ? answer : null;
   const values: readonly RailValue[] =
