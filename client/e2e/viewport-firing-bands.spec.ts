@@ -29,9 +29,9 @@ const hashes = (lang: string, text: string): string[] =>
 
 const iso = (ms: number): string => encodeURIComponent(new Date(ms).toISOString());
 const metricsUrl = (q: string): string =>
-  `/t/demo/explore/metrics?from=${iso(FROM)}&to=${iso(TO)}&refresh=off&q=${encodeURIComponent(q)}`;
+  `/t/demo/query/promql?from=${iso(FROM)}&to=${iso(TO)}&refresh=off&q=${encodeURIComponent(q)}`;
 const logsUrl = (q: string): string =>
-  `/t/demo/explore/logs?from=${iso(FROM)}&to=${iso(TO)}&refresh=off&q=${encodeURIComponent(q)}`;
+  `/t/demo/query/logql?from=${iso(FROM)}&to=${iso(TO)}&refresh=off&q=${encodeURIComponent(q)}`;
 
 const firing = (from: number, to: number) => ({ from, to, clipped: false, state: 'firing' });
 

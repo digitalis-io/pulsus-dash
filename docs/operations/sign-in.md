@@ -167,7 +167,7 @@ Every user has one role. Each holds what the one before it does, and more:
 
 | Role | For | May |
 |---|---|---|
-| `viewer` | people who look | Read shared boards, annotations, alert rules, alerts and incidents; run queries in Explore and on boards; star boards |
+| `viewer` | people who look | Read shared boards, annotations, alert rules, alerts and incidents; run queries under Query and on boards; star boards |
 | `responder` | people on call | Also acknowledge alerts, and acknowledge and resolve incidents |
 | `editor` | people who build | Also create, change, move and delete boards, folders, annotations and alert rules, in Shared and in a Personal area of their own; read contact points, templates and the notification policy |
 | `admin` | people who run it | Also change contact points, templates and the notification policy, the redaction policy and how long data is kept, and manage users |

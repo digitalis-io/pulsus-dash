@@ -423,3 +423,16 @@ func TestCSPReportDeadlineIsWallClock(t *testing.T) {
 		t.Errorf("status %d, want 204", resp.StatusCode)
 	}
 }
+
+// The query pages are logged as their pattern, and others as unknown.
+func TestCSPReportQueryRoutes(t *testing.T) {
+	for path, want := range map[string]string{
+		"/t/demo/query/promql?q=up": "/t/:tenant/query/promql",
+		"/t/demo/query/logql":       "/t/:tenant/query/logql",
+		"/t/demo/query/other":       "unknown",
+	} {
+		if got := (cspViolation{f: cspFields{"documentURL": json.RawMessage(`"http://x` + path + `"`)}}).route(); got != want {
+			t.Errorf("%s = %s, want %s", path, got, want)
+		}
+	}
+}

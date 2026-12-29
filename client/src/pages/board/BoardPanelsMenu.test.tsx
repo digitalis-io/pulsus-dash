@@ -1,6 +1,6 @@
 /**
  * Board PromQL panels, continued (plan #64 §5.1): variables and macros, errors and notices, the
- * panel menu and Open in Explore, the panel editor's query field, and the board's time on open.
+ * panel menu and Open in Query, the panel editor's query field, and the board's time on open.
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -283,7 +283,7 @@ describe('panel menu', () => {
     });
   });
 
-  it('menu: open in Explore', async () => {
+  it('menu: open in Query', async () => {
     const t = openBoard([panel('p-1', 'Regional', 'up{region="$region"}', 'bars')], {
       extra: '&var-region=eu',
     });
@@ -300,12 +300,12 @@ describe('panel menu', () => {
     const s = await exploreState(t, 'Regional');
     expect(s.disabled).toBe(false);
     expect(s.itemHref).toBe(
-      `/t/demo/explore/metrics${ABS_SEARCH}&q=up%7Bregion%3D%22eu%22%7D&vis=bars`,
+      `/t/demo/query/promql${ABS_SEARCH}&q=up%7Bregion%3D%22eu%22%7D&vis=bars`,
     );
     expect(s.link).toHaveAttribute('href', s.itemHref);
   });
 
-  it('open in Explore takes expanded, not query', async () => {
+  it('open in Query takes expanded, not query', async () => {
     const t = openBoard([panel('p-1', 'Requests', 'http_requests_total')]);
     await ready('Requests');
     show('Requests');
@@ -317,7 +317,7 @@ describe('panel menu', () => {
     [ABS, 'avg_over_time(x[15s]) + rate(y[1m])'],
     // 24 h at 1 000 CSS px: 2 000 points, 30 s.
     [ABS24, 'avg_over_time(x[30s]) + rate(y[1m])'],
-  ])('open in Explore keeps the macros: %s', async (search, want) => {
+  ])('open in Query keeps the macros: %s', async (search, want) => {
     const t = openBoard([panel('p-1', 'Mix', MIX)], { search });
     await ready('Mix');
     show('Mix');
@@ -328,7 +328,7 @@ describe('panel menu', () => {
     await openMenu(t, 'Mix');
     await t.user.click(await exploreItem('Mix'));
     await waitFor(() => {
-      expect(t.router.state.location.pathname).toBe('/t/demo/explore/metrics');
+      expect(t.router.state.location.pathname).toBe('/t/demo/query/promql');
     });
     const p = new URLSearchParams(t.router.state.location.search);
     const b = new URLSearchParams(search);
@@ -338,7 +338,7 @@ describe('panel menu', () => {
     ).toHaveValue(want);
   });
 
-  it('open in Explore after a resize', async () => {
+  it('open in Query after a resize', async () => {
     const t = openBoard([panel('p-1', 'Mix', MIX)]);
     await ready('Mix');
     show('Mix');
@@ -356,7 +356,7 @@ describe('panel menu', () => {
     });
   });
 
-  describe('open in Explore follows the current key', () => {
+  describe('open in Query follows the current key', () => {
     async function x0() {
       const t = openBoard([panel('p-1', 'Mix', MIX)]);
       await ready('Mix');

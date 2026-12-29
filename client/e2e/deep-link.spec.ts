@@ -3,7 +3,7 @@ import { open, openPicker, searchOf, timeTrigger, waitReady } from './helpers.ts
 
 test.describe('e2e:deep-link', () => {
   test('time range from the URL, a quick range, and Back', async ({ page }) => {
-    await open(page, '/t/demo/explore/metrics?from=now-6h&to=now');
+    await open(page, '/t/demo/query/promql?from=now-6h&to=now');
     await expect(timeTrigger(page)).toHaveText(/^Last 6 hours/);
     const dialog = await openPicker(page);
     await dialog.getByRole('option', { name: 'Last 24 hours' }).click();
@@ -33,10 +33,10 @@ test.describe('e2e:deep-link', () => {
   test('explore query, vis and range', async ({ page }) => {
     await open(
       page,
-      '/t/demo/explore/metrics?q=stub_metric&vis=bars&from=2026-11-19T12:00:00.000Z&to=2026-11-19T13:00:00.000Z',
+      '/t/demo/query/promql?q=stub_metric&vis=bars&from=2026-11-19T12:00:00.000Z&to=2026-11-19T13:00:00.000Z',
     );
     await page.reload();
-    await waitReady(page, '/t/demo/explore/metrics');
+    await waitReady(page, '/t/demo/query/promql');
     const search = searchOf(page);
     expect(search['q']).toBe('stub_metric');
     expect(search['vis']).toBe('bars');
@@ -52,10 +52,10 @@ test.describe('e2e:deep-link', () => {
 
   test('explore logs: query, order, wrap and range (plan #66 Part C)', async ({ page }) => {
     const url =
-      '/t/demo/explore/logs?q=%7Bservice_name%3D%22stub%22%7D&dir=forward&wrap=on&from=2026-11-19T12:00:00.000Z&to=2026-11-19T13:00:00.000Z';
+      '/t/demo/query/logql?q=%7Bservice_name%3D%22stub%22%7D&dir=forward&wrap=on&from=2026-11-19T12:00:00.000Z&to=2026-11-19T13:00:00.000Z';
     await open(page, url);
     await page.reload();
-    await waitReady(page, '/t/demo/explore/logs');
+    await waitReady(page, '/t/demo/query/logql');
     const search = searchOf(page);
     expect(search['q']).toBe('{service_name="stub"}');
     expect(search['dir']).toBe('forward');

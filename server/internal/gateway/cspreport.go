@@ -39,7 +39,7 @@ var cspDirectives = []string{
 // matches, never as the path.
 var cspRoutes = []string{
 	"/", "/t/:tenant", "/t/:tenant/boards", "/t/:tenant/board/:uid",
-	"/t/:tenant/explore/metrics", "/t/:tenant/explore/logs", "/t/:tenant/admin",
+	"/t/:tenant/query/promql", "/t/:tenant/query/logql", "/t/:tenant/admin",
 }
 
 // cspBlockedKeywords are blockedURL values that name a category rather than a URL.

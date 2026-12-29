@@ -318,7 +318,7 @@ Without a pair, and on Explore, it is null. `barHint(row, { model, surface })` s
 does not filter: on Explore `Filters apply on boards`; on a board without a pair `Can't filter: no
 category label` or `Can't filter: <label> missing on this series`; else null. The board panel and
 Explore apply the action (Part 3b; [Boards](boards.md#the-panel-body),
-[Explore](explore.md#the-bar-chart-visbarchart-173-part-3b)).
+[Query](explore.md#the-bar-chart-visbarchart-173-part-3b)).
 
 ### Tooltip lines
 
@@ -536,7 +536,7 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
   screen readers, a grid's problem counts are dropped); the title is cut only when it does not fit
   even then, and only then carries its full text as a `title` tooltip. The row is measured after
   every render and on every resize, and the word comes back once it fits again
-  (`unit:panel-title-fit`). The header's tools (View in 3D for a chart with a 3D form, Open in Explore, Full screen, the menu) lie over
+  (`unit:panel-title-fit`). The header's tools (View in 3D for a chart with a 3D form, Open in Query, Full screen, the menu) lie over
   the header's end (`.tools` absolutely placed on `surface-1`), shown on hover and focus, so they
   take no width from the title while hidden.
 - **Age of the newest value** (#865, T22-003). `PanelAgeNote` (`[data-age-note]`) puts "2 h behind" after the unit when
@@ -1211,7 +1211,7 @@ value (`board.query.rankBy.invalid`) and a `rankBy` on a LogQL query or an expre
 `Select` under each PromQL query, `Rank series by (B)` on a multi-query panel) shows when the text
 may hold a top-k and the kind is one of the `RANKED_KINDS`; hidden, the saved value is kept, so
 a reducing panel's `rankBy` (or `step`) is set in the board JSON. Choosing Mean removes the key;
-switching the panel to LogQL drops it. Open in Explore carries a non-mean `rankBy` as `&rank=`.
+switching the panel to LogQL drops it. Open in Query carries a non-mean `rankBy` as `&rank=`.
 
 **The note** (`pages/board/PanelRankNote.tsx`). Beside the completeness badge in the panel header
 and in the editor's preview: one span per ref with an entry, in ref order, joined by ` · `, each

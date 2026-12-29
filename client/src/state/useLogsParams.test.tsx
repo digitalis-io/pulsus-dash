@@ -16,7 +16,7 @@ function setup(url: string): { router: DataRouter; hook: () => Hook } {
     last = useLogsParams();
     return null;
   }
-  const router = createMemoryRouter([{ path: '/t/:tenant/explore/logs', Component: Probe }], {
+  const router = createMemoryRouter([{ path: '/t/:tenant/query/logql', Component: Probe }], {
     initialEntries: [url],
   });
   render(
@@ -41,7 +41,7 @@ const ABS = '?from=2026-11-19T12%3A00%3A00.000Z&to=2026-11-19T13%3A00%3A00.000Z&
 
 describe('unit:use-logs-params', () => {
   it('reads the keys; dir replaces, q pushes, the Context is kept', async () => {
-    const { router, hook } = setup(`/t/demo/explore/logs${ABS}&q=up`);
+    const { router, hook } = setup(`/t/demo/query/logql${ABS}&q=up`);
     expect(hook().params).toEqual({
       q: 'up',
       dir: 'backward',

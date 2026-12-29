@@ -27,7 +27,7 @@ const status = (page: Page): Locator => page.locator('[data-tree-note] [role="st
 const scrolled = (page: Page): Promise<number> => area(page).evaluate((a) => a.scrollTop);
 /** What lies below the tree. */
 const metricsTop = async (page: Page): Promise<number> =>
-  (await menu(page).getByRole('link', { name: 'Metrics' }).boundingBox())?.y ?? Number.NaN;
+  (await menu(page).getByRole('link', { name: 'PromQL metrics' }).boundingBox())?.y ?? Number.NaN;
 
 test.describe('e2e:board-tree-drag', () => {
   test('a drop, Undo; a click stays a click, and nothing navigates', async ({ page }) => {

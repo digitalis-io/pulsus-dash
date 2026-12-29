@@ -251,7 +251,7 @@ the worker reads (`RANGE_REVEAL`, `EASING_SMOOTH`).
 | `engine/controlled.morph.test.ts` | Camera records at the tweened view with no data posted again, the reveal flag once, a cut |
 | `dash-scene` `tests/build.rs` `reveal_phases`, `reveal::tests` | The sweep, fade and end of a reveal in the draw list |
 | `dash-marks` `tests/reveal.rs` | The reveal clip of strokes and area on T1 and T2, and the head's trail |
-| `e2e/chart-morph.spec.ts` (`e2e:chart-morph`, chromium) | On Explore › Metrics, a quick range draws frames at windows between the old and the new range; under reduced motion every frame is at the new range |
+| `e2e/chart-morph.spec.ts` (`e2e:chart-morph`, chromium) | On Query › PromQL, a quick range draws frames at windows between the old and the new range; under reduced motion every frame is at the new range |
 | `state/followWindow.test.ts` | The follow rule |
 | `state/followGate.test.ts` | The gate: every chart goes with the last answer, a chart with nothing else loading goes at once, the round's deadline, a chart leaving, a chart loading again; the hold (3 s) is longer than the gate's deadline |
 | `charts/ChartFrame.gate.test.tsx` | Two charts under a gate: the first answer waits for the second, both get their data in one task; a new range ends the wait; an equal spec is not sent again; no hatch while a follow loads or waits, the hatch after a failed refresh and outside a follow |

@@ -443,7 +443,7 @@ function pivots(
     out.push({
       id: 'logs',
       label: logsLabel,
-      href: `/t/${tenant}/explore/logs${contextSearchString(search, rest)}`,
+      href: `/t/${tenant}/query/logql${contextSearchString(search, rest)}`,
       reason: null,
       notCarried: sel.notCarried,
       context,

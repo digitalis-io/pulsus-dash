@@ -533,16 +533,16 @@ describe('unit:board-log-panels', () => {
     expect(t.logs).toHaveLength(3);
   });
 
-  it('BL16 Open in Explore waits for the answer, then links its expanded text', async () => {
+  it('BL16 Open in Query waits for the answer, then links its expanded text', async () => {
     const t = await open([S]);
     show('S');
     await waitFor(() => {
       expect(t.logs).toHaveLength(1);
     });
-    expect(screen.getByRole('button', { name: 'Open in Explore: S' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Open in Query: S' })).toBeDisabled();
     await t.logs[0]?.resolve(lines(3));
-    const link = await screen.findByRole('link', { name: 'Open in Explore: S' });
-    expect(link).toHaveAttribute('href', `/t/demo/explore/logs${ABS_SEARCH}&q=%7Bapp%3D%22a%22%7D`);
+    const link = await screen.findByRole('link', { name: 'Open in Query: S' });
+    expect(link).toHaveAttribute('href', `/t/demo/query/logql${ABS_SEARCH}&q=%7Bapp%3D%22a%22%7D`);
   });
 
   it('BL17 full screen shows the same pager; the panel body yields', async () => {
@@ -730,7 +730,7 @@ describe('unit:board-log-panels', () => {
     });
     await t.logs[0]?.resolve(metric(['a'], { truncated: true, q: E }));
     expect(await screen.findByRole('button', { name: 'Partial data: R' })).toBeInTheDocument();
-    const link = await screen.findByRole('link', { name: 'Open in Explore: R' });
+    const link = await screen.findByRole('link', { name: 'Open in Query: R' });
     expect(new URL(link.getAttribute('href') ?? '', 'http://x').searchParams.get('q')).toBe(E);
   });
 

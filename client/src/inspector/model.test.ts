@@ -170,7 +170,7 @@ describe('unit:inspector-pivots', () => {
     const m = inspectorModel(pRequest(), pEnv());
     const href = pivot(m.pivots, 'logs')?.href ?? '';
     const u = new URL(href, 'http://x');
-    expect(u.pathname).toBe('/t/acme/explore/logs');
+    expect(u.pathname).toBe('/t/acme/query/logql');
     expect(u.searchParams.get('from')).toBe('2026-11-19T13:40:20.000Z');
     expect(u.searchParams.get('to')).toBe('2026-11-19T13:42:20.000Z');
     expect(u.searchParams.get('refresh')).toBe('off');
@@ -205,7 +205,7 @@ describe('unit:inspector-pivots', () => {
       ]),
     );
     const u = new URL(chips[1]?.href ?? '', 'http://x');
-    expect(u.pathname).toBe('/t/acme/explore/metrics');
+    expect(u.pathname).toBe('/t/acme/query/promql');
     expect(u.searchParams.getAll('f')).toEqual(['env=prod', 'quantile=0.99']);
     expect(u.searchParams.get('q')).toBe(text);
     expect(chips[0]?.context).toEqual(['Carried: time, filters · Not carried yet: baseline']);
@@ -230,7 +230,7 @@ describe('unit:inspector-pivots', () => {
     const noQuery = inspectorModel(pRequest({ origin: { ...P_ORIGIN, query: null } }), pEnv());
     const a = noQuery.pivots.filter((p) => p.id === 'labelFilter');
     expect(a.map((p) => [p.label, p.href, p.reason])).toEqual([
-      ['Label filter', null, 'Run the panel to open it in Explore'],
+      ['Label filter', null, 'Run the panel to open it in Query'],
     ]);
     const none = inspectorModel(
       pRequest({ target: point({ __name__: 'up', bad: 'x'.repeat(201) }) }),
@@ -249,7 +249,7 @@ describe('unit:inspector-pivots', () => {
     );
     const chip = m.pivots.find((p) => p.id === 'labelFilter');
     const u = new URL(chip?.href ?? '', 'http://x');
-    expect(u.pathname).toBe('/t/acme/explore/metrics');
+    expect(u.pathname).toBe('/t/acme/query/promql');
     expect(u.searchParams.getAll('f')).toEqual(['env=prod', 'job=shop/checkout']);
   });
 
@@ -295,7 +295,7 @@ describe('unit:inspector-pivots', () => {
   it('a board panel without a run has a disabled Explore chip', () => {
     const m = inspectorModel(pRequest({ origin: { ...P_ORIGIN, query: null } }), pEnv());
     expect(pivot(m.pivots, 'explore')?.href).toBeNull();
-    expect(pivot(m.pivots, 'explore')?.reason).toBe('Run the panel to open it in Explore');
+    expect(pivot(m.pivots, 'explore')?.reason).toBe('Run the panel to open it in Query');
   });
 });
 

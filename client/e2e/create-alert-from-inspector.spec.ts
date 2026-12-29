@@ -77,7 +77,7 @@ test.describe('e2e:create-alert-from-inspector', () => {
   test('Explore: the query, the value and the window', async ({ page }) => {
     test.setTimeout(120_000);
     const search = `from=${e(iso(K_FROM))}&to=${e(iso(K_TO))}&refresh=off`;
-    await page.goto(`/t/demo/explore/metrics?${search}&q=${e(P99)}&vis=line`);
+    await page.goto(`/t/demo/query/promql?${search}&q=${e(P99)}&vis=line`);
     const frame = page.locator('[data-chart-frame][data-frame-ready="true"]');
     await frame.waitFor();
     await expect(async () => {

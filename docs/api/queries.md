@@ -3,7 +3,7 @@
 These examples use `$PULSUSIX`, `api`, `$NOW` and `$HOUR_AGO` from [Start here](start-here.md). The tenant is `default`:
 [how to find yours](start-here.md#the-organisation-and-the-tenant). The role `viewer` is enough.
 
-Metrics are queried in PromQL and logs in LogQL, as in Explore. Although they only read, queries are `POST` requests: the query is in the body.
+Metrics are queried in PromQL and logs in LogQL, as on the pages under Query. Although they only read, queries are `POST` requests: the query is in the body.
 
 ## Metrics over a time range
 

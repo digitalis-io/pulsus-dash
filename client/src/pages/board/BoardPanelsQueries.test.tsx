@@ -122,7 +122,7 @@ describe('multi-query panels (#204)', () => {
 });
 
 describe('the first data ref (#204, review r2)', () => {
-  it('Open in Explore opens the first data query, not an expression listed before it', async () => {
+  it('Open in Query opens the first data query, not an expression listed before it', async () => {
     const p: DataPanelSpec = {
       ...twoQueries,
       queries: [
@@ -132,7 +132,7 @@ describe('the first data ref (#204, review r2)', () => {
     };
     await open(p);
     await waitFor(() => {
-      const link = screen.getByRole('link', { name: 'Open in Explore: Rates' });
+      const link = screen.getByRole('link', { name: 'Open in Query: Rates' });
       expect(qOf(link.getAttribute('href'))).toBe(SEL);
     });
   });

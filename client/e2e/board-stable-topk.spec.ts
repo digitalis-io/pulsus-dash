@@ -83,7 +83,7 @@ test.describe('e2e:board-stable-topk (fake)', () => {
       expect(spec.panels[0]?.query.rankBy).toBe('step');
 
       // Explore ranks the same query by default, with the same note.
-      await page.goto(`/t/demo/explore/metrics?${WIN}&q=${encodeURIComponent(Q)}`);
+      await page.goto(`/t/demo/query/promql?${WIN}&q=${encodeURIComponent(Q)}`);
       await expect(page.locator('[data-rank-note]')).toHaveText('Top 10 by mean over the range');
     } finally {
       await deleteBoard(request, uid);

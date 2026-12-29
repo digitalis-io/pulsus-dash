@@ -303,7 +303,7 @@ pattern.
 #### VIZ-151 — A panel without data says so
 **MUST** · M-UI5 · Engineer, SRE, NOC
 
-A panel of any kind, and a chart of Explore, whose complete answer has nothing to draw MUST say "No data"
+A panel of any kind, and a chart of a Query page, whose complete answer has nothing to draw MUST say "No data"
 in the middle of its body, in one look: two muted lines, no icon, border, axes or legend. A map keeps its
 basemap under them. The second line says why: nothing in the time range, or, on a line, bars or a
 histogram, series without a value in it. A panel with a text of its own for no value (VIZ-140) shows that text instead when
@@ -1218,7 +1218,7 @@ a board, maps with `sync` on share one view in the board URL (`map=*_…`) and f
 committed moves; with `boundsFilter` on, a map writes its visible bounds as the board's map area
 (`geo=`), a filter like `f=`. The other panels keep only the returned series inside the area, by the
 same location rules as the geomap, and disclose the rest on the coverage meter; log lines, traces,
-profiles and scalars are not filtered yet and say so (T24-098, §4.15). Explore has no maps yet. The
+profiles and scalars are not filtered yet and say so (T24-098, §4.15). The Query pages have no maps yet. The
 acceptance is unchanged.
 
 ## 8. Schematics (canvas and flowchart panel equivalent)
@@ -1594,10 +1594,10 @@ non-empty location label (the T24 §4.10 aliases; no gazetteer lookup, so the ch
 when the map data loads) → Geomap. Every panel stored before the map-sync board spec version ([T24](../technical/T24-geo-schematic-and-widget-panels.md) §5.0:
 the version that adds `legacyAuto`, whatever its number) is marked `legacyAuto` and keeps its
 existing vis until the panel is edited and saved (the editor previews row 8 first), so no stored
-board switches silently. Explore does not apply row 8 yet. The acceptance is unchanged.
+board switches silently. The Query pages do not apply row 8 yet. The acceptance is unchanged.
 
 *Staging (#173 Part 3b, [T22](../technical/T22-value-categorical-and-table-panels.md#45-auto-vis-table-5-13-and-import-viz-060) §4.5):*
-row 11 fires in Explore only, which stores nothing. Board `auto` panels keep the pre-bars set
+row 11 fires on the Query pages only, which stores nothing. Board `auto` panels keep the pre-bars set
 (the bar chart is chosen in the editor) until map-sync's `legacyAuto`
 ([T24-099](../technical/T24-geo-schematic-and-widget-panels.md#t24-099--auto-vis-row-8-import), #237)
 covers rows 8 and 11 together.

@@ -49,7 +49,7 @@ export interface PanelRuns {
   /** Each ref's own run, in the panel's order. */
   readonly refs: readonly { readonly ref: QueryRef; readonly run: PanelRun }[];
   /**
-   * The first data ref's own run (not an expression): its `expanded` is what Open in Explore and
+   * The first data ref's own run (not an expression): its `expanded` is what Open in Query and
    * the Inspector's origin show, beside `primaryQuery`'s language.
    */
   readonly primary: PanelRun;
