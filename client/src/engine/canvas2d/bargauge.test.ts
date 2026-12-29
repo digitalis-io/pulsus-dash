@@ -390,4 +390,25 @@ describe('unit:gauge-layout mapped rows', () => {
       expect(fillsOf(h)).toContain(colours.chip);
     }
   });
+
+  it('a column keeps its glyph within its own width, however long its text', () => {
+    const { thresholds, ...bare } = spec({ orientation: 'vertical' });
+    expect(thresholds).toBeDefined();
+    const h = harness(Canvas2DEngine);
+    const fieldFormat = {
+      [fkey(1)]: {
+        unit: { kind: 'none' } as const,
+        decimals: null,
+        noValue: null,
+        mappings: MAPPINGS,
+      },
+    };
+    show(h, { ...bare, fieldFormat }, cats([down({ state: 'watch' })]), 300, 240);
+    const glyph = h
+      .layer()
+      .calls('fillText')
+      .find((o) => o.args[0] === '◐');
+    // Its right edge is where it is drawn; 7 px wide here, in a column that starts at 8 px.
+    expect(Number(glyph?.args[1]) - 7).toBeGreaterThanOrEqual(8);
+  });
 });

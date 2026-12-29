@@ -140,7 +140,7 @@ A mapping has a `text` (1 to 64 code points, plain), a `colour`, or both. There 
 Unknown too.
 
 - **`text`** replaces the figure and its unit wherever a value stands: tile, dial, bar, slice, table cell, legend, tooltip, Inspector,
-  accessible text. Tooltip and Inspector have the number beside it (`DOWN · 0`). A target, a pie's total, a scale and its ticks and a stacked
+  accessible text. The Inspector and the tooltip of a mark have the number beside it (`DOWN · 0`). A target, a pie's total, a scale and its ticks and a stacked
   total are none of the field's values: they stay numbers. A long text is cut like a name, never to nothing, and takes no room from a number.
   From one text to another there is no percentage: the tooltip says what it was (`was UP 1 d ago`), and a refresh MUST NOT count through the numbers between.
 - **`colour` of role `state`**: the value has that state **instead of** the one by thresholds, `ok` too: its author judged this very value.

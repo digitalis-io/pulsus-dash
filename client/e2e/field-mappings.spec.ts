@@ -54,8 +54,8 @@ test.describe('e2e:field-mappings (fake)', () => {
     await tiles.nth(0).hover();
     await expect(page.locator('[data-stat-tooltip]:popover-open')).toContainText('DOWN · 0');
     await tiles.nth(0).click();
-    const inspector = page.getByRole('complementary', { name: 'Inspector' });
-    await expect(inspector).toContainText('DOWN · 0');
+    const inspector = page.locator('[data-inspector]:not([data-closing])');
+    await expect(inspector.locator('[data-inspector-value]')).toContainText('DOWN · 0');
     await expect(inspector).toContainText('Failing');
     await page.keyboard.press('Escape');
 

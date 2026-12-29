@@ -48,8 +48,13 @@ export const plainFormat = ({ unit, decimals, noValue }: FieldFormat): FieldForm
   noValue,
 });
 
+/** What stands after the text that a mapping gives `v`, `· 0`; null without one. */
+export const numberBeside = (v: number, f: FieldFormat): string | null =>
+  mappedText(v, f) === null ? null : `· ${formatField(v, plainFormat(f))}`;
+
 /** A mark's value, with the number beside the text of a mapping: `DOWN · 0`. */
 export function formatBoth(v: number, f: FieldFormat, missing: string): string {
   const text = formatMark(v, f, missing);
-  return mappedText(v, f) === null ? text : `${text} · ${formatField(v, plainFormat(f))}`;
+  const number = numberBeside(v, f);
+  return number === null ? text : `${text} ${number}`;
 }

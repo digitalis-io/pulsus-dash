@@ -146,6 +146,7 @@ describe('one text everywhere', () => {
     ]);
     expect(inspected(tileTarget(a, spec, W))).toMatchObject({
       primary: 'DOWN · 0',
+      aside: '· 0',
       primaryState: 'failing',
     });
     // Worst first: what the panel says of itself is its worst tile.

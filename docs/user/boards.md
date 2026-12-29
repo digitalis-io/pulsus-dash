@@ -1485,7 +1485,7 @@ times: neither "up" nor "down", so the number shows. **No data is never matched*
 A mapped state counts as any other: in the panel's header, under **Worst first**, in **Show issues only**, and on the board's health. A panel of several tiles
 says OK only when every tile that has a value is OK.
 
-The text stands wherever the value does: on the tile, bar or slice, in the cell, the legend, the tooltip and the Inspector. The tooltip and the Inspector have the
+The text stands wherever the value does: on the tile, bar or slice, in the cell, the legend, the tooltip and the Inspector. The Inspector and the tooltip of a tile, bar or slice have the
 number beside it: `DOWN · 0`. Axes, targets and totals keep their numbers, and a line keeps its colour. A text too long for its place ends in "…"; its tooltip has it whole.
 Sorting and filtering go by the number. The table view and its CSV have the number under `value` and the words in a last column, `text`; a table exports its numbers.
 

@@ -106,8 +106,12 @@
   white-space: nowrap;
 }
 
+/* A mapping's text (T28-005) can be long: the name keeps its room. */
 .value {
+  max-width: calc(var(--size-sidebar-expanded) / 2);
+  overflow: hidden;
   color: var(--text);
+  text-overflow: ellipsis;
 }
 
 .percent {

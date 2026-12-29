@@ -5,7 +5,7 @@
  * is also its exact nanoseconds.
  */
 import { exploreHrefFor } from '../boards/exploreLink';
-import type { Unit, VisKind } from '../engine/api';
+import type { FieldFormat, Unit, VisKind } from '../engine/api';
 import {
   formatClockMs,
   formatClockSpan,
@@ -17,7 +17,7 @@ import {
 import { t } from '../i18n/t';
 import { LEVEL_NAME } from '../logs/levels';
 import { formatField } from '../vis/fieldFormat';
-import { formatBoth, plainFormat } from '../vis/mappedLooks';
+import { formatBoth, numberBeside, plainFormat } from '../vis/mappedLooks';
 import {
   checkFilterKey,
   checkParamValue,
@@ -95,6 +95,7 @@ function body(req: InspectRequest, tz: string): Body {
         ...base,
         subheading: clock,
         primary,
+        ...asideOf(target.value, f),
         facts: [
           { label: t('inspector.fact.raw'), value: String(target.value) },
           span === undefined
@@ -166,6 +167,7 @@ function body(req: InspectRequest, tz: string): Body {
         ...base,
         subheading: target.tMs === null ? '' : formatClockMs(target.tMs, tz),
         primary,
+        ...asideOf(target.value, target.format),
         primaryState: target.state !== null && CROSSED.includes(target.state) ? target.state : null,
         facts,
         labels: byKey(target.labels),
@@ -210,6 +212,7 @@ function body(req: InspectRequest, tz: string): Body {
         ...base,
         subheading: '',
         primary,
+        ...asideOf(mark.value, f),
         primaryState: mark.state !== null && CROSSED.includes(mark.state) ? mark.state : null,
         facts,
         labels: byKey(mark.labels),
@@ -479,6 +482,12 @@ function actions(env: InspectorEnv): InspectorAction[] {
       reason: c.ai ? null : t('inspector.actionReason.ai'),
     },
   ];
+}
+
+/** The number that `formatBoth` puts beside a mapping's text; nothing for a value without one. */
+function asideOf(v: number, f: FieldFormat | undefined): { readonly aside?: string } {
+  const aside = f === undefined ? null : numberBeside(v, f);
+  return aside === null ? {} : { aside };
 }
 
 /**

@@ -225,6 +225,8 @@ export interface InspectorModel {
   /** `formatClockMs(t)`, or '' without an instant. */
   readonly subheading: string;
   readonly primary: string;
+  /** The end of `primary` that is written small: the number beside a mapping's text (T28-005); absent: a unit, if any. */
+  readonly aside?: string;
   readonly primaryKind: 'value' | 'line';
   /** A crossed threshold's state (colour and glyph), else null. */
   readonly primaryState: State | null;

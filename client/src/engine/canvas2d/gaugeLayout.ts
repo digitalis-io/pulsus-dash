@@ -97,13 +97,17 @@ export function gaugeValueIn(r: CategoryRow, spec: BargaugeSpec, room: number): 
     .trimEnd()}…`;
 }
 
-/** The room of a row's value where its text may have to be cut: H a share of the width, V its column less the glyph. */
+/**
+ * The room of a row's value where its text may have to be cut: H a share of the width, V its column less the glyph on
+ * its left, and as much on its right, since the text stands in the middle.
+ */
 export const mappedRoom = (
   spec: BargaugeSpec,
   cssW: number,
   pitch: number,
   glyph: number,
-): number => (spec.orientation === 'horizontal' ? Math.floor(MAPPED_SHARE * cssW) : pitch - glyph);
+): number =>
+  spec.orientation === 'horizontal' ? Math.floor(MAPPED_SHARE * cssW) : pitch - 2 * glyph;
 
 /** The room between a name and why its row is not judged (`rowWhy`), CSS px. */
 export const WHY_GAP = space['1'];
