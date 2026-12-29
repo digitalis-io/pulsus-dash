@@ -2037,7 +2037,7 @@ paths:
       operationId: getPromCardinality
       summary: 'How many series there are, in total and per metric'
       tags: [query]
-      description: "As of now, not of a time range; kept for a minute (T07-034). Hand-written handler; excluded from server generation."
+      description: "As of now, not of a time range; kept for a minute (T07-034). The source tells of its 10,000 largest metrics: with completeness.truncated there are more, total.metrics and matched are lower bounds, and a metric that is missing may be a small one. Hand-written handler; excluded from server generation."
       x-permission: query.read
       parameters:
         - { $ref: '#/components/parameters/Tenant' }
@@ -2708,16 +2708,17 @@ components:
     LogFieldParser: { type: string, enum: [json, logfmt] }
     LogFieldType: { type: string, enum: [string, int, float, boolean, duration, bytes] }
     LogSample:
-      description: The lines the numbers are about. A share of them is a fair estimate for all lines, since each part of the range gives as many as its part of the lines.
+      description: "The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed."
       type: object
       additionalProperties: false
-      required: [lines, exact, reads, missed]
+      required: [lines, exact, reads, missed, partial]
       properties:
         lines: { type: integer }                       # read
         total: { type: integer, format: int64 }        # in the range; absent when counting them took too long
-        exact: { type: boolean }                       # every line of the range was read
+        exact: { type: boolean }                       # every line of the range was read, with all its fields
         reads: { type: integer }                       # parts of the range that were read
         missed: { type: integer }                      # of them, those that didn't answer in time and are left out
+        partial: { type: integer }                     # lines too long, or with too many fields, to read all fields in their text; those not read count nowhere
     LogFieldValue:
       type: object
       additionalProperties: false
@@ -2791,7 +2792,7 @@ components:
       required: [lines, share]
       properties:
         lines: { type: integer }                       # of the sample
-        share: { type: number, format: double }                        # 0 to 1
+        share: { type: number, format: double }                        # 0 to 1; of a field of source line, of the lines that aren't partial
     LogDifference:
       type: object
       additionalProperties: false
@@ -2808,13 +2809,14 @@ components:
     LogqlCompareResponse:
       type: object
       additionalProperties: false
-      required: [planned, selection, reference, enough, differences, completeness]
+      required: [planned, selection, reference, enough, differences, more_fields, completeness]
       properties:
         planned: { $ref: '#/components/schemas/LogqlPlannedQuery' }
         selection: { $ref: '#/components/schemas/LogStretch' }
         reference: { $ref: '#/components/schemas/LogStretch' }
         enough: { type: boolean }                      # false: a side has under 30 lines, so nothing is said
-        differences: { type: array, items: { $ref: '#/components/schemas/LogDifference' } }   # at most 20
+        differences: { type: array, items: { $ref: '#/components/schemas/LogDifference' } }   # at most 20: hints from two samples, not proof; none doesn't mean that nothing changed
+        more_fields: { type: boolean }                   # a side has more fields than are counted; those it lacks are not compared
         completeness: { $ref: '#/components/schemas/Completeness' }
     SeriesTotals:
       type: object

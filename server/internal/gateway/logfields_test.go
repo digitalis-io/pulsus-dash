@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +48,7 @@ type lineSource struct {
 	countFails, valuesFails int
 	values                  string // the vector's result of an instant query
 	hold                    chan struct{}
+	truncated               string // members after the data of an answer with lines or values
 }
 
 func (s *lineSource) serve(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +75,7 @@ func (s *lineSource) serve(w http.ResponseWriter, r *http.Request) {
 			refuse(s.valuesFails)
 			return
 		}
-		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[%s]}}`, s.values)
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[%s]}%s}`, s.values, s.truncated)
 	case strings.HasPrefix(q, "sum(count_over_time("):
 		if s.countFails != 0 {
 			refuse(s.countFails)
@@ -91,7 +94,7 @@ func (s *lineSource) serve(w http.ResponseWriter, r *http.Request) {
 			l, _ := json.Marshal(s.line(t))
 			vs = append(vs, fmt.Sprintf(`["%d",%s,{"structuredMetadata":{"detected_level":"info"}}]`, t*1e6, l))
 		}
-		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"streams","result":[{"stream":{"app":"x"},"values":[%s]}]}}`, strings.Join(vs, ","))
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"streams","result":[{"stream":{"app":"x"},"values":[%s]}]}%s}`, strings.Join(vs, ","), s.truncated)
 	}
 }
 
@@ -524,7 +527,7 @@ func TestAnalysisTakesAQuarterOfThePlaces(t *testing.T) {
 }
 
 // The work runs outside the request's goroutine, where nothing else would catch a panic.
-func TestAPanicInTheWorkIsAnAnswer(t *testing.T) {
+func TestAPanicInTheSharedWorkIsAnAnswer(t *testing.T) {
 	logs := &syncBuffer{}
 	a := analysisServer("http://127.0.0.1:1", pulsusdb.Options{})
 	a.q.d.Logger = slog.New(slog.NewJSONHandler(logs, nil))
@@ -535,4 +538,251 @@ func TestAPanicInTheWorkIsAnAnswer(t *testing.T) {
 	if e := a.q.failure(context.Background(), err); e.status != 500 || a.flights.waitingFor() != 0 {
 		t.Errorf("%+v", e)
 	}
+}
+
+// panicBody panics once its answer is being read.
+type panicBody struct{ io.ReadCloser }
+
+func (panicBody) Read([]byte) (int, error) { panic("a private line") }
+
+type panicLines struct{}
+
+func (panicLines) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil && r.URL.Query().Get("query") == `{app="x"}` {
+		res.Body = panicBody{res.Body}
+	}
+	return res, err
+}
+
+// Lines are read and parsed in goroutines of their own; a panic there would end the server for everybody.
+func TestAPanicInAReadIsAnAnswer(t *testing.T) {
+	u := newLogUpstream(t, (&lineSource{everyMs: 1000, line: statusLine}).serve)
+	for name, path := range map[string]string{"fields": fieldsPath, "compare": comparePath} {
+		h, logs := queryGateway(t, u.URL, pulsusdb.Options{Transport: panicLines{}})
+		wantError(t, name, postJSON(h, path, fieldsBody(`{app="x"}`, "")), 500, "internal", "-", "")
+		if !strings.Contains(logs.String(), "stack") || strings.Contains(logs.String(), "a private line") {
+			t.Errorf("%s: log %s", name, logs)
+		}
+	}
+}
+
+// A text that reads as a number no float holds is a text.
+func TestLogFieldsOfHugeNumbers(t *testing.T) {
+	u := newLogUpstream(t, (&lineSource{everyMs: 10_000, line: func(int64) string { return `{"sha":"8035e742","n":1e999,"ok":2.5}` }}).serve)
+	h, _ := queryGateway(t, u.URL, pulsusdb.Options{})
+	out := getJSON[api.LogqlFieldsResponse](t, postJSON(h, fieldsPath, fieldsBody(`{app="x"}`, "")))
+	for name, typ := range map[string]string{"sha": "string", "n": "string", "ok": "float"} {
+		if f := fieldNamed(out.Fields, name); string(f.Type) != typ || (f.Min != nil) != (typ == "float") {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+	getJSON[api.LogqlFieldValuesResponse](t, postJSON(h, valuesPath, fieldsBody(`{app="x"}`, `,"field":"sha"`)))
+}
+
+// manyFields is a line with n fields of its own at i, and one that all lines have at the end.
+func manyFields(i int64, n int) string {
+	var b strings.Builder
+	b.WriteByte('{')
+	for f := range n {
+		fmt.Fprintf(&b, `"f%d_%d":1,`, i, f)
+	}
+	return b.String() + `"svc":"a"}`
+}
+
+// Lines whose fields could not all be read are counted as such, and nothing about fields is exact then.
+func TestLogFieldsOfPartlyReadLines(t *testing.T) {
+	for name, odd := range map[string]string{
+		"long lines":  `{"svc":"a","text":"` + strings.Repeat("x", 70_000) + `"}`,
+		"many fields": manyFields(0, 250),
+	} {
+		line := func(ms int64) string {
+			if ms/20_000%2 == 0 {
+				return odd
+			}
+			return `{"svc":"a"}`
+		}
+		src := &lineSource{everyMs: 20_000, line: line, values: `{"metric":{"pulsus_dash_field":"a"},"value":[1767229200,"180"]}`} // 180 lines
+		u := newLogUpstream(t, src.serve)
+		h, _ := queryGateway(t, u.URL, pulsusdb.Options{})
+		out := getJSON[api.LogqlFieldsResponse](t, postJSON(h, fieldsPath, fieldsBody(`{app="x"}`, "")))
+		if s := out.Sample; s.Lines != 180 || s.Exact || s.Partial != 90 || *s.Total != 180 {
+			t.Errorf("%s: %+v", name, s)
+		}
+		// The count of the database is of all lines, so that may be called exact; a label needs no text.
+		v := getJSON[api.LogqlFieldValuesResponse](t, postJSON(h, valuesPath, fieldsBody(`{app="x"}`, `,"field":"svc"`)))
+		if n := len(u.requests()); !v.Exact || len(v.Values) != 1 || v.Values[0].Lines != 180 || n != 5 {
+			t.Errorf("%s: %+v, %d requests", name, v, n)
+		}
+		v = getJSON[api.LogqlFieldValuesResponse](t, postJSON(h, valuesPath, fieldsBody(`{app="x"}`, `,"field":"app"`)))
+		if n := len(u.requests()); !v.Exact || v.Values[0].Lines != 180 || n != 7 {
+			t.Errorf("%s, a label: %+v, %d requests", name, v, n)
+		}
+	}
+}
+
+func TestLogCompareLeavesOutPartlyReadLines(t *testing.T) {
+	src := &lineSource{everyMs: 20_000, line: func(ms int64) string {
+		if ms > fromMs && ms/20_000%2 == 0 {
+			return `{"svc":"a","text":"` + strings.Repeat("x", 70_000) + `"}`
+		}
+		return `{"svc":"a"}`
+	}}
+	u := newLogUpstream(t, src.serve)
+	h, _ := queryGateway(t, u.URL, pulsusdb.Options{})
+	out := getJSON[api.LogqlCompareResponse](t, postJSON(h, comparePath, fieldsBody(`{app="x"}`, "")))
+	if !out.Enough || len(out.Differences) != 0 || out.Selection.Sample.Partial != 90 || out.Reference.Sample.Partial != 0 {
+		t.Errorf("%+v", out)
+	}
+}
+
+func TestLogCompareSaysWhenFieldsWereLeftOut(t *testing.T) {
+	src := &lineSource{everyMs: 1000, line: func(ms int64) string {
+		if ms > fromMs && ms <= toMs && ms/1000%2 == 0 {
+			return `{"svc":"a"}`
+		}
+		if ms > fromMs {
+			return strings.Replace(manyFields(ms, 150), `,"svc":"a"`, "", 1)
+		}
+		return `{"svc":"a"}`
+	}}
+	u := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) { src.serve(w, r) })
+	h, _ := queryGateway(t, u.URL, pulsusdb.Options{})
+	if out := getJSON[api.LogqlCompareResponse](t, postJSON(h, comparePath, fieldsBody(`{app="x"}`, ""))); !out.MoreFields {
+		t.Errorf("more fields: %v", out.MoreFields)
+	}
+}
+
+// What the database itself cut is not all there is.
+func TestTruncatedAnswersAreNotExact(t *testing.T) {
+	const cut = `,"truncated":true`
+	u := newLogUpstream(t, (&lineSource{everyMs: 10_000, line: statusLine, truncated: cut}).serve)
+	h, _ := queryGateway(t, u.URL, pulsusdb.Options{})
+	out := getJSON[api.LogqlFieldsResponse](t, postJSON(h, fieldsPath, fieldsBody(`{app="x"}`, "")))
+	if out.Sample.Exact || !out.Completeness.Truncated {
+		t.Errorf("%+v", out.Sample)
+	}
+	v := getJSON[api.LogqlFieldValuesResponse](t, postJSON(h, valuesPath, fieldsBody(`{app="x"}`, `,"field":"status"`)))
+	if v.Exact || v.Reason == nil || *v.Reason != "too_large" {
+		t.Errorf("%+v", v)
+	}
+	u = newLogUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeJSONBody(w, `{"status":"success","data":[{"__name__":"up","job":"a"}],"truncated":true}`)
+	})
+	h, _ = queryGateway(t, u.URL, pulsusdb.Options{})
+	if m := getJSON[api.PromMetricCardinalityResponse](t, get(h, cardinalityPath+"/up?tenant=demo")); m.Complete {
+		t.Errorf("%+v", m)
+	}
+}
+
+// slowSource answers like src, each read after d.
+func slowSource(src *lineSource, d time.Duration) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(d):
+			src.serve(w, r)
+		case <-r.Context().Done():
+		}
+	}
+}
+
+// Reads of one request wait for each other as long as its time lasts, however few places there are.
+func TestARequestNeverRefusesItself(t *testing.T) {
+	for _, n := range []int{1, 2, 4, 8, 16} {
+		u := newLogUpstream(t, slowSource(&lineSource{everyMs: 1000, line: statusLine}, 100*time.Millisecond))
+		a := analysisServer(u.URL, pulsusdb.Options{TenantConcurrency: n})
+		a.wait = 20 * time.Millisecond
+		for name, h := range map[string]http.HandlerFunc{fieldsPath: a.serveFields, comparePath: a.serveCompare} {
+			if rec := a.ask(context.Background(), h, name, fieldsBody(`{app="x"}`, "")); rec.Code != 200 {
+				t.Errorf("%d places, %s: %d %s", n, name, rec.Code, rec.Body)
+			}
+		}
+	}
+}
+
+func TestOneCompareLeavesRoomForAnother(t *testing.T) {
+	src := &lineSource{everyMs: 1000, line: statusLine}
+	hold := make(chan struct{})
+	u := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.Form.Get("query"), `{app="x"}`) {
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+			}
+		}
+		src.serve(w, r)
+	})
+	a := analysisServer(u.URL, pulsusdb.Options{}) // the default
+	a.wait = 20 * time.Millisecond
+	var wg sync.WaitGroup
+	wg.Go(func() { a.ask(context.Background(), a.serveCompare, comparePath, fieldsBody(`{app="x"}`, "")) })
+	eventually(t, "both sides read", func() bool { return len(u.requests()) == 2 })
+	if rec := a.ask(context.Background(), a.serveCompare, comparePath, fieldsBody(`{app="z"}`, "")); rec.Code != 200 {
+		t.Errorf("the second: %d %s", rec.Code, rec.Body)
+	}
+	close(hold)
+	wg.Wait()
+}
+
+// The time of the run can end during the exact count: the sample is there already, and is the answer.
+func TestTheSampleOutlivesTheExactCount(t *testing.T) {
+	src := &lineSource{everyMs: 1000, line: statusLine}
+	u := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/logs/v1/query" {
+			<-r.Context().Done()
+			return
+		}
+		src.serve(w, r)
+	})
+	a := analysisServer(u.URL, pulsusdb.Options{})
+	a.within = 2 * time.Second
+	out := getJSON[api.LogqlFieldValuesResponse](t, a.ask(context.Background(), a.serveFieldValues, valuesPath, fieldsBody(`{app="x"}`, `,"field":"status"`)))
+	if out.Exact || out.Reason == nil || *out.Reason != "too_slow" || len(out.Values) != 2 || out.Sample.Lines != 1000 {
+		t.Errorf("%+v", out)
+	}
+}
+
+func TestFlightsEndAndStartAnew(t *testing.T) {
+	var g flights
+	ended := make(chan error, 1)
+	block := make(chan struct{})
+	ctx, leave := context.WithCancel(context.Background())
+	left := make(chan struct{})
+	started := make(chan struct{})
+	go func() {
+		defer close(left)
+		_, _ = g.do(ctx, "k", time.Hour, func(ctx context.Context) (any, error) {
+			close(started)
+			<-ctx.Done()
+			ended <- ctx.Err()
+			<-block // it takes a while to stop
+			return "old", nil
+		})
+	}()
+	<-started
+	leave()
+	<-left
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the work goes on though everybody has gone")
+	}
+	// Who comes while the old work is still stopping doesn't get its remains.
+	got := make(chan any, 1)
+	go func() {
+		v, _ := g.do(context.Background(), "k", time.Hour, func(context.Context) (any, error) { return "new", nil })
+		got <- v
+	}()
+	select {
+	case v := <-got:
+		if v != "new" {
+			t.Error(v)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the second waits for the work of the first")
+	}
+	close(block)
 }

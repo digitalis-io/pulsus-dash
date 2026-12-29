@@ -90,6 +90,7 @@ func TestCardinalityRefusals(t *testing.T) {
 		"?tenant=demo&limit=x":                         {"/limit", "field.type"},
 		"?tenant=demo&match=up%20or%20down":            {"/match", "query.invalid"},
 		"?tenant=demo&match=up)%20or%20(down":          {"/match", "query.invalid"},
+		"?tenant=demo&name=" + longName:                {"/name", "field.range"},
 		"?tenant=demo&prefix=" + longName:              {"/prefix", "field.range"},
 		"?tenant=demo" + strings.Repeat("&name=a", 51): {"/name", "field.range"},
 		"?":                             {"", "tenant.invalid"},
@@ -166,5 +167,13 @@ func TestAnalysisNeedsTheFullScope(t *testing.T) {
 	a.serveCardinality(w, r)
 	if w.Code != 403 || len(u.requests()) != 0 {
 		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	// Nor is a kept answer given: the client, which refuses such a scope too, isn't asked for that.
+	view, _ := a.q.d.Bootstrap(context.Background())
+	rc := dataRequestCtx(r, core.TenantCtx{Org: pdbOrg, Binding: view.Bindings[0]})
+	a.recent.put(key(rc, "metrics", ""), &metricCounts{})
+	w = httptest.NewRecorder()
+	if a.serveCardinality(w, r); w.Code != 403 {
+		t.Errorf("a kept answer: %d %s", w.Code, w.Body)
 	}
 }

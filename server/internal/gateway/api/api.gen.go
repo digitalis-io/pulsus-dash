@@ -8608,13 +8608,14 @@ type LogPreviewPlanned struct {
 // LogPreviewPlannedLanguage defines model for LogPreviewPlanned.Language.
 type LogPreviewPlannedLanguage string
 
-// LogSample The lines the numbers are about. A share of them is a fair estimate for all lines, since each part of the range gives as many as its part of the lines.
+// LogSample The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed.
 type LogSample struct {
-	Exact  bool   `json:"exact"`
-	Lines  int    `json:"lines"`
-	Missed int    `json:"missed"`
-	Reads  int    `json:"reads"`
-	Total  *int64 `json:"total,omitempty"`
+	Exact   bool   `json:"exact"`
+	Lines   int    `json:"lines"`
+	Missed  int    `json:"missed"`
+	Partial int    `json:"partial"`
+	Reads   int    `json:"reads"`
+	Total   *int64 `json:"total,omitempty"`
 }
 
 // LogShare defines model for LogShare.
@@ -8634,7 +8635,7 @@ type LogStream struct {
 type LogStretch struct {
 	From int64 `json:"from"`
 
-	// Sample The lines the numbers are about. A share of them is a fair estimate for all lines, since each part of the range gives as many as its part of the lines.
+	// Sample The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed.
 	Sample LogSample `json:"sample"`
 	To     int64     `json:"to"`
 }
@@ -8658,6 +8659,7 @@ type LogqlCompareResponse struct {
 	Completeness Completeness    `json:"completeness"`
 	Differences  []LogDifference `json:"differences"`
 	Enough       bool            `json:"enough"`
+	MoreFields   bool            `json:"more_fields"`
 
 	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).
 	Planned   LogqlPlannedQuery `json:"planned"`
@@ -8695,7 +8697,7 @@ type LogqlFieldValuesResponse struct {
 	Planned LogqlPlannedQuery               `json:"planned"`
 	Reason  *LogqlFieldValuesResponseReason `json:"reason,omitempty"`
 
-	// Sample The lines the numbers are about. A share of them is a fair estimate for all lines, since each part of the range gives as many as its part of the lines.
+	// Sample The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed.
 	Sample LogSample       `json:"sample"`
 	Values []LogFieldValue `json:"values"`
 }
@@ -8728,7 +8730,7 @@ type LogqlFieldsResponse struct {
 	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).
 	Planned LogqlPlannedQuery `json:"planned"`
 
-	// Sample The lines the numbers are about. A share of them is a fair estimate for all lines, since each part of the range gives as many as its part of the lines.
+	// Sample The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed.
 	Sample LogSample `json:"sample"`
 }
 

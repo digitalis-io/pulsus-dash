@@ -160,3 +160,26 @@ func TestCompareSmallNumbersAreNoFindings(t *testing.T) {
 		t.Errorf("%d findings in noise: %+v", len(ds), ds)
 	}
 }
+
+// A field that isn't counted for want of room is not one that went.
+func TestCompareWithMoreFieldsThanAreCounted(t *testing.T) {
+	burst := tally(1000, func(i int) line {
+		if i < 500 {
+			var l line
+			for f := range 5 {
+				l = append(l, parsed(fmt.Sprintf("k%d_%d", i, f), "1"))
+			}
+			return l
+		}
+		return line{parsed("svc", "a")}
+	})
+	ref := tally(1000, func(i int) line { return line{parsed([]string{"svc", "other"}[i%2], "a")} })
+	if !burst.More {
+		t.Fatal("no field was left out")
+	}
+	for _, both := range [][2]*Tally{{burst, ref}, {ref, burst}} {
+		if ds, enough := Compare(both[0], both[1]); !enough || len(ds) != 0 {
+			t.Errorf("%+v", ds)
+		}
+	}
+}

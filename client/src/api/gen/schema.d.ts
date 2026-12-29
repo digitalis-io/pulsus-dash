@@ -2154,7 +2154,7 @@ export interface paths {
         };
         /**
          * How many series there are, in total and per metric
-         * @description As of now, not of a time range; kept for a minute (T07-034). Hand-written handler; excluded from server generation.
+         * @description As of now, not of a time range; kept for a minute (T07-034). The source tells of its 10,000 largest metrics: with completeness.truncated there are more, total.metrics and matched are lower bounds, and a metric that is missing may be a small one. Hand-written handler; excluded from server generation.
          */
         get: operations["getPromCardinality"];
         put?: never;
@@ -2902,7 +2902,7 @@ export interface components {
         LogFieldParser: "json" | "logfmt";
         /** @enum {string} */
         LogFieldType: "string" | "int" | "float" | "boolean" | "duration" | "bytes";
-        /** @description The lines the numbers are about. A share of them is a fair estimate for all lines, since each part of the range gives as many as its part of the lines. */
+        /** @description The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed. */
         LogSample: {
             lines: number;
             /** Format: int64 */
@@ -2910,6 +2910,7 @@ export interface components {
             exact: boolean;
             reads: number;
             missed: number;
+            partial: number;
         };
         LogFieldValue: {
             value: string;
@@ -2987,6 +2988,7 @@ export interface components {
             reference: components["schemas"]["LogStretch"];
             enough: boolean;
             differences: components["schemas"]["LogDifference"][];
+            more_fields: boolean;
             completeness: components["schemas"]["Completeness"];
         };
         SeriesTotals: {

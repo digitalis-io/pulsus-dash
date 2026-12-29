@@ -32,13 +32,14 @@ const (
 type analysisRoutes struct {
 	q       *dataRoutes
 	places  sync.Map // binding ID → chan struct{}
-	wait    time.Duration
+	wait    time.Duration // for a place
+	within  time.Duration // of the whole work of a run
 	flights flights
 	recent  recent
 }
 
 func newAnalysisRoutes(q *dataRoutes) *analysisRoutes {
-	return &analysisRoutes{q: q, wait: analysisWait, recent: recent{now: q.now}}
+	return &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now}}
 }
 
 func (a *analysisRoutes) mount(r chi.Router) {
@@ -102,7 +103,7 @@ func (a *analysisRoutes) prepared(w http.ResponseWriter, r *http.Request, tenant
 
 // run does work once for all identical requests at the time.
 func (a *analysisRoutes) run(ctx context.Context, key string, work func(context.Context) (any, error)) (any, error) {
-	return a.flights.do(ctx, key, analysisDeadline, func(ctx context.Context) (v any, err error) {
+	return a.flights.do(ctx, key, a.within, func(ctx context.Context) (v any, err error) {
 		defer func() {
 			if p := recover(); p != nil {
 				// Not p itself: it could hold a part of a line.

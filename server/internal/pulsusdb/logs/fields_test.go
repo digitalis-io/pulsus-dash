@@ -1,6 +1,10 @@
 package logs
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 func planOf(t *testing.T, q string) Planned {
 	t.Helper()
@@ -52,6 +56,8 @@ func TestFieldQueries(t *testing.T) {
 			`topk(51, sum by (pulsus_dash_field) (count_over_time({app="x"} | json pulsus_dash_field="[\"http\"][\"a-\\\"b\"]" | __error__="" | pulsus_dash_field!="" | keep pulsus_dash_field [1h])))`},
 		{`{app="x"}`, FieldRef{Name: "level_extracted", Parser: "logfmt", Path: []string{"level"}},
 			`topk(51, sum by (pulsus_dash_field) (count_over_time({app="x"} | logfmt pulsus_dash_field="level" | __error__="" | pulsus_dash_field!="" | keep pulsus_dash_field [1h])))`},
+		{`{app="x"} | json`, FieldRef{Name: "level", Parser: "logfmt", Path: []string{"level"}},
+			`topk(51, sum by (pulsus_dash_field) (count_over_time({app="x"} | json | drop __error__, __error_details__ | logfmt pulsus_dash_field="level" | __error__="" | pulsus_dash_field!="" | keep pulsus_dash_field [1h])))`},
 		{`{app="x"}`, FieldRef{Name: "a.b"}, ""},
 		{`{app="x"}`, FieldRef{Name: "a_b", Parser: "logfmt", Path: []string{"a.b"}}, ""},
 		{`{app="x"}`, FieldRef{Name: "a", Parser: "json"}, ""},
@@ -59,5 +65,18 @@ func TestFieldQueries(t *testing.T) {
 		if got, ok := CountValues(planOf(t, c.q), c.f, 51, 3_600_000); got != c.want || ok != (c.want != "") {
 			t.Errorf("%+v:\n got %s\nwant %s", c.f, got, c.want)
 		}
+	}
+}
+
+// The text is up to 64 KiB of the caller's, read before anything bounds the work.
+func TestLineQueryIsReadOnce(t *testing.T) {
+	p := Planned{Query: `{app="x"} ` + strings.Repeat("(", 60_000)}
+	p.Class = Classify(p.Query)
+	start := time.Now()
+	for range 20 {
+		LineQuery(p)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("20 times took %s", d)
 	}
 }
