@@ -22,17 +22,19 @@ import type {
   PanelVis,
 } from '../api/types';
 import { seriesName, type Labels, type StatTile } from '../data/frames';
-import type { FieldFormat } from '../engine/api';
+import type { FieldFormat, FieldMapping } from '../engine/api';
 import type { Unit } from '../i18n/format';
 import type { ExploreResult } from './autovis';
 import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat, seriesDisplayName } from './legendFormat';
+import { codePoints, MAX_SUBJECT, normaliseName, portableRegexIssue } from './portableRegex';
 import { compileRegex, fullMatch, type Program } from './regexVm';
 import { overStyle } from './overStyle';
 import { dateOf, panelUnits, rated, unitOf } from './units';
 
 export type { FieldFormat, FieldFormats } from '../engine/api';
 export { formatField, formatOf } from './fieldFormat';
+export { MAX_PATTERN, MAX_SUBJECT, normaliseName, portableRegexIssue } from './portableRegex';
 
 export type FieldRef = 'A' | 'B' | 'C' | 'D';
 
@@ -83,152 +85,8 @@ export interface ResolvedField {
   readonly style: LineStyleOptions | null;
   /** 0..7: a colour of its own (board spec v42, T28-004); absent: none. */
   readonly colour?: number;
-}
-
-/** A regex subject over this many code points never matches. */
-export const MAX_SUBJECT = 256;
-/** The longest pattern, code points (R1). */
-export const MAX_PATTERN = 200;
-/** The largest repeat bound (R5). */
-const MAX_REPEAT = 16;
-
-const TERMINATORS = ['\n', '\r', ' ', ' '] as const;
-
-/** `s` with each line terminator (U+000A, U+000D, U+2028, U+2029) as a space. */
-export function normaliseName(s: string): string {
-  let out = s;
-  for (const t of TERMINATORS) if (out.includes(t)) out = out.replaceAll(t, ' ');
-  return out;
-}
-
-/** The number of code points of `s`. */
-function codePoints(s: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
-      const d = s.charCodeAt(i + 1);
-      if (d >= 0xdc00 && d <= 0xdfff) i += 1;
-    }
-    n += 1;
-  }
-  return n;
-}
-
-/** The escapes of the subset outside a class (R3), and inside one. */
-const ESCAPES = new Set('dDwWtfv^$\\.*+?()[]{}|/');
-const CLASS_ESCAPES = new Set('dwtfv^$\\.*+?()[]{}|/-');
-const isTerminator = (c: string): boolean => (TERMINATORS as readonly string[]).includes(c);
-
-/** `{n}`, `{n,}` or `{n,m}` at `cps[i]` with n ≤ m ≤ 16 and no leading zero: its length, or 0. */
-function repeatLength(cps: readonly string[], i: number): number {
-  let j = i + 1;
-  const num = (): number | null => {
-    const from = j;
-    while (j < cps.length && (cps[j] ?? '') >= '0' && (cps[j] ?? '') <= '9') j += 1;
-    const len = j - from;
-    if (len === 0 || len > 3 || (len > 1 && cps[from] === '0')) return null;
-    return Number(cps.slice(from, j).join(''));
-  };
-  const n = num();
-  if (n === null || n > MAX_REPEAT) return 0;
-  if (cps[j] === ',') {
-    j += 1;
-    if (cps[j] !== '}') {
-      const m = num();
-      if (m === null || m > MAX_REPEAT || m < n) return 0;
-    }
-  }
-  return cps[j] === '}' ? j + 1 - i : 0;
-}
-
-/** The end of the class starting at `cps[i]` (`[`), or -1 when R3 or R4 refuses it. */
-function classEnd(cps: readonly string[], i: number): number {
-  let j = i + 1;
-  if (cps[j] === '^') j += 1;
-  if (cps[j] === ']') return -1;
-  for (; j < cps.length; j++) {
-    const c = cps[j] ?? '';
-    if (isTerminator(c) || c === '[') return -1;
-    if (c === '\\') {
-      if (!CLASS_ESCAPES.has(cps[j + 1] ?? '')) return -1;
-      j += 1;
-      continue;
-    }
-    if (c === ']') return j + 1;
-    if ((c === '&' || c === '-' || c === '~') && cps[j + 1] === c) return -1;
-  }
-  // Unclosed: the compile refuses it (R7).
-  return cps.length;
-}
-
-/** Whether R1 to R6 refuse `p` (the server's `portableSyntax`). */
-function syntaxIssue(p: string): boolean {
-  const cps = Array.from(p);
-  if (cps.length === 0 || cps.length > MAX_PATTERN) return true;
-  // Per open group: whether it holds a quantifier (R6).
-  const groups: boolean[] = [];
-  let quantifiedGroup = false;
-  for (let i = 0; i < cps.length;) {
-    const c = cps[i] ?? '';
-    if (isTerminator(c)) return true;
-    let closed = false;
-    switch (c) {
-      case '\\':
-        if (!ESCAPES.has(cps[i + 1] ?? '')) return true;
-        i += 2;
-        break;
-      case '[': {
-        const end = classEnd(cps, i);
-        if (end < 0) return true;
-        i = end;
-        break;
-      }
-      case ']':
-      case '}':
-        return true;
-      case '(':
-        if (cps[i + 1] === '?') {
-          if (cps[i + 2] !== ':') return true;
-          i += 3;
-        } else i += 1;
-        groups.push(false);
-        break;
-      case ')': {
-        const q = groups.pop();
-        if (q === true && groups.length > 0) groups[groups.length - 1] = true;
-        quantifiedGroup = q === true;
-        closed = q !== undefined;
-        i += 1;
-        break;
-      }
-      case '*':
-      case '+':
-      case '?':
-      case '{': {
-        const len = c === '{' ? repeatLength(cps, i) : 1;
-        if (len === 0) return true;
-        if (quantifiedGroup) return true;
-        if (groups.length > 0) groups[groups.length - 1] = true;
-        i += len;
-        if (cps[i] === '?') i += 1;
-        break;
-      }
-      default:
-        i += 1;
-    }
-    if (!closed) quantifiedGroup = false;
-  }
-  return false;
-}
-
-/**
- * Whether the portable rules refuse `p` (T28-002; the server's `portableRegexIssue`): R1 to R6
- * (length, flags and lookaround, escapes, class syntax, repeats, nested repeats), then R7, the
- * compile (`compileRegex` null).
- */
-export function portableRegexIssue(p: string): boolean {
-  return syntaxIssue(p) || compileRegex(p) === null;
+  /** What its values show (board spec v43, T28-005): the last override's list, else the defaults'; absent: none. */
+  readonly mappings?: readonly FieldMapping[];
 }
 
 /** Each override's program (regex) or normalised name (name), per field configuration. */
@@ -315,12 +173,12 @@ export function fieldsActive(cfg: FieldConfig | undefined): cfg is FieldConfig {
 }
 
 /**
- * Whether `cfg` sets nothing but colours (T28-004): then the colours alone change, and every unit, format and axis
+ * Whether `cfg` sets nothing but colours and value mappings (T28-004, T28-005): then every unit, decimal and axis
  * stays as without a configuration (ADR-0094).
  */
-export function coloursOnly(cfg: FieldConfig | undefined): boolean {
+export function looksOnly(cfg: FieldConfig | undefined): boolean {
   const all = [cfg?.defaults ?? {}, ...(cfg?.overrides ?? []).map((o) => o.set)];
-  return all.every((set) => Object.keys(set).every((k) => k === 'colour'));
+  return all.every((set) => Object.keys(set).every((k) => k === 'colour' || k === 'mappings'));
 }
 
 /**
@@ -386,12 +244,20 @@ function colourIndexOf(c: FieldColour | undefined): number | undefined {
 }
 
 /**
+ * The defaults' mappings for a column of texts (T28-005): those about numbers are for its number columns. A label like
+ * `shard="0"` is a name, not a value that is down; an override for the column says so of itself.
+ */
+const aboutTexts = (m: readonly FieldMapping[] | undefined): readonly FieldMapping[] | undefined =>
+  m?.filter(({ match: { kind } }) => kind === 'text' || kind === 'regex');
+
+/**
  * Every field's resolved properties (T28-001): the panel unit (`panelUnits`, rated per the field's
  * own ref, T22-017), a stat's `options.min`/`max`, then `defaults` (min and max on a line only),
  * then each matching override in order; an override's unit is rated when its field's ref was; a
  * display name renders its `{{label}}`s on the field's labels; the axis placement is a line's, as is
  * the style, whose keys merge one by one (T28 §6, #565); the colour is a stat's default one, then the last override's
- * (T28-004), and none on a table, a gauge or a bullet.
+ * (T28-004), and none on a table, a gauge or a bullet; the value mappings are the last override's whole, else the
+ * defaults', of which a column of texts takes those about texts alone (T28-005).
  */
 export function resolveFields(
   vis: PanelVis,
@@ -426,6 +292,8 @@ export function resolveFields(
     let placementSet = false;
     let style: LineStyleOptions | null = null;
     let colour = kind === 'stat' ? colourIndexOf(d?.colour) : undefined;
+    let mappings: readonly FieldMapping[] | undefined =
+      f.type === 'string' ? aboutTexts(d?.mappings) : d?.mappings;
     const matchedBy: number[] = [];
     if (overrides.length > 0) {
       const shown = normaliseName(f.shownName);
@@ -454,6 +322,7 @@ export function resolveFields(
         }
         if (line && s.style !== undefined) style = overStyle(style, s.style);
         if (coloured) colour = colourIndexOf(s.colour) ?? colour;
+        mappings = s.mappings ?? mappings;
       });
     }
     return {
@@ -470,6 +339,7 @@ export function resolveFields(
       matchedBy,
       style,
       ...(colour === undefined ? {} : { colour }),
+      ...(mappings === undefined || mappings.length === 0 ? {} : { mappings }),
     };
   });
 }
@@ -510,5 +380,6 @@ export function unitDimension(u: Unit): string {
 
 /** A resolved field's value format. */
 export function fieldFormatOf(f: ResolvedField): FieldFormat {
-  return { unit: f.unit, decimals: f.decimals, noValue: f.noValue };
+  const { unit, decimals, noValue, mappings } = f;
+  return { unit, decimals, noValue, ...(mappings === undefined ? {} : { mappings }) };
 }

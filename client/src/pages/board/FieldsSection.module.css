@@ -352,3 +352,17 @@
     margin-top: 0;
   }
 }
+
+/* How many value mappings a card has, until they have an editor. */
+.mapped {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.mapped .note {
+  color: var(--text);
+  font-size: var(--font-size-sm);
+}

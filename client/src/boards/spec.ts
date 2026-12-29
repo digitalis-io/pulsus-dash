@@ -28,7 +28,8 @@
  * `allMode`; v39, the tile-fields version, by #565: `vis.fields` on a gauge, bullet, bar gauge, bar chart
  * and pie; v40, the description version, by #888: a panel's `description`; v41, the
  * legend-table version, by #888: a legend table's `placement` and `columns`, and the `sort` of a table or a list;
- * v42, the field-colour version, by #888: a field's own `colour`): the server's validator
+ * v42, the field-colour version, by #888: a field's own `colour`;
+ * v43, the field-mappings version, by #423: a field's value `mappings`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -244,8 +245,25 @@ const MAPPING_SHAPE: readonly Field[] = [
     obj([req('kind', tString), opt('value', tNumber), opt('from', tNumber), opt('to', tNumber)]),
   ),
   req('text', tString),
-  req('colour', obj([req('role', tString), opt('state', tString), opt('index', tNumber)])),
+  req('colour', mappedColour()),
 ];
+/** A field's value mapping (board spec v43, `shape.go` `fieldMappingShape`). */
+const FIELD_MAPPING_SHAPE: readonly Field[] = [
+  req(
+    'match',
+    obj([
+      req('kind', tString),
+      ...['value', 'gt', 'gte', 'lt', 'lte'].map((k) => opt(k, tNumber)),
+      ...['text', 'pattern'].map((k) => opt(k, tString)),
+    ]),
+  ),
+  opt('text', tString),
+  opt('colour', mappedColour()),
+];
+/** A mapping's colour (`shape.go` `mappedColourShape`). */
+function mappedColour() {
+  return obj([req('role', tString), opt('state', tString), opt('index', tNumber)]);
+}
 /** The mappings' members flattened by dots (`option-keys.json` `nestedMembers`; the Go suite's). */
 export function mappingMembers(): Record<string, [string, 'required' | 'optional']> {
   const out: Record<string, [string, 'required' | 'optional']> = {};
@@ -294,6 +312,7 @@ const visShape = [
           opt('max', tNumber),
           opt('noValue', tString),
           opt('colour', fieldColour()),
+          opt('mappings', { kind: 'array', elem: obj(FIELD_MAPPING_SHAPE) }),
         ]),
       ),
       opt('overrides', {
@@ -322,6 +341,7 @@ const visShape = [
               // Board spec v34 (#565, T28 §6): a line series' own style.
               opt('style', tLineStyle),
               opt('colour', fieldColour()),
+              opt('mappings', { kind: 'array', elem: obj(FIELD_MAPPING_SHAPE) }),
             ]),
           ),
         ]),

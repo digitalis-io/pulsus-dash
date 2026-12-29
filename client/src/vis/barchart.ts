@@ -33,7 +33,7 @@ import {
   type PanelRows,
 } from './reduce';
 import { SEVERITY, thresholdLines, type Thresholds } from './thresholds';
-import { markFields, type PlanFields } from './tileFields';
+import { mappedMarks, markFields, type PlanFields } from './tileFields';
 import {
   capGroups,
   categoryPlans,
@@ -197,7 +197,7 @@ export function barchartModel(
   // A new name comes after the sort: it moves no bar and changes no colour (T28-006). The colours are settled over every
   // bar before the cap, so the panel's size changes none (ADR-0095).
   const f = markFields(c.rows, o.fields, unit);
-  const rows = withDistinct(f === null ? c.rows : c.rows.map(f.shown));
+  const rows = mappedMarks(withDistinct(f === null ? c.rows : c.rows.map(f.shown)), f);
   return {
     // An instant answer and a scalar aren't reduced.
     single: SINGLE.includes(b.reducer) || r.kind !== 'series' || r.source === 'instant',

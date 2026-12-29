@@ -120,6 +120,11 @@ export const panelMessages = {
   'board.save.legendTableUnsupported': 'This server does not support this legend setting yet',
   // A colour of its own for a series, tile, bar or slice (board spec v42).
   'editor.fields.colour': 'Colour',
+  'editor.fields.mappings': 'Value mappings',
+  'editor.fields.mappings.none': 'None for these',
+  'editor.fields.mappings.one': '1 mapping',
+  'editor.fields.mappings.n': '{n} mappings',
+  'colour.byMappings': 'A value with a mapped state shows that state’s colour.',
   'colour.byThresholds': 'Thresholds colour this panel: this colour doesn’t show.',
   'colour.byValue': 'The chart is coloured by value: this colour shows only on a second axis.',
   'colour.nowhere': 'This panel’s colour is None: this colour doesn’t show.',
@@ -136,6 +141,10 @@ export const panelMessages = {
     'Another query has a series with this name and these labels. Set the colour under Overrides, by query.',
   'field.board.fields.colour.invalid': 'Choose one of the colours',
   'board.save.fieldColourUnsupported': 'This server does not support a colour of its own yet',
+  // What was there before, where the text of a value mapping says it (T28-005).
+  'stat.was': 'was {value} {offset} ago',
+  'field.board.fields.mappings.count': 'Set at most 32 value mappings',
+  'field.board.fields.mappings.invalid': 'This value mapping is not valid',
   // All as the values a variable lists (board spec v38).
   'variables.empty': '{label} has no values in this time range',
   'variables.wide.short': 'Every value of {label}',

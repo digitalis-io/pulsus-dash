@@ -5,7 +5,7 @@
  * is also its exact nanoseconds.
  */
 import { exploreHrefFor } from '../boards/exploreLink';
-import type { Unit, VisKind } from '../engine/api';
+import type { FieldFormat, Unit, VisKind } from '../engine/api';
 import {
   formatClockMs,
   formatClockSpan,
@@ -16,7 +16,9 @@ import {
 } from '../i18n/format';
 import { t } from '../i18n/t';
 import { LEVEL_NAME } from '../logs/levels';
-import { formatField, formatMark } from '../vis/fieldFormat';
+import { formatField } from '../vis/fieldFormat';
+import type { TableRowField } from '../vis/table/rowTargetTypes';
+import { formatBoth, numberBeside, plainFormat } from '../vis/mappedLooks';
 import {
   checkFilterKey,
   checkParamValue,
@@ -89,11 +91,12 @@ function body(req: InspectRequest, tz: string): Body {
       const primary =
         f === undefined
           ? shown(target.value, unit)
-          : formatField(target.value, f, t('inspector.noValue'));
+          : formatBoth(target.value, f, t('inspector.noValue'));
       return {
         ...base,
         subheading: clock,
         primary,
+        ...asideOf(target.value, f),
         facts: [
           { label: t('inspector.fact.raw'), value: String(target.value) },
           span === undefined
@@ -145,7 +148,10 @@ function body(req: InspectRequest, tz: string): Body {
       };
     }
     case 'value': {
-      const primary = shown(target.value, unit);
+      const primary =
+        target.format === undefined
+          ? shown(target.value, unit)
+          : formatBoth(target.value, target.format, t('inspector.noValue'));
       const facts: InspectorFact[] = [
         { label: t('inspector.fact.raw'), value: String(target.value) },
       ];
@@ -162,6 +168,7 @@ function body(req: InspectRequest, tz: string): Body {
         ...base,
         subheading: target.tMs === null ? '' : formatClockMs(target.tMs, tz),
         primary,
+        ...asideOf(target.value, target.format),
         primaryState: target.state !== null && CROSSED.includes(target.state) ? target.state : null,
         facts,
         labels: byKey(target.labels),
@@ -173,14 +180,14 @@ function body(req: InspectRequest, tz: string): Body {
       // A bar is reduced over the window: no instant, its value in the target's unit (T25-002).
       const { mark, unit: u, window: w, unjudged = null } = target.target;
       const f = target.target.format ?? { unit: u, decimals: null, noValue: null };
-      const primary = formatMark(mark.value, f, t('chart.bar.noData'));
+      const primary = formatBoth(mark.value, f, t('chart.bar.noData'));
       const facts: InspectorFact[] = [
         { label: t('inspector.fact.raw'), value: String(mark.value) },
       ];
       // A gauge's or bullet's target and scale (T22-034, #431).
       const goal = target.target.target;
       if (goal !== undefined && goal !== null) {
-        facts.push({ label: t('inspector.fact.target'), value: formatField(goal, f) });
+        facts.push({ label: t('inspector.fact.target'), value: formatField(goal, plainFormat(f)) });
       }
       const sc = target.target.scale;
       if (sc !== undefined) {
@@ -206,6 +213,7 @@ function body(req: InspectRequest, tz: string): Body {
         ...base,
         subheading: '',
         primary,
+        ...asideOf(mark.value, f),
         primaryState: mark.state !== null && CROSSED.includes(mark.state) ? mark.state : null,
         facts,
         labels: byKey(mark.labels),
@@ -215,36 +223,31 @@ function body(req: InspectRequest, tz: string): Body {
     }
     case 'tableRow': {
       // A row (T22-026): its first value cell is the primary; every value cell is a fact, then
-      // the row's worst state; its label cells are the labels.
+      // the row's worst state, over its texts too (T28-005); its label cells are the labels.
       const r = target.target;
       const values = r.fields.filter((f) => f.unit !== null);
       const first = values[0];
+      const both = (f: TableRowField): string =>
+        f.beside === null ? f.text : `${f.text} ${f.beside}`;
       const primary =
         first === undefined
           ? (r.fields[0]?.text ?? '')
           : first.value === null
             ? t('inspector.noValue')
-            : first.text;
+            : both(first);
       const facts: InspectorFact[] = values.map((f) => ({
         label: f.header,
-        value: f.value === null ? t('inspector.noValue') : f.text,
+        value: f.value === null ? t('inspector.noValue') : both(f),
       }));
-      let worst: State | null = null;
-      for (const f of values) {
-        if (
-          f.state !== null &&
-          (worst === null || CROSSED.indexOf(f.state) > CROSSED.indexOf(worst))
-        )
-          worst = f.state;
-      }
-      if (worst !== null) {
-        facts.push({ label: t('inspector.fact.state'), value: t(StateEncoding[worst].label) });
+      if (r.worst !== null) {
+        facts.push({ label: t('inspector.fact.state'), value: t(StateEncoding[r.worst].label) });
       }
       const time = r.interval?.fromMs ?? null;
       return {
         ...base,
         subheading: time === null ? '' : formatClockMs(time, tz),
         primary,
+        ...(first === undefined || first.beside === null ? {} : { aside: first.beside }),
         primaryState:
           first?.state !== null && first !== undefined && CROSSED.includes(first.state)
             ? first.state
@@ -475,6 +478,12 @@ function actions(env: InspectorEnv): InspectorAction[] {
       reason: c.ai ? null : t('inspector.actionReason.ai'),
     },
   ];
+}
+
+/** The number that `formatBoth` puts beside a mapping's text; nothing for a value without one. */
+function asideOf(v: number, f: FieldFormat | undefined): { readonly aside?: string } {
+  const aside = f === undefined ? null : numberBeside(v, f);
+  return aside === null ? {} : { aside };
 }
 
 /**

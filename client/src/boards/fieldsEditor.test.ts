@@ -44,6 +44,7 @@ const SAMPLE: Readonly<Record<FieldPropId, unknown>> = {
   displayName: 'In',
   axisPlacement: 'right',
   colour: { mode: 'fixed', token: 'series-1' },
+  mappings: [{ match: { kind: 'value', value: 0 }, text: 'DOWN' }],
   style: { drawStyle: 'bars' },
 };
 
@@ -109,17 +110,29 @@ describe('unit:fields-editor-model', () => {
     expect(propsOf('stat', 'override')).not.toContain('axisPlacement');
     expect(propsOf('stat', 'override')).not.toContain('style');
     expect(propsOf('bars', 'override')).toEqual([]);
-    expect(propsOf('table', 'override')).toEqual(['unit', 'decimals', 'noValue', 'displayName']);
-    expect(propsOf('table', 'defaults')).toEqual(['decimals', 'noValue']);
+    expect(propsOf('table', 'override')).toEqual([
+      'unit',
+      'decimals',
+      'noValue',
+      'displayName',
+      'mappings',
+    ]);
+    expect(propsOf('table', 'defaults')).toEqual(['decimals', 'noValue', 'mappings']);
     for (const kind of ['gauge', 'bullet', 'bargauge'] as const) {
       // Their colour is a state; a bar of a bar gauge can have its own.
       expect(propsOf(kind, 'override')).toEqual(
         propsOf('stat', 'override').filter((id) => id !== 'colour' || kind === 'bargauge'),
       );
-      expect(propsOf(kind, 'defaults')).toEqual(['decimals', 'noValue']);
+      expect(propsOf(kind, 'defaults')).toEqual(['decimals', 'noValue', 'mappings']);
     }
     for (const kind of ['barchart', 'pie'] as const)
-      expect(propsOf(kind, 'override')).toEqual(['decimals', 'noValue', 'displayName', 'colour']);
+      expect(propsOf(kind, 'override')).toEqual([
+        'decimals',
+        'noValue',
+        'displayName',
+        'colour',
+        'mappings',
+      ]);
   });
 
   it('errors name the property and the limits', () => {

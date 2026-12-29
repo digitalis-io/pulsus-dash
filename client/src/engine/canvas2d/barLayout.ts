@@ -11,10 +11,10 @@
 import { size, space } from '../../styles/tokens';
 import { t } from '../../i18n/t';
 import { StateColours } from '../../theme/stateColours';
-import { formatMark, formatOf } from '../../vis/fieldFormat';
+import { formatMark, formatOf, mappedText } from '../../vis/fieldFormat';
 import type { BarchartSpec, CategoryRow, PlotRect } from '../api';
 import { BAR_LABEL_HEIGHT, BAR_VALUE_BAND, categoryExtent, EVENT_BAND, GLYPH_COL } from './layout';
-import { distinctLabels, type Measure } from './text';
+import { distinctLabels, fitStart, type Measure } from './text';
 
 /** The narrowest room a shortened name gets: `MMMM` in the bar font (T22-004). */
 export function minNamePx(measure: Measure): number {
@@ -32,6 +32,8 @@ export interface BarLayout {
   readonly names: string[] | null;
   /** The value-label rooms outside the plot: H [left, right], V [bottom, top]; 0 when off. */
   readonly valueRooms: [number, number];
+  /** What a value mapping's text may take of them (`labelText`). */
+  readonly labelRoom: number;
   /** The name band (H width, V height): a glyph column when the names are hidden. */
   readonly band: number;
   /** The width of `glyph ` before a name; 0 without states. */
@@ -43,11 +45,27 @@ export function valueText(r: CategoryRow, spec: BarchartSpec): string {
   return formatMark(r.value, formatOf(spec.fieldFormat, r.key, spec.unit), t('chart.bar.noData'));
 }
 
+/** The most of the width that a value mapping's text takes from horizontal bars (T28-005). */
+const MAPPED_SHARE = 0.3;
+
+/** `valueText`, a mapping's text cut to `room` CSS px (at the least "…"): a number is never cut. */
+export function labelText(
+  r: CategoryRow,
+  spec: BarchartSpec,
+  measure: Measure,
+  room: number,
+): string {
+  const text = valueText(r, spec);
+  const mapped = mappedText(r.value, formatOf(spec.fieldFormat, r.key, spec.unit)) !== null;
+  return mapped ? (fitStart(measure, text, room) ?? '…') : text;
+}
+
 /** The value-label rooms: H the widest negative and the widest other label plus a gap. */
 function valueRooms(
   spec: BarchartSpec,
   rows: readonly CategoryRow[],
   measure: Measure,
+  room: number,
 ): [number, number] {
   if (!spec.valueLabels) return [0, 0];
   let neg = 0;
@@ -55,7 +73,7 @@ function valueRooms(
   let anyNeg = false;
   let anyPos = false;
   for (const r of rows) {
-    const w = measure(valueText(r, spec));
+    const w = measure(labelText(r, spec, measure, room));
     if (r.value < 0) {
       anyNeg = true;
       neg = Math.max(neg, w);
@@ -79,7 +97,10 @@ export function barLayout(
 ): BarLayout {
   const horizontal = spec.orientation === 'horizontal';
   const extent = categoryExtent(spec, cssW, cssH);
-  const rooms = valueRooms(spec, rows, measure);
+  const labelRoom = horizontal
+    ? MAPPED_SHARE * cssW
+    : Math.max(minNamePx(measure), extent / Math.max(1, rows.length) - space['1']);
+  const rooms = valueRooms(spec, rows, measure, labelRoom);
   const states = rows.some((r) => r.state !== null);
   let glyphW = 0;
   if (states) {
@@ -111,5 +132,5 @@ export function barLayout(
     const y = space['2'] + rooms[1];
     plot = { x, y, width: extent, height: cssH - y - rooms[0] - band };
   }
-  return { plot, names, valueRooms: rooms, band, glyphW };
+  return { plot, names, valueRooms: rooms, labelRoom, band, glyphW };
 }

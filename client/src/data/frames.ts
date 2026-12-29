@@ -67,6 +67,8 @@ export interface Mark {
   readonly anomaly: number | null;
   /** 0..7: its colour, where that isn't its usual one: chosen, or settled among the marks (T22-004); absent: that. */
   readonly colourIndex?: number;
+  /** Its state, or its colour without one, is what a value mapping says (T28-005), not its thresholds. */
+  readonly mapped?: true;
 }
 
 /** A member of an aggregate row (`other (n)`, I3). */
@@ -88,6 +90,8 @@ export interface CategoryRow extends Mark {
  */
 export interface StatTile extends Mark {
   readonly spark: { readonly timestamps: Float64Array; readonly values: Float64Array } | null;
+  /** 0..7: the colour a value mapping gives it (T28-005), apart from `colourIndex`, by which the other tiles settle theirs. */
+  readonly mappedColour?: number;
 }
 
 /**

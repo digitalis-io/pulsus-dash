@@ -642,10 +642,13 @@ function ValueSection({
   copyFailed: boolean;
 }) {
   // `2.84 s`: the number large, its unit small and muted (T25 §4.4).
+  const { aside } = m;
   const split =
-    m.primaryKind === 'value' && m.primary !== t('inspector.noValue')
-      ? /^(.*\S) (\S+)$/.exec(m.primary)
-      : null;
+    aside !== undefined
+      ? [m.primary, m.primary.slice(0, -aside.length - 1), aside]
+      : m.primaryKind === 'value' && m.primary !== t('inspector.noValue')
+        ? /^(.*\S) (\S+)$/.exec(m.primary)
+        : null;
   const state = m.primaryState === null ? null : StateEncoding[m.primaryState];
   return (
     <section className={cx(styles['section'])} data-section="value">

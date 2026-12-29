@@ -615,6 +615,12 @@ shown as `≥ ‹value›` in the legend, the listbox, the labels and the toolti
 stays valid. The coverage counts
 every part as drawn (the merged ones inside the aggregate), so nothing is missing.
 
+**What merges goes by the cell, never by the room that is left** (`pieRoom`, #423). A merge changes the legend's rows and names, and so the room for the pie: near
+the 6 px a pie that measured its own area came to rest nowhere and changed its size in every frame. `pieRoom` counts with the greatest legend that the stylesheet allows: under the
+pie a row of 24 px for each part and one more, up to 60 % of the cell; beside it the whole width that it may have. The pie so has at least the room that was counted, no arc
+is under 6 px, and a part beside a narrow legend joins `other (n)` a little earlier than its arc alone would ask. The numbers of `PieChart.module.css` and of `pieRoom` belong together. The area's measured size
+is only what the pie and its hit areas are drawn in.
+
 **Colours** (`withDistinct`, T22-004). No two parts of one pie share a colour, by the rule of every chart ([Charts](charts.md#colours-vl-002-vl-006-t01-010-t02-004-t02-005)),
 settled over all parts before any merge. A pie draws six parts at most, so the palette always lasts. `seriesColourIndex` reads the index, so the canvas, the legend's swatch, the lit rim,
 the Inspector's accent (`barAction` passes it on) and Explore's series table under the pie (`seriesRows`) agree.
@@ -679,7 +685,9 @@ percent in `text-muted`, both in tabular figures and right-aligned. Under the pi
 of the cell, then it scrolls) and the pie takes the rest. Beside the pie it takes what its names need, at most
 half of the cell, and the pie the rest; under 340 px the value
 column goes and under 260 px the percent too; under it, the value goes below 220 px (both stay on
-the wedges, in the tooltip and in the table view). In a cell at most 200 px tall the rows take the small type but
+the wedges, in the tooltip and in the table view). Where value mappings can give a text of more than 8 characters (`data-long-texts`, by the
+[mappings](fields.md#value-mappings-v43) and not by the values of the moment, so that no refresh moves it), the names come first: that text is cut before a name is, the
+legend beside the pie may take 60 % of the cell, and it stands under the pie up to a width of 520 px. In a cell at most 200 px tall the rows take the small type but
 keep the 24 px target height (`size-target-min`), so a legend of six fits a 144 px tile and a
 shorter one scrolls. Under the pie the coverage meter shows only when it is not
 `100 %`, as the stat's does (`data-coverage-meter`). Hovering or focusing

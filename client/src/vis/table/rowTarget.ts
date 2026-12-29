@@ -3,12 +3,13 @@
  * fields (their shown text, raw number, unit and state), its labels and what it selects — a series
  * row its key, a joined row its members, a time row its interval [t, t + step) with no keys.
  */
-import { displayText } from './cells';
+import { besideText, displayText } from './cells';
 import {
   cellNumber,
   cellState,
   cellText,
   QUERY_ID,
+  rowWorst,
   SERIES_ID,
   TIME_ID,
   type TableModel,
@@ -41,6 +42,7 @@ export function tableRowTarget(
       header: f.header,
       text: displayText(m, f, row, o.timeZone),
       value: Number.isNaN(v) ? null : v,
+      beside: besideText(f, v, o.timeZone),
       unit: f.unit,
       state: cellState(m, f.id, row),
     };
@@ -63,6 +65,7 @@ export function tableRowTarget(
     members: m.members[row] ?? null,
     interval: Number.isNaN(at) ? null : { fromMs: at, toMs: at + (o.stepMs ?? 1) },
     fields,
+    worst: rowWorst(m, row),
     labels,
   };
 }

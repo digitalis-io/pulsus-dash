@@ -74,13 +74,15 @@ function solid(hex: string, turn = 0): string {
 }
 
 /**
- * A series' own colour: the one it was given (chosen, T28-004, or settled among the tiles, `withDistinctTiles`). A total has no labels, so its key says nothing and every total would share
+ * A series' own colour: the one that a value mapping gives its value (T28-005), else the one it was given (chosen,
+ * T28-004, or settled among the tiles, `withDistinctTiles`). A total has no labels, so its key says nothing and every total would share
  * one colour: it takes a colour of its panel's title instead, the same on every load. So does a
  * tile on its own, which has nothing beside it to be told apart from.
  */
 function ownColour(c: ThemeColours, title: string, x: StatTile, single: boolean): string {
   if (!Number.isFinite(x.value)) return '';
-  if (x.colourIndex !== undefined) return c.series[x.colourIndex] ?? '';
+  const given = x.mappedColour ?? x.colourIndex;
+  if (given !== undefined) return c.series[given] ?? '';
   return c.series[calmIndex(title, x, single)] ?? '';
 }
 
