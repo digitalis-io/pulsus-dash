@@ -2085,6 +2085,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/query/logql/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The fields of log lines, with their most frequent values
+         * @description Counted over a sample of at most 1,000 lines, spread over the time range, or over all lines when there are no more (T07-033). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postLogqlFields"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/query/logql/field-values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * More values of one field of log lines, counted exactly where that is cheap enough
+         * @description Exact counts by one metric query, or the sample's with the reason (T07-033). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postLogqlFieldValues"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/query/logql/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What differs in the log lines of one stretch of time from another
+         * @description The fields and values whose share of the lines differs most between two samples (T07-033). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postLogqlCompare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/prom/cardinality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many series there are, in total and per metric
+         * @description As of now, not of a time range; kept for a minute (T07-034). Hand-written handler; excluded from server generation.
+         */
+        get: operations["getPromCardinality"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/prom/cardinality/{metric}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many values each label of a metric has
+         * @description Of the series of the last 15 minutes, 50,000 at most; kept for a minute (T07-034). Hand-written handler; excluded from server generation.
+         */
+        get: operations["getPromMetricCardinality"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/logs/labels": {
         parameters: {
             query?: never;
@@ -2756,6 +2856,176 @@ export interface components {
         LogqlPatternBaseline: "prev" | "1d" | "7d";
         /** @enum {string} */
         LogqlPatternStatus: "new" | "seen" | "unverified";
+        LogqlFieldsRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["LabelFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @default 5 */
+            values: number;
+        };
+        LogqlFieldValuesRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["LabelFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            field: string;
+            source?: components["schemas"]["LogFieldSource"];
+            /** @default 50 */
+            limit: number;
+        };
+        LogqlCompareRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["LabelFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** Format: int64 */
+            ref_from?: number;
+            /** Format: int64 */
+            ref_to?: number;
+        };
+        /**
+         * @description Where a field is, so how a query names it. label: in the selector. metadata: a label filter without a parser. query: the query extracts it already. line: a label filter after one of its parsers.
+         * @enum {string}
+         */
+        LogFieldSource: "label" | "metadata" | "query" | "line";
+        /** @enum {string} */
+        LogFieldParser: "json" | "logfmt";
+        /** @enum {string} */
+        LogFieldType: "string" | "int" | "float" | "boolean" | "duration" | "bytes";
+        /** @description The lines the numbers are about. A share of them is a fair estimate for all lines, since each part of the range gives as many as its part of the lines. */
+        LogSample: {
+            lines: number;
+            /** Format: int64 */
+            total?: number;
+            exact: boolean;
+            reads: number;
+        };
+        LogFieldValue: {
+            value: string;
+            /** Format: int64 */
+            lines: number;
+        };
+        LogField: {
+            name: string;
+            source: components["schemas"]["LogFieldSource"];
+            parsers: components["schemas"]["LogFieldParser"][];
+            path?: string[];
+            type: components["schemas"]["LogFieldType"];
+            lines: number;
+            distinct: number;
+            /** Format: double */
+            min?: number;
+            /** Format: double */
+            max?: number;
+            values: components["schemas"]["LogFieldValue"][];
+        };
+        /** @description The field that holds the level: of detected_level and level, from any source, the one with a known level in the most lines. Absent when there is none. */
+        LogLevelField: {
+            field: string;
+            source: components["schemas"]["LogFieldSource"];
+            parsers: components["schemas"]["LogFieldParser"][];
+            lines: number;
+        };
+        LogqlFieldsResponse: {
+            planned: components["schemas"]["LogqlPlannedQuery"];
+            sample: components["schemas"]["LogSample"];
+            level?: components["schemas"]["LogLevelField"];
+            fields: components["schemas"]["LogField"][];
+            more_fields: boolean;
+            completeness: components["schemas"]["Completeness"];
+        };
+        LogqlFieldValuesResponse: {
+            planned: components["schemas"]["LogqlPlannedQuery"];
+            sample: components["schemas"]["LogSample"];
+            field?: components["schemas"]["LogField"];
+            exact: boolean;
+            /** Format: int64 */
+            lines?: number;
+            /** @enum {string} */
+            reason?: "not_in_sample" | "many_values" | "many_lines" | "many_places" | "not_countable" | "too_slow" | "too_large" | "busy" | "failed";
+            values: components["schemas"]["LogFieldValue"][];
+            more: boolean;
+            completeness: components["schemas"]["Completeness"];
+        };
+        LogStretch: {
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            sample: components["schemas"]["LogSample"];
+        };
+        LogShare: {
+            lines: number;
+            /** Format: double */
+            share: number;
+        };
+        LogDifference: {
+            field: string;
+            source: components["schemas"]["LogFieldSource"];
+            parsers: components["schemas"]["LogFieldParser"][];
+            type: components["schemas"]["LogFieldType"];
+            value?: string;
+            selection: components["schemas"]["LogShare"];
+            reference: components["schemas"]["LogShare"];
+            /** Format: double */
+            change: number;
+        };
+        LogqlCompareResponse: {
+            planned: components["schemas"]["LogqlPlannedQuery"];
+            selection: components["schemas"]["LogStretch"];
+            reference: components["schemas"]["LogStretch"];
+            enough: boolean;
+            differences: components["schemas"]["LogDifference"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        SeriesTotals: {
+            metrics: number;
+            /** Format: int64 */
+            series: number;
+        };
+        MetricSeries: {
+            name: string;
+            /** Format: int64 */
+            series: number;
+        };
+        LabelValueSeries: {
+            value: string;
+            /** Format: int64 */
+            series: number;
+        };
+        LabelCardinality: {
+            name: string;
+            distinct: number;
+            top: components["schemas"]["LabelValueSeries"][];
+        };
+        PromCardinalityResponse: {
+            total: components["schemas"]["SeriesTotals"];
+            matched: components["schemas"]["SeriesTotals"];
+            top: components["schemas"]["MetricSeries"][];
+            /** Format: int64 */
+            as_of: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        PromMetricCardinalityResponse: {
+            metric: string;
+            /** Format: int64 */
+            series: number;
+            complete: boolean;
+            labels: components["schemas"]["LabelCardinality"][];
+            /** Format: int64 */
+            as_of: number;
+            completeness: components["schemas"]["Completeness"];
+        };
         LogqlPatternsRequest: {
             query: string;
             vars?: components["schemas"]["QueryVars"];
@@ -14130,6 +14400,182 @@ export interface operations {
                 };
             };
             /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postLogqlFields: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogqlFieldsRequest"];
+            };
+        };
+        responses: {
+            /** @description The fields, the most useful to narrow by first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogqlFieldsResponse"];
+                };
+            };
+            /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postLogqlFieldValues: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogqlFieldValuesRequest"];
+            };
+        };
+        responses: {
+            /** @description The values, most lines first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogqlFieldValuesResponse"];
+                };
+            };
+            /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postLogqlCompare: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogqlCompareRequest"];
+            };
+        };
+        responses: {
+            /** @description The differences, the largest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogqlCompareResponse"];
+                };
+            };
+            /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPromCardinality: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+                /** @description only metrics whose name starts so */
+                prefix?: string;
+                /** @description only these metrics */
+                name?: string[];
+                /** @description only series of this selector, such as {job="api"} */
+                match?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The numbers, the metric with the most series first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromCardinalityResponse"];
+                };
+            };
+            /** @description Error (400, 404, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPromMetricCardinality: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path: {
+                metric: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The labels, the one with the most values first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromMetricCardinalityResponse"];
+                };
+            };
+            /** @description Error (400, 404, 422, 429, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
