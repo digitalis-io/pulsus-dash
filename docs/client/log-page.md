@@ -16,7 +16,7 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | `explore/logs/planBox.ts` | What Enter in the box does: the edits, what stays in the box, what is said |
 | `explore/logs/suggest.ts` | The word at the caret and what fits it |
 | `explore/logs/rail.ts` | The order of the fields, how each is shown, honest counts |
-| `explore/logs/choices.ts` | Places to look in, the last filter, a missing bracket |
+| `explore/logs/choices.ts` | Places to look in, the filter in the way, a longer range, a missing bracket |
 | `explore/logs/useLogFields.ts` | The reads of fields, values and labels |
 | `explore/logs/readGate.ts` | At most four reads at once |
 | `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
@@ -47,6 +47,7 @@ Otherwise, for example after a change of the time range, the query before is pus
 - Before any query only the labels are known. Other names wait until a place is chosen, since they may be fields.
 - `level:` means the field that the server names as the level's. Before that is known it waits; it is never taken for a label called `level`.
 - Suggestions come from the fields of the sample; the values of the field that is typed are asked for (`field-values`, or the label's values before any query).
+- **A slash before the first word** is left out when a filter follows (`/level:error`): the box has the focus after a place is chosen, and `/` is its key. A path stays text.
 
 ## The fields
 
@@ -74,7 +75,7 @@ Otherwise, for example after a change of the time range, the query before is pus
 | Fields | Once the lines are there | 1 |
 | Values of the level, of an opened or typed field | With the fields; on opening; on typing `field:` | 2 |
 | Names and values of labels | Once a visit and range; for the places and the box | 2 |
-| Lines without the last filter (`fields`) | When nothing was found | 1 |
+| Lines without one of the filters (`fields`) | When nothing was found: one after the other from the last, four at most, until there are lines | 1 |
 
 - **`ReadGate` lets four run at once.** The others wait by rank. A read that is cancelled gives its place back at once, and never starts if it was still waiting. Reads of alerts
   and the Inspector don't go through it.
@@ -91,7 +92,7 @@ Otherwise, for example after a change of the time range, the query before is pus
 | Stopped | The lines from before, "Read again" |
 | Too many streams | Values of a label to look in: the best of `PLACES` that the query doesn't pin down. No shorter time, as that doesn't help |
 | Too much for other reasons, or too late | A shorter time, errors only, or again |
-| No lines | How many there are without the last filter, and a button for that |
+| No lines | `inTheWay` looks for the filter that leaves none: how many lines there are without it, and a button for that. When none alone does, a longer range is the main button. The buttons come with the answer, so none changes under the pointer |
 | An error in the text | Underlined and said below; "Add the closing bracket" when that is it. Lines from before stay |
 | No query | The same places as above |
 

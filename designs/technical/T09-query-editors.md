@@ -594,7 +594,8 @@ Tests: `unit:logql-reader`, `prop:logql-reader`, `bench:logql-reader`, `unit:log
 
 #### T09-019 — The search box prefers a search for text over a wrong filter
 **MUST** — A word MUST become a filter only when its name is a known field, by its exact name or the only one that differs in case or
-punctuation. `level` stands for the field that the server names as the level's, and MUST NOT be taken for a label of that name. An address, a path, a time, a name that is no field and like none, and one that a port may follow MUST be searched for as text. Any other name
+punctuation. `level` stands for the field that the server names as the level's, and MUST NOT be taken for a label of that name. An address, a path, a time, a name that is no field and like none, and one that a port may follow MUST be searched for as text. A slash that begins the box, directly before what reads as a filter with no other slash, MUST be left out:
+`/` is the key to the box. Any other name
 like a known one MUST be answered with the nearest names and MUST NOT change the query. Words that no line could pass together MUST NOT change it either. While the fields aren't known, a word with a field's form MUST
 wait. Each word taken otherwise than it may have been meant MUST carry the reason.
 
@@ -842,4 +843,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.23-rc | 2026-11-27 | #303: §4.6 rate window `w = max(step + S, 4 × S)`, replacing `max(4 × step, step + S, 4 × S)` (T07-003 v1) |
 | 1.24-rc | 2026-12-01 | Owner decision: §4.3 (T09-004) size in the board panel editor: 3 lines at least, grows to 40 % of the column, soft-wraps, resizable |
 | 1.25-rc | 2026-12-29 | New §4.10, T09-018 and T09-019: the reader for log queries, edits by click and the search box; Satisfies row SRF-081 |
-| 1.26-rc | 2026-12-29 | §4.10 the page: a click edits the typed text, Undo and Back, four reads at once; T09-018 fields that share a label's name; T09-019 what `level` stands for |
+| 1.26-rc | 2026-12-29 | §4.10 the page: a click edits the typed text, Undo and Back, four reads at once; T09-018 fields that share a label's name; T09-019 what `level` stands for, and a slash that begins the box |

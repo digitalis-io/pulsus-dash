@@ -29,6 +29,7 @@ Press **/** anywhere on the page to go to the box, type, and press **Enter**.
   closes the list.
 - **A word that can't be used stays in the box, and the page says why.** For `statuscode:ok` it says "There is no field statuscode. Did you mean status?", with a button for that.
 - Something like `http://example.test` or `14:05` is searched for as text, and the page says so if it could have been meant as a field.
+- **A slash too many** does no harm: `/level:error` is the filter `level:error`. A path such as `/api/v1` is searched for.
 
 ## The query: chips and text
 
@@ -84,7 +85,7 @@ Letters do nothing of this while you type in a field.
 | "Still reading, 12 seconds so far" | Wait, choose **Last 15 minutes**, or **Stop**. The lines from before stay, dimmed |
 | "That is too much to read at once" | The query covers more than 100,000 streams. A shorter time doesn't help: choose one of the services listed |
 | "That took too much to read" | Choose a shorter time or **Errors only** |
-| "No lines match" | The page says how many lines there are without the last filter, with a button to remove it |
+| "No lines match" | The page looks for the filter that leaves no lines, from the last to the first (four at most), and says how many lines there are without it, with a button to remove it. If taking away one doesn't help, choose a longer time |
 | "This query can't be read" | The text has an error: it is underlined, and said below. If only the closing bracket is missing, a button adds it |
 
 ## Writing a query
@@ -141,6 +142,7 @@ while you zoom out, steps can be too narrow to draw: each bar then adds up sever
 
 The **Log lines** card lists the lines, **newest first** by default.
 
+- **On a phone** the order and **Wrap lines** are in **Display**, the sliders button.
 - **Order**: **Newest first** or **Oldest first**. Changing it runs the query again in that order.
 - **Wrap lines** wraps long lines onto several rows. It changes nothing that is loaded.
 - **Filter lines** narrows the list, as you type, to the loaded lines that contain the text. Case is

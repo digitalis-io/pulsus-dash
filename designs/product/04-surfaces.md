@@ -681,7 +681,7 @@ the chips, and what the page can't read stays as written and shows as "written b
 
 - Undo MUST step through clicks and edits alike, and each MUST be a step for the browser's Back. The part of the text that a click changed MUST light up for a moment.
 - A query that can't be answered MUST offer some that can: places to look in when it covers too many streams (a shorter time doesn't help then), a shorter time when it reads
-  too much, the query without its last filter when nothing matches.
+  too much, the query without the filter that leaves no lines when nothing matches, or a longer time when none alone does.
 
 *Acceptance:* Given lines in JSON with the field `status`, when the user enters `timeout status:500` over `{app="shop"}`, then the
 query is `{app="shop"} |= "timeout" | json | status="500"` with a chip for each part; when they turn the chip of `status` into its
