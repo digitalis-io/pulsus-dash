@@ -29,6 +29,7 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 | `links.ts` | links without users, passwords and tokens |
 | `lineStyle.ts` | the style of a time chart, of the panel and of one series, by one mapping |
 | `options.ts`, `fieldConfig.ts`, `thresholds.ts`, `units.ts`, `tables.ts` | the parts of a panel |
+| `names.ts` | the names that a panel's queries can give to its series |
 | `layout.ts` | 24 columns and rows of 38 px as 12 columns and rows of 52 px |
 | `convert.ts` | the board; its check and repair |
 | `report.ts` | `CONVERTER`; the notes and their ranks, verdicts, the report's limit. The texts are in `i18n/messages.import.ts` |
@@ -147,6 +148,7 @@ settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-v
 `noValue`, `overrideDropped`, `overrideValues`).
 
 **Colours** (`colours.ts`, converter 10). A name, a hex or an `rgb()` text becomes the series colour that is nearest **in hue** (OKLab), in either theme;
+one that the source surely shows as healthy (`colourState`, such as a yellow-green) only one that doesn't read as trouble, so green and not olive;
 white, grey and black are none. A series' colour is an override; neighbours that only colour a name are joined (`joinColours`) into one anchored,
 escaped pattern for each of our colours, or several where 200 characters don't hold them. An old graph's colours by series name go before its overrides,
 which win in the source too. One colour for a whole panel is a stat's `defaults.colour`, and on a line, bar gauge, bar chart and pie an override of all numbers; a stat whose
@@ -160,7 +162,14 @@ that has no place here. Whatever may be such a field counts (`mayMeet`), the pan
 (`surelyCovers`). Names are joined only where ours are the source's: on a line, or with a legend name, and never a
 name in label form. Over 32 overrides the colours go first, the earliest of them first, with any earlier colour that would come out in their place
 (`cutOverrides`), so a series has its colour or none; that is `overridesCut` too. Several colours of the source that are
-one of ours are said once for each panel (`coloursShared`).
+one of ours are told apart (`apartColours`, converter 12): the first keeps it, but of ochre, coral and olive the one that is worst in the source, so a yellow gives ochre up to an orange in any order. Each other
+takes the nearest one that no colour of the panel has. A red, orange or yellow takes only one that reads as at least as bad and at most one step worse, so a yellow never becomes coral;
+any other colour takes none of those. How bad a colour is, its state in the source says; our colour only where that has none. Where none is left, or more overrides than 32 would come of it, they share one, said once for each panel (`coloursShared`).
+**A name that no series has** (`names.ts`, converter 13). Files keep colours of queries that are long gone. Before anything reads the overrides, `withoutAbsent` takes the colour out of a `byName` override
+(an old graph's `aliasColors` and `seriesOverrides` too) whose name none of the panel's series can have: it takes none of ours, is not written and not said; what else the override sets stays. Only where all names are sure:
+every query that is shown is PromQL or LogQL that gives values, in the format `time_series` or none, and its legend text is plain, or has fixed text before or after its labels, which a name must then start and end with. Everything stays as it is with
+an automatic name, a legend of labels alone, a variable or an escape in a legend, a query of another language or an expression, a table or buckets, a transformation that isn't switched off, a `displayName` anywhere, rows or chosen fields as values, or a comparison in time.
+And a colour stays whose name has a variable, an escape or braces, is a field's own (`Value`, `Time`), is a given name with a number or a word in brackets after it, or can be a metric of a query; so do those by pattern, type or query.
 
 **The legend** (`options.ts`). A time chart's (`chartLegendOf`): the place, the values as `columns`, and `sort`; what a board has by default isn't
 written. A table without any of our four values is a list of names at the same place. The source sorts only its table, by a column that the table

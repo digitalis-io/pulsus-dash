@@ -9,7 +9,7 @@
  *
  * | Call | Controller | Engine frame |
  * |---|---|---|
- * | `setSpec` | `setSpec`, then `layoutChanged` | `setSpec` |
+ * | `setSpec` | `setSpec`, then `layoutChanged` but for other colours alone | `setSpec` |
  * | `setData`, `setTheme` | `layoutChanged` | same call |
  * | `setTimeWindow` | `setTimeWindow`, `layoutChanged` when it asks | — (the camera carries the view) |
  * | `resize` | `resize`, `layoutChanged` | `resize` |
@@ -84,6 +84,7 @@ const PAN_KEYS: Readonly<Record<string, readonly [number, number]>> = {
 };
 import type { ControllerDeps, Stage } from './controller/stage';
 import type { EngineFrame } from './wasm/frame';
+import { sameButColours } from './specSeries';
 // Reduced motion (VL-016 as amended): the Motion preference over the system setting; the morph cuts.
 import { reducedMotion } from '../theme/motion';
 
@@ -392,9 +393,12 @@ export class ControlledFrame implements ChartFrame {
 
   setSpec(spec: VisSpec): void {
     if (this.disposed) return;
+    // Other colours move no mark: the hover stays, read again in them.
+    const colours = this.spec !== null && sameButColours(this.spec, spec);
     this.spec = spec;
     this.controller.setSpec(spec);
-    this.controller.layoutChanged();
+    if (colours) this.overlayDirty = true;
+    else this.controller.layoutChanged();
     this.flush();
     this.inner.setSpec(spec);
   }

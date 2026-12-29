@@ -138,7 +138,8 @@
               "rx": "#fff",
               "tx": "#0A50A1",
               "errors (all)": "#052B51",
-              "drops": "red"
+              "drops": "red",
+              "retries": "dark-red"
             },
             "thresholds": [
               {
@@ -384,25 +385,13 @@
                     "overrides": [
                       {
                         "match": {
-                          "by": "regex",
-                          "pattern": "^(tx|errors \\(all\\))$"
+                          "by": "name",
+                          "name": "tx"
                         },
                         "set": {
                           "colour": {
                             "mode": "fixed",
                             "token": "series-1"
-                          }
-                        }
-                      },
-                      {
-                        "match": {
-                          "by": "name",
-                          "name": "drops"
-                        },
-                        "set": {
-                          "colour": {
-                            "mode": "fixed",
-                            "token": "series-6"
                           }
                         }
                       },
@@ -619,15 +608,6 @@
                 "args": {
                   "count": 1,
                   "what": "color"
-                }
-              },
-              {
-                "code": "coloursShared",
-                "level": "look",
-                "at": "/rows/1/panels/0",
-                "args": {
-                  "count": 2,
-                  "tokens": "blue"
                 }
               },
               {

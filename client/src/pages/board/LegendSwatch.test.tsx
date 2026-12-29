@@ -238,7 +238,8 @@ describe('unit:legend-swatch', () => {
       fields: { overrides: [own('checkout', 4)] },
     };
     const { t } = await open(vis);
-    expect(coloursDrawn(t)).toEqual([3]);
+    // The series that would be magenta as well gives way to it, until it goes.
+    expect(coloursDrawn(t)).toEqual([3, 4]);
     await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
     await t.user.click(await screen.findByRole('button', { name: 'Colour of checkout' }));
     const d = await picker('checkout');
@@ -253,7 +254,7 @@ describe('unit:legend-swatch', () => {
     if (ask !== null)
       await t.user.click(within(ask).getByRole('button', { name: 'Discard changes' }));
     await waitFor(() => {
-      expect(coloursDrawn(t)).toEqual([3]);
+      expect(coloursDrawn(t)).toEqual([3, 4]);
     });
   });
 
@@ -280,7 +281,7 @@ describe('unit:legend-swatch', () => {
     });
     await t.user.click(automatic);
     await waitFor(() => {
-      expect(coloursDrawn(t)).toEqual([2]);
+      expect(coloursDrawn(t)).toEqual([2, 4]);
     });
   });
 

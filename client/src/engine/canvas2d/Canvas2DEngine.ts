@@ -102,6 +102,7 @@ import { StateKeys } from './stateInput';
 import { reducedMotion } from '../../theme/motion';
 import { chartPatterns, subscribePatterns } from '../../theme/chartPatterns';
 import { axisUnitOf } from '../../vis/style';
+import { sameButColours } from '../specSeries';
 
 export { MAX_SERIES };
 
@@ -556,6 +557,12 @@ class Canvas2DFrame implements ChartFrame {
       if (this.geo !== null) this.geo.setSpec(spec);
       else this.loadGeo();
       this.schedule();
+      return;
+    }
+    if (prev !== null && sameButColours(prev, spec)) {
+      // Other colours move no mark: the hover stays, read again in them.
+      this.hoverDirty = true;
+      this.invalidate();
       return;
     }
     this.changed();

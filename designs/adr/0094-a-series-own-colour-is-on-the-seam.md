@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (on merge of #888 part D4) |
+| **Status** | Accepted (on merge of #888 part D4); amended by [ADR-0095](0095-the-series-of-one-chart-are-told-apart.md) |
 | **Amends** | [ADR-0090](0090-a-line-style-per-series.md) decision 1: `SeriesStyle` is `{ axis?, own?, colour? }` |
 | **Source** | #888 part D4 (T28-004 `fixed`) |
 | **See** | [T28](../technical/T28-field-configuration-and-import.md) T28-004; [T02](../technical/T02-vis-engine.md) T02-004, T02-005; [08](../product/08-visual-language.md) VL-002, VL-003 |

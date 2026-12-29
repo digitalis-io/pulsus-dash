@@ -74,22 +74,27 @@ function solid(hex: string, turn = 0): string {
 }
 
 /**
- * A series' own colour: the one a person chose (T28-004). A total has no labels, so its key says nothing and every total would share
+ * A series' own colour: the one it was given (chosen, T28-004, or settled among the tiles, `withDistinctTiles`). A total has no labels, so its key says nothing and every total would share
  * one colour: it takes a colour of its panel's title instead, the same on every load. So does a
  * tile on its own, which has nothing beside it to be told apart from.
  */
 function ownColour(c: ThemeColours, title: string, x: StatTile, single: boolean): string {
   if (!Number.isFinite(x.value)) return '';
   if (x.colourIndex !== undefined) return c.series[x.colourIndex] ?? '';
-  if (!single && Object.keys(x.labels).length > 0) return calm(c, seriesColourIndex(x));
-  if (title === '') return calm(c, seriesColourIndex(x));
-  let h = 0;
-  for (const ch of title) h = (Math.imul(h, 31) + (ch.codePointAt(0) ?? 0)) >>> 0;
-  return calm(c, h);
+  return c.series[calmIndex(title, x, single)] ?? '';
 }
 
-const calm = (c: ThemeColours, at: number): string =>
-  c.series[CALM_SERIES[at % CALM_SERIES.length] ?? 0] ?? '';
+/** 0..7: the usual colour of a tile: a calm one of its key's, or of the title. */
+export function calmIndex(
+  title: string,
+  x: Pick<StatTile, 'key' | 'labels' | 'colourIndex'>,
+  single: boolean,
+): number {
+  let h = 0;
+  if ((!single && Object.keys(x.labels).length > 0) || title === '') h = seriesColourIndex(x);
+  else for (const ch of title) h = (Math.imul(h, 31) + (ch.codePointAt(0) ?? 0)) >>> 0;
+  return CALM_SERIES[h % CALM_SERIES.length] ?? 0;
+}
 
 /** The tile's hue as light on a plain card: bright on dark, deep on white. */
 function neon(hex: string, light: boolean): string {

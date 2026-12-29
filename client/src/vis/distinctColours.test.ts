@@ -1,8 +1,8 @@
-/** `unit:pie-colours` (T22-004): two parts of one pie never share a colour while the palette lasts. */
+/** `unit:pie-colours` (T22-004): two marks of one chart never share a colour while the palette lasts. */
 import { describe, expect, it } from 'vitest';
 import type { CategoryRow, State } from '../data/frames';
 import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
-import { withPartColours } from './pieColours';
+import { withDistinct } from './distinctColours';
 
 /** A part whose own colour is `own` (the low three bits of its key's last digit). */
 const part = (
@@ -20,7 +20,7 @@ const part = (
   members: null,
 });
 const colours = (rows: readonly CategoryRow[]): Record<string, number> =>
-  Object.fromEntries(withPartColours(rows).map((r) => [r.name, seriesColourIndex(r)]));
+  Object.fromEntries(withDistinct(rows).map((r) => [r.name, seriesColourIndex(r)]));
 
 describe('unit:pie-colours', () => {
   it('a part keeps its own colour where it is free; only the clashing one moves', () => {
@@ -44,10 +44,13 @@ describe('unit:pie-colours', () => {
     expect(colours(both)).toEqual({ 0: 5, 1: 5 });
   });
 
-  it('a part in its state colour takes none of the palette', () => {
-    const [a, b] = withPartColours([part(1, 6, { state: 'failing' }), part(2, 6)]);
-    expect(a?.colourIndex).toBeUndefined();
-    expect(b?.colourIndex).toBe(6);
+  it('a part in its state colour keeps its place, so a value that crosses a step recolours no other part', () => {
+    const other = (state?: State) =>
+      seriesColourIndex(
+        withDistinct([part(1, 6, state && { state }), part(2, 6)])[1] ?? part(2, 6),
+      );
+    expect(other('failing')).toBe(other());
+    expect(other()).toBe(7);
   });
 
   it('eight parts take the eight colours; past them a part has its own again', () => {

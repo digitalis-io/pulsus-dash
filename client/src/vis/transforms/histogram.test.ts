@@ -403,6 +403,20 @@ describe('unit:dist-bins', () => {
     return out;
   }
 
+  it('two groups that ask for one colour are told apart (ADR-0095)', () => {
+    const usual = (v: string): number =>
+      seriesColourIndex({ key: groupKey('version', v), labels: { version: v } });
+    // Seven names of which some have the same usual colour.
+    const names = ['ant', 'bee', 'cat', 'dog', 'eel', 'fox', 'gnu'];
+    expect(new Set(names.map(usual)).size).toBeLessThan(7);
+    const f = frame(
+      names.map((version, i) => series({ version }, [i, i + 1])),
+      count(4, { groupBy: 'version' }),
+    );
+    expect(f.groups.map((g) => g.name).sort()).toEqual(names);
+    expect(new Set(f.groups.map((g) => g.colourIndex)).size).toBe(7);
+  });
+
   it('H9, H10 the 7 largest groups and other (n)', () => {
     const f = frame(versions(), count(1, { groupBy: 'version' }));
     expect(f.groups.length).toBe(8);

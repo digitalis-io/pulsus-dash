@@ -378,7 +378,7 @@ log-axis brush endpoints with a relative tolerance of 1e−12 (other end edges e
   are quoted (T22-004 final pass), while `labels` stay raw.
 - **Drawn groups:** drawable 0 → not drawn, legend "<name> (no values shown)", no curve. Else the 7
   largest by drawable (ties by name), in natural name order j = 0…6, with `CATEGORY_PATTERNS[j]`,
-  `LINE_DASHES[j]` and colour `seriesColourIndex({key: groupKey(L, v), labels: {[L]: v}})`. The rest
+  `LINE_DASHES[j]` and colour that of `{key: groupKey(L, v), labels: {[L]: v}}`, settled among them (T02-005). The rest
   → `other (n)` (key `other`, `grid`, `category-other`, `OTHER_DASH`, last; counts summed).
 - **Totals:** `received` = finite values after the merge + `infinite`; `drawable` = values in bins.
   `share` = count / panel drawable; `groupShare` = count / drawn group drawable; CDF and ECDF divide by

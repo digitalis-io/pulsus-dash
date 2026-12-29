@@ -438,6 +438,20 @@ describe('ControlledFrame hover, select and batching (plan #68 C2b §4.1)', () =
     expect(inner.overlays.at(-1)?.box).toBeNull();
   });
 
+  it('controlled hover: a spec that only moves colours keeps it; another drops it', () => {
+    const { canvas, inner, f, hovers } = setup({ stage: S61 });
+    pointer(canvas, 'pointermove', 320, 108);
+    inner.fire('hover', H);
+    const recoloured = { ...LINE, seriesStyle: { '00000000000000a1': { colour: 4 } } } as VisSpec;
+    const n = inner.calls.filter((c) => c === 'setSpec').length;
+    f.setSpec(recoloured);
+    expect(inner.calls.filter((c) => c === 'setSpec')).toHaveLength(n + 1);
+    expect(hovers).toEqual([H]);
+    expect(inner.overlays.at(-1)?.hover).toEqual({ kind: 'pointer', x: 320, y: 108 });
+    f.setSpec({ ...recoloured, title: 'Other' });
+    expect(hovers).toEqual([H, null]);
+  });
+
   it('controlled batch: one Camera and one Overlay per task, before any other call', () => {
     const queue: (() => void)[] = [];
     const run = (): void => {

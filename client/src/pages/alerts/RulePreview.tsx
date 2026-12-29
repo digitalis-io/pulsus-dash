@@ -1,7 +1,7 @@
 /**
  * The Preview card of the rule editor (#528 §3.6, §4.1, §4.2; ALR-099, T27-013): the condition
  * ref as the evaluator plans it, run over the window on the rule's own step grid by the preview
- * route, drawn as a line chart (`framePlan` + `ChartFrame`) with the condition's threshold lines
+ * route, drawn as a line chart (`distinctPlan` + `ChartFrame`) with the condition's threshold lines
  * in the severity's state. The editor shows it only for a saved condition the backtest cannot
  * simulate (#627 §4.1), below the backtest's notice. The window presets set the page's time range;
  * one over 11 000 steps at the rule's step is disabled. A truncated answer has the boards'
@@ -19,7 +19,7 @@ import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding } from '../../theme/stateEncoding';
-import { framePlan } from '../../vis/framePlan';
+import { distinctPlan } from '../../vis/distinctColours';
 import { panelUnits } from '../../vis/units';
 import { PanelNotices } from '../board/PanelNotices';
 import styles from './Alerts.module.css';
@@ -74,7 +74,7 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
   const plan = useMemo(() => {
     if (data === null) return null;
     const rateApplied = data.planned.language === 'promql' && data.planned.rateApplied;
-    const fp = framePlan(
+    const fp = distinctPlan(
       'line',
       {
         kind: 'series',

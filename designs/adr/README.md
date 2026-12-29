@@ -87,6 +87,7 @@
 | [0092](0092-a-minimum-step-and-a-data-interval.md) | A minimum step is a step of the ladder, one per panel; a query's data interval sets its rate window and joins the range store's identity; an alert rule keeps it, at spec version 2 only then; amends 0021 and 0087 | Proposed |
 | [0093](0093-access-tokens-for-programs.md) | Access tokens for programs: random, looked up by hash, the lower of the owner's role now and their own; checked whether sign-in is on or off; revoked for good within 2 s; none makes tokens; amends 0089 | Proposed |
 | [0094](0094-a-series-own-colour-is-on-the-seam.md) | A series' own colour is on the chart seam: an index beside its axis and style, one reader on each side, no style group, series tokens only; amends 0090 | Accepted |
+| [0095](0095-the-series-of-one-chart-are-told-apart.md) | The series of one chart are told apart by colour while there are at most eight: settled once in the client by which series there are, on the seam, never stored; amends 0094 | Accepted |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.

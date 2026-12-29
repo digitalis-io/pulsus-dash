@@ -67,7 +67,7 @@ import { Popover } from '../../kit/Popover';
 import { Select } from '../../kit/Select';
 import { SuggestField } from '../../kit/SuggestField';
 import { fieldsKindOf, resolveFields, type FieldInfo, type FieldsKind } from '../../vis/fields';
-import { withPartColours } from '../../vis/pieColours';
+import { tileColours, withDistinct } from '../../vis/distinctColours';
 import type { TileScales, ValueRange } from '../../engine/api';
 import { unitLabel } from '../../i18n/format';
 import { rated, unitOf, type PanelUnit } from '../../vis/units';
@@ -86,6 +86,8 @@ type By = FieldMatcher['by'];
 export interface FieldsSectionProps {
   /** The vis of a panel of a kind with fields (`FIELD_KINDS`). */
   readonly vis: Vis;
+  /** The panel's title, where a stat's tiles take their colour from it (`calmIndex`); else empty. */
+  readonly title: string;
   /** The cards (`useFieldCards`): the stored overrides and the drafts between them. */
   readonly cards: readonly FieldCard[];
   /** The next cards, of a panel of `kind`. */
@@ -584,7 +586,7 @@ const storedIds = (cards: readonly FieldCard[]): number[] =>
   cards.flatMap((c) => (isDraft(c) ? [] : [c.id]));
 
 export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps): JSX.Element {
-  const { vis, cards, fields, readOnly, onCards, onVis } = p;
+  const { vis, title, cards, fields, readOnly, onCards, onVis } = p;
   const kind = fieldsKindOf(vis.kind);
   const headerId = useId();
   const allId = useId();
@@ -693,15 +695,14 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     const all = resolveFields(vis, kind, fields ?? []).map(({ key, colour }, i) => ({
       key,
       labels: fields?.[i]?.labels ?? {},
+      beyond: fields?.[i]?.beyond ?? false,
       ...(colour === undefined ? {} : { colourIndex: colour }),
-      state: null,
     }));
-    // The slices beside a chosen colour give way to it, as they are drawn.
-    const drawn = kind === 'slices' ? withPartColours(all) : all;
-    return new Map(
-      drawn.flatMap((x) => (x.colourIndex === undefined ? [] : [[x.key, x.colourIndex] as const])),
-    );
-  }, [vis, kind, fields]);
+    // Those beside a chosen colour give way to it, as they are drawn.
+    return kind === 'stat'
+      ? tileColours(all, title)
+      : new Map(withDistinct(all).map((x) => [x.key, seriesColourIndex(x)]));
+  }, [vis, kind, fields, title]);
   const inherited = useMemo(() => inheritedStyles(vis, cards, fields), [vis, cards, fields]);
   // A scale or a state colours the chart then, not the series.
   const bySeries =

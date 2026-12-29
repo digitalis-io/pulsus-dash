@@ -723,7 +723,7 @@ in the panel editor's stat options chooses how it is used:
 
 A **Pie** panel shows how up to six parts make a whole: each slice is its share of the total, with
 its percent on it when it fits, and a legend beside it with each part's value and percent. No two
-slices of a pie have the same colour (but parts of one log level, which keep the level's colour, and parts
+slices of a pie have the same colour (but parts of one log level, which keep the level's colour, parts whose colour you chose, and parts
 coloured by thresholds). A slice too thin to see joins one **other (n)** slice; the legend lists its parts, and each
 of them can be clicked on its own. A pie with more than six parts, a negative or missing part, or
 nothing but zeros cannot show a whole, so it is drawn as bars instead and says why under the chart
@@ -1431,9 +1431,14 @@ The other visualisations have no Overrides section, and the server refuses a boa
 
 ### A colour of its own
 
-Every series gets one of eight colours by itself, the same on every board. On a **Line**, **Stat**, **Bar gauge**, **Bar chart** or **Pie** panel you
+Every series gets one of eight colours by itself, mostly the same on every board. In one chart no two series look alike while there are at most eight (five tiles on a **Stat**, which has fewer colours): where two would
+have the same colour, one of them takes the next free one. Which one depends only on the series that the chart has, so everybody sees the same colours, also after a
+refresh or a reload, and sorting the legend, showing one series alone or going to 3D changes none. A colour can change when a series that clashes with it comes or goes, for example as you
+zoom to a time when fewer series were there. Log levels keep their colours, and with more than eight series colours repeat.
+
+On a **Line**, **Stat**, **Bar gauge**, **Bar chart** or **Pie** panel you
 can choose another of the eight for a series, tile, bar or slice: Blue, Ochre, Green, Magenta, Teal, Coral, Violet or Olive. The choice holds in this panel
-only; other panels keep the series' usual colour.
+only; other panels keep the series' usual colour. The colours you choose never move, and you can give two series the same one; the other series take what is left.
 
 - **From the legend.** In Edit mode the small squares in the legend of a line chart have a fine ring. Press one, choose a colour, and the chart, the legend and
   the tooltip change at once. **Undo** goes back to how it was when you opened the choice, and **Automatic** takes the colour away. With the
