@@ -134,7 +134,7 @@ func TestRecentAnswers(t *testing.T) {
 // What is another tenant's, another scope's or a program's is never the same request.
 func TestKeysKeepTenantsApart(t *testing.T) {
 	rc := func(mod func(*core.RequestCtx)) *core.RequestCtx {
-		c := &core.RequestCtx{Tenant: core.TenantCtx{Binding: core.TenantBinding{ID: demoBindingID, DatasourceURL: "http://a", Kind: "pulsusdb"}},
+		c := &core.RequestCtx{Tenant: core.TenantCtx{Binding: core.TenantBinding{ID: demoBindingID, DatasourceURL: "http://127.0.0.1:1", Kind: "pulsusdb"}},
 			Scope: core.FullTenantScope(), Principal: core.LocalPrincipal}
 		mod(c)
 		return c
