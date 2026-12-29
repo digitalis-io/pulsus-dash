@@ -10,7 +10,7 @@ import type { FieldMapping } from '../../engine/api';
 import type { Thresholds } from '../thresholds';
 import { cellContent, cellNote, displayText, rowTint, type CellOption } from './cells';
 import { withFormats } from './columns';
-import { DEFAULT_TABLE_OPTIONS, tableModel, type TableModel } from './model';
+import { DEFAULT_TABLE_OPTIONS, tableModel, type TableField, type TableModel } from './model';
 import { tableCsv } from './tableExport';
 import { tableView } from './view';
 import { NO_QUERY } from './viewCore';
@@ -51,10 +51,13 @@ const value = (v: number, rest: Omit<FieldMapping, 'match'>): FieldMapping => ({
   ...rest,
 });
 const state = (s: 'ok' | 'failing' | 'unknown') => ({ role: 'state', state: s }) as const;
-const cell = (m: TableModel, id: string, row: number, option: CellOption | null = null) => {
+const columnOf = (m: TableModel, id: string): TableField => {
   const f = m.fields.find((x) => x.id === id);
   if (f === undefined) throw new Error(`no column ${id}`);
-  return cellContent(m, f, row, option, 'auto', { timeZone: 'UTC', window: null });
+  return f;
+};
+const cell = (m: TableModel, id: string, row: number, option: CellOption | null = null) => {
+  return cellContent(m, columnOf(m, id), row, option, 'auto', { timeZone: 'UTC', window: null });
 };
 const UP_DOWN = [
   value(1, { text: 'UP', colour: state('ok') }),
@@ -137,13 +140,13 @@ describe('table cells with value mappings', () => {
     const t = withFormats(overTime, { kind: 'table', fields: { defaults: { mappings: [open] } } }, [
       { ref: 'A', rateApplied: false },
     ]);
-    expect(displayText(t, t.fields[0]!, 0, 'UTC')).toBe('1970-01-01 00:00:00');
+    expect(displayText(t, columnOf(t, 'Value'), 0, 'UTC')).toBe('1970-01-01 00:00:00');
   });
 
   it('a mapped row colour, issues only and the worst state go by the mapped states', () => {
     const plain = base([0, 1, 2]);
     const m = mapped(plain, { Value: UP_DOWN });
-    const field = m.fields.find((f) => f.id === 'Value')!;
+    const field = columnOf(m, 'Value');
     const row = { type: 'colorBackground', row: true } as const;
     expect(rowTint(m, [{ field, cell: row }], 0)).toMatchObject({ state: 'failing' });
     expect(rowTint(m, [{ field, cell: row }], 2)).toBeNull();

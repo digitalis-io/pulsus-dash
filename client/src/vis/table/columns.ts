@@ -8,7 +8,8 @@ import type { QueryRef } from '../../boards/panelQueries';
 import { seriesName } from '../../data/frames';
 import type { FieldMapping } from '../../engine/api';
 import { fieldFormatOf, resolveFields, type FieldInfo } from '../fields';
-import { lookOf, mappingOf } from '../mappings';
+import { mappingOf } from '../mappings';
+import { lookOf } from '../mappedLooks';
 import {
   lookCode,
   STATE_NONE,

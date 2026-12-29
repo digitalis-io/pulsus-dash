@@ -21,7 +21,8 @@ import { minStep } from '../engine/canvas2d/columns';
 import { space } from '../styles/tokens';
 import { t, type MessageId } from '../i18n/t';
 import { segmentText } from './stateText';
-import { formatField, plainFormat } from '../vis/fieldFormat';
+import { formatField } from '../vis/fieldFormat';
+import { plainFormat } from '../vis/mappedLooks';
 import { tooltipOf } from '../vis/tooltip';
 
 /** The most and the fewest rows in a column of the tooltip, and its most columns. */

@@ -74,7 +74,7 @@ import { rated, unitOf, type PanelUnit } from '../../vis/units';
 import { unitName } from './UnitField';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './FieldsSection.module.css';
-import { hasStates } from '../../vis/mappings';
+import { hasStates } from '../../vis/mappedLooks';
 import { colourNote } from './colourNote';
 import { PropControl, propName, usePropEdits } from './FieldControls';
 import { TextControl } from './StyleFields';

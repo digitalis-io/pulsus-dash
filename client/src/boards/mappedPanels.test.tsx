@@ -83,7 +83,7 @@ const view = (vis: Vis, values: readonly number[], base?: ExploreResult): PanelV
         result: instant(rows(...values)),
         ...(base === undefined ? {} : { baseline: base }),
       },
-    } as PanelRun,
+    },
     vis,
     'T',
   );

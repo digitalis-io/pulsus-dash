@@ -24,19 +24,6 @@ export function formatField(v: number | null, f: FieldFormat, missing = '—'): 
   );
 }
 
-/** `f` without its mappings: for a number that is none of the field's values (a target, a total, a scale). */
-export const plainFormat = ({ unit, decimals, noValue }: FieldFormat): FieldFormat => ({
-  unit,
-  decimals,
-  noValue,
-});
-
-/** A mark's value, with the number beside the text of a mapping: `DOWN · 0`. */
-export function formatBoth(v: number, f: FieldFormat, missing: string): string {
-  const text = formatMark(v, f, missing);
-  return mappedText(v, f) === null ? text : `${text} · ${formatField(v, plainFormat(f))}`;
-}
-
 /** A mark's value: one that is not finite is the field's `noValue`, else `missing` (#565). */
 export const formatMark = (v: number, f: FieldFormat, missing: string): string =>
   formatField(Number.isFinite(v) ? v : null, f, missing);

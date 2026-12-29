@@ -293,10 +293,21 @@
   color: var(--state-text);
 }
 
-/* A series colour that a value mapping gives a text (T28-005): a fifth of the text's own colour keeps 4.5:1 on a
-   hovered row in both themes (VL-009). Only the calm ones (T22-023). */
+/* A series colour that a value mapping gives a text (T28-005), as a swatch before it: as the colour of the text it
+   would have under 4.5:1 on a hovered row (VL-009). Only the calm ones (T22-023). */
 .seriesText {
-  color: color-mix(in srgb, var(--hue) 80%, var(--text));
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.seriesText::before {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  background: var(--hue);
+  border-radius: var(--radius-tag);
+  content: '';
 }
 
 .seriesText[data-series='0'] {
@@ -456,7 +467,6 @@
   }
 
   .stateText,
-  .seriesText,
   .tintText,
   .glyph {
     color: CanvasText;

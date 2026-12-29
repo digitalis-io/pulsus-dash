@@ -4,7 +4,7 @@
  */
 import type { DataPanelSpec } from '../../api/types';
 import { tp } from '../../boards/t';
-import { hasStates } from '../../vis/mappings';
+import { hasStates } from '../../vis/mappedLooks';
 
 export function colourNote(vis: DataPanelSpec['vis'], apart = false): string | null {
   const o = vis.options;

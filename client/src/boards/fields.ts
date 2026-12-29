@@ -16,7 +16,7 @@ import type {
   PanelVisKind,
 } from '../api/types';
 import { CALM_SERIES } from '../engine/canvas2d/seriesColour';
-import { portableRegexIssue } from '../vis/fields';
+import { portableRegexIssue } from '../vis/portableRegex';
 import type { PanelUnit } from '../vis/units';
 import { BLANK, HEALTH_STATES, MAX_MAPPING_TEXT, MAX_MAPPINGS } from '../vis/valueMappings';
 
@@ -150,57 +150,50 @@ function colour(
   else if (COLOUR_MODES.includes(c.mode)) r.add(`${pointer}/token`, 'board.json.required');
 }
 
-/** The members of a match that hold a number, each kind's own members, and the roles of a colour. */
-const MATCH_NUMBERS = ['value', 'gt', 'gte', 'lt', 'lte'] as const;
-const MATCH_KINDS: Readonly<Record<FieldMapping['match']['kind'], readonly string[]>> = {
-  value: ['value'],
-  range: ['gt', 'gte', 'lt', 'lte'],
-  text: ['text'],
-  regex: ['pattern'],
-};
-const KINDS = Object.keys(MATCH_KINDS);
+const MATCH_KINDS: readonly string[] = ['value', 'range', 'text', 'regex'];
 const COLOUR_ROLES: readonly string[] = ['state', 'series'];
+/** Each kind of match with the members it takes, in the order of their names: a range one or two of its four. */
+const MATCHES = /^(value value|range (gte?|lte?|gte? lte?)|text text|regex pattern)$/;
 
 /** Go `fieldMatchValid`: a listed kind with its own members only, and what each kind asks of them. */
-function matchValid(m: FieldMapping['match']): boolean {
-  if (!listed(KINDS, m.kind)) return false;
-  const own = MATCH_KINDS[m.kind];
-  if (Object.keys(m).length < 2) return false;
-  if (Object.keys(m).some((k) => k !== 'kind' && !own.includes(k))) return false;
-  if (MATCH_NUMBERS.some((k) => Math.abs(m[k] ?? 0) > FIELD_LIMIT)) return false;
-  if (m.kind === 'text') return runes(m.text ?? '') <= MAX_FIELD_NAME;
-  if (m.kind === 'regex') return !portableRegexIssue(m.pattern ?? '');
-  if (m.gt !== undefined && m.gte !== undefined) return false;
-  if (m.lt !== undefined && m.lte !== undefined) return false;
-  return !((m.gt ?? m.gte ?? -Infinity) >= (m.lt ?? m.lte ?? Infinity));
+function matchValid({ kind, ...m }: FieldMapping['match']): boolean {
+  const lo = m.gt ?? m.gte;
+  const hi = m.lt ?? m.lte;
+  return (
+    listed(MATCH_KINDS, kind) &&
+    MATCHES.test([kind, ...Object.keys(m).sort()].join(' ')) &&
+    ![m.value, lo, hi].some((v) => Math.abs(v ?? 0) > FIELD_LIMIT) &&
+    !((lo ?? -Infinity) >= (hi ?? Infinity)) &&
+    runes(m.text ?? '') <= MAX_FIELD_NAME &&
+    (m.pattern === undefined || !portableRegexIssue(m.pattern))
+  );
 }
 
 /** Go `mappedColourValid`: a health state, or a series colour that nobody reads as a warning, on every kind (T22-023). */
-function mappedColourValid(c: NonNullable<FieldMapping['colour']>): boolean {
-  if (!listed(COLOUR_ROLES, c.role)) return false;
-  if (c.role === 'state') return listed(HEALTH_STATES, c.state) && c.index === undefined;
-  return CALM_SERIES.includes(c.index ?? NaN) && c.state === undefined;
-}
+const mappedColourValid = ({ role, state, index }: NonNullable<FieldMapping['colour']>): boolean =>
+  listed(COLOUR_ROLES, role) &&
+  (role === 'state'
+    ? listed(HEALTH_STATES, state) && index === undefined
+    : CALM_SERIES.includes(index ?? NaN) && state === undefined);
 
 /** Go `fieldMappings`: at most 32, and of each the first member at fault: match, text, then colour. */
-function mappings(r: FieldRules, pointer: string, ms: readonly FieldMapping[] | undefined): void {
-  if (ms === undefined) return;
-  if (ms.length > MAX_MAPPINGS) {
-    r.add(pointer, 'board.fields.mappings.count');
-    return;
-  }
+function mappings(r: FieldRules, pointer: string, ms: readonly FieldMapping[] = []): void {
   const bad = 'board.fields.mappings.invalid';
-  ms.forEach(({ match: m, text, colour: c }, i) => {
-    const p = `${pointer}/${String(i)}`;
-    const nul = (s: string | undefined): boolean => s?.includes('\u0000') === true;
-    if (!matchValid(m)) r.add(`${p}/match`, bad);
-    else if (nul(m.text) || nul(m.pattern)) r.add(`${p}/match`, 'board.string.nul');
-    else if (text !== undefined && (BLANK.test(text) || runes(text) > MAX_MAPPING_TEXT))
-      r.add(`${p}/text`, bad);
-    else if (nul(text)) r.add(`${p}/text`, 'board.string.nul');
-    else if (c === undefined ? text === undefined : !mappedColourValid(c))
-      r.add(`${p}/colour`, bad);
-  });
+  if (ms.length > MAX_MAPPINGS) r.add(pointer, 'board.fields.mappings.count');
+  else
+    ms.forEach(({ match, text, colour: c }, i) => {
+      const fault = (member: string, invalid: boolean, s = ''): boolean => {
+        const p = `${pointer}/${String(i)}/${member}`;
+        if (invalid) r.add(p, bad);
+        else if (s.includes('\u0000')) r.add(p, 'board.string.nul');
+        else return false;
+        return true;
+      };
+      if (fault('match', !matchValid(match), match.text ?? match.pattern)) return;
+      const long = text !== undefined && (BLANK.test(text) || runes(text) > MAX_MAPPING_TEXT);
+      if (fault('text', long, text)) return;
+      fault('colour', c === undefined ? text === undefined : !mappedColourValid(c));
+    });
 }
 
 function defaults(

@@ -16,7 +16,8 @@ import {
 } from '../i18n/format';
 import { t } from '../i18n/t';
 import { LEVEL_NAME } from '../logs/levels';
-import { formatBoth, formatField, plainFormat } from '../vis/fieldFormat';
+import { formatField } from '../vis/fieldFormat';
+import { formatBoth, plainFormat } from '../vis/mappedLooks';
 import {
   checkFilterKey,
   checkParamValue,

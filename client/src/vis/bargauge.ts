@@ -40,7 +40,8 @@ import {
 import { niceMax } from './scale';
 import { formatValue } from '../i18n/format';
 import { tileSpec, unjudgedText } from '../engine/canvas2d/gaugeTiles';
-import { formatMark, formatOf, plainFormat } from './fieldFormat';
+import { formatMark, formatOf } from './fieldFormat';
+import { plainFormat } from './mappedLooks';
 import { stateOf, thresholdLines, type Thresholds } from './thresholds';
 import {
   judgedOnly,

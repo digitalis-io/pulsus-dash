@@ -39,7 +39,8 @@ import {
 import { niceMax } from './scale';
 import { capTiles, tilesOf } from './stat';
 import { baselineSpec, deltaText } from './statDelta';
-import { formatField, formatMark, formatOf, plainFormat } from './fieldFormat';
+import { formatField, formatMark, formatOf } from './fieldFormat';
+import { plainFormat } from './mappedLooks';
 import { knowsStates, stateOf, thresholdLines, type Thresholds } from './thresholds';
 import {
   judgedOnly,

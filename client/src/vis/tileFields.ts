@@ -26,7 +26,8 @@ import {
   type FieldsKind,
   type ResolvedField,
 } from './fields';
-import { lookOf, mappingOf } from './mappings';
+import { mappingOf } from './mappings';
+import { lookOf } from './mappedLooks';
 import type { Thresholds } from './thresholds';
 import { panelUnits, rated, unitOf, type PanelUnit } from './units';
 

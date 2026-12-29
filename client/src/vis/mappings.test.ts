@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldMapping } from '../engine/api';
 import { matchMapping } from './valueMappings';
-import { hasStates, lookOf, mappingOf } from './mappings';
+import { mappingOf } from './mappings';
+import { hasStates, lookOf } from './mappedLooks';
 
 const value = (v: number, text = String(v)): FieldMapping => ({
   match: { kind: 'value', value: v },
