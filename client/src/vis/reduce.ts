@@ -26,7 +26,8 @@ import { browserTimeZone, type Unit } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { groupCoverageText } from './barGroups';
-import { formatField, formatMark, formatOf } from './fieldFormat';
+import { formatField, formatMark, formatOf, mappedText } from './fieldFormat';
+import { plainFormat } from './mappedLooks';
 import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat } from './legendFormat';
 import { compensatedMean } from './mean';
@@ -631,9 +632,11 @@ function extreme(all: readonly Mark[], dir: 1 | -1): Mark | null {
   return best;
 }
 
-/** The `tooSmall` notice (T22-006): `too small: N bars (min <name> <v>, max <name> <v>[, K <state>])`. */
+/** The `tooSmall` notice (T22-006): `too small: N bars (min <name> <v>, max <name> <v>[, K <state>])`; numbers, as
+ * the words of a value mapping (T28-005) have no room there. */
 export function tooSmallText(all: readonly Mark[], unit: Unit, formats?: FieldFormats): string {
-  const text = (m: Mark): string => formatField(m.value, formatOf(formats, m.key, unit));
+  const text = (m: Mark): string =>
+    formatField(m.value, plainFormat(formatOf(formats, m.key, unit)));
   const parts: string[] = [];
   const min = extreme(all, 1);
   const max = extreme(all, -1);
@@ -795,8 +798,8 @@ export function rowCells(
  * The table view's rows (T22-013): one per mark of `all` (real marks only), in order. `drawn` may
  * hold aggregates; a member of a drawn aggregate is drawn and shown as the aggregate's name, a
  * drawn key as its own name; any other row is not drawn and `shown as` is empty. The cells hold
- * numbers as `String(v)` (NaN or null empty) and states by name; with `formats` (`rowCells`) as the marks
- * show them.
+ * numbers as `String(v)` (NaN or null empty) and states by name; with `formats` (`rowCells`) in the marks' units and
+ * decimals, and what a mapping makes of them in a column of its own (`withTexts`).
  */
 export function panelRows(
   // The geomap's rows are `vis/geo/rows.ts`'s (`geoTable`), the bar gauge's `bargaugeRows`.
@@ -831,7 +834,9 @@ export function panelRows(
           mark.value,
           kind === 'pie' ? percent(mark.value) : mark.baseline,
           // A stat lists its delta (T22 §4.3), unqualified: the meter says when the run is incomplete.
-          ...(kind === 'stat' ? [deltaText(mark.value, mark.baseline) ?? ''] : []),
+          ...(kind === 'stat'
+            ? [deltaText(mark.value, mark.baseline, formats?.[mark.key]) ?? '']
+            : []),
           mark.state ?? '',
           as === undefined ? 'no' : 'yes',
           as ?? '',
@@ -842,11 +847,33 @@ export function panelRows(
               // A pie's third column is a share, in percent by its name.
               kind === 'pie' && i === 2
                 ? numberCell(v)
-                : formatMark(v, formatOf(formats, mark.key, unit), ''),
+                : formatMark(v, plainFormat(formatOf(formats, mark.key, unit)), ''),
       ),
     };
   });
-  return { columns: TABLE_COLUMNS[kind], rows };
+  return withTexts({ columns: TABLE_COLUMNS[kind], rows }, formats);
+}
+
+/**
+ * `t` with a last column `text` where any of its marks has a mapping with one (T28-005): the text in place of the
+ * number, or a missing value's own. The numbers stay in their column, in the view and in the CSV.
+ */
+export function withTexts(t: PanelRows, formats: FieldFormats | undefined): PanelRows {
+  const all = Object.values(formats ?? {});
+  if (!all.some((f) => f.mappings?.some((m) => m.text !== undefined))) return t;
+  return {
+    columns: [...t.columns, 'text'],
+    rows: t.rows.map((r) => {
+      const f = formats?.[r.key];
+      const { value } = r.mark;
+      const text = f === undefined ? '' : Number.isFinite(value) ? mappedText(value, f) : f.noValue;
+      return {
+        ...r,
+        cells: [...r.cells, text ?? ''],
+        ...(r.csv === undefined ? {} : { csv: [...r.csv, text ?? ''] }),
+      };
+    }),
+  };
 }
 
 /** The CSV of `t` (T22-013): the header, then every row; each cell through `csvCell`; CRLF. */

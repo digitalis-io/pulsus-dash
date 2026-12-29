@@ -96,7 +96,16 @@ var (
 	// by takes is the rules pass's.
 	fieldDefaultsShape = []field{{"decimals", false, tNumber}, {"min", false, tNumber},
 		{"max", false, tNumber}, {"noValue", false, tString},
-		{"colour", false, valueType{kind: kObject, shape: fieldColourShape}}}
+		{"colour", false, valueType{kind: kObject, shape: fieldColourShape}},
+		{"mappings", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: fieldMappingShape}}}}
+	// Board spec v43 (#423, T28-005): a value mapping; which members a match takes is the rules pass's.
+	fieldMappingShape = []field{
+		{"match", true, valueType{kind: kObject, shape: []field{{"kind", true, tString},
+			{"value", false, tNumber}, {"gt", false, tNumber}, {"gte", false, tNumber}, {"lt", false, tNumber},
+			{"lte", false, tNumber}, {"text", false, tString}, {"pattern", false, tString}}}},
+		{"text", false, tString},
+		{"colour", false, valueType{kind: kObject, shape: mappedColourShape}}}
+	mappedColourShape = []field{{"role", true, tString}, {"state", false, tString}, {"index", false, tNumber}}
 	// Board spec v42 (T28-004): a colour of its own.
 	fieldColourShape = []field{{"mode", true, tString}, {"token", false, tString}}
 	fieldMatchShape  = []field{{"by", true, tString}, {"name", false, tString},
@@ -106,7 +115,8 @@ var (
 		{"noValue", false, tString}, {"displayName", false, tString}, {"axisPlacement", false, tString},
 		// Board spec v34 (#565, T28 §6): a line series' own style.
 		{"style", false, valueType{kind: kObject, shape: lineStyleShape}},
-		{"colour", false, valueType{kind: kObject, shape: fieldColourShape}}}
+		{"colour", false, valueType{kind: kObject, shape: fieldColourShape}},
+		{"mappings", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: fieldMappingShape}}}}
 	// lineStyleShape is a line's options but colourBy and tooltip, the panel's own (the client's
 	// LINE_STYLE_KEYS).
 	lineStyleShape = slices.DeleteFunc(optionShape("line"), func(f field) bool {
@@ -214,8 +224,7 @@ var (
 		{"match", true, valueType{kind: kObject, shape: []field{{"kind", true, tString},
 			{"value", false, tNumber}, {"from", false, tNumber}, {"to", false, tNumber}}}},
 		{"text", true, tString},
-		{"colour", true, valueType{kind: kObject, shape: []field{{"role", true, tString},
-			{"state", false, tString}, {"index", false, tNumber}}}}}
+		{"colour", true, valueType{kind: kObject, shape: mappedColourShape}}}
 	// The geomap's object keys (board spec v7, T24 §5.15; the client's OPTION_OBJECT_MEMBERS):
 	// typed members, required or optional; which members a location mode allows is the rules pass's.
 	locationShape = []field{{"mode", true, tString}, {"lat", false, tString}, {"lon", false, tString},

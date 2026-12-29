@@ -70,6 +70,122 @@ pub struct ResolvedField {
     /// 0..7: a colour of its own (board spec v42, T28-004).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour: Option<u8>,
+    /// What its values show (board spec v43, T28-005): the last override's list, else the defaults'.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mappings: Vec<FieldMapping>,
+}
+
+/// What a [`FieldMapping`] matches: exactly the members of its kind, checked when it is stored.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct FieldMatch {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gt: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gte: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lt: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lte: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+}
+
+impl FieldMatch {
+    /// Whether a finite `v` is what a value or a range says; a text and a pattern take no number.
+    fn takes(&self, v: f64) -> bool {
+        match self.kind.as_str() {
+            "value" => self.value == Some(v),
+            "range" => {
+                self.gt.is_none_or(|x| v > x)
+                    && self.gte.is_none_or(|x| v >= x)
+                    && self.lt.is_none_or(|x| v < x)
+                    && self.lte.is_none_or(|x| v <= x)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// What one of a field's values shows (VIZ-141): a text, a colour or both.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct FieldMapping {
+    #[serde(rename = "match")]
+    pub matches: FieldMatch,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<Value>,
+}
+
+/// The first of `mappings` that takes `v`; none takes a value that is missing, NaN or infinite
+/// (TS `mappingOf`).
+pub fn mapping_of(v: Option<f64>, mappings: &[FieldMapping]) -> Option<&FieldMapping> {
+    let v = v.filter(|x| x.is_finite())?;
+    mappings.iter().find(|m| m.matches.takes(v))
+}
+
+/// Whether `t` is a number as people write one: no exponent, and no leading zero, which an id has.
+fn plain_number(t: &str) -> Option<f64> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let rest = t.strip_prefix('-').unwrap_or(t);
+    let (whole, fraction) = match rest.split_once('.') {
+        Some((w, f)) => (w, Some(f)),
+        None => (rest, None),
+    };
+    let plain =
+        digits(whole) && (whole == "0" || !whole.starts_with('0')) && fraction.is_none_or(digits);
+    if plain { t.parse().ok() } else { None }
+}
+
+/// For each of `texts`, the cells of a table's text column, the first of `mappings` that takes it
+/// (TS `textLooks`, T28-005). An empty text is a missing label or an empty one, which no pattern
+/// takes: only the empty `text` is about it.
+pub fn text_looks<'a>(
+    texts: &[&str],
+    mappings: &'a [FieldMapping],
+) -> Vec<Option<&'a FieldMapping>> {
+    let programs: Vec<Option<regex::Regex>> = mappings
+        .iter()
+        .map(|m| match m.matches.kind.as_str() {
+            "regex" => m.matches.pattern.as_deref().and_then(compile),
+            _ => None,
+        })
+        .collect();
+    texts
+        .iter()
+        .map(|text| {
+            let number = plain_number(text);
+            let subject = normalise_name(text);
+            let subject_fits = !text.is_empty() && subject.chars().count() <= MAX_SUBJECT;
+            mappings
+                .iter()
+                .zip(&programs)
+                .find(|(m, program)| match m.matches.kind.as_str() {
+                    "value" => number.is_some() && m.matches.value == number,
+                    "text" => m.matches.text.as_deref() == Some(*text),
+                    _ => subject_fits && program.as_ref().is_some_and(|p| p.is_match(&subject)),
+                })
+                .map(|(m, _)| m)
+        })
+        .collect()
+}
+
+/// The defaults' mappings that a column of texts takes: those about numbers are for the number
+/// columns (TS `aboutTexts`, T28-005).
+fn about_texts(m: Vec<FieldMapping>) -> Vec<FieldMapping> {
+    m.into_iter()
+        .filter(|m| matches!(m.matches.kind.as_str(), "text" | "regex"))
+        .collect()
+}
+
+/// A stored list of mappings; `None` where it sets none.
+fn mapping_list(v: &Value) -> Option<Vec<FieldMapping>> {
+    serde_json::from_value(v.clone()).ok()
 }
 
 /// A field's value format (the seam's `FieldFormat`, ADR-0071).
@@ -79,6 +195,9 @@ pub struct FieldFormat {
     pub unit: Unit,
     pub decimals: Option<f64>,
     pub no_value: Option<String>,
+    /// What its values show in place of the number (T28-005).
+    #[serde(default)]
+    pub mappings: Vec<FieldMapping>,
 }
 
 /// `s` with each line terminator (U+000A, U+000D, U+2028, U+2029) as a space.
@@ -95,9 +214,12 @@ pub fn normalise_name(s: &str) -> String {
 }
 
 /// A field value's text (TS `formatField`): a missing value (None or NaN) is the field's
-/// `no_value`, else `missing`; with decimals that many fraction digits after the unit's scaling,
+/// `no_value`, else `missing`; a mapped one its mapping's text (T28-005); with decimals that many fraction digits after the unit's scaling,
 /// without the unit's three significant digits.
 pub fn format_field(v: Option<f64>, f: &FieldFormat, missing: &str) -> String {
+    if let Some(text) = mapping_of(v, &f.mappings).and_then(|m| m.text.clone()) {
+        return text;
+    }
     match v {
         Some(x) if !x.is_nan() => match f.decimals {
             None => format_value(x, &f.unit),
@@ -485,7 +607,7 @@ fn colour_index(c: &Value) -> Option<u8> {
 }
 
 /// Every field's resolved properties (TS `resolveFields`, T28-001): see the crate comment. `vis`
-/// is the panel's `vis` JSON, `kind` `line` or `stat`.
+/// is the panel's `vis` JSON, `kind` `line`, `stat` or `table`.
 pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<ResolvedField> {
     let line = kind == "line";
     let cfg = &vis["fields"];
@@ -525,6 +647,14 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 } else {
                     None
                 },
+                mappings: {
+                    let all = mapping_list(&d["mappings"]).unwrap_or_default();
+                    if f.field_type == "string" {
+                        about_texts(all)
+                    } else {
+                        all
+                    }
+                },
             };
             let shown = normalise_name(&f.shown_name);
             let label = normalise_name(&f.label_text);
@@ -557,6 +687,9 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 }
                 if let Some(c) = colour_index(&set["colour"]) {
                     r.colour = Some(c);
+                }
+                if let Some(list) = mapping_list(&set["mappings"]) {
+                    r.mappings = list;
                 }
                 if line && let Some(own) = set["style"].as_object() {
                     let style = r.style.get_or_insert_default();

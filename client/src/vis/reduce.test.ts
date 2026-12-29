@@ -155,6 +155,14 @@ describe('unit:category-tiny', () => {
     });
     expect(coverageText(two)).toBe('showing 2 of 250; kept min, max; 1 failing not shown');
     expect(tooSmallText(all, NONE)).toBe('too small: 250 bars (min 1 1, max 250 250, 1 failing)');
+    // The words of a value mapping can be long, and here is no room: the number (#423).
+    const mappings = [{ match: { kind: 'range', gte: 0 }, text: 'L'.repeat(64) } as const];
+    const formats = Object.fromEntries(
+      all.map((m) => [m.key, { unit: NONE, decimals: 1, noValue: null, mappings }]),
+    );
+    expect(tooSmallText(all, NONE, formats)).toBe(
+      'too small: 250 bars (min 1 1.0, max 250 250.0, 1 failing)',
+    );
     const rows = panelRows('barchart', all, capMarks(all, 0).drawn, NONE);
     expect(rows.rows).toHaveLength(250);
     expect(rows.rows.every((r) => !r.drawn && r.cells[4] === 'no')).toBe(true);

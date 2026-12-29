@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { instant, PIE_SIX, PIE_SMALL } from '../test/categoryFixtures';
 import { renderChart } from '../test/chartFrameKit';
 import { fakeEngine } from '../test/fakeEngine';
-import { installResizeObserver, resizeOf } from '../test/fakeResizeObserver';
+import { installResizeObserver, resizePie } from '../test/fakeResizeObserver';
 import type { ExploreResult } from '../vis/autovis';
 import { OTHER_PIE_KEY, piePlan, type PieModel } from '../vis/pie';
 import { PieChart } from './PieChart';
@@ -35,10 +35,8 @@ function mount() {
     fakeEngine(),
     <PieChart model={model()} title="Versions" onNarrow={vi.fn()} onPick={onPick} notice="note" />,
   );
-  const area = document.querySelector('[data-pie-area]');
-  if (area === null) throw new Error('no area');
   act(() => {
-    resizeOf(area, 136, 136);
+    resizePie(136, 136);
   });
   return { onPick };
 }
@@ -126,6 +124,48 @@ describe('unit:pie-chart lit wedge (T22 §4.2, the pie and donut finish)', () =>
   });
 });
 
+// #423 (T28-005): the names of a legend come before the long texts of value mappings.
+describe('unit:pie-chart (mapped texts)', () => {
+  const mapped = (text: string, value: number) => {
+    const p = piePlan(
+      instant([{ labels: { version: 'a' }, value }]) as Exclude<ExploreResult, { kind: 'string' }>,
+      {
+        title: 'Versions',
+        unit: { kind: 'none' },
+        options: undefined,
+        thresholds: null,
+        legendFormat: null,
+        fields: {
+          vis: {
+            kind: 'pie',
+            fields: { defaults: { mappings: [{ match: { kind: 'range', gte: 50 }, text }] } },
+          },
+          sources: { all: { ref: 'A', rateApplied: false }, byKey: new Map() },
+        },
+      },
+    );
+    if (p.kind !== 'pie') throw new Error('not a pie');
+    renderChart(fakeEngine(), <PieChart model={p.model} title="Versions" onNarrow={vi.fn()} />);
+    act(() => {
+      resizePie(136, 136);
+    });
+    return document.querySelector('[data-long-texts]') !== null;
+  };
+
+  it.each([
+    ['a long text', 'Overloaded: scale out', 90, true],
+    [
+      'a long text that no value has now: a refresh must not move the legend',
+      'Overloaded: scale out',
+      1,
+      true,
+    ],
+    ['a short text', 'UP', 90, false],
+  ])('%s', (_n, text, value, long) => {
+    expect(mapped(text, value)).toBe(long);
+  });
+});
+
 describe('unit:pie-chart (one thin wedge, review r1)', () => {
   it('the legend lists other (1) with its member as a button', () => {
     const p = piePlan(
@@ -148,10 +188,8 @@ describe('unit:pie-chart (one thin wedge, review r1)', () => {
       fakeEngine(),
       <PieChart model={p.model} title="Versions" onNarrow={vi.fn()} onPick={onPick} />,
     );
-    const area = document.querySelector('[data-pie-area]');
-    if (area === null) throw new Error('no area');
     act(() => {
-      resizeOf(area, 136, 136);
+      resizePie(136, 136);
     });
     const legend = screen.getByRole('list', { name: 'Versions: legend' });
     expect(legend.querySelector(`[data-legend-key="${OTHER_PIE_KEY}"]`)).not.toBeNull();
@@ -181,10 +219,8 @@ describe('unit:pie-chart (overflowing aggregate, review r3)', () => {
       fakeEngine(),
       <PieChart model={p.model} title="Big" onNarrow={vi.fn()} onPick={vi.fn()} />,
     );
-    const area = document.querySelector('[data-pie-area]');
-    if (area === null) throw new Error('no area');
     act(() => {
-      resizeOf(area, 18, 18);
+      resizePie(18, 18);
     });
     const wedge = document.querySelector(`[data-wedge-key="${OTHER_PIE_KEY}"]`);
     if (wedge === null) throw new Error('no aggregate wedge');
@@ -210,10 +246,8 @@ describe('unit:pie-chart styles (T22-001)', () => {
       fakeEngine(),
       <PieChart model={p.model} title="Versions" onNarrow={vi.fn()} />,
     );
-    const area = document.querySelector('[data-pie-area]');
-    if (area === null) throw new Error('no area');
     act(() => {
-      resizeOf(area, 260, 260);
+      resizePie(260, 260);
     });
     const out = [...document.querySelectorAll('[data-wedge-key]')].map(
       (e) => e.getAttribute('d') ?? '',

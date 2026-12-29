@@ -5,15 +5,23 @@
  */
 import type { FieldFormat, FieldFormats } from '../engine/api';
 import { formatTick, formatValue, type Unit } from '../i18n/format';
+import { mappingOf } from './mappings';
+
+/** The text that a value mapping gives `v` (T28-005); null for none. */
+export const mappedText = (v: number | null, f: Pick<FieldFormat, 'mappings'>): string | null =>
+  mappingOf(v, f.mappings)?.text ?? null;
 
 /**
  * A field value's text (T28-003): a missing value (null or NaN) is the field's `noValue`, else
- * `missing` (the surface's own text); with decimals, that many fraction digits after the unit's
+ * `missing` (the surface's own text); a mapped one its mapping's text (T28-005); with decimals, that many fraction digits after the unit's
  * scaling (`formatTick`); without, the unit's three significant digits (`formatValue`).
  */
 export function formatField(v: number | null, f: FieldFormat, missing = '—'): string {
   if (v === null || Number.isNaN(v)) return f.noValue ?? missing;
-  return f.decimals === null ? formatValue(v, f.unit) : formatTick(v, f.unit, f.decimals);
+  return (
+    mappedText(v, f) ??
+    (f.decimals === null ? formatValue(v, f.unit) : formatTick(v, f.unit, f.decimals))
+  );
 }
 
 /** A mark's value: one that is not finite is the field's `noValue`, else `missing` (#565). */
