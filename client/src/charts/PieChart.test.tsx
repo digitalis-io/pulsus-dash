@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { instant, PIE_SIX, PIE_SMALL } from '../test/categoryFixtures';
 import { renderChart } from '../test/chartFrameKit';
 import { fakeEngine } from '../test/fakeEngine';
-import { installResizeObserver, resizeOf } from '../test/fakeResizeObserver';
+import { installResizeObserver, resizePie } from '../test/fakeResizeObserver';
 import type { ExploreResult } from '../vis/autovis';
 import { OTHER_PIE_KEY, piePlan, type PieModel } from '../vis/pie';
 import { PieChart } from './PieChart';
@@ -35,10 +35,8 @@ function mount() {
     fakeEngine(),
     <PieChart model={model()} title="Versions" onNarrow={vi.fn()} onPick={onPick} notice="note" />,
   );
-  const area = document.querySelector('[data-pie-area]');
-  if (area === null) throw new Error('no area');
   act(() => {
-    resizeOf(area, 136, 136);
+    resizePie(136, 136);
   });
   return { onPick };
 }
@@ -148,10 +146,8 @@ describe('unit:pie-chart (mapped texts)', () => {
     );
     if (p.kind !== 'pie') throw new Error('not a pie');
     renderChart(fakeEngine(), <PieChart model={p.model} title="Versions" onNarrow={vi.fn()} />);
-    const area = document.querySelector('[data-pie-area]');
-    if (area === null) throw new Error('no area');
     act(() => {
-      resizeOf(area, 136, 136);
+      resizePie(136, 136);
     });
     return document.querySelector('[data-long-texts]') !== null;
   };
@@ -192,10 +188,8 @@ describe('unit:pie-chart (one thin wedge, review r1)', () => {
       fakeEngine(),
       <PieChart model={p.model} title="Versions" onNarrow={vi.fn()} onPick={onPick} />,
     );
-    const area = document.querySelector('[data-pie-area]');
-    if (area === null) throw new Error('no area');
     act(() => {
-      resizeOf(area, 136, 136);
+      resizePie(136, 136);
     });
     const legend = screen.getByRole('list', { name: 'Versions: legend' });
     expect(legend.querySelector(`[data-legend-key="${OTHER_PIE_KEY}"]`)).not.toBeNull();
@@ -225,10 +219,8 @@ describe('unit:pie-chart (overflowing aggregate, review r3)', () => {
       fakeEngine(),
       <PieChart model={p.model} title="Big" onNarrow={vi.fn()} onPick={vi.fn()} />,
     );
-    const area = document.querySelector('[data-pie-area]');
-    if (area === null) throw new Error('no area');
     act(() => {
-      resizeOf(area, 18, 18);
+      resizePie(18, 18);
     });
     const wedge = document.querySelector(`[data-wedge-key="${OTHER_PIE_KEY}"]`);
     if (wedge === null) throw new Error('no aggregate wedge');
@@ -254,10 +246,8 @@ describe('unit:pie-chart styles (T22-001)', () => {
       fakeEngine(),
       <PieChart model={p.model} title="Versions" onNarrow={vi.fn()} />,
     );
-    const area = document.querySelector('[data-pie-area]');
-    if (area === null) throw new Error('no area');
     act(() => {
-      resizeOf(area, 260, 260);
+      resizePie(260, 260);
     });
     const out = [...document.querySelectorAll('[data-wedge-key]')].map(
       (e) => e.getAttribute('d') ?? '',

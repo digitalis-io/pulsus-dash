@@ -483,8 +483,8 @@ function drawTile(
       ) ?? '';
   }
   // Beside its name a value has the name's own distance.
-  const side = mapped === null || text === 'beside' ? padX : low ? PAD : MAPPED_PAD;
-  const wide = r.width - 2 * side;
+  let side = mapped === null || text === 'beside' ? padX : low ? PAD : MAPPED_PAD;
+  let wide = r.width - 2 * side;
   let px = Math.min(statValuePx(r.height), Math.floor((free - sparkH) / font.lineHeight.tight));
   ctx.font = valueFont(font.size.display);
   let written = glyph === null ? main : main === '' ? glyph : `${glyph}${gap}${main}`;
@@ -502,7 +502,14 @@ function drawTile(
   }
   if (mapped !== null && text !== 'none' && ctx.measureText(written).width > wide) {
     const beside = glyph === null ? 0 : ctx.measureText(`${glyph}${gap}`).width;
+    const whole = r.width - 2 * PAD;
     main = cutMapped(ctx, mapped, wide - beside);
+    if (main === '' && ctx.measureText(written).width <= whole) {
+      // Whole at a name's distance, before a short text goes.
+      main = mapped;
+      side = PAD;
+      wide = whole;
+    }
     written = glyph === null ? main : main === '' ? glyph : `${glyph}${gap}${main}`;
   }
   // Without a trend the value (or the name) sits in the middle of what is left.

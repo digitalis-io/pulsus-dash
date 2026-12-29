@@ -2,8 +2,8 @@
  * The pie plan (T22 §4.1, T22-004, T22-009; #175): `piePlan` reduces, names and sorts the parts
  * once per result and options, as the bar chart does, then runs the guard on every part before any
  * cap: more than 6 parts, a negative or non-finite part, or a total of 0 is planned as a bar chart
- * with its notice. `fitPie` merges, for the measured radius, every wedge whose arc would be under
- * 6 CSS px into one `other (n)` aggregate, drawn last, and gives the frame data, coverage, table
+ * with its notice. `fitPie` merges, for the room that the cell surely leaves the pie (`pieRoom`), every wedge whose
+ * arc would be under 6 CSS px into one `other (n)` aggregate, drawn last, and gives the frame data, coverage, table
  * rows and facts. Pure, the main thread.
  */
 import type { VisOptions } from '../api/types';
@@ -19,6 +19,7 @@ import {
   pieWhole,
 } from '../engine/canvas2d/pieLayout';
 import { t } from '../i18n/t';
+import { size, space } from '../styles/tokens';
 import { glyphState } from '../theme/stateColours';
 import type { ExploreResult } from './autovis';
 import { barchartModel, type BarchartModel } from './barchart';
@@ -167,6 +168,42 @@ export function piePlan(
   };
 }
 
+/** More characters than a number has: a mapping's text over it gives way to the names beside it (T28-005). */
+const SHORT_TEXT = 8;
+export const isLongText = (text: string | null | undefined): boolean =>
+  Array.from(text ?? '').length > SHORT_TEXT;
+
+/** Whether values of the pie can read as a long text: by the mappings, so that no refresh moves the legend. */
+export const hasLongTexts = ({ fieldFormat }: PieSpec): boolean =>
+  Object.values(fieldFormat ?? {}).some(
+    (f) => f.mappings?.some((m) => isLongText(m.text)) === true,
+  );
+
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The least room that the legend leaves the pie in a `cell` (`PieChart.module.css` has the same numbers). What merges
+ * into `other (n)` goes by it, never by the room that is left: a merge changes the legend's rows and names, these the
+ * room, and near the limit the pie would come to rest nowhere. So the legend counts as large as it can be:
+ *
+ * - under the pie, a row for every part and one more, up to 60 % of the cell. `other (n)` takes at most a row for each
+ *   of its members beside its own.
+ * - beside it, all the width that it may have.
+ */
+export function pieRoom(cell: Size, parts: number, long: boolean): Size {
+  const { width, height } = cell;
+  if (width <= (long ? 520 : 360) && width * 4 <= height * 5) {
+    const gap = width <= 360 ? space['2'] : space['3'];
+    const legend = Math.min(0.6 * height, (parts + 1) * size['target-min']);
+    return { width, height: Math.max(0, height - gap - legend) };
+  }
+  const legend = long ? 0.6 * width : Math.min(1.5 * size['sidebar-expanded'], width / 2);
+  return { width: Math.max(0, width - space['4'] - legend), height };
+}
+
 export interface PieFit {
   readonly spec: PieSpec;
   /** The radius the thinnest wedge is measured on, CSS px (`pieArcRadius`). */
@@ -221,14 +258,11 @@ export function pieWedges(all: readonly CategoryRow[], r: number): CategoryRow[]
 }
 
 /**
- * The fit of `m` in a `size` cell: the radius, the wedges, the coverage (every part is drawn, a
+ * The fit of `m` in a pie area of at least `room` (`pieRoom`): the radius, the wedges, the coverage (every part is drawn, a
  * merged one inside `other (n)`, so the meter reads `100 %`), the table rows and the facts.
  */
-export function fitPie(
-  m: PieModel,
-  size: { readonly width: number; readonly height: number },
-): PieFit {
-  const radius = pieArcRadius(size.width, size.height, m.spec.style ?? 'dial');
+export function fitPie(m: PieModel, room: Size): PieFit {
+  const radius = pieArcRadius(room.width, room.height, m.spec.style ?? 'dial');
   const categories = pieWedges(m.all, radius);
   const coverage = categoryCoverage({
     all: m.all,

@@ -615,6 +615,12 @@ shown as `≥ ‹value›` in the legend, the listbox, the labels and the toolti
 stays valid. The coverage counts
 every part as drawn (the merged ones inside the aggregate), so nothing is missing.
 
+**What merges goes by the cell, never by the room that is left** (`pieRoom`, #423). A merge changes the legend's rows and names, and so the room for the pie: near
+the 6 px a pie that measured its own area came to rest nowhere and changed its size in every frame. `pieRoom` counts with the greatest legend that the stylesheet allows: under the
+pie a row of 24 px for each part and one more, up to 60 % of the cell; beside it the whole width that it may have. The pie so has at least the room that was counted, no arc
+is under 6 px, and a part beside a narrow legend joins `other (n)` a little earlier than its arc alone would ask. The numbers of `PieChart.module.css` and of `pieRoom` belong together. The area's measured size
+is only what the pie and its hit areas are drawn in.
+
 **Colours** (`withDistinct`, T22-004). No two parts of one pie share a colour, by the rule of every chart ([Charts](charts.md#colours-vl-002-vl-006-t01-010-t02-004-t02-005)),
 settled over all parts before any merge. A pie draws six parts at most, so the palette always lasts. `seriesColourIndex` reads the index, so the canvas, the legend's swatch, the lit rim,
 the Inspector's accent (`barAction` passes it on) and Explore's series table under the pie (`seriesRows`) agree.

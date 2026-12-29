@@ -1,7 +1,7 @@
 /**
  * A pie or donut in a measured cell (T22 §4.1–§4.3, T22-004, T22-007, T22-013; #175): the pie
- * area's size (whole CSS px; the caller's `sizeMemo` first) goes through `fitPie`, which merges the
- * wedges too thin to see into `other (n)`. The area holds the `ChartFrame` and the wedges' DOM layer
+ * cell's size goes through `pieRoom` and `fitPie`, which merges the wedges too thin to see into `other (n)`;
+ * the area's own size (whole CSS px; the caller's `sizeMemo` first) is what they are drawn in, and decides nothing. The area holds the `ChartFrame` and the wedges' DOM layer
  * (`PieWedges`); beside it (under it in a narrow cell) the legend lists every wedge with its
  * patterned swatch, value and percent, and the aggregate's members as their own buttons, each acting
  * as that member's click. Under the cell, one line holds the coverage meter and the caller's notice.
@@ -28,7 +28,7 @@ import { StateEncoding } from '../theme/stateEncoding';
 import { useChartPatterns } from '../theme/useChartPatterns';
 import { barHint, type BarContext } from '../vis/barAction';
 import { formatField, formatOf, mappedText } from '../vis/fieldFormat';
-import { fitPie, type PieFit, type PieModel } from '../vis/pie';
+import { fitPie, hasLongTexts, isLongText, pieRoom, type PieFit, type PieModel } from '../vis/pie';
 import { coverageText } from '../vis/reduce';
 import categoryStyles from './CategoryChart.module.css';
 import { ChartFrame, type FrameSize } from './ChartFrame';
@@ -40,14 +40,20 @@ import { PieWedges, percentText, wedgeColour, type PieWedgesHandle } from './Pie
 
 interface Fitted {
   readonly model: PieModel;
+  /** The pie area's size: what the pie and its hit areas are drawn in. */
   readonly size: FrameSize | null;
+  /** The size of the cell that holds the pie and its legend: what merges goes by it alone (`pieRoom`). */
+  readonly cell: FrameSize | null;
   readonly fit: PieFit | null;
 }
 
-function refit(model: PieModel, size: FrameSize | null, prev: Fitted | null): Fitted {
-  if (size === null) return { model, size, fit: prev?.model === model ? prev.fit : null };
-  return { model, size, fit: fitPie(model, size) };
+function refit(model: PieModel, cell: FrameSize | null): PieFit | null {
+  if (cell === null) return null;
+  return fitPie(model, pieRoom(cell, model.all.length, hasLongTexts(model.spec)));
 }
+
+const sameSize = (a: FrameSize | null, b: FrameSize | null): boolean =>
+  a?.width === b?.width && a?.height === b?.height;
 
 /**
  * A wedge's tooltip lines after its name, value and state: its percent; for `other (n)` each
@@ -92,14 +98,6 @@ function swatchOf(row: CategoryRow, pattern: string | undefined): string {
     pattern === undefined ? undefined : styles[pattern],
   );
 }
-
-/** More characters than a number has: a mapping's text over it gives way to the names beside it (T28-005). */
-const SHORT_TEXT = 8;
-const isLong = (text: string | undefined): boolean => Array.from(text ?? '').length > SHORT_TEXT;
-
-/** Whether values of the pie can read as a long text: by the mappings, so that no refresh moves the legend. */
-const hasLongTexts = ({ fieldFormat }: PieSpec): boolean =>
-  Object.values(fieldFormat ?? {}).some((f) => f.mappings?.some((m) => isLong(m.text)) === true);
 
 function Legend({
   title,
@@ -183,10 +181,7 @@ function Legend({
                 className={cx(
                   styles['value'],
                   r.members === null &&
-                    isLong(
-                      mappedText(r.value, formatOf(spec.fieldFormat, r.key, spec.unit)) ??
-                        undefined,
-                    ) &&
+                    isLongText(mappedText(r.value, formatOf(spec.fieldFormat, r.key, spec.unit))) &&
                     styles['mapped'],
                 )}
               >
@@ -246,6 +241,7 @@ export function PieChart({
 }): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
+  const cellRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const wedgesRef = useRef<PieWedgesHandle>(null);
   const listId = useId();
@@ -255,35 +251,39 @@ export function PieChart({
   const selected = useMemo(() => new Set(selection?.keys ?? []), [selection]);
   const own = useRef<FrameSize | null>(null);
   const memo = sizeMemo ?? own;
-  const [state, setState] = useState<Fitted>(() => refit(model, null, null));
+  const [state, setState] = useState<Fitted>({ model, size: null, cell: null, fit: null });
   // The lit wedge's key: the pointer over a wedge or a legend entry, or a focused entry.
   const [hot, setHot] = useState<string | null>(null);
   let current = state;
   if (state.model !== model) {
-    current = refit(model, state.size, state);
+    current = { ...state, model, fit: refit(model, state.cell) };
     setState(current);
   }
   // eslint-disable-next-line react-hooks/immutability -- the memo is the caller's ref, kept for the pre-size (#90)
   useEffect(() => {
     const el = areaRef.current;
-    if (el === null) return;
+    const cellEl = cellRef.current;
+    if (el === null || cellEl === null) return;
     const apply = (w: number, h: number): void => {
       const width = Math.floor(w);
       const height = Math.floor(h);
       if (!(width > 0) || !(height > 0)) return;
-      memo.current = { width, height };
-      setState((s) =>
-        s.size?.width === width && s.size.height === height
-          ? s
-          : refit(s.model, { width, height }, s),
-      );
+      const next = { width, height };
+      memo.current = next;
+      setState((s) => (sameSize(s.size, next) ? s : { ...s, size: next }));
     };
     const last = memo.current;
     if (last !== null) apply(last.width, last.height);
     const ro = new ResizeObserver((entries) => {
-      const r = entries[0]?.contentRect;
-      if (r !== undefined) apply(r.width, r.height);
+      for (const { target, contentRect: r } of entries) {
+        if (target === el) apply(r.width, r.height);
+        else if (r.width > 0 && r.height > 0) {
+          const cell = { width: r.width, height: r.height };
+          setState((s) => (sameSize(s.cell, cell) ? s : { ...s, cell, fit: refit(s.model, cell) }));
+        }
+      }
     });
+    ro.observe(cellEl);
     ro.observe(el);
     return () => {
       ro.disconnect();
@@ -374,7 +374,7 @@ export function PieChart({
           />
         )}
         {!table && (
-          <div className={cx(styles['container'])}>
+          <div ref={cellRef} className={cx(styles['container'])} data-pie-cell="">
             <div
               className={cx(styles['body'])}
               data-long-texts={spec !== null && hasLongTexts(spec) ? '' : undefined}

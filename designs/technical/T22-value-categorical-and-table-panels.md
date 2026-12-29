@@ -142,6 +142,8 @@ All three accept PromQL instant/range and LogQL metric results; stat also takes 
   ground at 45 %, and its legend entry is lit; the rim fades in over `motion.hover`, not at all
   under reduced motion, and forced colours keep the `Highlight` outline only. A pie shows its
   coverage meter only when it discloses something (a whole of every part shows no `100 %`).
+  What joins `other (n)` MUST depend on the cell and the parts alone, with the legend counted at its greatest size, and never on
+  the room that the drawn legend leaves: the two would feed each other, and the pie change its size in every frame.
 
 ### 4.3 Universal interactions (VIZ-003), table view (VIZ-066) and summary (VIZ-068)
 Quoted n/a lines are tooltip text.
@@ -1354,5 +1356,5 @@ None.
 | 1.40-rc | 2026-12-28 | Owner decision 2026-12-28: T22-004 what small stat tiles show |
 | 1.41-rc | 2026-12-28 | #888 part D3: T22-019 a legend table beside the plot, its columns and the first sort of a table or a list; a list at the right is a fixed third of the width, and at the bottom under 360 px; §6.4.1 board spec v41, the legend-table version |
 | 1.42-rc | 2026-12-28 | #888 part D4: T22-004 a slice with a colour given (T28-004) |
-| 1.44-rc | 2026-12-29 | #423 part B1: T22-013 a column `text`; T22-023 states from value mappings, and when a panel of tiles is ok; T22-025 cells with mappings (T28-005) |
+| 1.44-rc | 2026-12-29 | #423 part B1: T22-013 a column `text`; T22-023 states from value mappings, and when a panel of tiles is ok; T22-025 cells with mappings (T28-005); §4.2 what joins `other (n)` goes by the cell |
 | 1.43-rc | 2026-12-28 | #888: T22-004 the marks of every kind are told apart, as the parts of a pie were; one in a state colour keeps its place (ADR-0095) |

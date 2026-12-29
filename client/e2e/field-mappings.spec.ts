@@ -9,7 +9,7 @@ import { expect, test } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { BOARDS_API, createBoard, deleteBoard } from './boardApi.ts';
 import { boardUrl, panel } from './legendBeside.ts';
-import { answerValues, LONG_PANELS, PANELS, UP_DOWN } from './mappedBoard.ts';
+import { answerValues, LONG_PANELS, PANELS, THIN_PANELS, UP_DOWN } from './mappedBoard.ts';
 
 test.describe('e2e:field-mappings (fake)', () => {
   test.skip(PREVIEW, NEEDS_BFF);
@@ -117,5 +117,56 @@ test.describe('e2e:field-mappings (fake)', () => {
         width,
       );
     }
+  });
+
+  test('e2e:pie-rest: a pie with thin slices comes to rest at every width', async ({
+    page,
+    request,
+  }, info) => {
+    test.setTimeout(120_000);
+    await answerValues(page);
+    uid = await createBoard(request, `PR ${info.project.name} ${crypto.randomUUID()}`, THIN_PANELS);
+    await page.setViewportSize({ width: 1000, height: 1300 });
+    await page.goto(boardUrl(uid));
+    await expect(page.locator('[data-pie-area] canvas')).toHaveCount(THIN_PANELS.length);
+    const moving: string[] = [];
+    const first = new Map<string, string>();
+    // Grown and shrunk; the cells go from under 200 px to over 500 px, across every change of place of the legend.
+    const widths = Array.from({ length: 29 }, (_, i) => 1000 + 25 * i);
+    for (const width of [...widths, ...widths.toReversed()]) {
+      await page.setViewportSize({ width, height: 1300 });
+      const seen = await page.evaluate(async () => {
+        const frame = (): Promise<number> => new Promise((r) => requestAnimationFrame(r));
+        // The new size, and what comes of it once.
+        for (let i = 0; i < 6; i++) await frame();
+        const pies = [...document.querySelectorAll('[data-panel]')];
+        const states = pies.map(() => new Set<string>());
+        for (let i = 0; i < 20; i++) {
+          await frame();
+          pies.forEach((p, k) => {
+            const area = p.querySelector('[data-pie-area]')?.getBoundingClientRect();
+            const rows = p.querySelectorAll('[data-legend-key]').length;
+            states[k]?.add(`${String(area?.width)}x${String(area?.height)}, ${String(rows)} rows`);
+          });
+        }
+        return pies.map((p, k) => {
+          const cell = p.querySelector('[data-pie-area]')?.parentElement?.getBoundingClientRect();
+          const title = p.querySelector('h3')?.textContent ?? '';
+          return {
+            at: `${title}, a cell of ${String(cell?.width)}x${String(cell?.height)}`,
+            states: [...(states[k] ?? [])],
+          };
+        });
+      });
+      for (const x of seen) {
+        if (x.states.length !== 1) moving.push(`${x.at}: ${x.states.join(' | ')}`);
+        // The same when it shrinks as when it grew.
+        const [state = ''] = x.states;
+        const was = first.get(x.at) ?? state;
+        first.set(x.at, was);
+        if (was !== state) moving.push(`${x.at}: ${was}, then ${state}`);
+      }
+    }
+    expect(moving).toEqual([]);
   });
 });

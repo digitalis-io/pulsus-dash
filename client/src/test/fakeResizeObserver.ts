@@ -53,3 +53,12 @@ export function liveObservers(): number {
 export function resizeOf(el: Element, width: number, height: number): void {
   for (const o of [...live]) if (o.targets.has(el)) o.fire(width, height, el);
 }
+
+/** Sizes a pie: its area, and a wide cell that surely leaves it that much (`pieRoom`). */
+export function resizePie(width: number, height: number): void {
+  for (const area of document.querySelectorAll('[data-pie-area]')) {
+    const cell = area.closest('[data-pie-cell]');
+    if (cell !== null) resizeOf(cell, 2 * (width + 16), height);
+    resizeOf(area, width, height);
+  }
+}

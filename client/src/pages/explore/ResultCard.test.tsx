@@ -19,7 +19,7 @@ import {
 import { fakeEditorSource } from '../../test/fakeEditor';
 import { installGridLayout } from '../../test/fakeLayout';
 import { F } from '../../test/fakePromSource';
-import { installResizeObserver, resizeOf } from '../../test/fakeResizeObserver';
+import { installResizeObserver, resizeOf, resizePie } from '../../test/fakeResizeObserver';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 
@@ -108,13 +108,11 @@ describe('Explore pie and its table', () => {
     );
     spyRange(t.api, [range(parts, EMPTY_COMPLETENESS, plannedAs(BARS_Q))]);
     await ready();
-    const area = await waitFor(() => {
-      const el = document.querySelector('[data-pie-area]');
-      expect(el).not.toBeNull();
-      return el as Element;
+    await waitFor(() => {
+      expect(document.querySelector('[data-pie-area]')).not.toBeNull();
     });
     act(() => {
-      resizeOf(area, 260, 260);
+      resizePie(260, 260);
     });
     /** Each version's swatch class number, read from `rows`. */
     const colours = (rows: string, swatch: string): Record<string, string | undefined> =>

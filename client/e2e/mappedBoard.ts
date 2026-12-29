@@ -12,6 +12,8 @@ export const ANSWERS: Readonly<Record<string, Readonly<Record<string, Value>>>> 
   up: { checkout: 1, cart: 0, search: null, payments: 1 },
   load: { checkout: 91, cart: 12, search: 55 },
   one: { cart: 0 },
+  // Two thin slices, whose arcs are about 6 px in a pie some 200 px wide: what is under that joins `other (n)`.
+  thin: { checkout: 60, cart: 25, search: 10, payments: 3, mail: 1.2, stock: 0.8 },
 };
 
 interface RangeBody {
@@ -146,4 +148,19 @@ const SLICES = {
 export const LONG_PANELS: readonly PanelInput[] = [
   { id: 'p-1', title: 'Slices', grid: [0, 0, 4, 7], ...SLICES },
   { id: 'p-2', title: 'Wide', grid: [4, 0, 8, 7], ...SLICES },
+];
+
+/** Pies with thin slices, with and without long texts, in panels a third and a quarter of the board wide. */
+const THIN = { text: 'thin', vis: { kind: 'pie', ...NAMED } } as const;
+const THIN_LONG = {
+  text: 'thin',
+  vis: { ...THIN.vis, fields: { defaults: { mappings: LONG } } },
+} as const;
+export const THIN_PANELS: readonly PanelInput[] = [
+  { id: 'p-1', title: 'Long third', grid: [0, 0, 4, 8], ...THIN_LONG },
+  { id: 'p-2', title: 'Plain third', grid: [4, 0, 4, 8], ...THIN },
+  { id: 'p-3', title: 'Long low', grid: [8, 0, 4, 5], ...THIN_LONG },
+  { id: 'p-4', title: 'Long quarter', grid: [0, 8, 3, 8], ...THIN_LONG },
+  { id: 'p-5', title: 'Plain quarter', grid: [3, 8, 3, 8], ...THIN },
+  { id: 'p-6', title: 'Plain wide', grid: [6, 8, 6, 8], ...THIN },
 ];

@@ -17,7 +17,7 @@ import type { InspectorTarget } from '../inspector/types';
 import { instant } from '../test/categoryFixtures';
 import { renderChart } from '../test/chartFrameKit';
 import { fakeEngine } from '../test/fakeEngine';
-import { installResizeObserver, resizeOf } from '../test/fakeResizeObserver';
+import { installResizeObserver, resizePie } from '../test/fakeResizeObserver';
 import { pEnv, pRequest } from '../test/inspectorKit';
 import { barAction } from '../vis/barAction';
 import type { ExploreResult } from '../vis/autovis';
@@ -150,7 +150,7 @@ describe('one format on every surface', () => {
     expect(fieldInfosOf(view)?.map((f) => f.shownName)).toEqual(['a', 'b']);
     renderChart(fakeEngine(), <PieChart model={view.model} title="T" onNarrow={vi.fn()} />);
     act(() => {
-      resizeOf(document.querySelector('[data-pie-area]') as Element, 200, 200);
+      resizePie(200, 200);
     });
     const entry = document.querySelector('[data-legend-key]') as HTMLElement;
     expect(entry).toHaveTextContent(SHOWN);

@@ -24,7 +24,16 @@ import { validateFrameData } from '../data/frames';
 import { formatValue } from '../i18n/format';
 import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import { accentOf } from '../inspector/accent';
-import { PIE_STYLES, fitPie, OTHER_PIE_KEY, pieGuard, piePlan, type PieModel } from './pie';
+import {
+  PIE_STYLES,
+  fitPie,
+  OTHER_PIE_KEY,
+  pieGuard,
+  piePlan,
+  pieRoom,
+  pieWedges,
+  type PieModel,
+} from './pie';
 import { coverageText, panelCsv, panelRows } from './reduce';
 
 const PLAIN = { unit: { kind: 'none' }, decimals: null, noValue: null } as const;
@@ -391,5 +400,49 @@ describe('unit:pie-shares (merged large values, review r2)', () => {
     if (other === undefined) throw new Error('no aggregate');
     expect(other.value).toBe(4);
     expect(pieValueText(other, PLAIN)).toBe(formatValue(4, NONE));
+  });
+});
+
+// #423: a legend under the pie took its height from the rows that the merge left, and the merge went by the height left.
+describe('unit:pie-room', () => {
+  const thin = pieModel(
+    instant([60, 25, 10, 3, 1.2, 0.8].map((value, i) => ({ labels: { v: String(i) }, value }))),
+  );
+  /** The pie's height under which `rows` of the legend stand, as the stylesheet lays it out. */
+  const left = (height: number, gap: number, rows: number): number =>
+    height - gap - Math.min(0.6 * height, 24 * rows);
+  /** The rows of `all` at radius `r`: one for each wedge, and at most one for each member of `other (n)`. */
+  const rowsAt = (r: number): number =>
+    pieWedges(thin.all, r).reduce((n, w) => n + 1 + (w.members?.length ?? 0), 0);
+
+  it('by the cell alone: under the pie a row for each part and one more, at most 60 %', () => {
+    expect(pieRoom({ width: 400, height: 356 }, 6, true)).toEqual({ width: 400, height: 176 });
+    expect(pieRoom({ width: 300, height: 356 }, 6, false)).toEqual({ width: 300, height: 180 });
+    expect(pieRoom({ width: 300, height: 250 }, 6, false).height).toBeCloseTo(250 - 8 - 150, 9);
+  });
+
+  it('beside the pie all the width that the legend may have', () => {
+    expect(pieRoom({ width: 400, height: 356 }, 6, false)).toEqual({ width: 184, height: 356 });
+    expect(pieRoom({ width: 900, height: 356 }, 6, false)).toEqual({ width: 566, height: 356 });
+    expect(pieRoom({ width: 900, height: 356 }, 6, true)).toEqual({ width: 344, height: 356 });
+    expect(pieRoom({ width: 300, height: 200 }, 6, false)).toEqual({ width: 134, height: 200 });
+    expect(pieRoom({ width: 10, height: 5 }, 6, true)).toEqual({ width: 0, height: 5 });
+  });
+
+  it('no merge leaves the pie less than that, so no slice is under 6 px', () => {
+    for (let height = 120; height <= 700; height += 7)
+      for (const [width, long, gap] of [
+        [300, false, 8],
+        [300, true, 8],
+        [430, true, 12],
+      ] as const) {
+        if (width * 4 > height * 5) continue;
+        const room = pieRoom({ width, height }, thin.all.length, long);
+        for (let r = 0; r < 200; r += 5)
+          expect(
+            left(height, gap, rowsAt(r)),
+            `${String(width)}x${String(height)}`,
+          ).toBeGreaterThanOrEqual(room.height);
+      }
   });
 });

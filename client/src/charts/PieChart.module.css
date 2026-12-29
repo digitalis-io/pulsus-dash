@@ -28,6 +28,7 @@
   inset: 0;
 }
 
+/* `pieRoom` (`vis/pie.ts`) counts with the legend's greatest size, here and in the container rules below. */
 /* The legend: one grid, so every entry's swatch, name, value and percent share their columns. */
 .legend {
   display: grid;

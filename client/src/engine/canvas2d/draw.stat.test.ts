@@ -637,19 +637,45 @@ describe('mapped stat tiles', () => {
   });
 
   it('a text keeps clear of the edges of its tile, or it is not there', () => {
-    // The harness's letters are 7 px wide at every size.
-    for (const w of [240, 180, 90, 60, 44]) {
-      const h = drawn([at(5, failing), at(5, failing, 2)], w, 60, { orientation: 'horizontal' });
-      const tile = w / 2 - 8;
+    // The harness's letters are 7 px wide at every size. A tile high enough for a name keeps 12 px, a low one 8.
+    for (const [w, height, pad] of [240, 200, 180, 90, 60, 44].flatMap((x) => [
+      [x, 80, 12] as const,
+      [x, 34, 8] as const,
+    ])) {
+      const h = drawn([at(5, failing), at(5, failing, 2)], w, height, {
+        orientation: 'horizontal',
+      });
+      const tile = w / 2 - 2;
       for (const c of h.layer().calls('fillText')) {
         const s = String(c.args[0]);
         if (!s.startsWith('L')) continue;
         expect(Array.from(s).length, `${String(w)}: ${s}`).toBeGreaterThanOrEqual(4);
-        const from = Number(c.args[1]) % (w / 2 + 4);
-        expect(from, `${String(w)}: ${s}`).toBeGreaterThanOrEqual(8);
-        expect(from + 7 * s.length, `${String(w)}: ${s}`).toBeLessThanOrEqual(tile + 8);
+        const from = Number(c.args[1]) % (w / 2 + 2);
+        expect(from, `${String(w)}: ${s}`).toBeGreaterThanOrEqual(pad);
+        expect(from + 7 * s.length, `${String(w)}: ${s}`).toBeLessThanOrEqual(tile - pad);
       }
       expect(texts(h)).not.toContain('…');
+    }
+  });
+
+  it('a short text that fits whole at 8 px stands there before it goes', () => {
+    // 'UP' cannot be cut; the four letters of 'DOWN' take 28 px, beside no glyph.
+    const plain = (w: number) => drawn([at(0), at(0, {}, 2)], w, 80, { orientation: 'horizontal' });
+    for (const [w, shown] of [
+      // Tiles of 60, 46, 44 and 43 px.
+      [124, true],
+      [96, true],
+      [92, true],
+      [90, false],
+    ] as const) {
+      const h = plain(w);
+      expect(texts(h).includes('DOWN'), String(w)).toBe(shown);
+      for (const c of h.layer().calls('fillText'))
+        if (c.args[0] === 'DOWN') {
+          const from = Number(c.args[1]) % (w / 2 + 2);
+          expect(from, String(w)).toBeGreaterThanOrEqual(8);
+          expect(from + 28, String(w)).toBeLessThanOrEqual(w / 2 - 2 - 8);
+        }
     }
   });
 
