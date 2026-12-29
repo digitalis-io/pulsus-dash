@@ -128,6 +128,7 @@ export const panelMessages = {
   'colour.byValue': 'The chart is coloured by value: this colour shows only on a second axis.',
   'colour.nowhere': 'This panel’s colour is None: this colour doesn’t show.',
   'colour.trendOnly': 'This panel’s colour is None: only the trend line shows this colour.',
+  'colour.scale': 'By value',
   'colour.tiles': 'The colours that would read as a warning on a tile are left out.',
   'colour.of': 'Colour of {name}',
   'colour.key': 'Left arrow: colour',

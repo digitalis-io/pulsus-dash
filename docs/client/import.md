@@ -153,17 +153,18 @@ settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-v
 one that the source surely shows as healthy (`colourState`, such as a yellow-green) only one that doesn't read as trouble, so green and not olive;
 white, grey and black are none. A series' colour is an override; neighbours that only colour a name are joined (`joinColours`) into one anchored,
 escaped pattern for each of our colours, or several where 200 characters don't hold them. An old graph's colours by series name go before its overrides,
-which win in the source too. One colour for a whole panel is a stat's `defaults.colour`, and on a line, bar gauge, bar chart and pie an override of all numbers; a stat whose
+which win in the source too. One colour for a whole panel is a stat's and a bar gauge's `defaults.colour`, and on a line, bar chart and pie an override of all numbers; a stat whose
 figures are in the text's colour has `colourMode: 'none'`. **One step** (converter 11): a stat coloured by thresholds of one step, in a colour that is no
 state, has that colour as a fixed one (`oneColour`), under all the rules here; one without a hue only where no override or mapping brings a colour or steps (`coloursSome`). An
-override with steps of its own takes the panel's one away. Where it isn't kept, `fixedColour` says so. Said and not written: a colour without a hue, a scheme, a red, orange or yellow on a stat, and
+override with steps of its own takes the panel's one away. Where it isn't kept, `fixedColour` says so. Said and not written: a colour without a hue, a scheme on any kind but a bar gauge, a red, orange or yellow on a stat, and
 every colour where thresholds are in force on tiles, bars or slices, since a state wins here. **What the source can paint in a state's colour never gets a
-colour here:** a field that an override puts back on thresholds or on a scale by value, one of whose value mappings a coloured one is lost, in any order, and a red, orange or yellow
+colour here:** a field that an override puts back on thresholds or, but on a bar gauge, on a scale by value, one of whose value mappings a coloured one is lost, in any order, and a red, orange or yellow
 that has no place here. Whatever may be such a field counts (`mayMeet`), the panel's one colour included, since no override here can take it back. Lost states are
 `overrideValues` (`color thresholds`, `color` for a matcher by value) or `mappings`, so the panel isn't exact. Another colour without a place here, or a scheme, takes away only what it surely covers
 (`surelyCovers`). Names are joined only where ours are the source's: on a line, or with a legend name, and never a
 name in label form. Over 32 overrides the colours go first, the earliest of them first, with any earlier colour that would come out in their place
-(`cutOverrides`), so a series has its colour or none; that is `overridesCut` too. Several colours of the source that are
+(`cutOverrides`), so a series has its colour or none; that is `overridesCut` too. **By value** (converter 16): every `continuous-*` scheme of a bar gauge, the panel's or an override's, is `{ mode: 'value' }`, our one ramp (`isScheme`), with the note `colourScale`, a look. By a matcher that nobody can place it takes every colour away, since the scheme may have a red.
+Several colours of the source that are
 one of ours are told apart (`apartColours`, converter 12): the first keeps it, but of ochre, coral and olive the one that is worst in the source, so a yellow gives ochre up to an orange in any order. Each other
 takes the nearest one that no colour of the panel has. A red, orange or yellow takes only one that reads as at least as bad and at most one step worse, so a yellow never becomes coral;
 any other colour takes none of those. How bad a colour is, its state in the source says; our colour only where that has none. Where none is left, or more overrides than 32 would come of it, they share one, said once for each panel (`coloursShared`).

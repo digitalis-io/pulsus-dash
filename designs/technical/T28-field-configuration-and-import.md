@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-29 |
+| **Version** | 1.17-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md), [ADR-0096](../adr/0096-mapped-texts-in-the-format-looks-on-the-marks.md) |
 | **Source draft** | plans (not tracked) |
@@ -114,19 +114,21 @@ its neighbours. Its value is that of §4.3's formula. Everything that shows, cou
 mirror `dash-units`, byte for byte on `format.json` with the decimals cases.
 
 #### T28-004 — Colour modes
-**MUST** — `colour.mode`: `palette` (default; T02-005, stable per series key), `fixed` (a token: `series-1`
-to `series-8`, never a health state nor `text-muted`: a line in the failing red reads as an alarm, VL-003), `thresholds` (the state of the field's value: the line,
-fill or tile takes the step's state colour per point, T27-003 `scheme`, and its glyph per T02-003), or
-`scheme` with a `scheme` id (`blues`, `greens`, `reds`, `oranges`, `purples`, `health`, `diverging`) over
-`min`..`max` (else the drawn range), by `last` value on tiles and per point on lines and bars. Colours
-come only from tokens (T02-004); every scheme passes the palette check in both themes.
+**MUST** — `colour.mode`: `fixed` (a token: `series-1`
+to `series-8`, never a health state nor `text-muted`: a line in the failing red reads as an alarm, VL-003) or, on a bar gauge, `value` (#422). Without a `colour` a field has the palette's (T02-005, stable per series key), or its state's
+where thresholds judge it: neither is a mode. A line by value or by thresholds is the panel's `colourBy` ([T30](T30-colour-by.md)). Colours
+come only from tokens (T02-004). There is **one ramp** for what is by value, T30-002's, and no list of schemes: a scale from green to red would claim health (VL-003).
 
 **`fixed` (#888, v42).** The last matching override's colour goes before a level's and the key's (T02-005), in its own panel only. A stat takes `series-1`, `3`, `4`, `5` and `7`
 alone, in its defaults too: the grounds of the others mean a warning or a failure (T22-023). A gauge, a bullet and a table take none.
 A state MUST win over it, `ok` included: with thresholds every value has a state, so a tile, bar or slice shows no colour of its own, and the editor
 MUST say so at the field, as it does for a line coloured by value. The chosen colours go first, and the other series, tiles, bars and slices settle among those left (T02-005, T22-004). A settled colour is never stored, and the picker MUST show it as Automatic. The
 chart, legend, tooltip, Inspector, lanes and comparison layers MUST have the same colour. A change of kind holds back a colour that the new kind doesn't take, by its
-value too (§4.7). A value mapping's colour goes before it (T28-005). Only `fixed` needs a `token`: a mode without one MUST be refused for its mode alone, so that a page of this version knows a later mode by it (T11-016).
+value too (§4.7). A bar gauge takes one in its defaults as well (v45). A value mapping's colour goes before it (T28-005). Only `fixed` needs a `token`: a mode without one MUST be refused for its mode alone, so that a page of this version knows a later mode by it (T11-016).
+
+**`value` (#422, v45)**, on a bar gauge alone, in its defaults and in an override, without a token. A bar has the colour of its value on its scale, its own scale where it has one, from the value ramp (`valueRampLut`); T22-030 has the three modes.
+A state in force MUST win over it, and so does a value mapping's colour; the editor MUST say so. In forced colours the bar has its own. The colour doesn't say which bar it is: no tooltip swatch, Inspector accent
+or editor's dot MUST show a series colour for it, and the other bars settle theirs as if it weren't there. Another kind holds it back (§4.7).
 
 #### T28-005 — Value mappings
 **MUST** — `mappings` (≤ 32) are tried in order, and the first one that matches counts, whole: its text and its colour. An
@@ -212,7 +214,7 @@ never reported as exact, and a rule that isn't certain MUST add one.
 ### 4.2 Panel editor: the Fields section
 
 After Style (T27 §4.4), same density, radii and tokens in both themes. **Defaults**: Decimals, Min, Max,
-Colour (mode + scheme or token swatch picker), No value, Mappings, Links. **Overrides**: a list of compact
+Colour (token swatches; **By value**, the ramp with its name, ahead of them on a bar gauge, #422), No value, Mappings, Links. **Overrides**: a list of compact
 cards, each "Series with [matcher ▾] [value]" with a live chip "matches N", then its properties, added from
 an "Add property" menu grouped Standard, Style, Axis, Thresholds, Mappings, Links, Hide. Mappings are
 rows (When, Show, Colour) with inline editing. Keyboard: every control in tab order;
@@ -255,7 +257,8 @@ back when the kind returns; saving drops it.
 | unit | `PanelUnit` (table below); unknown → `custom` with the source symbol (≤ 16 code points) or `none` | "unit X shown as Y" |
 | decimals, min, max, noValue, displayName | same keys (displayName's field variables → `{{label}}`) | unsupported variables |
 | colour fixed / named / hex | the series token nearest in hue (OKLab, either theme), for one that is surely healthy in the source among those that don't read as trouble; the names of one token in one anchored pattern; white, grey and black: none. Several colours of a panel's file that are one of ours: the first keeps it, or of a token that reads as trouble the worst in the source, and each other takes the nearest one free, while there is one. One that means trouble in the source takes only one that reads as at least as bad and at most one step worse (a yellow: olive or ochre, never coral), any other none that reads as trouble; else, and where more overrides than fit would come of it, they share. A colour for a name that surely no series of the panel can have (every shown query's legend text is plain or has fixed parts, and nothing can rename a series) takes no token and is neither written nor said; where that isn't sure, it counts as any other | how many colours of the source share one of ours; one without a hue; on tiles under thresholds; red, orange and yellow on a stat; an override back on thresholds, or mappings with a colour: no colour for their fields, the states lost (approximated); colours cut over 32 (approximated) |
-| colour palette-classic, thresholds, scheme gradients | `palette`, `thresholds`, nearest `scheme` | the scheme used |
+| colour palette-classic, thresholds | no colour of its own; the thresholds judge | — |
+| colour by value, every `continuous-*` scheme (#422) | a bar gauge's: `value`, the panel's in the defaults, a series' in its override; under states, and on another kind, none | a look: "drawn with one colour scale", with the scheme; else not kept |
 | thresholds absolute / percentage | `vis.thresholds`, by the rules below; percentage → `mode: 'percent'` on a stat, gauge or bar gauge when min and max are known or the unit is a percent, else values; an override's and a column's → `set.thresholds` | a colour without a state; an edge of 0; steps left out |
 | mappings value / range / regex / special | T28-005 kinds, by the rules below; null the no-value text; `empty`, `true` and `false` as texts of a label column | icons; groups of a pattern; NaN alone; a colour without a hue; labels that read like a number |
 | links | `links` (unsafe scheme dropped) | "link removed: scheme" |
@@ -331,8 +334,7 @@ export type FieldMatcher =
   | { by: 'name'; name: string } | { by: 'regex'; pattern: string }
   | { by: 'type'; type: 'number' | 'string' | 'time' | 'boolean' } | { by: 'query'; ref: 'A' | 'B' | 'C' | 'D' }
   | { by: 'value'; reducer: 'last' | 'mean' | 'min' | 'max' | 'sum' | 'count'; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'ne'; value: number };
-export type FieldColour = { mode: 'palette' } | { mode: 'fixed'; token: ColourToken } | { mode: 'thresholds' }
-  | { mode: 'scheme'; scheme: 'blues' | 'greens' | 'reds' | 'oranges' | 'purples' | 'health' | 'diverging' };
+export type FieldColour = { mode: 'fixed'; token: ColourToken } | { mode: 'value' };   // value: a bar gauge's (v45)
 export interface FieldMatch { kind: 'value' | 'range' | 'text' | 'regex'; value?: number;   // T28-005: the members of its kind
   gt?: number; gte?: number; lt?: number; lte?: number; text?: string; pattern?: string }
 export interface FieldMapping { match: FieldMatch; text?: string; colour?: MappedColour }   // text or colour, or both
@@ -352,7 +354,7 @@ export interface HideFrom { legend?: boolean; tooltip?: boolean; chart?: boolean
 export interface FieldInfo { key: string; shownName: string; labels: Readonly<Record<string, string>>;
   type: 'number' | 'string' | 'time' | 'boolean'; ref: string | null; reduced: Readonly<Record<Reducer, number>> }
 export interface ResolvedField { unit: Unit; decimals: number | null; min: number | null; max: number | null;
-  colour: FieldColour; noValue: string; mappings: readonly FieldMapping[]; links: readonly DataLink[];
+  colour?: number /* 0..7 */; byValue?: true; noValue: string; mappings: readonly FieldMapping[]; links: readonly DataLink[];
   thresholds?: Thresholds /* its own, as stored */; displayName: string; hideFrom: Required<HideFrom>;
   style: Partial<StyleOptions>; axisPlacement: 'left' | 'right' | 'hidden'; matchedBy: readonly number[] }
 export function stepsInForce(vis: PanelVis, field?: ResolvedField, rate?: boolean): Thresholds | null;       // vis/thresholds.ts: values
@@ -365,9 +367,7 @@ export function formatField(v: number | null, f: FieldFormat, missing?: string):
 export function importFieldConfig(source: unknown, kind: DataVisKind): { vis: Partial<PanelVis>; notes: readonly ImportNote[] };
 ```
 
-The seam gains per series `unit`, `decimals` and the resolved `LineStyle` (T27 §5) and per point colour
-only through `colour: 'thresholds' | 'scheme'` (a ramp id and range, not colours per sample), so the GPU
-engine colours points in the shader on T1 and T2 and Canvas 2D by the same ramp function.
+The seam gains per series `unit`, `decimals` and the resolved `LineStyle` (T27 §5). A mark by value has `byValue`, never a colour: the renderer reads the ramp at its value.
 
 ## 6. Data & storage
 
@@ -381,7 +381,7 @@ columns the date units (T28-003). **v39** (#565 part C) gives
 `{ decimals, noValue, displayName }`. Which kind takes which property is one table on each side, `FIELD_KIND_PROPS`
 and Go `fieldKindProps`. **v42** (#888 part D4) gives the `set` of a `line`, `stat`, `bargauge`, `barchart` and `pie`, and a stat's `defaults`, `colour` `{ mode: 'fixed', token }`
 (T28-004; rule `board.fields.colour.invalid`). **v43** (#423) gives `defaults` and `set` of every kind that takes fields
-`mappings` (T28-005). **v44** (#422) gives the `set` of a `stat`, `gauge`, `bullet`, `bargauge` and `table` `thresholds`, and the thresholds of the first four `mode` (T28-003). Later parts add their keys, each a version.
+`mappings` (T28-005). **v44** (#422) gives the `set` of a `stat`, `gauge`, `bullet`, `bargauge` and `table` `thresholds`, and the thresholds of the first four `mode` (T28-003). **v45** (#422) gives a `bargauge`'s `defaults` `colour` too, and its colours the mode `value` (T28-004). Later parts add their keys, each a version.
 
 **Kinds without fields.** The other data kinds take no `vis.fields`. They MUST refuse it, as the widgets do
 (`board.json.unknownKey`), and MUST NOT ignore it: the editor offers no Overrides section there, and a change of kind to one
@@ -420,7 +420,8 @@ Rules, after `vis.options`:
 | > 32 overrides; an override with 0 or > 24 properties | `…/fields/overrides`, `…/overrides/<i>/set` | `board.fields.overrides.count`, `board.fields.set.count` |
 | a regex that fails either engine, or > 200 chars | `…/match/pattern` | `board.fields.regex.invalid` |
 | decimals not an integer 0–10; min ≥ max; \|v\| > 1e15 | the member | `board.fields.<key>.invalid` |
-| a token or scheme outside the lists | `…/colour` | `board.fields.colour.invalid` |
+| a mode or token that the kind doesn't take | `…/colour/mode`, `…/colour/token` | `board.fields.colour.invalid` |
+| `fixed` without a token; `value` with one | `…/colour/token` | `board.json.required`; `board.json.unknownKey` |
 | > 32 mappings | `…/mappings` | `board.fields.mappings.count` |
 | a match whose `kind` is unlisted, its member absent or another kind's there; a range with no bound, two for one side or low ≥ high; \|v\| > 1e15; a pattern outside the subset; a match text > 256 | `…/mappings/<i>/match` | `board.fields.mappings.invalid` |
 | a text that is empty, blank or > 64 | `…/mappings/<i>/text` | the same |
@@ -436,7 +437,7 @@ Rules, after `vis.options`:
 |---|---|---|
 | Resolve 1 000 fields × 32 overrides (4 regex, 2 value) | ≤ 2 ms main thread, regex compiled once per spec | `bench:field-resolve` |
 | Mappings on a 10⁵-cell table page | ≤ 4 ms in the table worker | `bench:field-resolve` |
-| Threshold or scheme colouring of 1 000 series × 100k | no extra upload; ≤ +5 % frame on T1 and T2 | `bench:frame-line-1e8` |
+| Colouring of 1 000 series × 100k by value or thresholds (T30) | no extra upload; ≤ +5 % frame on T1 and T2 | `bench:frame-line-1e8` |
 
 ## 8. Security, tenancy & RBAC
 
@@ -476,7 +477,7 @@ Filed with this design, in build order:
 | F-1c (#565) | Panel editor Overrides section for F-1's properties on `line` and `stat`; Canvas 2D stacks per axis | F-1 | VIZ-140, VIZ-144 (first part) | F9 |
 | F-1b (#565) | Part B: a line's override `style` drawn per series by every renderer, board spec v34 (ADR-0090). Part C: gauge, bullet, bar gauge, bar chart and pie, v39. Part D was the table's columns, F-1d; the remaining kinds take no fields (§6) | F-1 | VIZ-140, VIZ-057 | F1, F6 |
 | F-1d (#888) | A table's columns: name, unit, dates, decimals, no-value text, board spec v36; set from the column's header, the Columns list and the Overrides section (it was part D of F-1b) | F-1c | VIZ-140, VIZ-144, VIZ-057, VIZ-060 | F1, F6, F7, `e2e:table-columns` |
-| F-2 (#422) | Thresholds per field and in percent, board spec v44; a bar gauge coloured by value | F-1 | VIZ-057, VIZ-067 | F1, F4 |
+| F-2 (#422) | Thresholds per field and in percent, board spec v44; a bar gauge coloured by value, v45 | F-1 | VIZ-057, VIZ-067 | F1, F4 |
 | F-3 (#423) | Value, range, text and regex mappings with text and colour, board spec v43 (ADR-0096); then their editor, then the import | F-1 | VIZ-141 | F3, F4, F5, F6 |
 | F-4 (#425) | Value matcher and hide-from | F-1 | VIZ-140 | F1 |
 | F-5 (#426) | Data links | F-1 | VIZ-143 | F8 |
@@ -515,3 +516,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.14-rc | 2026-12-29 | #423 part B2: §4.3 value mappings of a file, what is lost never leaves its values to a later one; a stat's steps that thresholds can't say as ranges |
 | 1.15-rc | 2026-12-29 | #423 part C: §4.2 the editor of value mappings: one field for what matches, the states worst first, the values of now, what it warns about |
 | 1.16-rc | 2026-12-29 | #422 part D: T28-003 thresholds of a field's own and in percent, what a percent is of, nothing in force without limits; §4.2 Steps in, the property Thresholds; §4.3 percents stay, an override's and a column's thresholds, what is lost of them, units and limits by all overrides together; §6 v44 and its rules; §10 F4b |
+| 1.17-rc | 2026-12-29 | #422 part E: T28-004 the mode `value` of a bar gauge, a bar gauge's default colour, one ramp and no schemes, and what isn't a mode; §4.2 By value; §4.3 the schemes of a file; §5; §6 v45 and its rules |

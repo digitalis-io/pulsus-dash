@@ -6,10 +6,11 @@
  * with the state glyph before it when the row is not OK.
  *
  * Modes: `basic` fills in the row's state colour, else its series colour (T22-004); `gradient`
- * ramps through the steps' colours along the value axis (the ramp spans the whole track, so a
+ * ramps through the steps' colours, or the value ramp's, along the value axis (the ramp spans the whole track, so a
  * colour always means the same value), else the series colour from 70 % to full alpha; `lcd` draws
  * 4 px segments with 2 px gaps, each lit one in the state of its own scale position (`lcdStates`),
- * each unlit one in the track colour. Forced colours draw flat fills, the glyphs and a `CanvasText`
+ * each unlit one in the track colour. A row by value (`rampedBar`, T28-004) has its value's colour in the one
+ * ramp (T30-002) in place of its series', and an LCD segment its place's. Forced colours draw flat fills, the glyphs and a `CanvasText`
  * outline on the track.
  *
  * Horizontal rows scroll on the frame's camera (`LayerInput.gauge`): only the rows in the viewport
@@ -20,6 +21,7 @@
  */
 import { radius, space } from '../../styles/tokens';
 import { glyphState, StateColours } from '../../theme/stateColours';
+import { lutColour } from '../../vis/colourBy';
 import { stateOf, type Thresholds } from '../../vis/thresholds';
 import type {
   BargaugeSpec,
@@ -51,7 +53,8 @@ import {
   type GaugeLayout,
 } from './gaugeLayout';
 import { BAR_FONT } from './layout';
-import { seriesColourIndex, withAlpha, type ThemeColours } from './palette';
+import { withAlpha, type ThemeColours } from './palette';
+import { rampedBar, seriesColourIndex } from './seriesColour';
 import { drawFocusRing, matchedKeys } from './selection';
 import { frameSummary } from './summary';
 
@@ -62,6 +65,8 @@ const TRACK_RADIUS = radius.tag;
 const RAMP = 0.04;
 /** The fill's start alpha of a gradient without thresholds (T22-030: 70 % to full). */
 const PLAIN_RAMP_ALPHA = 0.7;
+/** The colours along the track of a gradient by value: they are equally far apart, so few are enough. */
+const VALUE_STOPS = 32;
 /** The forced-colours outline of the track (T22-030). */
 const FORCED_OUTLINE = 'CanvasText';
 
@@ -130,6 +135,13 @@ function rampStops(
   return stops;
 }
 
+/** The value ramp's stops along the whole track (T30-002): a colour stands for the same value on every row. */
+const valueStops = ({ valueRamp }: ThemeColours): (readonly [number, string])[] =>
+  Array.from({ length: VALUE_STOPS + 1 }, (_, i) => {
+    const at = i / VALUE_STOPS;
+    return [at, lutColour(valueRamp, at)] as const;
+  });
+
 /** Keys and bands of a row set, kept while its layout holds (ADR-0047: no per-scroll garbage). */
 interface Bands {
   readonly sig: string;
@@ -169,7 +181,7 @@ function bandsOf(spec: BargaugeSpec, rows: readonly CategoryRow[], lay: GaugeLay
       row: {
         key: r.key,
         name: r.name,
-        colourIndex: r.state === null ? seriesColourIndex(r) : null,
+        colourIndex: r.state === null && !rampedBar(r) ? seriesColourIndex(r) : null,
         value: r.value,
       },
     };
@@ -209,6 +221,8 @@ function drawFill(
   th: Thresholds | null,
   /** The colour of a row without a state's: its series', or muted when it is not judged. */
   own: string,
+  /** The share of its scale that its value is at, where its colour goes by it (T28-004) in place of `own`; else null. */
+  by: number | null,
   r: CategoryRow,
   g: Track,
   horizontal: boolean,
@@ -221,7 +235,8 @@ function drawFill(
     ? { x: g.x, y: g.y, w: along, h: g.h }
     : { x: g.x, y: g.y + g.h - along, w: g.w, h: along };
   const finite = Number.isFinite(r.value);
-  const solid = r.state === null ? own : colours.state[r.state];
+  const ramp = (at: number): string => lutColour(colours.valueRamp, at);
+  const solid = r.state !== null ? colours.state[r.state] : by === null ? own : ramp(by);
   // What a value mapping says is about this value, not about its places on the scale (T28-005): one colour.
   const steps = r.mapped === true ? null : th;
   if (spec.mode === 'lcd') {
@@ -234,7 +249,9 @@ function drawFill(
       ctx.fillStyle = !lit
         ? colours.chip
         : steps === null
-          ? solid
+          ? by === null
+            ? solid
+            : ramp((at - spec.scale.min) / (spec.scale.max - spec.scale.min))
           : colours.state[stateOf(steps, at) ?? 'ok'];
       const off = k * (LCD_SEGMENT + LCD_GAP);
       if (horizontal) ctx.fillRect(g.x + off, g.y, LCD_SEGMENT, g.h);
@@ -245,12 +262,13 @@ function drawFill(
   if (!(along > 0) || !finite) return null;
   if (spec.mode === 'basic' || i.plain === true) {
     ctx.fillStyle = solid;
-  } else if (steps !== null) {
+  } else if (steps !== null || by !== null) {
     // The ramp spans the whole track: a colour stands for the same value on every row.
     const grad = horizontal
       ? ctx.createLinearGradient(g.x, 0, g.x + g.w, 0)
       : ctx.createLinearGradient(0, g.y + g.h, 0, g.y);
-    for (const [at, c] of rampStops(spec, steps, colours)) grad.addColorStop(at, c);
+    const stops = steps === null ? valueStops(colours) : rampStops(spec, steps, colours);
+    for (const [at, c] of stops) grad.addColorStop(at, c);
     ctx.fillStyle = grad;
   } else {
     const grad = horizontal
@@ -426,7 +444,9 @@ export function drawBargauge(
       }
     }
     const v = Number.isFinite(r.value) ? Math.min(max, Math.max(min, r.value)) : min;
-    const box = drawFill(i, at, th, own, r, g, horizontal, ((v - min) / (max - min)) * grow);
+    const share = (v - min) / (max - min);
+    const by = !plain && why === null && rampedBar(r) ? share : null;
+    const box = drawFill(i, at, th, own, by, r, g, horizontal, share * grow);
     if (plain) {
       ctx.strokeStyle = FORCED_OUTLINE;
       ctx.lineWidth = 1;

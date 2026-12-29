@@ -898,6 +898,9 @@ host, quota per tenant.
   thresholds). **Gradient** shades each bar through the thresholds' colours along the scale, so a
   colour always means the same value. **LCD** draws segments; each lit segment takes the colour of
   its own place on the scale, so a 95 % bar with a failing threshold at 90 turns failing past 90.
+- **By value.** Without thresholds the bars can take the colour of their value, from low to high on one scale of colours: under **Overrides**, **All bars**, choose **By value**
+  ahead of the colours ([a colour of its own](#a-colour-of-its-own)). **Gradient** then runs through the whole scale along each bar, and **LCD** gives each segment the colour of its place. The colours say how high a value is, not whether it is good or bad; for
+  that, set thresholds, which win.
 - **Thresholds.** Each threshold is a tick across every track. A row that is not OK shows its
   state's glyph (■ failing, ◉ degraded, ◐ watch) before its value.
 - **Many rows.** Up to 2 000 rows scroll inside the panel with the mouse wheel. Past 2 000, the
@@ -1455,7 +1458,7 @@ only; other panels keep the series' usual colour. The colours you choose never m
   the tooltip change at once. **Undo** goes back to how it was when you opened the choice, and **Automatic** takes the colour away. With the
   keyboard, press the left arrow on a row of the legend. It works in the table, in the list and on the chips, and in the preview of the panel editor.
 - **In the panel editor.** Under [Overrides](#overrides-per-series), **Add property**, **Colour**, for one series or for all that a pattern matches. A **Stat**
-  also has it under **All tiles**.
+  also has it under **All tiles**, a **Bar gauge** under **All bars**, where **By value** comes first: each bar is then in the colour of its value. One bar can still have a colour of its own, in an override.
 
 A choice from the legend is an override of that series by its name. Where two series have the same name, it goes by their labels.
 

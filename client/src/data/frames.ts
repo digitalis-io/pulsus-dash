@@ -69,6 +69,8 @@ export interface Mark {
   readonly colourIndex?: number;
   /** Its state, or its colour without one, is what a value mapping says (T28-005), not its thresholds. */
   readonly mapped?: true;
+  /** A bar gauge's bar: without a state it is in its value's colour on its scale (T28-004, `rampedBar`). */
+  readonly byValue?: true;
 }
 
 /** A member of an aggregate row (`other (n)`, I3). */

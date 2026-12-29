@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.2-rc · 2026-12-01 |
+| **Version** | 1.3-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (2D, colour bar, editor) · M-UI3 (3D looks, with VIZ-147) |
 | **Related ADRs** | [ADR-0056](../adr/0056-line-colour-source-and-ramp-texture.md), [ADR-0044](../adr/0044-chart-3d-view-and-engine-rebind.md) |
 | **Source draft** | plans (not tracked) |
@@ -84,7 +84,7 @@ Reduced motion cuts. A colour bar shown at one end fades with the same weight.
 
 #### T30-005 — One ramp texture, no re-upload, Canvas 2D parity
 **MUST** — The engine builds the LUT from `dash-tokens` at boot and on theme change: a 256 × N RGBA8
-sRGB 2D texture (no 1D textures on WebGL2; row 0 the value ramp, later rows T28 schemes), linear,
+sRGB 2D texture (no 1D textures on WebGL2; row 0 the value ramp), linear,
 clamped. The CPU maps lo, hi and steps in f64 into the instance value space (`va`, `vb`). The vertex
 stage computes both capsule ends' coordinates (`ta`, `tb`, flat); the fragment uses t = mix(ta, tb, h)
 at its capsule parameter h to sample row 0, or compares mix(va, vb, h) with ≤ 16 uniform steps. Fill
@@ -111,8 +111,8 @@ base band keeps its series swatch (the legend's). Legend swatches use the series
 
 ### 4.2 With T28 field colours
 
-With #422, a field's `colour.mode` overrides `colourBy` for its series (T28-001): `palette`/`fixed` →
-series, `thresholds` → thresholds, `scheme` → its LUT row. Until then `colourBy` is panel-wide.
+`colourBy` is panel-wide. A series' `fixed` colour shows where the source is its series. A bar gauge's bars take the same ramp by their value on their scale, through a field's `colour.mode` `value`
+(T28-004, #422): there is one ramp for both.
 
 ### 4.3 Editor, workspace, import
 
@@ -197,3 +197,4 @@ None. Conventional choice: `auto` keeps series in 2D (a one-row resolver change 
 | 1.0-rc | 2026-11-30 | Owner request: first version |
 | 1.1-rc | 2026-12-01 | #484: §6 the colour-by version is coded as v27, after v26 (T24 §5.0) |
 | 1.2-rc | 2026-12-01 | Owner decision: T30-001 `auto` resolves in 3D to Series + thresholds with a step, else series; `series` in 3D is the legend's colours (T27 §4.3); T30-004 and T30-007 the new source; §4.3 the workspace control |
+| 1.3-rc | 2026-12-29 | #422 part E: §4.2 `colourBy` stays panel-wide, a bar gauge by value has the one ramp; no rows for schemes |

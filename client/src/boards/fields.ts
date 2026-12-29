@@ -36,6 +36,11 @@ const TYPES: readonly string[] = ['number', 'string', 'time', 'boolean'];
 const REFS: readonly string[] = ['A', 'B', 'C', 'D'];
 const PLACEMENTS: readonly string[] = ['left', 'right', 'hidden'];
 const COLOUR_MODES: readonly string[] = ['fixed'];
+/** A bar gauge's (v45): each bar has a scale, on which its value has a colour (T30-002). */
+const BAR_COLOUR_MODES: readonly string[] = ['fixed', 'value'];
+/** The modes that a colour of `kind` can have (v45, T28-004). */
+export const colourModes = (kind: PanelVisKind): readonly string[] =>
+  kind === 'bargauge' ? BAR_COLOUR_MODES : COLOUR_MODES;
 export type ColourToken = NonNullable<FieldColour['token']>;
 /** The colours a series, a bar or a slice can have of its own (board spec v42, T28-004), in the palette's order. */
 export const COLOUR_TOKENS = Array.from(
@@ -62,8 +67,11 @@ const EVERY: KindProps = {
 /** A table's: thresholds of its own (v44), but no limits, so none in percent. */
 const COLUMN_PROPS: KindProps = { ...EVERY, set: [...EVERY.set, 'thresholds'] };
 const TILE_PROPS: KindProps = { ...EVERY, set: [...COLUMN_PROPS.set, 'min', 'max'] };
-const BAR_PROPS: KindProps = { ...TILE_PROPS, set: [...TILE_PROPS.set, 'colour'] };
-const STAT_PROPS: KindProps = { ...BAR_PROPS, defaults: [...EVERY.defaults, 'colour'] };
+/** A stat's, and a bar gauge's: one colour for all as well (v42, v45). */
+const COLOUR_PROPS: KindProps = {
+  defaults: [...EVERY.defaults, 'colour'],
+  set: [...TILE_PROPS.set, 'colour'],
+};
 const CATEGORY_PROPS: KindProps = {
   defaults: EVERY.defaults,
   set: ['decimals', 'noValue', 'displayName', 'colour', 'mappings'],
@@ -84,10 +92,10 @@ const LINE_PROPS: KindProps = {
  */
 export const FIELD_KIND_PROPS: Readonly<Partial<Record<PanelVisKind, KindProps>>> = {
   line: LINE_PROPS,
-  stat: STAT_PROPS,
+  stat: COLOUR_PROPS,
   gauge: TILE_PROPS,
   bullet: TILE_PROPS,
-  bargauge: BAR_PROPS,
+  bargauge: COLOUR_PROPS,
   barchart: CATEGORY_PROPS,
   pie: CATEGORY_PROPS,
   table: COLUMN_PROPS,
@@ -141,7 +149,7 @@ function limits(
   }
 }
 
-/** A colour of its own, where the kind takes one: mode fixed and one of its tokens. */
+/** A colour of its own, where the kind takes one: mode fixed and one of its tokens, or on a bar gauge by value, with none. */
 function colour(
   r: FieldRules,
   pointer: string,
@@ -156,8 +164,11 @@ function colour(
   }
   const one = (values: readonly string[]) => (x: string) =>
     listed(values, x) ? null : 'board.fields.colour.invalid';
-  r.str(`${pointer}/mode`, c.mode, one(COLOUR_MODES));
-  if (c.token !== undefined) r.str(`${pointer}/token`, c.token, one(tokensOf(kind)));
+  const modes = colourModes(kind);
+  r.str(`${pointer}/mode`, c.mode, one(modes));
+  if (c.mode === 'value' && modes.includes('value')) {
+    if (c.token !== undefined) r.add(`${pointer}/token`, 'board.json.unknownKey');
+  } else if (c.token !== undefined) r.str(`${pointer}/token`, c.token, one(tokensOf(kind)));
   else if (COLOUR_MODES.includes(c.mode)) r.add(`${pointer}/token`, 'board.json.required');
 }
 

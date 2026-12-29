@@ -1685,12 +1685,15 @@ func (e ErrorCode) Valid() bool {
 // Defines values for FieldColourMode.
 const (
 	FieldColourModeFixed FieldColourMode = "fixed"
+	FieldColourModeValue FieldColourMode = "value"
 )
 
 // Valid indicates whether the value is a known member of the FieldColourMode enum.
 func (e FieldColourMode) Valid() bool {
 	switch e {
 	case FieldColourModeFixed:
+		return true
+	case FieldColourModeValue:
 		return true
 	default:
 		return false

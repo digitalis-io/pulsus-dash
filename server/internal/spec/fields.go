@@ -27,7 +27,8 @@ type FieldDefaults struct {
 	Min      *float64 `json:"min,omitempty"`
 	Max      *float64 `json:"max,omitempty"`
 	NoValue  *string  `json:"noValue,omitempty"`
-	// Colour is every tile's of a stat (board spec v42, the field-colour version, T28-004).
+	// Colour is every tile's of a stat (board spec v42, the field-colour version, T28-004) and every bar's of a
+	// bar gauge (v45, the colour-by-value version).
 	Colour *FieldColour `json:"colour,omitempty"`
 	// Mappings say what a value shows (board spec v43, T28-005).
 	Mappings []FieldMapping `json:"mappings,omitzero"`
@@ -35,7 +36,8 @@ type FieldDefaults struct {
 
 // FieldColour is a colour of its own for a series, a tile, a bar or a slice (board spec v42, the
 // field-colour version, #888, T28-004): Mode fixed and one of the eight series tokens, never a
-// state's colour and never a hex value (VL-002, VL-003).
+// state's colour and never a hex value (VL-002, VL-003); or on a bar gauge Mode value without a token, its value's
+// colour on its scale (board spec v45, the colour-by-value version, #422, T30-002).
 type FieldColour struct {
 	Mode  string  `json:"mode"`
 	Token *string `json:"token,omitempty"`
@@ -120,6 +122,7 @@ var (
 	fieldRefs       = []string{"A", "B", "C", "D"}
 	fieldPlacements = []string{"left", "right", "hidden"}
 	fieldColourMode = []string{"fixed"}
+	barColourMode   = []string{"fixed", "value"}
 	seriesTokens    = []string{"series-1", "series-2", "series-3", "series-4", "series-5", "series-6", "series-7", "series-8"}
 	// calmTokens are the ones a stat's tile may take: the ground of the others reads as a warning
 	// or a failure (T22-023; the client's CALM_TOKENS).
@@ -134,8 +137,8 @@ var (
 	// defaults and in an override's set (the client's boards/fields.ts FIELD_KIND_PROPS). A stat's
 	// min and max live in its options (T28-003), as a gauge's, a bullet's and a bar gauge's do (v39);
 	// a table's fields are its columns (v36); the bars of a bar chart and the slices of a pie share
-	// one unit and one scale (v39). A colour of its own (v42) is for a line's series, a stat's tiles, all of
-	// them too, and bars and slices; a gauge, a bullet and a table are coloured by state. Every one of them takes
+	// one unit and one scale (v39). A colour of its own (v42) is for a line's series, a stat's tiles and a bar
+	// gauge's bars, all of them too (v45), and other bars and slices; a gauge, a bullet and a table are coloured by state. Every one of them takes
 	// value mappings (v43), as it does decimals and a no-value text. Thresholds of its own (v44) are for a tile, a bar
 	// of a bar gauge and a table's column: a line's are lines across one axis, and bars and slices share one unit;
 	// those of every field are the panel's. Any other property is an unknown key at its place,
@@ -147,7 +150,7 @@ var (
 			set: append(slices.Clone(tileProps.set), "colour")},
 		"gauge":    tileProps,
 		"bullet":   tileProps,
-		"bargauge": {defaults: tileProps.defaults, set: append(slices.Clone(tileProps.set), "colour")},
+		"bargauge": {defaults: append(slices.Clone(tileProps.defaults), "colour"), set: append(slices.Clone(tileProps.set), "colour")},
 		"barchart": categoryProps,
 		"pie":      categoryProps,
 		"table": {defaults: []string{"decimals", "noValue", "mappings"},
@@ -382,7 +385,7 @@ func (v *validator) fieldConfig(pointer, kind string, f FieldConfig) {
 }
 
 // fieldColour checks a colour of its own where the kind takes one, else it is an unknown key: mode
-// fixed and a series token, of a stat one of calmTokens. Only fixed needs a token, so that a later mode
+// fixed and a series token, of a stat one of calmTokens, or on a bar gauge mode value, which has none. Only fixed needs a token, so that a later mode
 // without one is refused for its mode alone, by which a client knows a newer board (T11-016).
 func (v *validator) fieldColour(pointer, kind string, takes []string, c *FieldColour) {
 	if c == nil {
@@ -396,9 +399,17 @@ func (v *validator) fieldColour(pointer, kind string, takes []string, c *FieldCo
 	if kind == "stat" {
 		tokens = calmTokens
 	}
+	modes := fieldColourMode
+	if kind == "bargauge" {
+		modes = barColourMode
+	}
 	const bad = "board.fields.colour.invalid"
-	v.str(pointer+"/mode", c.Mode, oneOf(fieldColourMode, bad))
+	v.str(pointer+"/mode", c.Mode, oneOf(modes, bad))
 	switch {
+	case c.Mode == "value" && kind == "bargauge":
+		if c.Token != nil {
+			v.add(pointer+"/token", keyUnknownKey)
+		}
 	case c.Token != nil:
 		v.str(pointer+"/token", *c.Token, oneOf(tokens, bad))
 	case c.Mode == "fixed":

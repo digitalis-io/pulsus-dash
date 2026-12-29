@@ -134,6 +134,14 @@ describe('unit:distinct-colours', () => {
     expect(list([at(1, 2, { beyond: true, colourIndex: 2 }), ...inside]).slice(1)).toEqual([2, 3]);
   });
 
+  it('one by its value takes no colour of another, whether or not it is said to be inside', () => {
+    const inside = [at(5, 2), at(6, 2)];
+    for (const beyond of [undefined, false, true]) {
+      const byValue = at(1, 2, { byValue: true, ...(beyond === undefined ? {} : { beyond }) });
+      expect(list([byValue, ...inside]).slice(1)).toEqual(list(inside));
+    }
+  });
+
   it('within a smaller palette: a stat’s five calm colours', () => {
     const calm = (x: Coloured): number => CALM_SERIES[seriesColourIndex(x) % 5] ?? 0;
     const xs = Array.from({ length: 7 }, (_, i) => at(i, 1));

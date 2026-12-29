@@ -3151,13 +3151,15 @@ components:
     # Board spec v42, the field-colour version (#888, T28-004): a colour of its own for a line's series, a
     # stat's tiles (its defaults too), and a bargauge's, barchart's or pie's parts: a series token, one of 1,
     # 3, 4, 5 and 7 on a stat. Server rules (board.fields.colour.invalid; board.json.unknownKey elsewhere).
-    # A state's colour always wins over it. The mode fixed needs a token (board.json.required).
+    # A state's colour always wins over it. The mode fixed needs a token (board.json.required). Board spec v45, the
+    # colour-by-value version (#422): a bargauge's defaults take a colour too, and there the mode value, without a token
+    # (board.json.unknownKey), is the colour of each bar's value on its scale.
     FieldColour:
       type: object
       additionalProperties: false
       required: [mode]
       properties:
-        mode: { type: string, enum: [fixed] }
+        mode: { type: string, enum: [fixed, value] }
         token: { type: string, enum: [series-1, series-2, series-3, series-4, series-5, series-6, series-7, series-8] }
     # Board spec v43, the field-mappings version (#423, VIZ-141, T28-005): what one of a field's values shows
     # on every kind that takes fields: a text in place of the number, a colour, or both. The first of a list

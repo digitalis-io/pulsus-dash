@@ -45,6 +45,7 @@ export interface PlanFields {
 
 interface Markable {
   readonly colourIndex?: number;
+  readonly byValue?: true;
   readonly key: string;
   readonly labels: Labels;
   readonly name: string;
@@ -63,6 +64,7 @@ export interface MarkFields {
 
 /** `m` with the display name and the colour of `f`; `m` itself when neither differs. */
 export function shownAs<M extends Markable>(m: M, f: ResolvedField): M {
+  if (f.byValue === true) return { ...m, name: f.displayName, byValue: true };
   if (f.colour === undefined) return f.displayName === m.name ? m : { ...m, name: f.displayName };
   return { ...m, name: f.displayName, colourIndex: f.colour };
 }
