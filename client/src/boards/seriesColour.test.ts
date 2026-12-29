@@ -309,14 +309,20 @@ describe('unit:series-colour, a change of kind (T28 §4.7)', () => {
     expect(changeKind(stat.vis, stat.held, 'line')).toEqual({ vis, held: null });
   });
 
-  it('a stat’s colour for all tiles is held on every other kind, not taken for a newer version’s', () => {
+  it('a stat’s colour for all tiles is held on every kind but a bar gauge, not taken for a newer version’s', () => {
     const vis: Vis = { kind: 'stat', fields: { defaults: { colour: c(5), decimals: 1 } } };
-    for (const kind of FIELD_KINDS.filter((k) => k !== 'stat') as DataVisKind[]) {
+    for (const kind of FIELD_KINDS.filter(
+      (k) => k !== 'stat' && k !== 'bargauge',
+    ) as DataVisKind[]) {
       const to = changeKind(vis, null, kind);
       expect(to.vis.fields, kind).toEqual({ defaults: { decimals: 1 } });
       expect(to.held?.defaults, kind).toEqual({ colour: c(5) });
       expect(changeKind(to.vis, to.held, 'stat')).toEqual({ vis, held: null });
     }
+    expect(changeKind(vis, null, 'bargauge')).toEqual({
+      vis: { ...vis, kind: 'bargauge' },
+      held: null,
+    });
   });
 
   it('every kind to every kind is a valid panel, and back is the panel it was', () => {

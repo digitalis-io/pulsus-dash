@@ -525,6 +525,59 @@ describe('Overrides section (#565)', () => {
     );
   });
 
+  it('a bar gauge: By value ahead of the colours, for all bars and for one; a state wins', async () => {
+    const m = mountFields({ kind: 'bargauge' });
+    const all = screen.getByRole('group', { name: 'All bars' });
+    const names = (of: HTMLElement) =>
+      within(of)
+        .getAllByRole('radio')
+        .map((x) => x.getAttribute('aria-label'));
+    expect(names(all)).toHaveLength(9);
+    expect(names(all).slice(0, 2)).toEqual(['By value', 'Blue']);
+    await m.user.click(within(all).getByRole('radio', { name: 'By value' }));
+    expect(m.last()).toEqual({ defaults: { colour: { mode: 'value' } } });
+    expect(within(all).getByRole('radio', { name: 'By value' })).toBeChecked();
+    // One key from a colour, as they are one row.
+    await m.user.keyboard('{ArrowRight}');
+    expect(m.last()).toEqual({ defaults: { colour: { mode: 'fixed', token: 'series-1' } } });
+    await m.add();
+    await m.property(1, 'Colour');
+    await m.user.click(within(m.card(1)).getByRole('radio', { name: 'By value' }));
+    expect(m.last()?.overrides?.[0]?.set).toEqual({ colour: { mode: 'value' } });
+    // A card whose fields are by value has no dot of a series' colour.
+    expect(m.card(1).querySelector('[data-dot]')).toBeNull();
+    await m.user.click(within(all).getByRole('button', { name: 'Remove Colour' }));
+    expect(m.last()).not.toHaveProperty('defaults');
+    cleanup();
+    mountFields({
+      kind: 'bargauge',
+      thresholds: { direction: 'above', steps: [{ value: 1, state: 'failing', label: '' }] },
+      fields: { defaults: { colour: { mode: 'value' } } },
+    });
+    expect(screen.getByRole('group', { name: 'All bars' })).toHaveTextContent(
+      'Thresholds colour this panel: this colour doesn’t show.',
+    );
+  });
+
+  it('no other kind offers By value', () => {
+    for (const kind of ['line', 'stat', 'barchart', 'pie'] as const) {
+      mountFields({
+        kind,
+        fields: {
+          overrides: [
+            {
+              match: { by: 'name', name: 'rx0' },
+              set: { colour: { mode: 'fixed', token: 'series-1' } },
+            },
+          ],
+        },
+      });
+      expect(screen.getAllByRole('radio', { name: 'Blue' }).length).toBeGreaterThan(0);
+      expect(screen.queryByRole('radio', { name: 'By value' })).toBeNull();
+      cleanup();
+    }
+  });
+
   it('closing with a draft: the card says it would be lost and takes the focus', async () => {
     const m = mountFields(LINE, { fields: ['rx0'].map(info) });
     await m.add();

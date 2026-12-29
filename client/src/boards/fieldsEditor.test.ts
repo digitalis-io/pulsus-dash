@@ -139,7 +139,12 @@ describe('unit:fields-editor-model', () => {
       expect(propsOf(kind, 'override')).toEqual(
         propsOf('stat', 'override').filter((id) => id !== 'colour' || kind === 'bargauge'),
       );
-      expect(propsOf(kind, 'defaults')).toEqual(['decimals', 'noValue', 'mappings']);
+      expect(propsOf(kind, 'defaults')).toEqual([
+        'decimals',
+        'noValue',
+        ...(kind === 'bargauge' ? ['colour'] : []),
+        'mappings',
+      ]);
     }
     for (const kind of ['barchart', 'pie'] as const)
       expect(propsOf(kind, 'override')).toEqual([

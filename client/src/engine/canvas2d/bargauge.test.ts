@@ -12,7 +12,8 @@ import { fkey } from '../../test/categoryFixtures';
 import { harness, key, pointer, wheel, type Harness } from '../../test/engineHarness';
 import { categoryCoverage, capMarks } from '../../vis/reduce';
 import { Canvas2DEngine } from './Canvas2DEngine';
-import { GAUGE_ROW, LCD_GAP, LCD_SEGMENT } from './gaugeLayout';
+import { GAUGE_ROW, LCD_GAP, LCD_SEGMENT, lcdValue } from './gaugeLayout';
+import { lutColour, valueRampLut } from '../../vis/colourBy';
 import { themeColours } from './palette';
 
 const W = { fromMs: 0, toMs: 60_000 };
@@ -410,5 +411,119 @@ describe('unit:gauge-layout mapped rows', () => {
       .find((o) => o.args[0] === '◐');
     // Its right edge is where it is drawn; 7 px wide here, in a column that starts at 8 px.
     expect(Number(glyph?.args[1]) - 7).toBeGreaterThanOrEqual(8);
+  });
+});
+
+// #422 part E (T28-004, T30-002): a bar in the colour of its value on its scale, from the one ramp.
+describe('unit:bargauge-canvas by value', () => {
+  const ramp = (t: number): string => lutColour(valueRampLut('dark'), t);
+  const by = (n: number, value: number, more: Partial<CategoryRow> = {}): CategoryRow => ({
+    ...host(n, value, false),
+    byValue: true,
+    ...more,
+  });
+  const bare = (o: Partial<BargaugeSpec> = {}): BargaugeSpec => spec({ thresholds: [], ...o });
+  const flat = (h: Harness): unknown[] =>
+    h
+      .layer()
+      .ops.filter((o) => (o.op === 'fill' || o.op === 'fillRect') && o.stops === null)
+      .map((o) => o.fillStyle)
+      .filter((c) => c !== colours.chip && c !== colours.background);
+
+  it('basic: the lowest, the middle and the highest value of the scale, and past either end', () => {
+    const h = harness(Canvas2DEngine);
+    const s = bare({ scale: { min: -100, max: 100 } });
+    show(h, s, cats([by(1, -99), by(2, 0), by(3, 100), by(4, 900)]));
+    expect(flat(h)).toEqual([ramp(0.005), ramp(0.5), ramp(1), ramp(1)]);
+  });
+
+  it('on a scale of its own by that scale', () => {
+    const h = harness(Canvas2DEngine);
+    const row = by(1, 25);
+    const tileScale = { [row.key]: { scale: { min: 0, max: 50 }, ranges: [], judged: true } };
+    show(h, bare({ tileScale }), cats([row, by(2, 25)]));
+    expect(flat(h)).toEqual([ramp(0.5), ramp(0.25)]);
+  });
+
+  it('gradient: the ramp along the whole track, so a colour is the same value on every row', () => {
+    for (const orientation of ['horizontal', 'vertical'] as const) {
+      const h = harness(Canvas2DEngine);
+      show(h, bare({ mode: 'gradient', orientation, track: false }), cats([by(1, 60)]));
+      const stops = h.layer().ops.find((o) => o.op === 'fill' && o.stops !== null)?.stops ?? [];
+      expect(stops.length).toBeGreaterThan(8);
+      expect([stops[0], stops.at(-1)]).toEqual([
+        [0, ramp(0)],
+        [1, ramp(1)],
+      ]);
+      for (const [at, c] of stops) expect(c).toBe(ramp(at));
+    }
+  });
+
+  it('lcd: each lit segment that of its place, whatever the value', () => {
+    const lit = (value: number): unknown[] => {
+      const h = harness(Canvas2DEngine);
+      show(h, bare({ mode: 'lcd' }), cats([by(1, value)]));
+      return flat(h);
+    };
+    const [half, full] = [lit(50), lit(100)];
+    expect(full.length).toBeGreaterThan(20);
+    expect(full.slice(0, half.length)).toEqual(half);
+    expect(new Set(full).size).toBeGreaterThan(20);
+    const middle = lcdValue(Math.floor(full.length / 2), full.length * 6 - 2, { min: 0, max: 1 });
+    expect(full[Math.floor(full.length / 2)]).toBe(ramp(middle));
+  });
+
+  it.each(['basic', 'gradient', 'lcd'] as const)(
+    '%s: a state in force, a mapping’s colour and a row that nothing can judge win',
+    (mode) => {
+      const drawn = (row: CategoryRow, o: Partial<BargaugeSpec> = {}): unknown[] => {
+        const h = harness(Canvas2DEngine);
+        show(h, bare({ mode, ...o }), cats([row]));
+        return h
+          .layer()
+          .ops.filter((x) => x.op === 'fill' || x.op === 'fillRect')
+          .flatMap((x) => [x.fillStyle, ...(x.stops ?? []).map(([, c]) => c)]);
+      };
+      const mid = ramp(0.6);
+      const rest = (row: CategoryRow): CategoryRow => {
+        const { byValue: _, ...x } = row;
+        return x;
+      };
+      const judged = by(1, 60, { state: 'failing' });
+      const cases: [CategoryRow, Partial<BargaugeSpec>][] = [
+        [judged, { thresholds: STEPS }],
+        [{ ...judged, mapped: true }, {}],
+        [by(1, 60, { mapped: true, colourIndex: 3 }), {}],
+        [by(1, 60), { unjudged: true }],
+      ];
+      for (const [row, o] of cases) {
+        expect(drawn(row, o)).toEqual(drawn(rest(row), o));
+        expect(drawn(row, o)).not.toContain(mid);
+      }
+      expect(drawn(by(1, 60))).not.toEqual(drawn(rest(by(1, 60))));
+    },
+  );
+
+  it.each(['basic', 'gradient', 'lcd'] as const)(
+    '%s in forced colours: the bar’s own, as without',
+    (mode) => {
+      const drawn = (row: CategoryRow): unknown[] => {
+        const h = harness(Canvas2DEngine, { media: (q) => q.includes('forced-colors') });
+        show(h, bare({ mode }), cats([row]));
+        return h.layer().ops.map((o) => [o.op, o.fillStyle]);
+      };
+      expect(drawn(by(1, 60))).toEqual(drawn(host(1, 60, false)));
+    },
+  );
+
+  it('its tooltip has no series’ colour', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, bare(), cats([by(1, 60), host(2, 60, false)]));
+    pointer(h.canvas, 'pointermove', 300, 10);
+    h.flush();
+    expect(h.mark.at(-1)?.rows[0]?.colourIndex).toBeNull();
+    pointer(h.canvas, 'pointermove', 300, 40);
+    h.flush();
+    expect(h.mark.at(-1)?.rows[0]?.colourIndex).not.toBeNull();
   });
 });

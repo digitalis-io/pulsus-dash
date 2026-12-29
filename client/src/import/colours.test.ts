@@ -320,9 +320,12 @@ describe('unit:import-colours', () => {
     expect(args(ground.notes, 'lineOption')).toEqual({ what: 'color fixed text' });
     for (const type of ['bargauge', 'barchart', 'piechart', 'timeseries']) {
       const { vis, notes } = await all(type, 'green');
-      expect(vis.fields?.overrides, type).toEqual([
-        { match: { by: 'type', type: 'number' }, set: own('', 3).set },
-      ]);
+      // A bar gauge has a colour for all of its bars, as a stat has.
+      expect(vis.fields, type).toEqual(
+        type === 'bargauge'
+          ? { defaults: own('', 3).set }
+          : { overrides: [{ match: { by: 'type', type: 'number' }, set: own('', 3).set }] },
+      );
       expect(args(notes, 'lineOption'), type).toBeUndefined();
     }
     // A gauge is coloured by state alone here.
@@ -799,8 +802,104 @@ describe('unit:import-colours', () => {
         type,
         fieldConfig: { defaults: green, overrides: [byName('a', scale)] },
       });
-      expect(scaled.vis.fields, type).toBeUndefined();
+      // A bar gauge has scales by value.
+      expect(scaled.vis.fields, type).toEqual(
+        type === 'bargauge'
+          ? {
+              defaults: { colour: { mode: 'fixed', token: 'series-3' } },
+              overrides: [{ match: { by: 'name', name: 'a' }, set: { colour: { mode: 'value' } } }],
+            }
+          : undefined,
+      );
     }
+  });
+
+  // #422 part E: every scheme of the source is our one ramp on a bar gauge.
+  describe('a bar gauge by value', () => {
+    const VALUE = { mode: 'value' };
+    const SCALE = { mode: 'continuous-GrYlRd' };
+    const scale = { id: 'color', value: SCALE };
+    const bars = (defaults: object, ...overrides: object[]) =>
+      made({ type: 'bargauge', fieldConfig: { defaults, overrides } });
+    const codes = (x: { readonly notes: readonly Note[] }) => x.notes.map((n) => [n.level, n.code]);
+
+    it('every scheme, whatever its steps say; the note is of the look', async () => {
+      for (const mode of [
+        'continuous-GrYlRd',
+        'continuous-RdYlGr',
+        'continuous-BlYlRd',
+        'continuous-blues',
+        'continuous-reds',
+        'continuous-viridis',
+      ]) {
+        const x = await bars({ color: { mode }, thresholds: RED });
+        expect(x.vis.fields, mode).toEqual({ defaults: { colour: VALUE } });
+        expect(x.vis.thresholds, mode).toBeUndefined();
+        expect(codes(x), mode).toEqual([['look', 'colourScale']]);
+        expect(args(x.notes, 'colourScale')).toEqual({ mode });
+      }
+      // No other kind has it.
+      for (const type of ['stat', 'gauge', 'barchart', 'piechart', 'timeseries']) {
+        const x = await made({ type, fieldConfig: { defaults: { color: SCALE } } });
+        expect(JSON.stringify(x.vis), type).not.toContain('"value"');
+        expect(args(x.notes, 'colourByValue'), type).toEqual(SCALE);
+      }
+    });
+
+    it('one series, beside the panel’s colour and the other way round', async () => {
+      const one = await bars({ color: { mode: 'palette-classic' } }, byName('a', scale));
+      expect(one.vis.fields).toEqual({
+        overrides: [{ match: { by: 'name', name: 'a' }, set: { colour: VALUE } }],
+      });
+      expect(codes(one)).toEqual([['look', 'colourScale']]);
+      const but = await bars({ color: SCALE }, byName('a', fixed('blue')));
+      expect(but.vis.fields).toEqual({
+        defaults: { colour: VALUE },
+        overrides: [own('a', 1)],
+      });
+      // Names of one colour share an override, those by value too.
+      const names = await bars(
+        {},
+        byName('a', scale),
+        byName('b', scale),
+        byName('c', fixed('red')),
+      );
+      expect(names.vis.fields?.overrides).toEqual([
+        { match: { by: 'regex', pattern: '^(a|b)$' }, set: { colour: VALUE } },
+        own('c', 6),
+      ]);
+    });
+
+    it('under states it is said, not written; a series back on thresholds has them', async () => {
+      const judged = await bars(
+        { color: { mode: 'thresholds' }, thresholds: RED },
+        byName('a', scale),
+      );
+      expect(judged.vis.thresholds?.steps).toHaveLength(1);
+      expect(judged.vis.fields).toBeUndefined();
+      expect(args(judged.notes, 'overrideDropped')).toEqual({ count: 1, what: 'color' });
+      expect(args(judged.notes, 'colourScale')).toBeUndefined();
+      const mine = await bars({ color: SCALE, thresholds: RED }, byName('a', back));
+      expect(mine.vis.fields?.defaults).toEqual({ colour: VALUE });
+      expect(mine.vis.fields?.overrides?.[0]?.set.thresholds?.steps).toHaveLength(1);
+      expect(mine.vis.thresholds).toBeUndefined();
+    });
+
+    it('of a series that nobody knows it takes every colour away, as a red may be among them', async () => {
+      const x = await bars(
+        { color: { mode: 'fixed', fixedColor: 'green' } },
+        { matcher: { id: 'byValue', options: {} }, properties: [scale] },
+      );
+      expect(x.vis.fields).toBeUndefined();
+    });
+
+    it('a mapping’s lost colour takes it away, and it is said', async () => {
+      const LOST = { type: 'special', options: { match: 'nan', result: { color: 'red' } } };
+      const x = await bars({ color: SCALE, mappings: [LOST] });
+      expect(x.vis.fields?.defaults?.colour).toBeUndefined();
+      expect(args(x.notes, 'colourByValue')).toEqual(SCALE);
+      expect(args(x.notes, 'colourScale')).toBeUndefined();
+    });
   });
 
   it('a colour that is cut leaves no earlier one in its place, and the panel is not exact', async () => {
