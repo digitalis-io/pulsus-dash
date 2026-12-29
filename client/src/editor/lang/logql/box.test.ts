@@ -267,6 +267,7 @@ describe('unit:logql-reader box', () => {
       'status:>500 status:<400',
       'took:>1m took:<=1000ms',
       'status:>5 status:<=5',
+      'status:<=5 status:>5',
     ]) {
       const r = readBox(`${box} x`, KNOWN);
       if (r.kind === 'query') throw new Error(box);
@@ -282,6 +283,42 @@ describe('unit:logql-reader box', () => {
     );
     expect(said('-status:>500')).toEqual([
       '“-status:>500” isn’t used. Write status:<=500: lines without status have neither.',
+    ]);
+  });
+
+  it('takes no comparison for a value', () => {
+    expect(read('status:500,>600 status:500,">600" status:>600,500')).toEqual([
+      'text: status:500,>600 (no-number)',
+      'line status: 500; >600',
+      'text: status:>600,500 (no-number)',
+    ]);
+  });
+
+  it('asks nothing twice, and tells the ends of a range apart', () => {
+    const edits = (box: string) => {
+      const r = readBox(box, KNOWN);
+      return r.kind === 'query' ? null : r.edits;
+    };
+    const status = { name: 'status', source: 'line', parsers: ['json'] };
+    expect(edits('status:500 -status:502')).toEqual([
+      { do: 'only', field: status, values: ['500'] },
+    ]);
+    for (const box of ['status:>=5 status:>5 status:<=5', 'status:>5 status:>=5 status:<=5'])
+      expect([box, edits(box)]).toEqual([box, []]);
+    expect(edits('status:>=5 status:<=5')).toHaveLength(1);
+  });
+
+  it('finds a number as the server lists it too', () => {
+    const known: KnownFields = {
+      complete: true,
+      fields: [
+        field('ratio', 'line', 'float'),
+        { ...field('own', 'line', 'float'), parsers: ['logfmt'] },
+      ],
+    };
+    expect(read('ratio:1.50,2.00,1.5,10 own:1.50', known)).toEqual([
+      'line ratio: 1.50; 1.5; 2.00; 2.0; 10; 10.0',
+      'line own: 1.50',
     ]);
   });
 

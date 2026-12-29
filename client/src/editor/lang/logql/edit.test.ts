@@ -35,7 +35,9 @@ function lit(r: EditResult): string {
   }
   return out + r.text.slice(at);
 }
-const edit = (before: string, ...edits: Edit[]) => lit(editQuery(before, edits));
+/** The names that labels have here. */
+const LABELS = { labels: ['app', 'pod', 'level'] };
+const edit = (before: string, ...edits: Edit[]) => lit(editQuery(before, edits, LABELS));
 /** Two changes side by side are one stretch. */
 const tidy = (s: string) => s.replaceAll('««', '«').replaceAll('»«', '');
 
@@ -322,7 +324,43 @@ describe('unit:logql-reader edit', () => {
       'dropped before it is there',
       only(json('s'), '5'),
       '{app="shop"} | drop s',
+      '{app="shop"} | drop s« | json | s="5"»',
+    ],
+    [
+      'not kept before it is there',
+      only(json('s'), '5'),
+      '{app="shop"} | keep app',
+      '{app="shop"} | keep app« | json | s="5"»',
+    ],
+    [
+      'the label of its name isn’t kept',
+      only(json('level'), '5'),
+      '{app="shop"} | keep app',
       'refused: taken-away',
+    ],
+    [
+      'the label of its name is dropped',
+      only(json('app'), 'zz'),
+      '{app="shop"} | json | drop app',
+      'refused: taken-away',
+    ],
+    [
+      'the same, by a parser that names it',
+      not(json('app'), 'zz'),
+      '{app="shop"} | json app="app"',
+      'refused: taken-away',
+    ],
+    [
+      'a name that a label has elsewhere',
+      only(json('level'), '5'),
+      '{app="shop"} | json | drop s',
+      '{app="shop"} | json | drop s« | level="5"»',
+    ],
+    [
+      'another parser finds it',
+      only({ name: 's', source: 'line', parsers: ['logfmt'] }, '5'),
+      '{app="shop"} | json | drop s | logfmt',
+      '{app="shop"} | json | drop s | logfmt« | s="5"»',
     ],
     [
       'parser there, after an earlier keep',
@@ -588,6 +626,31 @@ describe('unit:logql-reader edit', () => {
       '{app="shop"}«»« | s>5»',
     ],
 
+    [
+      'a range, beside a pattern that stays',
+      { do: 'range', field: meta('s'), bounds: [{ op: '>', value: 5 }] },
+      '{app="shop"} | s=~"5.."',
+      '{app="shop"} | s=~"5.."« | s>5»',
+    ],
+    [
+      'a later condition that goes doesn’t hinder a new parser',
+      only(both('s'), '5'),
+      '{app="shop"} | json | drop s | s="4"',
+      '{app="shop"} | json «| logfmt | s="5" »| drop s«»',
+    ],
+    [
+      'not in any case, with one spelling out',
+      notAny(meta('s'), 'ERR'),
+      '{app="shop"} | s!="ERR"',
+      '{app="shop"} | s!="ERR"« | s!~"(?i)ERR"»',
+    ],
+    [
+      'not, asked for and left out before',
+      not(meta('s'), 'a'),
+      '{app="shop"} | s!="a" | s="a"',
+      '{app="shop"} | s!="a"«»',
+    ],
+
     // Refused.
     ['nothing to select', text('x'), '', 'refused: needs-label'],
     ['nothing to select in {}', text('x'), '{}', 'refused: needs-label'],
@@ -675,7 +738,8 @@ describe('unit:logql-reader edit', () => {
     expect(before.ok && before.added).toEqual(['logfmt']);
     expect(before.ok && lit(editQuery(before, only(both('s'))))).toBe('{a="1"} | json«»');
     // Before a stage that only takes fields away it isn't needed either; one that reads them needs it.
-    const own = (text: string) => lit(editQuery({ text, added: ['json'] }, only(json('s'))));
+    const own = (text: string) =>
+      lit(editQuery({ text, added: ['json'] }, only(json('s')), LABELS));
     // The one just before what went, not a person's own further on.
     expect(own('{a="1"} | json | s="5" |= "x" | json')).toBe('{a="1"}«» |= "x" | json');
     expect(own('{a="1"} | json | s="5" | drop s')).toBe('{a="1"}«» | drop s');

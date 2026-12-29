@@ -109,6 +109,14 @@ export interface Edited extends Written {
 
 export type EditResult = Edited | { readonly ok: false; readonly reason: Refusal };
 
+export interface EditOptions {
+  /**
+   * The names that labels and metadata have, more rather than fewer. A field of the line that a stage takes away can only
+   * be asked for when none of them has its name; without the list such an edit is refused.
+   */
+  readonly labels?: readonly string[] | undefined;
+}
+
 class Refused extends Error {
   readonly reason: Refusal;
   constructor(reason: Refusal) {
@@ -188,14 +196,16 @@ class Plan {
   /** The parsers of clicks, as this edit leaves them. */
   added: FieldParser[];
   readonly #q: LogQuery;
+  readonly #labels: readonly string[] | undefined;
   readonly #doomed = new Set<Filter | Stage>();
   /** Other texts for the operator and the values of line filters. */
   readonly #lines = new Map<LineFilter, { op: string; values: string }>();
   /** Stages to put in before that of this index, or at the end. */
   readonly #fresh = new Map<number, string[]>();
 
-  constructor(q: LogQuery, added: readonly FieldParser[]) {
+  constructor(q: LogQuery, added: readonly FieldParser[], options: EditOptions) {
     this.#q = q;
+    this.#labels = options.labels;
     this.added = [...added];
   }
 
@@ -296,6 +306,10 @@ class Plan {
     );
   }
 
+  #mayBeLabel(name: string): boolean {
+    return this.#labels?.includes(name) ?? true;
+  }
+
   #life(f: FieldRef): Life {
     const { stages } = this.#q;
     const inLine = f.source === 'line';
@@ -318,9 +332,11 @@ class Plan {
         // Before a parser finds the name there is nothing to take, unless a label has the same one. A label's name
         // stays gone for the parsers after it, so nobody can tell what a condition on it would find.
         if (there) to = k;
-        else if (inLine) throw new Refused('taken-away');
+        else if (inLine && this.#mayBeLabel(f.name)) throw new Refused('taken-away');
       }
     });
+    // Before that stage the name is the label's, if one has it, and not that of the line.
+    if (inLine && to < stages.length && this.#mayBeLabel(f.name)) throw new Refused('taken-away');
     return { from, to, other };
   }
 
@@ -786,7 +802,11 @@ const rank = (e: Edit): number =>
  * Edits by place (`at`) speak of the text before, so one of them comes alone. An edit that would leave a selector the
  * database refuses is refused; one that takes something away from a query that is refused already is not.
  */
-export function editQuery(query: string | Written, edits: Edit | readonly Edit[]): EditResult {
+export function editQuery(
+  query: string | Written,
+  edits: Edit | readonly Edit[],
+  options: EditOptions = {},
+): EditResult {
   const { text, added: before } = typeof query === 'string' ? { text: query, added: [] } : query;
   const changes = new Changes(text);
   const list = 'do' in edits ? [edits] : edits.toSorted((a, b) => rank(a) - rank(b));
@@ -795,7 +815,7 @@ export function editQuery(query: string | Written, edits: Edit | readonly Edit[]
   const selected = selects(q.selector);
   try {
     for (const e of list) {
-      const plan = new Plan(q, added);
+      const plan = new Plan(q, added, options);
       plan.run(e);
       added = plan.added;
       changes.apply(plan.splices);

@@ -19,6 +19,7 @@ describe('unit:logql-reader count', () => {
 
   it('refuses what it can’t count for certain', () => {
     expect(count('sum(rate({a="b"}[5m]))')).toBe('refused: metric');
+    expect(count('{a="b"} | json | unwrap took')).toBe('refused: metric');
     expect(count('timeout')).toBe('refused: by-hand');
     expect(count('{a="b"} | foo')).toBe('refused: unfinished');
     expect(count('{a="b", foo}')).toBe('refused: unfinished');
