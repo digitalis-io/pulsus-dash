@@ -49,6 +49,8 @@ export interface LogToolbarProps {
   readonly wrap: boolean;
   readonly onWrapChange: (wrap: boolean) => void;
   readonly display: LogDisplayMenuProps;
+  /** On a phone: two rows, with the order and Wrap lines in the Display menu. */
+  readonly compact?: boolean;
   /** Absent: no Show control (no patterns route), the stream is Lines. */
   readonly patterns?: LogToolbarPatterns;
 }
@@ -92,15 +94,31 @@ export function LogToolbar(p: LogToolbarProps): JSX.Element {
       </div>
     );
   }
+  const find = (
+    <LogFilterField
+      value={p.filterText}
+      onChange={p.onFilterText}
+      count={p.count}
+      scanning={p.scanning}
+    />
+  );
+  if (p.compact === true) {
+    const { direction, onDirectionChange, wrap, onWrapChange } = p;
+    return (
+      <div className={cx(styles['toolbar'])} data-compact="">
+        {pt !== undefined && <ShowControl p={pt} />}
+        <LogDisplayMenu
+          {...p.display}
+          lines={{ direction, onDirectionChange, wrap, onWrapChange }}
+        />
+        {find}
+      </div>
+    );
+  }
   return (
     <div className={cx(styles['toolbar'])}>
       {pt !== undefined && <ShowControl p={pt} />}
-      <LogFilterField
-        value={p.filterText}
-        onChange={p.onFilterText}
-        count={p.count}
-        scanning={p.scanning}
-      />
+      {find}
       <SegmentedControl
         label={t('logs.order')}
         options={[

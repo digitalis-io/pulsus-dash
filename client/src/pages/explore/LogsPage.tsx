@@ -20,7 +20,7 @@ import type { Edit, FieldRef, Refusal } from '../../editor/lang/logql/edit';
 import { readQuery } from '../../editor/lang/logql/read';
 import type { Diagnostic } from '../../editor/lang/types';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
-import { closed, knownLabels, knownOf, refusedFor } from '../../explore/logs/choices';
+import { closed, knownLabels, knownOf, longerRange, refusedFor } from '../../explore/logs/choices';
 import { Draft, useDraft } from '../../explore/logs/draft';
 import { planBox, type Notice } from '../../explore/logs/planBox';
 import { gatedApi, PAGE_READS, ReadGate } from '../../explore/logs/readGate';
@@ -74,7 +74,7 @@ import { LogLinesCard } from './logs/LogLinesCard';
 import { LogQueryBar } from './logs/LogQueryBar';
 import styles from './logs/LogResults.module.css';
 import type { LogSearchBoxHandle } from './logs/LogSearchBox';
-import { Message, NoLines, Places, SlowRead, Stopped } from './logs/LogStates';
+import { Message, NoLines, Places, SlowRead, Stopped, type Longer } from './logs/LogStates';
 import { LogVolumeCard } from './logs/LogVolumeCard';
 import { LogsMetricCard } from './LogsMetricCard';
 import { QueryStatus } from './QueryStatus';
@@ -420,9 +420,13 @@ function LogsView(): JSX.Element {
     },
     [dispatch],
   );
-  const onLonger = useCallback(() => {
-    setRange('now-24h');
-  }, [setRange]);
+  const longerBy = longerRange(win.toMs - win.fromMs);
+  const longer: Longer | null = longerBy && {
+    label: tl(longerBy.days === 1 ? 'time.last24' : 'time.last7d'),
+    onPress: () => {
+      setRange(longerBy.from);
+    },
+  };
   const onShorter = useCallback(() => {
     setRange('now-15m');
   }, [setRange]);
@@ -644,7 +648,7 @@ function LogsView(): JSX.Element {
                   labels={labels}
                   q={q.trim()}
                   onChoose={choosePlace}
-                  onLonger={onLonger}
+                  longer={longer}
                 />
               </div>
             )}
@@ -727,7 +731,7 @@ function LogsView(): JSX.Element {
                     status={view.kind === 'ok' ? view.text : null}
                     empty={
                       nothingIn(shown.state) && shown.pager?.input.query === q ? (
-                        <NoLines ask={ask} onChange={runText} onLonger={onLonger} />
+                        <NoLines ask={ask} onChange={runText} longer={longer} />
                       ) : undefined
                     }
                     over={over}

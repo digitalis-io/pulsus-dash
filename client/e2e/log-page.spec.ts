@@ -24,6 +24,29 @@ async function result(page: Page): Promise<void> {
 }
 
 test.describe('e2e:log-page', () => {
+  test('a place whose name is cut shows it whole on focus, and nothing moves', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, '/t/demo/query/logql');
+    const place = page.locator('[data-log-places] li button').first();
+    await expect(place).toBeVisible();
+    const long = 'a-service-with-a-name-that-is-far-too-long-for-its-column';
+    await place.evaluate((e, name) => {
+      e.textContent = name;
+    }, long);
+    const fits = () => place.evaluate((e) => e.scrollWidth <= e.clientWidth);
+    const list = page.locator('[data-log-places] ul');
+    const before = await list.boundingBox();
+    expect(await fits()).toBe(false);
+    await page.getByRole('combobox', { name: 'Search the logs' }).focus();
+    await place.focus();
+    // The ring and the whole name are for the keyboard.
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(place).toBeFocused();
+    expect(await fits()).toBe(true);
+    expect(await list.boundingBox()).toEqual(before);
+  });
+
   test('a click changes the text, which lights up, and Back undoes it', async ({ page }) => {
     await result(page);
     const value = page.locator('[data-field="status"]').getByRole('row').filter({ hasText: '504' });
@@ -96,6 +119,11 @@ test.describe('e2e:log-page', () => {
     await open(page, LOGS_RESULT);
     await expect(rows(page).first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    // Show and Display in one row, the filter in the next: the lines begin below two rows of tools.
+    const topOf = async (selector: string) =>
+      (await page.locator(selector).first().boundingBox())?.y ?? NaN;
+    const tools = await topOf('[data-log-stream] [data-compact]');
+    expect((await topOf('[data-log-scroller]')) - tools).toBeLessThanOrEqual(80);
     await page.getByRole('button', { name: 'Fields', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Fields' });
     const only = sheet.getByRole('button', { name: 'Only status 504' });

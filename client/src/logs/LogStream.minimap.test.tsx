@@ -240,10 +240,10 @@ describe('unit:log-minimap (LogStream)', () => {
     await waitFor(() => {
       expect(calls.filter((c) => c.op === 'clearRect').length).toBe(1);
     });
-    // Ten bins hold one error each in about 33 rows: all as dense, all 12 px.
+    // Ten bins hold one error each in about 33 rows: all as dense, all 4 px of the 12.
     const bars = calls.filter((c) => c.op === 'fillRect');
     expect(bars.length).toBe(10);
-    for (const b of bars) expect(b.args[2]).toBe(12);
+    for (const b of bars) expect(b.args[2]).toBe(4);
     const before = box().style.transform;
     for (const top of [100, 2000, 6000]) {
       moveTo(top);

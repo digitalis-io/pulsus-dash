@@ -185,6 +185,25 @@ describe('unit:log-stream', () => {
     expect(props.onDirectionChange).toHaveBeenCalledWith('forward');
   });
 
+  it('L4b on a phone the order and Wrap lines are in Display, which comes before the filter', async () => {
+    const { pager } = await synthPager(1);
+    const { props } = mount({ pager, compact: true });
+    expect(screen.queryByRole('radiogroup', { name: 'Order' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Wrap lines' })).toBeNull();
+    const display = screen.getByRole('button', { name: 'Display' });
+    const filter = screen.getByRole('searchbox', { name: 'Filter lines' });
+    expect(display.compareDocumentPosition(filter)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(display);
+    expect(await screen.findByRole('menuitemradio', { name: 'Newest first' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Wrap lines' }));
+    expect(props.onWrapChange).toHaveBeenCalledExactlyOnceWith(true);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Oldest first' }));
+    expect(props.onDirectionChange).toHaveBeenCalledExactlyOnceWith('forward');
+  });
+
   it('L5 virtualised: at most 42 rows of 10 000 mounted', async () => {
     const { pager } = await synthPager(10);
     mount({ pager });

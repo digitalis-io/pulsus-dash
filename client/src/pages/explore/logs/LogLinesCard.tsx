@@ -4,6 +4,7 @@
  */
 import { useMemo, type JSX, type ReactNode } from 'react';
 import type { Api } from '../../../api/Api';
+import { usePhone } from '../../../explore/logs/useNarrow';
 import { t } from '../../../i18n/t';
 import type { InspectOrigin } from '../../../inspector/types';
 import { useChartInspect } from '../../../inspector/useChartInspect';
@@ -42,6 +43,7 @@ export interface LogLinesCardProps {
 
 export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
   const { params, onParams, state } = p;
+  const phone = usePhone();
   // While Patterns is shown the notice is the patterns answer's (T26-049, PRF-031; #376 §4.3).
   const patterns = usePatternEntry(p.pager, params.patternBaseline);
   const patternNotice = useMemo(() => patternsCompleteness(patterns), [patterns]);
@@ -106,6 +108,7 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
           <LogStream
             pager={p.pager}
             label={t('explore.logs.stream.label')}
+            compact={phone}
             wrap={params.wrap}
             onWrapChange={(wrap) => {
               onParams({ wrap });

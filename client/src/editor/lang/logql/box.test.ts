@@ -75,6 +75,34 @@ const run = (box: string, query = '{app="shop"}') => {
 };
 
 describe('unit:logql-reader box', () => {
+  it('leaves out a slash before a filter: the key to the box, typed into it', () => {
+    expect(read('/level:error timeout')).toEqual([
+      'metadata detected_level: error; err (any case)',
+      'text: timeout',
+    ]);
+    expect(read(' /-app:"a b"')).toEqual(['-label app: a b']);
+    expect(read('/took:>1s')).toEqual(['took: >1s']);
+    expect(read('/statuscode:ok')).toEqual(['unknown: statuscode, near status']);
+    expect(read('/level:error', null)).toEqual(['no-fields: level']);
+    expect(run('/level:error')).toBe('{app="shop"} | detected_level=~"(?i)error|err"');
+  });
+
+  it('keeps a slash of a path, and one that is not the first', () => {
+    for (const path of [
+      '/api/v1',
+      '/level',
+      '/level:',
+      '/api/v1:80',
+      '/level:error/x',
+      '//level:x',
+    ]) {
+      expect(read(path)).toEqual([`text: ${path}`]);
+    }
+    expect(read('/colour:red')).toEqual(['text: /colour:red (no-field)']);
+    expect(read('"/level:error"')).toEqual(['text: /level:error']);
+    expect(read('timeout /level:error')).toEqual(['text: timeout', 'text: /level:error']);
+  });
+
   it('takes the answer of the API as it is', () => {
     const answer: Pick<components['schemas']['LogqlFieldsResponse'], 'fields' | 'level'> = {
       fields: [

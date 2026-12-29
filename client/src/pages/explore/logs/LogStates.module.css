@@ -75,18 +75,24 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--space-16) * 3), 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--space-16) * 4), 100%), 1fr));
   gap: var(--space-1) var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.grid li {
+  position: relative;
+  height: var(--size-control);
+}
+
+/* A name that is cut shows whole under the pointer and the focus, over the row below. */
 .place {
   display: block;
   width: 100%;
-  height: var(--size-control);
-  padding: 0 var(--space-3);
+  min-height: 100%;
+  padding: var(--space-1) var(--space-3);
   overflow: hidden;
   border: 0;
   border-radius: var(--radius);
@@ -106,7 +112,17 @@
   color: var(--text-on-accent);
 }
 
+.place:hover,
 .place:focus-visible {
+  position: relative;
+  z-index: 1;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.place:focus-visible {
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: var(--size-focus-offset);
 }
@@ -153,6 +169,7 @@
 
 .message .row {
   justify-content: center;
+  min-height: var(--size-control);
   margin-top: var(--space-1);
 }
 
@@ -233,7 +250,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .place {
+  .grid li {
     height: calc(var(--size-control) + var(--space-3));
   }
 

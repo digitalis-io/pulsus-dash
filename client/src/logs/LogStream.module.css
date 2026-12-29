@@ -20,6 +20,16 @@
   padding-bottom: var(--space-2);
 }
 
+/* On a phone: Show and Display, and the filter below them. */
+.toolbar[data-compact] {
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.toolbar[data-compact] > :last-child {
+  flex: 1 0 100%;
+}
+
 /* The list body: the lists, then the minimap column at the inline end (T26-001); Patterns lies
    over both (T26-040). */
 .body {

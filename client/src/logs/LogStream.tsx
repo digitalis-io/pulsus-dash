@@ -122,6 +122,8 @@ export interface LogStreamProps {
   /** `tag` (default): the level tag in the gutter; `none`: no tag, the level read only (#298). */
   readonly level?: 'tag' | 'none';
   readonly onWrapChange: (wrap: boolean) => void;
+  /** On a phone the tools take two rows (`LogToolbar`). */
+  readonly compact?: boolean;
   /** The minimap column (T26-001); default true. */
   readonly minimap?: boolean;
   /** The Display menu's Minimap item (T26-010); absent: no Minimap item. */
@@ -175,6 +177,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     rowLabels = NO_LABELS,
     level: levelDisplay = 'tag',
     onWrapChange,
+    compact = false,
     minimap = true,
     onMinimapChange,
     prettify = false,
@@ -800,6 +803,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         onDirectionChange={onDirectionChange}
         wrap={wrap}
         onWrapChange={onWrapChange}
+        compact={compact}
         display={{
           minimap,
           prettify,

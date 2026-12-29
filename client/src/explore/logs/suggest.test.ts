@@ -88,6 +88,12 @@ describe('unit:log-page suggestions', () => {
     expect(typedAt('a "b c" d', 9)).toMatchObject({ from: 8, needle: 'd' });
   });
 
+  it('after a slash that begins the box offers the same, and puts it in place of both', () => {
+    expect(inserts('/sta')).toEqual(['status:', 'http_status:']);
+    expect(inserts('/status:5')).toEqual(inserts('status:5'));
+    expect(typedAt('a /sta', 6)).toMatchObject({ needle: '/sta' });
+  });
+
   it('writes values that the box reads back', () => {
     for (const v of ['a b', 'x,y', 'say "hi"', 'C:\\x y', '>5', 'plain', '']) {
       const r = readBox(`upstream:${boxValue(v)}`, KNOWN);

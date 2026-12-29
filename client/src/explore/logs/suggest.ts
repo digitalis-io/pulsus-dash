@@ -56,7 +56,9 @@ export function typedAt(text: string, caret: number): Typed | null {
   }
   let to = caret;
   while (to < text.length && !/\s/.test(text.charAt(to))) to++;
-  const word = text.slice(from, caret);
+  // A slash that begins the box was meant for it (`readBox`): what is chosen takes its place too.
+  const slash = /^\s*\/(?=[-\p{L}_])/u.exec(text)?.[0].length === from + 1;
+  const word = text.slice(slash ? from + 1 : from, caret);
   const not = /^-["\p{L}_]/u.test(word);
   const plain = not ? word.slice(1) : word;
   const m = /^([\p{L}_][\p{L}\p{N}_.\-/@]*):/u.exec(plain);

@@ -264,6 +264,18 @@ function wordAt(s: string, at: number): Word {
   };
 }
 
+/**
+ * The word after a slash that begins the box, when it reads as a filter: `/` is the key to the box, and is typed into it
+ * when the box has the focus already. Null for a path such as `/api/v1` or `/api/v1:8080`.
+ */
+function slashed(s: string, at: number): Word | null {
+  if (s.charAt(at) !== '/') return null;
+  const w = wordAt(s, at + 1);
+  return w.name === null || w.rest === '' || w.rest.startsWith(':') || w.text.includes('/')
+    ? null
+    : w;
+}
+
 /** Finds a field by its name as typed: exactly, else the only one that differs in case or marks (`http.status`). */
 function finder(known: KnownFields): (name: string) => KnownField | null {
   const exact = new Map<string, KnownField>();
@@ -380,8 +392,16 @@ export function readBox(text: string, known: KnownFields | null): BoxReading {
       continue;
     }
     const w = wordAt(text, i);
-    i = Math.max(w.to, i + 1);
-    if (w.text !== '') items.push(take(w));
+    const after = items.length === 0 ? slashed(text, i) : null;
+    const item = after === null ? null : take(after);
+    if (item === null || item.as === 'text') {
+      i = Math.max(w.to, i + 1);
+      if (item !== null) items.push({ ...item, from: w.from, to: w.to, text: w.text, not: false });
+      else if (w.text !== '') items.push(take(w));
+    } else {
+      items.push({ ...item, from: i });
+      i = item.to;
+    }
   }
   const looksLikeOne = /^\s*(?:\{|#[^\n]*\n\s*\{)/.test(text);
   return {

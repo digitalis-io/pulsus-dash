@@ -2,7 +2,7 @@
 import { useEffect, useId, useMemo, useState, type JSX, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../../../app/providers';
-import { lastFilter, placeLabel } from '../../../explore/logs/choices';
+import { filtersOf, inTheWay, placeLabel, type Filter } from '../../../explore/logs/choices';
 import { cssVar } from '../../../explore/logs/cssVar';
 import { countText } from '../../../explore/logs/rail';
 import { useLogLabels, type LogFieldsAsk, type Names } from '../../../explore/logs/useLogFields';
@@ -24,7 +24,7 @@ export interface PlacesProps {
   /** The query that reads too much; empty before any. */
   readonly q: string;
   readonly onChoose: (label: string, value: string) => void;
-  readonly onLonger: () => void;
+  readonly longer: Longer | null;
 }
 
 /** Values of a label to look in: before any query, and when a query covers too many streams, whatever the time. */
@@ -69,9 +69,9 @@ export function Places(p: PlacesProps): JSX.Element {
           </Button>
         </p>
       )}
-      {none && (
+      {none && p.longer !== null && (
         <div className={cx(styles['row'])}>
-          <Button onPress={p.onLonger}>{tl('time.last24')}</Button>
+          <Button onPress={p.longer.onPress}>{p.longer.label}</Button>
         </div>
       )}
       {loading && (
@@ -119,7 +119,6 @@ export function Places(p: PlacesProps): JSX.Element {
                   <button
                     type="button"
                     className={cx(styles['place'])}
-                    title={v}
                     onClick={() => {
                       p.onChoose(label, v);
                     }}
@@ -164,65 +163,88 @@ export function Message({
   );
 }
 
-/** Nothing found: how many lines there are without the last filter, and a button to take it away. */
+/** A longer range to look in, and its name. */
+export interface Longer {
+  readonly label: string;
+  readonly onPress: () => void;
+}
+
+/** The words of a chip in quotes, unless they have some: contains “timeout”. */
+const quoted = (words: string) => (words.includes('“') ? words : `“${words}”`);
+
+/** Nothing found: the filter that leaves no lines, with a button to take it away, or else a longer range. */
 export function NoLines({
   ask,
   onChange,
-  onLonger,
+  longer,
 }: {
   readonly ask: LogFieldsAsk;
   readonly onChange: (text: string) => void;
-  readonly onLonger: () => void;
+  readonly longer: Longer | null;
 }): JSX.Element {
   const api = useApi();
-  const last = useMemo(() => lastFilter(ask.q), [ask.q]);
-  const without = last?.without ?? null;
+  const filters = useMemo(() => filtersOf(ask.q), [ask.q]);
   const { data } = useQuery({
-    queryKey: ['logFields', 'count', ask.tenant, without, ask.range, ask.epoch, ask.filters],
-    enabled: without !== null,
+    queryKey: ['logFields', 'way', ask.tenant, ask.q, ask.range, ask.epoch, ask.filters],
+    enabled: filters.length > 0,
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
       const fields = await api.logFields();
       const { fromMs, toMs } = ask.window;
-      const req = { query: without ?? '', fromMs, toMs, filters: ask.filters };
-      const { sample } = await fields.fields(ask.tenant, req, signal);
-      return sample.total ?? (sample.exact ? sample.lines : null);
+      const read = async (query: string) => {
+        const req = { query, fromMs, toMs, filters: ask.filters };
+        return (await fields.fields(ask.tenant, req, signal)).sample;
+      };
+      return inTheWay(filters, read, signal);
     },
   });
-  if (last === null) {
+  const wider = (primary: boolean) =>
+    longer !== null && (
+      <Button {...(primary ? { variant: 'primary' } : {})} onPress={longer.onPress}>
+        {longer.label}
+      </Button>
+    );
+  const [last] = filters;
+  if (last === undefined) {
     return (
       <Message title={tl('none.title')} detail={tl('none.place')}>
-        <Button onPress={onLonger}>{tl('time.last24')}</Button>
+        {wider(true)}
       </Message>
     );
   }
-  const { words } = last.chip;
-  return (
-    <Message
-      title={tl('none.title')}
-      detail={
-        // Its line is there from the start, so nothing moves when the number comes.
-        <span role="status">
-          {typeof data !== 'number'
-            ? '\u00a0'
-            : data === 0
-              ? tl('none.without.none', { words })
-              : data === 1
-                ? tl('none.without.one', { words })
-                : tl('none.without', { words, n: countText(data) })}
-        </span>
-      }
+  const filter = data === undefined || data.is === 'none' ? null : data.filter;
+  const words = quoted((filter ?? last).chip.words);
+  const remove = (primary: boolean, f: Filter) => (
+    <Button
+      {...(primary ? { variant: 'primary' } : {})}
+      onPress={() => {
+        onChange(f.without);
+      }}
     >
-      <Button
-        variant="primary"
-        onPress={() => {
-          onChange(last.without);
-        }}
-      >
-        {tl('none.remove', { words })}
-      </Button>
-      <Button onPress={onLonger}>{tl('time.last24')}</Button>
+      {tl('none.remove', { words: quoted(f.chip.words) })}
+    </Button>
+  );
+  const said = (): string => {
+    if (data === undefined) return tl('none.looking');
+    if (data.is === 'unknown') return tl('none.unknown');
+    if (data.is === 'none') {
+      if (filters.length === 1) return tl('none.without.none', { words });
+      return data.tried === filters.length
+        ? tl('none.without.any')
+        : tl('none.without.last', { n: data.tried });
+    }
+    if (data.lines === null) return tl('none.without.some', { words });
+    return data.lines === 1
+      ? tl('none.without.one', { words })
+      : tl('none.without', { words, n: countText(data.lines) });
+  };
+  return (
+    // The buttons come together with the answer, so none of them changes under the pointer.
+    <Message title={tl('none.title')} detail={<span role="status">{said()}</span>}>
+      {filter !== null && remove(true, filter)}
+      {data !== undefined && wider(filter === null)}
+      {data?.is === 'none' && longer === null && remove(false, last)}
     </Message>
   );
 }

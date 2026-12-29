@@ -635,6 +635,55 @@ describe('unit:log-page states', () => {
     expect(queryOf(s)).toBe('{app="a"} |= "x"');
   });
 
+  it('no lines: goes on to the filter that is in the way', async () => {
+    const s = await open('{app="a"} |= "/level:error" |= "timeout"', false);
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(1);
+    });
+    await s.logs[0]?.resolve(page([]));
+    const read = (query: string) => s.fields.find((f) => f.req.query === query);
+    await waitFor(() => {
+      expect(read('{app="a"} |= "/level:error"')).toBeDefined();
+    });
+    const message = within(
+      document.querySelector<HTMLElement>('[data-log-message]') as HTMLElement,
+    );
+    expect(message.queryByRole('button')).toBeNull();
+    const none = { ...fieldsAnswer(), sample: { ...fieldsAnswer().sample, lines: 0, total: 0 } };
+    await read('{app="a"} |= "/level:error"')?.resolve(none);
+    await waitFor(() => {
+      expect(read('{app="a"} |= "timeout"')).toBeDefined();
+    });
+    await read('{app="a"} |= "timeout"')?.resolve(fieldsAnswer());
+    expect(
+      message.getByText('Without contains “/level:error” there are 5,000 lines.'),
+    ).toBeInTheDocument();
+    fireEvent.click(message.getByRole('button', { name: 'Remove contains “/level:error”' }));
+    await flush();
+    expect(queryOf(s)).toBe('{app="a"} |= "timeout"');
+  });
+
+  it('no lines whatever filter goes: a longer range is what is left', async () => {
+    const s = await open('{app="a"} |= "x"', false);
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(1);
+    });
+    await s.logs[0]?.resolve(page([]));
+    const without = (r: LogFieldsRequest) => r.query === '{app="a"}';
+    await waitFor(() => {
+      expect(s.fields.some((f) => without(f.req))).toBe(true);
+    });
+    const { sample } = fieldsAnswer();
+    await s.fields
+      .find((f) => without(f.req))
+      ?.resolve({ ...fieldsAnswer(), sample: { ...sample, lines: 0, total: 0 } });
+    const message = within(
+      document.querySelector<HTMLElement>('[data-log-message]') as HTMLElement,
+    );
+    expect(message.getByText('Without contains “x” there are none either.')).toBeInTheDocument();
+    expect(message.getAllByRole('button').map((b) => b.textContent)).toEqual(['Last 24 hours']);
+  });
+
   it('an error in the text says so there, with the fix that is known', async () => {
     const s = await open('{app="a" |= "x"', false);
     await waitFor(() => {

@@ -1,9 +1,9 @@
 /**
  * What the log page offers when a query can't be answered as it stands (concept of the query pages, "States"): places to
- * look in when it reads too much, the last filter when nothing is found, a fix for a text that isn't finished.
+ * look in when it reads too much, the filter in the way when nothing is found, a fix for a text that isn't finished.
  */
 import { isApiError } from '../../api/types';
-import type { LogFieldsResult } from '../../api/logFields';
+import type { LogFieldsResult, LogSample } from '../../api/logFields';
 import type { KnownFields } from '../../editor/lang/logql/box';
 import { chipsOf, type Chip } from '../../editor/lang/logql/chips';
 import { editQuery, type FieldRef } from '../../editor/lang/logql/edit';
@@ -44,14 +44,70 @@ export function refusedFor(e: unknown): 'streams' | 'size' | null {
   return reason === 'too_many_streams' || /\bstreams?\b/.test(e.message) ? 'streams' : 'size';
 }
 
-/** The last filter of a query that can go, and the query without it; null without one. */
-export function lastFilter(text: string): { readonly chip: Chip; readonly without: string } | null {
-  for (const chip of chipsOf(text).toReversed()) {
-    if (!chip.can.includes('remove') || !['label', 'field', 'text'].includes(chip.kind)) continue;
-    const r = editQuery(text, { do: 'remove', at: chip });
-    if (r.ok) return { chip, without: r.text };
+export interface Filter {
+  readonly chip: Chip;
+  /** The query without it. */
+  readonly without: string;
+}
+
+/** The filters of a query that can go, the last first. */
+export const filtersOf = (text: string): readonly Filter[] =>
+  chipsOf(text)
+    .toReversed()
+    .flatMap((chip) => {
+      if (!chip.can.includes('remove') || !['label', 'field', 'text'].includes(chip.kind))
+        return [];
+      const r = editQuery(text, { do: 'remove', at: chip });
+      return r.ok ? [{ chip, without: r.text }] : [];
+    });
+
+/** So many filters are tried when nothing is found: each takes a read. */
+export const MOST_TRIED = 4;
+
+/** Which filter leaves no lines. */
+export type InTheWay =
+  /** Without `filter` there are lines; `lines` is null when nobody knows how many. */
+  | { readonly is: 'filter'; readonly filter: Filter; readonly lines: number | null }
+  /** Without any one of the `tried` last there are none either. */
+  | { readonly is: 'none'; readonly tried: number }
+  /** Not all could be read: `filter` may be the one. */
+  | { readonly is: 'unknown'; readonly filter: Filter };
+
+/**
+ * Tries the filters one after the other, the last first, until there are lines without one. `read` is the sample of a
+ * query's lines.
+ */
+export async function inTheWay(
+  filters: readonly Filter[],
+  read: (query: string) => Promise<LogSample>,
+  signal: AbortSignal,
+): Promise<InTheWay> {
+  const tries = filters.slice(0, MOST_TRIED);
+  let unknown: Filter | null = null;
+  for (const filter of tries) {
+    try {
+      const s = await read(filter.without);
+      const lines = s.total ?? (s.exact ? s.lines : null);
+      if (lines !== 0 && (lines !== null || s.lines > 0)) return { is: 'filter', filter, lines };
+      if (lines === null) unknown ??= filter;
+    } catch (e) {
+      if (signal.aborted) throw e;
+      unknown ??= filter;
+      // Too much for this one says nothing of the next; any other failure would come again.
+      if (refusedFor(e) === null) break;
+    }
   }
-  return null;
+  return unknown === null
+    ? { is: 'none', tried: tries.length }
+    : { is: 'unknown', filter: unknown };
+}
+
+const DAY_MS = 86_400_000;
+
+/** The next longer range to look in; null when it is a week already. */
+export function longerRange(ms: number): { readonly from: string; readonly days: 1 | 7 } | null {
+  if (ms < DAY_MS) return { from: 'now-24h', days: 1 };
+  return ms < 7 * DAY_MS ? { from: 'now-7d', days: 7 } : null;
 }
 
 /** The query without what it asks of a field, so that the values it leaves out are counted too. */
