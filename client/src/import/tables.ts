@@ -17,6 +17,7 @@ import {
   entryName,
   fit,
   gapsOf,
+  isNumbers,
   lostArgs,
   mapsColour,
   mappingsOf,
@@ -30,6 +31,7 @@ import {
   type Entry,
   type MappingList,
 } from './mappings';
+import { leftOut } from './ownSteps';
 import { flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { sameLabels } from './promShape';
 import { portable } from './regex';
@@ -705,7 +707,12 @@ export function tablePlan(
   /** The thresholds of a column's own, with the steps of the source (T28-003). */
   const ownSteps = new Map<
     Own,
-    { readonly by: Thresholds; readonly steps: readonly ColourStep[] }
+    {
+      readonly by: Thresholds;
+      readonly steps: readonly ColourStep[];
+      /** The values that they call bad and ours don't. */
+      readonly gaps: readonly Entry[];
+    }
   >();
   if (coloured.length > 0) {
     // The table's thresholds are of all its values, so only a table that colours all of them by its own has any.
@@ -735,7 +742,11 @@ export function tablePlan(
         const got = fieldThresholds(all, false);
         for (const c of got.codes) s.say(c);
         if (got.thresholds !== undefined)
-          ownSteps.set(o, { by: got.thresholds, steps: colourSteps(all) });
+          ownSteps.set(o, {
+            by: got.thresholds,
+            steps: colourSteps(all),
+            gaps: leftOut(got.codes, all, all.thresholds),
+          });
         return false;
       });
       if (unsaid.length > 0)
@@ -847,6 +858,15 @@ export function tablePlan(
     const its = ownSteps.get(own);
     return its === undefined ? {} : { thresholds: its.by };
   };
+  /** `set` with Unknown for the values that the column's own steps here leave out, after its mappings or the table's. */
+  const withGaps = (own: Own, set: FieldProps): FieldProps => {
+    const gaps = ownSteps.get(own)?.gaps ?? [];
+    if (gaps.length === 0) return set;
+    if (set.mappings === undefined)
+      return { ...set, mappings: hold([...commonMaps.filter(isNumbers), ...gaps]) };
+    held.set(set.mappings, [...(held.get(set.mappings) ?? []), ...gaps]);
+    return set;
+  };
   const setOf = (
     name: string | null,
     own: Own,
@@ -857,7 +877,7 @@ export function tablePlan(
     ...(unit === undefined ? {} : { unit }),
     ...(own.decimals === null ? {} : { decimals: own.decimals }),
     ...(own.noValue === null ? {} : { noValue: own.noValue }),
-    ...(of === null ? {} : mapsOf(own, of)),
+    ...(of === null ? {} : of === 'numbers' ? withGaps(own, mapsOf(own, of)) : mapsOf(own, of)),
     ...stepsOf(own),
   });
   /** The settings of the columns that are no value's, by their id here. */

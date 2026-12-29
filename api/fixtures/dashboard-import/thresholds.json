@@ -437,6 +437,21 @@
                     "set": {
                       "unit": {
                         "id": "seconds"
+                      },
+                      "thresholds": {
+                        "direction": "above",
+                        "steps": [
+                          {
+                            "value": 400,
+                            "state": "degraded",
+                            "label": ""
+                          },
+                          {
+                            "value": 475,
+                            "state": "failing",
+                            "label": ""
+                          }
+                        ]
                       }
                     }
                   }
@@ -760,11 +775,11 @@
       },
       "report": {
         "verdicts": {
-          "exact": 2,
-          "approximated": 3,
+          "exact": 3,
+          "approximated": 2,
           "missing": 0
         },
-        "look": 0,
+        "look": 1,
         "board": [],
         "variables": [],
         "panels": [
@@ -775,17 +790,8 @@
             "target": [
               "p1"
             ],
-            "verdict": "approximated",
+            "verdict": "exact",
             "notes": [
-              {
-                "code": "overrideValues",
-                "level": "approximated",
-                "at": "/panels/0",
-                "args": {
-                  "count": 1,
-                  "what": "thresholds of another unit"
-                }
-              },
               {
                 "code": "overrideDropped",
                 "level": "look",
@@ -794,6 +800,11 @@
                   "count": 1,
                   "what": "limits of another unit"
                 }
+              },
+              {
+                "code": "thresholdsPercent",
+                "level": "info",
+                "at": "/panels/0"
               }
             ]
           },

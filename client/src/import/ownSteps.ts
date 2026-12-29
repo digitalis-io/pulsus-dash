@@ -4,14 +4,16 @@
  * colour says so, or the panel; its steps are the last override's that has some, whatever that says of the colour. Pure.
  */
 import type { DataVisKind, FieldOverride, FieldProps } from '../api/types';
+import { AXIS_LIMIT } from '../boards/axes';
 import { PERCENT_KINDS, FIELD_KIND_PROPS } from '../boards/fields';
 import { stepsInForce, type Thresholds } from '../vis/thresholds';
-import { unitOf } from '../vis/units';
+import { panelApplies, unitOf } from '../vis/units';
 import { mayMeet, surelyCovers, type Clear } from './colours';
 import { list, number, own, text, type Rec } from './json';
 import { ANY_STEPS, troubleIn, type Entry, type Judges } from './mappings';
 import type { NoteCode } from './report';
 import { colourSteps, fieldThresholds, isTrouble, type ColourStep } from './thresholds';
+import { importUnit } from './units';
 
 /** The kinds that the source colours by thresholds where the file says nothing. */
 const JUDGED: readonly DataVisKind[] = ['stat', 'gauge', 'bargauge'];
@@ -47,7 +49,7 @@ export interface OwnSteps {
   /** The steps of its fields in the source. */
   readonly steps: readonly ColourStep[];
   readonly codes: readonly NoteCode[];
-  /** Of thresholds that aren't ours: the values that they may call bad. */
+  /** Of thresholds that aren't ours, or in part: the values that they may call bad. */
   readonly gaps: readonly Entry[];
   /** `gaps` are of every field. */
   readonly ofAll?: true;
@@ -111,13 +113,46 @@ function limitsOf(
 function troubles(all: Rec, t: unknown, known: boolean): readonly Entry[] {
   const steps = colourSteps({ ...all, thresholds: t });
   if (steps.length > 0 && (known || text(t, 'mode') !== 'percentage')) return troubleIn(steps);
-  return list(t, 'steps').some((s) => isTrouble(text(s, 'color'))) ? [ANY_STEPS] : [];
+  // Wherever they are: one that the next step covers is nowhere.
+  const some = colourSteps({ thresholds: { steps: list(t, 'steps') } });
+  return some.some((s) => isTrouble(s.colour)) ? [ANY_STEPS] : [];
 }
 
-/** Whether `props` set limits that are no pair, of which only one is kept. */
+/**
+ * What the thresholds `t` of a field with the settings `all` call bad and ours, which gave the notes `codes`, may leave
+ * out: ours have one direction.
+ */
+export const leftOut = (
+  codes: readonly NoteCode[],
+  all: Rec,
+  t: unknown,
+  known = true,
+): readonly Entry[] => (codes.includes('thresholdsMixed') ? troubles(all, t, known) : []);
+
+/** Whether `props` set limits that aren't all kept: no pair, or one that a board can't have. */
 function crossed(props: readonly unknown[]): boolean {
   const [min, max] = (['min', 'max'] as const).map((id) => number({ v: last(props, id) }, 'v'));
+  if ([min, max].some((v) => v != null && Math.abs(v) > AXIS_LIMIT)) return true;
   return min != null && max != null && min >= max;
+}
+
+/**
+ * Whether a percent of the fields of `m` is of the same limits here. In the source the panel's are of a field in any
+ * unit; here they aren't about a dial or a bar in another one than the panel's, which then needs both of its own. Every
+ * override that may be of the fields counts, whichever sets the unit.
+ */
+function sameLimits(xs: readonly Source[], m: Clear, d: Rec): boolean {
+  const panel = importUnit(text(d, 'unit')).unit;
+  const apart = (id: unknown): boolean => {
+    const mine = typeof id === 'string' ? importUnit(id).unit : undefined;
+    return mine !== undefined && !panelApplies(panel, mine);
+  };
+  const { all, sure } = limitsOf(xs, m, {});
+  if (sure)
+    return !apart(all['unit']) || (number(all, 'min') !== null && number(all, 'max') !== null);
+  return !xs.some(
+    (x) => x.match !== 'elsewhere' && mayMeet(x.match, m) && apart(last(x.props, 'unit')),
+  );
 }
 
 /** The most overrides of which each is compared with every other. A panel has room for 32. */
@@ -149,7 +184,7 @@ export function overrideSteps(
   const colours: { readonly match: Clear; readonly is: boolean }[] = [];
   const steps: { readonly match: Clear; readonly is: unknown }[] = [];
   const panels = own(d, 'thresholds');
-  const shares = text(panels, 'mode') === 'percentage' && colouring.thresholds?.mode !== 'percent';
+  const shares = text(panels, 'mode') === 'percentage';
   /** Whose thresholds are their own here so far. */
   const given: Clear[] = [];
   const painted = xs.map(
@@ -165,22 +200,27 @@ export function overrideSteps(
     const on = settled(colours, match, judged);
     // It says nothing new of a state: the thresholds of before are in force, or none are.
     const its = mine ? last(props, 'thresholds') : settled(steps, match, panels);
-    // But the panel's percents are values of its own limits where they can't stay percents.
+    const same = kind === 'stat' || sameLimits(xs, match, d);
+    // But the panel's percents are values of its own limits where they can't stay percents. The limits of an override
+    // that nobody can place are nowhere here.
     const moved =
       !mine &&
       shares &&
       on !== false &&
       (its === null || its === panels) &&
-      LIMITS.some((id) => has(props, id));
+      LIMITS.some((id) => has(props, id)) &&
+      (colouring.thresholds?.mode !== 'percent' ||
+        !same ||
+        (match === null && (has(props, 'min') || has(props, 'max'))));
     if (!mine && !moved && (!colour || on === false || before === true)) return undefined;
     const { all, sure: known } = limitsOf(xs, match, d);
-    // Percents stay ones where ours are of the same limits, which the panel's aren't for a dial in another unit.
+    // Percents stay ones where ours are of the same limits.
     const percent =
       PERCENT_KINDS.includes(kind) &&
       !xs.some((x) => x.match !== 'elsewhere' && mayMeet(x.match, match) && crossed(x.props)) &&
       limits.min === (number(d, 'min') ?? undefined) &&
       limits.max === (number(d, 'max') ?? undefined) &&
-      (kind === 'stat' || !has(props, 'unit') || (has(props, 'min') && has(props, 'max')));
+      same;
     const later = painted.some(
       (p, k) => p && k > i && mayMeet((xs[k]?.match ?? null) as Clear, match),
     );
@@ -195,7 +235,7 @@ export function overrideSteps(
         thresholds: got.thresholds,
         steps: colourSteps({ ...all, thresholds: its }),
         codes: got.codes,
-        gaps: [],
+        gaps: leftOut(got.codes, all, its, known),
         lost: false,
       };
     }
@@ -219,24 +259,37 @@ export function overrideSteps(
 
 /** The most overrides of one field whose every combination is looked at. */
 const MAX_TOGETHER = 5;
+/** The settings that say what judges a field. */
+const JUDGING = ['unit', 'min', 'max', 'thresholds'] as const;
 
-/** What the fields of the override at `i` can have together: its settings with those of any others that may be of them. */
-function together(overrides: readonly FieldOverride[], i: number): readonly FieldProps[] {
+/**
+ * What the fields of the override at `i` can have together: its settings with those of any others that may be of them
+ * and say what judges them; `all`: those are all that they can have.
+ */
+function together(
+  overrides: readonly FieldOverride[],
+  i: number,
+): { readonly sets: readonly FieldProps[]; readonly all: boolean } {
   const others = overrides.flatMap((o, k) =>
-    k !== i && mayMeet(o.match, overrides[i]?.match ?? null) ? [k] : [],
+    k !== i &&
+    JUDGING.some((id) => o.set[id] !== undefined) &&
+    mayMeet(o.match, overrides[i]?.match ?? null)
+      ? [k]
+      : [],
   );
-  const picks: (readonly number[])[] =
-    others.length <= MAX_TOGETHER
-      ? Array.from({ length: 2 ** others.length }, (_, bits) =>
-          others.filter((_k, b) => ((bits >> b) & 1) === 1),
-        )
-      : [[], others, ...others.map((k) => [k])];
-  return picks.map((ks) =>
+  const all = others.length <= MAX_TOGETHER;
+  const picks: (readonly number[])[] = all
+    ? Array.from({ length: 2 ** others.length }, (_, bits) =>
+        others.filter((_k, b) => ((bits >> b) & 1) === 1),
+      )
+    : [[], others, ...others.map((k) => [k])];
+  const sets = picks.map((ks) =>
     overrides.reduce<FieldProps>(
-      (all, o, k) => (k === i || ks.includes(k) ? { ...all, ...o.set } : all),
+      (set, o, k) => (k === i || ks.includes(k) ? { ...set, ...o.set } : set),
       {},
     ),
   );
+  return { sets, all };
 }
 
 /** What may judge the fields of the panel's list of mappings, and of each override's in `overrides` (`paintMappings`). */
@@ -244,6 +297,8 @@ export function judgesOfLists(
   vis: Parameters<typeof stepsInForce>[0],
   overrides: readonly FieldOverride[],
   panels: readonly ColourStep[],
+  /** The panel's steps are percents in the source. */
+  shares: boolean,
   stepsOf: (set: FieldProps) => readonly ColourStep[],
 ): readonly Judges[] {
   const inForce = ({ unit, min, max, thresholds }: FieldProps): Thresholds | null =>
@@ -260,19 +315,27 @@ export function judgesOfLists(
   const other = (set: FieldProps): boolean =>
     set.thresholds !== undefined ||
     (vis.thresholds !== undefined && [set.unit, set.min, set.max].some((x) => x !== undefined));
-  const judges = (sets: readonly FieldProps[]): Judges => ({
+  // Of values the last of a field's thresholds is in force, which is one of the single ones. A percent is of what
+  // several can say together.
+  const percents =
+    shares ||
+    vis.thresholds?.mode !== undefined ||
+    overrides.some((o) => o.set.thresholds?.mode !== undefined);
+  const judges = (sets: readonly FieldProps[], all: boolean): Judges => ({
     thresholds: distinct(sets.flatMap((x) => inForce(x) ?? [])),
     steps: distinct(sets.map((x) => (other(x) ? stepsOf(x) : panels))),
+    ...(all || !percents ? {} : { others: true as const }),
   });
+  const each = overrides.map((_o, i) => together(overrides, i));
+  const theirs = each.filter((_x, i) => overrides[i]?.set.mappings === undefined);
   return [
-    judges([
-      {},
-      ...overrides.flatMap((o, i) =>
-        o.set.mappings === undefined
-          ? together(overrides, i).filter((x) => x.mappings === undefined && other(x))
-          : [],
-      ),
-    ]),
-    ...overrides.map((_o, i) => judges(together(overrides, i))),
+    judges(
+      [
+        {},
+        ...theirs.flatMap(({ sets }) => sets.filter((x) => x.mappings === undefined && other(x))),
+      ],
+      theirs.every((x) => x.all),
+    ),
+    ...each.map(({ sets, all }) => judges(sets, all)),
   ];
 }

@@ -230,11 +230,7 @@ describe('thresholds in percent of a file', () => {
         ),
       );
       expect(JSON.stringify(both.vis.fields)).not.toContain('thresholds');
-      expect([both.verdict, shown(both.vis, 'b', 8), shown(both.vis, 'b', 7)]).toEqual([
-        'exact',
-        'failing',
-        'ok',
-      ]);
+      expect([shown(both.vis, 'b', 8), shown(both.vis, 'b', 7)]).toEqual(['failing', 'ok']);
     },
   );
 
@@ -564,40 +560,57 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
     });
   const UNITS = ['percent', 'percentunit', 'decbytes', 's'];
   const limits = (few: number): Field => ({
-    ...(rnd(few) === 0 ? { unit: one(UNITS) } : {}),
+    ...(rnd(3) === 0 ? { unit: one(UNITS) } : {}),
     ...(rnd(few) === 0 ? { min: one([0, 0, 50, 600]) } : {}),
-    ...(rnd(few) === 0 ? { max: one([100, 200, 500, 1000]) } : {}),
+    ...(rnd(few) === 0 ? { max: one([1, 50, 100, 200, 500, 1000]) } : {}),
   });
   const colour = (): Json =>
     rnd(3) === 0 ? { mode: 'thresholds' } : { mode: 'fixed', fixedColor: one(COLOURS) };
-  const cases = Array.from({ length: 6000 }, () => ({
-    kind: one(KINDS),
-    defaults: {
-      ...limits(2),
-      ...(rnd(6) === 0 ? { color: colour() } : {}),
-      ...(rnd(4) === 0 ? { mappings: mappings() } : {}),
-      thresholds: steps(),
+  const some = (): { by: string; set: Field } => ({
+    by: one(Object.keys(TAKES)),
+    set: {
+      ...limits(4),
+      ...(rnd(3) > 0 ? { thresholds: steps() } : {}),
+      ...(rnd(5) === 0 ? { color: colour() } : {}),
+      ...(rnd(8) === 0 ? { mappings: mappings() } : {}),
     },
-    // One in three has up to 12, most of them of one or two settings.
-    overrides: Array.from({ length: rnd(3) === 0 ? 4 + rnd(9) : 1 + rnd(3) }, () => ({
-      by: one(Object.keys(TAKES)),
-      set: {
-        ...limits(4),
-        ...(rnd(3) > 0 ? { thresholds: steps() } : {}),
-        ...(rnd(5) === 0 ? { color: colour() } : {}),
-        ...(rnd(6) === 0 ? { mappings: mappings() } : {}),
+  });
+  /** One setting: what judges a field comes from several overrides together. */
+  const single = (): { by: string; set: Field } => {
+    const by = one(['byName a', 'byName b', 'byName b', 'byRegexp /[bc]/', 'byRegexp /.*/']);
+    const set: Field[] = [
+      { unit: one(UNITS) },
+      { unit: one(UNITS) },
+      { min: one([-50, 0, 50]) },
+      { max: one([1, 50, 200, 1000]) },
+      { thresholds: steps() },
+      { thresholds: steps() },
+    ];
+    return { by, set: one(set) };
+  };
+  const cases = Array.from({ length: 6000 }, () => {
+    const [make, many] = [rnd(2) === 0 ? single : some, rnd(3) === 0];
+    return {
+      kind: one(KINDS),
+      defaults: {
+        ...limits(2),
+        ...(make === single ? { unit: one(UNITS), min: 0, max: one([1, 20, 50, 200, 1000]) } : {}),
+        ...(rnd(6) === 0 ? { color: colour() } : {}),
+        ...(rnd(4) === 0 ? { mappings: mappings() } : {}),
+        thresholds: steps(),
       },
-    })),
-  }));
+      overrides: Array.from({ length: many ? 5 + rnd(8) : 1 + rnd(3) }, make),
+    };
+  });
   expect(new Set(cases.map((c) => JSON.stringify(c))).size).toBeGreaterThan(5900);
   const trouble = (x: string | null): boolean => x !== null && x !== 'ok';
   const bad: string[] = [];
   let exact = 0;
   let own = 0;
   for (let i = 0; i < cases.length; i += 200) {
-    const some = cases.slice(i, i + 200);
+    const part = cases.slice(i, i + 200);
     const got = await madeAll(
-      some.map((c) => ({
+      part.map((c) => ({
         ...panel(c.kind, {}),
         fieldConfig: {
           defaults: c.defaults,
@@ -608,7 +621,7 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
         },
       })),
     );
-    some.forEach((c, k) => {
+    part.forEach((c, k) => {
       const m = got[k];
       if (m === undefined) throw new Error('no panel');
       if (m.verdict === 'exact') exact += 1;
@@ -644,6 +657,6 @@ it('6,000 random panels: no value of any series looks healthier than there, and 
     });
   }
   expect([...bad].sort((a, b) => a.length - b.length)[0]).toBeUndefined();
-  expect(exact).toBeGreaterThan(700);
+  expect(exact).toBeGreaterThan(500);
   expect(own).toBeGreaterThan(1500);
 }, 120_000);

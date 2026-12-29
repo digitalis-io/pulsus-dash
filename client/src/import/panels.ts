@@ -1439,7 +1439,8 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       ({ set }) =>
         (coloured || as === 'line') &&
         set.thresholds === undefined &&
-        (set.min !== undefined || set.max !== undefined) &&
+        // A unit alone can take a stat's limits away; of a dial it is said below.
+        (set.min !== undefined || set.max !== undefined || (as === 'stat' && percent)) &&
         (!percent || crossed(set)),
     );
     if (
@@ -1456,7 +1457,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     const apart = (field.vis.fields?.overrides ?? []).filter(
       (o) => tiles && o.set.unit !== undefined && !panelApplies(field.vis.unit, o.set.unit),
     );
-    // Percents are of its own limits, if it has both.
+    // Percents are of its own limits, if it has both; else values of the panel's are its own.
     const unjudged = apart.filter(
       ({ set }) =>
         set.thresholds === undefined &&
