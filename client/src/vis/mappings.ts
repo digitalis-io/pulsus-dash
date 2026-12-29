@@ -9,17 +9,32 @@
 import type { FieldMapping } from '../engine/api';
 
 /** Whether a finite `v` is what a `value` or a `range` says; a text and a pattern take no number. */
-function takes({ kind, value, gt, gte, lt, lte }: FieldMapping['match'], v: number): boolean {
-  return kind === 'range'
-    ? !(v <= (gt ?? -Infinity) || v < (gte ?? v) || v >= (lt ?? Infinity) || v > (lte ?? v))
-    : kind === 'value' && v === value;
+function takes(m: FieldMapping['match'], v: number): boolean {
+  if (m.kind === 'value') return v === m.value;
+  // A bound that isn't there is undefined, and no number compares with it.
+  return (
+    m.kind === 'range' &&
+    !(
+      v <= (m.gt as number) ||
+      v < (m.gte as number) ||
+      v >= (m.lt as number) ||
+      v > (m.lte as number)
+    )
+  );
+}
+
+/** The place in `m` of the first that takes `v`; −1 for none. A loop: a table asks for every one of its cells. */
+export function mappingAt(v: number, m: readonly FieldMapping[]): number {
+  if (Number.isFinite(v))
+    for (let i = 0; i < m.length; i++) {
+      const x = m[i];
+      if (x !== undefined && takes(x.match, v)) return i;
+    }
+  return -1;
 }
 
 /** The first of `m` that takes `v`; null for none. */
-export function mappingOf(
+export const mappingOf = (
   v: number | null,
   m: readonly FieldMapping[] | undefined,
-): FieldMapping | null {
-  if (m === undefined || v === null || !Number.isFinite(v)) return null;
-  return m.find((x) => takes(x.match, v)) ?? null;
-}
+): FieldMapping | null => (m === undefined || v === null ? null : (m[mappingAt(v, m)] ?? null));

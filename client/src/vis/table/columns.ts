@@ -8,7 +8,7 @@ import type { QueryRef } from '../../boards/panelQueries';
 import { seriesName } from '../../data/frames';
 import type { FieldMapping } from '../../engine/api';
 import { fieldFormatOf, resolveFields, type FieldInfo } from '../fields';
-import { mappingOf } from '../mappings';
+import { mappingAt } from '../mappings';
 import { lookOf } from '../mappedLooks';
 import {
   lookCode,
@@ -58,6 +58,28 @@ type Mapped = Pick<TableModel, 'states' | 'looks' | 'texts' | 'coverage'>;
 /** The latest cells of a model's rows: the same ones while the mappings are, so that the table worker keeps its model. */
 const mappedCells = new WeakMap<TableModel, { readonly key: string; readonly cells: Mapped }>();
 
+/** The states' codes, and one more for none. */
+const STATE_CODES = 6;
+
+/** By a text's code, where a cell of the column has it, the place in `list` of the mapping that takes it. */
+function textsOf(
+  m: TableModel,
+  codes: Uint32Array,
+  list: readonly FieldMapping[],
+): readonly number[] {
+  const seen = new Uint8Array(m.dict.length);
+  for (const c of codes) seen[c] = 1;
+  const used = m.dict.flatMap((text, code) => (seen[code] === 1 ? [{ text, code }] : []));
+  const out: number[] = new Array<number>(m.dict.length).fill(-1);
+  textLooks(
+    used.map((x) => x.text),
+    list,
+  ).forEach((x, i) => {
+    if (x !== null) out[used[i]?.code ?? 0] = list.indexOf(x);
+  });
+  return out;
+}
+
 /**
  * The states, colours and texts that the value mappings of `lists`, by field id, give the cells of `m` (T28-005): a
  * number by itself, a text once however many rows have it. A time is no value to map.
@@ -72,33 +94,34 @@ function mapCells(m: TableModel, lists: ReadonlyMap<string, readonly FieldMappin
   for (const [id, list] of lists) {
     const was = m.states.get(id);
     const codes = m.str.get(id);
-    const values = m.num.get(id);
-    let taken: readonly (FieldMapping | null)[] = [];
-    if (codes !== undefined) {
-      const used = [...new Set(codes)];
-      const by: (FieldMapping | null)[] = [];
-      textLooks(
-        used.map((c) => m.dict[c] ?? ''),
-        list,
-      ).forEach((x, i) => (by[used[i] ?? 0] = x));
-      taken = by;
+    const values = m.num.get(id) ?? new Float64Array(0);
+    // Each text of the column by its code: the mapping that takes it.
+    const taken = codes === undefined ? null : textsOf(m, codes, list);
+    if (taken !== null)
       texts.set(
         id,
-        by.map((x) => x?.text),
+        taken.map((i) => list[i]?.text),
       );
-    }
-    let next: Uint8Array | null = null;
+    // What each mapping makes of each state there may have been, asked once.
+    const by = list.map((x) =>
+      Array.from({ length: STATE_CODES }, (_, code) => lookOf(x, stateOfCode(code))),
+    );
+    const next = was?.slice() ?? new Uint8Array(m.n).fill(STATE_NONE);
     const look = new Uint8Array(m.n);
+    let any = false;
     for (let r = 0; r < m.n; r++) {
-      const mapping =
-        codes === undefined ? mappingOf(values?.[r] ?? NaN, list) : (taken[codes[r] ?? 0] ?? null);
-      const own = lookOf(mapping, stateOfCode(was?.[r] ?? STATE_NONE));
+      const at =
+        codes === undefined || taken === null
+          ? mappingAt(values[r] ?? NaN, list)
+          : (taken[codes[r] ?? 0] ?? -1);
+      if (at < 0) continue;
+      const own = by[at]?.[Math.min(next[r] ?? STATE_NONE, STATE_CODES - 1)] ?? null;
       if (own === null) continue;
-      next ??= was?.slice() ?? new Uint8Array(m.n).fill(STATE_NONE);
+      any = true;
       next[r] = own.state === null ? STATE_NONE : stateCode(own.state);
       look[r] = lookCode(own.colourIndex);
     }
-    if (next === null) continue;
+    if (!any) continue;
     states.set(id, next);
     looks.set(id, look);
   }

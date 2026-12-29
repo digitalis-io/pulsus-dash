@@ -8,12 +8,17 @@
 import { describe, expect, it } from 'vitest';
 import type { PanelVis } from '../api/types';
 import { steadyMs } from '../test/steady';
+import { EMPTY_COVERAGE } from '../data/frames';
 import { resolveFields, type FieldInfo } from './fields';
+import { withFormats } from './table/columns';
+import type { TableModel } from './table/model';
 
 type Override = NonNullable<NonNullable<PanelVis['fields']>['overrides']>[number];
 
 /** T28 §7: the main thread's time for one resolve, unchanged by #598. */
 const BUDGET_MS = 2;
+/** T28 §7: the mapped cells of a table of 10⁵. */
+const CELLS_MS = 4;
 describe('bench:field-resolve', () => {
   // #565: `styled` gives every third override a style per series, which merges key by key.
   it.each([
@@ -60,5 +65,40 @@ describe('bench:field-resolve', () => {
       `bench:field-resolve${styled ? ' (styles)' : ''} median ${median.toFixed(3)} ms per call`,
     );
     expect(median).toBeLessThanOrEqual(BUDGET_MS);
+  });
+
+  // #423: the numbers of one column and the texts of another, once each.
+  it('five mappings on a table of 10⁵ cells in ≤ 4 ms (median, warm)', async () => {
+    const n = 50_000;
+    const dict = Array.from({ length: 50 }, (_, i) => String(200 + i));
+    const field = (id: string, type: 'number' | 'string') =>
+      ({ id, name: id, header: id, type, unit: null, ref: null, reducer: null }) as const;
+    const base: TableModel = {
+      fields: [field('Value', 'number'), field('code', 'string')],
+      n,
+      keys: [],
+      members: [],
+      num: new Map([['Value', Float64Array.from({ length: n }, (_, i) => i % 97)]]),
+      str: new Map([['code', Uint32Array.from({ length: n }, (_, i) => i % dict.length)]]),
+      dict,
+      states: new Map(),
+      spark: null,
+      coverage: EMPTY_COVERAGE,
+    };
+    const state = (s: 'ok' | 'watch' | 'failing') => ({ role: 'state', state: s }) as const;
+    const mappings: NonNullable<Override['set']['mappings']> = [
+      { match: { kind: 'value', value: 0 }, text: 'DOWN', colour: state('failing') },
+      { match: { kind: 'range', gte: 80 }, text: 'high', colour: state('watch') },
+      { match: { kind: 'range', gt: 10, lt: 20 }, text: 'low' },
+      { match: { kind: 'regex', pattern: '2[0-3]\\d' }, text: 'OK', colour: state('ok') },
+      { match: { kind: 'text', text: '249' }, text: 'last' },
+    ];
+    const vis: PanelVis = { kind: 'table', fields: { defaults: { mappings } } };
+    // Another model each time: the cells of one are kept.
+    const run = () => withFormats({ ...base }, vis, [{ ref: 'A', rateApplied: false }]);
+    expect(run().states.size).toBe(2);
+    const median = await steadyMs(run, { budgetMs: CELLS_MS, batch: 10 });
+    console.info(`bench:field-resolve (mapped cells) median ${median.toFixed(3)} ms per table`);
+    expect(median).toBeLessThanOrEqual(CELLS_MS);
   });
 });

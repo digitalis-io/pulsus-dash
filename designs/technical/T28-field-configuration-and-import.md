@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2026-12-29 |
+| **Version** | 1.12-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
-| **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md) |
+| **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md), [ADR-0096](../adr/0096-mapped-texts-in-the-format-looks-on-the-marks.md) |
 | **Source draft** | plans (not tracked) |
 
 ## 1. Context & problem
@@ -24,8 +24,8 @@ design matches them to series.
 ## 2. Goals / non-goals
 
 **Goals.** `vis.fields` (§6); matchers by name, regex, type, query ref and reduced value; units, decimals,
-min/max, display name, colour modes and schemes, no-value text, value/range/regex/special mappings with
-text, colour and icon, data links, hide-from; the resolver in TS with its Rust mirror on one fixture
+min/max, display name, colour modes and schemes, no-value text, value, range, text and regex mappings with
+text and colour, data links, hide-from; the resolver in TS with its Rust mirror on one fixture
 corpus (T02-018, VIZ-057); the Fields editor; `importFieldConfig` with disclosed notes.
 
 **Non-goals.** Transformations (VIZ-058), repeat, tooltip options beyond hide-from, the import pipeline
@@ -119,19 +119,49 @@ alone, in its defaults too: the grounds of the others mean a warning or a failur
 A state MUST win over it, `ok` included: with thresholds every value has a state, so a tile, bar or slice shows no colour of its own, and the editor
 MUST say so at the field, as it does for a line coloured by value. The chosen colours go first, and the other series, tiles, bars and slices settle among those left (T02-005, T22-004). A settled colour is never stored, and the picker MUST show it as Automatic. The
 chart, legend, tooltip, Inspector, lanes and comparison layers MUST have the same colour. A change of kind holds back a colour that the new kind doesn't take, by its
-value too (§4.7). Only `fixed` needs a `token`: a mode without one MUST be refused for its mode alone, so that a page of this version knows a later mode by it (T11-016).
+value too (§4.7). A value mapping's colour goes before it (T28-005). Only `fixed` needs a `token`: a mode without one MUST be refused for its mode alone, so that a page of this version knows a later mode by it (T11-016).
 
 #### T28-005 — Value mappings
-**MUST** — `mappings` (≤ 32) are tried in order and the first match wins: `value` (number equal),
-`text` (string equal), `range` (`from` ≤ v < `to`; either may be null for open; `toInclusive` closes the
-top), `regex` (string fields; full match; `$1` style groups in the text), `special` (`null`, `nan`,
-`nullOrNaN`, `true`, `false`, `empty`). A result sets any of `text` (≤ 64, plain), `colour` (T21
-`MappedColour`) and `icon` (a T02-008 glyph); at least one. Mapped text replaces the formatted value on
-the stat, table cells, legend values, tooltip rows and the Inspector; a mapped colour colours the tile,
-cell or point; the raw value stays in the CSV next to the text. T21's `ValueMapping` stays valid with the
-same meaning: `{kind:'nan'}` is `special: 'nullOrNaN'`, a range keeps its half-open form, and a mapping
-that recolours missing data to a non-Unknown state is refused (T21-011). A state timeline keeps
-`options.mappings`; storing both it and `fields.defaults.mappings` is `board.fields.mappings.conflict`.
+**MUST** — `mappings` (≤ 32) are tried in order, and the first one that matches counts, whole: its text and its colour. An
+override's list replaces the one before it whole (T28-001); an empty one means none for its fields. A `match` is one of
+
+| `kind` | Takes |
+|---|---|
+| `value` | a number equal to `value`; on a table's text column also a text that is that number as people write it (`200`; not `007`, an id) |
+| `range` | a number between `gt` or `gte` and `lt` or `lte`; at least one bound |
+| `text` | on a table's text column a text equal to `text`; an empty one is an empty cell |
+| `regex` | on a table's text column a whole text, by the portable subset (T28-002) |
+
+What is compared is the number as it is, after the panel's reducer and rate, never its rounded text: a mean of 0 and 1 is neither. **A
+value that is missing, not a number or infinite MUST NOT match, on any surface**: it reads as the no-value text, which is the one home of
+that text, and has the state it has without mappings. A time column has no mappings.
+
+A mapping has a `text` (1 to 64 code points, plain), a `colour`, or both. There is no icon: a state always has its glyph (VIZ-067), a mapped
+Unknown too.
+
+- **`text`** replaces the figure and its unit wherever a value stands: tile, dial, bar, slice, table cell, legend, tooltip, Inspector,
+  accessible text. Tooltip and Inspector have the number beside it (`DOWN · 0`). A target, a pie's total, a scale and its ticks and a stacked
+  total are none of the field's values: they stay numbers. A long text is cut like a name, never to nothing, and takes no room from a number.
+  From one text to another there is no percentage: the tooltip says what it was (`was UP 1 d ago`), and a refresh MUST NOT count through the numbers between.
+- **`colour` of role `state`**: the value has that state **instead of** the one by thresholds, `ok` too: its author judged this very value.
+  It is a state as any other: the panel's chip, the order by the worst, caps, the issue counts and "Show issues only" go by it (T22-023), on a tile that
+  the panel's thresholds are not about as well.
+- **`colour` of role `series`** (0, 2, 3, 4 or 6, the ones that nobody reads as trouble, on every kind): no state, and that colour before
+  the field's own. It MUST NOT hide a state by thresholds that isn't OK. It moves no other mark's colour (ADR-0095).
+- **No colour**: state and colour as without the mapping.
+
+A line shows the texts and no colour, since a colour is its identity; a gauge and a bullet show no series colour, as they have none of their
+own. Both are kept there and not refused, so that a change of kind keeps the list whole: the one exception to "refuse, never ignore"
+(T28-008). An `auto` table cell shows a mapped state as `colorText` does, and a mapped series colour as a swatch before its text.
+A list of nothing but mappings and colours changes no unit, axis or side (ADR-0094).
+
+**A panel's own verdict** goes by the states its tiles show. One tile: its state. Several: the worst of watch, degraded and failing; else ok,
+**only if at least one has a value and every one with a value is ok**; else none, or Unknown under thresholds. A tile that the thresholds are not about
+doesn't count.
+
+A state timeline keeps `options.mappings` (T21-011) and takes no `vis.fields`, so the two never meet. It matches the same values, but
+its range is `from` ≤ v < `to`, and its `nan` names missing data, which here the no-value text does. Not taken over from other tools: groups of a
+pattern in the text (`$1`), `true` and `false` (no query answers them), an icon.
 
 #### T28-006 — Hide and display name
 **MUST** — `hideFrom` `{ legend, tooltip, chart }` booleans: `chart` removes the field's marks but keeps
@@ -149,7 +179,7 @@ scheme allowlist (`https`, `http`, or a same-origin path); anything else is not 
 shows why. Links show in a pinned tooltip and in the Inspector, after the T25 pivot chips.
 
 #### T28-008 — Validation and limits
-**MUST** — ≤ 32 overrides, each with 1 to 24 properties; ≤ 32 mappings per list; regexes compiled once
+**MUST** — ≤ 32 overrides, each with 1 to 24 properties; ≤ 32 mappings per list; what a kind can't show is refused, never ignored, but for a mapping's colour (T28-005); regexes compiled once
 per spec; an unknown property is `board.json.unknownKey`; every value obeys the rule of its owning design
 (T22, T27, this one). Go `internal/spec` and TS `boards/spec.ts` validate on the shared fixtures
 `api/fixtures/board-spec/vN-fields.json` and `invalid.json`.
@@ -171,7 +201,7 @@ After Style (T27 §4.4), same density, radii and tokens in both themes. **Defaul
 Colour (mode + scheme or token swatch picker), No value, Mappings, Links. **Overrides**: a list of compact
 cards, each "Series with [matcher ▾] [value]" with a live chip "matches N", then its properties, added from
 an "Add property" menu grouped Standard, Style, Axis, Thresholds, Mappings, Links, Hide. Mappings are a
-table (Type, Match, Text, Colour, Icon) with inline editing. Keyboard: every control in tab order;
+table (When, Show, Colour) with inline editing; until it is there, a card and the defaults say how many they have, and take them off. Keyboard: every control in tab order;
 `Alt+↑/↓` moves the focused override or mapping; `Delete` on a focused card asks once; `Enter` in the menu
 adds. Invalid values show the field message and are not applied; the preview redraws in the next frame.
 
@@ -202,7 +232,7 @@ back when the kind returns; saving drops it.
 | colour fixed / named / hex | the series token nearest in hue (OKLab, either theme), for one that is surely healthy in the source among those that don't read as trouble; the names of one token in one anchored pattern; white, grey and black: none. Several colours of a panel's file that are one of ours: the first keeps it, or of a token that reads as trouble the worst in the source, and each other takes the nearest one free, while there is one. One that means trouble in the source takes only one that reads as at least as bad and at most one step worse (a yellow: olive or ochre, never coral), any other none that reads as trouble; else, and where more overrides than fit would come of it, they share | how many colours of the source share one of ours; one without a hue; on tiles under thresholds; red, orange and yellow on a stat; an override back on thresholds, or mappings with a colour: no colour for their fields, the states lost (approximated); colours cut over 32 (approximated) |
 | colour palette-classic, thresholds, scheme gradients | `palette`, `thresholds`, nearest `scheme` | the scheme used |
 | thresholds absolute / percentage | `vis.thresholds`, by the rules below; percentage → values when min and max are known or the unit is a percent, until `mode` percent (F-2) | a colour without a state; an edge of 0; steps left out |
-| mappings value / range / regex / special | T28-005 kinds | icons without a glyph |
+| mappings value / range / regex / special | T28-005 kinds; null and NaN the no-value text | icons; groups of a pattern; `true` and `false` |
 | links | `links` (unsafe scheme dropped) | "link removed: scheme" |
 | custom.* (time series style) | T27 keys (T27 §4.5) | — |
 | custom.* of one series (line) | the override's `style` (v34) by the same mapping, a default written out; a group of its own where the source stacks apart: another draw style or shape, or below zero in percent | what v34 has no key for; into or out of a percent stack; a threshold below zero beside a mirrored series |
@@ -305,7 +335,8 @@ columns the date units (T28-003). **v39** (#565 part C) gives
 `gauge`, `bullet` and `bargauge` a stat's properties, and `barchart` and `pie` `defaults` `{ decimals, noValue }` and `set`
 `{ decimals, noValue, displayName }`. Which kind takes which property is one table on each side, `FIELD_KIND_PROPS`
 and Go `fieldKindProps`. **v42** (#888 part D4) gives the `set` of a `line`, `stat`, `bargauge`, `barchart` and `pie`, and a stat's `defaults`, `colour` `{ mode: 'fixed', token }`
-(T28-004; rule `board.fields.colour.invalid`). Later parts add their keys (F-2 `Thresholds.mode`), each a version.
+(T28-004; rule `board.fields.colour.invalid`). **v43** (#423) gives `defaults` and `set` of every kind that takes fields
+`mappings` (T28-005). Later parts add their keys (F-2 `Thresholds.mode`), each a version.
 
 **Kinds without fields.** The other data kinds take no `vis.fields`. They MUST refuse it, as the widgets do
 (`board.json.unknownKey`), and MUST NOT ignore it: the editor offers no Overrides section there, and a change of kind to one
@@ -345,8 +376,10 @@ Rules, after `vis.options`:
 | a regex that fails either engine, or > 200 chars | `…/match/pattern` | `board.fields.regex.invalid` |
 | decimals not an integer 0–10; min ≥ max; \|v\| > 1e15 | the member | `board.fields.<key>.invalid` |
 | a token or scheme outside the lists | `…/colour` | `board.fields.colour.invalid` |
-| > 32 mappings; a range with from ≥ to; a result with no text, colour or icon; text > 64 | `…/mappings/<i>` | `board.fields.mappings.invalid` |
-| `options.mappings` and `fields.defaults.mappings` on one panel | `…/fields/defaults/mappings` | `board.fields.mappings.conflict` |
+| > 32 mappings | `…/mappings` | `board.fields.mappings.count` |
+| a match whose `kind` is unlisted, its member absent or another kind's there; a range with no bound, two for one side or low ≥ high; \|v\| > 1e15; a pattern outside the subset; a match text > 256 | `…/mappings/<i>/match` | `board.fields.mappings.invalid` |
+| a text that is empty, blank or > 64 | `…/mappings/<i>/text` | the same |
+| a colour's role, state or index unlisted, or a member of the other role; neither text nor colour | `…/mappings/<i>/colour` | the same |
 | > 8 links; a url > 2 048 or with a refused scheme after removing templates | `…/links/<i>` | `board.fields.links.invalid` |
 | percent thresholds with a step outside 0–100 | `…/thresholds/steps/<i>/value` | `board.thresholds.value.invalid` |
 
@@ -376,8 +409,8 @@ draw is a defect (T27-010).
 |---|---|---|
 | F1 | `vis/fields.test.ts` (`unit:field-config`) | Precedence: `vis.unit` bytes, override name `rx` unit bits → `rx` bits, others bytes; two overrides on one field: the later wins per property, `style` merges per key; regex `^p9[59]$` matches `p95`, `p99`, not `p950`; query `B`; type `string`; value `last gt 90` flips when the last value drops to 80 in the next run |
 | F2 | same | Decimals 2: 1 234 → `1.23k`, 0.5 → `0.50`, a zero time `0.00 s`; noValue "n/a" on an all-NaN stat; min/max of two fields on one axis → least and greatest (a hidden field's included) |
-| F3 | `vis/mappings.test.ts` (`unit:value-mappings`) | First match wins; range [0,10) excludes 10, `toInclusive` includes it; open ranges; regex `^(\w+)-\d+$` → `$1`; specials null, NaN, true, false, empty; a T21 `{kind:'nan'}` mapping behaves as before (F7 of T21) |
-| F4 | `golden:field-mappings`, `golden:greyscale` | A stat grid and a table with value, range and special mappings in both themes; a mapped state keeps its glyph |
+| F3 | `vis/mappings.test.ts` (`unit:value-mappings`) | First match wins, whole; `gte 0, lt 10` excludes 10, `lte` includes it; open ranges; null, NaN and ±∞ match nothing; 0.5 is neither 0 nor 1; every state and a series colour over every state by thresholds; texts by value, text, pattern and empty, once each (`vis/table/textMappings.test.ts`); on panels one text on every surface, states that count, the verdict (`boards/mappedPanels.test.tsx`) |
+| F4 | `golden:field-mappings`, `golden:greyscale` | A stat grid, a gauge, a bar gauge and a table with mappings in both themes; a mapped state keeps its glyph; `e2e:field-mappings` |
 | F5 | `fields.parity` (`unit:field-format-parity`) | `api/fixtures/field-config/*.json`: TS `formatField` = Rust `dash-fieldcfg` byte for byte |
 | F6 | `boards/spec.test.ts` + Go (`unit:board-spec-fields`) | `vN-fields.json` round-trips with one hash; every §6 row; the previous version upcasts unchanged |
 | F7 | `import/fieldConfig.test.ts` (`unit:import-fields`) | The import corpus fixture: every §4.3 row converts and its note is listed in order; `#73BF69` → `ok` with a note; a `javascript:` link removed with a note; T21's `import-null-mapping.json` keeps its text and Unknown |
@@ -396,7 +429,7 @@ Filed with this design, in build order:
 | F-1b (#565) | Part B: a line's override `style` drawn per series by every renderer, board spec v34 (ADR-0090). Part C: gauge, bullet, bar gauge, bar chart and pie, v39. Part D was the table's columns, F-1d; the remaining kinds take no fields (§6) | F-1 | VIZ-140, VIZ-057 | F1, F6 |
 | F-1d (#888) | A table's columns: name, unit, dates, decimals, no-value text, board spec v36; set from the column's header, the Columns list and the Overrides section (it was part D of F-1b) | F-1c | VIZ-140, VIZ-144, VIZ-057, VIZ-060 | F1, F6, F7, `e2e:table-columns` |
 | F-2 (#422) | Colour modes and schemes; percent and per-field thresholds | F-1 | VIZ-057, VIZ-067 | F1, F4 |
-| F-3 (#423) | Value and range mappings with text, colour and icon; no-value text | F-1 | VIZ-141 | F3, F4, F5 |
+| F-3 (#423) | Value, range, text and regex mappings with text and colour, board spec v43 (ADR-0096); then their editor, then the import | F-1 | VIZ-141 | F3, F4, F5, F6 |
 | F-4 (#425) | Value matcher and hide-from | F-1 | VIZ-140 | F1 |
 | F-5 (#426) | Data links | F-1 | VIZ-143 | F8 |
 | F-6 (#427) | Panel editor Fields section, complete (colour, mappings, links, `Alt+↑/↓`) | F-1c (grows with each) | VIZ-144 | F9 |
@@ -428,4 +461,5 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.8-rc | 2026-12-28 | #888 part D1: §4.3 the style of single series |
 | 1.9-rc | 2026-12-28 | #888 part D4: T28-004 `fixed` with the series tokens alone, a state wins; §4.2 the swatches, in the editor and in the legend; §4.3 colours by hue; §6 v42, the field-colour version; #422 keeps schemes, thresholds and percent |
 | 1.10-rc | 2026-12-28 | #423 part A: §4.3 a stat with one step, and percent steps as a person writes them |
+| 1.12-rc | 2026-12-29 | #423 part B1: T28-005 rewritten: kinds of match, what is never matched, what wins over what, the panel's verdict, the exception to "refuse, never ignore"; no icon, pattern groups, true or false; the conflict row goes; §6 v43 and its rules; §10 F3, F4; ADR-0096 |
 | 1.11-rc | 2026-12-29 | #888: T28-004 the others settle round a chosen colour; §4.3 colours of a file that are one of ours are told apart (ADR-0095) |
