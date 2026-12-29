@@ -63,8 +63,10 @@ import styles from './Board.module.css';
  * The grid's content width (#649): measured in a layout effect before the grid mounts, so the
  * panels mount at their own widths in the same synchronous re-render, not at a default width a
  * frame earlier (none plans a query for a width it is about to lose); a `ResizeObserver` follows.
+ * Measured again as the window becomes a phone's or stops being one: the observer's report comes a
+ * frame after the new layout, which would be painted at the old width.
  */
-function useGridWidth() {
+function useGridWidth(phone: boolean) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -80,7 +82,7 @@ function useGridWidth() {
     return () => {
       ro.disconnect();
     };
-  }, []);
+  }, [phone]);
   return { width: width ?? 0, containerRef, mounted: width !== null };
 }
 
@@ -231,7 +233,7 @@ export function BoardGrid({
   const live = edit && !readOnly && !phone;
   const placed = useMemo(() => (phone ? phoneLayout(panels) : panels), [phone, panels]);
   useDraggableStyleElement(edit);
-  const { width, containerRef, mounted: measured } = useGridWidth();
+  const { width, containerRef, mounted: measured } = useGridWidth(phone);
   // #652: what the first render shows, read in the same layout pass as the width; the panels a
   // placeholder has rendered since (kept across a refused drop's fresh grid); the near observer.
   const [first, setFirst] = useState<FirstView | null>(null);

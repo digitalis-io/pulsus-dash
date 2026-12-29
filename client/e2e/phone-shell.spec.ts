@@ -312,6 +312,21 @@ test.describe('e2e:phone-board (fake)', () => {
     };
     expect(now.version).toBe(1);
     expect(now.spec.panels.map((x) => x.grid)).toEqual(spec.panels.map((x) => x.grid));
+    // Turned back, no frame has a panel of the screen's old width.
+    await page.evaluate(() => {
+      const wide: number[] = [];
+      Object.assign(window, { wide });
+      const look = (): void => {
+        const w = document.documentElement;
+        if (w.scrollWidth > w.clientWidth) wide.push(w.scrollWidth);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(async () => (await lie(page)).map((r) => r.title)).toEqual(titles);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as unknown as { wide: number[] }).wide)).toEqual([]);
   });
 
   test('the editor at 360 px: a label is never wider than its button', async ({
