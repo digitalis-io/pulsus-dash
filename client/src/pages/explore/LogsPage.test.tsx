@@ -138,7 +138,7 @@ describe('unit:logs-page', () => {
     await waitFor(() => {
       expect(lines()).toEqual(['line 0', 'line 1', 'line 2']);
     });
-    expect(screen.getByText('Log lines · newest first')).toBeInTheDocument();
+    expect(screen.getByText('3 loaded · newest first')).toBeInTheDocument();
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);
     });

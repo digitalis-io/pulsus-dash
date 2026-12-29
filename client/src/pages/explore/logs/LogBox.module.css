@@ -60,7 +60,7 @@
 
 .search {
   flex: 1;
-  min-width: calc(var(--space-16) * 3);
+  min-width: min(calc(var(--space-16) * 3), 100%);
 }
 
 .input {
@@ -311,12 +311,16 @@ button.chipWords:hover {
   display: none;
 }
 
-.notice {
+.notices > p {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
   margin: 0;
+}
+
+.notices > button {
+  align-self: flex-start;
 }
 
 .notice > span:first-child {

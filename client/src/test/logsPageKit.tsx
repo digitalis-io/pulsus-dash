@@ -9,6 +9,14 @@ import type { QueryClient } from '@tanstack/react-query';
 import { expect } from 'vitest';
 import type { ReactNode } from 'react';
 import { StubApi } from '../api/StubApi';
+import type {
+  LogField,
+  LogFieldsApi,
+  LogFieldsRequest,
+  LogFieldsResult,
+  LogFieldValuesRequest,
+  LogFieldValuesResult,
+} from '../api/logFields';
 import type { LogsRequest, VolumeRequest } from '../api/types';
 import type { Completeness, LogsResult, VolumeResult } from '../data/decode';
 import type { SeriesFrame } from '../data/frames';
@@ -50,6 +58,8 @@ export interface ScriptedLogsPageApi {
   readonly api: StubApi;
   readonly logs: Deferred<LogsRequest, LogsResult>[];
   readonly volume: Deferred<VolumeRequest, VolumeResult>[];
+  readonly fields: Deferred<LogFieldsRequest, LogFieldsResult>[];
+  readonly values: Deferred<LogFieldValuesRequest, LogFieldValuesResult>[];
 }
 
 function deferredCall<R, T>(
@@ -102,7 +112,14 @@ export function scriptedLogsPageApi(): ScriptedLogsPageApi {
   const volume: Deferred<VolumeRequest, VolumeResult>[] = [];
   api.queryLogs = (tenant, req, signal) => deferredCall(logs, tenant, req, signal);
   api.queryVolume = (tenant, req, signal) => deferredCall(volume, tenant, req, signal);
-  return { api, logs, volume };
+  const fields: Deferred<LogFieldsRequest, LogFieldsResult>[] = [];
+  const values: Deferred<LogFieldValuesRequest, LogFieldValuesResult>[] = [];
+  const routes: LogFieldsApi = {
+    fields: (tenant, req, signal) => deferredCall(fields, tenant, req, signal),
+    values: (tenant, req, signal) => deferredCall(values, tenant, req, signal),
+  };
+  api.logFields = () => Promise.resolve(routes);
+  return { api, logs, volume, fields, values };
 }
 
 /** Installs the log stream's jsdom layout (`fakeLayout`); returns the restore function. */
@@ -280,4 +297,49 @@ export function listItems(): HTMLElement[] {
 
 export function alertText(): string | null {
   return screen.queryByRole('alert')?.textContent ?? null;
+}
+
+/** A field with `values` as `[value, lines]`. */
+export const logField = (
+  name: string,
+  source: LogField['source'],
+  values: readonly (readonly [string, number])[],
+  o: Partial<LogField> = {},
+): LogField => ({
+  name,
+  source,
+  parsers: source === 'line' ? ['json'] : [],
+  type: 'string',
+  lines: 1000,
+  distinct: values.length,
+  values: values.map(([value, lines]) => ({ value, lines })),
+  ...o,
+});
+
+/** 1,000 of 5,000 lines: the level in metadata, a status and an id in the line. */
+export function fieldsAnswer(o: Partial<LogFieldsResult> = {}): LogFieldsResult {
+  return {
+    sample: { lines: 1000, total: 5000, exact: false, reads: 4, missed: 0, partial: 0 },
+    level: { field: 'detected_level', source: 'metadata', parsers: [], lines: 1000 },
+    fields: [
+      logField(
+        'status',
+        'line',
+        [
+          ['200', 800],
+          ['502', 200],
+        ],
+        { type: 'int', path: ['status'] },
+      ),
+      logField('detected_level', 'metadata', [
+        ['info', 900],
+        ['error', 100],
+      ]),
+      logField('took', 'line', [], { type: 'int', distinct: 300, min: 1, max: 900 }),
+      logField('request_id', 'line', [], { distinct: 1000 }),
+      logField('rare', 'line', [['x', 3]], { lines: 3 }),
+    ],
+    moreFields: false,
+    ...o,
+  };
 }

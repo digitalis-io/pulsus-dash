@@ -169,10 +169,6 @@ button.level:focus-visible {
   opacity: 0.55;
 }
 
-.fieldsButton {
-  align-self: flex-start;
-}
-
 .srOnly {
   position: absolute;
   width: var(--border-hairline);

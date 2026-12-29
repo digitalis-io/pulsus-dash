@@ -38,6 +38,8 @@ export interface LogsVolume {
   readonly settled: boolean;
   /** Cancels the key's request in flight, then fetches again. */
   rerun(): void;
+  /** Cancels the key's request in flight; `enabled` says whether there is another. */
+  stop(): void;
 }
 
 function isAbort(e: unknown): boolean {
@@ -118,6 +120,10 @@ export function useLogsVolume(a: {
     void queryClient.cancelQueries({ queryKey: key, exact: true }).then(() => refetch());
   }, [queryClient, key, refetch]);
 
+  const stop = useCallback(() => {
+    void queryClient.cancelQueries({ queryKey: key, exact: true });
+  }, [queryClient, key]);
+
   const [last, setLast] = useState<Last | null>(null);
   const data = query.data;
   // Kept while rendering (not in an effect): the last success of this key that is not a placeholder.
@@ -137,7 +143,7 @@ export function useLogsVolume(a: {
   const settled = useAnswers(shown, own, question) && !query.isError;
 
   return useMemo(
-    () => ({ shown, error, fetching: query.isFetching, settled, rerun }),
-    [shown, error, query.isFetching, settled, rerun],
+    () => ({ shown, error, fetching: query.isFetching, settled, rerun, stop }),
+    [shown, error, query.isFetching, settled, rerun, stop],
   );
 }

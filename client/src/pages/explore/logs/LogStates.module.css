@@ -196,7 +196,7 @@
   background: var(--segment-track);
 }
 
-:global(:where(:root[data-motion='full'])) .lines,
+:global(:where(:root[data-motion='full'])) .lines i,
 :global(:where(:root[data-motion='full'])) .grid[data-skeleton] {
   animation: breathe calc(var(--motion-standard) * 6) var(--motion-easing-smooth) infinite alternate;
 }

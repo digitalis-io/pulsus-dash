@@ -28,6 +28,10 @@ export interface LogQueryBarProps {
   readonly notices: readonly Notice[];
   /** Puts a name in place of the one that was typed. */
   readonly onNear: (typed: string, name: string) => void;
+  /** More beside Undo. */
+  readonly tools: ReactNode;
+  /** Little room: actions are icons. */
+  readonly narrow: boolean;
   /** Null: nothing to undo. */
   readonly onUndo: (() => void) | null;
   /** Create alert (#528 §3.5): opens a new rule with this query; null hides it. */
@@ -91,7 +95,16 @@ export function LogQueryBar({
               {tl('text.undo')}
             </Button>
           )}
-          {p.onCreateAlert !== null && (
+          {p.tools}
+          {p.onCreateAlert !== null && p.narrow && (
+            <IconButton
+              icon="bell"
+              aria-label={t('explore.createAlert')}
+              isDisabled={p.q.trim() === ''}
+              onPress={p.onCreateAlert}
+            />
+          )}
+          {p.onCreateAlert !== null && !p.narrow && (
             <Button isDisabled={p.q.trim() === ''} onPress={p.onCreateAlert}>
               <Icon name="bell" />
               {t('explore.createAlert')}

@@ -1077,7 +1077,7 @@ export const messages = {
   'explore.logs.stream.label': 'Log lines',
   'explore.logs.order.backward': 'newest first',
   'explore.logs.order.forward': 'oldest first',
-  'explore.logs.status.streams': 'Log lines · {order}',
+  'explore.logs.status.streams': '{count} loaded · {order}',
   'explore.logs.status.all': '{count} log lines · {order}',
   'explore.logs.status.series': '{count} series · step {step}',
   'explore.error.positionUnknown': ' (position unknown)',

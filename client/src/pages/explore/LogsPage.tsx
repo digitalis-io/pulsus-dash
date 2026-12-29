@@ -502,6 +502,10 @@ function LogsView(): JSX.Element {
 
   const empty = q.trim() === '';
   const places = empty || refused === 'streams';
+  // The text has an error, said under it, and there is nothing from before to show.
+  const unread =
+    isApiError(runError, 'queryInvalid') &&
+    (layout === 'series' ? cur?.series == null : shown.pager === pager);
   // The column of the fields is there before the first answer, so its width is the run's from the start.
   const side = !narrow && !counts && layout === 'streams' && !empty;
   const rail = (
@@ -522,6 +526,7 @@ function LogsView(): JSX.Element {
       onShorter={win.toMs - win.fromMs > QUARTER_HOUR ? onShorter : null}
       onStop={() => {
         setStoppedKey(runKey);
+        volume.stop();
       }}
     />
   ) : null;
@@ -545,6 +550,19 @@ function LogsView(): JSX.Element {
             onEdit={edit}
             notices={notices}
             onNear={onNear}
+            narrow={narrow}
+            tools={
+              narrow && layout === 'streams' && !places ? (
+                <Button
+                  onPress={() => {
+                    setSheet(true);
+                  }}
+                >
+                  <Icon name="sliders-horizontal" />
+                  {tl('fields')}
+                </Button>
+              ) : null
+            }
             onUndo={
               query.canUndo
                 ? () => {
@@ -604,7 +622,7 @@ function LogsView(): JSX.Element {
             )}
             {!narrow && !counts && layout === 'streams' && (
               <aside className={cx(styles['side'])} aria-label={tl('fields')}>
-                {side && !places && refused === null && rail}
+                {side && !places && refused === null && !unread && rail}
               </aside>
             )}
             <div ref={resultsRef} className={cx(styles['results'])} data-logs-results="">
@@ -631,6 +649,16 @@ function LogsView(): JSX.Element {
                   )}
                   <Button onPress={onRerun}>{t('logs.rerun')}</Button>
                 </Message>
+              ) : unread ? (
+                <Message title={tl('unread.title')} detail={tl('unread.detail')}>
+                  <Button
+                    onPress={() => {
+                      runText('');
+                    }}
+                  >
+                    {tl('unread.again')}
+                  </Button>
+                </Message>
               ) : layout === 'series' ? (
                 <LogsMetricCard
                   q={q}
@@ -645,26 +673,15 @@ function LogsView(): JSX.Element {
               ) : (
                 <>
                   {narrow && (
-                    <>
-                      <Button
-                        className={cx(styles['fieldsButton'])}
-                        onPress={() => {
-                          setSheet(true);
-                        }}
-                      >
-                        <Icon name="sliders-horizontal" />
-                        {tl('fields')}
-                      </Button>
-                      <FieldsSheet isOpen={sheet} onOpenChange={setSheet}>
-                        {rail}
-                      </FieldsSheet>
-                    </>
+                    <FieldsSheet isOpen={sheet} onOpenChange={setSheet}>
+                      {rail}
+                    </FieldsSheet>
                   )}
                   <LogVolumeCard
                     q={q}
                     volume={volume}
                     showError={state?.phase === 'streams'}
-                    old={shown.old}
+                    old={shown.old && !volume.settled}
                     onNarrow={onNarrow}
                     onLevel={onLevel}
                   />
