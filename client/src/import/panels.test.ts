@@ -348,7 +348,7 @@ describe('never exact when unsure', () => {
     [
       'an approximated variable',
       'variable',
-      panel('timeseries', [target('A', 'sum(x{a="$v"})')]),
+      panel('timeseries', [target('A', 'sum(x{a="$v", b=~"$v"})')]),
       list({ name: 'v', type: 'textbox', query: 'a' }),
     ],
     [

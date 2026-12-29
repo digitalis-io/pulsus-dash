@@ -19,7 +19,7 @@ export function quoteRegex(s: string): string {
 }
 
 /** Whether an unescaped `|` is outside every group and class. */
-function topAlternation(p: string): boolean {
+export function topAlternation(p: string): boolean {
   let depth = 0;
   let inClass = false;
   for (let i = 0; i < p.length; i++) {

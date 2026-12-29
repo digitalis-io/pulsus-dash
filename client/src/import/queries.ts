@@ -19,6 +19,7 @@ import {
   type Ref,
 } from './refs';
 import { quoteRegex } from './regex';
+import type { TextUse } from './texts';
 
 /** What became of a source variable, as a query text needs to know it. */
 export interface VarPlan {
@@ -43,6 +44,8 @@ export interface VarPlan {
   readonly label?: string;
   /** Writing the value in loses nothing: a constant. */
   readonly fixed: boolean;
+  /** It was a text box, and is a text variable of this kind: how it is used decides (`texts.ts`). */
+  readonly typed?: 'plain' | 'pattern';
   /** What a title says instead of `value`, which can be a pattern or the first of several. */
   readonly said?: string;
 }
@@ -56,6 +59,8 @@ export interface ConvertedText {
   readonly missing: string | null;
   /** The source variables it uses. */
   readonly uses: readonly string[];
+  /** Where it uses those that are text variables. */
+  readonly typed: readonly TextUse[];
 }
 
 const MACROS = new Set(['__interval', '__rate_interval', '__range', '__range_s', '__range_ms']);
@@ -196,6 +201,7 @@ class Writer {
   readonly edits: Edit[] = [];
   readonly notes: Note[] = [];
   readonly uses = new Set<string>();
+  readonly typed: TextUse[] = [];
   missing: string | null = null;
 
   private readonly s: string;
@@ -228,6 +234,8 @@ class Writer {
     }
     this.uses.add(r.name);
     const keep = v.as === 'variable' && v.bare && !v.several && lang === 'promql';
+    if (v.typed !== undefined)
+      this.typed.push({ name: r.name, place: lang === 'promql' ? 'top' : 'other' });
     const text = keep
       ? refText(this.s.slice(r.from), v.name, this.s.charAt(r.to))
       : this.value(r.name, v, false);
@@ -323,7 +331,15 @@ class Writer {
       ) {
         out.push({ kind: 'ref', s: v.name });
         before += 'x';
+        if (v.typed !== undefined) {
+          const whole = r.from === q.from + 1 && r.to === end;
+          this.typed.push({
+            name: r.name,
+            place: q.place !== 're' ? 'eq' : whole ? 'whole' : 're',
+          });
+        }
       } else {
+        if (v.typed !== undefined) this.typed.push({ name: r.name, place: 'other' });
         const value = this.value(r.name, v, true);
         // In a matcher's own regular expression the source writes a value as it is.
         const s = regex && q.place === 'eq' ? quoteRegex(value) : value;
@@ -371,6 +387,7 @@ export function convertRefs(
     notes: [...notes, ...w.notes],
     missing: w.missing,
     uses: [...w.uses],
+    typed: w.typed,
   };
 }
 

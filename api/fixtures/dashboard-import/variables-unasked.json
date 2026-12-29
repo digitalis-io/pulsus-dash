@@ -519,6 +519,15 @@
             "sort": "none"
           },
           {
+            "name": "search",
+            "label": "search",
+            "kind": "text",
+            "default": [
+              "ab+"
+            ],
+            "pattern": true
+          },
+          {
             "name": "v_bad",
             "label": "__bad",
             "kind": "custom",
@@ -666,10 +675,10 @@
             }
           },
           {
-            "title": "Uses up{a=~\"a.*|b\", team=\"$team\", path=~\"[$team]x\", s=~\".*ab+.*\"}",
+            "title": "Uses up{a=~\"a.*|b\", team=\"$team\", path=~\"[$team]x\", s=~\".*$search.*\"}",
             "query": {
               "lang": "promql",
-              "text": "(up{a=~\"a.*|b\", team=\"$team\", path=~\"[shop]x\", s=~\".*ab+.*\"}\n)"
+              "text": "(up{a=~\"a.*|b\", team=\"$team\", path=~\"[shop]x\", s=~\".*$search.*\"}\n)"
             },
             "vis": {
               "kind": "line",
@@ -948,17 +957,8 @@
           },
           {
             "name": "search",
-            "verdict": "approximated",
-            "notes": [
-              {
-                "code": "varText",
-                "level": "approximated",
-                "at": "/templating/list/13",
-                "args": {
-                  "value": "ab+"
-                }
-              }
-            ],
+            "verdict": "exact",
+            "notes": [],
             "panels": 1
           },
           {
@@ -1167,21 +1167,13 @@
           },
           {
             "source": "6",
-            "title": "Uses up{a=~\"a.*|b\", team=\"$team\", path=~\"[$team]x\", s=~\".*ab+.*\"}",
+            "title": "Uses up{a=~\"a.*|b\", team=\"$team\", path=~\"[$team]x\", s=~\".*$search.*\"}",
             "kind": "timeseries",
             "target": [
               "p6"
             ],
             "verdict": "approximated",
             "notes": [
-              {
-                "code": "variable",
-                "level": "approximated",
-                "at": "/panels/5",
-                "args": {
-                  "name": "search"
-                }
-              },
               {
                 "code": "variable",
                 "level": "approximated",

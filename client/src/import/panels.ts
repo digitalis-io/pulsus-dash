@@ -72,6 +72,7 @@ import {
 } from './queries';
 import type { SourcePanel } from './read';
 import { quoteRegex } from './regex';
+import type { TextUse } from './texts';
 import { mayHoldSecret, safeLink, scrub, scrubAll, scrubQuery } from './links';
 import { withoutAbsent } from './names';
 import { note, ordered, type Note } from './report';
@@ -135,6 +136,8 @@ export interface ConvertedPanel {
   readonly uses: readonly string[];
   /** Those whose All must need its label, or the store refuses the log query. */
   readonly narrow: readonly string[];
+  /** Where it uses the text variables. */
+  readonly typed: readonly TextUse[];
 }
 
 const KINDS: Readonly<Record<string, DataVisKind>> = {
@@ -541,13 +544,15 @@ function isTotal(q: Query, name: string, kept: string): boolean {
 
 /**
  * Whether each selector of a log query has a matcher that an empty value fails: the store refuses one without. A
- * variable that lists nothing matches everything.
+ * variable that lists nothing matches everything, and so does an empty text.
  */
 function chooses(s: string, plans: VarPlans): boolean {
   const x = scan(s, 'logql');
   const plain = blanked(s, x);
   const empty = new Set(
-    [...plans.values()].filter((v) => v.empty || v.wide === true).map((v) => v.name),
+    [...plans.values()]
+      .filter((v) => v.empty || v.wide === true || (v.typed !== undefined && v.value === ''))
+      .map((v) => v.name),
   );
   let from = plain.indexOf('{');
   for (; from >= 0; from = plain.indexOf('{', from + 1)) {
@@ -732,6 +737,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
   const uses = new Set<string>();
   const queries = new Set<string>();
   let narrow: readonly string[] = [];
+  const typed: TextUse[] = [];
   const title = clean(text(raw, 'title'));
   // A board has line feeds alone.
   const about = clean(text(raw, 'description')).replace(/\r\n?/g, '\n').trim();
@@ -748,6 +754,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     queries: [...queries],
     uses: [...uses],
     narrow,
+    typed,
   });
   const library = rec(raw, 'libraryPanel');
   if (
@@ -893,6 +900,12 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       n.say('settingValues', { what: `${q.ref}: timeShift ${text(q.raw, 'timeShift')}` });
     for (const x of [q.own, q.panels]) for (const u of x?.uses ?? []) uses.add(u);
     for (const u of got.uses) uses.add(u);
+    typed.push(...got.typed);
+    // A step follows a variable by its value, as outside strings.
+    for (const x of [q.own, q.panels])
+      if (x?.text.startsWith('$') === true)
+        for (const name of x.uses)
+          if (c.plans.get(name)?.typed !== undefined) typed.push({ name, place: 'top' });
     if (got.missing !== null) {
       n.say('variableMissing', { name: got.missing });
       for (const x of used) queries.add(x.text);
