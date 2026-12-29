@@ -773,18 +773,23 @@ answer always draws. The canvas and the buttons over it both call it.
 
 | Step | Room for each tile | What it shows |
 |---|---|---|
-| Name over value | 43 px high; the widest value, at least 40 px, and 8 px a side | name, value, delta, sparkline |
-| Value alone | 18 px high; the widest value and 3 px a side, at least 36 px in all | the value; beside its name where both fit whole |
+| Name over value | 43 px high; the value's reserved width, at least 40 px, and 8 px a side | name, value, delta, sparkline |
+| Value alone | 18 px high; the reserved width without decimals and 3 px a side, at least 36 px in all | the value; beside its name where both fit whole |
 | Wall | any | a cell of one size for each series, 8 px off the panel's sides and foot |
 
+- **Name mode** (`textMode` `name`) has one step before the wall: 18 px high, and room for the whole name or five letters and "…", with 8 px a side.
 - **Columns.** A step keeps the orientation's or ⌈√n⌉ columns if they have room. Else it takes those with the largest values. A frame under 90 px high is
   one row if the values have room in it: eight series at 500 × 57 px are, or two rows if their values are long. `horizontal` and `vertical` go before the names, not before the values.
-- **Problems keep their value.** In a grid with states every tile first asks for 13 px more, a glyph's room, whether it is a problem or not.
-- **The wall.** The cells are as large as their smaller side can be, 2 px apart from 10 px on, 1 px from 3 px on, else side by side. A cell has
-  its tile's colour under `background`, in `none` too for a problem. A problem has its glyph from 11 px on, and a dot from 4 px on. Forced colours ink the
-  problems' cells and outline the others. Hovering, focusing and clicking a cell is as on a tile; its button takes half of the gaps around it.
-- **Stable.** The layout follows from the size, the number of tiles and an estimate of the texts' widths, where "9.9" counts as "88.8". So a
-  size has one layout, and a refresh moves tiles only when its values need more room (another unit, more digits).
+- **Reserved widths** (`reservedTexts`). No value is asked, so a refresh moves nothing. A unit reserves its usual longest text: "88.8k", "88.8 ms", "88.8 MiB/s", "88.8 req" with
+  its prefix, "88.8 %" and, alone in a tile, "100%". The panel's decimals count for the first step. Of value mappings the longest text counts, up to 40 px, as longer ones are cut. The rare longer value is
+  written shorter (`shorterValueTexts`): "-1.2k", "<1 ms". The button has it in full.
+- **Problems keep their value.** Where the panel can have states (`StatSpec.states`: thresholds, or a mapping with a state), values alone first look for columns with 13 px more, a glyph's room.
+  Otherwise a problem's value is shorter; where even that has no room, as may be in a wished row or column, its glyph stands alone.
+- **The wall.** The cells are as large as their smaller side can be, 2 px apart from 10 px on, 1 px from 3 px on, else side by side. A cell has its state's colour or its
+  tile's own; in `none` only problems have one, and the others are a neutral grey (`ThemeColours.neutral`). A series without a value is hollow. Forced colours ink the
+  problems' cells and leave the others neutral. Hovering, focusing and clicking a cell is as on a tile; its button takes half of the gaps around it.
+- **Marks.** From 11 px on a problem has its glyph. From 6 px on it has a mark of the same form: failing a square, degraded a ring, watch a half, unknown a bar. At 4 and 5 px every problem
+  has the same dot, and under that only its colour: there the tooltip, the header's tag and counts, and the table view say which problem it is.
 
 **The delta** (`vis/statDelta.ts`, T22-012): `statDelta(v, b, baselineRun)` gives `▲ 20 %`, `▼`
 or `= 0 %` (3 significant digits), qualified `(baseline limited)` or `(baseline truncated)` when the
@@ -814,7 +819,8 @@ name, the value, the state, then the delta and `<baseline> 1 d ago`, or the reas
 **The panel** (`pages/board/PanelFrame.tsx`). The threshold subline stays for one tile; a grid has
 none. Under the tiles, one line (`statNotes.tsx`, `data-stat-footer`) holds `Baseline unavailable: the shifted query failed.`
 and the coverage meter when it is not `100 %` (`data-stat-notice`, `[data-coverage-meter]`). In a body under 120 px high or 240 px wide there is no such
-line: the header has a sign, "Notes on ‹title›" (`data-stat-note`), whose tooltip and popover have the texts. The
+line: the header has a sign, "Notes on ‹title›" (`data-stat-note`), whose tooltip has the texts and whose popover has the warnings in full. A cut or warned query is left to the header's badge; the editor's preview has none, so there
+the sign says it. The
 header tag of a grid with thresholds is the worst tile's state (the one-tile tag), followed by the
 counts in `text-muted` when any tile is non-OK (`■ 1 failing · ◐ 1 watch`, worst first, zeros left
 out; `data-stat-issues`). The baseline

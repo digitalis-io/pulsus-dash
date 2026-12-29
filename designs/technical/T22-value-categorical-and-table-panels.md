@@ -180,12 +180,21 @@ its series is older than both two steps and 10 minutes before the end of the win
 
 **Small stat tiles** (owner decision 2026-12-28; amended by #423, [ADR-0097](../adr/0097-a-stat-grid-steps-down-to-a-wall.md)): a stat with an answer MUST
 draw at any size, and a grid tile's text MUST NOT touch the tile's edge. The grid takes the first of three steps that has room. (1) Name over value:
-tiles at least 43 px high, with room for the value or six letters of a name, and 8 px a side. (2) The value alone (a percentage rounded, where its decimals have no
-room): 18 px high and at least 36 px wide, with 3 px a side. (3) A **wall**: a cell of one size for each series, 8 px off the panel's sides and foot, in its state's colour or its
-own, where a problem has its glyph from 11 px on and a dot under that (VIZ-067). A step keeps the panel's orientation or ⌈√n⌉ columns if they have room, else takes the columns with the
-largest values; a frame under 90 px high is one row where the values have room, so eight series in a wide, low panel are. In a grid with states each tile asks for a glyph's room before a step or a name goes, so that a problem keeps its value. The layout MUST follow from the size and the texts' lengths alone, never from the one before.
+tiles at least 43 px high, with the value's reserved room, at least 40 px, and 8 px a side. (2) The value alone (a percentage rounded, where its decimals have no
+room): 18 px high and at least 36 px wide, with 3 px a side. (3) A **wall**: a cell of one size for each series, 8 px off the panel's sides and foot. In name mode a
+tile has room for its whole name, or for five letters and "…", at 8 px a side; else the grid is a wall. A step keeps the panel's orientation or ⌈√n⌉ columns if they have room,
+else takes the columns with the largest values; a frame under 90 px high is one row where the values have room, so eight series in a wide, low panel are.
+
+**What a layout reads.** The size, the number of tiles and the panel's configuration, and in name mode the names. It MUST NOT read a value, a state of the
+moment or the layout before, so that no refresh moves a tile. A value's room is its unit's ("88.8 ms", "88.8 MiB/s", "100%"), with the panel's decimals where its name stands over it; of the mappings the longest
+text counts, up to 40 px, with a glyph where its state is a problem's. A value longer than that is written shorter (two digits, "<1 ms"); the tile's button has it in full. The second step first takes columns with room for a
+glyph beside the value where the panel can have states (thresholds, or a mapping with a state), then columns without. A wished orientation goes before that room: a problem's value is then shorter, or its glyph stands alone.
+
+**Cells.** A cell is in its state's colour or its own, and under `none` in a neutral of at least 3:1 (VL-009). One without a value is hollow, an edge in that neutral. A problem has its glyph from 11 px on; from 6 px on a
+mark after the glyph's form (failing a square, degraded a ring, watch a half, unknown a bar). In cells of 4 and 5 px a dot tells a problem from none, and under 4 px the colour alone: **which** problem it is, VIZ-067 is then met by the
+cell's tooltip and name, the header's tag and counts, and the table.
 A name cut to a stub isn't shown. All tiles of a grid decide alike, and each tile's or cell's button has name, value and state in full. What a panel says besides its tiles (coverage, a
-failed comparison) takes at most one line under them, and in a body under 120 px high or 240 px wide is a sign in its header.
+failed comparison) takes at most one line under them, and in a body under 120 px high or 240 px wide is a sign in its header, which has the warnings in full.
 
 #### T22-005 — Category label
 **MUST** — The *effective label* is `categoryBy`. If that is unset, it is the one label key whose value varies across rows (absent counts as a value). With zero or several varying keys there is none. Rows are named by the effective label's value, or by `seriesName(labels)` when that value is empty or absent. Duplicate names get the T22-004 disambiguator. Rows MUST NOT be merged, except into the T22-004 `other (n)` display mark, which still keeps every member's row and key; the row key is the series key
@@ -1258,8 +1267,9 @@ Validated options, plain-text labels (T02-019), `f=` filters, no storage.
 | `unit:stat-defaults` | a stat panel without `options` → spec `colourMode: 'background'`, `textMode: 'auto'`, `graphMode: 'sparkline'`, `orientation: 'auto'`; its frame equals today's `stat-sparkline` golden; in a grid the text is value and name |
 | `unit:stat-grid-text` | `unit:board-spec`: `layout: 'grid'` with `textMode: 'value'` → `board.options.textMode.invalid`; `layout: 'single'` with `textMode: 'value'` is valid. Import of a multi-value stat with value-only text → `valueAndName`, plus an import note |
 | `unit:stat-tiles` | `stat3`, grid → keys s1, s2, s3; values 9, 5, 1; states failing, watch, ok; labels kept. 102 series → 102 tiles. 500 values at a cap of 100, 60 failing and 20 on watch at the end of the order → all 80, the min and the max |
-| `unit:stat-steps`, `unit:stat-wall`, `unit:stat-notes` | T22-004: ⌈√n⌉ columns with room; 8 series at 500 × 57 px → one row; 102 at 195 × 57 px → 102 cells, each at least 6 px, off the edges, a problem marked; 2 to 400 series at five sizes all have a place; other values of the same kind move nothing. The notes: a line, or the header's sign |
-| `e2e:stat-wall` | T22-004, T22-006: the wall on a board: hover, keys and click; the row of eight; 450 series with 29 problems → 400 cells with all 29 |
+| `unit:stat-steps`, `unit:stat-wall`, `unit:stat-notes` | T22-004: ⌈√n⌉ columns with room; 8 series at 500 × 57 px → one row; 102 at 195 × 57 px → 102 cells, each at least 6 px, off the edges, a problem marked; 2 to 400 series at five sizes all have a place; no value, state or missing value moves a tile, in eight units and with mappings; four marks of four shapes from 6 px on; the neutral is 3:1. `unit:stat-text`: layout and canvas together, over 54 sizes, three text modes and name mode: every tile has a text. The notes: a line, or the header's sign |
+| `e2e:stat-wall` | T22-004, T22-006: the wall on a board: hover, keys and click; the row of eight; 450 series with 29 problems → 400 cells with all 29; twelve panels refreshed three times keep every tile's place; the same at a pixel ratio of 1.5 |
+| `golden:stat-wall` | T22-004: walls with glyphs and with marks, one in `none` with series without a value, and names, in dark, light and greyscale |
 | `unit:stat-single-multi` | `layout: 'single'` on `stat3` (3 series), with a baseline run of the same 3 series at 6, 5, 2 → planned as a grid of 3 tiles in sort order s1, s2, s3. Each tile's baseline is matched by key (s1 9 vs 6 → `▲ 50 %`; s2 5 vs 5 → `= 0 %`; s3 1 vs 2 → `▼ 50 %`). `summaryFacts` focuses on s1 (failing). A single series stays `single` |
 | `unit:stat-single-value-multi` | `layout: 'single'` with `textMode: 'value'` (valid) on `stat3` → a 3-tile grid in which every tile shows name and value. The saved options are unchanged: after reload, `textMode` is still `value`. One series → one tile, value only |
 | `unit:autovis-table` (row 7, before #165) | with the available-kinds set lacking `bullet`, a single value with thresholds → `stat` and a single value without → `stat`. The same fixture with `bullet` in the set → `bullet` (this case runs once #165 lands: §4.8, T22-031, `unit:autovis-table` row 7 of §4.8.5) |
