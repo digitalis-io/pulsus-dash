@@ -272,9 +272,12 @@ test.describe('e2e:logs (fake)', () => {
     await page.keyboard.press(']');
     expect(Date.now() - t0).toBeLessThanOrEqual(200);
     const vol =
-      'sum by (level, detected_level) (count_over_time({app="slow"}\n| drop __error__ [15s]))';
+      'sum by (level, detected_level) (count_over_time({app="slow"}\n| drop __error__ [30s]))';
     const at = async (query: string, start: number) =>
-      (await fakeRequests(request, { path: range, query, start: ns(start) })).map((r) => r.state);
+      // By its end as well: the fields are looked for in quarters of the range (T07-033).
+      (
+        await fakeRequests(request, { path: range, query, start: ns(start), end: ns(start + HOUR) })
+      ).map((r) => r.state);
     await expect
       .poll(
         async () => ({
@@ -304,9 +307,13 @@ test.describe('e2e:logs (fake)', () => {
       .toBe(true);
 
     await open(page, logsUrl('{app=~".+"}', T, T + HOUR));
-    const alert = card(page, 'Query').getByRole('alert');
-    await expect(alert).toContainText('query too broad');
-    await expect(alert.getByRole('button', { name: 'Narrow the time range' })).toBeVisible();
+    // Too many streams: a shorter time wouldn't help, a place to look in does.
+    await expect(
+      page.getByRole('heading', { name: 'That is too much to read at once' }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Narrow the time range' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'checkout', exact: true }).click();
+    await expect.poll(() => searchOf(page)['q']).toBe('{app="checkout"}');
   });
 
   test('e2e:logs-refresh', async ({ page }) => {

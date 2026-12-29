@@ -26,7 +26,7 @@
 
 .head p {
   grid-column: 2;
-  max-width: 72ch;
+  max-width: calc(var(--space-16) * 9);
   margin: 0;
   color: var(--text-muted);
 }
@@ -40,7 +40,7 @@
 }
 
 .warn {
-  color: var(--watch-text);
+  color: var(--accent);
 }
 
 .find {
@@ -133,7 +133,7 @@
   display: grid;
   gap: var(--space-2);
   justify-items: center;
-  max-width: 60ch;
+  max-width: calc(var(--space-16) * 8);
   margin: auto;
   padding: var(--space-4);
   text-align: center;

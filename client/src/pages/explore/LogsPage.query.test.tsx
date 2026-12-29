@@ -307,7 +307,7 @@ describe('unit:log-page the fields', () => {
       );
     expect(names()).toEqual(['detected_level', 'status', 'took', 'request_id']);
     expect(
-      within(grid()).getByRole('button', { name: 'status 502, about 1,000' }),
+      within(grid()).getByRole('button', { name: /^status ?502 ?, about ?1,000$/ }),
     ).toBeInTheDocument();
     await press(/^More fields/);
     expect(names()).toContain('rare');
@@ -349,15 +349,17 @@ describe('unit:log-page the fields', () => {
       lines: 4336,
       more: false,
     });
-    expect(within(grid()).getByRole('button', { name: 'level info, 4,321' })).toBeInTheDocument();
     expect(
-      within(grid()).getByRole('button', { name: 'level error, 12, asked for' }),
+      within(grid()).getByRole('button', { name: /^level ?info ?, ?4,321$/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(grid()).getByRole('button', { name: /^level ?error ?, ?12 ?, asked for$/ }),
     ).toBeInTheDocument();
   });
 
   it('an opened field is counted, or says why it is not', async () => {
     const s = await open(Q);
-    await press('Count status in all lines', grid());
+    await press(/^status ?2 values$/, grid());
     const call = () => s.values.find((v) => v.req.field === 'status');
     await waitFor(() => {
       expect(call()).toBeDefined();
@@ -376,7 +378,7 @@ describe('unit:log-page the fields', () => {
       ),
     ).toBeInTheDocument();
     expect(
-      within(grid()).getByRole('button', { name: 'status 200, about 3,500' }),
+      within(grid()).getByRole('button', { name: /^status ?200 ?, about ?3,500$/ }),
     ).toBeInTheDocument();
   });
 
@@ -407,7 +409,7 @@ describe('unit:log-page the fields', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find a field' }), {
       target: { value: 'rar' },
     });
-    expect(within(grid()).getByRole('button', { name: /^rare x/ })).toBeInTheDocument();
+    expect(within(grid()).getByRole('button', { name: /^rare ?x/ })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find a field' }), {
       target: { value: 'zzz' },
     });
@@ -428,7 +430,7 @@ describe('unit:log-page the fields', () => {
       fireEvent.keyDown(document.activeElement ?? document.body, { key: k });
     };
     key('ArrowDown');
-    expect(document.activeElement).toHaveAccessibleName(/^level info/);
+    expect(document.activeElement).toHaveAccessibleName(/^level ?info/);
     key('ArrowRight');
     expect(document.activeElement).toHaveAccessibleName('Only level info');
     key('ArrowLeft');
@@ -619,7 +621,7 @@ describe('unit:log-page states', () => {
 
   it('a level of the volume filters by it', async () => {
     const s = await open(Q);
-    await press(/^Only Error: /);
+    await press(/^Only ?Error/);
     expect(queryOf(s)).toBe('{app="a"} | detected_level=~"(?i)error|err"');
   });
 

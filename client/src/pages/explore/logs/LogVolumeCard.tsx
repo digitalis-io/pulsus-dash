@@ -101,6 +101,7 @@ export function LogVolumeCard({
               <>
                 <i aria-hidden="true" data-level={level} />
                 {name}
+                <span className={cx(styles['srOnly'])}> </span>
                 <span className={cx(styles['number'])}>{shortCount(n)}</span>
               </>
             );
@@ -112,11 +113,11 @@ export function LogVolumeCard({
                   <button
                     type="button"
                     className={cx(styles['level'])}
-                    aria-label={tl('volume.only', { level: name, n: countText(n) })}
                     onClick={() => {
                       onLevel(level);
                     }}
                   >
+                    <span className={cx(styles['srOnly'])}>{tl('volume.only')}</span>
                     {words}
                   </button>
                 )}

@@ -261,13 +261,13 @@ function Field(p: FieldProps): JSX.Element {
             type="button"
             className={cx(styles['open'])}
             aria-expanded={open}
-            aria-label={tl(open ? 'field.close' : 'field.open', { field: name })}
-            title={f.isLevel && ref.name !== name ? ref.name : name}
+            title={tl(open ? 'field.close' : 'field.open', { field: ref.name })}
             tabIndex={-1}
             onClick={p.onToggle}
           >
             <Icon name="chevron-right" />
             <span className={cx(styles['name'])}>{name}</span>
+            <span className={cx(styles['srOnly'])}> </span>
             <span className={cx(styles['number'])}>{headOf(f)}</span>
           </button>
         </div>
@@ -416,12 +416,6 @@ function Value({
   const words = v.value === '' ? tl('field.empty') : v.value;
   const what = { field: f.name, value: words };
   const asked = v.asked === null ? null : tl(`field.asked.${v.asked}`);
-  const number =
-    count === null
-      ? ''
-      : count.kind === 'about'
-        ? tl('field.about', { n: count.text })
-        : count.text;
   return (
     <div
       role="row"
@@ -436,14 +430,21 @@ function Value({
           type="button"
           className={cx(styles['main'])}
           title={words}
-          aria-label={[`${f.name} ${words}`, number, asked].filter(Boolean).join(', ')}
           tabIndex={-1}
           onClick={() => {
             onPick(v, false);
           }}
         >
+          {/* Its name is what it says, with what the eye sees around it. */}
+          <span className={cx(styles['srOnly'])}>{`${f.name} `}</span>
           <span className={cx(styles['words'])}>{words}</span>
+          {count !== null && (
+            <span className={cx(styles['srOnly'])}>
+              {count.kind === 'about' ? tl('field.about') : ', '}
+            </span>
+          )}
           <span className={cx(styles['number'])}>{count?.text}</span>
+          {asked !== null && <span className={cx(styles['srOnly'])}>{`, ${asked}`}</span>}
         </button>
       </div>
       {([false, true] as const).map((not) => (

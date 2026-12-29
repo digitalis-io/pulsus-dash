@@ -70,13 +70,13 @@ export const logPageMessages = {
   'field.not': 'Not',
   'field.only.of': 'Only {field} {value}',
   'field.not.of': 'Not {field} {value}',
-  'field.all': 'Ask nothing of {field}',
+  'field.all': 'All values of {field}',
   'field.all.short': 'All',
   'field.type': 'Type {field}: to find one',
   'field.empty': '(empty)',
   'field.asked.only': 'asked for',
   'field.asked.not': 'left out',
-  'field.about': 'about {n}',
+  'field.about': ', about ',
   'field.from': 'From',
   'field.to': 'To',
   'field.from.of': '{field} from',
@@ -103,7 +103,7 @@ export const logPageMessages = {
   // Volume.
   'volume.total': '{n} lines',
   'volume.total.one': '1 line',
-  'volume.only': 'Only {level}: {n} lines',
+  'volume.only': 'Only ',
 
   // States.
   'place.title': 'Where do you want to look?',

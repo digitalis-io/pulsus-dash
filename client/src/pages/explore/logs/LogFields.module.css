@@ -1,6 +1,6 @@
 /* The fields beside the lines (SRF-035). */
 .rail {
-  --act: calc(var(--space-5) + var(--space-0-5));
+  --act: var(--size-target-min);
 
   min-width: 0;
   transition: opacity var(--motion-fast) var(--motion-easing-out);
@@ -225,7 +225,6 @@
   bottom: 0;
   left: var(--space-1);
   height: calc(var(--border-hairline) * 2);
-  border-radius: var(--border-hairline);
   content: '';
   pointer-events: none;
 }
@@ -354,7 +353,7 @@
 }
 
 .range input[aria-invalid='true'] {
-  border-color: var(--failing);
+  border-color: var(--text);
 }
 
 .range .act {

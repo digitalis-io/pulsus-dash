@@ -2,7 +2,7 @@
 
 The logic behind the search box, the chips and the filter buttons of the log page
 ([SRF-081](../../designs/product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries),
-[T09 §4.10](../../designs/technical/T09-query-editors.md#410-log-queries-by-click-the-text-is-the-truth)). **No page uses it yet.**
+[T09 §4.10](../../designs/technical/T09-query-editors.md#410-log-queries-by-click-the-text-is-the-truth)). The [log page](log-page.md) uses it.
 It is plain TypeScript in `client/src/editor/lang/logql/`, without React, the editor or any request:
 
 | Module | What it does |
@@ -33,7 +33,8 @@ q.text;      // {app="shop"}
 **Give the whole answer to the next edit**, and only the text once a person has typed in it. The answer knows which parsers clicks added
 (`added`): they go when their last reader goes. One that a person wrote stays, and with only the text all stay.
 
-**An edit gives exactly what was asked, or is refused.** It is never a query that runs and means something else.
+**An edit gives exactly what was asked, or is refused.** It is never a query that runs and means something else. For that it needs the names that labels and metadata
+have, more rather than fewer: `editQuery(q, edits, { labels })`. Without them a field of the line that a stage takes away is refused, since before that stage a label may have its name.
 
 | Edit | What it does |
 |---|---|
@@ -74,7 +75,7 @@ When an edit can't be made, `ok` is `false`, with a `reason`:
 |---|---|
 | `needs-label` | The database refuses a query without a label that has a value: choose a service first, or keep the last one |
 | `taken-away` | A stage takes the field away, and a condition before it would change what later stages see, or nobody can tell what it would find |
-| `metric`, `by-hand` | The query counts lines, or doesn't begin with a selector: change its text |
+| `metric`, `by-hand` | The query counts lines (for `countQuery` also one with `unwrap`), or doesn't begin with a selector: change its text |
 | `unfinished` | The selector isn't closed, or words that are no stage are in the way |
 | `name` | No query can name the field, or it is said to be in the line without a parser |
 | `number` | Not a number. The database takes no negative ones |
@@ -86,8 +87,8 @@ When an edit can't be made, `ok` is `false`, with a `reason`:
   value is no number, so offer ranges only for fields that hold numbers.
 - With both parsers added, `logfmt` also finds pairs inside the texts of a JSON line: `{"msg":"x status=200 y"}` passes `status="200"`, though the
   server doesn't count it there.
-- If a label and a field of the line have the same name, and the query drops the label, the server lists the field under that name. A condition before the `drop` then
-  asks for the label's value.
+- If a label and a field of the line have the same name, and the query drops the label, the server lists the field under that name. No query can ask for it, so a click
+  on it is refused (`taken-away`).
 
 **Counting refuses what the list shows.** One line with a parser's error is enough, and the database refuses `count_over_time`. A panel or an alert made from a log query
 must therefore take its text from `countQuery`:
@@ -128,6 +129,8 @@ It drops the errors at the end, after the query's own stages, so it counts all l
 | two fields `status`, a label and one in the line | the one that more lines have |
 | `status:`, `status: 500` | nothing yet: it asks for a value. `500` is a text |
 | `statuscode:500`, `hostname:8080`: a number behind a name like a field's | text, as it may be a port; says "Did you mean status?" too |
+| `ratio:1.50` where `ratio` is a fraction in JSON | `1.50` or `1.5`, as the database writes it |
+| `status:500,>600` | text, and says why: a list has values only |
 | `status:>x`, `level:>=warn`, `upstream:>5` where `upstream` holds words | text, and says why |
 | `-status:>500` | nothing: it says to write `status:<=500` |
 | `status:500 -status:500`, `status:>500 status:<400`, `x -x` | none of these words, and says so: no line could pass |

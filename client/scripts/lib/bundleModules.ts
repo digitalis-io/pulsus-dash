@@ -369,6 +369,10 @@ export function geoInRoute(
 export const ON_DEMAND_MODULES: readonly { readonly area: string; readonly re: RegExp }[] = [
   { area: 'log stream', re: /\/src\/logs\/LogStream\.tsx$/ },
   {
+    area: 'log page',
+    re: /\/src\/pages\/explore\/logs\/|\/src\/explore\/logs\/|\/src\/i18n\/messages\.log(?:Page|Query)\.ts$/,
+  },
+  {
     area: 'query editor',
     re: /\/src\/editor\/(?!lang\/(?:index|types)\.ts$|lang\/[^/]+\/(?:lexer|grammar)\.ts$)/,
   },

@@ -324,7 +324,7 @@ button.chipWords:hover {
 }
 
 .notice > span:first-child {
-  color: var(--watch-text);
+  color: var(--text);
 }
 
 .menu,

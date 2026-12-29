@@ -1,0 +1,106 @@
+# The log page: box, chips, text and fields
+
+Query › LogQL (`client/src/pages/explore/LogsPage.tsx`,
+[SRF-033 to SRF-037, SRF-081](../../designs/product/04-surfaces.md#45-logs-workbench),
+[T09 §4.10](../../designs/technical/T09-query-editors.md#410-log-queries-by-click-the-text-is-the-truth)). How it is used is in the
+[user guide](../user/explore-logs.md). The logic of the edits is in [Log queries by click](log-queries.md), the list of lines in [Log stream](logs.md), what the
+page shares with the other query page in [Query](explore.md#logs-page).
+
+**One query.** The LogQL text in the address (`q`) is what runs. The text in the query field may be ahead of it (`Draft`). Chips and marks in the fields are read
+from the draft; clicks, chips and the box are edits of the draft, and run it. There is no other state of the query.
+
+| Module | What it does |
+|---|---|
+| `explore/logs/useLogQuery.ts` | `apply(edits)`, `run(text)`, `undo()`, `redo()` over the draft and the address |
+| `explore/logs/draft.ts` | The typed text outside React's state: a key re-renders only what shows it |
+| `explore/logs/planBox.ts` | What Enter in the box does: the edits, what stays in the box, what is said |
+| `explore/logs/suggest.ts` | The word at the caret and what fits it |
+| `explore/logs/rail.ts` | The order of the fields, how each is shown, honest counts |
+| `explore/logs/choices.ts` | Places to look in, the last filter, a missing bracket |
+| `explore/logs/useLogFields.ts` | The reads of fields, values and labels |
+| `explore/logs/readGate.ts` | At most four reads at once |
+| `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
+| `logs/useKeptPager.ts` | The lines before, until the new ones are there |
+| `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LogFieldsRail`, `FieldsSheet`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
+
+The words are in `i18n/messages.logPage.ts` (`tl`). All of this is in the chunk of the page; `ci:dep-audit` fails if any of it, or the reader, gets into the first
+load or a board.
+
+## A click
+
+1. `editQuery` makes the change in the draft, with the parsers that clicks have added to this text before, and the names of all labels, so that it can refuse what
+   it can't filter for certain.
+2. The editor makes the same splices (`QueryEditorHandle.change`), so the caret and the rest of the text stay. What is new is lit for `LIT_MS` and fades; under
+   reduced motion it only goes.
+3. The new text is pushed to the address, and that is the run. The entry is marked as a step.
+
+A refusal changes nothing and is said under the text (`no.*` in the messages).
+
+**Undo** outside a text field, or in the empty box: a text that was typed and never run goes first. Then, if the entry is a step, it is the browser's Back.
+Otherwise, for example after a change of the time range, the query before is pushed and the time stays. Redo pushes what was undone.
+
+## The box
+
+- While the fields of the query aren't known, words run at once and `field:value` stays in the box. It goes on by itself when the fields are there.
+- Before any query only the labels are known. Other names wait until a place is chosen, since they may be fields.
+- `level:` means the field that the server names as the level's. Before that is known it waits; it is never taken for a label called `level`.
+- Suggestions come from the fields of the sample; the values of the field that is typed are asked for (`field-values`, or the label's values before any query).
+
+## The fields
+
+| Shown | When |
+|---|---|
+| The level | Always first, and counted in all lines: a sample can miss a burst of errors |
+| At first, 12 at most | Fields the query asks something of, then those in at least 20 % of the lines with more than one value, in the server's order |
+| More fields | All others, closed |
+| A range | Numbers with more than 12 values |
+| "Type `request_id`: to find one" | More than 50 values |
+
+- **Counts are those of the sample, scaled to all lines and rounded to two digits.** The line above the fields says from how many lines. When nobody knows how many there
+  are, shares are shown instead. When every line was read, the counts are exact.
+- **An opened field is counted in all lines,** of the query without what it asks of this field, so that other values can be chosen. If it can't be counted the reason is said, and
+  the estimates stay.
+- The fields are one grid with one stop for Tab. Arrows, Home and End move; `o` is Only, `x` is Not.
+- Under 1,000 px they are a sheet from the bottom (`useNarrow`).
+
+## What is read, and when
+
+| Read | When | Rank |
+|---|---|---|
+| Lines (`logql/range`) | Each run; pages while scrolling | 0 |
+| Volume | Each run, but not for a query that counts | 1 |
+| Fields | Once the lines are there | 1 |
+| Values of the level, of an opened or typed field | With the fields; on opening; on typing `field:` | 2 |
+| Names and values of labels | Once a visit and range; for the places and the box | 2 |
+| Lines without the last filter (`fields`) | When nothing was found | 1 |
+
+- **`ReadGate` lets four run at once.** The others wait by rank. A read that is cancelled gives its place back at once, and never starts if it was still waiting. Reads of alerts
+  and the Inspector don't go through it.
+- **Another query, range, order or tenant, and leaving the page, cancel the reads before.** Each read belongs to a key, so a late answer has nowhere to go.
+- **An auto-refresh reads the lines and the volume, not the fields.** Refresh now reads all.
+
+## States
+
+| State | What shows |
+|---|---|
+| First read | Grey rows as high as lines and fields |
+| Another query | The lines, bars and fields from before, dimmed (`data-old`), never across tenants or label filters |
+| Slow, from 3 s | How long, "Last 15 minutes", Stop, over the lines |
+| Stopped | The lines from before, "Read again" |
+| Too many streams | Values of a label to look in: the best of `PLACES` that the query doesn't pin down. No shorter time, as that doesn't help |
+| Too much for other reasons, or too late | A shorter time, errors only, or again |
+| No lines | How many there are without the last filter, and a button for that |
+| An error in the text | Underlined and said below; "Add the closing bracket" when that is it. Lines from before stay |
+| No query | The same places as above |
+
+**An alert** made here from a query that lists lines counts them over 5 minutes ([`countQuery`](log-queries.md#when-the-numbers-differ)).
+
+## Tests
+
+| Gate | |
+|---|---|
+| `unit:log-page` | `explore/logs/*.test.ts`, `logs/lineField.test.ts`, `pages/explore/LogsPage.query.test.tsx` |
+| `unit:log-fields-page` | `api/http/logFields.test.ts` |
+| `unit:logs-page` | `pages/explore/LogsPage*.test.tsx`: the run, the address, the cards |
+| `e2e:log-page` | `e2e/log-page.spec.ts`: the lit change, nothing moves, axe in both themes, the sheet on a phone |
+| `e2e:keyboard` L33 | `e2e/keyboardExplore.ts` |

@@ -1,0 +1,109 @@
+/**
+ * The LogQL page in a browser, on the stub (SRF-035, SRF-081, T09 §4.10): what jsdom can't show. The changed part of the
+ * text lights up and goes out, Only and Not come on hover and focus without moving anything, the fields are a sheet on a
+ * phone, and axe finds nothing in the page's states.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { animationsDone, axeSerious, LOGS_RESULT, open, searchOf } from './helpers.ts';
+
+const q = (page: Page) => searchOf(page)['q'];
+const box = (page: Page) => page.getByRole('combobox', { name: 'Search the logs' });
+const grid = (page: Page) => page.getByRole('grid', { name: 'Fields and their values' });
+const rows = (page: Page) =>
+  page.getByRole('list', { name: 'Log lines' }).locator('[data-log-row]');
+
+async function violations(page: Page): Promise<string[]> {
+  await animationsDone(page);
+  return axeSerious(page);
+}
+
+async function result(page: Page): Promise<void> {
+  await open(page, LOGS_RESULT);
+  await expect(rows(page)).toHaveCount(30);
+  await expect(grid(page)).toBeVisible();
+}
+
+test.describe('e2e:log-page', () => {
+  test('a click changes the text, which lights up, and Back undoes it', async ({ page }) => {
+    await result(page);
+    const value = page.locator('[data-field="status"]').getByRole('row').filter({ hasText: '504' });
+    const only = value.getByRole('button', { name: 'Only status 504' });
+    await expect(only).toBeHidden();
+    const before = await value.boundingBox();
+    await value.hover();
+    await expect(only).toBeVisible();
+    expect(await value.boundingBox()).toEqual(before);
+    await only.click();
+    await expect(page.locator('.cm-lit').first()).toBeVisible();
+    await expect.poll(() => q(page)).toBe('{service_name="stub"} | json | status="504"');
+    await expect(page.locator('.cm-lit')).toHaveCount(0);
+    await page.goBack();
+    await expect.poll(() => q(page)).toBe('{service_name="stub"}');
+    await expect(page.getByRole('textbox', { name: 'LogQL query' })).toHaveText(
+      '{service_name="stub"}',
+    );
+  });
+
+  test('nothing jumps while other lines are read', async ({ page }) => {
+    await result(page);
+    const places = () =>
+      page.evaluate(() =>
+        ['[data-log-query]', '[data-logs-results]', '[data-log-stream]'].map((s) => {
+          const r = document.querySelector(s)?.getBoundingClientRect();
+          return r === undefined ? null : [r.top, r.left, r.width, r.height].map(Math.round);
+        }),
+      );
+    const before = await places();
+    await box(page).fill('timeout');
+    await box(page).press('Enter');
+    await expect.poll(() => q(page)).toBe('{service_name="stub"} |= "timeout"');
+    expect(await places()).toEqual(before);
+    await expect(rows(page)).toHaveCount(30);
+    expect(await places()).toEqual(before);
+  });
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme}: axe on the suggestions, an opened field, a filter and the places`, async ({
+      page,
+    }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      await result(page);
+      await page.keyboard.press('/');
+      await page.keyboard.type('s');
+      await page.keyboard.press('ArrowDown');
+      await expect(page.getByRole('listbox', { name: 'Suggestions' })).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: /^status 4 values/ }).click();
+      await expect(page.getByText('Counted in all 48,210 lines')).toBeVisible();
+      await page.getByRole('button', { name: 'Not status 200' }).focus();
+      await page.keyboard.press('Enter');
+      await expect(rows(page)).toHaveCount(30);
+      expect(await violations(page)).toEqual([]);
+      await open(page, '/t/demo/query/logql');
+      await expect(page.getByRole('button', { name: 'stub', exact: true })).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+    });
+  }
+
+  test('on a phone the fields are a sheet with Only and Not in sight', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, LOGS_RESULT);
+    await expect(rows(page).first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.getByRole('button', { name: 'Fields', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Fields' });
+    const only = sheet.getByRole('button', { name: 'Only status 504' });
+    await expect(only).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+    await only.click();
+    await expect.poll(() => q(page)).toBe('{service_name="stub"} | json | status="504"');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+  });
+});

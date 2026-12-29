@@ -215,6 +215,35 @@ export async function exploreLoops(s: Script): Promise<void> {
     // The second `Log lines` region: the card's section is the first, the scroller the second.
     await s.focus('region "Log lines" #2');
 
+    // The box, the chips, the fields and Undo (SRF-035, SRF-081).
+    await s.goto(LOGS_RESULT);
+    await expect(rows).toHaveCount(30);
+    const q = () => s.search()['q'];
+    await press('/');
+    const box = page.getByRole('combobox', { name: 'Search the logs' });
+    await expect(box).toBeFocused();
+    await h.type('stat');
+    await press('ArrowDown');
+    await press('Enter');
+    await expect(box).toHaveValue('status:');
+    await h.type('504');
+    await press('Escape');
+    await press('Enter');
+    await expect.poll(q).toBe('{service_name="stub"} | json | status="504"');
+    await expect(rows).toHaveCount(30);
+    await s.on('button "Turn “status is 504” into its opposite"');
+    await expect.poll(q).toBe('{service_name="stub"} | json | status!="504"');
+    await s.on('button "Remove “status is not 504”"');
+    await expect.poll(q).toBe('{service_name="stub"}');
+    await s.on('button "Undo"');
+    await expect.poll(q).toBe('{service_name="stub"} | json | status!="504"');
+    await expect(rows).toHaveCount(30);
+    await s.on('searchbox "Find a field"');
+    await press('Tab');
+    await press('ArrowDown');
+    await press('x');
+    await expect.poll(q).toBe('{service_name="stub", level!="info"} | json | status!="504"');
+
     // Create alert (#528 §3.5).
     await s.goto(LOGS_RESULT);
     await s.on('button "Create alert"');
