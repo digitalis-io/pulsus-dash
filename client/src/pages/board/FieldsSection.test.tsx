@@ -894,6 +894,10 @@ describe('unit:fields-editor: thresholds', () => {
     expect(block(m).getByText('Enter a number')).toBeVisible();
     // While a number is typed, nothing else of the card waits for it.
     await m.property(1, 'Decimals');
+    // The new property takes the focus a frame later.
+    await waitFor(() => {
+      expect(document.activeElement?.closest('[data-part="decimals"]')).not.toBeNull();
+    });
     await m.user.type(value, '10');
     expect(m.last()?.overrides?.[0]?.set.thresholds).toEqual(steps(10));
     expect(block(m).getByPlaceholderText('≥ 10 B')).toBeInTheDocument();
