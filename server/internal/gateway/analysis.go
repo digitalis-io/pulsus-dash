@@ -24,7 +24,7 @@ import (
 
 const (
 	analysisDeadline = 20 * time.Second // of the whole work of a request
-	analysisWait     = 7 * time.Second  // for a place that others hold: longer than one read of theirs lasts
+	analysisWait     = 7 * time.Second  // for a place that others hold: longer than a read of log lines lasts (6 s); one of the cardinality may take 15 s
 	cardinalityAge   = time.Minute
 	cardinalityKept  = 32 // answers
 )

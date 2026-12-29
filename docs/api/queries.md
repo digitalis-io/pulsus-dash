@@ -149,7 +149,7 @@ jq '{sample, level, field: (.fields[] | select(.name == "status"))}' fields.json
 - **It is an estimate, and sometimes a rough one.** Of each part the newest lines are read, which in a busy stream are those of
   a moment. `total` is how many lines there are. When it is missing, counting them took too long, and each part gave as many lines
   whatever its size. `missed` counts parts that didn't answer in time; the sample is without them.
-- `partial` counts lines longer than 64 KiB or with more than 200 fields. Fields in their text that weren't read count nowhere.
+- `partial` counts lines longer than 64 KiB, with more than 200 fields, or with fields nested more than ten levels deep. Fields in their text that weren't read count nowhere.
 - **`source` says how to filter by the field:**
 
   | `source` | The field is | In a query |
@@ -184,7 +184,7 @@ With `exact` `false` the counts are of the sample, and `reason` says why:
 
 | `reason` | |
 |---|---|
-| `not_in_sample` | No line of the sample has the field. It may be rare, or not there |
+| `not_in_sample` | No line of the sample has the field. It may be rare, not there, or in a part that wasn't read (`partial`, `missed`) |
 | `many_values` | Nearly every line has a value of its own, as with ids: filter for the one you know |
 | `many_lines` | More than 500,000 lines would have to be parsed, or nobody knows how many: a shorter time range helps |
 | `many_places`, `not_countable` | Different parsers or places have the field, or its name can't be written in a query |
@@ -220,7 +220,8 @@ jq '.from = .to - 900000' lines.json |
   for both times. Listed are the 20 largest at most: at least 5 of 100 lines, at least 10 lines, and more than chance would give if
   lines came one by one.
 - **An empty list doesn't mean that nothing changed.** Small changes aren't listed, nor that numbers such as durations went up. With under 30
-  lines on a side `enough` is `false` and the list is empty. With `more_fields` `true` there were too many fields to compare them all.
+  lines on a side `enough` is `false` and the list is empty. `enough_in_text` is the same for fields in the text (`source` is `line`): when it is `false`, too few lines
+  could be read completely, and nothing is said about those fields. With `more_fields` `true` there were too many fields to compare them all.
 - An entry without `value` is about the field itself: it came or went.
 
 ## How many series there are

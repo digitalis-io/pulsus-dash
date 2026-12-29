@@ -638,8 +638,8 @@ func (a *analysisRoutes) serveCompare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	both := v.([2]*sample)
-	ds, enough := logfields.Compare(&both[0].Tally, &both[1].Tally)
-	out := api.LogqlCompareResponse{Planned: toAPILogPlanned(q.planned.Wire()), Enough: enough, MoreFields: both[0].More || both[1].More,
+	ds, enough, inText := logfields.Compare(&both[0].Tally, &both[1].Tally)
+	out := api.LogqlCompareResponse{Planned: toAPILogPlanned(q.planned.Wire()), Enough: enough, EnoughInText: inText, MoreFields: both[0].More || both[1].More,
 		Differences:  make([]api.LogDifference, len(ds)),
 		Selection:    api.LogStretch{From: q.stretch.from, To: q.stretch.to, Sample: both[0].wire()},
 		Reference:    api.LogStretch{From: ref.from, To: ref.to, Sample: both[1].wire()},

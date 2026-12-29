@@ -125,7 +125,7 @@ func TestCompareRanks(t *testing.T) {
 		}
 		return l
 	})
-	ds, enough := Compare(sel, ref)
+	ds, enough, _ := Compare(sel, ref)
 	if !enough || len(ds) != 3 {
 		t.Fatalf("%v %+v", enough, ds)
 	}
@@ -141,10 +141,10 @@ func TestCompareSmallNumbersAreNoFindings(t *testing.T) {
 	ok := func(share float64) func(int) line {
 		return func(i int) line { return line{parsed("a", fmt.Sprint(float64(i%10) < 10*share))} }
 	}
-	if ds, enough := Compare(tally(29, ok(1)), tally(1000, ok(0))); enough || ds != nil {
+	if ds, enough, _ := Compare(tally(29, ok(1)), tally(1000, ok(0))); enough || ds != nil {
 		t.Errorf("29 lines: %v", ds)
 	}
-	if ds, enough := Compare(tally(40, ok(0.3)), tally(40, ok(0.1))); !enough || len(ds) != 0 {
+	if ds, enough, _ := Compare(tally(40, ok(0.3)), tally(40, ok(0.1))); !enough || len(ds) != 0 {
 		t.Errorf("12 of 40 against 4 of 40: %+v", ds)
 	}
 	// The same lines on both sides, 200 fields of noise: nothing may be found.
@@ -156,7 +156,7 @@ func TestCompareSmallNumbersAreNoFindings(t *testing.T) {
 		}
 		return l
 	}
-	if ds, _ := Compare(tally(1000, noise), tally(1000, noise)); len(ds) != 0 {
+	if ds, _, _ := Compare(tally(1000, noise), tally(1000, noise)); len(ds) != 0 {
 		t.Errorf("%d findings in noise: %+v", len(ds), ds)
 	}
 }
@@ -178,7 +178,7 @@ func TestCompareWithMoreFieldsThanAreCounted(t *testing.T) {
 		t.Fatal("no field was left out")
 	}
 	for _, both := range [][2]*Tally{{burst, ref}, {ref, burst}} {
-		if ds, enough := Compare(both[0], both[1]); !enough || len(ds) != 0 {
+		if ds, enough, _ := Compare(both[0], both[1]); !enough || len(ds) != 0 {
 			t.Errorf("%+v", ds)
 		}
 	}

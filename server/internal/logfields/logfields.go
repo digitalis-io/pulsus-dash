@@ -295,11 +295,12 @@ func (d Difference) change() float64 { return math.Abs(d.SelS - d.RefS) }
 
 // Compare ranks what differs between a selection and its reference, the largest change of share first.
 // enough is false when a side has too few lines to say anything. A field that one side left uncounted
-// for want of room isn't compared.
-func Compare(sel, ref *Tally) (ds []Difference, enough bool) {
+// for want of room isn't compared, and fields in the text only if inText: enough lines were read completely.
+func Compare(sel, ref *Tally) (ds []Difference, enough, inText bool) {
 	if sel.Lines < MinLines || ref.Lines < MinLines {
-		return nil, false
+		return nil, false, false
 	}
+	inText = sel.Lines-sel.Partial >= MinLines && ref.Lines-ref.Partial >= MinLines
 	keys := map[Key]bool{}
 	for k := range sel.keys {
 		keys[k] = true
@@ -327,10 +328,10 @@ func Compare(sel, ref *Tally) (ds []Difference, enough bool) {
 		s, r = cmp.Or(s, none), cmp.Or(r, none)
 		of1, of2 := sel.Lines, ref.Lines
 		if k.Source == pulsusdb.SourceLine {
-			of1, of2 = of1-sel.Partial, of2-ref.Partial
-			if of1 < MinLines || of2 < MinLines {
+			if !inText {
 				continue
 			}
+			of1, of2 = of1-sel.Partial, of2-ref.Partial
 		}
 		var found []Difference
 		seen := func(v string) {
@@ -362,7 +363,7 @@ func Compare(sel, ref *Tally) (ds []Difference, enough bool) {
 		}
 	}
 	slices.SortFunc(ds, order)
-	return ds[:min(MaxDifferences, len(ds))], true
+	return ds[:min(MaxDifferences, len(ds))], true, inText
 }
 
 func text(s *string) string {

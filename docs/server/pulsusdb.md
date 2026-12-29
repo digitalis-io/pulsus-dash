@@ -1632,7 +1632,7 @@ or a line that is no JSON would be missing for `logfmt` too. If it is refused, c
 
 **What changed** (`compare`) takes two samples at once, at most ten calls, and compares the share of every value and of every field
 (`logfields.Compare`; the thresholds are T07-033's: hundreds of values are compared, and lines come in clusters). Fields in the text are compared
-over the lines read completely. A sample counts 1,000 fields; one that a side has left out for want of room isn't compared, and `more_fields` is `true`.
+over the lines read completely; with under 30 of them on a side they aren't, and `enough_in_text` is `false`. A sample counts 1,000 fields; one that a side has left out for want of room isn't compared, and `more_fields` is `true`.
 What it doesn't do is listed in [T07 §4.16](../../designs/technical/T07-scene-query-planner.md#416-looking-at-data-before-the-query-is-written).
 
 **Refusals** beside those of the range route: 400 `/query` `logs.linesOnly` for anything but one selector and its

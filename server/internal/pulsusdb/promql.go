@@ -107,6 +107,7 @@ func (c *Client) QueryRange(ctx context.Context, rc *core.RequestCtx, q RangeQue
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return nil, err
 	}
+	defer onPanic(resp.close)
 	comp := newComp(resp.hdr, c.o.Limits)
 	src, err := newSource(resp, comp, c.o.Limits)
 	if err == nil {
@@ -133,6 +134,7 @@ func (c *Client) Query(ctx context.Context, rc *core.RequestCtx, q InstantQuery)
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return nil, err
 	}
+	defer onPanic(resp.close)
 	comp := newComp(resp.hdr, c.o.Limits)
 	src, err := newSource(resp, comp, c.o.Limits)
 	var res instantResult
