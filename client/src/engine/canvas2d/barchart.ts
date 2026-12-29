@@ -24,7 +24,7 @@ import type {
   ValueRange,
 } from '../api';
 import type { BarOverlay } from './barInput';
-import { barLayout, valueText, type BarLayout } from './barLayout';
+import { barLayout, labelText, type BarLayout } from './barLayout';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import { fillBar, type ValueEnd } from './barFill';
@@ -315,11 +315,11 @@ function drawValueLabel(
   r: CategoryRow,
   end: number,
   centre: number,
+  text: string,
 ): void {
   const { ctx, colours } = i;
   const negative = r.value < 0;
   ctx.fillStyle = colours.text;
-  const text = valueText(r, spec);
   if (spec.orientation === 'horizontal') {
     ctx.textBaseline = 'middle';
     ctx.textAlign = negative ? 'right' : 'left';
@@ -454,7 +454,8 @@ export function drawBarchart(
     ctx.font = BAR_FONT;
     // The value stands past the bar's end; a negative one on the other side of 0.
     const label = !spec.valueLabels || (finite && r.value < 0) ? 0 : space['1'];
-    const wide = spec.valueLabels ? ctx.measureText(valueText(r, spec)).width : 0;
+    const text = labelText(r, spec, (s) => ctx.measureText(s).width, lay.labelRoom);
+    const wide = spec.valueLabels ? ctx.measureText(text).width : 0;
     ends.push(
       horizontal
         ? Math.max(end, zero) + label + (label && wide)
@@ -465,7 +466,7 @@ export function drawBarchart(
     if (spec.valueLabels) {
       // The label rides the growing bar end and fades in with it.
       ctx.globalAlpha = alpha * grow;
-      drawValueLabel(i, spec, r, finite ? drawnEnd : end, centre);
+      drawValueLabel(i, spec, r, finite ? drawnEnd : end, centre, text);
     }
     ctx.globalAlpha = 1;
   });

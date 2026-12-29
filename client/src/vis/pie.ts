@@ -19,11 +19,12 @@ import {
   pieWhole,
 } from '../engine/canvas2d/pieLayout';
 import { t } from '../i18n/t';
+import { glyphState } from '../theme/stateColours';
 import type { ExploreResult } from './autovis';
 import { barchartModel, type BarchartModel } from './barchart';
 import { withDistinct } from './distinctColours';
 import { categoryCoverage, categoryRows, panelRows, summaryFacts, type PanelRows } from './reduce';
-import { isPlainFormat, markFields, type PlanFields } from './tileFields';
+import { isPlainFormat, mappedMarks, markFields, type PlanFields } from './tileFields';
 import type { Thresholds } from './thresholds';
 
 export { OTHER_PIE_KEY } from '../engine/canvas2d/pieLayout';
@@ -130,7 +131,7 @@ export function piePlan(
   const f = markFields(c.rows, o.fields, o.unit);
   // The chosen colours first (T28-004): the other slices take theirs of what is left. A new name changes neither
   // the order nor a colour (T28-006).
-  const all = withDistinct(f === null ? c.rows : c.rows.map(f.shown));
+  const all = mappedMarks(withDistinct(f === null ? c.rows : c.rows.map(f.shown)), f);
   // `other (n)` and the total are no fields: they take what is set for all slices.
   const d = o.fields?.vis.fields?.defaults;
   const rest: FieldFormat = {
@@ -183,8 +184,8 @@ export interface PieFit {
 
 const NOTHING_KEPT = Object.freeze({ min: false, max: false, worst: 0 });
 
-const nonOk = (m: Mark): boolean =>
-  m.state === 'watch' || m.state === 'degraded' || m.state === 'failing';
+/** Whether a part's state would go unseen in `other (n)`. */
+const nonOk = (m: Mark): boolean => glyphState(m) !== null;
 
 /**
  * The wedges of `all` at radius `r` (T22-004): every part whose arc 2πr × share is under 6 px joins

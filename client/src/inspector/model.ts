@@ -16,7 +16,7 @@ import {
 } from '../i18n/format';
 import { t } from '../i18n/t';
 import { LEVEL_NAME } from '../logs/levels';
-import { formatField, formatMark } from '../vis/fieldFormat';
+import { formatBoth, formatField, plainFormat } from '../vis/fieldFormat';
 import {
   checkFilterKey,
   checkParamValue,
@@ -89,7 +89,7 @@ function body(req: InspectRequest, tz: string): Body {
       const primary =
         f === undefined
           ? shown(target.value, unit)
-          : formatField(target.value, f, t('inspector.noValue'));
+          : formatBoth(target.value, f, t('inspector.noValue'));
       return {
         ...base,
         subheading: clock,
@@ -145,7 +145,10 @@ function body(req: InspectRequest, tz: string): Body {
       };
     }
     case 'value': {
-      const primary = shown(target.value, unit);
+      const primary =
+        target.format === undefined
+          ? shown(target.value, unit)
+          : formatBoth(target.value, target.format, t('inspector.noValue'));
       const facts: InspectorFact[] = [
         { label: t('inspector.fact.raw'), value: String(target.value) },
       ];
@@ -173,14 +176,14 @@ function body(req: InspectRequest, tz: string): Body {
       // A bar is reduced over the window: no instant, its value in the target's unit (T25-002).
       const { mark, unit: u, window: w, unjudged = null } = target.target;
       const f = target.target.format ?? { unit: u, decimals: null, noValue: null };
-      const primary = formatMark(mark.value, f, t('chart.bar.noData'));
+      const primary = formatBoth(mark.value, f, t('chart.bar.noData'));
       const facts: InspectorFact[] = [
         { label: t('inspector.fact.raw'), value: String(mark.value) },
       ];
       // A gauge's or bullet's target and scale (T22-034, #431).
       const goal = target.target.target;
       if (goal !== undefined && goal !== null) {
-        facts.push({ label: t('inspector.fact.target'), value: formatField(goal, f) });
+        facts.push({ label: t('inspector.fact.target'), value: formatField(goal, plainFormat(f)) });
       }
       const sc = target.target.scale;
       if (sc !== undefined) {

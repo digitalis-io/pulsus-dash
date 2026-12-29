@@ -36,7 +36,8 @@ import { statGrid } from '../engine/canvas2d/statLayout';
 import { formatRange } from '../i18n/format';
 import { useTimeZone } from '../state/timeZone';
 import { vsTarget } from '../vis/gauge';
-import { formatField, formatMark, formatOf } from '../vis/fieldFormat';
+import { formatBoth, formatField, formatMark, formatOf, plainFormat } from '../vis/fieldFormat';
+import { tp } from '../boards/t';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { StateEncoding } from '../theme/stateEncoding';
@@ -80,7 +81,7 @@ function targetLines(spec: TileSpec, x: StatTile): string[] {
   const goal = targetOf(spec, x);
   if (goal === null) return [];
   const vs = vsTarget(x.value, goal, null);
-  const lines = [t('gauge.target', { value: formatField(goal, tileFormat(spec, x)) })];
+  const lines = [t('gauge.target', { value: formatField(goal, plainFormat(tileFormat(spec, x))) })];
   if (vs !== null) lines.push(vs.text);
   return lines;
 }
@@ -126,7 +127,9 @@ export function tileTarget(x: StatTile, spec: TileSpec, window: TimeWindow): Mar
 
 /** The readout lines of a tile (T22 §4.3, T22-012). */
 export function tileLines(spec: TileSpec, x: StatTile, coverage: Coverage | null): string[] {
-  const value = tileValue(spec, x);
+  const format = tileFormat(spec, x);
+  // The number beside a mapping's text (T28-005), which alone says neither how far nor how much.
+  const value = formatBoth(x.value, format, t('chart.bar.noData'));
   const lines = [x.name === '' ? spec.title : x.name, value];
   const state = stateText(spec, x, true);
   if (state !== null) lines.push(state);
@@ -138,17 +141,14 @@ export function tileLines(spec: TileSpec, x: StatTile, coverage: Coverage | null
     lines.push(t('stat.comparing', { offset: t(`stat.offset.${spec.baselineOffset}`) }));
     return lines;
   }
-  const d = statDelta(x.value, x.baseline, coverage?.baseline ?? null);
-  if (d.text !== null && x.baseline !== null) {
+  const d = statDelta(x.value, x.baseline, coverage?.baseline ?? null, format);
+  const offset = t(`stat.offset.${spec.baselineOffset}`);
+  if (x.baseline !== null && d.text !== null) {
     lines.push(d.text);
-    lines.push(
-      t('stat.baselineAgo', {
-        value: formatField(x.baseline, tileFormat(spec, x)),
-        offset: t(`stat.offset.${spec.baselineOffset}`),
-      }),
-    );
+    lines.push(t('stat.baselineAgo', { value: formatField(x.baseline, format), offset }));
     if (d.note !== null) lines.push(d.note);
   } else if (d.reason !== null) lines.push(d.reason);
+  else lines.push(tp('stat.was', { value: formatField(x.baseline, format), offset }));
   return lines;
 }
 
@@ -277,7 +277,8 @@ export function StatTiles({
           const d =
             spec.baselineOffset === undefined || x.baseline === null
               ? null
-              : statDelta(x.value, x.baseline, coverage?.baseline ?? null).text;
+              : statDelta(x.value, x.baseline, coverage?.baseline ?? null, tileFormat(spec, x))
+                  .text;
           return (
             <button
               key={x.key === '' ? String(i) : x.key}

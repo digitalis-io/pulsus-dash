@@ -32,16 +32,18 @@ import {
   rowCells,
   summaryFacts,
   TABLE_COLUMNS,
+  withTexts,
   type PanelRows,
   type Sort,
 } from './reduce';
 import { niceMax } from './scale';
 import { capTiles, tilesOf } from './stat';
 import { baselineSpec, deltaText } from './statDelta';
-import { formatField, formatMark, formatOf } from './fieldFormat';
+import { formatField, formatMark, formatOf, plainFormat } from './fieldFormat';
 import { knowsStates, stateOf, thresholdLines, type Thresholds } from './thresholds';
 import {
   judgedOnly,
+  mappedMarks,
   markFields,
   outsideOwn,
   ownScales,
@@ -178,10 +180,14 @@ export function gaugeBands(th: Thresholds | null, scale: ValueRange): GaugeBand[
  * (above: v > target, below: v < target) and the state is not OK, else `secondary`. Null without a
  * target, for a zero target or for a value that is not finite.
  */
-export function vsTarget(v: number, target: number | null, th: Thresholds | null): VsTarget | null {
+export function vsTarget(
+  v: number,
+  target: number | null,
+  th: Thresholds | null,
+  state: State | null = stateOf(th, v),
+): VsTarget | null {
   const delta = deltaText(v, target);
   if (delta === null || target === null) return null;
-  const state = stateOf(th, v);
   const bad = th !== null && (th.direction === 'above' ? v > target : v < target);
   const tone = bad && state !== null && state !== 'ok' ? state : 'secondary';
   return { text: t('gauge.vsTarget', { delta }), tone };
@@ -236,7 +242,8 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     (i: ScaleInput) => gaugeScale(i.values, i),
     gaugeBands,
   );
-  const all = withDistinct(f === null ? set.tiles : judgedOnly(set.tiles, scales).map(f.shown));
+  const own = f === null ? set.tiles : judgedOnly(set.tiles, scales).map(f.shown);
+  const all = mappedMarks(withDistinct(own), f);
   const capped = capTiles(all);
   const drawn = capped.drawn;
   const scale = gaugeScale(
@@ -279,7 +286,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
       return {
         tile,
         band: bandAt(own?.ranges ?? bands, tile.value),
-        vsTarget: judged ? vsTarget(tile.value, c.target, th) : null,
+        vsTarget: judged ? vsTarget(tile.value, c.target, th, tile.state) : null,
       };
     }),
     all,
@@ -306,7 +313,7 @@ export function gaugeRows(
 ): PanelRows {
   const shown = new Set(drawn.map((d) => d.key));
   const formatted = spec.fieldFormat !== undefined || spec.tileScale !== undefined;
-  return {
+  const rows: PanelRows = {
     columns: TABLE_COLUMNS.gauge,
     rows: all.map((mark) => {
       const on = shown.has(mark.key);
@@ -325,18 +332,20 @@ export function gaugeRows(
             why === null ? target : null,
             scale.min,
             scale.max,
-            why ?? mark.state ?? '',
+            mark.state ?? why ?? '',
             mark.baseline,
-            deltaText(mark.value, mark.baseline) ?? '',
+            deltaText(mark.value, mark.baseline, format) ?? '',
             on ? 'yes' : 'no',
           ],
           !formatted
             ? null
-            : (v, i) => (i === 3 || i === 4 ? formatValue(v, unit) : formatMark(v, format, '')),
+            : (v, i) =>
+                i === 3 || i === 4 ? formatValue(v, unit) : formatMark(v, plainFormat(format), ''),
         ),
       };
     }),
   };
+  return withTexts(rows, spec.fieldFormat);
 }
 
 /** The summary facts (T22-014): the stat's, the current value's text with `target <v>` after it. */
@@ -354,7 +363,7 @@ function gaugeFacts(
   if (unjudgedText(spec, focus.key) !== null) return f;
   const text = t('gauge.currentTarget', {
     value: f.current.text,
-    target: formatField(target, formatOf(spec.fieldFormat, focus.key, o.unit)),
+    target: formatField(target, plainFormat(formatOf(spec.fieldFormat, focus.key, o.unit))),
   });
   return { ...f, current: { ...f.current, text } };
 }

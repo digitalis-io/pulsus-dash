@@ -123,6 +123,8 @@ export type InspectorTarget =
       readonly value: number;
       readonly tMs: number | null;
       readonly state: State | null;
+      /** The tile's own format (#421, T28-005); absent: the panel's unit. */
+      readonly format?: FieldFormat;
     }
   | {
       readonly type: 'logLine';

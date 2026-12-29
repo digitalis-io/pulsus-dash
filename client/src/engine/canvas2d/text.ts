@@ -10,7 +10,12 @@ import type { Ctx2D } from './ctx';
  * than the text, that fits with `…` appended; null when none does. A text is never cut when it fits.
  */
 export function fitText(ctx: Ctx2D, text: string, room: number): string | null {
-  if (ctx.measureText(text).width <= room) return text;
+  return fitStart((s) => ctx.measureText(s).width, text, room);
+}
+
+/** `fitText` by a measure. */
+export function fitStart(m: Measure, text: string, room: number): string | null {
+  if (m(text) <= room) return text;
   const cps = Array.from(text);
   // Widths grow with the prefix: binary search for the longest that fits.
   let lo = 2;
@@ -19,7 +24,7 @@ export function fitText(ctx: Ctx2D, text: string, room: number): string | null {
   while (lo <= hi) {
     const n = Math.floor((lo + hi) / 2);
     const candidate = `${cps.slice(0, n).join('')}…`;
-    if (ctx.measureText(candidate).width <= room) {
+    if (m(candidate) <= room) {
       best = candidate;
       lo = n + 1;
     } else {

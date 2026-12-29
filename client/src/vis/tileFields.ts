@@ -11,20 +11,22 @@
  * query that is not rated changes nothing by itself.
  */
 import type { PanelVis } from '../api/types';
-import type { Labels } from '../data/frames';
+import type { Labels, Mark, StatTile } from '../data/frames';
 import type { FieldFormat, FieldFormats, TileScales, Unit, ValueRange } from '../engine/api';
 import {
-  coloursOnly,
   fieldFormatOf,
   fieldsActive,
   fieldsKindOf,
+  looksOnly,
   resolveFields,
   sourceOf,
   tileFieldInfos,
   unitDimension,
   type FieldSources,
+  type FieldsKind,
   type ResolvedField,
 } from './fields';
+import { lookOf, mappingOf } from './mappings';
 import type { Thresholds } from './thresholds';
 import { panelUnits, rated, unitOf, type PanelUnit } from './units';
 
@@ -42,6 +44,7 @@ interface Markable {
 }
 
 export interface MarkFields {
+  readonly kind: FieldsKind;
   readonly byKey: ReadonlyMap<string, ResolvedField>;
   /** The formats that differ from `unit` at three digits; undefined when none does. */
   readonly formats: FieldFormats | undefined;
@@ -55,11 +58,50 @@ export function shownAs<M extends Markable>(m: M, f: ResolvedField): M {
   return { ...m, name: f.displayName, colourIndex: f.colour };
 }
 
-/** Whether `f` is the default format: `unit`, three digits, the surface's own no-value text. */
+/** Whether `f` is the default format: `unit`, three digits, the surface's own no-value text and no mapping. */
 export function isPlainFormat(f: FieldFormat, unit: Unit): boolean {
   return (
-    f.decimals === null && f.noValue === null && JSON.stringify(f.unit) === JSON.stringify(unit)
+    f.decimals === null &&
+    f.noValue === null &&
+    f.mappings === undefined &&
+    JSON.stringify(f.unit) === JSON.stringify(unit)
   );
+}
+
+/**
+ * The format of a field of `vis` where it differs from `unit` at three digits, else null. Colours and mappings alone
+ * change no unit: the panel's stands beside the mapped texts (ADR-0094).
+ */
+export function formatter(vis: PanelVis, unit: Unit): (f: ResolvedField) => FieldFormat | null {
+  const looks = looksOnly(vis.fields);
+  return (f) => {
+    const own = fieldFormatOf(f);
+    const format = looks ? { ...own, unit } : own;
+    return isPlainFormat(format, unit) ? null : format;
+  };
+}
+
+/**
+ * `marks` with the states and colours that their fields' value mappings give them (T28-005); one without any as it
+ * is. After every colour is settled and before what goes by the state, the order by the worst and the cap, so that a
+ * mapped colour moves no other mark's and a mapped problem is kept. A gauge and a bullet have no colour but a state's;
+ * a stat's tiles settle theirs in the drawing, so a mapped one is a member of its own (`StatTile.mappedColour`).
+ */
+export function mappedMarks<M extends Mark>(
+  marks: readonly M[],
+  fields: Pick<MarkFields, 'byKey' | 'kind'> | null,
+): M[] {
+  return marks.map((m): M => {
+    const mapping = mappingOf(m.value, fields?.byKey.get(m.key)?.mappings);
+    const look = lookOf(mapping, m.state);
+    if (look === null) return m;
+    const { state, colourIndex } = look;
+    if (colourIndex === undefined) return { ...m, state, mapped: true };
+    if (fields?.kind === 'tiles') return m;
+    const colour: Partial<StatTile> =
+      fields?.kind === 'stat' ? { mappedColour: colourIndex } : { colourIndex };
+    return { ...m, state, mapped: true, ...colour };
+  });
 }
 
 /** The fields of `marks`, which have the names the matchers read; null without settings. */
@@ -72,13 +114,15 @@ export function markFields(
   const { vis, sources } = fields;
   const byKey = new Map<string, ResolvedField>();
   const formats: Record<string, FieldFormat> = {};
-  const plain = coloursOnly(vis.fields);
-  for (const f of resolveFields(vis, fieldsKindOf(vis.kind), tileFieldInfos(marks, sources))) {
+  const kind = fieldsKindOf(vis.kind);
+  const formatIn = formatter(vis, unit);
+  for (const f of resolveFields(vis, kind, tileFieldInfos(marks, sources))) {
     byKey.set(f.key, f);
-    const format = fieldFormatOf(f);
-    if (!plain && !isPlainFormat(format, unit)) formats[f.key] = format;
+    const format = formatIn(f);
+    if (format !== null) formats[f.key] = format;
   }
   return {
+    kind,
     byKey,
     formats: Object.keys(formats).length === 0 ? undefined : formats,
     shown: (m) => {

@@ -13,7 +13,8 @@
  */
 import { font, space } from '../../styles/tokens';
 import { t } from '../../i18n/t';
-import { formatMark, formatOf } from '../../vis/fieldFormat';
+import { formatMark, formatOf, mappedText } from '../../vis/fieldFormat';
+import { glyphState } from '../../theme/stateColours';
 import type { Thresholds } from '../../vis/thresholds';
 import type { BargaugeSpec, CategoryRow, PlotRect, ValueRange } from '../api';
 import { unjudgedText } from './gaugeTiles';
@@ -78,12 +79,42 @@ export function monoWidth(s: string): number {
   return Array.from(s).length * font.size.sm * font.advance.mono;
 }
 
+/** The most of a gauge's width that a value mapping's texts take from the track (T28-005). */
+const MAPPED_SHARE = 0.3;
+
+/** `gaugeValueText`, a mapping's text cut to `room` CSS px (at the least "…"): a number is never cut. */
+export function gaugeValueIn(r: CategoryRow, spec: BargaugeSpec, room: number): string {
+  const text = gaugeValueText(r, spec);
+  if (
+    monoWidth(text) <= room ||
+    mappedText(r.value, formatOf(spec.fieldFormat, r.key, spec.unit)) === null
+  )
+    return text;
+  const most = Math.floor(room / monoWidth('0'));
+  return `${Array.from(text)
+    .slice(0, Math.max(0, most - 1))
+    .join('')
+    .trimEnd()}…`;
+}
+
+/** The room of a row's value where its text may have to be cut: H a share of the width, V its column less the glyph. */
+export const mappedRoom = (
+  spec: BargaugeSpec,
+  cssW: number,
+  pitch: number,
+  glyph: number,
+): number => (spec.orientation === 'horizontal' ? Math.floor(MAPPED_SHARE * cssW) : pitch - glyph);
+
 /** The room between a name and why its row is not judged (`rowWhy`), CSS px. */
 export const WHY_GAP = space['1'];
 
-/** Why row `key` is not judged, as it stands after a name in the name's own colour; null when it is. */
-export function rowWhy(spec: BargaugeSpec, key: string): string | null {
-  const why = unjudgedText(spec, key);
+/** Why a row is not judged, as it stands after a name in the name's own colour; null when it is. */
+export function rowWhy(
+  spec: BargaugeSpec,
+  { key, state }: Pick<CategoryRow, 'key' | 'state'>,
+): string | null {
+  // A mapped state is one, whatever the panel's thresholds are about.
+  const why = state === null ? unjudgedText(spec, key) : null;
   return why === null ? null : `· ${why}`;
 }
 
@@ -94,15 +125,14 @@ export function rowWhy(spec: BargaugeSpec, key: string): string | null {
 function widestName(spec: BargaugeSpec, rows: readonly CategoryRow[], measure: Measure): number {
   let widest = 0;
   for (const r of rows) {
-    const why = rowWhy(spec, r.key);
+    const why = rowWhy(spec, r);
     const more = why === null ? 0 : WHY_GAP + measure(why);
     widest = Math.max(widest, measure(r.name) + more);
   }
   return widest;
 }
 
-const nonOk = (r: CategoryRow): boolean =>
-  r.state === 'watch' || r.state === 'degraded' || r.state === 'failing';
+const hasGlyph = (r: CategoryRow): boolean => glyphState(r) !== null;
 
 /** The rows a gauge in a `cssW` × `cssH` cell draws at most: 2 000 (H), the columns it holds (V). */
 export function gaugeCap(spec: BargaugeSpec, cssW: number): number {
@@ -138,9 +168,10 @@ function horizontalLayout(
   const maxScroll = Math.max(0, content - viewport.height);
   const gutter = maxScroll > 0 ? SCROLLBAR + space['1'] : 0;
   let valueW = 0;
-  for (const r of rows) valueW = Math.max(valueW, monoWidth(gaugeValueText(r, spec)));
+  for (const r of rows)
+    valueW = Math.max(valueW, monoWidth(gaugeValueIn(r, spec, mappedRoom(spec, cssW, pitch, 0))));
   valueW = Math.ceil(valueW);
-  const glyph = rows.some(nonOk) ? GLYPH_SLOT : 0;
+  const glyph = rows.some(hasGlyph) ? GLYPH_SLOT : 0;
   let names: string[] | null = null;
   let nameW = 0;
   if (spec.names !== 'hidden' && n > 0) {
@@ -200,7 +231,7 @@ function verticalLayout(
     );
     if (names === null) nameW = 0;
   }
-  const glyph = rows.some(nonOk) ? GLYPH_SLOT : 0;
+  const glyph = rows.some(hasGlyph) ? GLYPH_SLOT : 0;
   const track0 = cssH - space['1'] - nameW;
   const track1 = space['1'] + band;
   return {

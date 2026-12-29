@@ -22,7 +22,7 @@
  * as they are.
  *
  * A colour of its own (T28-004) goes on the series' entry, never into the data: a change of it uploads no samples. A configuration of colours
- * alone writes those and nothing else (`applyColours`).
+ * and value mappings (T28-005) alone writes those and nothing else (`applyLooks`).
  *
  * Without a configuration (`vis.fields` absent, `{}` or no overrides) nothing changes: the inputs
  * are returned as they are.
@@ -31,10 +31,10 @@ import type { DataPanelSpec, VisOptions } from '../api/types';
 import type { AxisSpec, FieldFormat, SeriesStyle, VisSpec } from '../engine/api';
 import type { ExploreResult } from '../vis/autovis';
 import {
-  coloursOnly,
   fieldFormatOf,
   fieldsActive,
   lineFieldInfos,
+  looksOnly,
   resolveFields,
   tileFieldInfos,
   unitDimension,
@@ -44,6 +44,7 @@ import {
 } from '../vis/fields';
 import type { Unit } from '../i18n/format';
 import { implicitNulls, plainOptions, resolveOwn, ZERO_NULLS } from '../vis/style';
+import { isPlainFormat } from '../vis/tileFields';
 import type { PanelView } from './panelRun';
 
 type FrameView = Extract<PanelView, { kind: 'frame' }>;
@@ -277,14 +278,21 @@ function greatest(vs: readonly (number | null)[]): number | null {
   return out;
 }
 
-/** `spec` with the colours of `lf` alone: no side, format or axis (`coloursOnly`). */
-function applyColours(spec: LineSpec, { resolved }: LineFields): LineSpec {
+/** `spec` with the colours and value mappings of `lf` alone: no side, unit or axis (`looksOnly`). */
+function applyLooks(spec: LineSpec, { resolved }: LineFields): LineSpec {
+  const formats = resolved.flatMap(({ key, mappings }): [string, FieldFormat][] =>
+    mappings === undefined
+      ? []
+      : [[key, { unit: spec.unit, decimals: null, noValue: null, mappings }]],
+  );
+  const mapped =
+    formats.length === 0 ? spec : { ...spec, fieldFormat: Object.fromEntries(formats) };
   const given = resolved.filter((f) => f.colour !== undefined);
-  if (given.length === 0) return spec;
+  if (given.length === 0) return mapped;
   const styles: Record<string, SeriesStyle> = { ...spec.seriesStyle };
   for (const { key, colour } of given)
     if (colour !== undefined) styles[key] = { ...styles[key], colour };
-  return { ...spec, seriesStyle: styles };
+  return { ...mapped, seriesStyle: styles };
 }
 
 /**
@@ -304,9 +312,8 @@ function applyLine(
   const split = isSplit(sides);
   const nulls = implicitNulls(r) === 'zero' ? ZERO_NULLS : null;
   resolved.forEach((f, i) => {
-    if (f.decimals !== null || f.noValue !== null || !sameUnit(f.unit, spec.unit)) {
-      formats[f.key] = fieldFormatOf(f);
-    }
+    const format = fieldFormatOf(f);
+    if (!isPlainFormat(format, spec.unit)) formats[f.key] = format;
     const side = sides[i] ?? 'left';
     if (side !== 'left') styles[f.key] = { ...styles[f.key], axis: side };
     if (f.style !== null) {
@@ -377,7 +384,7 @@ export function withFields(
   const input = originOf.get(shown) ?? shown;
   const lf = lineFields(panelVis, input, sources ?? UNRATED);
   if (lf === null) return v;
-  if (coloursOnly(panelVis.fields)) return { ...v, spec: applyColours(v.spec, lf) };
+  if (looksOnly(panelVis.fields)) return { ...v, spec: applyLooks(v.spec, lf) };
   return {
     ...v,
     spec: applyLine(v.spec, lf, panelVis, v.result),

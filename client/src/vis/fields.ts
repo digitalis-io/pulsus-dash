@@ -22,7 +22,7 @@ import type {
   PanelVis,
 } from '../api/types';
 import { seriesName, type Labels, type StatTile } from '../data/frames';
-import type { FieldFormat } from '../engine/api';
+import type { FieldFormat, FieldMapping } from '../engine/api';
 import type { Unit } from '../i18n/format';
 import type { ExploreResult } from './autovis';
 import { SCALAR_KEY } from './framePlan';
@@ -83,6 +83,8 @@ export interface ResolvedField {
   readonly style: LineStyleOptions | null;
   /** 0..7: a colour of its own (board spec v42, T28-004); absent: none. */
   readonly colour?: number;
+  /** What its values show (board spec v43, T28-005): the last override's list, else the defaults'; absent: none. */
+  readonly mappings?: readonly FieldMapping[];
 }
 
 /** A regex subject over this many code points never matches. */
@@ -315,12 +317,12 @@ export function fieldsActive(cfg: FieldConfig | undefined): cfg is FieldConfig {
 }
 
 /**
- * Whether `cfg` sets nothing but colours (T28-004): then the colours alone change, and every unit, format and axis
+ * Whether `cfg` sets nothing but colours and value mappings (T28-004, T28-005): then every unit, decimal and axis
  * stays as without a configuration (ADR-0094).
  */
-export function coloursOnly(cfg: FieldConfig | undefined): boolean {
+export function looksOnly(cfg: FieldConfig | undefined): boolean {
   const all = [cfg?.defaults ?? {}, ...(cfg?.overrides ?? []).map((o) => o.set)];
-  return all.every((set) => Object.keys(set).every((k) => k === 'colour'));
+  return all.every((set) => Object.keys(set).every((k) => k === 'colour' || k === 'mappings'));
 }
 
 /**
@@ -391,7 +393,8 @@ function colourIndexOf(c: FieldColour | undefined): number | undefined {
  * then each matching override in order; an override's unit is rated when its field's ref was; a
  * display name renders its `{{label}}`s on the field's labels; the axis placement is a line's, as is
  * the style, whose keys merge one by one (T28 §6, #565); the colour is a stat's default one, then the last override's
- * (T28-004), and none on a table, a gauge or a bullet.
+ * (T28-004), and none on a table, a gauge or a bullet; the value mappings are the last override's whole, else the
+ * defaults' (T28-005).
  */
 export function resolveFields(
   vis: PanelVis,
@@ -426,6 +429,7 @@ export function resolveFields(
     let placementSet = false;
     let style: LineStyleOptions | null = null;
     let colour = kind === 'stat' ? colourIndexOf(d?.colour) : undefined;
+    let mappings = d?.mappings;
     const matchedBy: number[] = [];
     if (overrides.length > 0) {
       const shown = normaliseName(f.shownName);
@@ -454,6 +458,7 @@ export function resolveFields(
         }
         if (line && s.style !== undefined) style = overStyle(style, s.style);
         if (coloured) colour = colourIndexOf(s.colour) ?? colour;
+        mappings = s.mappings ?? mappings;
       });
     }
     return {
@@ -470,6 +475,7 @@ export function resolveFields(
       matchedBy,
       style,
       ...(colour === undefined ? {} : { colour }),
+      ...(mappings === undefined || mappings.length === 0 ? {} : { mappings }),
     };
   });
 }
@@ -510,5 +516,6 @@ export function unitDimension(u: Unit): string {
 
 /** A resolved field's value format. */
 export function fieldFormatOf(f: ResolvedField): FieldFormat {
-  return { unit: f.unit, decimals: f.decimals, noValue: f.noValue };
+  const { unit, decimals, noValue, mappings } = f;
+  return { unit, decimals, noValue, ...(mappings === undefined ? {} : { mappings }) };
 }

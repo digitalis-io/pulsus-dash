@@ -34,14 +34,22 @@ import {
   TABLE_COLUMNS,
   tooSmallText,
   type Capped,
+  withTexts,
   type PanelRows,
 } from './reduce';
 import { niceMax } from './scale';
 import { formatValue } from '../i18n/format';
 import { tileSpec, unjudgedText } from '../engine/canvas2d/gaugeTiles';
-import { formatMark, formatOf } from './fieldFormat';
+import { formatMark, formatOf, plainFormat } from './fieldFormat';
 import { stateOf, thresholdLines, type Thresholds } from './thresholds';
-import { judgedOnly, markFields, outsideOwn, ownScales, type PlanFields } from './tileFields';
+import {
+  judgedOnly,
+  mappedMarks,
+  markFields,
+  outsideOwn,
+  ownScales,
+  type PlanFields,
+} from './tileFields';
 
 /** The most rows a bar gauge draws (T22-029): virtualised; past it `capMarks` keeps the signal. */
 export const BARGAUGE_CAP = 2000;
@@ -112,6 +120,13 @@ export function sortWorst(rows: readonly CategoryRow[]): CategoryRow[] {
   });
 }
 
+/** `marks`, what `rows` show, the worst first: by the states they show, and by the names before any display name. */
+function worstFirst(rows: readonly CategoryRow[], marks: readonly CategoryRow[]): CategoryRow[] {
+  const byKey = new Map(marks.map((m) => [m.key, m]));
+  const judged = rows.map((r) => ({ ...r, state: byKey.get(r.key)?.state ?? null }));
+  return sortWorst(judged).flatMap((r) => byKey.get(r.key) ?? []);
+}
+
 /**
  * The shared scale (T22-028): `resolveBounds(min, max, auto)` with auto [0, or the least finite
  * value when it is negative; `niceMax` over the values and the threshold steps]. A bound pair that
@@ -171,8 +186,8 @@ export function bargaugeModel(
     () => [],
   );
   const rows = scales === undefined ? c.rows : judgedOnly(c.rows, scales);
-  const sorted = b.sort === 'worst' ? sortWorst(rows) : rows;
-  const all = withDistinct(f === null ? sorted : sorted.map(f.shown));
+  const marks = mappedMarks(withDistinct(f === null ? rows : rows.map(f.shown)), f);
+  const all = b.sort === 'worst' ? worstFirst(rows, marks) : marks;
   const shared = all.filter((r) => scales?.[r.key] === undefined);
   const spec: BargaugeSpec = {
     kind: 'bargauge',
@@ -213,7 +228,7 @@ export function bargaugeRows(
 ): PanelRows {
   const shown = new Set(drawn.map((d) => d.key));
   const formatted = spec.fieldFormat !== undefined || spec.tileScale !== undefined;
-  return {
+  const rows: PanelRows = {
     columns: TABLE_COLUMNS.bargauge,
     rows: all.map((mark) => {
       const on = shown.has(mark.key);
@@ -230,16 +245,17 @@ export function bargaugeRows(
             mark.value,
             scale.min,
             scale.max,
-            unjudgedText(spec, mark.key) ?? mark.state ?? '',
+            mark.state ?? unjudgedText(spec, mark.key) ?? '',
             on ? 'yes' : 'no',
           ],
           !formatted
             ? null
-            : (v, i) => (i === 1 ? formatMark(v, format, '') : formatValue(v, unit)),
+            : (v, i) => (i === 1 ? formatMark(v, plainFormat(format), '') : formatValue(v, unit)),
         ),
       };
     }),
   };
+  return withTexts(rows, spec.fieldFormat);
 }
 
 const NOTHING_KEPT = Object.freeze({ min: false, max: false, worst: 0 });

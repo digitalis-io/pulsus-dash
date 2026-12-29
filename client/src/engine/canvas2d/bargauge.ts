@@ -19,8 +19,7 @@
  * maps the bands to the view and brings a focused row into it.
  */
 import { radius, space } from '../../styles/tokens';
-import { StateColours } from '../../theme/stateColours';
-import type { State } from '../../data/frames';
+import { glyphState, StateColours } from '../../theme/stateColours';
 import { stateOf, type Thresholds } from '../../vis/thresholds';
 import type {
   BargaugeSpec,
@@ -37,12 +36,13 @@ import type { LayerInput, LayerModel } from './draw';
 import { tileSpec } from './gaugeTiles';
 import {
   gaugeLayout,
-  gaugeValueText,
+  gaugeValueIn,
   GAUGE_VALUE_FONT,
   LCD_GAP,
   LCD_SEGMENT,
   lcdCount,
   lcdValue,
+  mappedRoom,
   monoWidth,
   rowWhy,
   SCROLLBAR,
@@ -71,9 +71,6 @@ export interface GaugeInput {
   readonly scroll: number;
   readonly api: BarScroll;
 }
-
-const isNonOk = (s: State | null): s is 'watch' | 'degraded' | 'failing' =>
-  s === 'watch' || s === 'degraded' || s === 'failing';
 
 /** A rounded rectangle path (`r` clamped to fit). */
 function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -224,6 +221,9 @@ function drawFill(
     ? { x: g.x, y: g.y, w: along, h: g.h }
     : { x: g.x, y: g.y + g.h - along, w: g.w, h: along };
   const finite = Number.isFinite(r.value);
+  const solid = r.state === null ? own : colours.state[r.state];
+  // What a value mapping says is about this value, not about its places on the scale (T28-005): one colour.
+  const steps = r.mapped === true ? null : th;
   if (spec.mode === 'lcd') {
     const n = lcdCount(len);
     const value = spec.scale.min + fill * (spec.scale.max - spec.scale.min);
@@ -233,9 +233,9 @@ function drawFill(
       if (!lit && !spec.track) continue;
       ctx.fillStyle = !lit
         ? colours.chip
-        : th === null
-          ? own
-          : colours.state[stateOf(th, at) ?? 'ok'];
+        : steps === null
+          ? solid
+          : colours.state[stateOf(steps, at) ?? 'ok'];
       const off = k * (LCD_SEGMENT + LCD_GAP);
       if (horizontal) ctx.fillRect(g.x + off, g.y, LCD_SEGMENT, g.h);
       else ctx.fillRect(g.x, g.y + g.h - off - LCD_SEGMENT, g.w, LCD_SEGMENT);
@@ -243,15 +243,14 @@ function drawFill(
     return finite && along > 0 ? box : null;
   }
   if (!(along > 0) || !finite) return null;
-  const solid = r.state !== null && th !== null ? colours.state[r.state] : own;
   if (spec.mode === 'basic' || i.plain === true) {
     ctx.fillStyle = solid;
-  } else if (th !== null) {
+  } else if (steps !== null) {
     // The ramp spans the whole track: a colour stands for the same value on every row.
     const grad = horizontal
       ? ctx.createLinearGradient(g.x, 0, g.x + g.w, 0)
       : ctx.createLinearGradient(0, g.y + g.h, 0, g.y);
-    for (const [at, c] of rampStops(spec, th, colours)) grad.addColorStop(at, c);
+    for (const [at, c] of rampStops(spec, steps, colours)) grad.addColorStop(at, c);
     ctx.fillStyle = grad;
   } else {
     const grad = horizontal
@@ -314,16 +313,18 @@ function drawValue(
   x: number,
   y: number,
   align: 'right' | 'center',
+  /** What a mapping's text may take. */
+  room: number,
 ): void {
   const { ctx, colours } = i;
-  const text = gaugeValueText(r, spec);
-  const s = r.state;
+  const text = gaugeValueIn(r, spec, room);
+  const s = glyphState(r);
   ctx.textBaseline = 'middle';
   ctx.font = GAUGE_VALUE_FONT;
   ctx.textAlign = align;
-  ctx.fillStyle = isNonOk(s) ? colours.stateText[s] : colours.text;
+  ctx.fillStyle = s === null ? colours.text : colours.stateText[s];
   ctx.fillText(text, x, y);
-  if (!isNonOk(s)) return;
+  if (s === null) return;
   const w = monoWidth(text);
   const left = align === 'right' ? x - w : x - w / 2;
   ctx.font = BAR_FONT;
@@ -403,8 +404,8 @@ export function drawBargauge(
     const at = tileSpec(spec, r.key);
     const th = specThresholds(at);
     const { min, max } = at.scale;
-    const why = rowWhy(spec, r.key);
-    const own = why === null ? seriesColour(colours, r) : colours.axisText;
+    const why = rowWhy(spec, r);
+    const own = why === null || r.mapped === true ? seriesColour(colours, r) : colours.axisText;
     const lo = (horizontal ? lay.viewport.y : lay.viewport.x) + k * lay.pitch - off;
     const centre = lo + lay.pitch / 2;
     const across = Math.round(centre - lay.thick / 2);
@@ -449,7 +450,7 @@ export function drawBargauge(
           ctx.fillText(why, x, centre);
         }
       }
-      drawValue(i, spec, r, right, centre, 'right');
+      drawValue(i, spec, r, right, centre, 'right', mappedRoom(spec, i.cssW, lay.pitch, 0));
     } else {
       if (name !== null) {
         // Bottom to top, its end under the column (as the bar chart's vertical names).
@@ -463,7 +464,8 @@ export function drawBargauge(
         if (why !== null && both) ctx.fillText(why, 0, 0);
         ctx.restore();
       }
-      drawValue(i, spec, r, centre, lay.track1 - lay.valueW / 2, 'center');
+      const room = mappedRoom(spec, i.cssW, lay.pitch, glyphState(r) === null ? 0 : lay.glyph);
+      drawValue(i, spec, r, centre, lay.track1 - lay.valueW / 2, 'center', room);
     }
     ctx.globalAlpha = 1;
   }

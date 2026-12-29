@@ -21,7 +21,7 @@ import { minStep } from '../engine/canvas2d/columns';
 import { space } from '../styles/tokens';
 import { t, type MessageId } from '../i18n/t';
 import { segmentText } from './stateText';
-import { formatField } from '../vis/fieldFormat';
+import { formatField, plainFormat } from '../vis/fieldFormat';
 import { tooltipOf } from '../vis/tooltip';
 
 /** The most and the fewest rows in a column of the tooltip, and its most columns. */
@@ -323,7 +323,9 @@ function summaryBase(
     new Set(xs.map((x) => JSON.stringify(x))).size > 1;
   const first = all[0] ?? plain;
   const format = several(all) ? { ...plain, unit: first.unit } : first;
-  const v = (x: number | null): string => (x === null ? '—' : formatField(x, format));
+  // The ends of a range are numbers; the value itself is what the tile shows (T28-005).
+  const v = (x: number | null, f = plainFormat(format)): string =>
+    x === null ? '—' : formatField(x, f);
   if (several(all.map((f) => f.unit))) {
     return t('chart.summaryOwn', {
       title: spec.title,
@@ -341,7 +343,7 @@ function summaryBase(
     range: formatRangeShort(s.fromMs, s.toMs, tz),
     min: v(s.min),
     max: v(s.max),
-    last: v(s.last),
+    last: v(s.last, format),
   });
   const a = s.valueAxis;
   if (a?.manual !== true) return text;

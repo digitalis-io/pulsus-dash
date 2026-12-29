@@ -136,6 +136,8 @@ export const panelMessages = {
     'Another query has a series with this name and these labels. Set the colour under Overrides, by query.',
   'field.board.fields.colour.invalid': 'Choose one of the colours',
   'board.save.fieldColourUnsupported': 'This server does not support a colour of its own yet',
+  // What was there before, where the text of a value mapping says it (T28-005).
+  'stat.was': 'was {value} {offset} ago',
   'field.board.fields.mappings.count': 'Set at most 32 value mappings',
   'field.board.fields.mappings.invalid': 'This value mapping is not valid',
   // All as the values a variable lists (board spec v38).

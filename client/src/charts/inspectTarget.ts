@@ -129,6 +129,7 @@ export function statTarget(
           timestamps: tile.spark?.timestamps ?? new Float64Array(0),
           values: tile.spark?.values ?? new Float64Array(0),
         };
+  const format = tile === undefined ? undefined : spec.fieldFormat?.[tile.key];
   let tMs: number | null = null;
   if (s !== undefined) {
     for (let i = s.values.length - 1; i >= 0; i--) {
@@ -149,7 +150,8 @@ export function statTarget(
           (tile !== undefined && tile.name !== '' ? tile.name : seriesName(s.labels))),
     value: statValue(data),
     tMs,
-    state: null,
+    state: tile?.state ?? null,
+    ...(format === undefined ? {} : { format }),
   };
 }
 

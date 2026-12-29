@@ -1,7 +1,7 @@
 /**
  * The bar chart's tooltip (DOM, not canvas; plan #173 Part 2 §4.4, Part 3a §3.5): the full name of
  * the bar under the pointer or the keyboard focus, its value in the unit (`no data` when not
- * finite), its state glyph and label, then either `baseline <v>` (the ghost on and a finite
+ * finite; the text of a value mapping with the number beside it, T28-005), its state glyph and label, then either `baseline <v>` (the ghost on and a finite
  * baseline) or, when the caller gives them, its `lines` (`CategoryChart.markLines`: the baseline or
  * what the baseline run lacks, the filter hint, the reduced window and the anomaly note), each a
  * `data-line`. Hidden from assistive technology: the listbox and the table view read the same
@@ -12,7 +12,7 @@ import type { CategoryRow, FieldFormat, MarkEvent, Unit } from '../engine/api';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { StateEncoding } from '../theme/stateEncoding';
-import { formatField, formatMark } from '../vis/fieldFormat';
+import { formatBoth, formatField } from '../vis/fieldFormat';
 import styles from './ChartFrame.module.css';
 import { CopyHint } from './CopyHint';
 import { useValueGrab } from './valueGrab';
@@ -45,7 +45,7 @@ export function MarkTooltip({
   const text = (v: number): string =>
     Number.isFinite(v) && valueText !== undefined
       ? valueText
-      : formatMark(v, format, t('chart.bar.noData'));
+      : formatBoth(v, format, t('chart.bar.noData'));
   useValueGrab(
     !shown
       ? null

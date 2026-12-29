@@ -33,6 +33,20 @@ const entry = (s: State, glyph: StateColour['glyph']): StateColour =>
     textColour: textColour(s),
   });
 
+/**
+ * The state that a mark says by its glyph, not by its colour alone (VIZ-067, T22-023): any that isn't OK, and Unknown
+ * where a value mapping calls a value so. A mark without a value has no glyph: its text says it.
+ */
+export function glyphState(x: {
+  readonly state: State | null;
+  readonly mapped?: true;
+}): Exclude<State, 'ok'> | null {
+  const { state } = x;
+  return state === null || state === 'ok' || (state === 'unknown' && x.mapped !== true)
+    ? null
+    : state;
+}
+
 export const StateColours: Readonly<Record<State, StateColour>> = Object.freeze({
   ok: entry('ok', '●'),
   watch: entry('watch', '◐'),

@@ -88,6 +88,8 @@ import { REVEAL_ARM_MS, REVEAL_MS, revealAt, sameKeys, sameSeries } from '../con
 import { statValue } from '../../data/frames';
 import { sparkRange } from './sparkline';
 import { StatTween, type StatShown } from './statMotion';
+import { formatOf } from '../../vis/fieldFormat';
+import { mappingOf } from '../../vis/mappings';
 import { windowWheelLatch, type WheelLatch } from './input';
 import { hoverAt } from './pick';
 import { themeColours } from './palette';
@@ -1215,10 +1217,10 @@ class Canvas2DFrame implements ChartFrame {
   /**
    * A stat's refresh motion from what is on screen to `data`'s number and its sparkline's range over
    * the follow's target window; started at once unless the follow is held (the pointer on the
-   * tile), then by `followed`. Null: nothing to count (no drawn number, or the same one).
+   * tile), then by `followed`. Null: nothing to count (no drawn number, the same one, or a mapped one).
    */
   private statMotion(data: FrameData): StatTween | null {
-    const from: StatShown | undefined = this.statTween?.at(this.r.now()).shown ?? this.model?.stat;
+    let from: StatShown | undefined = this.statTween?.at(this.r.now()).shown ?? this.model?.stat;
     const w = this.ctl.baseWindow;
     if (from === undefined || w === null) return null;
     const tile = data.kind === 'stats' ? data.tiles[0] : undefined;
@@ -1232,6 +1234,13 @@ class Canvas2DFrame implements ChartFrame {
       value: statValue(data),
       spark: first === undefined ? null : sparkRange(first, w),
     };
+    // From one mapped value to another there is nothing to count (T28-005): the new text shows at once.
+    const { spec } = this;
+    if (spec?.kind === 'stat' && tile !== undefined) {
+      const { mappings } = formatOf(spec.fieldFormat, tile.key, spec.unit);
+      if ([from.value, to.value].some((v) => mappingOf(v, mappings) !== null))
+        from = { ...from, value: to.value };
+    }
     const t = StatTween.of(from, to);
     if (t !== null && !this.ctl.followHeld) t.start();
     return t;

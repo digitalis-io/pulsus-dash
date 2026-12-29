@@ -118,9 +118,10 @@ export function drawnColours(
   return Object.fromEntries(
     tiles.map((x) => [
       x.key,
-      spec.kind === 'stat' && x.colourIndex === undefined
-        ? calmIndex(spec.colourOf ?? spec.title, x, tiles.length < 2)
-        : seriesColourIndex(x),
+      x.mappedColour ??
+        (spec.kind === 'stat' && x.colourIndex === undefined
+          ? calmIndex(spec.colourOf ?? spec.title, x, tiles.length < 2)
+          : seriesColourIndex(x)),
     ]),
   );
 }

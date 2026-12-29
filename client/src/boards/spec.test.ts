@@ -2605,7 +2605,9 @@ describe('unit:board-spec-mappings (TS)', () => {
     expect(JSON.parse(c)).toEqual(x);
     expect(c).toContain('"mappings":[]');
     // The Go suite (mappings_test.go v43CanonicalSHA256) holds the same hash: byte-equal forms.
-    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe('289a6f59105675e9dde8c8286864b60a154cb03e93d380b6670626508c13e29f');
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '289a6f59105675e9dde8c8286864b60a154cb03e93d380b6670626508c13e29f',
+    );
   });
 
   it('every refusal is the server’s, and has its text', () => {
@@ -2626,9 +2628,10 @@ describe('unit:board-spec-mappings (TS)', () => {
       const spec = structuredClone(c?.spec) as BoardSpec;
       const vis = spec.panels[0]?.vis as { kind: string };
       vis.kind = kind;
-      expect(checkBoardSpec(spec).map((f) => f.messageKey), kind).toEqual([
-        'board.fields.mappings.invalid',
-      ]);
+      expect(
+        checkBoardSpec(spec).map((f) => f.messageKey),
+        kind,
+      ).toEqual(['board.fields.mappings.invalid']);
     }
   });
 });
