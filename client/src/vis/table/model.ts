@@ -67,7 +67,7 @@ export interface TableModel {
   /** String columns by field id: codes into `dict`; code 0 is the empty cell. */
   readonly str: ReadonlyMap<string, Uint32Array>;
   readonly dict: readonly string[];
-  /** Value columns' states by field id (`stateCode`, `STATE_NONE`); empty without thresholds. */
+  /** Value columns' states by field id (`stateCode`, `STATE_NONE`), by their own thresholds or the panel's; empty without. */
   readonly states: ReadonlyMap<string, Uint8Array>;
   /**
    * What the value mappings of a column make of its cells (`columns.ts`, T28-005), by field id: where a cell's state
@@ -175,6 +175,16 @@ interface Spec {
     | { readonly kind: 'value'; readonly reducer: Reducer };
 }
 
+/** The states' codes of a column's numbers by `th`. */
+export function statesOf(vs: Float64Array, th: Thresholds): Uint8Array {
+  const out = new Uint8Array(vs.length);
+  for (let r = 0; r < vs.length; r++) {
+    const st = stateOf(th, vs[r] ?? NaN);
+    out[r] = st === null ? STATE_NONE : stateCode(st);
+  }
+  return out;
+}
+
 /** Column builders: numbers, strings into the shared dictionary, and states. */
 class Columns {
   readonly num = new Map<string, Float64Array>();
@@ -212,14 +222,7 @@ class Columns {
     if (th === null) return;
     for (const id of ids) {
       const vs = this.num.get(id);
-      if (vs === undefined) continue;
-      const out = new Uint8Array(this.n);
-      for (let r = 0; r < this.n; r++) {
-        const v = vs[r] ?? NaN;
-        const st = stateOf(th, Number.isNaN(v) ? null : v);
-        out[r] = st === null ? STATE_NONE : stateCode(st);
-      }
-      this.states.set(id, out);
+      if (vs !== undefined) this.states.set(id, statesOf(vs, th));
     }
   }
 }

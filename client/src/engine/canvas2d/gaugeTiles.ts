@@ -159,8 +159,8 @@ export function bandAlpha(kind: 'gauge' | 'bullet', b: GaugeRange, current: bool
 }
 
 /**
- * `spec` as tile or row `key` draws it (#565): its unit and, where it has one, its own scale and bands. One
- * that the panel does not judge has no steps and no target. `spec` itself where nothing is its own.
+ * `spec` as tile or row `key` draws it (#565): its unit and, where it has one, its own scale, bands and steps (T28-003).
+ * One that nothing judges has no steps and no target. `spec` itself where nothing is its own.
  */
 export function tileSpec<S extends GaugeSpec | BulletSpec | BargaugeSpec>(spec: S, key: string): S {
   const own = spec.tileScale?.[key];
@@ -171,7 +171,10 @@ export function tileSpec<S extends GaugeSpec | BulletSpec | BargaugeSpec>(spec: 
     unit,
     scale: own.scale,
     ...(spec.kind === 'bargauge' ? {} : { ranges: own.ranges }),
-    ...(spec.kind === 'bullet' && !own.judged ? { target: null } : {}),
+    ...(spec.kind === 'bullet' && (!own.judged || own.noTarget) ? { target: null } : {}),
+    ...(own.thresholds === undefined
+      ? {}
+      : { thresholds: own.thresholds, direction: own.direction ?? 'above' }),
   };
   if (!own.judged) {
     delete at.thresholds;

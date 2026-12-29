@@ -1,12 +1,16 @@
 /**
  * The one threshold evaluator of the client (plan #64 Part B §3.3; T02 §4.5, T02-018 in the
  * interim client): every value gets one state for the legend highlight, the stat chip and the
- * threshold labels. Thresholds are absolute steps, worse `above` or `below` their value.
+ * threshold labels. Thresholds are steps, worse `above` or `below` their value: absolute ones, or (board spec v44)
+ * percents of a field's limits. `stepsInForce` is the one way from what a board stores to what judges a value;
+ * only the editor's field of them, the rules and `boards/newer.ts` read the stored form.
  */
-import type { PanelSpec } from '../api/types';
-import type { ThresholdLine, ThresholdState } from '../engine/api';
+import type { PanelSpec, PanelVis } from '../api/types';
+import type { ThresholdLine, ThresholdState, ValueRange } from '../engine/api';
 import { formatValue, type Unit } from '../i18n/format';
 import type { State } from '../theme/stateColours';
+import type { ResolvedField } from './fields';
+import { appliesTo, panelUnits } from './units';
 
 export type Thresholds = NonNullable<PanelSpec['vis']['thresholds']>;
 export type ThresholdStep = Thresholds['steps'][number];
@@ -25,6 +29,67 @@ const rankOf = (s: string): number =>
 /** Whether this version knows the state of every step. */
 export const knowsStates = (t: Thresholds): boolean =>
   t.steps.every((s) => Object.hasOwn(SEVERITY, s.state));
+
+/** What of a field its thresholds go by: its own unit, limits and thresholds. */
+export type JudgedField = Pick<ResolvedField, 'unit' | 'min' | 'max' | 'thresholds'>;
+type JudgedVis = Pick<PanelVis, 'kind' | 'thresholds' | 'unit' | 'options'>;
+
+/** The kinds with one scale in the panel's unit: what the panel sets isn't about a field of another one (T28-003). */
+const SCALED: readonly string[] = ['gauge', 'bullet', 'bargauge'];
+/** Whether the panel's settings are about `field`, of a query that was rated or not. */
+const applies = (vis: JudgedVis, field: JudgedField | undefined, rate: boolean): boolean =>
+  field === undefined || !SCALED.includes(vis.kind) || appliesTo(vis.unit, field.unit, rate);
+
+/**
+ * What a percent of `field`, or of the panel, is of (T28-003): its own limits, else the panel's, a missing one from
+ * its unit. Never the values: a state would change with its neighbours. `limits`: one isn't known; `order`: the
+ * lower isn't under the upper.
+ */
+export function percentOf(
+  vis: JudgedVis,
+  field?: JudgedField,
+  rate = false,
+): ValueRange | 'limits' | 'order' {
+  const o = applies(vis, field, rate) ? vis.options : undefined;
+  const unit = (field?.unit ?? panelUnits(vis, 'stat', rate).value).kind;
+  const top = unit === 'percent' ? 100 : unit === 'percentunit' ? 1 : undefined;
+  const min = field?.min ?? o?.min ?? (top === undefined ? undefined : 0);
+  const max = field?.max ?? o?.max ?? top;
+  if (min === undefined || max === undefined) return 'limits';
+  return min < max ? { min, max } : 'order';
+}
+
+/** `percent` of min to max, as a person writes the number: 99.9 % of 0 to 1 is 0.999, not a little over it. */
+export function percentAt(percent: number, min: number, max: number): number {
+  // To 15 digits of the larger limit: what is left of −50 + 49.1 has the error of the 50.
+  const places = 14 - Math.floor(Math.log10(Math.max(Math.abs(min), Math.abs(max))));
+  const v = min + (percent * (max - min)) / 100;
+  return Number(v.toFixed(Math.min(Math.max(places, 0), 100)));
+}
+
+/** `t` with each percent as its value of `of`. */
+export const inValues = ({ direction, steps }: Thresholds, of: ValueRange): Thresholds => ({
+  direction,
+  steps: steps.map((s) => ({ ...s, value: percentAt(s.value, of.min, of.max) })),
+});
+
+/**
+ * The thresholds that judge the values of `field`, or of the panel, as values (T28-003): its own, which are in its
+ * unit, else the panel's. Null: nothing does, since there are none, the panel's are in another unit, or they are
+ * percents of limits that nobody knows. `rate`: its query was rated (T22-017).
+ */
+export function stepsInForce(
+  vis: JudgedVis,
+  field?: JudgedField,
+  rate = false,
+): Thresholds | null {
+  const t = field?.thresholds ?? vis.thresholds;
+  if (t === undefined) return null;
+  if (t.mode === undefined)
+    return field?.thresholds !== undefined || applies(vis, field, rate) ? t : null;
+  const of = percentOf(vis, field, rate);
+  return typeof of === 'string' ? null : inValues(t, of);
+}
 
 /** Above: v ≥ s.value; below: v ≤ s.value. False when v or s.value is NaN; ±Inf compare normally. */
 export function crosses(t: Thresholds, s: ThresholdStep, v: number): boolean {

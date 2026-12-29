@@ -20,7 +20,7 @@ import { t } from '../i18n/t';
 import { fieldsKindOf, normaliseName, resolveFields, type FieldInfo } from '../vis/fields';
 import { overStyle } from '../vis/overStyle';
 import { plainOptions } from '../vis/style';
-import { panelApplies } from '../vis/tileFields';
+import { panelApplies } from '../vis/units';
 import { fieldMessage } from './fieldMessages';
 import { FIELD_KIND_PROPS } from './fields';
 import { refusedValues } from './kindChange';

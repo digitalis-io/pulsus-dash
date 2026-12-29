@@ -6,6 +6,7 @@
 import type { DataPanelSpec } from '../api/types';
 import type { ColumnSource } from '../vis/table/columns';
 import { tableModel, type RefResult, type TableModel } from '../vis/table/model';
+import { stepsInForce } from '../vis/thresholds';
 import { modelOptions } from '../vis/table/tableState';
 import { panelQueries, type QueryRef } from './panelQueries';
 import type { PanelRun } from './usePanelRun';
@@ -61,7 +62,7 @@ export function tableData(panel: DataPanelSpec, refs: readonly TableRef[]): Tabl
   );
   const first = answered[0];
   if (first === undefined) return empty;
-  const thresholds = panel.vis.thresholds ?? null;
+  const thresholds = stepsInForce(panel.vis);
   const legendFormat = panel.vis.legendFormat ?? null;
   const o = modelOptions(panel.vis.options);
   // Every input by value, the results by their identity.

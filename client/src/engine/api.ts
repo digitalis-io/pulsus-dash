@@ -247,6 +247,11 @@ export interface TileScale {
   readonly ranges: readonly GaugeRange[];
   /** False: the panel has thresholds or a target, in a unit that this value isn't in. It has no state. */
   readonly judged: boolean;
+  /** Its steps where they aren't the panel's (T28-003): thresholds of its own, or percents of its own limits. */
+  readonly thresholds?: readonly ThresholdLine[];
+  readonly direction?: 'above' | 'below';
+  /** The panel's target isn't about it, though thresholds judge it. */
+  readonly noTarget?: true;
 }
 /** Own scales by tile or row key; a key that is absent is on the spec's `scale`. */
 export type TileScales = Readonly<Record<string, TileScale>>;

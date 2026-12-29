@@ -6,7 +6,7 @@
  * main thread; the engine draws the `stats` frame it gives.
  */
 import type { VisOptions } from '../api/types';
-import { resolveFields, tileFieldInfos, type ResolvedField } from './fields';
+import { resolveFields, sourceOf, tileFieldInfos, type ResolvedField } from './fields';
 import { statOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import { MAX_STAT_TILES, type Coverage, type Reducer, type StatTile } from '../data/frames';
@@ -35,8 +35,8 @@ import {
   type PanelRows,
   type Sort,
 } from './reduce';
-import { stateOf, type Thresholds } from './thresholds';
-import { formatter, mappedMarks, shownAs, type PlanFields } from './tileFields';
+import { stateOf, stepsInForce, type Thresholds } from './thresholds';
+import { formatter, judgedMarks, mappedMarks, shownAs, type PlanFields } from './tileFields';
 import { baselineSpec } from './statDelta';
 
 export { statTextMode } from '../engine/canvas2d/statLayout';
@@ -67,6 +67,8 @@ export interface StatPlan {
   readonly facts: SummaryFacts;
   /** The baseline run's completeness; null without a baseline run. */
   readonly baseline: Completeness | null;
+  /** The thresholds that judge its one tile (T28-003); of several, the panel's. */
+  readonly thresholds: Thresholds | null;
 }
 
 /** The tiles with the T22-003 merge counts (`tilesOf`; the gauge and bullet plans read them). */
@@ -165,7 +167,7 @@ function autoRange(vs: readonly number[]): ValueRange {
 
 /**
  * A stat's fields (#421; T28-002, T28-003, T28-006): its tiles resolved (`tileFieldInfos`, then
- * `resolveFields`), each renamed to its display name, in its own colour (T28-004) and as its value mappings say (T28-005); the formats that differ from the panel's
+ * `resolveFields`), each judged by the thresholds in force for it (T28-003), renamed to its display name, in its own colour (T28-004) and as its value mappings say (T28-005); the formats that differ from the panel's
  * (`unit`, three digits, no text); and the range of each tile whose override set min or max
  * (`resolveBounds` over its own samples). Null formats or ranges: none.
  */
@@ -177,6 +179,7 @@ function statFields(
   readonly tiles: StatTile[];
   readonly formats: FieldFormats | null;
   readonly ranges: Readonly<Record<string, ValueRange>> | null;
+  readonly steps: (key: string) => Thresholds | null;
 } {
   const resolved = resolveFields(fields.vis, 'stat', tileFieldInfos(tiles, fields.sources));
   const overrides = fields.vis.fields?.overrides ?? [];
@@ -203,8 +206,11 @@ function statFields(
     }
     return shownAs(x, r);
   });
+  const steps = (key: string): Thresholds | null =>
+    stepsInForce(fields.vis, byKey.get(key), sourceOf(fields.sources, key).rateApplied);
   return {
-    tiles: mappedMarks(out, { byKey, kind: 'stat' }),
+    tiles: mappedMarks(judgedMarks(out, { steps }), { byKey, kind: 'stat' }),
+    steps,
     formats: Object.keys(formats).length === 0 ? null : formats,
     ranges: Object.keys(ranges).length === 0 ? null : ranges,
   };
@@ -301,5 +307,6 @@ export function statPlan(
     rows: panelRows('stat', all, drawn, o.unit, formats),
     facts: summaryFacts('stat', o.title, r, all, o.unit, baseline, formats),
     baseline,
+    thresholds: f === null || several ? o.thresholds : f.steps(all[0]?.key ?? ''),
   };
 }

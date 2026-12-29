@@ -203,6 +203,9 @@ export const panelMessages = {
   'mappings.reads.pattern': 'Whole texts that fit',
   // What was there before, where the text of a value mapping says it (T28-005).
   'stat.was': 'was {value} {offset} ago',
+  // Thresholds of a field's own, and in percent (board spec v44, #422).
+  'field.board.thresholds.mode.invalid': 'Choose Values or Percent',
+  'field.board.thresholds.value.invalid': 'Use a percent from 0 to 100',
   'field.board.fields.mappings.count': 'Set at most 32 value mappings',
   'field.board.fields.mappings.invalid': 'This value mapping is not valid',
   // All as the values a variable lists (board spec v38).
