@@ -146,7 +146,7 @@ test.describe('e2e:mappings-editor (fake)', () => {
     const editor = await openEditor(page, 'Services');
     const section = editor.locator('[data-mappings-section]');
     await section.getByRole('textbox', { name: 'When' }).fill('80%');
-    await section.getByRole('textbox', { name: 'Show' }).fill('Overloaded');
+    await section.getByRole('textbox', { name: 'Show', exact: true }).fill('Overloaded');
     // Folded, too: it opens for the question.
     await section.getByRole('button', { name: 'Mappings', exact: true }).click();
     await expect(section.getByRole('textbox')).toHaveCount(0);
