@@ -359,6 +359,34 @@ describe('Overrides section (#565)', () => {
     expect(m.card(1).querySelector('[data-colour-note]')).toBeNull();
   });
 
+  it('value mappings have no editor yet: a card and the defaults say how many, and take them off (#423)', async () => {
+    const on = (value: number) => ({ match: { kind: 'value' as const, value }, text: 'x' });
+    const m = mountFields({
+      kind: 'stat',
+      fields: {
+        defaults: { mappings: [on(0), on(1)] },
+        overrides: [
+          { match: { by: 'name', name: 'rx0' }, set: { decimals: 1, mappings: [on(0)] } },
+          { match: { by: 'name', name: 'rx1' }, set: { mappings: [] } },
+        ],
+      },
+    });
+    if (screen.queryByText('2 mappings') === null)
+      await m.user.click(screen.getByRole('button', { name: /Overrides/ }));
+    expect(screen.getByText('2 mappings')).toBeInTheDocument();
+    expect(m.card(1)).toHaveTextContent('Value mappings1 mapping');
+    expect(m.card(2)).toHaveTextContent('None for these');
+    expect(document.body).not.toHaveTextContent('newer version');
+    await m.user.click(within(m.card(1)).getByRole('button', { name: 'Remove Value mappings' }));
+    expect(m.last()?.overrides?.[0]?.set).toEqual({ decimals: 1 });
+    // The first one left is the defaults'.
+    await m.user.click(
+      screen.getAllByRole('button', { name: 'Remove Value mappings' })[0] as HTMLElement,
+    );
+    expect(m.last()).not.toHaveProperty('defaults');
+    expect(document.activeElement).toBe(document.querySelector('[data-part="noValue"] input'));
+  });
+
   it('a pie: a slice that gives way to a chosen colour has its new one on its card', () => {
     // Both slices would have the colour 3.
     const slice = (name: string, key: string) => ({ ...info(name), key });

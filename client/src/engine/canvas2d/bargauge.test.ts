@@ -315,3 +315,79 @@ describe('unit:bargauge-canvas own scales', () => {
     expect(second / first).toBeLessThan(1.4);
   });
 });
+
+// #423 (T28-005, T22-030): a mapped state or colour is about the bar's value, not about places on its scale.
+describe('unit:gauge-layout mapped rows', () => {
+  const MAPPINGS = [
+    { match: { kind: 'value', value: 95 }, text: 'fine '.repeat(12).trim() },
+  ] as const;
+  const down = (more: Partial<CategoryRow>): CategoryRow => ({
+    ...host(1, 95),
+    mapped: true,
+    ...more,
+  });
+  const fillsOf = (h: Harness): unknown[] =>
+    h
+      .layer()
+      .ops.filter((o) => o.op === 'fill' || o.op === 'fillRect')
+      .map((o) => o.fillStyle);
+
+  it('lcd: every lit segment has the mapped state, or the mapped colour', () => {
+    for (const [row, want] of [
+      [down({ state: 'watch' }), colours.state.watch],
+      [down({ state: null, colourIndex: 0 }), colours.series[0]],
+    ] as const) {
+      const h = harness(Canvas2DEngine);
+      const { thresholds, ...bare } = spec({ mode: 'lcd' });
+      expect(thresholds).toBeDefined();
+      for (const s of [spec({ mode: 'lcd' }), bare]) {
+        h.layer().clearOps();
+        show(h, s, cats([row]));
+        const lit = h
+          .layer()
+          .calls('fillRect')
+          .filter((o) => o.args[2] === LCD_SEGMENT && o.fillStyle !== colours.chip);
+        expect(new Set(lit.map((o) => o.fillStyle))).toEqual(new Set([want]));
+      }
+    }
+  });
+
+  it('gradient: one colour, not the ramp of the steps; the ticks stay', () => {
+    const h = harness(Canvas2DEngine);
+    show(h, spec({ mode: 'gradient' }), cats([down({ state: 'ok' })]));
+    const stops = h
+      .layer()
+      .calls('addColorStop')
+      .map((o) => String(o.args[1]));
+    expect(stops.some((s) => s.startsWith(colours.state.ok))).toBe(true);
+    expect(stops.some((s) => s.startsWith(colours.state.failing))).toBe(false);
+    expect(fillsOf(h)).toContain(colours.state.watch);
+  });
+
+  it('a state without thresholds colours the bar, and its glyph stands before the text', () => {
+    const { thresholds, ...bare } = spec();
+    expect(thresholds).toBeDefined();
+    const h = harness(Canvas2DEngine);
+    show(h, bare, cats([down({ state: 'failing' })]));
+    expect(fillsOf(h)).toContain(colours.state.failing);
+    expect(texts(h)).toContain('■');
+  });
+
+  it('a long text leaves the bar its track and ends in "…"; a number is never cut', () => {
+    const long = {
+      fieldFormat: Object.fromEntries(
+        [1, 2].map((n) => [
+          fkey(n),
+          { unit: { kind: 'none' } as const, decimals: null, noValue: null, mappings: MAPPINGS },
+        ]),
+      ),
+    };
+    for (const orientation of ['horizontal', 'vertical'] as const) {
+      const h = harness(Canvas2DEngine);
+      show(h, spec({ ...long, orientation }), cats([down({}), host(2, 1234567)]), 300, 240);
+      expect(texts(h).some((s) => s.endsWith('…') && s.startsWith('f'))).toBe(true);
+      expect(texts(h)).toContain('1.23M');
+      expect(fillsOf(h)).toContain(colours.chip);
+    }
+  });
+});
