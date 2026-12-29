@@ -484,8 +484,7 @@ describe('a value whose mapping is lost gets no other look', () => {
           type,
           ...(type === 'table' ? { options: {} } : {}),
         });
-        // Under half a second; the rest is for a busy machine.
-        expect(performance.now() - from).toBeLessThan(3000);
+        expect(performance.now() - from).toBeLessThan(1000);
         if (type === 'table' || list.length !== patterns.length * 3)
           expect(m.codes).toContain('mappings');
       }

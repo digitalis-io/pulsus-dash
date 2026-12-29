@@ -14,13 +14,17 @@ import { dateOf } from '../vis/units';
 import { cps, decimalsOf, displayTemplate } from './fieldConfig';
 import {
   entryName,
+  fit,
+  gapsOf,
   lostArgs,
   mapsColour,
   mappingsOf,
   NO_MAPPINGS,
   numberMappings,
   paintMappings,
+  real,
   textMappings,
+  type Ends,
   type Entry,
   type MappingList,
 } from './mappings';
@@ -30,7 +34,6 @@ import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
 import { colourSteps, fieldThresholds } from './thresholds';
 import { nearColour, sharedColours } from './colours';
-import { MAX_MAPPINGS } from '../vis/valueMappings';
 import { importColumnUnit } from './units';
 
 type Column = NonNullable<VisOptions['columns']>[number];
@@ -362,7 +365,11 @@ function oldStyles(raw: Rec): Override[] {
         add('displayName', own(s, 'alias'));
       if (type === 'string') {
         // Its editor keeps the list of the other type.
-        const maps = list(s, number(s, 'mappingType') === 2 ? 'rangeMaps' : 'valueMaps');
+        // Without a type it shows neither.
+        const maps = list(
+          s,
+          { 1: 'valueMaps', 2: 'rangeMaps' }[number(s, 'mappingType') ?? 0] ?? '',
+        );
         const named = maps.filter((m) => text(m, 'text') !== '');
         if (named.length > 0) add('mappings', named);
         if (typeof own(s, 'colorMode') === 'string') add('thresholds', {});
@@ -375,6 +382,8 @@ function oldStyles(raw: Rec): Override[] {
 
 /** The most overrides of a table that are read. */
 const MAX_OVERRIDES = 500;
+/** The most lists of mappings that are looked through for what they colour. */
+const MAX_LISTS = 100;
 
 /** Which overrides are for a column of these names, by their place; each pattern is compiled once. */
 class Matcher {
@@ -418,6 +427,7 @@ export function tablePlan(
   queries: readonly TableQuery[],
   overTime: boolean,
   at: string,
+  ends: Ends = 'unsure',
 ): TablePlan {
   const s = new Shape(at);
   for (const t of list(raw, 'transformations')) if (!flag(t, 'disabled')) s.read(t);
@@ -480,8 +490,12 @@ export function tablePlan(
   const custom = rec(defaults, 'custom');
   const common = cellOf(custom);
   const isAuto = (v: unknown): boolean => (typeof v === 'string' ? v : text(v, 'type')) === 'auto';
+  /** The table's text for no data, where a mapping says it: not of a column with a list of its own. */
+  const nullText = mappingsOf(list(defaults, 'mappings')).noValue;
   const settings = (...names: string[]): Own => {
     const out = nothing();
+    let said: string | null = null;
+    let nulls: string | null = null;
     const shown = [...names];
     for (const [to, from] of s.renamed) if (names.includes(from)) shown.push(to);
     for (const o of matcher.of(shown)) {
@@ -525,17 +539,22 @@ export function tablePlan(
             out.decimals = decimalsOf({ decimals: v });
             break;
           case 'noValue':
-            if (typeof v === 'string' && v !== '') out.noValue = cps(v, MAX_NO_VALUE);
+            if (typeof v === 'string' && v !== '') said = v;
             break;
           case 'mappings': {
             out.maps = Array.isArray(v) ? (v as unknown[]) : [];
-            const { noValue } = mappingsOf(out.maps);
-            if (noValue !== null) out.noValue = cps(noValue, MAX_NO_VALUE);
+            nulls = mappingsOf(out.maps).noValue;
             break;
           }
         }
       }
     }
+    let none = nulls ?? said;
+    if (none === null && out.maps !== null && nullText !== null) {
+      none = text(defaults, 'noValue') || null;
+      if (none === null) s.say('mappedNull', { text: nullText });
+    }
+    if (none !== null) out.noValue = cps(none, MAX_NO_VALUE);
     return out;
   };
   const unknownCell = (v: unknown): void => {
@@ -592,7 +611,13 @@ export function tablePlan(
   }
   const labelOwn = new Map(calculated ? [] : [...labels].map((l) => [l, settings(l)]));
   // Those of a query that a join leaves out are lost as whole columns, which is said above.
-  for (const l of new Set((all ?? []).flat())) if (!labels.has(l)) matcher.of([l, `${l} 1`]);
+  // In rows one after another they are columns, whose settings count.
+  const stacked = several && joinBy.length === 0;
+  for (const l of new Set((all ?? []).flat())) {
+    if (labels.has(l)) continue;
+    if (stacked) labelOwn.set(l, settings(l, `${l} 1`));
+    else matcher.of([l, `${l} 1`]);
+  }
   const timeOwn = settings('Time');
   const nameOwn = calculated ? settings('Metric', 'Field') : nothing();
   const texts = [...labelOwn, ['Time', timeOwn] as const, ['Metric', nameOwn] as const];
@@ -690,8 +715,8 @@ export function tablePlan(
   const paints = (cell: Column['cell'] | null): boolean => COLOURED.has(cell?.type ?? '');
   const read = (xs: readonly unknown[], coloured: boolean, of: 'numbers' | 'texts'): MappingList =>
     of === 'numbers'
-      ? numberMappings(xs, coloured)
-      : textMappings(xs, { coloured, all: xs === ours });
+      ? numberMappings(xs, { coloured, ends })
+      : textMappings(xs, { coloured, ends, all: xs === ours });
   const isShown = (l: string): boolean => (several ? s.shownLabel(l) : s.shown(l));
   // Columns of labels that show what the table says of all.
   const noLabels =
@@ -711,12 +736,20 @@ export function tablePlan(
     lostMaps.push(...texts1.entries.map(entryName));
     texts1 = NO_MAPPINGS;
   }
+  const unsureMaps = [...numbers.unsure];
   if (anywhere) {
-    lostMaps.push(...numbers.entries.map(entryName));
-    numbers = NO_MAPPINGS;
+    // The values that some list gives a colour are never healthy by the thresholds then.
+    const lists = [...matcher.used, ...overrides]
+      .flatMap((o) => o.properties)
+      .filter((x) => x.id === 'mappings' && Array.isArray(x.value))
+      .slice(0, MAX_LISTS)
+      .map((x) => read(x.value as unknown[], true, 'numbers').entries);
+    lostMaps.push(...real(numbers.entries).map(entryName));
+    numbers = { ...numbers, entries: gapsOf([...numbers.entries, ...lists.flat()]) };
   }
-  const commonMaps = [...numbers.entries, ...texts1.entries];
-  lostMaps.push(...commonMaps.splice(MAX_MAPPINGS).map(entryName));
+  const fitted = fit([...numbers.entries, ...texts1.entries]);
+  const commonMaps = fitted.entries;
+  lostMaps.push(...fitted.cut.map(entryName));
   /** The lists of columns that have others than the table's: an empty one stands in `set`, and here is what it holds. */
   const held = new Map<readonly FieldMapping[], readonly Entry[]>();
   const hold = (entries: readonly Entry[]): FieldMapping[] => {
@@ -731,10 +764,11 @@ export function tablePlan(
       return {};
     const got = read(own1.maps ?? ours, coloured, of);
     if (anywhere) {
-      if (mine) lostMaps.push(...got.lost, ...got.entries.map(entryName));
+      if (mine) lostMaps.push(...got.lost, ...real(got.entries).map(entryName));
       return {};
     }
     if (mine) {
+      unsureMaps.push(...got.unsure);
       lostMaps.push(...got.lost);
       lookMaps.push(...got.look);
       keptLabels.push(...got.labels);
@@ -782,6 +816,7 @@ export function tablePlan(
   };
   const labelled = new Set([
     ...labels,
+    ...(stacked ? labelOwn.keys() : []),
     // Rows one after another show every label.
     ...(shared
       ? [...s.renamed.values()].filter((l) => !VALUE.test(l) && FILTER_LABEL.test(l))
@@ -789,12 +824,13 @@ export function tablePlan(
   ]);
   for (const l of labelled) {
     const mine = labelOwn.get(l) ?? nothing();
-    if (l === 'Time' || mine.hidden || !(several ? s.shownLabel(l) : s.shown(l))) continue;
+    if (l === 'Time' || (mine.hidden && !stacked) || !(several ? s.shownLabel(l) : s.shown(l)))
+      continue;
     if (!time && !s.names) other(l, [l, `${l} 1`], mine);
     else {
       const name = nameOf([l, `${l} 1`], mine);
       if (name !== null) lose(l, name);
-      const its = textMappings(mine.maps ?? []);
+      const its = textMappings(mine.maps ?? [], { ends });
       lostMaps.push(...its.entries.map(entryName), ...its.lost);
     }
   }
@@ -828,8 +864,9 @@ export function tablePlan(
     delete agreed.mappings;
     const sets = valueSets.map((x) => (x.mappings === undefined ? null : held.get(x.mappings)));
     if (new Set(sets.map((x) => JSON.stringify(x))).size > 1) {
-      lostMaps.push(...sets.flatMap((x) => (x ?? numbers.entries).map(entryName)));
-      if (numbers.entries.length > 0) agreed.mappings = hold([]);
+      lostMaps.push(...sets.flatMap((x) => real(x ?? numbers.entries).map(entryName)));
+      const gaps = gapsOf(sets.flatMap((x) => x ?? numbers.entries));
+      if (numbers.entries.length > 0 || gaps.length > 0) agreed.mappings = hold(gaps);
     } else if (valueSets[0]?.mappings !== undefined) agreed.mappings = valueSets[0].mappings;
   }
   /** What of a column's mappings gives it a colour. */
@@ -845,10 +882,17 @@ export function tablePlan(
   });
   const [tableMaps = [], ...columnMaps] = painted1?.lists ?? [];
   const finals = new Map([...held.keys()].map((k, i) => [k, columnMaps[i] ?? []]));
-  const finished = (set: FieldProps): FieldProps =>
-    set.mappings === undefined ? set : { ...set, mappings: [...(finals.get(set.mappings) ?? [])] };
+  const finished = (set: FieldProps): FieldProps => {
+    if (set.mappings === undefined) return set;
+    const mappings = [...(finals.get(set.mappings) ?? [])];
+    const rest = { ...set };
+    delete rest.mappings;
+    // An empty list takes the table's away, if it has any.
+    return mappings.length > 0 || tableMaps.length > 0 ? { ...set, mappings } : rest;
+  };
   for (const n of painted1?.notes ?? []) s.say(n.code, n.args);
   if (lostMaps.length > 0) s.say('mappings', lostArgs(lostMaps));
+  if (unsureMaps.length > 0) s.say('mappedReleases', { what: unsureMaps.join(', ') });
   if (lookMaps.length > 0) s.say('mappedLook', { what: [...new Set(lookMaps)].join(', ') });
   if (keptLabels.length > 0)
     s.notes.push(
@@ -980,13 +1024,13 @@ export function tablePlan(
     });
     const seen = new Set<string>();
     return out
+      .map((o) => ({ ...o, set: finished(o.set) }))
       .filter((o) => {
         const key = JSON.stringify(o.match);
         if (Object.keys(o.set).length === 0 || seen.has(key)) return false;
         seen.add(key);
         return true;
-      })
-      .map((o) => ({ ...o, set: finished(o.set) }));
+      });
   };
 
   const part = (refs: ReadonlyMap<string, QueryRef>): VisOptions => {

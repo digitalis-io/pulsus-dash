@@ -259,7 +259,9 @@ back when the kind returns; saving drops it.
 - Of steps with one value the last wins, and one that it covers is not noted. The strict `gt` and `lt` of old graphs are the next double up and down.
 
 **Value mappings (#423).** In both the first one that takes a value counts. **No mapping of a file may make a value look healthier than in the source**, nor a harmless one like trouble.
-- A mapping without a place here MUST NOT leave its values to a later one: ranges are cut round it, and a pattern after it goes too. Each is noted (approximated), and with a colour its fields get none of their own.
+- A mapping without a place here MUST NOT leave its values to a later one: ranges are cut round it, and a pattern after it goes too. Each is noted (approximated), and with a colour its fields get none of their own. Where thresholds would call such values healthy, they MUST be Unknown. A list that is left out whole counts as lost, mapping by mapping.
+- An open end of a range is open from schema 42 on and 0 up to schema 40. Where releases read a file differently and it doesn't say which, each value takes the reading that looks worse, noted (approximated).
+- The text for no data of a mapping is of its own list: a list in its place without one is noted, unless `noValue` is in force again.
 - Colours: green ok, yellow watch, orange degraded, red failing, in every shade. Another hue takes the nearest of the series colours that nobody reads as trouble or as healthy (0, 3, 4, 6), told apart as ADR-0095 says. White, grey and black: none.
 - A state by thresholds that the source's colour hides and ours doesn't (T28-005) is noted, approximated.
 - An override whose list can't be placed takes away the lists that it may replace.

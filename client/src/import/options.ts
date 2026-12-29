@@ -11,8 +11,8 @@ import { styleOf } from './lineStyle';
 import { note, type Note, type NoteCode } from './report';
 import { reducerOf } from './tables';
 import { COLOUR_TOKENS, type ColourToken } from '../boards/fields';
-import { mappedTokens } from './colours';
-import { coloursIn, isPale } from './mappings';
+import { mappedTokens, sharedColours } from './colours';
+import { type Ends, isPale } from './mappings';
 import { colourState } from './thresholds';
 
 type LegendSort = NonNullable<NonNullable<PanelVis['legend']>['sort']>;
@@ -307,23 +307,36 @@ export function logOptions(raw: Rec, n: Notes): Options {
   };
 }
 
-/** A mapping's colour: a state, or for one that means none a series colour that nobody reads as trouble or as healthy. */
-function mapped(c: string, i: number, tokens: ReadonlyMap<string, ColourToken>): MappedColour {
-  const s = colourState(c);
-  if (s.sure) return { role: 'state', state: s.state };
-  return {
-    role: 'series',
-    index: COLOUR_TOKENS.indexOf(tokens.get(c) ?? CALM[i % 4] ?? 'series-1'),
-  };
-}
 const CALM: readonly ColourToken[] = ['series-1', 'series-4', 'series-5', 'series-7'];
 
+/**
+ * The colours of a state timeline's mappings, `sources`, '' for none: states, or for those that mean none series colours
+ * that nobody reads as trouble or as healthy, each its own while there is one.
+ */
+function mappedColours(sources: readonly string[], n: Notes): MappedColour[] {
+  const hued = [...new Set(sources)].filter((c) => !colourState(c).sure && !isPale(c) && c !== '');
+  const tokens = new Map(mappedTokens(hued, []));
+  // One without a colour is a state of its own all the same; white is one colour.
+  const names = sources.map((c, i) => (c === '' ? `without a colour ${String(i)}` : c));
+  for (const name of names) {
+    if (tokens.has(name) || colourState(name).sure) continue;
+    const taken = [...tokens.values()];
+    const free = CALM.find((t) => !taken.includes(t)) ?? CALM[taken.length % CALM.length];
+    tokens.set(name, free ?? 'series-1');
+  }
+  const alike = sharedColours([...tokens].map(([source, token]) => ({ source, token })));
+  if (alike !== null) n.say('coloursShared', alike);
+  return names.map((name) => {
+    const { state, sure } = colourState(name);
+    if (sure) return { role: 'state', state };
+    return { role: 'series', index: COLOUR_TOKENS.indexOf(tokens.get(name) ?? 'series-1') };
+  });
+}
+
 /** A state timeline's mappings; null for one that can't be carried. */
-function mappings(xs: readonly unknown[], n: Notes): ValueMapping[] {
-  const out: ValueMapping[] = [];
+function mappings(xs: readonly unknown[], n: Notes, ends: Ends): ValueMapping[] {
+  const out: (Pick<ValueMapping, 'match' | 'text'> & { colour: string; special?: string })[] = [];
   let lost = 0;
-  const colours = [...new Set(coloursIn(xs))].filter((c) => !colourState(c).sure && !isPale(c));
-  const tokens = mappedTokens(colours, []);
   const label = (r: unknown, d: string): string => line(text(r, 'text') || d, MAX_MAPPING_TEXT);
   xs.forEach((m) => {
     const o = rec(m, 'options');
@@ -336,21 +349,26 @@ function mappings(xs: readonly unknown[], n: Notes): ValueMapping[] {
           out.push({
             match: { kind: 'value', value: v },
             text: label(r, k),
-            colour: mapped(text(r, 'color'), out.length, tokens),
+            colour: text(r, 'color'),
           });
       }
     } else if (type === 'range') {
-      const from = number(o, 'from') ?? -1e15;
-      const to = number(o, 'to') ?? 1e15;
+      const colour = text(o, 'result', 'color');
+      const { state, sure } = colourState(colour);
+      // Where nobody knows the release, a trouble is of the most values and any other of the fewest.
+      const open = ends === 'open' || (ends === 'unsure' && sure && state !== 'ok');
+      const from = number(o, 'from') ?? (open ? -1e15 : 0);
+      const to = number(o, 'to') ?? (open ? 1e15 : 0);
       if (!(from < to)) lost += 1;
       else {
+        const name = `${String(from)}–${String(to)}`;
         out.push({
           match: { kind: 'range', from, to },
-          text: label(own(o, 'result'), `${String(from)}–${String(to)}`),
-          colour: mapped(text(o, 'result', 'color'), out.length, tokens),
+          text: label(own(o, 'result'), name),
+          colour,
         });
         // Our range ends below its upper edge, the source's holds it.
-        n.say('stateColours', { what: `${String(from)}–${String(to)}` });
+        n.say('stateColours', { what: name });
       }
     } else if (type === 'special') {
       const match = { null: 'null', nan: 'nan', 'null+nan': 'null', true: 'true', false: 'false' }[
@@ -358,26 +376,39 @@ function mappings(xs: readonly unknown[], n: Notes): ValueMapping[] {
       ];
       const result = own(o, 'result');
       if (match === undefined) lost += 1;
-      else {
-        const got = importSpecialMapping(
-          match as 'null',
-          label(result, match),
-          mapped(text(result, 'color'), out.length, tokens),
-        );
-        // No data has the look of its own here.
-        if (got.note !== null) n.say('stateColours', { what: `${match} ${text(result, 'color')}` });
-        out.push(got.mapping);
-      }
+      else
+        out.push({
+          match: { kind: 'nan' },
+          text: label(result, match),
+          colour: text(result, 'color'),
+          special: match,
+        });
     } else if (type !== '') lost += 1;
   });
   if (lost > 0 || out.length > MAX_MAPPINGS)
     n.say('mappings', { count: lost + Math.max(0, out.length - MAX_MAPPINGS) });
-  return out.slice(0, MAX_MAPPINGS);
+  const kept = out.slice(0, MAX_MAPPINGS);
+  // No data has the look of its own here, and takes none.
+  const isNone = (x: (typeof kept)[number]): boolean => x.special === 'null' || x.special === 'nan';
+  const seen = kept.filter((x) => !isNone(x));
+  const colours = mappedColours(
+    seen.map((x) => x.colour),
+    n,
+  );
+  return kept.map(({ special, colour, match, text: said }): ValueMapping => {
+    const { state, sure } = colourState(colour);
+    const none: MappedColour = sure ? { role: 'state', state } : { role: 'series', index: 0 };
+    const as = colours[seen.findIndex((y) => y.match === match)] ?? none;
+    if (special === undefined) return { match, text: said, colour: as };
+    const got = importSpecialMapping(special as 'null', said, as);
+    if (got.note !== null) n.say('stateColours', { what: `${special} ${colour}` });
+    return got.mapping;
+  });
 }
 
-export function stateOptions(raw: Rec, n: Notes): Options {
+export function stateOptions(raw: Rec, n: Notes, ends: Ends): Options {
   const o = rec(raw, 'options');
-  const got = mappings(list(raw, 'fieldConfig', 'defaults', 'mappings'), n);
+  const got = mappings(list(raw, 'fieldConfig', 'defaults', 'mappings'), n, ends);
   const steps = list(raw, 'fieldConfig', 'defaults', 'thresholds', 'steps');
   if (got.length === 0 || steps.length > 1) n.say('stateColours', { what: 'thresholds' });
   const show = one(OPTION_VALUES.showValues, text(o, 'showValue'));

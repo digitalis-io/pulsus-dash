@@ -86,7 +86,7 @@ import {
   type SourceTypes,
 } from './sources';
 import { tablePlan } from './tables';
-import { isPale, mappingsIn, mapsColour, needsRanges } from './mappings';
+import { type Ends, isPale, mappingsIn, mapsColour, needsRanges } from './mappings';
 import {
   colourSteps,
   fieldThresholds,
@@ -100,6 +100,8 @@ export interface PanelContext {
   readonly sources: SourceTypes;
   /** The variable that the panel's row is repeated for, else ''. */
   readonly rowRepeat: string;
+  /** What an open end of a range of values is in the file. */
+  readonly ends: Ends;
 }
 
 /** A panel without its id and place. */
@@ -1138,23 +1140,29 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       })),
       known,
       p.at,
+      c.ends,
     );
     n.all.push(...plan.notes);
     const f = importFieldConfig(rec(raw, 'fieldConfig'), 'table', () => null, p.at);
     // The unit is the plan's to say: a table has several values.
     n.all.push(...f.notes.filter((x) => x.code !== 'unit' && x.code !== 'unitTime'));
     return parts.map((part) => {
+      /** Thresholds could call healthy what such a column has in red. */
+      let lostSteps = false;
       const options = plan.part(part.sources);
       const columns = [...(f.vis.fields?.overrides ?? []), ...plan.overrides(part.sources)];
       const over = columns.splice(MAX_FIELD_OVERRIDES);
       if (over.length > 0) n.all.push(note('overridesCut', p.at, { count: over.length }));
       // Mappings of a column that lost its own would say of its values what the source doesn't.
       const known1 = !over.some((o) => o.set.mappings !== undefined);
-      if (!known1 && plan.mappings !== undefined)
+      if (!known1) {
+        const all = [plan.mappings ?? [], ...over.map((o) => o.set.mappings ?? [])];
         n.say('mappings', {
-          count: plan.mappings.length,
+          count: all.flat().length,
           what: 'all of the table’s, since columns lost their own',
         });
+        lostSteps = true;
+      }
       const defaults: FieldDefaults = {
         ...f.vis.fields?.defaults,
         ...(plan.mappings === undefined || !known1 ? {} : { mappings: [...plan.mappings] }),
@@ -1166,7 +1174,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       const legend = part.refs.length === 1 ? part.refs[0]?.legendFormat : undefined;
       const vis: DataPanelSpec['vis'] = {
         kind: 'table',
-        ...(plan.thresholds === undefined ? {} : { thresholds: plan.thresholds }),
+        ...(plan.thresholds === undefined || lostSteps ? {} : { thresholds: plan.thresholds }),
         ...(plan.unit === undefined ? {} : { unit: plan.unit }),
         ...(legend === undefined ? {} : { legendFormat: legend }),
         ...(Object.keys(fields).length === 0 ? {} : { fields }),
@@ -1297,6 +1305,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
         none: plain || tileSteps?.thresholds !== undefined,
         step: hueless ? null : step,
         named: part.refs.every((r) => r.legendFormat !== undefined),
+        ends: c.ends,
         plain: as === 'stat' && uncoloured,
         thresholds: tileSteps?.thresholds,
         steps: coloured && !uncoloured ? inSource : [],
@@ -1371,7 +1380,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
         options = logOptions(raw, to);
         break;
       case 'stateTimeline':
-        options = stateOptions(raw, to);
+        options = stateOptions(raw, to, c.ends);
         if (m.type === 'status-history') to.say('statusHistory');
         break;
       case 'heatmap': {

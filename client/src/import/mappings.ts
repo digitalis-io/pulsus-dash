@@ -34,7 +34,17 @@ export interface Entry {
   readonly pale?: boolean;
   /** The number that an old mapping's text begins with. */
   readonly said?: number;
+  /** Releases of the source differ about it: a worse state by thresholds goes before its own. */
+  readonly least?: boolean;
+  /** No mapping of the file: its values had a colour by one that is lost, so thresholds must not call them healthy. */
+  readonly gap?: boolean;
 }
+
+/** What an open end of a range is: open since release 12 of the source, 0 before. */
+export type Ends = 'open' | 'zero' | 'unsure';
+/** By the schema of a file; null: it doesn't say. Schema 41 is of releases on both sides. */
+export const endsOf = (schema: number | null): Ends =>
+  schema === null || schema === 41 ? 'unsure' : schema > 41 ? 'open' : 'zero';
 
 /** A source's list for one kind of column. */
 export interface MappingList {
@@ -47,6 +57,8 @@ export interface MappingList {
   readonly look: readonly string[];
   /** What labels show in the source and not here. */
   readonly labels: readonly string[];
+  /** Those that releases of the source read otherwise. */
+  readonly unsure: readonly string[];
 }
 export const NO_MAPPINGS: MappingList = {
   entries: [],
@@ -54,6 +66,7 @@ export const NO_MAPPINGS: MappingList = {
   lostColour: false,
   look: [],
   labels: [],
+  unsure: [],
 };
 
 /** What a mapping shows. */
@@ -72,6 +85,7 @@ type Item = { readonly shows: Result } & (
 );
 
 const NULLS = ['null', 'null+nan'];
+const SPECIALS = ['nan', 'empty', 'true', 'false'];
 const resultOf = (r: unknown, old = false): Result => {
   const said = own(r, 'text');
   return {
@@ -103,11 +117,15 @@ function itemsOf(xs: readonly unknown[], coloured = true): Item[] {
         return [{ kind: 'regex', pattern: text(o, 'pattern'), shows }];
       case 'special': {
         const match = text(o, 'match');
-        return NULLS.includes(match) ? [] : [{ kind: 'special', match, shows }];
+        if (NULLS.includes(match)) return [];
+        return SPECIALS.includes(match)
+          ? [{ kind: 'special', match, shows }]
+          : [{ kind: 'other', shows }];
       }
       default: {
         // The first forms: `value` or `from` and `to` beside `text`, with 1 and 2 as types or none.
         if (isOldNull(m)) return [];
+        if (text(m, 'type') !== '') return [{ kind: 'other', shows }];
         const old = resultOf(m, true);
         const value = own(m, 'value');
         const type = own(m, 'type');
@@ -171,35 +189,56 @@ function nameOfItem(i: Item): string {
           : i.kind === 'special'
             ? i.match
             : '';
-  return inReport(takes, i.shows.text, i.shows.colour);
+  return inReport(takes.slice(0, 100), i.shows.text?.slice(0, 100), i.shows.colour);
 }
 /** The arguments of the note `mappings` for these. */
 export const lostArgs = (names: readonly string[]): { count: number; what: string } => ({
   count: names.length,
-  what: names.join(', '),
+  what: names.slice(0, 50).join(', '),
 });
+
+/** So many mappings of a list are looked at one by one: far more than one of ours holds. The rest is lost as it is. */
+const MAX_READ = 2000;
+const MAX_NAMES = 1000;
+
+/** Whether a colour of the source is one that a healthy state would hide: any but green. */
+const isBad = (colour: string): boolean => {
+  const { state, sure } = colourState(colour);
+  return colour !== '' && !(sure && state === 'ok');
+};
 
 /** Collects one list. */
 class Reader {
   readonly entries: Entry[] = [];
   readonly lost: string[] = [];
   lostColour = false;
-  readonly look: string[] = [];
+  readonly look = new Set<string>();
   readonly labels: string[] = [];
+  private read = 0;
+
+  /** Whether one more item is worth reading: the list isn't over what ours holds. */
+  hasRoom(): boolean {
+    this.read += 1;
+    return this.read <= MAX_READ && this.entries.length <= MAX_MAPPINGS;
+  }
 
   /** Without a place here. */
   lose(item: Item): void {
-    this.lost.push(nameOfItem(item));
+    this.say(item);
     this.lostColour ||= item.shows.colour !== '';
+  }
+  /** Not the same here. */
+  say(item: Item): void {
+    if (this.lost.length < MAX_NAMES) this.lost.push(nameOfItem(item));
   }
 
   /** What a mapping shows here; null where that is nothing: the value stays as it is, and is no later mapping's. */
   shown(item: Item, r: Result = item.shows): Omit<Entry, 'match'> | null {
-    if (r.icon) this.look.push('icon');
+    if (r.icon) this.look.add('icon');
     const said = r.text === null ? '' : line(r.text, Infinity);
     const cut = line(said, MAX_MAPPING_TEXT).trim();
-    if (cut !== said) this.look.push('long text');
-    if (r.text !== null && cut === '') this.look.push('empty text');
+    if (cut !== said) this.look.add('long text');
+    if (r.text !== null && cut === '') this.look.add('empty text');
     const pale = r.colour !== '' && isPale(r.colour);
     if (cut === '' && (pale || r.colour === '')) {
       if (pale) this.lose(item);
@@ -215,12 +254,11 @@ class Reader {
   }
 
   done(): MappingList {
-    for (const e of this.entries.splice(MAX_MAPPINGS)) {
-      this.lost.push(entryName(e));
-      this.lostColour ||= e.colour !== '';
-    }
-    const { entries, lost, lostColour, look, labels } = this;
-    return { entries, lost, lostColour, look, labels };
+    const { entries, cut } = fit(this.entries);
+    const lost = [...this.lost, ...cut.map(entryName)];
+    const lostColour = this.lostColour || cut.some((e) => e.colour !== '');
+    const { labels } = this;
+    return { entries, lost, lostColour, look: [...this.look], labels, unsure: [] };
   }
 }
 
@@ -231,16 +269,26 @@ interface Span {
   readonly loOut: boolean;
   readonly hiOut: boolean;
 }
+const span = (lo: number, hi: number, loOut = false, hiOut = false): Span => ({
+  lo,
+  hi,
+  loOut,
+  hiOut,
+});
+const ALL = span(-Infinity, Infinity);
 const some = (s: Span): boolean => s.lo < s.hi || (s.lo === s.hi && !s.loOut && !s.hiOut);
+
+/** What is in both. */
+const common = (s: Span, x: Span): Span => ({
+  lo: Math.max(s.lo, x.lo),
+  hi: Math.min(s.hi, x.hi),
+  loOut: (s.lo >= x.lo && s.loOut) || (x.lo >= s.lo && x.loOut),
+  hiOut: (s.hi <= x.hi && s.hiOut) || (x.hi <= s.hi && x.hiOut),
+});
 
 /** What of `s` is not in `x`. */
 const without = (s: Span, x: Span): Span[] => {
-  const both: Span = {
-    lo: Math.max(s.lo, x.lo),
-    hi: Math.min(s.hi, x.hi),
-    loOut: (s.lo >= x.lo && s.loOut) || (x.lo >= s.lo && x.loOut),
-    hiOut: (s.hi <= x.hi && s.hiOut) || (x.hi <= s.hi && x.hiOut),
-  };
+  const both = common(s, x);
   if (!some(both)) return [s];
   return [
     { ...s, hi: both.lo, hiOut: !both.loOut },
@@ -248,6 +296,40 @@ const without = (s: Span, x: Span): Span[] => {
   ].filter(some);
 };
 
+/** `all`, in order and apart from each other, with `s`. */
+function joined(all: readonly Span[], s: Span): Span[] {
+  const before: Span[] = [];
+  const after: Span[] = [];
+  let [lo, hi, loOut, hiOut] = [s.lo, s.hi, s.loOut, s.hiOut];
+  for (const x of all) {
+    if (x.hi < lo || (x.hi === lo && x.hiOut && loOut)) before.push(x);
+    else if (x.lo > hi || (x.lo === hi && x.loOut && hiOut)) after.push(x);
+    else {
+      loOut = lo === x.lo ? loOut && x.loOut : lo < x.lo ? loOut : x.loOut;
+      hiOut = hi === x.hi ? hiOut && x.hiOut : hi > x.hi ? hiOut : x.hiOut;
+      [lo, hi] = [Math.min(lo, x.lo), Math.max(hi, x.hi)];
+    }
+  }
+  return [...before, span(lo, hi, loOut, hiOut), ...after];
+}
+
+/** What of `s` is in none of `taken`, which are in order: at most `max` pieces. */
+function left(s: Span, taken: readonly Span[], max: number): Span[] {
+  const out: Span[] = [];
+  let rest: Span[] = [s];
+  for (const x of taken) {
+    const last = rest.pop();
+    if (last === undefined || out.length >= max) break;
+    const parts = without(last, x);
+    // What is before `x` is before all that follow.
+    if (parts.length > 1) out.push(...parts.slice(0, -1));
+    rest = parts.slice(-1);
+  }
+  return [...out, ...rest];
+}
+
+const lowOf = (m: Match): number => m.value ?? m.gte ?? m.gt ?? -Infinity;
+const highOf = (m: Match): number => m.value ?? m.lte ?? m.lt ?? Infinity;
 const matchOf = ({ lo, hi, loOut, hiOut }: Span): Match =>
   lo === hi
     ? { kind: 'value', value: lo }
@@ -256,71 +338,261 @@ const matchOf = ({ lo, hi, loOut, hiOut }: Span): Match =>
         ...(Number.isFinite(lo) ? { [loOut ? 'gt' : 'gte']: lo } : {}),
         ...(Number.isFinite(hi) ? { [hiOut ? 'lt' : 'lte']: hi } : {}),
       };
+const spanOf = (m: Match): Span =>
+  span(lowOf(m), highOf(m), m.gt !== undefined, m.lt !== undefined);
+const isNumbers = (e: Entry): boolean => e.match.kind === 'value' || e.match.kind === 'range';
 
-/** An end of a range: open for null; NaN for what is no number. */
-const endOf = (v: unknown, open: number): number =>
-  v == null || v === '' ? open : (number({ v }, 'v') ?? NaN);
+/** The part of `s` that a mapping can have, whose ends are 1e15 at most, and one at least; null for none. */
+function held(s: Span): Span | null {
+  if (s.lo > LIMIT || s.hi < -LIMIT) return null;
+  const all = s.lo === -Infinity && s.hi === Infinity;
+  const [low, high] = [
+    all || (Number.isFinite(s.lo) && s.lo < -LIMIT),
+    Number.isFinite(s.hi) && s.hi > LIMIT,
+  ];
+  const inside = {
+    ...s,
+    ...(low ? { lo: -LIMIT, loOut: false } : {}),
+    ...(high ? { hi: LIMIT, hiOut: false } : {}),
+  };
+  return some(inside) ? inside : null;
+}
+
+/** `s` with ends that a mapping can have, and what is beyond them whole. */
+const outward = (s: Span): Span =>
+  s.lo > LIMIT
+    ? span(LIMIT, Infinity, true)
+    : s.hi < -LIMIT
+      ? span(-Infinity, -LIMIT, false, true)
+      : {
+          ...s,
+          ...(s.lo < -LIMIT ? { lo: -Infinity } : {}),
+          ...(s.hi > LIMIT ? { hi: Infinity } : {}),
+        };
+
+/** `spans` as what thresholds must not call healthy, a few of them. Their ends are as they are, until they are painted. */
+function gapEntries(spans: readonly Span[], max = 3): Entry[] {
+  const apart = spans.slice(0, MAX_READ).reduce<Span[]>(joined, []);
+  const [first, last] = [apart[0], apart.at(-1)];
+  if (first === undefined || last === undefined) return [];
+  const few = apart.length > max ? [{ ...first, hi: last.hi, hiOut: last.hiOut }] : apart;
+  return few.map((s) => ({ match: matchOf(s), colour: '', gap: true }));
+}
+
+/** What stands for `entries` where they are left out: the values that some of them gave a colour. */
+export const gapsOf = (entries: readonly Entry[]): Entry[] =>
+  gapEntries(
+    entries
+      .filter((e) => e.gap === true || (isBad(e.colour) && isNumbers(e)))
+      .map((e) => spanOf(e.match)),
+  );
+/** The mappings of the file in `entries`. */
+export const real = (entries: readonly Entry[]): Entry[] => entries.filter((e) => e.gap !== true);
+
+/** `all` cut to what a list holds; the values of those left out are still never healthy by thresholds. */
+export function fit(all: readonly Entry[]): {
+  readonly entries: readonly Entry[];
+  readonly cut: readonly Entry[];
+} {
+  if (all.length <= MAX_MAPPINGS) return { entries: all, cut: [] };
+  const own1 = real(all);
+  const most = own1.slice(0, MAX_MAPPINGS);
+  const gaps = [...all.filter((e) => e.gap === true), ...own1.slice(MAX_MAPPINGS - 1)];
+  const [gap] = gapEntries(
+    gapsOf(gaps).map((e) => spanOf(e.match)),
+    1,
+  );
+  if (gap === undefined) return { entries: most, cut: own1.slice(MAX_MAPPINGS) };
+  if (own1.length < MAX_MAPPINGS) return { entries: [...own1, gap], cut: [] };
+  return { entries: [...most.slice(0, -1), gap], cut: own1.slice(MAX_MAPPINGS - 1) };
+}
 
 /** Whether `key` is a number as the source writes one, which is how it looks a value up. */
 const isNumberKey = (key: string): boolean => String(Number(key)) === key;
+const isOpen = (v: unknown): boolean => v == null || v === '';
 
-/** What the list says of numbers. A text and a pattern take none in the source either. */
-export function numberMappings(xs: readonly unknown[], coloured = true): MappingList {
+/** How one release reads a list: `ends` of a range, and whether old lists are read as the newest does. */
+interface Release {
+  readonly open: boolean;
+  readonly newest: boolean;
+}
+
+/** The numbers that a range takes; null for none, 'unread' for ends that are no numbers. */
+function rangeSpan(
+  { from, to, shows: { old } }: Extract<Item, { kind: 'range' }>,
+  { open, newest }: Release,
+): Span | null | 'unread' {
+  // An old range had both ends. Where one is missing it took nothing, and is 0 once its file is read anew.
+  if (old && !newest && (isOpen(from) || isOpen(to))) return null;
+  const end = (v: unknown, far: number): number =>
+    isOpen(v) ? (open && !old ? far : 0) : (number({ v }, 'v') ?? NaN);
+  const s = span(end(from, -Infinity), end(to, Infinity));
+  if (Number.isNaN(s.lo) || Number.isNaN(s.hi)) return 'unread';
+  return some(s) ? s : null;
+}
+
+function readNumbers(items: readonly Item[], release: Release): MappingList {
   const out = new Reader();
-  /** Of values that show as they are: no later mapping's. */
+  /** The values that no later mapping gets: those that show as they are, and those of a mapping that is lost. */
   let taken: Span[] = [];
-  for (const item of itemsOf(xs, coloured)) {
-    const shows = item.shows;
-    let span: Span | null = null;
+  const gaps: Span[] = [];
+  /** One that nobody can read may take every value. */
+  let unread = false;
+  const drop = (item: Item, s: Span): void => {
+    taken = joined(taken, s);
+    if (isBad(item.shows.colour)) gaps.push(s);
+  };
+  for (const item of items) {
+    const { shows } = item;
+    let s: Span | null | 'unread';
     if (item.kind === 'value') {
       const v = Number(item.key);
-      // An old one was compared as a number in some releases, as a text in others.
-      const near = shows.old && item.key !== '' && Number.isFinite(v);
-      if (!isNumberKey(item.key) && !near) continue;
-      if (!(Math.abs(v) <= LIMIT)) {
+      // An old one was compared as a number once, and is as a text now.
+      const near = shows.old && !release.newest && item.key !== '' && Number.isFinite(v);
+      if (!(isNumberKey(item.key) || near)) continue;
+      if (!Number.isFinite(v)) {
         out.lose(item);
         continue;
       }
-      if (!isNumberKey(item.key)) out.lost.push(nameOfItem(item));
-      span = { lo: v, hi: v, loOut: false, hiOut: false };
-    } else if (item.kind === 'range') {
-      let [lo, hi] = [endOf(item.from, -Infinity), endOf(item.to, Infinity)];
-      if (lo > hi) continue;
-      if (Number.isNaN(lo) || Number.isNaN(hi) || lo > LIMIT || hi < -LIMIT) {
-        out.lose(item);
-        continue;
-      }
-      const { state, sure } = colourState(shows.colour);
-      const trouble = sure && state !== 'ok';
-      if (lo === -Infinity && hi === Infinity && !trouble) {
-        // Every value is this one's, and none is a later one's.
-        out.lose(item);
-        taken = [{ lo, hi, loOut: false, hiOut: false }];
-        continue;
-      }
-      // An end that no mapping has here: farther for a trouble, nearer for any other.
-      const far = trouble ? Infinity : LIMIT;
-      const beyond = (v: number): boolean => Number.isFinite(v) && Math.abs(v) > LIMIT;
-      if (beyond(lo) || beyond(hi) || (lo === -Infinity && hi === Infinity))
-        out.lost.push(nameOfItem(item));
-      if (beyond(lo)) lo = -far;
-      if (beyond(hi)) hi = far;
-      if (lo === -Infinity && hi === Infinity) lo = -LIMIT;
-      span = { lo, hi, loOut: false, hiOut: false };
-    } else {
-      if (item.kind === 'other' || (item.kind === 'special' && item.match === 'nan'))
-        out.lose(item);
+      s = span(v, v);
+    } else if (item.kind === 'range') s = rangeSpan(item, release);
+    else if (item.kind === 'other') s = 'unread';
+    else {
+      if (item.kind === 'special' && item.match === 'nan') out.lose(item);
+      continue;
+    }
+    if (s === null) continue;
+    if (s === 'unread' || unread) {
+      out.lose(item);
+      drop(item, s === 'unread' ? ALL : s);
+      unread = true;
+      continue;
+    }
+    if (!out.hasRoom()) {
+      if (shows.text === null && shows.colour === '') continue;
+      out.lose(item);
+      if (isBad(shows.colour)) gaps.push(s);
       continue;
     }
     const as = out.shown(item);
     if (as === null) {
-      taken.push(span);
+      taken = joined(taken, s);
       continue;
     }
-    const left = taken.reduce((ps, x) => ps.flatMap((p) => without(p, x)), [span]);
-    for (const p of left) out.entries.push({ match: matchOf(p), ...as });
+    const { state, sure } = colourState(shows.colour);
+    const trouble = sure && state !== 'ok';
+    let whole1 = true;
+    for (const p of left(s, taken, MAX_MAPPINGS + 1)) {
+      // An end that no mapping has here is open for a trouble.
+      const far: Span = trouble
+        ? {
+            ...p,
+            ...(p.hi === s.hi && p.hi > LIMIT && p.lo <= LIMIT ? { hi: Infinity } : {}),
+            ...(p.lo === s.lo && p.lo < -LIMIT && p.hi >= -LIMIT ? { lo: -Infinity } : {}),
+          }
+        : p;
+      const has = held(far);
+      if (has !== null) out.entries.push({ match: matchOf(has), ...as });
+      const rest = has === null ? [p] : without(p, has);
+      whole1 &&= rest.length === 0 && far.lo === p.lo && far.hi === p.hi;
+      for (const x of rest) drop(item, x);
+      if (has === null || rest.length > 0) out.lostColour ||= isBad(shows.colour);
+    }
+    if (!whole1) out.say(item);
   }
+  out.entries.push(...gapEntries(gaps));
   return out.done();
+}
+
+const isOldItem = (i: Item): boolean => i.shows.old;
+/** Old lists as a file has them that is read anew: the values first. */
+const upgraded = (items: readonly Item[]): readonly Item[] =>
+  items.every(isOldItem)
+    ? [...items.filter((i) => i.kind === 'value'), ...items.filter((i) => i.kind !== 'value')]
+    : items;
+
+/** How bad a mapping looks, as far as its colour says; one without leaves it to the thresholds. */
+function looksBad(e: Entry | null): number {
+  if (e?.gap === true) return 1.5;
+  if (e === null || e.colour === '') return 1;
+  const { state, sure } = colourState(e.colour);
+  return !sure ? 2 : state === 'ok' ? 0 : 2 + SEVERITY[state];
+}
+const sameLook = (a: Entry | null, b: Entry | null): boolean =>
+  (a?.text ?? '') === (b?.text ?? '') &&
+  (a?.colour ?? '') === (b?.colour ?? '') &&
+  a?.pale === b?.pale &&
+  a?.said === b?.said;
+
+/** Of two readings of one list, at each value the one that looks worse; of equals the first. */
+function worstOf(a: MappingList, b: MappingList): MappingList {
+  const lists = [a, b].map((l) =>
+    l.entries.map((e) => ({ e, s: e.gap === true ? outward(spanOf(e.match)) : spanOf(e.match) })),
+  );
+  const ends = lists
+    .flat()
+    .flatMap(({ s }) => [s.lo, s.hi])
+    .filter(Number.isFinite);
+  const edges = [...new Set(ends)].sort((x, y) => x - y);
+  const cells = [-Infinity, ...edges].flatMap((e, i): Span[] => [
+    ...(e === -Infinity ? [] : [span(e, e)]),
+    span(e, edges[i] ?? Infinity, e !== -Infinity, edges[i] !== undefined),
+  ]);
+  const out: { e: Entry; from: Entry; s: Span }[] = [];
+  const unsure = new Set<string>();
+  for (const c of cells) {
+    const [x = null, y = null] = lists.map(
+      (l) => l.find(({ s }) => without(c, s).length === 0)?.e ?? null,
+    );
+    if (!sameLook(x, y))
+      for (const e of [x, y]) if (e !== null && e.gap !== true) unsure.add(entryName(e));
+    const [best, other] = looksBad(y) > looksBad(x) ? [y, x] : [x, y];
+    if (best === null) continue;
+    const least = looksBad(best) > 2 && looksBad(other) === 1;
+    const last = out.at(-1);
+    // Neighbours that are one mapping are one again.
+    if (last?.from === best && last.e.least === (least ? true : undefined) && last.s.hi === c.lo)
+      last.s = { ...last.s, hi: c.hi, hiOut: c.hiOut };
+    else out.push({ e: least ? { ...best, least } : best, from: best, s: c });
+  }
+  const all = out.map(({ e, s }): Entry => ({ ...e, match: matchOf(s) }));
+  const merged = fit([...real(all), ...gapsOf(all.filter((e) => e.gap === true))]);
+  return {
+    entries: merged.entries,
+    lost: [...new Set([...a.lost, ...b.lost, ...merged.cut.map(entryName)])],
+    lostColour: a.lostColour || b.lostColour || merged.cut.some((e) => e.colour !== ''),
+    look: [...new Set([...a.look, ...b.look])],
+    labels: [],
+    unsure: [...unsure],
+  };
+}
+
+export interface ReadOptions {
+  /** Its colours show in the source. */
+  readonly coloured?: boolean;
+  readonly ends?: Ends;
+}
+
+/** What the list says of numbers. A text and a pattern take none in the source either. */
+export function numberMappings(
+  xs: readonly unknown[],
+  { coloured = true, ends = 'unsure' }: ReadOptions = {},
+): MappingList {
+  const items = itemsOf(xs, coloured);
+  const anew = upgraded(items);
+  const newest = readNumbers(anew, { open: ends !== 'zero', newest: true });
+  const unsure =
+    anew.some((x, i) => x !== items[i]) ||
+    items.some(
+      (i) =>
+        (i.kind === 'range' &&
+          (isOpen(i.from) || isOpen(i.to)) &&
+          (i.shows.old || ends === 'unsure')) ||
+        (i.kind === 'value' && i.shows.old && !isNumberKey(i.key) && i.key !== ''),
+    );
+  return unsure
+    ? worstOf(newest, readNumbers(items, { open: ends === 'open', newest: false }))
+    : newest;
 }
 
 /** Whether a mapping without a place here takes a text; null where that isn't known. */
@@ -332,42 +604,57 @@ type Takes = (s: string) => boolean | null;
  */
 export function textMappings(
   xs: readonly unknown[],
-  { coloured = true, all = false }: { coloured?: boolean; all?: boolean } = {},
+  { coloured = true, all = false, ends = 'unsure' }: ReadOptions & { readonly all?: boolean } = {},
 ): MappingList {
   const out = new Reader();
   const blocks: Takes[] = [];
-  /** Numbers as texts that stay as they are, until a pattern would take one. */
-  let kept: string[] = [];
+  /** Texts that stay as they are, until a pattern would take one. */
+  let kept = new Set<string>();
   const add = (match: Match, as: Omit<Entry, 'match'>): void => {
     out.entries.push({ match, ...as });
   };
   const onText = (key: string, item: Item): void => {
-    const as = out.shown(item);
     const takes = blocks.map((b) => b(key));
-    if (takes.includes(true) || kept.includes(key)) return;
+    if (takes.includes(true) || kept.has(key)) return;
+    const as = out.shown(item);
     if (takes.includes(null) || Array.from(key).length > MAX_FIELD_NAME) {
       if (as !== null) out.lose(item);
       blocks.push((s) => s === key);
     } else if (as !== null) add({ kind: 'text', text: key }, as);
-    else kept.push(key);
+    else kept.add(key);
   };
-  for (const item of itemsOf(xs, coloured)) {
+  for (const item of upgraded(itemsOf(xs, coloured))) {
     const shows = item.shows;
+    if (!out.hasRoom()) {
+      if (
+        (shows.text !== null || shows.colour !== '') &&
+        !(item.kind === 'special' && item.match === 'nan')
+      )
+        out.lose(item);
+      continue;
+    }
     switch (item.kind) {
       case 'value':
         if (all && isNumberKey(item.key)) {
-          out.labels.push(item.key);
-          kept.push(item.key);
+          if (out.labels.length < MAX_NAMES) out.labels.push(item.key);
+          kept.add(item.key);
         } else onText(item.key, item);
         break;
       case 'range': {
-        const [lo, hi] = [endOf(item.from, -Infinity), endOf(item.to, Infinity)];
-        if (lo > hi) break;
+        const readings = [
+          rangeSpan(item, { open: ends !== 'zero', newest: true }),
+          rangeSpan(item, { open: ends === 'open', newest: false }),
+        ];
+        if (readings.every((r) => r === null)) break;
         if (all) out.labels.push(rangeName(item.from, item.to));
         else out.lose(item);
         blocks.push((s) => {
           const v = parseFloat(s);
-          return v >= lo && v <= hi;
+          if (Number.isNaN(v)) return false;
+          const [x = null, y = null] = readings.map((r) =>
+            r === 'unread' ? null : r !== null && v >= r.lo && v <= r.hi,
+          );
+          return x === y ? x : null;
         });
         break;
       }
@@ -392,13 +679,10 @@ export function textMappings(
           whole(source.pattern).length <= source.pattern.length &&
           (!source.flags.includes('g') || source.pattern.startsWith('^')) &&
           !/\$[\d&$`'<]/.test(shows.text ?? '');
-        const as = out.shown(
-          item,
-          shows.text === null || complete ? shows : { ...shows, text: null },
-        );
-        const cut = shows.text !== null && shows.text !== '' && !complete;
+        const cut = shows.text !== null && !complete;
+        const as = out.shown(item, cut ? { ...shows, text: null } : shows);
         // A name that stays as it is has to say so before the pattern.
-        const mine = kept.filter((s) => takes(s) === true && s !== '');
+        const mine = [...kept].filter((s) => takes(s) === true && s !== '');
         const said = mine.every((s) => line(s, MAX_MAPPING_TEXT) === s);
         if (pattern === null || blocks.length > 0 || as === null || !said) {
           if (as !== null || cut) out.lose(item);
@@ -406,15 +690,21 @@ export function textMappings(
           break;
         }
         // Its colour stays, and the name that it can't write is the one it has.
-        if (cut) out.lost.push(nameOfItem(item));
-        if (takes('') === true) out.labels.push(`empty (${item.pattern})`);
+        if (cut) out.say(item);
         for (const s of mine) add({ kind: 'text', text: s }, { text: s, colour: '' });
-        kept = kept.filter((s) => !mine.includes(s));
+        kept = new Set([...kept].filter((s) => !mine.includes(s)));
+        // Ours never takes a label that is empty or missing: it stays as it is, and is no later mapping's.
+        if (takes('') === true && !kept.has('')) {
+          if (!out.entries.some((e) => e.match.text === ''))
+            out.labels.push(`empty (${item.pattern})`);
+          kept.add('');
+        }
         add({ kind: 'regex', pattern }, as);
         break;
       }
       case 'other':
         out.lose(item);
+        blocks.push(() => null);
     }
   }
   return out.done();
@@ -452,9 +742,6 @@ export interface Painted {
 export const stepAt = (steps: readonly ColourStep[], v: number): string | null =>
   (steps.findLast((s) => v >= s.from) ?? steps[0])?.colour ?? null;
 
-const lowOf = (m: Match): number => m.value ?? m.gte ?? m.gt ?? -Infinity;
-const highOf = (m: Match): number => m.value ?? m.lte ?? m.lt ?? Infinity;
-
 /** Some numbers that `m` takes: one in each part that the edges `at` make of it. */
 function samples(m: Match, edges: readonly number[]): number[] {
   if (m.kind === 'value') return [lowOf(m)];
@@ -477,6 +764,16 @@ const badOf = (s: string | null): number =>
   s !== null && Object.hasOwn(SEVERITY, s) ? SEVERITY[s as keyof typeof SEVERITY] : 0;
 const worse = (a: string, b: string): string =>
   badOf(colourState(a).state) >= badOf(colourState(b).state) ? a : b;
+
+/** `e` in parts, each in one step. */
+const parted = (e: Entry, edges: readonly number[]): Entry[] => {
+  const s = spanOf(e.match);
+  const ends = [-Infinity, ...edges.filter(Number.isFinite), Infinity];
+  return ends.slice(1).flatMap((to, i) => {
+    const part = common(s, span(ends[i] ?? to, to, false, true));
+    return some(part) ? [{ ...e, match: matchOf(part) }] : [];
+  });
+};
 
 /** The entries of `steps`: from each step's value up to the next one's. */
 function rangesOf(steps: readonly ColourStep[]): Entry[] {
@@ -502,28 +799,35 @@ export function paintMappings(input: PaintInput): Painted | null {
   const steps = input.steps ?? [];
   const states: string[] = [];
   const looks: string[] = [];
+  /** Coloured for an infinite value in the source, and not here. */
+  const endless: string[] = [];
   const edges = steps.map((s) => s.from);
   /** Without a colour, over steps of several. */
   const over: Match[] = [];
   const lists = input.lists.map((entries) => {
-    const mine = entries.map((e): Entry => {
-      if (e.colour !== '' || e.pale === true || e.match.kind === 'text' || e.match.kind === 'regex')
-        return e;
-      const colours = [...new Set(samples(e.match, edges).map((v) => stepAt(steps, v) ?? ''))];
-      let colour = ranges ? (colours[0] ?? '') : '';
-      if (ranges && colours.length > 1) over.push(e.match);
-      if (e.said !== undefined && steps.length > 1) {
-        // Releases that read an old file anew colour it by the number in its text, the others by the value.
-        const other = stepAt(steps, e.said) ?? '';
-        if (colours.some((c) => colourState(c).state !== colourState(other).state)) {
-          states.push(nameOf(e.match));
-          colour = [other, ...colours].reduce(worse);
+    const mine = entries
+      .flatMap((e) => (e.least === true ? parted(e, edges) : [e]))
+      .map((e): Entry => {
+        if (e.gap === true || e.pale === true || !isNumbers(e)) return e;
+        if (e.colour !== '' && (e.least !== true || (thresholds === undefined && !ranges)))
+          return e;
+        const colours = [...new Set(samples(e.match, edges).map((v) => stepAt(steps, v) ?? ''))];
+        if (e.colour !== '') return { ...e, colour: [e.colour, ...colours].reduce(worse) };
+        let colour = ranges ? (colours[0] ?? '') : '';
+        if (ranges && colours.length > 1) over.push(e.match);
+        if (e.said !== undefined && steps.length > 1) {
+          // Releases that read an old file anew colour it by the number in its text, the others by the value.
+          const other = stepAt(steps, e.said) ?? '';
+          if (colours.some((c) => colourState(c).state !== colourState(other).state)) {
+            states.push(nameOf(e.match));
+            colour = [other, ...colours].reduce(worse);
+          }
         }
-      }
-      return isPale(colour) ? e : { ...e, colour };
-    });
+        return isPale(colour) ? e : { ...e, colour };
+      });
     return ranges ? [...mine, ...rangesOf(steps)] : mine;
   });
+  if (ranges && input.lists.some((l) => real(l).length < l.length)) return null;
   if (ranges && (over.length > 0 || lists.some((l) => l.length > MAX_MAPPINGS))) return null;
 
   // A line has no colour for a value, and a dial none but a state's.
@@ -564,17 +868,30 @@ export function paintMappings(input: PaintInput): Painted | null {
     const wrong =
       by !== null &&
       (sure && colour !== ''
-        ? ends.some((v) => badOf(stateOf(by, v)) < badOf(state))
-        : samples(match, levels).some((v) => {
+        ? ends.some((v) => stateOf(by, v) !== state)
+        : [...samples(match, levels), ...ends].some((v) => {
             const step = stateOf(by, v);
-            const look = kind === 'gauge' ? null : lookOf(as, step);
+            const look = kind === 'gauge' || !Number.isFinite(v) ? null : lookOf(as, step);
             return (look === null ? step : look.state) !== null;
           }));
+    if (by === null && number1 && !ranges && isBad(colour) && ends.length > 0)
+      endless.push(nameOf(match));
     if (wrong) states.push(nameOf(match));
     else if (pale === true || (!sure && kind === 'gauge')) looks.push('colour');
     return as;
   };
-  const out = lists.map((l) => l.map(paint));
+  /** Unknown, for the values that the thresholds call healthy and that a lost mapping gave another colour. */
+  const unknown = ({ match }: Entry): FieldMapping[] => {
+    if (thresholds === undefined || thresholds.steps.length === 0) return [];
+    const fine =
+      thresholds.direction === 'above'
+        ? span(-Infinity, Math.min(...levels), false, true)
+        : span(Math.max(...levels), Infinity, true);
+    const both = common(spanOf(match), fine);
+    if (!some(both)) return [];
+    return [{ match: matchOf(outward(both)), colour: { role: 'state', state: 'unknown' } }];
+  };
+  const out = lists.map((l) => l.flatMap((e) => (e.gap === true ? unknown(e) : [paint(e)])));
   const list1 = (xs: readonly string[]): string => [...new Set(xs)].join(', ');
   return {
     lists: out,
@@ -585,6 +902,9 @@ export function paintMappings(input: PaintInput): Painted | null {
       ...(looks.length === 0
         ? []
         : [{ code: 'mappedLook' as const, args: { what: list1(looks) } }]),
+      ...(endless.length === 0
+        ? []
+        : [{ code: 'mappedInfinite' as const, args: { what: list1(endless) } }]),
     ],
     colours: shows
       ? others.map((source) => ({ source, token: tokens.get(source) ?? 'series-1' }))

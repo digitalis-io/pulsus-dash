@@ -185,4 +185,6 @@ source says it isn't. In a table, the mappings of all columns are for numbers an
 **Thresholds of a single-value panel** that rise and fall again, that have a blue or purple step, or that change at 0 become mappings of ranges, so every value has the colour that it has
 in the source. An infinite value has none of them.
 
+Where a mapping can't come along and the thresholds would call its values healthy, they show as **Unknown**. Where releases of the source read a file differently, the board shows what looks worse, and the report says so.
+
 A panel's description comes along. The report says so when it had HTML, which isn't drawn, or was over 2,000 characters and is cut.

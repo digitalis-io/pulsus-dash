@@ -245,6 +245,9 @@ export function mappedTokens(
     const from = token === null || token === 'none' ? 'series-1' : token;
     return as(s, `mapped ${String(i)}`, nextNearest(s, from, 'stat', new Set([HEALTHY]), 0));
   });
+  // So many that there is nothing to tell apart.
+  if (sources.length > 100)
+    return new Map(near.map((r) => [r.source ?? '', r.set.colour?.token ?? 'series-1']));
   // The series first, which have theirs already. One of a colour that no mapping can have is in nobody's way.
   const calm = own.filter((x) => x.token !== HEALTHY && tokensOf('stat').includes(x.token));
   const before = [

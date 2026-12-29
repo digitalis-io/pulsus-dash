@@ -39,6 +39,7 @@ import {
 } from './colours';
 import {
   entryName,
+  gapsOf,
   lostArgs,
   mappingsIn,
   mappingsOf,
@@ -46,9 +47,12 @@ import {
   NO_MAPPINGS,
   numberMappings,
   paintMappings,
+  real,
   textMappings,
+  type Ends,
   type Entry,
   type MappingList,
+  type ReadOptions,
 } from './mappings';
 import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
@@ -107,7 +111,8 @@ function propsOf(
   panel: Rec,
   notes: Note[],
   at: string,
-  coloured: boolean,
+  how: ReadOptions,
+  fallback: string,
 ) {
   const takes = FIELD_KIND_PROPS[kind]?.set ?? [];
   const set: FieldProps = {};
@@ -116,6 +121,9 @@ function propsOf(
   let colour: unknown;
   let source: string | undefined;
   let maps: MappingList | null = null;
+  /** What its mappings, and it itself, say of no data; null where they don't. */
+  let nulls: string | null = null;
+  let noValue: string | null = null;
   for (const p of xs) {
     const id = text(p, 'id');
     const v = own(p, 'value');
@@ -148,7 +156,7 @@ function propsOf(
         break;
       }
       case 'noValue':
-        if (typeof v === 'string') set.noValue = cps(v, MAX_NO_VALUE);
+        if (typeof v === 'string') noValue = v;
         break;
       case 'displayName': {
         const t = displayTemplate(typeof v === 'string' ? v : '');
@@ -177,9 +185,8 @@ function propsOf(
       }
       case 'mappings': {
         const all = Array.isArray(v) ? (v as unknown[]) : [];
-        const m = mappingsOf(all);
-        if (m.noValue !== null) set.noValue ??= cps(m.noValue, MAX_NO_VALUE);
-        maps = numberMappings(all, coloured);
+        nulls = mappingsOf(all).noValue;
+        maps = numberMappings(all, how);
         break;
       }
       case 'thresholds':
@@ -190,6 +197,9 @@ function propsOf(
     }
   }
   if (set.min !== undefined && set.max !== undefined && set.min >= set.max) delete set.max;
+  // A mapping goes before the text for no value; without one the panel's is in force again.
+  const none = nulls ?? noValue ?? (maps === null || fallback === '' ? null : fallback);
+  if (none !== null) set.noValue = cps(none, MAX_NO_VALUE);
   if (maps !== null) {
     if (maps.lost.length > 0) lost.values.push('mappings');
     lost.look.push(...maps.look);
@@ -198,7 +208,7 @@ function propsOf(
   lost.look.push(...got.look.map((k) => `${CUSTOM}${k}`));
   lost.values.push(...got.values.map((k) => `${CUSTOM}${k}`));
   if (Object.keys(got.style).length > 0) set.style = got.style;
-  return { set, lost, mine, colour, source, maps };
+  return { set, lost, mine, colour, source, maps, nulls };
 }
 
 const heldIn = (held: Held, { mappings }: FieldProps): readonly Entry[] | undefined =>
@@ -257,6 +267,8 @@ export interface Colouring {
   readonly steps?: readonly ColourStep[];
   /** Ours can't say the steps, so they are written as ranges after the mappings, if they can be. */
   readonly ranges?: boolean;
+  /** What an open end of a range is in the file. */
+  readonly ends?: Ends;
 }
 
 /** The mappings of overrides until they have their colours: an empty list stands in `set`, and here is what it holds. */
@@ -316,6 +328,8 @@ function importOverrides(
   all: Read | null,
   colouring: Colouring,
   common: MappingList,
+  /** The panel's text for no data, where a mapping says it. */
+  nullText: string,
 ) {
   const panel = rec(d, 'custom');
   const notes: Note[] = [];
@@ -333,11 +347,21 @@ function importOverrides(
   const held: Held = new Map();
   const isMapped = (): boolean =>
     entries.length > 0 || reads.some((r) => (heldIn(held, r.set)?.length ?? 0) > 0);
-  const unmap = (): void => {
+  /** `by`: what may be in their place. */
+  const unmap = (by: readonly Entry[]): void => {
     if (isMapped()) values.push('mappings');
-    entries = [];
-    reads.forEach((r, i) => (reads[i] = unmapped(r)));
+    const gone = [...entries, ...by];
+    if (entries.some((e) => e.colour !== '')) mapped.push(NUMBERS);
+    reads.forEach((r, i) => {
+      const its = heldIn(held, r.set) ?? [];
+      gone.push(...its);
+      if (its.some((e) => e.colour !== '')) mapped.push(r.match);
+      reads[i] = unmapped(r);
+    });
+    entries = gapsOf(gone);
   };
+  /** Whose text for no data is a mapping's: a later list takes it away. */
+  const nulled: Clear[] = nullText === '' ? [] : [NUMBERS];
   /** Takes away the colours so far of what `takes` says. */
   const clear = (takes: (of: FieldMatcher) => boolean): void => {
     reads.forEach((r, i) => {
@@ -350,13 +374,14 @@ function importOverrides(
     const props = list(o, 'properties');
     if (props.length === 0) continue;
     const here: Note[] = [];
-    const { set, lost, mine, colour, source, maps } = propsOf(
+    const { set, lost, mine, colour, source, maps, nulls } = propsOf(
       props,
       kind,
       panel,
       here,
       at,
-      colouring.plain !== true,
+      { coloured: colouring.plain !== true, ends: colouring.ends ?? 'unsure' },
+      nullText === '' ? '' : text(d, 'noValue'),
     );
     const match = matcherOf(own(o, 'matcher'), refOf);
     if (match === 'elsewhere') continue;
@@ -389,13 +414,20 @@ function importOverrides(
     if (maps !== null) {
       const same = JSON.stringify(match);
       if (match !== null) mapped = mapped.filter((x) => JSON.stringify(x) !== same);
-      else unmap();
+      else unmap(maps.entries);
       if (maps.lostColour || (match === null && maps.entries.some((e) => e.colour !== '')))
         mapped.push(match);
     }
     look.push(...lost.look);
     values.push(...lost.values);
     notes.push(...here);
+    if (maps !== null) {
+      if (set.noValue === undefined && nulled.some((x) => mayMeet(match, x)))
+        notes.push(note('mappedNull', at, { text: nullText || 'its own' }));
+      if (maps.unsure.length > 0)
+        notes.push(note('mappedReleases', at, { what: maps.unsure.join(', ') }));
+      if (nulls !== null) nulled.push(match);
+    }
     // An empty list says something only where it takes others away.
     if (maps !== null && (maps.entries.length > 0 || isMapped())) {
       set.mappings = [];
@@ -520,7 +552,7 @@ export function importFieldConfig(
   const first: FieldOverride[] = [];
   const decimals = decimalsOf(d);
   const mapped = mappingsOf(list(d, 'mappings'));
-  const noValue = text(d, 'noValue') || (mapped.noValue ?? '');
+  const noValue = mapped.noValue ?? text(d, 'noValue');
   if (some) {
     if (decimals !== null) defaults.decimals = decimals;
     if (noValue !== '') defaults.noValue = cps(noValue, MAX_NO_VALUE);
@@ -534,27 +566,31 @@ export function importFieldConfig(
   const xs = list(source, 'overrides');
   if (!some && kind !== 'stateTimeline' && mapped.others > 0)
     say('mappings', { count: mapped.others });
-  const coloured = colouring.plain !== true;
+  const how: ReadOptions = {
+    coloured: colouring.plain !== true,
+    ends: colouring.ends ?? 'unsure',
+  };
   let common = NO_MAPPINGS;
   const leftOut: string[] = [];
   if (some && !table) {
     const all = list(d, 'mappings');
-    common = numberMappings(all, coloured);
+    common = numberMappings(all, how);
     leftOut.push(...common.lost);
     if (rows) {
       // The names of the bars are texts of a column of the same table, and a column can have mappings of its own.
-      const names = textMappings(all, { coloured, all: true });
+      const names = textMappings(all, { ...how, all: true });
       leftOut.push(...names.entries.map(entryName), ...names.lost);
       if (names.labels.length > 0) say('mappedLabels', { what: names.labels.join(', ') });
       if (xs.some((o) => mappingsIn(list(o, 'properties')) !== null)) {
-        leftOut.push(...common.entries.map(entryName));
+        leftOut.push(...real(common.entries).map(entryName));
         common = {
           ...common,
           entries: [],
-          lostColour: common.entries.some((e) => e.colour !== ''),
+          lostColour: common.lostColour || common.entries.some((e) => e.colour !== ''),
         };
       }
     }
+    if (common.unsure.length > 0) say('mappedReleases', { what: common.unsure.join(', ') });
     if (common.look.length > 0) say('mappedLook', { what: count(common.look) });
   }
   if (isLine) {
@@ -608,6 +644,7 @@ export function importFieldConfig(
     one === null || fixed === null ? null : { match: NUMBERS, set: { colour: one }, source: fixed },
     colouring,
     common,
+    some && !rows ? (mapped.noValue ?? '') : '',
   );
   // One line of series has one kind of name; a tile's can be shorter than its labels.
   // A stat's one colour is a default, and takes no room.
@@ -667,13 +704,21 @@ export function importFieldConfig(
     const mapping = (xs: readonly { readonly set: FieldProps }[]): number =>
       xs.filter((x) => x.set.mappings !== undefined).length;
     if (mapping(overrides) < mapping(got.reads)) {
-      // The values of those left out would read as an earlier list says.
+      // The values of those left out would read as an earlier list says, or have the colour of the panel.
+      const all = [entries, ...got.reads.map((r) => heldIn(got.held, r.set) ?? [])];
       leftOut.push(
-        ...entries.map(entryName),
-        ...overrides.flatMap((o) => (heldIn(got.held, o.set) ?? []).map(entryName)),
+        ...real(entries).map(entryName),
+        ...overrides.flatMap((o) => real(heldIn(got.held, o.set) ?? []).map(entryName)),
       );
-      entries = [];
-      overrides = overrides.map(unmapped).filter((o) => Object.keys(o.set).length > 0);
+      entries = gapsOf(all.flat());
+      overrides = overrides.map(unmapped);
+      if (all.flat().some((e) => e.colour !== '')) {
+        const had = overrides.filter((o) => o.set.colour !== undefined).length;
+        look.push(...Array.from({ length: had }, () => 'color'));
+        delete defaults.colour;
+        overrides = overrides.map(({ match, set }) => uncoloured({ match, set }));
+      }
+      overrides = overrides.filter((o) => Object.keys(o.set).length > 0);
     }
     const painted = cut.kept.flatMap((x) => x.painted);
     const lists = [entries, ...overrides.map((o) => heldIn(got.held, o.set) ?? [])];
@@ -693,6 +738,14 @@ export function importFieldConfig(
           ? o
           : { ...o, set: { ...o.set, mappings: [...(others[i] ?? [])] } },
       );
+      // One that held nothing but values that need no state here takes nothing away.
+      if (own1.length === 0)
+        overrides = overrides.flatMap((o, i, all) => {
+          const before = all.slice(0, i).some((x) => (x.set.mappings?.length ?? 0) > 0);
+          if (before || o.set.mappings?.length !== 0) return [o];
+          const rest = unmapped(o);
+          return Object.keys(rest.set).length === 0 ? [] : [rest];
+        });
       for (const n of maps.notes) say(n.code, n.args);
       alike = sharedColours([...painted, ...maps.colours]);
     }

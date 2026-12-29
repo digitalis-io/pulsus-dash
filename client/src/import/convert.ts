@@ -26,6 +26,7 @@ import { MAX_VARIABLES } from '../boards/variablesSpec';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
 import { line, list, own, text } from './json';
 import { placeAll } from './layout';
+import { endsOf } from './mappings';
 import { convertPanel, titledPanel, type ConvertedPanel, type Draft } from './panels';
 import { durationMs, titleText, type TitleVariables } from './queries';
 import type { SourceBoard, SourcePanel } from './read';
@@ -458,6 +459,7 @@ function attempt(
         plans: plan.plans,
         sources: plan.sources,
         rowRepeat: g.repeat,
+        ends: endsOf(s.schema),
       }),
       ids: [],
     })),
