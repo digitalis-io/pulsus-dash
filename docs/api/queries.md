@@ -134,7 +134,7 @@ jq '{sample, level, field: (.fields[] | select(.name == "status"))}' fields.json
 
 ```json
 {
-  "sample": {"lines": 1000, "total": 3600, "exact": false, "reads": 4, "missed": 0},
+  "sample": {"lines": 1000, "total": 3600, "exact": false, "reads": 4, "missed": 0, "partial": 0},
   "level": {"field": "detected_level", "source": "metadata", "parsers": [], "lines": 1000},
   "field": {
     "name": "status", "source": "line", "parsers": ["json"], "path": ["status"], "type": "int",
@@ -145,9 +145,11 @@ jq '{sample, level, field: (.fields[] | select(.name == "status"))}' fields.json
 ```
 
 - **All numbers are about the lines in `sample`.** Up to 1,000 lines are read, from four parts of the time range, from each as many as its
-  part of all lines. So 200 of 1,000 means about a fifth of all. If `exact` is `true`, every line was read.
-- `total` is how many lines there are. It is missing when counting them took too long. `missed` counts parts of the range that
-  didn't answer in time; the sample is without them.
+  part of all lines. So 200 of 1,000 means about a fifth of all. If `exact` is `true`, every line was read, with all its fields.
+- **It is an estimate, and sometimes a rough one.** Of each part the newest lines are read, which in a busy stream are those of
+  a moment. `total` is how many lines there are. When it is missing, counting them took too long, and each part gave as many lines
+  whatever its size. `missed` counts parts that didn't answer in time; the sample is without them.
+- `partial` counts lines longer than 64 KiB or with more than 200 fields. Fields in their text that weren't read count nowhere.
 - **`source` says how to filter by the field:**
 
   | `source` | The field is | In a query |
@@ -212,9 +214,13 @@ jq '.from = .to - 900000' lines.json |
 
 - The lines are compared with as long a time just before. For another one add `ref_from` and `ref_to`; the two may not overlap, and each
   may be 7 days long.
-- Each side has a sample of its own, of up to 1,000 lines. `share` is the part of its lines that have the value.
-- Only clear differences are listed, 20 at most, the largest first: at least 5 of 100 lines, at least 10 lines, and more than chance would
-  give. With under 30 lines on a side `enough` is `false` and the list is empty.
+- Each side has a sample of its own, of up to 1,000 lines. `share` is the part of its lines that have the value; for a field in the
+  text, of its lines that aren't `partial`.
+- **The differences are hints, not proof.** Lines often come in bursts, and a sample can catch one. To be sure of a value, ask `field-values`
+  for both times. Listed are the 20 largest at most: at least 5 of 100 lines, at least 10 lines, and more than chance would give if
+  lines came one by one.
+- **An empty list doesn't mean that nothing changed.** Small changes aren't listed, nor that numbers such as durations went up. With under 30
+  lines on a side `enough` is `false` and the list is empty. With `more_fields` `true` there were too many fields to compare them all.
 - An entry without `value` is about the field itself: it came or went.
 
 ## How many series there are
@@ -237,6 +243,8 @@ api "$PULSUSIX/api/dash/v1/prom/cardinality?tenant=default&prefix=http_&limit=10
 - `/prom/cardinality/{metric}` tells for each label of a metric how many values it has, and which have the most series. With `complete`
   `false` there are more than the 50,000 series that were read, and every number is "at least".
 - The numbers are of now (`as_of`), not of a time range, and may be a minute old.
+- The list has the 10,000 largest metrics. When `completeness.truncated` is `true` there are more: `total.metrics` and `matched`
+  are then "at least", and a metric that isn't found may be a small one. Ask for it with `match`.
 
 ## Labels and their values
 

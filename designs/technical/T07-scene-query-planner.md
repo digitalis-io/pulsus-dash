@@ -1196,14 +1196,16 @@ read, and reads the number of series as the database keeps it.
 #### T07-033 — Log fields are counted over one bounded, described sample
 **MUST** — The fields of log lines, their most frequent values and what differs between two stretches
 of time MUST be counted over at most 1,000 lines of each stretch, and each answer MUST say how many
-lines that were, how many there are when that is known, and whether these were all. When there are
+lines that were, how many there are when that is known, whether these were all, and how many of them were not
+read completely. Counts MUST NOT be called exact when a part, a line's fields or the database's answer was cut. When there are
 more lines than are read, they MUST be read from four equal parts of the stretch, from each in
 proportion to its lines. A field MUST carry where a query finds it: a label, structured metadata, the query's own
 stages, or the line with its parser, under the name LogQL gives it. Which field holds the
 level MUST be answered from the values found, not assumed. Exact counts MAY replace those of the
 sample by one metric query of at most 6 s, and MUST NOT be tried for a field most lines have a value of their own for, or
 when over 500,000 lines had to be parsed. A difference MUST NOT be reported with fewer than 30 lines
-on a side, 10 lines with the value, 5 points of share or 4 standard errors. Only a query for lines is taken.
+on a side, 10 lines with the value, 5 points of share or 4 standard errors, nor for a field that one side left uncounted; shares of fields in the text
+are of the lines read completely. Only a query for lines is taken.
 
 Tests: `unit:log-fields`, `unit:log-compare`.
 
@@ -1215,8 +1217,17 @@ their time. They MAY be kept for a minute per tenant binding and data scope; not
 
 Test: `unit:cardinality`.
 
+**Known limits of the comparison (2026-12-29).** Its findings are hints from two samples, and a page MUST word them so. The standard errors
+assume lines that come one by one; a burst can pass them.
+
+- The largest findings are not checked again with exact counts. The page offers `field-values` for that.
+- The spread of numbers is not compared: that durations rose goes unreported, since hardly two lines have the same one.
+- An empty list therefore does not mean that nothing changed, and MUST NOT be worded so.
+- A finding has no path into the line; `fields` and `field-values` have it.
+
 **Budget of both.** The reads take at most a quarter of the tenant's interactive places together (at least one), each
-beside its ordinary place (T06 §4.10); a read waits 2 s for one, then the answer is `budget_exhausted`. Identical requests at the same
+beside its ordinary place (T06 §4.10), and one run at most half of these (at least one). Reads of one run wait for each other until it ends; for the
+places of others a read waits 7 s, then the answer is `budget_exhausted`. Identical requests at the same
 time are one run, which ends when the last of them has gone. A run has 20 s.
 
 ## 5. Interfaces

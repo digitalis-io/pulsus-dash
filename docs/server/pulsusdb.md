@@ -1615,21 +1615,25 @@ number about the same lines.
 
 1. One metric query counts the lines of its four quarters (`logs.CountLines`, at most 3 s).
 2. Up to 1,000 lines: one read has them all, and `exact` is `true`. More: the newest of each quarter, as many as the quarter's
-   part of all lines, two reads at once, each at most 5 s and 16 MiB.
+   part of all lines, each read at most 5 s and 16 MiB.
 3. Without the count (400, 422, 504 or a malformed answer) each quarter gives up to 250 lines, and `total` is missing. A quarter that isn't
-   read in time is left out and counted in `missed`; if none is, the answer is 504.
+   read in time is left out and counted in `missed`; if none is, the answer is 504. A sample that PulsusDB calls truncated is never `exact`.
 
 **The fields** (`pulsusdb.LogSample`) are a line's stream labels, its structured metadata, what the query extracts,
 and what the `json` or `logfmt` parser would find in its text, under LogQL's names: nested keys joined by `_`, other characters `_`,
-`_extracted` behind a name that a label has. Lists, nulls and empty values are left out, as are fields after the 200th of a line. For `logfmt` at least half
+`_extracted` behind a name that a label has. Lists, nulls and empty values are left out. The text of a line over 64 KiB is not read, nor
+are its fields after the 200th or more than ten levels deep: such a line counts in `partial`, and then no count of a field in the text is called exact. For `logfmt` at least half
 of the words must be pairs. Values pass the redaction of the line, and again after their escapes are undone.
 
 **More values of one field** (`field-values`) takes the sample first: it says where the field is. Then one metric query
 (`logs.CountValues`, at most 6 s) counts all lines, unless the sample had them all or `reason` names what speaks against it. It keeps one label
-and skips lines the parser fails on; without that PulsusDB refuses many real queries. If it is refused, the sample's counts are answered with the reason.
+and skips lines the parser fails on; without that PulsusDB refuses many real queries. The errors of the query's own stages are dropped before,
+or a line that is no JSON would be missing for `logfmt` too. If it is refused, cut, or the run's time ends, the sample's counts are answered with the reason.
 
 **What changed** (`compare`) takes two samples at once, at most ten calls, and compares the share of every value and of every field
-(`logfields.Compare`; the thresholds are T07-033's: hundreds of values are compared, and lines come in clusters).
+(`logfields.Compare`; the thresholds are T07-033's: hundreds of values are compared, and lines come in clusters). Fields in the text are compared
+over the lines read completely. A sample counts 1,000 fields; one that a side has left out for want of room isn't compared, and `more_fields` is `true`.
+What it doesn't do is listed in [T07 §4.16](../../designs/technical/T07-scene-query-planner.md#416-looking-at-data-before-the-query-is-written).
 
 **Refusals** beside those of the range route: 400 `/query` `logs.linesOnly` for anything but one selector and its
 stages; 400 `/from` `range.too_long` over 31 days, or 7 for each stretch of `compare`; 400 `/ref_to` `compare.overlap`; 422 `too_broad` with `hint.reason`
@@ -1637,7 +1641,8 @@ stages; 400 `/from` `range.too_long` over 31 days, or 7 for each stretch of `com
 
 **Budget** (`internal/gateway/analysis.go`, these routes and the next two). The reads of a tenant take at most a quarter of its
 [places](#tenant-concurrency) together, 4 of 16, each beside an ordinary one, so that they can't
-keep boards waiting. A read waits 2 s for one, then the answer is 429. Requests with the same planned text, times, tenant binding and data
+keep boards waiting. One run uses at most half of those (at least one) and its own reads wait for each other as long as it lasts, so it never refuses
+itself and leaves room for a second person. For places that others hold a read waits 7 s, then the answer is 429. When the run's 20 s end, the parts not read are `missed`. Requests with the same planned text, times, tenant binding and data
 scope at the same time are one run, whoever asks; those with access tokens are apart, since they have places of their own. The run is cancelled when the
 last request has gone. Nothing about log lines is kept after it.
 
@@ -1647,10 +1652,10 @@ last request has gone. Nothing about log lines is kept after it.
 
 `GET …/prom/cardinality` reads `/api/v1/status/tsdb?limit=10000` (`SeriesCounts`): every metric with its number of series, from the
 database's index. `prefix`, `name` and `limit` are applied to that list by the BFF. With `match` it sends `count by (__name__) (<match>)` as an
-instant query of at most 10 s; `match` must be one selector. `total` is the source's or the selector's, `matched` what `prefix` and `name` leave.
+instant query of at most 10 s; `match` must be one selector. The list holds the 10,000 largest metrics: with `completeness.truncated` the totals and `matched` are lower bounds. `total` is the source's or the selector's, `matched` what `prefix` and `name` leave.
 
 `GET …/prom/cardinality/{metric}` reads the metric's series of the last 15 minutes (`MetricLabels`, at most 15 s) and counts the
-values of each label as they arrive, without keeping the series. After 50,000 series or 32 MiB it stops: `complete` is
+values of each label as they arrive, without keeping the series. An answer PulsusDB calls truncated isn't `complete`. After 50,000 series or 32 MiB it stops: `complete` is
 `false`, and since PulsusDB sends series in order, the numbers are lower bounds and no estimate.
 
 Both answers are kept for a minute, 32 of them at most, in the memory of the process; an error isn't.
