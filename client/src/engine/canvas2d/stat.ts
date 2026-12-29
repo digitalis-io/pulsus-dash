@@ -498,10 +498,10 @@ function drawTile(
     }
     written = glyph === null ? main : main === '' ? glyph : `${glyph}${gap}${main}`;
   }
+  if (text === 'beside') px = MIN_VALUE_PX;
   // Without a trend the value (or the name) sits in the middle of what is left.
   const over = (free - px * font.lineHeight.tight) / 2;
   if (sparkH === 0) y += low ? over : Math.max(0, over);
-  if (text === 'beside') px = MIN_VALUE_PX;
   if (free >= MIN_VALUE_PX && written !== '') {
     ctx.font = valueFont(px);
     ctx.textAlign = 'left';

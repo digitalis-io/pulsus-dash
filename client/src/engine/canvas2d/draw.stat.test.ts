@@ -292,6 +292,17 @@ describe('unit:stat-grid-draw', () => {
       expect(at(230, 110, { textMode: 'name' })).toEqual(['◐']);
     });
 
+    it('the value stands on the line of its name', () => {
+      const h = show(stats(hosts.slice(0, 3)), w, 500, 80, { ...SPEC, graphMode: 'none' });
+      const at = (text: string) =>
+        h
+          .layer()
+          .calls('fillText')
+          .find((o) => o.args[0] === text)?.args[2];
+      expect(at('10')).toBeDefined();
+      expect(Math.abs(Number(at('10')) - Number(at('dev-pulsusdb-00')))).toBeLessThanOrEqual(1);
+    });
+
     it('low but wide tiles have both on one line', () => {
       const all = at(700, 24 * 24, { orientation: 'vertical' });
       expect(all).toEqual(expect.arrayContaining(['dev-pulsusdb-00', '10', '◐']));
