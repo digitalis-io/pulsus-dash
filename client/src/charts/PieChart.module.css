@@ -106,11 +106,14 @@
   white-space: nowrap;
 }
 
-/* A mapping's text (T28-005) can be long: the name keeps its room. */
 .value {
-  max-width: calc(var(--size-sidebar-expanded) / 2);
-  overflow: hidden;
   color: var(--text);
+}
+
+/* A mapping's text (T28-005) can be long: it gives way, so that the name keeps some room beside it. */
+.mapped {
+  max-width: 15cqi;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 

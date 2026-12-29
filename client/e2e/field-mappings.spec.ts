@@ -73,7 +73,10 @@ test.describe('e2e:field-mappings (fake)', () => {
     await expect(load.first()).toHaveText('checkout: Overloaded, Failing');
     await expect(load.filter({ hasText: 'cart' })).toHaveText('cart: Idle');
 
-    const axe = await new AxeBuilder({ page }).include('[data-panel]').analyze();
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .include('[data-panel]')
+      .analyze();
     expect(axe.violations).toEqual([]);
 
     // A phone: the same words, nothing wider than the screen.

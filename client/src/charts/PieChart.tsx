@@ -27,7 +27,7 @@ import { useTimeContext } from '../state/useTimeContext';
 import { StateEncoding } from '../theme/stateEncoding';
 import { useChartPatterns } from '../theme/useChartPatterns';
 import { barHint, type BarContext } from '../vis/barAction';
-import { formatField, formatOf } from '../vis/fieldFormat';
+import { formatField, formatOf, mappedText } from '../vis/fieldFormat';
 import { fitPie, type PieFit, type PieModel } from '../vis/pie';
 import { coverageText } from '../vis/reduce';
 import categoryStyles from './CategoryChart.module.css';
@@ -171,7 +171,14 @@ function Legend({
                   ? r.name
                   : t('pie.legend.otherOf', { names: r.members.map((m) => m.name).join(', ') })}
               </span>
-              <span className={cx(styles['value'])}>
+              <span
+                className={cx(
+                  styles['value'],
+                  r.members === null &&
+                    mappedText(r.value, formatOf(spec.fieldFormat, r.key, spec.unit)) !== null &&
+                    styles['mapped'],
+                )}
+              >
                 {pieValueText(r, formatOf(spec.fieldFormat, r.key, spec.unit))}
               </span>
               <span className={cx(styles['percent'])}>{percentText(r, whole)}</span>
