@@ -90,16 +90,14 @@ async function opened(q: string, o: { url?: string; now?: () => number } = {}) {
 }
 
 describe('unit:logs-page', () => {
-  it('LP1 no q: the empty state, no request, Run enabled once loaded', async () => {
+  it('LP1 no q: places to look in, no log request, Run enabled once loaded', async () => {
     const s = scriptedLogsPageApi();
     openLogs(logsUrl(), { api: s.api });
     const run = await ready();
-    expect(screen.getByText('Run a query to see log lines')).toBeInTheDocument();
     expect(
-      screen.getByText(
-        'Write a LogQL query, for example {app="checkout"} |= "error", and press Run.',
-      ),
+      await screen.findByRole('heading', { level: 2, name: 'Where do you want to look?' }),
     ).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'stub' })).toBeInTheDocument();
     expect(run).toBeEnabled();
     await flush();
     expect(s.logs).toHaveLength(0);
@@ -302,8 +300,11 @@ describe('unit:logs-page', () => {
 
   it('LP12 a too broad first page offers Narrow; Narrow reruns on the middle half', async () => {
     const s = await opened('{app=~".+"}');
+    await waitFor(() => {
+      expect(s.volume).toHaveLength(1);
+    });
     await s.logs[0]?.reject(new ApiError('tooBroad', 'query too broad'));
-    const alert = await within(card('Query')).findByRole('alert');
+    const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('query too broad');
     fireEvent.click(within(alert).getByRole('button', { name: 'Narrow the time range' }));
     await waitFor(() => {
@@ -529,13 +530,13 @@ describe('unit:logs-page', () => {
     await act(async () => {
       await s.router.navigate(logsUrl(q, '', 'sandbox'));
     });
-    expect(screen.queryByRole('heading', { level: 2, name: 'Result' })).toBeNull();
     expect(frames()).toHaveLength(0);
     await sized();
     await waitFor(() => {
       expect(s.logs.some((c) => c.tenant === 'sandbox')).toBe(true);
     });
-    expect(screen.getByRole('heading', { level: 2, name: 'Log lines' })).toBeInTheDocument();
+    // The text says that it counts, so no log lines are announced.
+    expect(screen.queryByRole('heading', { level: 2, name: 'Log lines' })).toBeNull();
     const other = s.logs.find((c) => c.tenant === 'sandbox');
     const S2 = seriesAnswer([7, 8]);
     await other?.resolve(S2);
@@ -663,15 +664,18 @@ describe('no data in Explore › Logs (#888)', () => {
     });
     await s.volume[0]?.resolve({ ...volumeAnswer(), series: [] });
     await s.logs[0]?.resolve(page([], null));
-    const both = [NONE, 'No dataNo log lines in this time range'];
-    expect(said()).toEqual(both);
+    const both = () => {
+      expect(said()).toEqual([NONE]);
+      expect(screen.getByText('No lines match')).toBeInTheDocument();
+    };
+    both();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);
       expect(s.volume).toHaveLength(2);
     });
     await flush();
-    expect(said()).toEqual(both);
+    both();
   });
 
   it('a metric without a number: a refresh keeps what it says', async () => {

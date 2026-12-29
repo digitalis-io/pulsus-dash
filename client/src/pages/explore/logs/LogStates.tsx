@@ -1,0 +1,292 @@
+/** What the log page shows when there are no lines to show (yet): places to look in, a slow read, nothing found. */
+import { useEffect, useId, useMemo, useState, type JSX, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useApi } from '../../../app/providers';
+import { lastFilter, placeLabel } from '../../../explore/logs/choices';
+import { cssVar } from '../../../explore/logs/cssVar';
+import { countText } from '../../../explore/logs/rail';
+import { useLogLabels, type LogFieldsAsk, type Names } from '../../../explore/logs/useLogFields';
+import { tl } from '../../../i18n/messages.logPage';
+import { Button } from '../../../kit/Button';
+import { cx } from '../../../kit/cx';
+import { Icon } from '../../../kit/Icon';
+import styles from './LogStates.module.css';
+
+/** Places listed at once; the field finds the others. */
+const MOST_PLACES = 120;
+
+/** `service_name` as words. */
+const inWords = (label: string) => label.replace(/_name$/, '').replaceAll('_', ' ');
+
+export interface PlacesProps {
+  readonly ask: LogFieldsAsk;
+  readonly labels: Names;
+  /** The query that reads too much; empty before any. */
+  readonly q: string;
+  readonly onChoose: (label: string, value: string) => void;
+  readonly onLonger: () => void;
+}
+
+/** Values of a label to look in: before any query, and when a query covers too many streams, whatever the time. */
+export function Places(p: PlacesProps): JSX.Element {
+  const { ask, labels, q } = p;
+  const [find, setFind] = useState('');
+  const findId = useId();
+  const label = useMemo(() => placeLabel(labels.values ?? [], q), [labels.values, q]);
+  const values = useLogLabels(ask, label, '', label !== null);
+  const typed = find.trim().toLowerCase();
+  const found = (values.values ?? []).filter((v) => v !== '' && v.toLowerCase().includes(typed));
+  const word = inWords(label ?? 'service');
+  const failed = labels.failed || values.failed;
+  const loading = !failed && (labels.values === null || (label !== null && values.values === null));
+  const none = !failed && !loading && (values.values ?? []).length === 0;
+  const refused = q !== '';
+  return (
+    <section
+      className={cx(styles['places'])}
+      data-log-places=""
+      data-refused={refused ? '' : undefined}
+    >
+      <header className={cx(styles['head'])}>
+        {refused && <Icon name="info" className={cx(styles['warn'])} />}
+        <h2>{none ? tl('place.empty') : tl(refused ? 'place.refused' : 'place.title')}</h2>
+        <p>
+          {none
+            ? tl('place.empty.detail')
+            : tl(refused ? 'place.refused.detail' : 'place.detail', { label: word })}
+        </p>
+      </header>
+      {failed && (
+        <p role="alert" className={cx(styles['row'])}>
+          {tl('place.failed')}
+          <Button
+            onPress={() => {
+              if (labels.failed) labels.retry();
+              else values.retry();
+            }}
+          >
+            {tl('fields.retry')}
+          </Button>
+        </p>
+      )}
+      {none && (
+        <div className={cx(styles['row'])}>
+          <Button onPress={p.onLonger}>{tl('time.last24')}</Button>
+        </div>
+      )}
+      {loading && (
+        <>
+          <p role="status" className={cx(styles['srOnly'])}>
+            {tl('place.loading')}
+          </p>
+          <div aria-hidden="true" className={cx(styles['grid'])} data-skeleton="">
+            {Array.from({ length: 24 }, (_, k) => (
+              <i key={k} className={cx(styles['ghost'])} />
+            ))}
+          </div>
+        </>
+      )}
+      {!failed && !loading && !none && label !== null && (
+        <>
+          {(values.values?.length ?? 0) > 12 && (
+            <label htmlFor={findId} className={cx(styles['find'])}>
+              <Icon name="filter" />
+              <span className={cx(styles['srOnly'])}>{tl('place.find', { label: word })}</span>
+              <input
+                id={findId}
+                type="search"
+                value={find}
+                placeholder={tl('place.find', { label: word })}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => {
+                  setFind(e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  const [first] = found;
+                  if (e.key === 'Enter' && typed !== '' && first !== undefined)
+                    p.onChoose(label, first);
+                }}
+              />
+            </label>
+          )}
+          {found.length === 0 ? (
+            <p className={cx(styles['quiet'])}>{tl('place.none', { label: word, q: find })}</p>
+          ) : (
+            <ul className={cx(styles['grid'])} aria-label={tl('place.list', { label: word })}>
+              {found.slice(0, MOST_PLACES).map((v) => (
+                <li key={v}>
+                  <button
+                    type="button"
+                    className={cx(styles['place'])}
+                    title={v}
+                    onClick={() => {
+                      p.onChoose(label, v);
+                    }}
+                  >
+                    {v}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {found.length > MOST_PLACES && (
+            <p className={cx(styles['quiet'])}>{tl('place.more', { n: MOST_PLACES })}</p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** A centred message with things to do, in place of a result. */
+export function Message({
+  title,
+  detail,
+  children,
+  alert = false,
+}: {
+  readonly title: string;
+  readonly detail?: ReactNode;
+  readonly children?: ReactNode;
+  readonly alert?: boolean;
+}): JSX.Element {
+  return (
+    <div
+      className={cx(styles['message'])}
+      data-log-message=""
+      {...(alert ? { role: 'alert' } : {})}
+    >
+      <p className={cx(styles['messageTitle'])}>{title}</p>
+      {detail !== undefined && <p>{detail}</p>}
+      <div className={cx(styles['row'])}>{children}</div>
+    </div>
+  );
+}
+
+/** Nothing found: how many lines there are without the last filter, and a button to take it away. */
+export function NoLines({
+  ask,
+  onChange,
+  onLonger,
+}: {
+  readonly ask: LogFieldsAsk;
+  readonly onChange: (text: string) => void;
+  readonly onLonger: () => void;
+}): JSX.Element {
+  const api = useApi();
+  const last = useMemo(() => lastFilter(ask.q), [ask.q]);
+  const without = last?.without ?? null;
+  const { data } = useQuery({
+    queryKey: ['logFields', 'count', ask.tenant, without, ask.range, ask.filters],
+    enabled: without !== null,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const fields = await api.logFields();
+      const { fromMs, toMs } = ask.window;
+      const req = { query: without ?? '', fromMs, toMs, filters: ask.filters };
+      const { sample } = await fields.fields(ask.tenant, req, signal);
+      return sample.total ?? (sample.exact ? sample.lines : null);
+    },
+  });
+  if (last === null) {
+    return (
+      <Message title={tl('none.title')} detail={tl('none.place')}>
+        <Button onPress={onLonger}>{tl('time.last24')}</Button>
+      </Message>
+    );
+  }
+  const { words } = last.chip;
+  return (
+    <Message
+      title={tl('none.title')}
+      detail={
+        // Its line is there from the start, so nothing moves when the number comes.
+        <span role="status">
+          {typeof data !== 'number'
+            ? '\u00a0'
+            : data === 0
+              ? tl('none.without.none', { words })
+              : data === 1
+                ? tl('none.without.one', { words })
+                : tl('none.without', { words, n: countText(data) })}
+        </span>
+      }
+    >
+      <Button
+        variant="primary"
+        onPress={() => {
+          onChange(last.without);
+        }}
+      >
+        {tl('none.remove', { words })}
+      </Button>
+      <Button onPress={onLonger}>{tl('time.last24')}</Button>
+    </Message>
+  );
+}
+
+/** From here on a read is slow. */
+export const SLOW_MS = 3_000;
+
+/** A slow read says so, how long it takes, and offers less to read or to stop. Give it the read's key. */
+export function SlowRead({
+  onShorter,
+  onStop,
+}: {
+  /** Null when the time is short already. */
+  readonly onShorter: (() => void) | null;
+  readonly onStop: () => void;
+}): JSX.Element | null {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+    const id = setInterval(() => {
+      setSeconds(Math.floor((performance.now() - start) / 1000));
+    }, 1000);
+    return () => {
+      clearInterval(id);
+    };
+  }, []);
+  if (seconds * 1000 < SLOW_MS) return null;
+  return (
+    <div className={cx(styles['bar'])} data-log-slow="">
+      {/* Said once: a count that goes on is no news. */}
+      <span aria-hidden="true">{tl('slow.text', { n: seconds })}</span>
+      <span role="status" className={cx(styles['srOnly'])}>
+        {tl('slow.text', { n: SLOW_MS / 1000 })}
+      </span>
+      {onShorter !== null && <Button onPress={onShorter}>{tl('time.last15')}</Button>}
+      <Button onPress={onStop}>{tl('slow.stop')}</Button>
+    </div>
+  );
+}
+
+export function Stopped({
+  old,
+  onAgain,
+}: {
+  readonly old: boolean;
+  readonly onAgain: () => void;
+}): JSX.Element {
+  return (
+    <div className={cx(styles['bar'])} data-log-stopped="">
+      <span role="status">{tl(old ? 'stopped.old' : 'stopped.text')}</span>
+      <Button onPress={onAgain}>{tl('stopped.again')}</Button>
+    </div>
+  );
+}
+
+const ROWS = [62, 48, 71, 55, 80, 44, 66, 58, 74, 50, 69, 41] as const;
+
+/** Grey lines where the log lines will be. */
+export function LinesSkeleton(): JSX.Element {
+  return (
+    <div aria-hidden="true" className={cx(styles['lines'])} data-skeleton="">
+      {[...ROWS, ...ROWS].map((w, k) => (
+        <i key={k} ref={cssVar('--w', `${String(w)}%`)} />
+      ))}
+    </div>
+  );
+}

@@ -16,6 +16,22 @@ interface Waiting {
 
 const aborted = (): DOMException => new DOMException('cancelled', 'AbortError');
 
+/** `read()`, or an `AbortError` as soon as it is cancelled, so that its place is free then. */
+function untilAborted<T>(signal: AbortSignal | undefined, read: () => Promise<T>): Promise<T> {
+  if (signal === undefined) return read();
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      reject(aborted());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    read()
+      .then(resolve, reject)
+      .finally(() => {
+        signal.removeEventListener('abort', onAbort);
+      });
+  });
+}
+
 export class ReadGate {
   readonly #most: number;
   #running = 0;
@@ -31,7 +47,7 @@ export class ReadGate {
     if (this.#running >= this.#most) await this.#turn(rank, signal);
     else this.#running++;
     try {
-      return await read();
+      return await untilAborted(signal, read);
     } finally {
       const next = this.#waiting.shift();
       // The place goes on to the next, so nobody else takes it in between.

@@ -1,24 +1,32 @@
 /**
- * Explore › Logs (plan #66 Part C §3.9, §4; SRF-033, SRF-036, PRF-030, PRF-031, IA-022): the
- * Query card (the LogQL editor from the lazy chunk, Run, the status line), then one results column
- * whose width is the run's: the Volume and Log lines cards for a stream answer, or the Result card
- * for a metric answer. One Run makes two requests from the URL text, the Context window and the
- * width held per step: the pager (`useLogPager`) and the volume query (`useLogsVolume`). A new
- * window, text, direction or tenant is a new key (the old requests abort); a Run with unchanged
- * text, drift's Run again and the shell's refresh under a fixed window are a new pager generation.
- * The language is reached only through `LANGUAGES` (ADR-0018 §5); nothing is planned here
- * (ADR-0021 §2). A metric answer's chart shows the rules covering its query (#647, ALR-040) while
- * the kept answer is the URL query's.
+ * Query › LogQL (SRF-033, SRF-035, SRF-036, SRF-081; T09 §4.10): one query, as a search box with chips and as its text; the
+ * fields of the lines beside them; the volume and the lines, or a chart for a query that counts. The text in the address is
+ * what runs. A run makes the page's reads through one gate (`ReadGate`): the lines and the volume, then the fields.
+ * Another query, range, order or tenant is a new key, so the reads before it are cancelled and can't answer any more.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useCan } from '../../app/can';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { useApi } from '../../app/providers';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { useSessionTenant } from '../../alerts/boardAlerts';
 import { useExploreAlerts } from '../../alerts/exploreAlerts';
+import { useCan } from '../../app/can';
+import { ApiContext, useApi } from '../../app/providers';
+import { isApiError } from '../../api/types';
+import type { LogLevel } from '../../data/logFrame';
+import { barSteps } from '../../data/step';
+import { levelField, levelValues, type KnownFields } from '../../editor/lang/logql/box';
+import { countQuery } from '../../editor/lang/logql/count';
+import type { Edit, FieldRef, Refusal } from '../../editor/lang/logql/edit';
+import { readQuery } from '../../editor/lang/logql/read';
 import type { Diagnostic } from '../../editor/lang/types';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
+import { closed, knownLabels, knownOf, refusedFor } from '../../explore/logs/choices';
+import { useDraft, useDraftText } from '../../explore/logs/draft';
+import { planBox, type Notice } from '../../explore/logs/planBox';
+import { gatedApi, PAGE_READS, ReadGate } from '../../explore/logs/readGate';
+import { useLogFields, useLogLabels, type LogFieldsAsk } from '../../explore/logs/useLogFields';
+import { useLogQuery } from '../../explore/logs/useLogQuery';
+import { useNarrow } from '../../explore/logs/useNarrow';
 import {
   firstPageError,
   layoutOf,
@@ -28,51 +36,109 @@ import {
   type LastLogsResult,
 } from '../../explore/logsRun';
 import { overQueryLimit } from '../../explore/querySize';
-import { barSteps } from '../../data/step';
 import { useStepWidth } from '../../explore/stepWidth';
 import { useElementWidth } from '../../explore/useElementWidth';
-import type { Refusal } from '../../explore/useExploreRun';
+import type { Refusal as RunRefusal } from '../../explore/useExploreRun';
 import { useLogqlModules } from '../../explore/useLogqlModules';
 import { useLogsVolume } from '../../explore/useLogsVolume';
+import { tl } from '../../i18n/messages.logPage';
 import { t } from '../../i18n/t';
 import { InspectorHost } from '../../inspector/host';
+import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
-import { EmptyState } from '../../kit/EmptyState';
-import type { PatternBaseline } from '../../api/types';
-import type { DedupeMode } from '../../logs/dedupe';
-import type { LogMode } from '../../logs/patternMode';
-import { useKeptEmpty } from '../../logs/useKeptEmpty';
+import { Icon } from '../../kit/Icon';
+import { inTextField } from '../../kit/inTextField';
+import { LineActionsContext, type LineActions } from '../../logs/lineActions';
+import { leafAt, refOf } from '../../logs/lineField';
+import { nothingIn, useKeptEmpty } from '../../logs/useKeptEmpty';
+import { useKeptPager } from '../../logs/useKeptPager';
 import { useLogPager, useLogPagerState } from '../../logs/useLogPager';
 import { ContextSummary } from '../../shell/ContextSummary';
+import { CopyResult } from '../../shell/CopyResult';
 import { usePageTitle } from '../../shell/PageTitle';
+import { useCopyLink } from '../../shell/useCopyLink';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
+import type { LogsParams } from '../../state/logsParams';
 import { useExploreFilters } from '../../state/useExploreFilters';
 import { useLogsParams } from '../../state/useLogsParams';
 import { useTimeContext } from '../../state/useTimeContext';
+import { buildShareUrl, parseViewUrl } from '../../state/viewUrl';
 import pageStyles from '../pages.module.css';
-import styles from './Explore.module.css';
-import { LogsMetricCard } from './LogsMetricCard';
 import { useFlat } from './ExploreAlerts';
 import { ExploreFilters } from './ExploreFilters';
-import { LogsQueryCard } from './LogsQueryCard';
-import { LogsStreamCard } from './LogsStreamCard';
-import { LogsVolumeCard } from './LogsVolumeCard';
+import { FieldActions } from './logs/FieldActions';
+import { FieldsSheet } from './logs/FieldsSheet';
+import { LogFieldsRail } from './logs/LogFieldsRail';
+import { LogLinesCard } from './logs/LogLinesCard';
+import { LogQueryBar } from './logs/LogQueryBar';
+import styles from './logs/LogResults.module.css';
+import type { LogSearchBoxHandle } from './logs/LogSearchBox';
+import { Message, NoLines, Places, SlowRead, Stopped } from './logs/LogStates';
+import { LogVolumeCard } from './logs/LogVolumeCard';
+import { LogsMetricCard } from './LogsMetricCard';
 import { QueryStatus } from './QueryStatus';
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
+const NO_NOTICES: readonly Notice[] = Object.freeze([]);
+const QUARTER_HOUR = 15 * 60_000;
+/** What each point of an alert made from log lines counts. */
+const ALERT_RANGE = '5m';
 
-export function LogsPage() {
+const said = (text: string): readonly Notice[] => [{ text, near: [], name: null }];
+const whyNot = (r: Refusal | 'same'): readonly Notice[] => said(tl(`no.${r}`));
+
+export function LogsPage(): JSX.Element {
+  const api = useApi();
+  const gated = useMemo(() => gatedApi(api, new ReadGate(PAGE_READS)), [api]);
+  return (
+    <ApiContext.Provider value={gated}>
+      <LogsView />
+    </ApiContext.Provider>
+  );
+}
+
+function LogsView(): JSX.Element {
   usePageTitle(t('explore.logs.title'));
   const api = useApi();
   const queryClient = useQueryClient();
   const { tenant } = useShellRoute();
-  const { window: win, dispatch, refreshEpoch, search, timeZone } = useTimeContext();
+  const time = useTimeContext();
+  const { window: win, dispatch, refreshEpoch, manualEpoch, search, timeZone } = time;
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { params, set } = useLogsParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
-  const { q, dir, wrap, minimap, prettify, dedupe, mode, patternBaseline } = params;
+  const { q, dir } = params;
+  const narrow = useNarrow();
+
+  const editorRef = useRef<QueryEditorHandle>(null);
+  const runButtonRef = useRef<HTMLButtonElement>(null);
+  const boxRef = useRef<LogSearchBoxHandle>(null);
+
+  // The range as written: a refresh keeps it (`data/answered.ts`).
+  const range = `${search.from}|${search.to}|${timeZone}`;
+  const ask = useMemo<LogFieldsAsk>(
+    () => ({
+      tenant,
+      q,
+      window: win,
+      range: `${range}|${String(manualEpoch)}`,
+      filters: exploreFilters.filters,
+    }),
+    [tenant, q, win, range, manualEpoch, exploreFilters.filters],
+  );
+  const labels = useLogLabels(ask, null, '', true);
+  // A name that a label or metadata has anywhere: more are safer than fewer (`EditOptions`).
+  const labelNames = useMemo(
+    () => (labels.values === null ? undefined : [...labels.values, 'detected_level']),
+    [labels.values],
+  );
+  const query = useLogQuery(q, set, editorRef, labelNames);
+  const { draft, apply, run, undo, redo } = query;
+
+  // --- the run ---
 
   const modules = useLogqlModules();
   const [resultsRef, widthPx] = useElementWidth<HTMLDivElement>();
@@ -86,28 +152,43 @@ export function LogsPage() {
   const runStep = loaded ? step : null;
   const runReady = runStep !== null;
   const urlRefusal = useMemo(() => (overQueryLimit(q) ? ('queryTooLarge' as const) : null), [q]);
+  const counts = useMemo(() => readQuery(q).kind === 'metric', [q]);
 
   const [runSeq, setRunSeq] = useState(0);
-  const input = useMemo(
+  const generation = `${String(refreshEpoch)}.${String(runSeq)}`;
+  const asked = useMemo(
     () =>
       pagerInput({ tenant, q, window: win, step: runStep, dir, filters: exploreFilters.filters }),
     [tenant, q, win, runStep, dir, exploreFilters.filters],
   );
-  const pager = useLogPager(input, api, `${String(refreshEpoch)}.${String(runSeq)}`);
+  const runKey = asked === null ? null : `${generation}|${JSON.stringify(asked)}`;
+  // Stop is about one run: the next one reads again.
+  const [stoppedKey, setStoppedKey] = useState<string | null>(null);
+  const stopped = runKey !== null && stoppedKey === runKey;
+  const input = stopped ? null : asked;
+  const pager = useLogPager(input, api, generation);
   const state = useLogPagerState(pager);
-  // The range as written: a refresh keeps it (`data/answered.ts`).
-  const range = `${search.from}|${search.to}|${timeZone}`;
-  const kept = useKeptEmpty(
+  const runError = firstPageError(state);
+  const scope = `${tenant}|${exploreFilters.key}`;
+  const shown = useKeptPager(pager, state, scope, isApiError(runError, 'queryInvalid'));
+  const refused = refusedFor(runError);
+  const keptEmpty = useKeptEmpty(
     pager,
     state,
-    input === null ? null : JSON.stringify([tenant, q, exploreFilters.key, range]),
+    input === null ? null : JSON.stringify([scope, q, range]),
   );
   const volume = useLogsVolume({
     tenant,
     q,
     window: win,
     step: loaded ? volumeStep : null,
-    enabled: q.trim() !== '' && urlRefusal === null && runStep !== null,
+    enabled:
+      q.trim() !== '' &&
+      urlRefusal === null &&
+      runStep !== null &&
+      !counts &&
+      !stopped &&
+      refused === null,
     filters: exploreFilters.filters,
     range,
   });
@@ -117,7 +198,7 @@ export function LogsPage() {
   const [last, setLast] = useState<LastLogsResult | null>(null);
   const cur = nextLast(last, tenant, state, exploreFilters.key);
   if (cur !== last) setLast(cur);
-  const layout = layoutOf(state?.phase ?? null, cur?.layout ?? null);
+  const layout = counts ? 'series' : layoutOf(state?.phase ?? null, cur?.layout ?? null);
   // The rules covering the metric answer's query (#647 §4.1): read only while it is the current
   // pager's settled answer (its text, window and run; not a kept one) and the chart is in 2D.
   const tenantInfo = useSessionTenant(tenant);
@@ -131,21 +212,132 @@ export function LogsPage() {
     flat && metric !== null,
   );
 
-  // The draft lives in a ref: typing re-renders nothing unless one of the flags below flips.
-  const draftRef = useRef(q);
-  const qRef = useRef(q);
-  // `differs` of the draft against `q` when it was typed: a new `q` makes the draft clean again.
-  const [draft, setDraft] = useState({ q, differs: false });
-  const dirty = draft.differs && draft.q === q;
-  const [draftOver, setDraftOver] = useState(false);
-  const [runRefusal, setRunRefusal] = useState<Refusal | null>(null);
-  const editorRef = useRef<QueryEditorHandle>(null);
-  const runButtonRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    qRef.current = q;
-    draftRef.current = q;
-  }, [q]);
+  // --- the fields ---
 
+  const lines = q.trim() !== '' && layout === 'streams' && refused === null;
+  const fields = useLogFields(ask, lines && state?.phase === 'streams');
+  const known = useMemo<KnownFields | null>(() => {
+    if (q.trim() === '')
+      return labels.values === null && !labels.failed ? null : knownLabels(labels.values ?? []);
+    if (fields.answer !== null && !fields.old) return knownOf(fields.answer);
+    const failed = fields.failed || state?.phase === 'failed' || stopped;
+    if (!failed) return null;
+    // Of the query before, else only labels: better than to wait for what doesn't come.
+    return fields.answer === null
+      ? knownLabels(labels.values ?? [])
+      : { ...knownOf(fields.answer), complete: false };
+  }, [q, labels.values, labels.failed, fields, state?.phase, stopped]);
+
+  // --- the box, the chips and the clicks ---
+
+  const [box, setBox] = useState('');
+  const [notices, setNotices] = useState<readonly Notice[]>(NO_NOTICES);
+  /** The box waits for the fields and goes on by itself. */
+  const [waits, setWaits] = useState(false);
+
+  const onBox = useCallback((text: string) => {
+    setBox(text);
+    setWaits(false);
+  }, []);
+  const edit = useCallback(
+    (edits: Edit | readonly Edit[]): boolean => {
+      const no = apply(edits);
+      setNotices(no === null ? NO_NOTICES : whyNot(no));
+      return no === null || no === 'same';
+    },
+    [apply],
+  );
+  const submit = useCallback(
+    (text: string) => {
+      const plan = planBox(text, known, q.trim() === '');
+      if (plan.kind === 'query') {
+        run(plan.text);
+        setBox('');
+        setNotices(NO_NOTICES);
+        return;
+      }
+      if (plan.edits.length > 0) {
+        const no = apply(plan.edits);
+        if (no !== null && no !== 'same') {
+          setNotices(no === 'needs-label' ? said(tl('box.choose')) : whyNot(no));
+          // It goes on once there is a place to look in.
+          setWaits(no === 'needs-label');
+          return;
+        }
+      } else if (plan.waits && q.trim() === '') {
+        setNotices(said(tl('box.choose')));
+      }
+      setBox(plan.rest);
+      setWaits(plan.waits);
+      if (plan.edits.length > 0 || !plan.waits || plan.notices.length > 0) setNotices(plan.notices);
+    },
+    [known, q, run, apply],
+  );
+  // What waited for the fields goes on when they are known.
+  const latest = useRef({ submit, box, waits });
+  useEffect(() => {
+    latest.current = { submit, box, waits };
+  });
+  useEffect(() => {
+    const l = latest.current;
+    if (l.waits && known !== null && q.trim() !== '') l.submit(l.box);
+  }, [known, q]);
+
+  const choosePlace = useCallback(
+    (label: string, value: string) => {
+      const field: FieldRef = { name: label, source: 'label', parsers: [] };
+      // Words that wait in the box go along; those that may be fields follow when these are known.
+      const plan = planBox(box, knownLabels(labels.values ?? []), true);
+      const words = waits && plan.kind === 'edits' ? plan : null;
+      if (!edit([{ do: 'only', field, values: [value] }, ...(words?.edits ?? [])])) return;
+      if (words !== null) {
+        setBox(words.rest);
+        setWaits(words.waits);
+        setNotices(words.notices);
+      }
+      boxRef.current?.focus();
+    },
+    [box, waits, labels.values, edit],
+  );
+  const onNear = (typed: string, name: string) => {
+    const next = box.replace(typed, name);
+    setBox(next);
+    submit(next);
+  };
+  const onLevel = useMemo(() => {
+    const field = known === null ? null : levelField(known);
+    if (field === null) return null;
+    return (level: LogLevel) => {
+      edit({ do: 'only', field, values: levelValues(level), anyCase: true });
+    };
+  }, [known, edit]);
+  const [sheet, setSheet] = useState(false);
+  const onType = useCallback((field: string) => {
+    setSheet(false);
+    boxRef.current?.focus(`${field}:`);
+  }, []);
+
+  const actions = useMemo<LineActions>(
+    () => ({
+      Buttons: FieldActions,
+      filter: (field, value, not) => {
+        edit({ do: not ? 'not' : 'only', field, values: [value] });
+      },
+      fieldAt: (line, pointer, outer) => {
+        const leaf = leafAt(line, pointer);
+        const ref = leaf && refOf(leaf, fields.answer?.fields ?? [], outer);
+        return leaf && ref && { ref, value: leaf.value };
+      },
+    }),
+    [edit, fields.answer],
+  );
+
+  // --- the text ---
+
+  const text = useDraftText(draft);
+  const dirty = useDraft(draft, (d) => d !== q);
+  const draftOver = useDraft(draft, (d) => d !== q && overQueryLimit(d));
+  const [runRefusal, setRunRefusal] = useState<RunRefusal | null>(null);
   // The window the completion lookups read, kept current. The source reads it on each lookup,
   // never while rendering, so a new window needs no new source (T09-014: one per tenant).
   const winRef = useRef(win);
@@ -159,21 +351,19 @@ export function LogsPage() {
     // eslint-disable-next-line react-hooks/refs -- `window` runs on lookups, not during render
     return editor.createLogSource({ api, queryClient, tenant, window });
   }, [editor, api, queryClient, tenant]);
-
-  const onDraft = useCallback((text: string) => {
-    draftRef.current = text;
-    const at = qRef.current;
-    const differs = text !== at;
-    setDraft((d) => (d.q === at && d.differs === differs ? d : { q: at, differs }));
-    setDraftOver(overQueryLimit(text));
-    setRunRefusal(null);
-  }, []);
-
+  const onDraft = useCallback(
+    (d: string) => {
+      draft.set(d);
+      setRunRefusal(null);
+    },
+    [draft],
+  );
   const onRun = useCallback(() => {
-    const d = draftRef.current;
+    const d = draft.get();
+    setNotices(NO_NOTICES);
     if (d.trim() === '') {
       setRunRefusal(null);
-      set({ q: '' }, { replace: false });
+      run('');
       return;
     }
     if (overQueryLimit(d)) {
@@ -184,12 +374,39 @@ export function LogsPage() {
     if (!runReady) return;
     setRunRefusal(null);
     if (d !== q) {
-      set({ q: d }, { replace: false });
+      run(d);
       return;
     }
     setRunSeq((n) => n + 1);
     volume.rerun();
-  }, [set, runReady, q, volume]);
+  }, [draft, run, runReady, q, volume]);
+  const runText = (d: string) => {
+    setNotices(NO_NOTICES);
+    run(d);
+  };
+
+  // `/` for the box; Undo and Redo where no text field has its own.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || e.altKey) return;
+      const target = e.composedPath()[0] ?? e.target;
+      const own =
+        target instanceof HTMLInputElement && 'logBox' in target.dataset && target.value === '';
+      if (inTextField(target) && !own) return;
+      if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (e.key === '/' && !mod && !own) boxRef.current?.focus();
+      else if (mod && e.key.toLowerCase() === 'z') {
+        if (!(e.shiftKey ? redo() : undo())) return;
+        setNotices(NO_NOTICES);
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [undo, redo]);
 
   const onEscape = useCallback(() => {
     runButtonRef.current?.focus();
@@ -202,55 +419,30 @@ export function LogsPage() {
   const onNarrow = useCallback(() => {
     dispatch({ type: 'zoom', dir: 'in' });
   }, [dispatch]);
+  const setRange = useCallback(
+    (from: string) => {
+      dispatch({ type: 'setRange', from, to: 'now' });
+    },
+    [dispatch],
+  );
+  const onLonger = useCallback(() => {
+    setRange('now-24h');
+  }, [setRange]);
+  const onShorter = useCallback(() => {
+    setRange('now-15m');
+  }, [setRange]);
   // Drift's Run again: a new pager for the same run; the volume is unchanged.
   const onRerun = useCallback(() => {
     setRunSeq((n) => n + 1);
   }, []);
-  const onDirectionChange = useCallback(
-    (d: 'backward' | 'forward') => {
-      set({ dir: d }, { replace: true });
-    },
-    [set],
-  );
-  const onWrapChange = useCallback(
-    (w: boolean) => {
-      set({ wrap: w }, { replace: true });
-    },
-    [set],
-  );
-  const onMinimapChange = useCallback(
-    (on: boolean) => {
-      set({ minimap: on }, { replace: true });
-    },
-    [set],
-  );
-  const onPrettifyChange = useCallback(
-    (on: boolean) => {
-      set({ prettify: on }, { replace: true });
-    },
-    [set],
-  );
-  const onDedupeChange = useCallback(
-    (m: DedupeMode) => {
-      set({ dedupe: m }, { replace: true });
-    },
-    [set],
-  );
-  const onModeChange = useCallback(
-    (m: LogMode) => {
-      set({ mode: m }, { replace: true });
-    },
-    [set],
-  );
-  const onPatternBaselineChange = useCallback(
-    (b: PatternBaseline) => {
-      set({ patternBaseline: b }, { replace: true });
+  const onParams = useCallback(
+    (p: Partial<LogsParams>) => {
+      set(p, { replace: true });
     },
     [set],
   );
 
   const lang = modules.lang;
-  const runError = firstPageError(state);
   // The server maps PulsusDB's position to the raw text (ADR-0021 §3): the mapping is the identity.
   const diagnostics = useMemo(
     () =>
@@ -269,15 +461,32 @@ export function LogsPage() {
     dir,
     diagnostics,
   });
+  const fix =
+    view.kind === 'error' && !dirty && isApiError(runError, 'queryInvalid') ? closed(q) : null;
+
+  const link = useCopyLink();
+  const onCopyLink = () => {
+    const at = parseViewUrl(pathname, time.anchorMs, timeZone);
+    if (at === null) return;
+    link.copy(
+      buildShareUrl(
+        globalThis.location.origin,
+        { route: at.route, context: search },
+        { keepRelative: false, anchorMs: time.anchorMs, timeZone, rest: time.rest },
+      ),
+    );
+  };
 
   const mayAlert = useCan('alert.rule.write');
   // Create alert (#528 §3.5, T09): the query and the label filters go in navigation state.
   const onCreateAlert = useCallback(() => {
+    // An alert compares numbers: that of the lines, for a query that lists them.
+    const count = countQuery(q, { range: ALERT_RANGE });
     void navigate(`/t/${tenant}/alerts/rules/new${contextSearchString(search)}`, {
       state: {
         prefill: {
           lang: 'logql',
-          query: q,
+          query: count.ok ? count.text : q,
           filters: exploreFilters.filters.map((f) => ({ label: f.key, value: f.value })),
         },
       },
@@ -289,6 +498,34 @@ export function LogsPage() {
     return null;
   }, [onCreateAlert]);
 
+  // --- what shows ---
+
+  const empty = q.trim() === '';
+  const places = empty || refused === 'streams';
+  // The column of the fields is there before the first answer, so its width is the run's from the start.
+  const side = !narrow && !counts && layout === 'streams' && !empty;
+  const rail = (
+    <LogFieldsRail
+      key={tenant}
+      fields={fields}
+      ask={ask}
+      text={text}
+      onEdit={edit}
+      onType={onType}
+    />
+  );
+  const over = stopped ? (
+    <Stopped old={shown.pager !== null} onAgain={onRerun} />
+  ) : input !== null && (state === null || state.phase === 'pending') ? (
+    <SlowRead
+      key={runKey}
+      onShorter={win.toMs - win.fromMs > QUARTER_HOUR ? onShorter : null}
+      onStop={() => {
+        setStoppedKey(runKey);
+      }}
+    />
+  ) : null;
+
   return (
     <InspectorHost
       surface="explore"
@@ -297,73 +534,164 @@ export function LogsPage() {
       onEditQuery={onEditQuery}
       {...(mayAlert ? { onCreateAlert: onInspectorAlert } : {})}
     >
-      <div className={cx(pageStyles['page'])}>
-        <ContextSummary />
-        <ExploreFilters state={exploreFilters} />
-        <LogsQueryCard
-          modules={modules}
-          q={q}
-          source={source}
-          diagnostics={diagnostics}
-          onDraft={onDraft}
-          onRun={onRun}
-          onEscape={onEscape}
-          status={<QueryStatus view={view} onNarrow={onNarrow} />}
-          runReady={runReady}
-          onCreateAlert={mayAlert ? onCreateAlert : null}
-          editorRef={editorRef}
-          runButtonRef={runButtonRef}
-        />
-        {/* Keyed by tenant (T25 §8): a tenant change on this route gets new charts, canvases,
-            engine frames and log list, so nothing of the last tenant is ever drawn in this one. */}
-        <div key={tenant} ref={resultsRef} className={cx(styles['results'])} data-logs-results="">
-          {q === '' ? (
-            <EmptyState title={t('explore.logs.empty')}>
-              <p className={cx(pageStyles['muted'])}>{t('explore.logs.emptyDetail')}</p>
-            </EmptyState>
-          ) : layout === 'series' ? (
-            <LogsMetricCard
-              q={q}
-              series={cur?.series ?? null}
-              alerts={alerts}
-              onView3d={onView3d}
-              fetching={state === null || state.phase === 'pending'}
-              settled={kept.state?.phase === 'series'}
-              onNarrow={onNarrow}
-            />
-          ) : (
-            <>
-              <LogsVolumeCard
-                q={q}
-                volume={volume}
-                showError={state?.phase === 'streams'}
-                onNarrow={onNarrow}
-              />
-              <LogsStreamCard
-                q={q}
-                pager={kept.pager}
-                state={kept.state}
-                wrap={wrap}
-                onWrapChange={onWrapChange}
-                minimap={minimap}
-                onMinimapChange={onMinimapChange}
-                prettify={prettify}
-                onPrettifyChange={onPrettifyChange}
-                dedupe={dedupe}
-                onDedupeChange={onDedupeChange}
-                mode={mode}
-                onModeChange={onModeChange}
-                patternBaseline={patternBaseline}
-                onPatternBaselineChange={onPatternBaselineChange}
-                patternsApi={api}
-                onDirectionChange={onDirectionChange}
-                onRerun={onRerun}
-                onNarrow={onNarrow}
-              />
-            </>
-          )}
+      <LineActionsContext.Provider value={actions}>
+        <div className={cx(pageStyles['page'])}>
+          <ContextSummary />
+          <ExploreFilters state={exploreFilters} />
+          <LogQueryBar
+            box={{ text: box, onText: onBox, onSubmit: submit, known, answer: fields.answer, ask }}
+            boxRef={boxRef}
+            draft={draft}
+            onEdit={edit}
+            notices={notices}
+            onNear={onNear}
+            onUndo={
+              query.canUndo
+                ? () => {
+                    undo();
+                    setNotices(NO_NOTICES);
+                  }
+                : null
+            }
+            onCreateAlert={mayAlert ? onCreateAlert : null}
+            onCopyLink={onCopyLink}
+            copied={link.status === 'idle' ? null : <CopyResult {...link} />}
+            modules={modules}
+            q={q}
+            source={source}
+            diagnostics={diagnostics}
+            onDraft={onDraft}
+            onRun={onRun}
+            onEscape={onEscape}
+            runReady={runReady}
+            status={
+              view.kind === 'ok' || refused !== null ? null : (
+                <>
+                  <QueryStatus view={view} onNarrow={onNarrow} />
+                  {fix !== null && (
+                    <Button
+                      onPress={() => {
+                        runText(fix);
+                      }}
+                    >
+                      {tl('text.close')}
+                    </Button>
+                  )}
+                </>
+              )
+            }
+            editorRef={editorRef}
+            runButtonRef={runButtonRef}
+          />
+          {/* Keyed by tenant (T25 §8): a tenant change on this route gets new charts, canvases,
+              engine frames and log list, so nothing of the last tenant is ever drawn in this one. */}
+          <div
+            key={tenant}
+            className={cx(styles['cols'])}
+            data-narrow={narrow ? '' : undefined}
+            data-single={counts || layout === 'series' ? '' : undefined}
+          >
+            {places && (
+              <div className={cx(styles['whole'])}>
+                <Places
+                  ask={ask}
+                  labels={labels}
+                  q={q.trim()}
+                  onChoose={choosePlace}
+                  onLonger={onLonger}
+                />
+              </div>
+            )}
+            {!narrow && !counts && layout === 'streams' && (
+              <aside className={cx(styles['side'])} aria-label={tl('fields')}>
+                {side && !places && refused === null && rail}
+              </aside>
+            )}
+            <div ref={resultsRef} className={cx(styles['results'])} data-logs-results="">
+              {places ? null : refused === 'size' ? (
+                <Message
+                  alert
+                  title={tl('size.title')}
+                  detail={tl('size.detail', { message: view.kind === 'error' ? view.text : '' })}
+                >
+                  {win.toMs - win.fromMs > QUARTER_HOUR && (
+                    <Button variant="primary" onPress={onShorter}>
+                      {tl('time.last15')}
+                    </Button>
+                  )}
+                  <Button onPress={onNarrow}>{t('explore.narrow')}</Button>
+                  {onLevel !== null && (
+                    <Button
+                      onPress={() => {
+                        onLevel('error');
+                      }}
+                    >
+                      {tl('size.error')}
+                    </Button>
+                  )}
+                  <Button onPress={onRerun}>{t('logs.rerun')}</Button>
+                </Message>
+              ) : layout === 'series' ? (
+                <LogsMetricCard
+                  q={q}
+                  series={cur?.series ?? null}
+                  alerts={alerts}
+                  onView3d={onView3d}
+                  fetching={state === null || state.phase === 'pending'}
+                  settled={keptEmpty.state?.phase === 'series'}
+                  status={view.kind === 'ok' ? view.text : null}
+                  onNarrow={onNarrow}
+                />
+              ) : (
+                <>
+                  {narrow && (
+                    <>
+                      <Button
+                        className={cx(styles['fieldsButton'])}
+                        onPress={() => {
+                          setSheet(true);
+                        }}
+                      >
+                        <Icon name="sliders-horizontal" />
+                        {tl('fields')}
+                      </Button>
+                      <FieldsSheet isOpen={sheet} onOpenChange={setSheet}>
+                        {rail}
+                      </FieldsSheet>
+                    </>
+                  )}
+                  <LogVolumeCard
+                    q={q}
+                    volume={volume}
+                    showError={state?.phase === 'streams'}
+                    old={shown.old}
+                    onNarrow={onNarrow}
+                    onLevel={onLevel}
+                  />
+                  <LogLinesCard
+                    q={q}
+                    pager={shown.pager}
+                    state={shown.state}
+                    old={shown.old}
+                    params={params}
+                    onParams={onParams}
+                    patternsApi={api}
+                    onRerun={onRerun}
+                    onNarrow={onNarrow}
+                    status={view.kind === 'ok' ? view.text : null}
+                    empty={
+                      nothingIn(shown.state) && shown.pager?.input.query === q ? (
+                        <NoLines ask={ask} onChange={runText} onLonger={onLonger} />
+                      ) : undefined
+                    }
+                    over={over}
+                  />
+                </>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
+      </LineActionsContext.Provider>
     </InspectorHost>
   );
 }

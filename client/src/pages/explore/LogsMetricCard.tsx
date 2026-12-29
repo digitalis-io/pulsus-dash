@@ -35,6 +35,8 @@ export interface LogsMetricCardProps {
   readonly fetching: boolean;
   /** `series` answers what is asked now, or a refresh of it is out (#888). */
   readonly settled: boolean;
+  /** How many series, at which step. */
+  readonly status: string | null;
   readonly onNarrow: () => void;
   /** The rules covering the shown query (#647); absent: none. */
   readonly alerts?: ExploreAlerts;
@@ -49,6 +51,7 @@ export function LogsMetricCard({
   series,
   fetching,
   settled,
+  status,
   onNarrow,
   alerts = NO_ALERTS,
   onView3d,
@@ -80,6 +83,11 @@ export function LogsMetricCard({
   const why = result === null ? null : noDataOf('line', result);
   return (
     <Card title={t('explore.result.card')}>
+      {status !== null && (
+        <p role="status" className={cx(styles['statusRow'])}>
+          {status}
+        </p>
+      )}
       {/* Mounted while the list is open too, so the tool closes it when the rules go. */}
       {(alerts.failed || alerts.rules.length > 0 || list.isOpen) && (
         <div className={cx(styles['toolbar'])}>

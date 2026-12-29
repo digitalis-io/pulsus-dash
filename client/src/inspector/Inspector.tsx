@@ -27,6 +27,8 @@ import { Icon, type IconName } from '../kit/Icon';
 import { placeZoom, zoomRect, type ZoomOrigin } from '../kit/zoomOrigin';
 import type { LogLevel } from '../data/logFrame';
 import { useTimeZone } from '../state/timeZone';
+import type { FieldSource } from '../editor/lang/logql/edit';
+import { useLineActions } from '../logs/lineActions';
 import { LEVEL_GLYPH, LEVEL_NAME } from '../logs/levels';
 import { StateEncoding } from '../theme/stateEncoding';
 import { labelHue, labelKind, type InspectorAccent, type LabelKind } from './accent';
@@ -508,6 +510,7 @@ function Content({
   panelId = null,
   onCreateAlert,
 }: ContentProps) {
+  const logLine = m.primaryKind === 'line';
   const [copyFailed, setCopyFailed] = useState(false);
   const failTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -575,7 +578,7 @@ function Content({
       </section>
       <section className={cx(styles['section'])} data-section="labels">
         <SectionTitle id="labels">{t('inspector.section.labels')}</SectionTitle>
-        <LabelList labels={m.labels} />
+        <LabelList labels={m.labels} source={logLine ? 'label' : null} />
         {m.extraLabels.map((x) => (
           <div key={x.title} className={cx(styles['extra'])}>
             <h4 className={cx(styles['sectionTitle'])}>
@@ -583,7 +586,10 @@ function Content({
                 ? t('inspector.section.metadata')
                 : t('inspector.section.parsed')}
             </h4>
-            <LabelList labels={x.labels} />
+            <LabelList
+              labels={x.labels}
+              source={!logLine ? null : x.title === 'Metadata' ? 'metadata' : 'query'}
+            />
           </div>
         ))}
       </section>
@@ -794,7 +800,15 @@ function QueryText({ text }: { text: string }) {
   );
 }
 
-function LabelList({ labels }: { labels: readonly (readonly [string, string])[] }) {
+function LabelList({
+  labels,
+  source,
+}: {
+  labels: readonly (readonly [string, string])[];
+  /** Of a log line: where a query finds them, to filter by; else null. */
+  source: FieldSource | null;
+}) {
+  const actions = useLineActions();
   if (labels.length === 0) {
     return <p className={cx(styles['empty'])}>{t('inspector.noLabels')}</p>;
   }
@@ -812,7 +826,18 @@ function LabelList({ labels }: { labels: readonly (readonly [string, string])[] 
               )}
               <span className={cx(styles['keyName'])}>{k}</span>
             </dt>
-            <dd>{v}</dd>
+            <dd>
+              {v}
+              {actions !== null && source !== null && v !== '' && (
+                <actions.Buttons
+                  field={k}
+                  value={v}
+                  onPick={(not) => {
+                    actions.filter({ name: k, source, parsers: [] }, v, not);
+                  }}
+                />
+              )}
+            </dd>
           </div>
         );
       })}

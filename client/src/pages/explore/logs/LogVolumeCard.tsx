@@ -1,0 +1,155 @@
+/**
+ * The volume of the log page (SRF-033): how many lines there are, of which level, and when. A level of the legend is a
+ * button that filters by it.
+ */
+import { useMemo, type JSX } from 'react';
+import { ChartFrame } from '../../../charts/ChartFrame';
+import type { LogLevel } from '../../../data/logFrame';
+import type { VolumeResult } from '../../../data/decode';
+import { emptyVolume, VOLUME_STACK, volumePlan } from '../../../explore/logsRun';
+import { countText, shortCount } from '../../../explore/logs/rail';
+import { errorView } from '../../../explore/statusText';
+import { useDelayedFlag } from '../../../explore/useDelayedFlag';
+import type { LogsVolume } from '../../../explore/useLogsVolume';
+import { tl } from '../../../i18n/messages.logPage';
+import { t } from '../../../i18n/t';
+import type { InspectOrigin } from '../../../inspector/types';
+import { useChartInspect } from '../../../inspector/useChartInspect';
+import { Button } from '../../../kit/Button';
+import { cx } from '../../../kit/cx';
+import { Icon } from '../../../kit/Icon';
+import { LEVEL_NAME } from '../../../logs/levels';
+import { useFollowing } from '../../../state/followWindow';
+import { CompletenessNotice } from '../CompletenessNotice';
+import { NothingToDraw } from '../NothingToDraw';
+import { SHIMMER_DELAY_MS } from '../ResultCard';
+import explore from '../Explore.module.css';
+import styles from './LogResults.module.css';
+
+export interface LogVolumeCardProps {
+  /** Explore's query: the Inspector's origin (T25 §5). */
+  readonly q: string;
+  readonly volume: LogsVolume;
+  /** The lines are there: their own failure isn't told twice. */
+  readonly showError: boolean;
+  /** Of the query before. */
+  readonly old: boolean;
+  readonly onNarrow: () => void;
+  /** Null where no field holds the level. */
+  readonly onLevel: ((level: LogLevel) => void) | null;
+}
+
+/** Lines of each level, the gravest first. The first step ends where the range begins, so its lines are none of it. */
+function levelsOf(v: VolumeResult): readonly { readonly level: LogLevel; readonly n: number }[] {
+  const of = new Map<string, number>();
+  for (const s of v.series) {
+    const level = s.labels['level'] ?? 'unknown';
+    let n = of.get(level) ?? 0;
+    for (const x of s.values.subarray(1)) if (x > 0) n += x;
+    of.set(level, n);
+  }
+  return VOLUME_STACK.flatMap((level) => {
+    const n = Math.round(of.get(level) ?? 0);
+    return n > 0 ? [{ level, n }] : [];
+  });
+}
+
+export function LogVolumeCard({
+  q,
+  volume,
+  showError,
+  old,
+  onNarrow,
+  onLevel,
+}: LogVolumeCardProps): JSX.Element {
+  const { shown } = volume;
+  // A refresh over a shown volume stays quiet: the chart follows it (no shimmer).
+  const quiet = useFollowing() && shown !== null;
+  const shimmer = useDelayedFlag(volume.fetching && !quiet, SHIMMER_DELAY_MS);
+  const plan = useMemo(() => (shown === null ? null : volumePlan(shown)), [shown]);
+  const levels = useMemo(() => (shown === null ? [] : levelsOf(shown)), [shown]);
+  const total = levels.reduce((n, l) => n + l.n, 0);
+  const view = showError ? errorView(volume.error, []) : null;
+  const title = plan?.spec.title ?? t('explore.logs.volume.card');
+  const unit = plan?.spec.unit ?? null;
+  const origin = useMemo<Omit<InspectOrigin, 'window'>>(
+    () => ({
+      surface: 'explore',
+      panelId: null,
+      title,
+      query: q === '' ? null : { lang: 'logql', text: q },
+      unit,
+    }),
+    [q, title, unit],
+  );
+  const inspect = useChartInspect(origin);
+  // No line in the range: no level, or only zeros.
+  const none = shown !== null && emptyVolume(shown);
+  return (
+    <section className={cx(styles['card'])} aria-label={t('explore.logs.volume.card')}>
+      <header className={cx(styles['head'])}>
+        <h2 className={cx(styles['title'])}>{t('explore.logs.volume.card')}</h2>
+        {shown !== null && !none && (
+          <span className={cx(styles['total'])}>
+            {total === 1 ? tl('volume.total.one') : tl('volume.total', { n: countText(total) })}
+          </span>
+        )}
+        <ul className={cx(styles['legend'])}>
+          {levels.map(({ level, n }) => {
+            const name = t(LEVEL_NAME[level]);
+            const words = (
+              <>
+                <i aria-hidden="true" data-level={level} />
+                {name}
+                <span className={cx(styles['number'])}>{shortCount(n)}</span>
+              </>
+            );
+            return (
+              <li key={level}>
+                {onLevel === null || level === 'unknown' ? (
+                  <span className={cx(styles['level'])}>{words}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className={cx(styles['level'])}
+                    aria-label={tl('volume.only', { level: name, n: countText(n) })}
+                    onClick={() => {
+                      onLevel(level);
+                    }}
+                  >
+                    {words}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </header>
+      {shown !== null && (
+        <CompletenessNotice completeness={shown.completeness} onNarrow={onNarrow} />
+      )}
+      {view !== null && (
+        <p role="alert" className={cx(explore['cardAlert'])}>
+          <Icon name="info" />
+          <span>{t('explore.logs.volume.failed', { message: view.text })}</span>
+          {view.narrow && (
+            <Button variant="ghost" onPress={onNarrow}>
+              {t('explore.narrow')}
+            </Button>
+          )}
+        </p>
+      )}
+      <div
+        className={cx(explore['chartHost'], styles['chart'])}
+        aria-busy={shimmer}
+        data-old={old ? '' : undefined}
+      >
+        {shimmer && <div className={cx(explore['shimmer'])} aria-hidden="true" data-shimmer="" />}
+        {none && <NothingToDraw why="series" settled={volume.settled} fetching={volume.fetching} />}
+        {plan !== null && !none && (
+          <ChartFrame spec={plan.spec} data={plan.data} fetching={volume.fetching} {...inspect} />
+        )}
+      </div>
+    </section>
+  );
+}

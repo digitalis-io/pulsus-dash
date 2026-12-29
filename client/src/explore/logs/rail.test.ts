@@ -113,7 +113,6 @@ describe('unit:log-page rail', () => {
     expect(of('detected_level')?.values).toEqual([
       { value: 'ERROR', lines: 5, asked: 'only' },
       { value: 'info', lines: 5, asked: null },
-      { value: 'err', lines: null, asked: 'only' },
     ]);
     expect([of('took')?.asked, of('free')?.asked]).toEqual([true, false]);
   });
@@ -142,7 +141,8 @@ describe('unit:log-page rail', () => {
       kind: 'exact',
       text: '37',
     });
-    const { total: _, ...unknown } = sample();
+    const { lines, exact, reads, missed, partial } = sample();
+    const unknown = { lines, exact, reads, missed, partial };
     expect(shownCount(190, unknown)).toEqual({ kind: 'share', text: '19%' });
     expect(shownCount(2, unknown)).toEqual({ kind: 'share', text: '<1%' });
     expect([9999, 48_210, 1_500_000].map(shortCount)).toEqual(['9,999', '48.2k', '1.5M']);

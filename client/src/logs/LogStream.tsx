@@ -25,6 +25,7 @@ import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   type Ref,
 } from 'react';
 import type { Api } from '../api/Api';
@@ -153,6 +154,8 @@ export interface LogStreamProps {
   /** 'bound' (default): `wrapLines`; 'row': every wrapped row estimated 24 px (the harness's E7). */
   readonly wrapEstimate?: 'bound' | 'row';
   readonly ref?: Ref<LogStreamHandle>;
+  /** What an empty list shows instead of "No data". */
+  readonly empty?: ReactNode;
   /** Each frame of the shown list's loop (#379: the harness's frames, #380's stalls). */
   readonly onFrame?: (s: FrameSample) => void;
   /** A row click or Enter/Space on a focused row (T25-005); absent without an Inspector host. */
@@ -188,6 +191,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     prefetchRows = PREFETCH_ROWS,
     wrapEstimate = 'bound',
     ref,
+    empty,
     onFrame,
     onInspect,
   } = props;
@@ -881,9 +885,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           )}
         </div>
         {nothing && (
-          <div className={cx(styles['noData'])}>
-            <NoData detail={t('logs.empty')} />
-          </div>
+          <div className={cx(styles['noData'])}>{empty ?? <NoData detail={t('logs.empty')} />}</div>
         )}
         {minimap ? (
           <LogMinimap

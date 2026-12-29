@@ -1,0 +1,520 @@
+/* The fields beside the lines (SRF-035). */
+.rail {
+  --act: calc(var(--space-5) + var(--space-0-5));
+
+  min-width: 0;
+  transition: opacity var(--motion-fast) var(--motion-easing-out);
+}
+
+/* Of the query before: still good to click, and told apart from the new. */
+.rail[data-old] .grid,
+.rail[data-old] .sample {
+  opacity: 0.6;
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.find {
+  position: relative;
+  display: block;
+}
+
+.find > span:first-child {
+  position: absolute;
+  top: 50%;
+  left: var(--space-2);
+  color: var(--text-muted);
+  transform: translateY(-50%);
+}
+
+.find input,
+.range input {
+  width: 100%;
+  height: var(--size-control);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+
+.find input {
+  padding: 0 var(--space-2) 0 calc(var(--space-6) + var(--space-1));
+}
+
+.find input:focus-visible,
+.range input:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.sample,
+.note {
+  margin: 0;
+  padding: var(--space-2) var(--space-2) 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+}
+
+.note {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  font-size: var(--font-size-sm);
+}
+
+.note p {
+  margin: 0;
+}
+
+.grid:focus {
+  outline: none;
+}
+
+.field {
+  padding-top: var(--space-2);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+}
+
+.headCell {
+  flex: 1;
+  min-width: 0;
+}
+
+.rail button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rail button:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.open,
+.more {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  width: 100%;
+  height: var(--size-target-min);
+  padding: 0 var(--space-2) 0 0;
+  border-radius: var(--radius-xs);
+  text-align: start;
+}
+
+.open:hover,
+.more:hover {
+  background: var(--row-hover);
+}
+
+.open > span:first-child,
+.more > span:first-child {
+  flex: none;
+  width: calc(var(--size-icon) * 0.75);
+  height: calc(var(--size-icon) * 0.75);
+  color: var(--text-muted);
+  transition: transform var(--motion-fast) var(--motion-easing-out);
+}
+
+.open[aria-expanded='true'] > span:first-child,
+.more[aria-expanded='true'] > span:first-child {
+  transform: rotate(90deg);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.number {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.moreRow {
+  margin-top: var(--space-3);
+}
+
+.more {
+  color: var(--text);
+}
+
+.more .number {
+  margin-inline-start: auto;
+}
+
+.all {
+  height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-xs);
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+}
+
+.rail .all {
+  color: var(--accent);
+}
+
+.all:hover {
+  background: var(--row-hover);
+}
+
+/* A value: its bar lies under it, in the colour of its level. */
+.value {
+  --bar: var(--accent);
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: calc(var(--size-target-min) + var(--space-0-5));
+  margin-inline-start: var(--space-3);
+  border-radius: var(--radius-xs);
+}
+
+.value[data-level='critical'],
+.value[data-level='error'] {
+  --bar: var(--level-error);
+}
+
+.value[data-level='warn'] {
+  --bar: var(--level-warn);
+}
+
+.value[data-level='info'] {
+  --bar: var(--level-info);
+}
+
+.value[data-level='debug'] {
+  --bar: var(--level-debug);
+}
+
+.value[data-level='trace'] {
+  --bar: var(--level-trace);
+}
+
+.value[data-level='unknown'] {
+  --bar: var(--level-unknown);
+}
+
+.value::before,
+.value::after {
+  position: absolute;
+  right: var(--space-2);
+  bottom: 0;
+  left: var(--space-1);
+  height: calc(var(--border-hairline) * 2);
+  border-radius: var(--border-hairline);
+  content: '';
+  pointer-events: none;
+}
+
+.value::before {
+  background: var(--segment-track);
+}
+
+.value::after {
+  background: var(--bar);
+  transform: scaleX(var(--share, 0));
+  transform-origin: left;
+}
+
+.value:hover {
+  background: var(--row-hover);
+}
+
+.value[data-asked] {
+  background: var(--accent-wash);
+}
+
+.value[data-asked='not'] {
+  background: var(--segment-track);
+}
+
+.value[data-asked='not'] .words {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.value[data-asked='only'] .words {
+  font-weight: var(--font-weight-semibold);
+}
+
+.valueCell {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.main,
+.type {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border-radius: inherit;
+  text-align: start;
+}
+
+.rail .type {
+  color: var(--text-muted);
+}
+
+.rail .type:hover {
+  color: var(--accent);
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Only and Not come over the count on hover and focus: nothing moves, and the value keeps its room. */
+.value > [role='gridcell']:not(.valueCell) {
+  display: none;
+  flex: none;
+  padding-inline-end: var(--space-0-5);
+}
+
+.value:is(:hover, :focus-within, [data-asked]) > [role='gridcell']:not(.valueCell) {
+  display: block;
+}
+
+.value:is(:hover, :focus-within) .main .number {
+  display: none;
+}
+
+.rail .act {
+  height: var(--act);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-tag);
+  background: var(--control);
+  box-shadow: var(--elevation-1);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.rail .act:hover,
+.rail .act[aria-pressed='true'] {
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
+}
+
+/* Not pressed and not under the pointer: only what is asked stays in sight. */
+.value[data-asked]:not(:hover, :focus-within) > [role='gridcell']:has([aria-pressed='false']) {
+  display: none;
+}
+
+.range {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  margin: var(--space-1) 0 0 var(--space-4);
+}
+
+.range > [role='gridcell'] {
+  flex: 1;
+  min-width: 0;
+}
+
+.range > [role='gridcell']:last-child {
+  flex: none;
+}
+
+.range input {
+  padding: 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.range input[aria-invalid='true'] {
+  border-color: var(--failing);
+}
+
+.range .act {
+  height: var(--size-control);
+}
+
+.noteRow {
+  margin-inline-start: var(--space-4);
+  padding: var(--space-0-5) 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+}
+
+.skeleton i {
+  display: block;
+  width: var(--w);
+  height: var(--space-3);
+  margin: calc((var(--size-target-min) - var(--space-3)) / 2) var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--segment-track);
+}
+
+.skeleton {
+  padding-top: calc(var(--size-control) + var(--space-5));
+}
+
+:global(:where(:root[data-motion='full'])) .skeleton {
+  animation: breathe calc(var(--motion-standard) * 6) var(--motion-easing-smooth) infinite alternate;
+}
+
+@keyframes breathe {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.55;
+  }
+}
+
+/* On a phone the fields are a sheet: rows of 40 px, with Only and Not always there. */
+.sheet {
+  position: fixed;
+  z-index: 10;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 72dvh;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--surface-1);
+  box-shadow: var(--elevation-3);
+}
+
+.overlay {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  background: var(--backdrop);
+}
+
+:global(:where(:root[data-motion='full'])) .sheet[data-entering] {
+  animation: rise var(--motion-standard) var(--motion-easing-out);
+}
+
+:global(:where(:root[data-motion='full'])) .sheet[data-exiting] {
+  animation: rise var(--motion-fast) var(--motion-easing-in) reverse;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  outline: none;
+}
+
+.sheetHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+}
+
+.sheetHead h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.sheetBody {
+  min-height: 0;
+  padding: var(--space-3) var(--space-3) var(--space-6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sheet .find input,
+.sheet .range input {
+  height: var(--space-10);
+  font-size: var(--font-size-lg);
+}
+
+.sheet :is(.open, .more, .all) {
+  height: var(--space-10);
+}
+
+.sheet .value {
+  height: var(--space-10);
+}
+
+.sheet .value > [role='gridcell']:not(.valueCell) {
+  display: block;
+}
+
+.sheet .value .main .number {
+  display: inline;
+}
+
+.sheet .act {
+  min-width: calc(var(--space-10) + var(--space-1));
+  height: var(--space-8);
+  font-size: var(--font-size-sm);
+}
+
+.sheet .number {
+  font-size: var(--font-size-sm);
+}
+
+@media (hover: none) {
+  .value > [role='gridcell']:not(.valueCell),
+  .value[data-asked]:not(:hover, :focus-within) > [role='gridcell']:has([aria-pressed='false']) {
+    display: block;
+  }
+
+  .value:is(:hover, :focus-within) .main .number {
+    display: inline;
+  }
+}
+
+@media (forced-colors: active) {
+  .value::after {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .rail .act,
+  .sheet {
+    border: var(--border-hairline) solid ButtonText;
+  }
+
+  .rail .act[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

@@ -4,6 +4,7 @@
  * estimates then.
  */
 import type { LogField, LogFieldsResult, LogSample } from '../../api/logFields';
+import { levelValues } from '../../editor/lang/logql/box';
 import type { Chip } from '../../editor/lang/logql/chips';
 
 /** Fields in fewer of the lines, or with one value only, are under "More fields". */
@@ -83,6 +84,10 @@ export function railOf(answer: LogFieldsResult, chips: readonly Chip[]): Rail {
     const missing = own
       .flatMap((c) => c.values ?? [])
       .filter((v, k, them) => them.indexOf(v) === k && !listed.some((l) => same(l.value, v)))
+      // A level is asked for in all its spellings: one that is listed is enough.
+      .filter(
+        (v) => !isLevel || !listed.some((l) => levelValues(v).includes(l.value.toLowerCase())),
+      )
       .slice(0, 5)
       .map((value) => ({ value, lines: null, asked: askedOf(own, value) }));
     return {

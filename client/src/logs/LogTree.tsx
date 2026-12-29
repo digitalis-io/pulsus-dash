@@ -2,7 +2,8 @@
  * A log row's tree (T26-007, T26-008; #369): the disclosure button in the row's 24 px slot, the
  * tree of 20 px node rows under the line, its keys, and the exact height of an open unwrapped row.
  * The tree is a flat `tree` of `treeitem`s with `aria-level`, `aria-setsize` and `aria-posinset`;
- * every node is a text node (T18-013). Both lists use these, over the pager's open state
+ * every node is a text node (T18-013). Where the page filters by fields (`lineActions.ts`), each value has Only and Not, by
+ * `o` and `x` too. Both lists use these, over the pager's open state
  * (`expand.ts`) and structured cache (`structured.ts`).
  */
 import {
@@ -18,6 +19,7 @@ import { Icon } from '../kit/Icon';
 import { cx } from '../kit/cx';
 import { size, space } from '../styles/tokens';
 import type { ExpandState, RowOpen } from './expand';
+import { useLineActions } from './lineActions';
 import type { LogRow } from './logBuffer';
 import { LogRowContent } from './logRow';
 import {
@@ -217,6 +219,22 @@ export function LogTree(props: {
     if (i !== null) el.querySelector<HTMLElement>(`[data-node="${String(i)}"]`)?.focus();
   });
 
+  // What each value is for a query, where the page can filter by it.
+  const actions = useLineActions();
+  const outer = new Set(
+    actions === null ? [] : [row.stream.labels, row.metadata ?? {}].flatMap(Object.keys),
+  );
+  const fieldAt = (r: TreeRow) =>
+    actions === null || r.container !== null || r.more > 0
+      ? null
+      : actions.fieldAt(tree.s, r.path, outer);
+  const filterBy = (r: TreeRow, not: boolean): boolean => {
+    const f = fieldAt(r);
+    if (f === null) return false;
+    actions?.filter(f.ref, f.value, not);
+    return true;
+  };
+
   const nodeAt = (i: number): HTMLElement | null =>
     ref.current?.querySelector<HTMLElement>(`[data-node="${String(i)}"]`) ?? null;
   const focusAt = (i: number): void => {
@@ -279,6 +297,10 @@ export function LogTree(props: {
       case 'Escape':
         toRow();
         break;
+      case 'o':
+      case 'x':
+        handled = !(e.ctrlKey || e.metaKey || e.altKey) && filterBy(r, e.key === 'x');
+        break;
       default:
         handled = false;
     }
@@ -314,6 +336,7 @@ export function LogTree(props: {
       {rows.map((r, i) => {
         const k = keys[i] ?? String(i);
         const kind = valueKind(r, json);
+        const field = fieldAt(r);
         return (
           <div
             key={k}
@@ -349,6 +372,16 @@ export function LogTree(props: {
                       {r.value}
                     </span>
                   </>
+                )}
+                {actions !== null && field !== null && (
+                  <actions.Buttons
+                    field={field.ref.name}
+                    value={field.value}
+                    keys
+                    onPick={(not) => {
+                      filterBy(r, not);
+                    }}
+                  />
                 )}
               </>
             )}

@@ -46,6 +46,7 @@ export const logPageMessages = {
   fields: 'Fields',
   'fields.find': 'Find a field',
   'fields.none': 'No field matches “{q}”',
+  'fields.noLines': 'No lines, so no fields.',
   'fields.empty': 'These lines have no fields.',
   'fields.more': 'More fields',
   'fields.fewer': 'Fewer fields',

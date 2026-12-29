@@ -1,0 +1,208 @@
+/* The log page's results: the fields beside the volume and the lines. */
+.cols {
+  display: grid;
+  grid-template-columns: calc(var(--space-16) * 3 + var(--space-12)) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.cols[data-narrow],
+.cols[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The fields stay in sight as the page scrolls, and scroll by themselves. */
+.side {
+  position: sticky;
+  top: calc(var(--size-header) + var(--space-3));
+  max-height: calc(100dvh - var(--size-header) - var(--space-6));
+  /* Room for the focus ring. */
+  margin: calc(var(--space-1) * -1);
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.results {
+  /* What stands out of a chart or a list is under the Inspector. */
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.whole {
+  grid-column: 1 / -1;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: var(--size-control);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.total,
+.status {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-0-5);
+  margin: 0;
+  margin-inline-start: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.level {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+}
+
+button.level {
+  cursor: pointer;
+}
+
+button.level:hover {
+  background: var(--row-hover);
+}
+
+button.level:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.level i {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: calc(var(--radius-tag) - var(--border-hairline));
+  background: var(--level);
+}
+
+.level i[data-level='critical'],
+.level i[data-level='error'] {
+  --level: var(--level-error);
+}
+
+.level i[data-level='warn'] {
+  --level: var(--level-warn);
+}
+
+.level i[data-level='info'] {
+  --level: var(--level-info);
+}
+
+.level i[data-level='debug'] {
+  --level: var(--level-debug);
+}
+
+.level i[data-level='trace'] {
+  --level: var(--level-trace);
+}
+
+.level i[data-level='unknown'] {
+  --level: var(--level-unknown);
+}
+
+.number {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Lower than a chart on its own: the lines are what the page is about. */
+.chart {
+  --size-chart: var(--size-chart-compact);
+
+  min-height: var(--size-chart);
+}
+
+.stream {
+  position: relative;
+  height: max(
+    var(--size-log-stream),
+    calc(100dvh - var(--size-header) - var(--size-chart-compact))
+  );
+  min-height: 0;
+}
+
+.chart > *,
+.stream > [data-log-stream] {
+  transition: opacity var(--motion-fast) var(--motion-easing-out);
+}
+
+.chart[data-old] > *,
+.stream[data-old] > [data-log-stream] {
+  opacity: 0.55;
+}
+
+.fieldsButton {
+  align-self: flex-start;
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (width < 700px) {
+  .stream {
+    height: max(var(--size-chart), calc(100dvh - var(--size-header) - var(--space-16)));
+  }
+
+  .legend {
+    margin-inline-start: 0;
+  }
+
+  .level {
+    height: calc(var(--size-control) + var(--space-1));
+  }
+}
+
+@media (forced-colors: active) {
+  .card {
+    border: var(--border-hairline) solid CanvasText;
+  }
+
+  .level i {
+    forced-color-adjust: none;
+  }
+}

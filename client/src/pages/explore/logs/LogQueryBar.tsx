@@ -1,0 +1,164 @@
+/**
+ * The query of the log page: the search box with the parts of the query as chips, and always the LogQL text under them
+ * (SRF-081). What couldn't be done as asked is said below, with a way out where there is one.
+ */
+import { useId, type JSX, type ReactNode, type Ref, type RefObject } from 'react';
+import type { Diagnostic, LogSource } from '../../../editor/lang/types';
+import type { Edit } from '../../../editor/lang/logql/edit';
+import type { QueryEditorHandle } from '../../../editor/QueryEditorHost';
+import type { Draft } from '../../../explore/logs/draft';
+import type { Notice } from '../../../explore/logs/planBox';
+import type { LogqlModules } from '../../../explore/useLogqlModules';
+import { tl } from '../../../i18n/messages.logPage';
+import { t } from '../../../i18n/t';
+import { Button } from '../../../kit/Button';
+import { cx } from '../../../kit/cx';
+import { Icon } from '../../../kit/Icon';
+import { IconButton } from '../../../kit/IconButton';
+import { QueryFallback } from '../QueryFallback';
+import styles from './LogBox.module.css';
+import { LogChips } from './LogChips';
+import { LogSearchBox, type LogSearchBoxHandle, type LogSearchBoxProps } from './LogSearchBox';
+
+export interface LogQueryBarProps {
+  readonly box: Omit<LogSearchBoxProps, 'ref' | 'onBack'>;
+  readonly boxRef: RefObject<LogSearchBoxHandle | null>;
+  readonly draft: Draft;
+  readonly onEdit: (e: Edit) => void;
+  readonly notices: readonly Notice[];
+  /** Puts a name in place of the one that was typed. */
+  readonly onNear: (typed: string, name: string) => void;
+  /** Null: nothing to undo. */
+  readonly onUndo: (() => void) | null;
+  /** Create alert (#528 §3.5): opens a new rule with this query; null hides it. */
+  readonly onCreateAlert: (() => void) | null;
+  readonly onCopyLink: () => void;
+  /** What came of copying the link. */
+  readonly copied: ReactNode;
+
+  readonly modules: LogqlModules;
+  readonly q: string;
+  /** Null until the editor chunk has loaded. */
+  readonly source: LogSource | null;
+  readonly diagnostics: readonly Diagnostic[];
+  readonly onDraft: (text: string) => void;
+  readonly onRun: () => void;
+  readonly onEscape: () => void;
+  readonly runReady: boolean;
+  readonly status: ReactNode;
+  readonly editorRef: Ref<QueryEditorHandle>;
+  readonly runButtonRef: Ref<HTMLButtonElement>;
+}
+
+export function LogQueryBar({
+  boxRef,
+  editorRef,
+  runButtonRef,
+  ...p
+}: LogQueryBarProps): JSX.Element {
+  const titleId = useId();
+  const statusId = useId();
+  const Editor = p.modules.editor?.LogQLEditor ?? null;
+  const field = { value: p.q, onChange: p.onDraft, onRun: p.onRun, label: t('explore.logs.label') };
+  return (
+    <section className={cx(styles['card'])} aria-labelledby={titleId} data-log-query="">
+      <h2 id={titleId} className={cx(styles['srOnly'])}>
+        {t('explore.query.title')}
+      </h2>
+      <div className={cx(styles['top'])}>
+        <Icon name="compass" className={cx(styles['lead'])} />
+        <div className={cx(styles['line'])}>
+          <LogChips
+            draft={p.draft}
+            level={p.box.answer?.level?.field ?? null}
+            onEdit={p.onEdit}
+            onLeave={() => {
+              boxRef.current?.focus();
+            }}
+          />
+          <LogSearchBox
+            {...p.box}
+            ref={boxRef}
+            onBack={() => {
+              const chips = document.querySelectorAll<HTMLButtonElement>('[data-log-chips] button');
+              chips[chips.length - 1]?.focus();
+            }}
+          />
+        </div>
+        <div className={cx(styles['actions'])}>
+          {p.onUndo !== null && (
+            <Button variant="ghost" onPress={p.onUndo}>
+              {tl('text.undo')}
+            </Button>
+          )}
+          {p.onCreateAlert !== null && (
+            <Button isDisabled={p.q.trim() === ''} onPress={p.onCreateAlert}>
+              <Icon name="bell" />
+              {t('explore.createAlert')}
+            </Button>
+          )}
+        </div>
+      </div>
+      <div className={cx(styles['text'])}>
+        <span className={cx(styles['lang'])}>{t('explore.logs.language')}</span>
+        {Editor !== null && p.source !== null ? (
+          <Editor
+            {...field}
+            ref={editorRef}
+            className={cx(styles['editor'])}
+            onEscape={p.onEscape}
+            source={p.source}
+            diagnostics={p.diagnostics}
+            placeholder={t('explore.logs.placeholder')}
+            wrap
+          />
+        ) : p.modules.editorFailed ? (
+          <div className={cx(styles['fallback'])}>
+            <QueryFallback {...field} />
+          </div>
+        ) : (
+          // The text itself, where the editor will have it: nothing jumps when that comes.
+          <div className={cx(styles['editor'], styles['placeholder'])}>
+            {p.q === '' ? t('explore.query.loading') : p.q}
+          </div>
+        )}
+        <IconButton
+          icon="link"
+          aria-label={tl('text.copyLink')}
+          isDisabled={p.q.trim() === ''}
+          onPress={p.onCopyLink}
+        />
+        <Button
+          variant="primary"
+          ref={runButtonRef}
+          isDisabled={!p.runReady}
+          aria-describedby={statusId}
+          onPress={p.onRun}
+        >
+          {t('explore.query.run')}
+        </Button>
+      </div>
+      <div id={statusId} className={cx(styles['notices'])}>
+        {p.modules.failed ? <p role="alert">{t('explore.query.loadFailed')}</p> : null}
+        {p.status}
+        {p.notices.map((n) => (
+          <p key={n.text} role="status" className={cx(styles['notice'])} data-log-notice="">
+            <span>{n.text}</span>
+            {n.name !== null &&
+              n.near.map((name) => (
+                <Button
+                  key={name}
+                  onPress={() => {
+                    p.onNear(n.name ?? '', name);
+                  }}
+                >
+                  {tl('box.didYouMean', { name })}
+                </Button>
+              ))}
+          </p>
+        ))}
+        {p.copied}
+      </div>
+    </section>
+  );
+}

@@ -101,6 +101,14 @@ export function useFieldValues(
     ...KEEP,
     queryKey: ['logFieldValues', ...keyOf(ask), field?.source, field?.name],
     enabled: field !== null && ask.q !== '',
+    // The numbers of the same field stay until the new ones are there.
+    placeholderData: (prev: LogFieldValuesResult | undefined, before) =>
+      before?.queryKey[1] === ask.tenant &&
+      before.queryKey[2] === keyOf(ask)[1] &&
+      before.queryKey[5] === field?.source &&
+      before.queryKey[6] === field?.name
+        ? prev
+        : undefined,
     queryFn: async ({ signal }) => {
       if (field === null) throw new Error('no field');
       const { name, source } = field;

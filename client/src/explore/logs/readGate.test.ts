@@ -57,6 +57,16 @@ describe('unit:log-page reads', () => {
     expect(b.start).not.toHaveBeenCalled();
   });
 
+  it('a read that is cancelled frees its place at once', async () => {
+    const gate = new ReadGate(1);
+    const stop = new AbortController();
+    const never = gate.run(0, stop.signal, () => new Promise(() => undefined));
+    const next = gate.run(0, undefined, () => Promise.resolve('next'));
+    stop.abort();
+    await expect(never).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(next).resolves.toBe('next');
+  });
+
   it('puts the reads of the page through the gate and leaves the rest of the API as it is', async () => {
     let now = 0;
     let most = 0;
@@ -88,6 +98,7 @@ describe('unit:log-page reads', () => {
     expect(most).toBe(4);
     expect((api as unknown as Fake).session()).toBe('mine');
     // The same function each time: hooks compare it.
-    expect(api.queryLogs).toBe(api.queryLogs);
+    expect(Reflect.get(api, 'queryLogs')).toBe(Reflect.get(api, 'queryLogs'));
+    expect(Reflect.get(api, 'session')).toBe(Reflect.get(api, 'session'));
   });
 });

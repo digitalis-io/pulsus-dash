@@ -63,7 +63,8 @@ describe('unit:log-page line fields', () => {
       source: 'line',
       parsers: ['json', 'logfmt'],
     });
-    const { path: _, ...plain } = field({ source: 'query', parsers: [] });
+    const { name, type, lines, distinct, values } = field({});
+    const plain: LogField = { name, type, lines, distinct, values, source: 'query', parsers: [] };
     expect(refOf(leaf, [plain], NONE)).toEqual({ name: 'status', source: 'query', parsers: [] });
     expect(refOf(leaf, [], NONE)).toEqual({ name: 'status', source: 'line', parsers: ['json'] });
     // The label keeps the name.

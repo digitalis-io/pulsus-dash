@@ -3,19 +3,20 @@
 // (T26-049, PRF-031).
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Api } from '../../api/Api';
-import { LogPager, type LogPagerInput } from '../../logs/logPager';
-import type { LogMode } from '../../logs/patternMode';
-import { useLogPagerState } from '../../logs/useLogPager';
-import { TimeZoneContext } from '../../state/timeZone';
-import { installLayout } from '../../test/fakeLayout';
-import { EMPTY_COMPLETENESS } from '../../test/histogramFixtures';
-import { logFrame, pageRows, streamsResult } from '../../test/logFrames';
-import { patternsR, scriptedPatternsApi } from '../../test/patternsFixture';
-import { scriptedLogsApi } from '../../test/scriptedLogsApi';
-import { LogsStreamCard } from './LogsStreamCard';
+import type { Api } from '../../../api/Api';
+import { LogPager, type LogPagerInput } from '../../../logs/logPager';
+import type { LogMode } from '../../../logs/patternMode';
+import { useLogPagerState } from '../../../logs/useLogPager';
+import { TimeZoneContext } from '../../../state/timeZone';
+import { installLayout } from '../../../test/fakeLayout';
+import { EMPTY_COMPLETENESS } from '../../../test/histogramFixtures';
+import { logFrame, pageRows, streamsResult } from '../../../test/logFrames';
+import { patternsR, scriptedPatternsApi } from '../../../test/patternsFixture';
+import { scriptedLogsApi } from '../../../test/scriptedLogsApi';
+import { DEFAULT_LOGS } from '../../../state/logsParams';
+import { LogLinesCard } from './LogLinesCard';
 
-vi.mock('../../inspector/useChartInspect', () => ({ useChartInspect: () => ({}) }));
+vi.mock('../../../inspector/useChartInspect', () => ({ useChartInspect: () => ({}) }));
 
 const input: LogPagerInput = {
   tenant: 'demo',
@@ -38,26 +39,19 @@ function Card(p: { pager: LogPager; mode: LogMode; api: Pick<Api, 'queryPatterns
   const state = useLogPagerState(p.pager);
   return (
     <TimeZoneContext.Provider value="UTC">
-      <LogsStreamCard
+      <LogLinesCard
         q={input.query}
         pager={p.pager}
         state={state}
-        wrap={false}
-        onWrapChange={vi.fn()}
-        minimap
-        onMinimapChange={vi.fn()}
-        prettify={false}
-        onPrettifyChange={vi.fn()}
-        dedupe="off"
-        onDedupeChange={vi.fn()}
-        mode={p.mode}
-        onModeChange={vi.fn()}
-        patternBaseline="7d"
-        onPatternBaselineChange={vi.fn()}
+        old={false}
+        params={{ ...DEFAULT_LOGS, mode: p.mode }}
+        onParams={vi.fn()}
         patternsApi={p.api}
-        onDirectionChange={vi.fn()}
         onRerun={vi.fn()}
         onNarrow={vi.fn()}
+        status={null}
+        empty={undefined}
+        over={null}
       />
     </TimeZoneContext.Provider>
   );
@@ -74,7 +68,7 @@ async function completePager(): Promise<LogPager> {
 
 const notice = () => screen.queryByRole('status', { name: 'Query notices' });
 
-describe('unit:log-patterns-view (LogsStreamCard)', () => {
+describe('unit:log-patterns-view (LogLinesCard)', () => {
   it('notice follows Patterns: its answer while shown, the pager in Lines', async () => {
     const api = scriptedPatternsApi();
     const p1 = await completePager();
