@@ -127,9 +127,11 @@ export class HttpLogFields implements LogFieldsApi {
       }),
     );
     if (!Array.isArray(b['places'])) throw bad('/places');
+    if (!isCount(b['as_of'])) throw bad('/as_of');
     return {
       places: new Map(b['places'].map(placeOf).map((p) => [p.name, p])),
       complete: b['complete'] === true,
+      asOf: b['as_of'],
     };
   }
 }

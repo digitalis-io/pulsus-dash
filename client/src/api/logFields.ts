@@ -63,6 +63,8 @@ export interface LogPlacesResult {
   readonly places: ReadonlyMap<string, LogPlace>;
   /** False: asked again, the server goes on counting. */
   readonly complete: boolean;
+  /** When they were counted. */
+  readonly asOf: number;
 }
 
 export interface LogFieldsApi {

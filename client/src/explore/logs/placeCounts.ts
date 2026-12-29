@@ -12,11 +12,15 @@ import type { LogFieldsAsk } from './useLogFields';
 const LONGEST_MS = 86_400_000;
 /** The server keeps an answer as long. */
 const FRESH_MS = 60_000;
+/** From then on the numbers are no longer those of the range that shows: later counts have failed. */
+const OLD_MS = 5 * 60_000;
 
 export interface PlaceCounts {
   /** Null until they are there. */
   readonly places: ReadonlyMap<string, LogPlace> | null;
   readonly failed: boolean;
+  /** When `places` were counted, once that is some minutes behind the range; else null. */
+  readonly oldAsOf: number | null;
   /** The range is too long to count. */
   readonly tooLong: boolean;
 }
@@ -65,6 +69,7 @@ export function usePlaceCounts(
   return {
     places: enabled ? (data?.places ?? null) : null,
     failed: enabled && isError && data === undefined,
+    oldAsOf: enabled && data !== undefined && toMs - data.toMs >= OLD_MS ? data.asOf : null,
     tooLong: wanted && tooLong,
   };
 }

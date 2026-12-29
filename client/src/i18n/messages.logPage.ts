@@ -146,6 +146,7 @@ export const logPageMessages = {
   'place.say.tooBig': 'Too many log streams to be counted. Its lines can be read all the same.',
   'place.say.not': 'Not counted yet. It is when you come back or refresh.',
   'place.say.missing': 'Not counted',
+  'place.counts.old': 'Errors and lines as of {time}',
   'place.counts.failed': 'The lines couldn’t be counted.',
   'place.counts.tooLong': 'Lines are counted for a day at most.',
   'place.find': 'Find a {label}',

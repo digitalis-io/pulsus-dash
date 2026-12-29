@@ -115,7 +115,11 @@ describe('unit:log-fields-page requests', () => {
     const r = await (
       await a.fields
     ).places('demo', { label, fromMs: req.fromMs, toMs: req.toMs, filters: req.filters });
-    expect(r).toEqual({ places: new Map(places.map((p) => [p.name, p])), complete: false, asOf: 3 });
+    expect(r).toEqual({
+      places: new Map(places.map((p) => [p.name, p])),
+      complete: false,
+      asOf: 3,
+    });
     const url = new URL(a.requests[0]?.url ?? '');
     expect(url.pathname + url.search).toBe('/api/dash/v1/query/logql/places?tenant=demo');
     expect(await a.requests[0]?.json()).toEqual({

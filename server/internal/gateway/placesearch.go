@@ -24,9 +24,10 @@ type placeSearch struct {
 	begun int                  // names in the read that the search began with
 	most  int                  // names in a read; 0: any number
 	since time.Time            // of most
+	from  string               // where a read of any names begins: with those that the last run didn't get to
 }
 
-// next is the read to make when left, not empty, is yet to be counted.
+// next is the read to make when left, sorted and not empty, is yet to be counted.
 func (s *placeSearch) next(left []string, now time.Time) []string {
 	if s.most > 0 && now.Sub(s.since) >= placesKnownFor {
 		s.most = 0
@@ -40,6 +41,9 @@ func (s *placeSearch) next(left []string, now time.Time) []string {
 	if len(hot) > 0 {
 		return hot[:(len(hot)+1)/2]
 	}
+	at, _ := slices.BinarySearch(left, s.from)
+	left = slices.Concat(left[at:], left[:at])
+	s.from = left[0]
 	n := logplan.FitPlaces(left)
 	if s.most > 0 {
 		n = min(n, s.most)

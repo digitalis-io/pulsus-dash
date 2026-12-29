@@ -699,7 +699,7 @@ func longNames(n int) *placeSource {
 
 // Where one run can't count all, the next begins with what is left, also when the counts of the first are gone.
 func TestPlacesTakeTurns(t *testing.T) {
-	v := visitPlaces(t, longNames(1000))
+	v := visitPlaces(t, longNames(999)) // and the empty one
 	seen := map[string]bool{}
 	for visit := range 2 {
 		out, reads, _ := v.load()
@@ -716,8 +716,8 @@ func TestPlacesTakeTurns(t *testing.T) {
 		}
 		v.now = v.now.Add(2 * time.Minute)
 	}
-	if len(seen) != 1000 {
-		t.Errorf("%d of 1000 were counted in one of two visits", len(seen))
+	if len(seen) != 999 {
+		t.Errorf("%d of 999 were counted in one of two visits", len(seen))
 	}
 }
 

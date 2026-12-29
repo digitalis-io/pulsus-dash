@@ -2877,7 +2877,7 @@ components:
         as_of: { type: integer, format: int64 }        # when that was; up to a minute ago
         places: { type: array, items: { $ref: '#/components/schemas/LogPlace' } }   # by name, at most 1,000; none longer than 256 bytes
         complete: { type: boolean }                    # false: some are not_counted, or missing. Asked again, the count goes on
-        more: { type: boolean }                        # the label has more values than these
+        more: { type: boolean }                        # the label has more values than these: over 1,000, too long, or with a reserved name such as ALERTS in them
     SeriesTotals:
       type: object
       additionalProperties: false

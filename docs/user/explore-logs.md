@@ -15,9 +15,9 @@ read its numbers in full. Where there are none it says why:
 |---|---|
 | **0** | No lines in this time range |
 | **too many** | The service has too many log streams to be counted. You can open it all the same |
-| **–** | Not counted yet: it is when you come back or press **Refresh now**. In a list of over 1,000 services the last ones aren't counted |
+| **–** | Not counted yet: it is when you come back or press **Refresh now**. In a list of over 1,000 services the last ones aren't counted, nor is one whose name is very long or has a reserved word such as `ALERTS` in it |
 
-The numbers may be a minute old, and follow the auto-refresh once a minute. Over more than a day nothing is counted.
+The numbers may be a minute old, and follow the auto-refresh once a minute. When that fails for some minutes the page says as of when they are. Over more than a day nothing is counted.
 
 ## The search box
 

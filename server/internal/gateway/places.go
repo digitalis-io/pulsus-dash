@@ -56,9 +56,11 @@ type placesAnswer struct {
 	more   bool
 	counts map[string]placeCount
 	big    map[string]bool
-	done   bool // all others are counted
-	err    error
+	done   bool  // all others are counted
+	err    error // of a heavy read, which isn't made again as long as this is kept; without names it is all there is
 }
+
+func (a *placesAnswer) failed() bool { return a.err != nil && a.names == nil }
 
 // about is how far off a count may be and still answer a stretch: a minute, but a quarter of a short stretch.
 func (s stretch) about() int64 { return max(1, min(placesAge.Milliseconds(), (s.to-s.from)/4)) }
@@ -123,11 +125,17 @@ func (m *placesMemory) of(key string) *placesKnown {
 	return k
 }
 
-// keep puts an answer in place of the one it goes on from, and of those that are too old.
+// keep puts an answer in place of the one it goes on from, and of those that are too old. When a run for almost the same time
+// has got further meanwhile, its answer stays. It returns the one kept.
 func (m *placesMemory) keep(k *placesKnown, a *placesAnswer) *placesAnswer {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
+	for _, o := range k.answers {
+		if a.near(o.stretch) && now.Sub(o.at) < placesAge && (o.done && !a.done || a.failed() && !o.failed()) {
+			return o
+		}
+	}
 	k.answers = slices.DeleteFunc(k.answers, func(o *placesAnswer) bool { return a.near(o.stretch) || now.Sub(o.at) >= placesAge })
 	k.answers = append(k.answers, a)
 	if n := len(k.answers) - placesAnswersKept; n > 0 {
@@ -178,7 +186,7 @@ func (a *analysisRoutes) servePlaces(w http.ResponseWriter, r *http.Request) {
 	filters, _ := json.Marshal(append([]labelfilter.Filter{}, req.Filters...)) // strings only
 	k := key(rc, "places", *req.Label, string(filters))
 	x := a.known.lately(k, s)
-	kept := x != nil && x.done
+	kept := x != nil && (x.done || x.err != nil)
 	if !kept {
 		// Those who load the page at about the same time are one run too.
 		d := s.about()
@@ -191,6 +199,10 @@ func (a *analysisRoutes) servePlaces(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		x = v.(*placesAnswer)
+	}
+	if x.failed() {
+		a.refuse(w, r, x.err)
+		return
 	}
 	out := api.LogqlPlacesResponse{From: x.from, To: x.to, AsOf: x.at.UnixMilli(), Places: make([]api.LogPlace, len(x.names)), More: x.more,
 		Complete: x.done && !x.more}
@@ -209,12 +221,12 @@ func (a *analysisRoutes) servePlaces(w http.ResponseWriter, r *http.Request) {
 
 // placesOf counts, going on from what is known: the names too big, and the counts of the run before when that one ended
 // before it had them all. It ends when all are counted, after placeReads, or when a read fails; what is counted by then
-// is the answer.
+// is the answer. A count that took too long or too much is an answer as well when there is no other, so that it is kept.
 func (a *analysisRoutes) placesOf(ctx context.Context, rc *core.RequestCtx, key, label string, filters []labelfilter.Filter, s stretch) (*placesAnswer, error) {
 	t, known := a.turns(rc), a.known.of(key)
 	out := &placesAnswer{stretch: s, at: a.q.now(), counts: map[string]placeCount{}}
 	if before := a.known.lately(key, s); before != nil {
-		if before.done { // by a run that ended just now
+		if before.done || before.err != nil { // by a run that ended just now
 			return before, nil
 		}
 		*out = *before
@@ -253,8 +265,20 @@ func (a *analysisRoutes) placesOf(ctx context.Context, rc *core.RequestCtx, key,
 		counts, err := a.countPlaces(ctx, t, rc, label, group, filters, out.stretch)
 		many := tooManyStreams(err)
 		if err != nil && !many {
-			if errors.Is(ctx.Err(), context.Canceled) || !learned && len(out.counts) == 0 {
-				return nil, tooLateOr(ctx, err)
+			err = tooLateOr(ctx, err)
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return nil, err
+			}
+			heavy := kindOf(err) == pulsusdb.KindTimeout || kindOf(err) == pulsusdb.KindTooBroad
+			switch {
+			case learned || len(out.counts) > 0:
+				if heavy {
+					out.err = err
+				}
+			case heavy:
+				out = &placesAnswer{stretch: s, at: a.q.now(), err: err}
+			default:
+				return nil, err
 			}
 			break
 		}
@@ -273,12 +297,13 @@ func (a *analysisRoutes) placesOf(ctx context.Context, rc *core.RequestCtx, key,
 			return nil
 		})
 	}
-	a.known.keep(known, out)
-	return out, nil
+	return a.known.keep(known, out), nil
 }
 
-// countable reports whether a name can be asked for.
-func countable(n string) bool { return len(n) <= maxPlaceBytes && utf8.ValidString(n) }
+// countable reports whether a name can be asked for. The client refuses a query with a reserved one, whatever else is in it.
+func countable(label, n string) bool {
+	return len(n) <= maxPlaceBytes && utf8.ValidString(n) && pulsusdb.CheckReserved("query", logplan.CountPlaces(label, []string{n}, nil, 1000)) == nil
+}
 
 func (a *analysisRoutes) placeNames(ctx context.Context, t *turns, rc *core.RequestCtx, label string, out *placesAnswer) error {
 	return t.read(ctx, func() error {
@@ -290,7 +315,7 @@ func (a *analysisRoutes) placeNames(ctx context.Context, t *turns, rc *core.Requ
 		for _, n := range v.Values {
 			switch {
 			case n == "": // it would ask for the streams without the label
-			case countable(n):
+			case countable(label, n):
 				out.names = append(out.names, n)
 			default:
 				out.more = true

@@ -1667,7 +1667,7 @@ Both answers are kept for a minute, 32 of them at most, in the memory of the pro
 `POST …/query/logql/places` counts the lines and errors of every value of a label, for the start of the log page
 (`internal/gateway/places.go`). How to use it is in [the API guide](../api/queries.md#lines-and-errors-of-each-service).
 
-**A run** reads the names (`LogLabelValues`, at most 1,000; an empty one is left out, as it would ask for the streams without the label), then counts by one instant query
+**A run** reads the names (`LogLabelValues`, at most 1,000; an empty one is left out, as it would ask for the streams without the label; one over 256 bytes, or with a [reserved name](#reserved-selectors-t07-0-t07-020-v1) in it, which would have the whole query refused, too, and `more` is set), then counts by one instant query
 (`logs.CountPlaces`, at most 10 s): `sum by (<label>, level, detected_level) (count_over_time({<label>=~"a|b"} [<range>]))`. Names are escaped for the
 pattern and the string, and no variable is replaced in them. Levels are those of the volume (`LevelOf`), and errors are its error and critical.
 
@@ -1685,9 +1685,9 @@ A run makes 10 counts at most, one after the other. With one too big name among 
 | Counts | the same, and a time range | 1 min from the start of the count | 4 time ranges each |
 
 - **An answer serves requests whose ends are less than a minute off** (a quarter of the range, if that is less), so people who open the page at about the same time cause one run,
-  and a reload none. An unfinished one is gone on with, within its minute with its counts, later with what was learned.
+  and a reload none. An unfinished one is gone on with, within its minute with its counts, later with what was learned, beginning with the names that were not counted the last time. A finished answer is never replaced by an unfinished one.
 - **Whose:** the key is that of the other routes here (binding, scope, whether by access token), and permission and scope are checked before anything kept is looked at.
-- **A read that fails** ends the run. What was counted by then is answered, with `not_counted` for the rest; the error only when there is nothing.
+- **A read that fails** ends the run. What was counted by then is answered, with `not_counted` for the rest; the error only when there is nothing. A count that took too long, or that was refused for another reason than its streams, says nothing about a name, and isn't made again for a minute.
 - **Kept in the memory of the process:** names and numbers. Each server learns for itself, again after a restart.
 
 Refusals: 400 `/label` `field.pattern`; 400 `/from` `range.too_long` over a day. The debug record is `logql_places`, with numbers only and `kept` for an answer without a run.

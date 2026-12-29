@@ -109,7 +109,7 @@ Query › PromQL and in the panel editor. The draft follows the address only whe
 | Too much for other reasons, or too late | A shorter time, errors only, or again |
 | No lines | `inTheWay` looks for the filter that leaves none: how many lines there are without it, and a button for that. When none alone does, a longer range is the main button. The buttons come with the answer, so none changes under the pointer |
 | An error in the text | Underlined and said below; "Add the closing bracket" when that is it. Lines from before stay |
-| No query | The same places as above, with their errors and lines. A place without says why: none in this time, too many streams, or not counted yet. In short beside the name, in words for screen readers and as a hint on hover and focus. A count that failed, or a range over a day, is said above the list |
+| No query | The same places as above, with their errors and lines. A place without says why: none in this time, too many streams, or not counted yet. In short beside the name, in words for screen readers and as a hint on hover and focus. A count that failed, or a range over a day, is said above the list, and as of when the numbers are once they are 5 minutes behind the range |
 | Too many streams, in a query that a click can't change | What to change in its text, and no places (`takesPlace`) |
 | Stopped or failed on the first read | No grey rows, and nothing says that it is read |
 

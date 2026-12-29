@@ -118,6 +118,7 @@ export const stubLogFields: LogFieldsApi = {
     return Promise.resolve({
       places: req.label === 'service_name' ? PLACES : new Map(),
       complete: true,
+      asOf: req.toMs,
     });
   },
 };

@@ -25,11 +25,13 @@ import {
   type LogFieldsAsk,
   type Names,
 } from '../../../explore/logs/useLogFields';
+import { formatMoment } from '../../../i18n/format';
 import { tl } from '../../../i18n/messages.logPage';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { AnchoredTooltip } from '../../../kit/Tooltip';
+import { useTimeZone } from '../../../state/timeZone';
 import { motion } from '../../../styles/tokens';
 import styles from './LogStates.module.css';
 
@@ -60,6 +62,7 @@ export function Places(p: PlacesProps): JSX.Element {
   const word = inWords(label ?? 'service');
   // Those of the query that was refused would be other numbers.
   const counts = usePlaceCounts(ask, label, q === '' && (values.values ?? []).length > 0);
+  const timeZone = useTimeZone();
   const hint = useHint();
   const failed = labels.failed || values.failed;
   const loading = !failed && (labels.values === null || (label !== null && values.values === null));
@@ -137,13 +140,17 @@ export function Places(p: PlacesProps): JSX.Element {
             )}
             {(counts.places !== null || counts.failed || counts.tooLong) && (
               <p className={cx(styles['quiet'], styles['key'])}>
-                {tl(
-                  counts.tooLong
-                    ? 'place.counts.tooLong'
-                    : counts.failed
-                      ? 'place.counts.failed'
-                      : 'place.counts',
-                )}
+                {counts.oldAsOf !== null
+                  ? tl('place.counts.old', {
+                      time: formatMoment(counts.oldAsOf, ask.window.toMs, timeZone),
+                    })
+                  : tl(
+                      counts.tooLong
+                        ? 'place.counts.tooLong'
+                        : counts.failed
+                          ? 'place.counts.failed'
+                          : 'place.counts',
+                    )}
               </p>
             )}
           </div>
