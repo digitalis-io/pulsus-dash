@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // sampleBody is a categorised streams answer with one line per entry of lines, and the given labels,
@@ -172,5 +173,23 @@ func TestLogSampleBounds(t *testing.T) {
 	metric := `{"status":"success","data":{"resultType":"matrix","result":[]}}`
 	if _, _, err = sampleOf(t, metric, nil, ""); err == nil {
 		t.Error("a metric answer is no sample")
+	}
+}
+
+// The upstream refuses a grid of more than 11,000 steps, also for lines, which have none.
+func TestLogSampleStepFitsTheRange(t *testing.T) {
+	const day = int64(24 * time.Hour)
+	for _, days := range []int64{1, 8, 31} {
+		_, reqs, err := sampleOf(t, sampleBody(map[string]string{"app": "x"}, nil, nil, "a"), func(q *SampleQuery) { q.HiNs = days * day }, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		step, err := time.ParseDuration(reqs[0].Form.Get("step"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := days * day / int64(step); n > 11_000 {
+			t.Errorf("%d days: %d steps of %s", days, n, step)
+		}
 	}
 }

@@ -72,6 +72,31 @@ test.describe('e2e:log-page', () => {
     );
   });
 
+  test('Undo in one go stays on the page, and what is typed right after Run is kept', async ({
+    page,
+  }) => {
+    await open(page, '/t/demo/boards');
+    await result(page);
+    const value = page.locator('[data-field="status"]').getByRole('row').filter({ hasText: '504' });
+    await value.hover();
+    await value.getByRole('button', { name: 'Only status 504' }).click();
+    await expect.poll(() => q(page)).toBe('{service_name="stub"} | json | status="504"');
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Control+z');
+    await expect.poll(() => q(page)).toBe('{service_name="stub"}');
+    expect(new URL(page.url()).pathname).toMatch(/\/query\/logql$/);
+    const text = page.getByRole('textbox', { name: 'LogQL query' });
+    await text.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' |= "a"');
+    await page.keyboard.press('Control+Enter');
+    await page.keyboard.type(' |~ "bcdefgh"', { delay: 15 });
+    await expect.poll(() => q(page)).toBe('{service_name="stub"} |= "a"');
+    await expect(text).toHaveText('{service_name="stub"} |= "a" |~ "bcdefgh"');
+  });
+
   test('nothing jumps while other lines are read', async ({ page }) => {
     await result(page);
     const places = () =>
@@ -133,12 +158,16 @@ test.describe('e2e:log-page', () => {
     await open(page, LOGS_RESULT);
     await expect(rows(page).first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    // The text of a line has the width of the list, not what the level and the time leave of it.
+    const text = await rows(page).first().locator('[data-log-line]').boundingBox();
+    expect(text?.width).toBeGreaterThan(200);
     // Show and Display in one row, the filter in the next: the lines begin below two rows of tools.
     const topOf = async (selector: string) =>
       (await page.locator(selector).first().boundingBox())?.y ?? NaN;
-    const tools = await topOf('[data-log-stream] [data-compact]');
+    const tools = await topOf('[data-log-stream] > [data-compact]');
     expect((await topOf('[data-log-scroller]')) - tools).toBeLessThanOrEqual(80);
-    const height = async () => (await page.locator('[data-compact]').boundingBox())?.height;
+    const height = async () =>
+      (await page.locator('[data-log-stream] > [data-compact]').boundingBox())?.height;
     await page.getByRole('radio', { name: 'Patterns' }).click();
     await expect(page.getByRole('button', { name: /Baseline$/ })).toBeVisible();
     expect(await height()).toBeLessThanOrEqual(80);
