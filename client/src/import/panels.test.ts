@@ -606,7 +606,13 @@ it('old kinds: a label shown as a value, a limit that is no number, texts of a t
   const table = await convert(
     panel('table-old', [target('A', 'sum by (a) (x)', { instant: true })], {
       styles: [
-        { pattern: 'Value', type: 'string', valueMaps: [{ text: 'up', value: '1' }], link: true },
+        {
+          pattern: 'Value',
+          type: 'string',
+          mappingType: 1,
+          valueMaps: [{ text: 'up', value: '1' }],
+          link: true,
+        },
       ],
     }),
   );

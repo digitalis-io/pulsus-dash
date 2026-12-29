@@ -10,6 +10,7 @@ import { mappingOf } from '../vis/mappings';
 import { textLooks } from '../vis/table/textMappings';
 import { stateOf } from '../vis/thresholds';
 import { convertBoard } from './convert';
+import { randomInts } from '../test/randomInts';
 import { paintMappings, textMappings } from './mappings';
 import { readSource } from './read';
 import type { Note } from './report';
@@ -23,10 +24,14 @@ interface Made {
   readonly verdict: string;
 }
 
-async function madeAll(panels: readonly Json[]): Promise<Made[]> {
+/** The one that is the easiest to read. */
+const shortest = (xs: readonly string[]): string | undefined =>
+  [...xs].sort((a, b) => a.length - b.length)[0];
+
+async function madeAll(panels: readonly Json[], schemaVersion = 42): Promise<Made[]> {
   const board = {
     title: 'T',
-    schemaVersion: 39,
+    schemaVersion,
     panels: panels.map((p, i) => ({
       id: i + 1,
       title: 'P',
@@ -48,8 +53,8 @@ async function madeAll(panels: readonly Json[]): Promise<Made[]> {
     verdict: r.verdict,
   }));
 }
-async function made(panel: Json): Promise<Made> {
-  const [one] = await madeAll([panel]);
+async function made(panel: Json, schemaVersion?: number): Promise<Made> {
+  const [one] = await madeAll([panel], schemaVersion);
   if (one === undefined) throw new Error('no panel');
   return one;
 }
@@ -149,7 +154,7 @@ describe('mappings of a file', () => {
       made(stat([range(null, null, { text: 'x', color }), range(0, 9, green)], HOT));
     const [bad, blue] = [await all('red'), await all('blue')];
     expect([-9, 0, 9].map((v) => look(bad, v).state)).toEqual(['failing', 'failing', 'failing']);
-    expect(blue.vis.fields?.defaults?.mappings).toBeUndefined();
+    expect([-9, 0, 9].map((v) => look(blue, v).state)).toEqual([null, null, 'failing']);
     for (const x of [bad, blue])
       expect([x.verdict, args(x, 'mappings')?.['count']]).toEqual(['approximated', 1]);
     // One that shows nothing of its own keeps its value from the range after it.
@@ -208,10 +213,10 @@ describe('mappings of a file', () => {
     // Read anew, 0 has the colour of 100 there.
     const number = await made(stat([old('100 %')], HOT));
     expect([look(number, 0).state, number.codes]).toEqual(['failing', ['mappedState']]);
-    // Compared as a number in some releases.
+    // Compared as a number in some releases, and in the newest as a text, which it isn't.
     const near = await made(stat([old('one', '1.0')]));
-    expect(near.vis.fields?.defaults?.mappings?.[0]?.match).toEqual(at(1));
-    expect(near.codes).toEqual(['mappings']);
+    expect(near.vis.fields).toBeUndefined();
+    expect(near.codes).toEqual(['mappedReleases']);
   });
 
   it('texts: one line, cut at 64; icons and blank texts are said', async () => {
@@ -343,10 +348,221 @@ describe('mappings of a file', () => {
     expect([got?.[0], got?.[1]]).toEqual([got?.[5], got?.[6]]);
   });
 
+  it('a state timeline: one without a colour has none of a coloured one, or it is said', async () => {
+    const of = (list: Json) =>
+      made({ ...stat([value(list)]), type: 'state-timeline', options: {} });
+    const two = await of({ 0: { text: 'idle' }, 1: { text: 'busy', color: 'blue' } });
+    const colours = two.vis.options?.mappings?.map((x) => x.colour.index) ?? [];
+    expect(new Set(colours).size).toBe(2);
+    expect(two.codes).not.toContain('coloursShared');
+    const many = await of(Object.fromEntries([0, 1, 2, 3, 4].map((v) => [v, { text: 'x' }])));
+    expect(many.codes).toContain('coloursShared');
+  });
+
   it('a kind without fields says what it leaves out', async () => {
     const m = await made({ ...stat([value({ 0: { text: 'x' } })]), type: 'histogram' });
     expect([m.vis.fields, args(m, 'mappings')]).toEqual([undefined, { count: 1 }]);
   });
+});
+
+describe('a value whose mapping is lost gets no other look', () => {
+  const FULL = { text: 'FULL', color: 'red' };
+  const OK = { text: 'OK', color: 'green' };
+
+  it('beyond 1e15: later ranges end there, and thresholds call it Unknown', async () => {
+    for (const [first, then, far, near] of [
+      [range(2e15, null, FULL), range(0, null, OK), 3e15, 5],
+      [range(null, -2e15, FULL), range(null, 0, OK), -3e15, -5],
+      [value({ [String(2e15)]: FULL }), range(0, null, OK), 2e15, 5],
+    ] as const) {
+      const m = await made(stat([first, then], steps([null, 'green'])));
+      expect(look(m, far).state).not.toBe('ok');
+      expect(look(m, near).state).toBe('ok');
+      expect(args(m, 'mappings')?.['count']).toBeGreaterThan(0);
+      const falling = await made(stat([first], steps([null, 'red'], [-9e14, 'green'])));
+      expect(look(falling, far).state).not.toBe('ok');
+      expect(look(falling, near).state).toBe('ok');
+    }
+  });
+
+  it('over 32: what is cut is Unknown where the thresholds are fine', async () => {
+    const list = Object.fromEntries(
+      Array.from({ length: 40 }, (_, i) => [i, { text: 'x', color: i === 35 ? 'red' : 'green' }]),
+    );
+    const m = await made(stat([value(list)], steps([null, 'green'], [90, 'red'])));
+    expect([30, 35, 36, 95].map((v) => look(m, v).state)).toEqual([
+      'ok',
+      'unknown',
+      'ok',
+      'failing',
+    ]);
+    expect(m.vis.fields?.defaults?.mappings).toHaveLength(32);
+    expect(m.verdict).toBe('approximated');
+  });
+
+  it('that nobody can read: no later one counts', async () => {
+    for (const odd of [range('a lot', 9, FULL), { type: 'other', options: { result: FULL } }]) {
+      const m = await made(stat([odd, range(0, 9, OK)], HOT));
+      expect([0, 5].map((v) => look(m, v).state)).toEqual(['unknown', 'failing']);
+    }
+  });
+
+  it('an override that nobody can place takes the panel’s colour as well', async () => {
+    const m = await made({
+      type: 'bargauge',
+      fieldConfig: {
+        defaults: { ...fixed('green'), mappings: [value({ 0: { text: 'DOWN', color: 'red' } })] },
+        overrides: [
+          {
+            matcher: { id: 'byValue', options: { op: 'gt' } },
+            properties: [maps(value({ 1: { text: 'UP' } }))],
+          },
+        ],
+      },
+    });
+    expect(m.vis.fields).toBeUndefined();
+    expect(m.verdict).toBe('approximated');
+    // Of one override's list, only its series lose theirs.
+    const two = await made({
+      type: 'bargauge',
+      fieldConfig: {
+        defaults: {},
+        overrides: [
+          over('a', maps(value({ 0: { color: 'red' } })), {
+            id: 'color',
+            value: fixed('green').color,
+          }),
+          over('b', { id: 'color', value: fixed('green').color }),
+          { matcher: { id: 'byValue' }, properties: [maps()] },
+        ],
+      },
+    });
+    expect(two.vis.fields?.overrides?.map((o) => o.match.name)).toEqual(['b']);
+  });
+
+  it('over 32 overrides: no list, and no green in place of its red', async () => {
+    const m = await made({
+      type: 'bargauge',
+      fieldConfig: {
+        defaults: { ...fixed('green'), mappings: [value({ 0: { color: 'red' } })] },
+        overrides: Array.from({ length: 33 }, (_, i) =>
+          over(`s${String(i)}`, maps(value({ 1: { text: 'x' } })), { id: 'decimals', value: 1 }),
+        ),
+      },
+    });
+    expect(JSON.stringify(m.vis.fields)).not.toMatch(/mappings|colour/);
+    expect(m.vis.fields?.overrides).toHaveLength(32);
+  });
+
+  it('bars that are rows of a table: a lost red takes the one colour', async () => {
+    const m = await made({
+      type: 'barchart',
+      targets: [
+        { refId: 'A', expr: 'sum by (a) (x)', format: 'table', instant: true, range: false },
+      ],
+      fieldConfig: {
+        defaults: { ...fixed('green'), mappings: [range(2e15, 3e15, { color: 'red' })] },
+        overrides: [over('Value', maps(value({ 1: { text: 'x' } })))],
+      },
+    });
+    expect(JSON.stringify(m.vis.fields ?? {})).not.toContain('colour');
+  });
+
+  it('a hostile list ends soon, with a note', async () => {
+    const n = 2000;
+    const holes = Array.from({ length: n }, (_, i) => value({ [i]: {} }));
+    const ranges = Array.from({ length: n }, (_, i) =>
+      range(-1, n + i, { text: 'x', color: 'red' }),
+    );
+    const keys = Object.fromEntries(Array.from({ length: 200_000 }, (_, i) => [i, { text: 'x' }]));
+    const patterns = Array.from({ length: n }, (_, i) => regex(`a${String(i)}.*`, { text: 'x' }));
+    for (const list of [[...holes, ...ranges], [value(keys)], [...patterns, ...holes, ...patterns]])
+      for (const type of ['stat', 'table']) {
+        const from = performance.now();
+        const m = await made({
+          ...stat(list, HOT),
+          type,
+          ...(type === 'table' ? { options: {} } : {}),
+        });
+        // Under half a second; the rest is for a busy machine.
+        expect(performance.now() - from).toBeLessThan(3000);
+        if (type === 'table' || list.length !== patterns.length * 3)
+          expect(m.codes).toContain('mappings');
+      }
+  }, 60_000);
+});
+
+describe('where releases of the source differ', () => {
+  const OPEN = range(1, null, { text: 'UP', color: 'green' });
+  it('an open end: by the schema of the file, else what looks worse, with a note', async () => {
+    const of = (schema: number, list = [OPEN], more = HOT) => made(stat(list, more), schema);
+    expect(look(await of(42), 7).state).toBe('ok');
+    const old = await of(39);
+    expect([look(old, 7).state, old.vis.fields, old.codes]).toEqual(['failing', undefined, []]);
+    const both = await of(41);
+    expect([look(both, 7).state, both.verdict, both.codes]).toEqual([
+      'failing',
+      'approximated',
+      ['mappedReleases'],
+    ]);
+    // Of a trouble the wide reading; and a warning gives way to a step that is worse.
+    const bad = await of(41, [range(1, null, { color: 'orange' })]);
+    expect([look(bad, 2).state, look(bad, 7).state]).toEqual(['degraded', 'failing']);
+    // Zero to 5.
+    const low = await of(39, [range(null, 5, { text: 'low' })]);
+    expect(low.vis.fields?.defaults?.mappings?.[0]?.match).toEqual({
+      kind: 'range',
+      gte: 0,
+      lte: 5,
+    });
+  });
+
+  it('old lists: values before ranges, and an empty end is 0', async () => {
+    const list = [
+      { type: 2, from: '0', to: '10', text: 'low', id: 1 },
+      { type: 1, value: '5', text: 'BAD', id: 2 },
+    ];
+    const m = await made(stat(list), 27);
+    expect(mappingOf(5, m.vis.fields?.defaults?.mappings)?.text).toBe('BAD');
+    expect(mappingOf(4, m.vis.fields?.defaults?.mappings)?.text).toBe('low');
+    expect(m.codes).toEqual(['mappedReleases']);
+    const open = await made(stat([{ type: 2, from: '', to: '5', text: 'low' }]), 27);
+    expect(mappingOf(-3, open.vis.fields?.defaults?.mappings)).toBeNull();
+    expect(mappingOf(3, open.vis.fields?.defaults?.mappings)?.text).toBe('low');
+    expect(open.codes).toEqual(['mappedReleases']);
+    // In the order that the newest gives them there is nothing to say.
+    expect((await made(stat([...list].reverse()), 27)).codes).toEqual([]);
+  });
+});
+
+it('an infinite value that a colour is for: said', async () => {
+  const m = await made(stat([range(5, null, { color: 'red' })]));
+  expect([m.verdict, args(m, 'mappedInfinite')]).toEqual(['exact', { what: '5–' }]);
+  expect((await made(stat([range(5, 9, { color: 'red' })]))).codes).toEqual([]);
+  // Thresholds that call it healthy, under blue.
+  expect(
+    (await made(stat([range(5, null, { color: 'blue' })], steps([null, 'red'], [1, 'green']))))
+      .codes,
+  ).toEqual(['mappedState']);
+});
+
+it('the text for no data is of the list that has it', async () => {
+  const NULL = special('null', { text: 'no data' });
+  const own1 = maps(value({ 0: { text: 'IDLE' } }));
+  const of = (defaults: Json, ...properties: Json[]) =>
+    made({
+      type: 'stat',
+      fieldConfig: { defaults: { ...GREEN, ...defaults }, overrides: [over('a', ...properties)] },
+    });
+  const said = await of({ mappings: [NULL] }, own1);
+  expect([said.verdict, args(said, 'mappedNull')]).toEqual(['approximated', { text: 'no data' }]);
+  // The panel's own text is in force again, or the series has one.
+  const again = await of({ mappings: [NULL], noValue: '-' }, own1);
+  expect([again.verdict, again.vis.fields?.defaults?.noValue]).toEqual(['exact', 'no data']);
+  expect(again.vis.fields?.overrides?.[0]?.set.noValue).toBe('-');
+  const mine = await of({ mappings: [NULL] }, { id: 'noValue', value: 'none' }, own1);
+  expect([mine.verdict, mine.vis.fields?.overrides?.[0]?.set.noValue]).toEqual(['exact', 'none']);
+  expect((await of({ mappings: [NULL] }, { id: 'decimals', value: 1 })).verdict).toBe('exact');
 });
 
 describe('mappings of overrides', () => {
@@ -519,80 +735,175 @@ describe('steps as ranges', () => {
       expect((await panel(p)).vis.thresholds, p.id).toBeDefined();
   });
 
+  /** How a release reads an open end of a range. */
+  const READINGS: Readonly<Record<number, readonly number[]>> = {
+    42: [Infinity],
+    41: [Infinity, 0],
+    39: [0],
+  };
+  const COLOURS = ['green', 'yellow', 'orange', 'red', 'blue', 'purple', 'white'];
+  const NUMBERS = [...Array.from({ length: 21 }, (_, i) => i - 10), -3e15, 2e15, 5e15];
+  /** Mappings at random: few or more than a list holds, some that nobody can read. */
+  const listOf = (rnd: (n: number) => number, few: number): Json[] =>
+    Array.from({ length: rnd(40) === 0 ? 30 + rnd(8) : rnd(few) }, (): Json => {
+      const result = {
+        ...(rnd(3) === 0 ? {} : { text: 'x' }),
+        ...(rnd(3) === 0 ? {} : { color: COLOURS[rnd(COLOURS.length)] }),
+      };
+      const one = (): number => NUMBERS[rnd(NUMBERS.length)] ?? 0;
+      const [a, b] = [one(), one()];
+      const end = (v: number): number | null => (rnd(5) === 0 ? null : v);
+      if (rnd(30) === 0) return range('odd', b, result);
+      return rnd(2) === 0
+        ? value({ [String(a)]: result })
+        : range(end(Math.min(a, b)), end(Math.max(a, b)), result);
+    });
+  const trouble = (x: string | null): boolean => x !== null && x !== 'ok';
+  const stateIn = (colour: string): string | null => {
+    const { state: s, sure } = colourState(colour);
+    return sure ? s : null;
+  };
+
   it('10,000 random panels: each value has the source’s state, or a note says otherwise', async () => {
-    const COLOURS = ['green', 'yellow', 'orange', 'red', 'blue', 'purple', 'white'];
-    let seed = 11;
-    const rnd = (n: number): number => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return (seed >> 8) % n;
-    };
+    const rnd = randomInts(11);
     const pick = (): string => COLOURS[rnd(COLOURS.length)] ?? '';
     const cases = Array.from({ length: 10_000 }, () => {
       const edges = Array.from({ length: rnd(5) }, () => rnd(21) - 10).sort((a, b) => a - b);
       const levels = [null, ...edges].map((v) => [v, pick()] as const);
-      const mappings = Array.from({ length: rnd(4) }, (): Json => {
-        const result = {
-          ...(rnd(3) === 0 ? {} : { text: 'x' }),
-          ...(rnd(2) === 0 ? {} : { color: pick() }),
-        };
-        const a = rnd(21) - 10;
-        const end = (v: number): number | null => (rnd(6) === 0 ? null : v);
-        return rnd(2) === 0 ? value({ [a]: result }) : range(end(a), end(a + rnd(6)), result);
-      });
-      return { edges, levels, mappings, mode: rnd(8) === 0 ? fixed(pick()) : {} };
+      return { edges, levels, mappings: listOf(rnd, 4), mode: rnd(8) === 0 ? fixed(pick()) : {} };
     });
+    expect(new Set(cases.map((c) => JSON.stringify(c))).size).toBeGreaterThan(9000);
     let exact = 0;
+    const bad: string[] = [];
     let ranged = 0;
     for (let i = 0; i < cases.length; i += 200) {
       const some = cases.slice(i, i + 200);
+      const schema = [42, 41, 39][(i / 200) % 3] ?? 42;
       const got = await madeAll(
         some.map((c) => stat(c.mappings, { ...steps(...c.levels), ...c.mode })),
+        schema,
       );
       some.forEach((c, k) => {
         const m = got[k];
         if (m === undefined) throw new Error('no panel');
         if (m.verdict === 'exact') exact += 1;
         if (m.codes.includes('thresholdsMapped')) ranged += 1;
-        const points = [...c.edges, ...c.mappings.flatMap(pointsOf), -99, 99];
+        const points = [...c.edges, ...c.mappings.flatMap(pointsOf), -99, 99, 1e15];
         for (const v of points.flatMap((e) => [e, justBelow(e), justAbove(e), e + 0.5])) {
-          const colour = sourceColour(c.mappings, c.levels, c.mode, v);
-          const { state: s, sure } = colourState(colour);
-          const want = sure ? s : null;
+          const wants = (READINGS[schema] ?? []).map((open) =>
+            stateIn(sourceColour(c.mappings, c.levels, c.mode, v, open)),
+          );
           const mine = look(m, v);
-          const what = `${JSON.stringify(c)} at ${String(v)}: ${String(mine.state)}, not ${String(want)}`;
-          const trouble = (x: string | null): boolean => x !== null && x !== 'ok';
+          const what = `${String(schema)} ${JSON.stringify(c)} at ${String(v)}: ${String(mine.state)}, not ${wants.join('/')}`;
+          // A note doesn't make it right that a value looks healthy; those of thresholds alone are of another rule.
+          const unread = wants.some(trouble) && mine.state === 'ok';
+          if (
+            unread &&
+            !m.codes.some((x) => /^threshold(s?(Mixed|Dropped|Constant)|Zero|Colours)/.test(x))
+          )
+            bad.push(what);
+          if (m.verdict !== 'exact') continue;
           // A panel that is green all over has no state here.
           const plain =
-            want === 'ok' &&
             mine.state === null &&
             m.vis.thresholds === undefined &&
             !m.codes.includes('thresholdsMapped');
-          // A mapping never makes a value look better, whatever a note says.
-          const mapped = mappingOf(v, m.vis.fields?.defaults?.mappings)?.colour !== undefined;
-          if (mapped && trouble(want) && mine.state !== want) throw new Error(what);
-          if (mine.state === 'ok' && trouble(want) && m.verdict === 'exact') throw new Error(what);
-          if (m.verdict === 'exact' && mine.state !== want && !plain) throw new Error(what);
-          // Harmless in the source is never trouble here without a word.
-          if (trouble(mine.state) && !trouble(want) && m.verdict === 'exact') throw new Error(what);
+          for (const want of wants)
+            if (mine.state !== want && !(plain && want === 'ok')) bad.push(what);
         }
       });
     }
+    expect(shortest(bad)).toBeUndefined();
     // It says something only if many come out exact, by either way.
-    expect(exact).toBeGreaterThan(5000);
-    expect(ranged).toBeGreaterThan(2000);
+    expect(exact).toBeGreaterThan(3000);
+    expect(ranged).toBeGreaterThan(1000);
+  }, 120_000);
+
+  it('4,000 random overrides: no value of a series looks healthier than there, whatever is said', async () => {
+    const rnd = randomInts(23);
+    const cases = Array.from({ length: 4000 }, () => ({
+      type: rnd(2) === 0 ? 'stat' : 'bargauge',
+      defaults: {
+        ...(rnd(2) === 0 ? HOT : fixed('green')),
+        mappings: listOf(rnd, 3),
+      },
+      overrides: Array.from({ length: 1 + rnd(3) }, () => ({
+        matcher: [
+          { id: 'byName', options: 'a' },
+          { id: 'byName', options: 'b' },
+          { id: 'byRegexp', options: '/^a/' },
+          { id: 'byValue', options: { op: 'gt' } },
+        ][rnd(4)],
+        properties: [
+          rnd(4) === 0
+            ? { id: 'color', value: { mode: 'fixed', fixedColor: 'green' } }
+            : maps(...listOf(rnd, 3)),
+        ],
+      })),
+    }));
+    expect(new Set(cases.map((c) => JSON.stringify(c))).size).toBeGreaterThan(3500);
+    const bad: string[] = [];
+    for (let i = 0; i < cases.length; i += 200) {
+      const some = cases.slice(i, i + 200);
+      const got = await madeAll(
+        some.map(({ type, ...fieldConfig }) => ({
+          type,
+          options: type === 'stat' ? { colorMode: 'value' } : {},
+          fieldConfig,
+        })),
+      );
+      some.forEach((c, k) => {
+        const vis = got[k]?.vis;
+        if (vis === undefined) throw new Error('no panel');
+        // Of series "a", here: the last override that is of it.
+        const sets = (vis.fields?.overrides ?? [])
+          .filter(
+            ({ match: x }) =>
+              x.by === 'type' || x.name === 'a' || (x.pattern ?? '').startsWith('a'),
+          )
+          .map((o) => o.set);
+        const list =
+          sets.findLast((x) => x.mappings !== undefined)?.mappings ??
+          vis.fields?.defaults?.mappings;
+        const green =
+          (sets.findLast((x) => x.colour !== undefined)?.colour ?? vis.fields?.defaults?.colour) !==
+          undefined;
+        // And there: nobody knows which of the values an override by value is for.
+        const placed = c.overrides.filter((o) => o.matcher?.options !== 'b');
+        const ways = [placed, placed.filter((o) => o.matcher?.id !== 'byValue')].map((os) => {
+          const own1 = os.flatMap((o) => o.properties).findLast((x) => x['id'] === 'mappings');
+          const mode = os.some((o) => o.properties[0]?.['id'] === 'color') ? fixed('green') : {};
+          return { list: (own1?.['value'] ?? c.defaults.mappings) as Json[], mode };
+        });
+        const levels =
+          'color' in c.defaults
+            ? [[null, 'text'] as const]
+            : [[null, 'green'] as const, [5, 'red'] as const];
+        const points = [c.defaults.mappings, ...ways.map((w) => w.list)].flat().flatMap(pointsOf);
+        for (const v of [...points, 5].flatMap((e) => [e, justBelow(e), justAbove(e)])) {
+          const by = stateOf(vis.thresholds ?? null, v);
+          const mine = lookOf(mappingOf(v, list), by) ?? { state: by, colourIndex: green ? 2 : 0 };
+          const healthy = mine.state === 'ok' || (mine.state === null && mine.colourIndex === 2);
+          const wants = ways.map((w) => stateIn(sourceColour(w.list, levels, w.mode, v, Infinity)));
+          if (healthy && wants.some(trouble))
+            bad.push(
+              `${JSON.stringify(c)} at ${String(v)}: healthy, not ${wants.join('/')}\n${JSON.stringify(vis)}`,
+            );
+        }
+      });
+    }
+    expect(shortest(bad)).toBeUndefined();
   }, 120_000);
 });
 
 it('5,000 random lists of labels: each text as in the source, or a note says otherwise', () => {
-  let seed = 5;
-  const rnd = (n: number): number => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return (seed >> 8) % n;
-  };
+  const rnd = randomInts(5);
+  const seen = new Set<string>();
   const one = <T>(xs: readonly T[]): T => xs[rnd(xs.length)] as T;
   const TEXTS = ['0', '1', '5', '007', '5x', 'up', 'down', 'true', '', 'a b'];
   const PATTERNS = ['.*', '/up/', '/^u/', '\\d+', '/^(up|down)$/', '/(?=u)/', '5.', '.+', '^$'];
   let same = 0;
+  const bad: string[] = [];
   for (let k = 0; k < 5000; k++) {
     const all = rnd(2) === 0;
     const list = Array.from({ length: 1 + rnd(4) }, (): Json => {
@@ -605,7 +916,8 @@ it('5,000 random lists of labels: each text as in the source, or a note says oth
       if (kind === 1) return special(one(['empty', 'true', 'false', 'nan', 'null']), r);
       return kind === 2 ? regex(one(PATTERNS), r) : value({ [one(TEXTS)]: r });
     });
-    const got = textMappings(list, { all });
+    seen.add(JSON.stringify([all, list]));
+    const got = textMappings(list, { all, ends: 'open' });
     const painted = paintMappings({ lists: [got.entries], kind: 'table' });
     const said = got.lost.length > 0 || got.labels.length > 0 || got.look.length > 0;
     if (!said) same += 1;
@@ -617,17 +929,25 @@ it('5,000 random lists of labels: each text as in the source, or a note says oth
       const m = mine?.colour?.role === 'state' ? mine.colour.state : null;
       const what = `${JSON.stringify(list)} on "${s}": ${JSON.stringify(mine)}, not ${JSON.stringify(want)}`;
       // A colour that the source doesn't give it is wrong with a note too.
-      if (m !== null && m !== (sure ? w : null)) throw new Error(what);
+      if (m !== null && m !== (sure ? w : null)) bad.push(what);
+      // An empty label that a pattern took has no other's look.
+      if (mine !== null && s === '' && want.lost) bad.push(what);
       if (said) return;
-      if ((m ?? '') !== (sure && want.colour !== '' ? w : '')) throw new Error(what);
-      if ((mine?.text ?? s) !== (want.text ?? s) && want.text !== '') throw new Error(what);
+      if ((m ?? '') !== (sure && want.colour !== '' ? w : '')) bad.push(what);
+      // A blank one is a look (`empty text`), but not where it is a part.
+      if ((mine?.text ?? s) !== (want.text ?? s)) bad.push(what);
     });
   }
+  expect(shortest(bad)).toBeUndefined();
   expect(same).toBeGreaterThan(1000);
+  expect(seen.size).toBeGreaterThan(4500);
 });
 
 /** What the source makes of a label. */
-function sourceLabel(list: readonly Json[], s: string): { text: string | null; colour: string } {
+function sourceLabel(
+  list: readonly Json[],
+  s: string,
+): { text: string | null; colour: string; lost?: boolean } {
   const of = (r: unknown) => {
     const { text = null, color = '' } = r as { text?: string; color?: string };
     return { text, colour: color };
@@ -646,8 +966,8 @@ function sourceLabel(list: readonly Json[], s: string): { text: string | null; c
       const p = String(o['pattern']);
       const re = new RegExp(p.startsWith('/') ? p.slice(1, -1) : `^${p}$`);
       if (!re.test(s)) continue;
-      const r = of(o['result']);
-      return r.text === null || r.text === '' ? r : { ...r, text: s.replace(re, r.text) };
+      const r = { ...of(o['result']), lost: p !== '^$' };
+      return r.text === null ? r : { ...r, text: s.replace(re, r.text) };
     }
   }
   return { text: null, colour: '' };
@@ -666,6 +986,7 @@ function sourceColour(
   levels: readonly (readonly [number | null, string])[],
   mode: Json,
   v: number,
+  open: number,
 ): string {
   let step = levels[0]?.[1] ?? '';
   for (const [from, c] of levels) if (from !== null && v >= from) step = c;
@@ -678,8 +999,10 @@ function sourceColour(
       if (hit !== undefined) return hit.color ?? all;
       continue;
     }
+    // Nobody knows what it takes: all, for what must not look healthy.
+    if (typeof o['from'] === 'string') return (o['result'] as { color?: string }).color ?? all;
     const { from, to } = o as { from: number | null; to: number | null };
-    if ((from !== null && v < from) || (to !== null && v > to)) continue;
+    if (v < (from ?? -open) || v > (to ?? open)) continue;
     return (o['result'] as { color?: string }).color ?? all;
   }
   return all;

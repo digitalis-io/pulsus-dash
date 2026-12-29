@@ -3,7 +3,7 @@
   "source": {
     "uid": "mappings",
     "title": "Mappings",
-    "schemaVersion": 39,
+    "schemaVersion": 42,
     "panels": [
       {
         "id": 1,
@@ -358,6 +358,98 @@
           },
           "overrides": []
         }
+      },
+      {
+        "id": 6,
+        "title": "Two readings",
+        "type": "stat",
+        "gridPos": {
+          "x": 12,
+          "y": 16,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "m"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (job) (up)",
+            "legendFormat": "{{job}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "value": null,
+                  "color": "green"
+                }
+              ]
+            },
+            "mappings": [
+              {
+                "type": "value",
+                "options": {
+                  "7": {
+                    "text": "seven"
+                  }
+                }
+              },
+              {
+                "type": "range",
+                "options": {
+                  "from": 9,
+                  "to": null,
+                  "result": {
+                    "text": "too many",
+                    "color": "red"
+                  }
+                }
+              }
+            ]
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "old"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "id": 1,
+                      "type": 2,
+                      "from": "0",
+                      "to": "9",
+                      "text": "low"
+                    },
+                    {
+                      "id": 2,
+                      "type": 1,
+                      "value": "5",
+                      "text": "five"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ]
+          },
+          "colorMode": "value"
+        }
       }
     ]
   },
@@ -672,14 +764,98 @@
               "w": 6,
               "h": 6
             }
+          },
+          {
+            "title": "Two readings",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (job) (up)"
+            },
+            "vis": {
+              "kind": "stat",
+              "fields": {
+                "defaults": {
+                  "mappings": [
+                    {
+                      "match": {
+                        "kind": "value",
+                        "value": 7
+                      },
+                      "text": "seven"
+                    },
+                    {
+                      "match": {
+                        "kind": "range",
+                        "gte": 9
+                      },
+                      "text": "too many",
+                      "colour": {
+                        "role": "state",
+                        "state": "failing"
+                      }
+                    }
+                  ]
+                },
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "old"
+                    },
+                    "set": {
+                      "mappings": [
+                        {
+                          "match": {
+                            "kind": "range",
+                            "gte": 0,
+                            "lt": 5
+                          },
+                          "text": "low"
+                        },
+                        {
+                          "match": {
+                            "kind": "value",
+                            "value": 5
+                          },
+                          "text": "five"
+                        },
+                        {
+                          "match": {
+                            "kind": "range",
+                            "gt": 5,
+                            "lte": 9
+                          },
+                          "text": "low"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "legendFormat": "{{job}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "grid",
+                "colourMode": "value",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p6",
+            "grid": {
+              "x": 6,
+              "y": 12,
+              "w": 6,
+              "h": 6
+            }
           }
         ],
         "sections": []
       },
       "report": {
         "verdicts": {
-          "exact": 2,
-          "approximated": 3,
+          "exact": 1,
+          "approximated": 5,
           "missing": 0
         },
         "look": 0,
@@ -693,8 +869,17 @@
             "target": [
               "p1"
             ],
-            "verdict": "exact",
-            "notes": []
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "mappedNull",
+                "level": "approximated",
+                "at": "/panels/0",
+                "args": {
+                  "text": "no data"
+                }
+              }
+            ]
           },
           {
             "source": "2",
@@ -802,6 +987,33 @@
                 "code": "thresholdsDropped",
                 "level": "approximated",
                 "at": "/panels/4"
+              }
+            ]
+          },
+          {
+            "source": "6",
+            "title": "Two readings",
+            "kind": "stat",
+            "target": [
+              "p6"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "mappedReleases",
+                "level": "approximated",
+                "at": "/panels/5",
+                "args": {
+                  "what": "5 “five”, 0–9 “low”"
+                }
+              },
+              {
+                "code": "mappedInfinite",
+                "level": "info",
+                "at": "/panels/5",
+                "args": {
+                  "what": "9–"
+                }
               }
             ]
           }

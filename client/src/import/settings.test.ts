@@ -596,6 +596,7 @@ const SAID = new Set([
   'stats.json/panels/3/fieldConfig/defaults/thresholds/mode',
   'stats.json/panels/4/fieldConfig/defaults/thresholds/mode',
   'mappings.json/panels/4/fieldConfig/defaults/thresholds/mode',
+  'mappings.json/panels/5/fieldConfig/defaults/thresholds/mode',
   // A query runs over time unless it says otherwise.
   'tables.json/panels/5/targets/0/range',
 ]);

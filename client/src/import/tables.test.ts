@@ -575,6 +575,54 @@ describe('value mappings of columns', () => {
     });
   });
 
+  it('a part of a text that goes is said, blank or not', () => {
+    for (const r of [result(''), result('', 'red')]) {
+      const strip = regex('/:9100$/', r);
+      for (const raw of [
+        table({ mappings: [strip], custom: text1 }),
+        table({ custom: text1 }, by('a', ['mappings', [strip]])),
+      ])
+        expect(run(raw, [q('A', ['a'])]).codes).toContain('mappings');
+    }
+  });
+
+  it('an empty label that a pattern took is no later mapping’s', () => {
+    const none = (color: string) => special('empty', result('none', color));
+    const of = (...list: object[]) => {
+      const r = run(table({ custom: text1 }, by('a', ['mappings', list])), [q('A', ['a'])]);
+      return JSON.stringify(setOf(r, 'a')?.mappings ?? []);
+    };
+    for (const p of ['.*', '/$/', '/x*/', '/(?=x)?$/'])
+      for (const [first, then] of [
+        ['red', 'green'],
+        ['green', 'red'],
+      ] as const)
+        expect(of(regex(p, result('BAD', first)), none(then)), p).not.toContain('"text":""');
+    expect(of(none('green'), regex('.*', result('BAD', 'red')))).toContain('"text":""');
+  });
+
+  it('rows of several queries one after another: a label column has its own list', () => {
+    const r = run(
+      table(
+        { mappings: [regex('.*', result('OK', 'green'))], custom: text1 },
+        by('state', ['mappings', [value({ down: result('DOWN', 'red') })]]),
+      ),
+      [q('A', ['state']), q('B', ['state', 'job'])],
+    );
+    expect(setOf(r, 'state')?.mappings).toEqual([
+      { match: { kind: 'text', text: 'down' }, text: 'DOWN', colour: failing },
+    ]);
+    expect(r.mappings).toHaveLength(1);
+  });
+
+  it('the text for no data of the table isn’t that of a column with a list', () => {
+    const none = special('null', result('no data'));
+    const list = by('Value', ['mappings', [DOWN]]);
+    expect(run(table({ mappings: [none] }, list), [q('A', [])]).codes).toContain('mappedNull');
+    const again = run(table({ mappings: [none], noValue: '-' }, list), [q('A', [])]);
+    expect([again.codes, setOf(again, 'Value')?.noValue]).toEqual([[], '-']);
+  });
+
   it('of the table’s own, a number as a text goes before a pattern', () => {
     const r = run(
       table({ mappings: [DOWN, regex('.+', result(undefined, 'green'))], custom: text1 }),
@@ -662,5 +710,7 @@ describe('value mappings of columns', () => {
     const of = (n: number) => setOf(run(style(n), [q('A', ['a'])]), 'Value')?.mappings;
     expect(of(1)).toEqual([{ match: { kind: 'value', value: 1 }, text: 'up' }]);
     expect(of(2)).toEqual([{ match: { kind: 'range', gte: 2, lte: 3 }, text: 'some' }]);
+    // Without a type it shows neither.
+    expect(of(0)).toBeUndefined();
   });
 });

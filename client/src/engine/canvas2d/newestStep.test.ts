@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { asOf, type ExploreResult } from '../../vis/autovis';
 import type { FrameData, HoverEvent, SelectEvent, TimeWindow, VisSpec } from '../api';
 import { harness, key, pointer, wheel, type Harness } from '../../test/engineHarness';
+import { randomInts } from '../../test/randomInts';
 import { last } from '../../test/cameraKit';
 import { chartGrid } from '../../data/step';
 import { framePlan } from '../../vis/framePlan';
@@ -434,11 +435,10 @@ describe('unit:state-newest (#857)', () => {
 
   it('many bad steps close together keep room for the healthy time between them', () => {
     // 3 % of the steps, spread: at 2 px each they coloured a quarter of the row.
-    let k = 0;
+    const rnd = randomInts(1);
     const bad = new Set<number>();
     const { h, s } = chart('stateTimeline', 24 * 60, 500, row((t) => {
-      k = (k * 1103515245 + 12345) % 2147483648;
-      if (k / 2147483648 < 0.03) bad.add(t);
+      if (rnd(1000) < 30) bad.add(t);
       return bad.has(t) ? 1 : 0;
     }), { perStep: true, spec: HEALTH }); // prettier-ignore
     const share = px(left(h, s), 'Down') / s.plot.width;
