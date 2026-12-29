@@ -121,6 +121,123 @@ wc -l lines.txt
 metrics do. `kind` tells the two apart: `streams` for lines, `series` for numbers. In a program,
 look at `kind` first. Here `width_px` counts as it does for metrics.
 
+## Fields of log lines
+
+Which fields do the lines have, and which values are frequent? You need no parser in the query for this:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{query: "{app=\"checkout\"}", from: $from, to: $to}' > lines.json
+api "$PULSUSIX/api/dash/v1/query/logql/fields?tenant=default" \
+  -H 'Content-Type: application/json' --data-binary @lines.json > fields.json
+jq '{sample, level, field: (.fields[] | select(.name == "status"))}' fields.json
+```
+
+```json
+{
+  "sample": {"lines": 1000, "total": 3600, "exact": false, "reads": 4, "missed": 0},
+  "level": {"field": "detected_level", "source": "metadata", "parsers": [], "lines": 1000},
+  "field": {
+    "name": "status", "source": "line", "parsers": ["json"], "path": ["status"], "type": "int",
+    "lines": 1000, "distinct": 2, "min": 200, "max": 502,
+    "values": [{"value": "200", "lines": 800}, {"value": "502", "lines": 200}]
+  }
+}
+```
+
+- **All numbers are about the lines in `sample`.** Up to 1,000 lines are read, from four parts of the time range, from each as many as its
+  part of all lines. So 200 of 1,000 means about a fifth of all. If `exact` is `true`, every line was read.
+- `total` is how many lines there are. It is missing when counting them took too long. `missed` counts parts of the range that
+  didn't answer in time; the sample is without them.
+- **`source` says how to filter by the field:**
+
+  | `source` | The field is | In a query |
+  |---|---|---|
+  | `label` | a label of the stream | `{app="checkout", pod="a"}` |
+  | `metadata` | kept beside the line | `{app="checkout"} \| detected_level="error"` |
+  | `line` | in the text of the line, for one of `parsers` | `{app="checkout"} \| json \| status="502"` |
+  | `query` | already extracted by your query | add `\| status="502"` at its end |
+
+- **`level` names the field that holds the level**, since that differs: `{level="error"}` finds nothing where it is `detected_level`. Without
+  a level in the lines it is missing.
+- The most useful fields to filter by come first. `"values": 10` gives up to ten values of each, 5 unless you say so. A value longer than
+  256 bytes is counted in `distinct` but not listed.
+- The time range may be 31 days long.
+
+**More values of one field**, and counted over all lines where that is cheap enough:
+
+```sh
+jq '. + {field: "status", limit: 20}' lines.json |
+  api "$PULSUSIX/api/dash/v1/query/logql/field-values?tenant=default" \
+    -H 'Content-Type: application/json' --data-binary @- | jq '{exact, reason, lines, more, values}'
+```
+
+```json
+{
+  "exact": true, "reason": null, "lines": 3600, "more": false,
+  "values": [{"value": "200", "lines": 2880}, {"value": "502", "lines": 720}]
+}
+```
+
+With `exact` `false` the counts are of the sample, and `reason` says why:
+
+| `reason` | |
+|---|---|
+| `not_in_sample` | No line of the sample has the field. It may be rare, or not there |
+| `many_values` | Nearly every line has a value of its own, as with ids: filter for the one you know |
+| `many_lines` | More than 500,000 lines would have to be parsed, or nobody knows how many: a shorter time range helps |
+| `many_places`, `not_countable` | Different parsers or places have the field, or its name can't be written in a query |
+| `too_slow`, `too_large`, `busy`, `failed` | The source of data took too long, refused, has too much to do, or failed |
+
+## What changed
+
+What is different in the lines of the last 15 minutes from those before?
+
+```sh
+jq '.from = .to - 900000' lines.json |
+  api "$PULSUSIX/api/dash/v1/query/logql/compare?tenant=default" \
+    -H 'Content-Type: application/json' --data-binary @- |
+  jq '{enough, lines: [.selection.sample.lines, .reference.sample.lines], first: .differences[0]}'
+```
+
+```json
+{
+  "enough": true,
+  "lines": [900, 900],
+  "first": {
+    "field": "status", "source": "line", "parsers": ["json"], "type": "int", "value": "200",
+    "selection": {"lines": 180, "share": 0.2}, "reference": {"lines": 900, "share": 1}, "change": -0.8
+  }
+}
+```
+
+- The lines are compared with as long a time just before. For another one add `ref_from` and `ref_to`; the two may not overlap, and each
+  may be 7 days long.
+- Each side has a sample of its own, of up to 1,000 lines. `share` is the part of its lines that have the value.
+- Only clear differences are listed, 20 at most, the largest first: at least 5 of 100 lines, at least 10 lines, and more than chance would
+  give. With under 30 lines on a side `enough` is `false` and the list is empty.
+- An entry without `value` is about the field itself: it came or went.
+
+## How many series there are
+
+Before a query over a large metric, or to find out what fills the database:
+
+```sh
+api "$PULSUSIX/api/dash/v1/prom/cardinality?tenant=default&prefix=http_&limit=10" | jq '{total, matched, top}'
+```
+
+```json
+{
+  "total": {"metrics": 2, "series": 1300},
+  "matched": {"metrics": 1, "series": 1200},
+  "top": [{"name": "http_requests_total", "series": 1200}]
+}
+```
+
+- `name=…`, up to 50 times, asks for certain metrics, and `match={job="api"}` for the series of a selector: the metrics of a service, for example.
+- `/prom/cardinality/{metric}` tells for each label of a metric how many values it has, and which have the most series. With `complete`
+  `false` there are more than the 50,000 series that were read, and every number is "at least".
+- The numbers are of now (`as_of`), not of a time range, and may be a minute old.
+
 ## Labels and their values
 
 What can I ask for? All of these take the time range too, and only name what has data in it:
@@ -160,7 +277,7 @@ the question with `match`, or with `query` for logs.
 | Status | `code` | What to do |
 |---|---|---|
 | 400 | `invalid` | The query has an error: `message` says what, and `hint.position.offset` often where |
-| 422 | `too_broad` | The query touches too much: a shorter time range, or a narrower selector |
+| 422 | `too_broad` | The query touches too much: a shorter time range, or a narrower selector. When `hint.reason` is `too_many_streams`, only the selector helps |
 | 429 | `budget_exhausted` | Too many queries at once: wait for `Retry-After` seconds |
 | 504 | `unavailable` | It took too long: a shorter time range, or a higher `timeout_ms` |
 | 502 | `unavailable` | The source of data doesn't answer: `hint.reason` says why |

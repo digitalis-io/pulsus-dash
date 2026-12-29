@@ -296,7 +296,8 @@ func logfmtKey(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		letter := c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-		if !letter && (i == 0 || !(c >= '0' && c <= '9') && !strings.ContainsRune("_.-/@", rune(c))) {
+		inner := c >= '0' && c <= '9' || strings.IndexByte("_.-/@", c) >= 0
+		if !letter && (i == 0 || !inner) {
 			return false
 		}
 	}

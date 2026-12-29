@@ -91,8 +91,8 @@ type Field struct {
 	Values   []Value  // most lines first
 }
 
-// IDLike reports whether most values of the field are there only once or so: nothing to choose from.
-func (f Field) IDLike() bool { return f.Distinct > fewValues && 2*f.Distinct > f.Lines }
+// IDLike reports whether the field has so many values that few lines share one: nothing to choose from.
+func (f Field) IDLike() bool { return f.Distinct > fewValues && 5*f.Distinct > f.Lines }
 
 func (f *field) read(top int) Field {
 	out := Field{Key: f.Key, Parsers: f.parsers, Lines: f.lines, Distinct: len(f.values), Type: typeOf(f.values)}

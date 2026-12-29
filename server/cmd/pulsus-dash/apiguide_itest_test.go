@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -215,7 +216,48 @@ func guideFake() *pulsusfake.Fake {
 				Body: json.RawMessage(fmt.Sprintf(`{"status":"success","data":{"resultType":"streams","encodingFlags":["categorize-labels"],"result":[{"stream":{"app":"checkout","pod":"checkout-1"},`+
 					`"values":[["%d","timeout calling payments after 1500ms",{"structuredMetadata":{"detected_level":"error"}}]]}],"stats":{"streams":1,"entries":1,"bytes":40}}}`, at))}},
 	}
+	body := func(name, method, path, answer string) {
+		ts = append(ts, pulsusfake.Transcript{Name: name, Match: pulsusfake.Match{Method: method, Paths: []string{path}},
+			Response: pulsusfake.Response{Status: 200, Headers: map[string]string{"Content-Type": "application/json"}, Body: json.RawMessage(answer)}})
+	}
+	body("guide-cardinality", "GET", "/api/v1/status/tsdb", `{"status":"success","data":{"headStats":{"numSeries":1300},"seriesCountByMetricName":[{"name":"http_requests_total","value":1200},{"name":"up","value":100}]}}`)
+	body("guide-values", "GET", "/api/logs/v1/query", `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"pulsus_dash_field":"200"},"value":[1,"2880"]},{"metric":{"pulsus_dash_field":"502"},"value":[1,"720"]}]}}`)
 	return pulsusfake.New(append(ts, pulsusfake.Default()...), pulsusfake.Options{Generate: true})
+}
+
+// guideLines answers {app="checkout"} before the fake does: a line a second, and in the last 15 minutes four of five failed.
+func guideLines(next http.Handler) http.Handler {
+	bad := time.Now().Add(-15 * time.Minute).UnixNano()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.FormValue("query")
+		start, _ := strconv.ParseInt(r.FormValue("start"), 10, 64)
+		end, _ := strconv.ParseInt(r.FormValue("end"), 10, 64)
+		const second = int64(time.Second)
+		var got []string
+		switch {
+		case r.URL.Path == "/api/logs/v1/query_range" && q == `{app="checkout"}`:
+			limit, _ := strconv.Atoi(r.FormValue("limit"))
+			for t := end / second * second; t > start && len(got) < limit; t -= second {
+				line := `{\"status\":200,\"upstream\":\"stock\"}`
+				if t > bad && t/second%5 != 0 {
+					line = `{\"status\":502,\"upstream\":\"payments\"}`
+				}
+				got = append(got, fmt.Sprintf(`["%d","%s",{"structuredMetadata":{"detected_level":"info"}}]`, t, line))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"streams","result":[{"stream":{"app":"checkout"},"values":[%s]}]}}`, strings.Join(got, ","))
+		case r.URL.Path == "/api/logs/v1/query_range" && strings.HasPrefix(q, `sum(count_over_time({app="checkout"} [`):
+			step, _ := time.ParseDuration(r.FormValue("step"))
+			for t := start; t <= end && step > 0; t += int64(step) {
+				ms := t / int64(time.Millisecond)
+				got = append(got, fmt.Sprintf(`[%d.%03d,"%d"]`, ms/1000, ms%1000, t/second-(t-int64(step))/second))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[%s]}]}}`, strings.Join(got, ",")) // #nosec G705 -- numbers, for a test
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
 }
 
 func TestAPIGuide(t *testing.T) {
@@ -256,7 +298,7 @@ func TestAPIGuide(t *testing.T) {
 	const cookies = "JAR=$(mktemp)" // from this block on access.md is about signing in with a password
 	token := block("access.md", "read -rsp 'Token: '")
 
-	fake := httptest.NewServer(guideFake())
+	fake := httptest.NewServer(guideLines(guideFake()))
 	defer fake.Close()
 	hook := notifytest.NewReceiver(t)
 	db := storetest.NewDB(t, storetest.Clusters(t)[0]) // one version of PostgreSQL will do: this is about the pages

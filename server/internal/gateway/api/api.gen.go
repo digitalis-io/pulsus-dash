@@ -8610,10 +8610,11 @@ type LogPreviewPlannedLanguage string
 
 // LogSample The lines the numbers are about. A share of them is a fair estimate for all lines, since each part of the range gives as many as its part of the lines.
 type LogSample struct {
-	Exact bool   `json:"exact"`
-	Lines int    `json:"lines"`
-	Reads int    `json:"reads"`
-	Total *int64 `json:"total,omitempty"`
+	Exact  bool   `json:"exact"`
+	Lines  int    `json:"lines"`
+	Missed int    `json:"missed"`
+	Reads  int    `json:"reads"`
+	Total  *int64 `json:"total,omitempty"`
 }
 
 // LogShare defines model for LogShare.

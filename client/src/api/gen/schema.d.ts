@@ -2909,6 +2909,7 @@ export interface components {
             total?: number;
             exact: boolean;
             reads: number;
+            missed: number;
         };
         LogFieldValue: {
             value: string;

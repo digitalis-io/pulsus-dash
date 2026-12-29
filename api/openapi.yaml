@@ -2711,12 +2711,13 @@ components:
       description: The lines the numbers are about. A share of them is a fair estimate for all lines, since each part of the range gives as many as its part of the lines.
       type: object
       additionalProperties: false
-      required: [lines, exact, reads]
+      required: [lines, exact, reads, missed]
       properties:
         lines: { type: integer }                       # read
         total: { type: integer, format: int64 }        # in the range; absent when counting them took too long
         exact: { type: boolean }                       # every line of the range was read
-        reads: { type: integer }                       # moments of the range they were read at
+        reads: { type: integer }                       # parts of the range that were read
+        missed: { type: integer }                      # of them, those that didn't answer in time and are left out
     LogFieldValue:
       type: object
       additionalProperties: false

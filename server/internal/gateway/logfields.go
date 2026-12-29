@@ -32,6 +32,7 @@ const (
 	sampleReads    = 2        // of one sample at once
 	sampleBody     = 16 << 20 // bytes of one read
 	countTimeout   = 3 * time.Second
+	readTimeout    = 5 * time.Second
 	valuesTimeout  = 6 * time.Second
 	maxParsedLines = 500_000 // to be parsed by the database for exact counts
 	maxFieldsRange = 31 * 24 * time.Hour
@@ -150,11 +151,12 @@ type sample struct {
 	total  int64 // lines in the stretch; -1 unknown
 	exact  bool
 	reads  int
+	missed int // of them, for not answering in time
 	merged pulsusdb.Completeness
 }
 
 func (s *sample) wire() api.LogSample {
-	out := api.LogSample{Lines: s.Lines, Exact: s.exact, Reads: s.reads}
+	out := api.LogSample{Lines: s.Lines, Exact: s.exact, Reads: s.reads, Missed: s.missed}
 	if s.total >= 0 {
 		out.Total = &s.total
 	}
@@ -169,7 +171,8 @@ type part struct {
 
 // sampleOf reads at most sampleLines lines of the stretch. When there are more it takes the newest of
 // each quarter, as many as the quarter's part of all lines: so each line had about the same chance, and
-// the share of a value in the sample is an estimate of its share of all.
+// the share of a value in the sample is an estimate of its share of all. Old lines can take the database
+// long: a part that doesn't answer in time is left out, and the sample says so.
 func (a *analysisRoutes) sampleOf(ctx context.Context, rc *core.RequestCtx, p logplan.Planned, s stretch) (*sample, error) {
 	quarters := quartersOf(s)
 	counts, err := a.count(ctx, rc, p, s)
@@ -183,8 +186,13 @@ func (a *analysisRoutes) sampleOf(ctx context.Context, rc *core.RequestCtx, p lo
 	for i, x := range parts {
 		g.Go(func() error {
 			return a.place(gctx, rc, func() (err error) {
-				got[i], err = a.q.d.PulsusDB.LogSample(gctx, rc, pulsusdb.SampleQuery{Query: p.Query, LoNs: x.from * 1e6, HiNs: x.to * 1e6,
+				rctx, cancel := context.WithTimeout(gctx, readTimeout)
+				defer cancel()
+				got[i], err = a.q.d.PulsusDB.LogSample(rctx, rc, pulsusdb.SampleQuery{Query: p.Query, LoNs: x.from * 1e6, HiNs: x.to * 1e6,
 					Limit: x.limit, MaxBodyBytes: sampleBody})
+				if gctx.Err() == nil && kindOf(err) == pulsusdb.KindTimeout {
+					return nil // got[i] stays nil
+				}
 				return err
 			})
 		})
@@ -193,11 +201,19 @@ func (a *analysisRoutes) sampleOf(ctx context.Context, rc *core.RequestCtx, p lo
 		return nil, err
 	}
 	out := &sample{total: -1, exact: true, reads: len(parts)}
-	comps := make([]pulsusdb.Completeness, len(parts))
+	var comps []pulsusdb.Completeness
 	for i, x := range got {
+		if x == nil {
+			out.missed++
+			out.exact = false
+			continue
+		}
 		out.Add(x.Lines)
 		out.exact = out.exact && len(x.Lines) < parts[i].limit
-		comps[i] = x.Completeness
+		comps = append(comps, x.Completeness)
+	}
+	if out.missed == len(parts) {
+		return nil, pulsusdb.NewError(pulsusdb.KindTimeout)
 	}
 	if counts != nil {
 		for _, n := range counts {
