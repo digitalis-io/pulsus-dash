@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-29 |
+| **Version** | 1.19-rc · 2026-12-29 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -661,6 +661,23 @@ query gains that filter and the stream updates.
 > **Note (2026-12-29):** the server part is there (T07-033). It counts over a sample of its own, since PulsusDB's
 > `/detected_fields` has no counts of values.
 
+#### SRF-081 — One box for words, fields and queries
+**MUST** · M-UI2 · SRE, Engineer, Support
+
+The search box of the logs workbench MUST take words, `"a text in quotes"`, `field:value`, `-field:value`,
+`field:a,b` and `level:error`, and a whole LogQL query when the text begins with `{`. What it understood MUST show as chips
+beside the LogQL text, and clicks, chips and text MUST be one query: a click changes the text, an edit of the text changes
+the chips, and what the page can't read stays as written and shows as "written by hand".
+
+- **In doubt it searches for the text.** An address, a time, or a word with a colon that names no field is searched for as it stands, and the
+  page says so.
+- A name that is no field but like one MUST get the nearest names and no filter: "There is no field statuscode. Did you mean status?"
+- Every word MUST be in the query, or the page MUST say why it isn't.
+
+*Acceptance:* Given lines in JSON with the field `status`, when the user enters `timeout status:500` over `{app="shop"}`, then the
+query is `{app="shop"} |= "timeout" | json | status="500"` with a chip for each part; when they turn the chip of `status` into its
+opposite, then only `=` becomes `!=`; and `http://example.test` is searched for as text.
+
 #### SRF-036 — Log stream
 **MUST** · M-UI2 · SRE, Engineer, Support
 
@@ -1169,6 +1186,7 @@ release and in the team channel.
 | SRF-033 | Log volume histogram | MUST | M-UI1 |
 | SRF-034 | Patterns as the default for large results | MUST | M-UI2 |
 | SRF-035 | Detected fields | MUST | M-UI2 |
+| SRF-081 | One box for words, fields and queries | MUST | M-UI2 |
 | SRF-036 | Log stream | MUST | M-UI2 |
 | SRF-037 | Line expand and links | MUST | M-UI2 |
 | SRF-038 | Live tail | MUST | M-UI2 |
@@ -1259,3 +1277,4 @@ release and in the team channel.
 | R14 | Alert history storage was unstated | Dash-derived; PostgreSQL per D2 / ADR-0012 |
 | R15 | 1.1-rc: the top bar, the Time Ribbon on every space and "one GPU scene per board" assumed the previous shell (roadmap Q13) | SRF-001 uses the application layout of D9; SRF-014 and SRF-019 use one canvas per viewport drawn by one shared engine and GPU device (D7) |
 | 1.18-rc | 2026-12-29 | SRF-032, SRF-035: notes on the server part; SRF-035 no longer names the source of the fields |
+| 1.19-rc | 2026-12-29 | New SRF-081: the search box of the logs workbench, and that chips and text are one query |

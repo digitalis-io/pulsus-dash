@@ -628,6 +628,8 @@ LogQL is the second `QueryLanguage` ([ADR-0018](../../designs/adr/0018-query-lan
 §5). Nothing here decides whether a query is valid (T09-002), plans it or substitutes variables
 (ADR-0021 §2): the browser keeps the editor, highlighting and completion (ADR-0021 §4).
 
+The reader on top of the scanner, with its edits, chips and search box, is in [Log queries by click](log-queries.md).
+
 **Scanner** (`lexer.ts`, T09-003). One context-free `scanAt(s, i, inRaw)` cuts the text into
 tokens; it drives both the CodeMirror `StreamLanguage` (line by line, resumable) and `lexLogQL`, the
 whole-text lexer of the caret context, so the two never drift. It never throws: any text lexes into

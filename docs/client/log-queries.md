@@ -1,0 +1,159 @@
+# Log queries by click
+
+The logic behind the search box, the chips and the filter buttons of the log page
+([SRF-081](../../designs/product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries),
+[T09 §4.10](../../designs/technical/T09-query-editors.md#410-log-queries-by-click-the-text-is-the-truth)). **No page uses it yet.**
+It is plain TypeScript in `client/src/editor/lang/logql/`, without React, the editor or any request:
+
+| Module | What it does |
+|---|---|
+| `read.ts` | `readQuery(text)`: the parts of a query, each with its place |
+| `edit.ts` | `editQuery(text, edits)`: the new text, and what changed |
+| `chips.ts` | `chipsOf(text)`: the parts in words, and what a click may do to each |
+| `box.ts` | `readBox(text, fields)`: what the search box means, as edits; `boxNotice(item)`: what to say about a word |
+| `count.ts` | `countQuery(text, { range, by })`: the query that counts these lines, for a panel or an alert |
+
+The words are in `client/src/i18n/messages.logQuery.ts`. Import these modules only from a page that loads on demand: together they
+are about 14 kB compressed, and nothing of them belongs into the first load.
+
+**The text is the truth.** There is no other state: read the text again after each change.
+
+## Edits
+
+```ts
+let q = editQuery('{app="shop"}', { do: 'only', field, values: ['500'] });
+// field: { name: 'status', source: 'line', parsers: ['json'] }, as POST /query/logql/fields answers it
+q.text;      // {app="shop"} | json | status="500"
+q.splices;   // [{ from: 12, to: 12, insert: ' | json | status="500"' }], for the editor
+q.stretches; // [{ from: 12, to: 34 }], to light up in the new text
+q = editQuery(q, { do: 'only', field, values: [] });
+q.text;      // {app="shop"}
+```
+
+**Give the whole answer to the next edit**, and only the text once a person has typed in it. The answer knows which parsers clicks added
+(`added`): they go when their last reader goes. One that a person wrote stays, and with only the text all stay.
+
+**An edit gives exactly what was asked, or is refused.** It is never a query that runs and means something else.
+
+| Edit | What it does |
+|---|---|
+| `only` | The field has one of `values`, instead of all that was asked of it before. Without values nothing is asked of it |
+| `not` | It has none of `values`. If they are among those asked for, they are taken off that list. If they are all that was asked for, it is from then on all but these |
+| `range` | A number within all `bounds`, or one of the values `or`, instead of the range and values before |
+| `text` | The line contains each of `values`, or with `not` none |
+| `remove`, `negate`, `replace` | The part at `at`: the place of a chip. Only what the chip's `can` lists |
+
+`anyCase: true` on `only` and `not` takes large and small letters as the same: `level=~"(?i)error|err"`. Several edits in a list are one change: all or
+none, labels first. If the query says so already, `splices` is empty.
+
+**Where a condition goes** depends on the field's `source`:
+
+| `source` | Written | Example |
+|---|---|---|
+| `label` | into the selector | `{app="shop", pod="a"}` |
+| `metadata`, `query` | as a filter at the end | `\| detected_level="error"` |
+| `line` | at the end, after its parsers; one that is missing is added | `\| json \| status="500"` |
+
+- **Before a stage that takes the field away**, not at the end: `| json | status="500" | drop status`. That is a `drop` of its name, a `keep` without it, or a
+  `label_format` that renames it. The database never finds such a name again: "is 500" would give no lines, and "is not 500" all of them.
+- Several values are one pattern, `status=~"500\|502"`. In the values all that means something in a pattern is escaped.
+- A `$` before a name is written `\x24`: the server would take `$name` for a variable.
+- A field named like a stage (`json`, `pattern`, `ip`…) goes into brackets when it comes first, `| (pattern="x")`. Without them the database refuses it.
+- A range of a label is a filter after the selector, since a selector can't compare numbers.
+- A text goes before the parsers, unless a stage changes the line: then after that one. `!= "x"` never stands right after `keep a` or `drop a`,
+  which would read it as "keep `a` unless it is x"; such a filter moves before that stage.
+- New stages start on a line of their own if the last one does. They go before a stage that isn't finished.
+
+**What isn't a plain value is never taken for one.** A pattern or an address (`ip("10.0.0.0/8")`) can be removed or turned into its opposite. A comparison can only be
+removed: lines without the field pass neither `status>=500` nor `status<500`. So can a number (`status=200` is also `200.0`), and a value with a
+variable, since nobody knows here what it stands for.
+
+When an edit can't be made, `ok` is `false`, with a `reason`:
+
+| `reason` | |
+|---|---|
+| `needs-label` | The database refuses a query without a label that has a value: choose a service first, or keep the last one |
+| `taken-away` | A stage takes the field away, and a condition before it would change what later stages see, or nobody can tell what it would find |
+| `metric`, `by-hand` | The query counts lines, or doesn't begin with a selector: change its text |
+| `unfinished` | The selector isn't closed, or words that are no stage are in the way |
+| `name` | No query can name the field, or it is said to be in the line without a parser |
+| `number` | Not a number. The database takes no negative ones |
+| `no-part` | Nothing at that place can be changed so |
+
+## When the numbers differ
+
+- **Lines that a parser can't read** have no `status`: "is 500" leaves them out, "is not 500" keeps them. The database also keeps lines in a range when the field's
+  value is no number, so offer ranges only for fields that hold numbers.
+- With both parsers added, `logfmt` also finds pairs inside the texts of a JSON line: `{"msg":"x status=200 y"}` passes `status="200"`, though the
+  server doesn't count it there.
+- If a label and a field of the line have the same name, and the query drops the label, the server lists the field under that name. A condition before the `drop` then
+  asks for the label's value.
+
+**Counting refuses what the list shows.** One line with a parser's error is enough, and the database refuses `count_over_time`. A panel or an alert made from a log query
+must therefore take its text from `countQuery`:
+
+```ts
+countQuery('{app="shop"} | json | status!="500"', { range: '5m' });
+// sum(count_over_time({app="shop"} | json | status!="500" | drop __error__, __error_details__ | keep pulsus_dash_field [5m]))
+```
+
+It drops the errors at the end, after the query's own stages, so it counts all lines that the list shows. `keep` makes them one series; with `by: 'status'` there is one for each value.
+
+## What the box takes
+
+| Typed | Taken as |
+|---|---|
+| `timeout payments` | lines with both words, large and small letters as typed |
+| `"connection refused"` | the text as it stands; `\"` for a quote in it |
+| `-debug`, `-"health check"` | lines without it |
+| `status:500`, `-status:500` | the field has this value, or hasn't |
+| `status:500,502`, `status:500 status:502` | either value. `app:"a, b"` for one with a comma or space |
+| `status:404 status:>=500` | either: values and comparisons of one field are alternatives |
+| `status:>=500 status:<600 -status:503` | all three: comparisons hold together, and what is left out is left out of all |
+| `status:>=500`, `took:<1.5s` | a comparison, for fields with numbers, durations or sizes |
+| `level:error` | the field that holds the level here, for all words that mean the same (`error`, `err`) in large or small letters, whether or not the sample has them |
+| `{app="shop"} \|= "x"` | a whole query, instead of the one before |
+
+**In doubt it searches for the text.** A search for the wrong text is seen at once; a filter on the wrong field looks like an answer.
+
+| Typed | Taken as |
+|---|---|
+| `https://example.test/a` | text, and says why |
+| `14:05`, `10.0.0.1:80` | text: no field begins with a digit |
+| `localhost:8080`, `Error:`, `std::string` | text, unless there is such a field; `::` always |
+| `C:\\temp`, `C:/temp` | text, and says why |
+| `colour:red`, no such field | text, and says that there is no field `colour` |
+| `statuscode:ok`, no such field but `status` | nothing yet: "There is no field statuscode. Did you mean status?" If the known fields may not be all, it says "No field … was found in the lines looked at" |
+| `Status:500`, `http.route:/pay` | the field `status` or `http_route`, if only one fits |
+| two fields `status`, a label and one in the line | the one that more lines have |
+| `status:`, `status: 500` | nothing yet: it asks for a value. `500` is a text |
+| `statuscode:500`, `hostname:8080`: a number behind a name like a field's | text, as it may be a port; says "Did you mean status?" too |
+| `status:>x`, `level:>=warn`, `upstream:>5` where `upstream` holds words | text, and says why |
+| `-status:>500` | nothing: it says to write `status:<=500` |
+| `status:500 -status:500`, `status:>500 status:<400`, `x -x` | none of these words, and says so: no line could pass |
+| `-5`, `--force` | text: a minus leaves out only what begins with a letter or a quote |
+| `{"a": 1}`, `{Name:foo}`, a comment before a query | text, with a notice that a query begins with a label |
+| `sum(rate({app="shop"}[5m]))` | a whole query |
+| `OR`, `AND`, `*` | text like any other. All words must be there |
+
+While the fields aren't loaded (`null`), `status:500` waits and texts work.
+
+## What it can't read
+
+These show as one chip, "written by hand", and stay as they are:
+
+- queries that count, such as `sum(…)`; all of the text is one part
+- a stage that isn't finished, or that the database doesn't know, up to the next `|`, `|=` or `!=`
+- a comment, to the end of its line; the database refuses these
+- label names in quotes or with letters outside `a` to `z`
+
+`line_format`, `label_format`, `keep`, `drop`, `decolorize` and `unwrap` are read, but only kept. Conditions on several fields joined
+by `or`, or a value and a range, are one chip that can only be removed. Whether a query is valid is for the database to say (T09-002).
+
+## Tests
+
+| Gate | |
+|---|---|
+| `unit:logql-reader` | `literals`, `read`, `edit`, `chips`, `box` and `count.test.ts` |
+| `prop:logql-reader` | `reader.property.test.ts`, over the made-up texts of `src/test/logqlTexts.ts`. `src/test/logqlMeaning.ts` runs a query over made-up lines as the database was seen to, so that an edit is judged by the lines that pass |
+| `bench:logql-reader` | `reader.perf.test.ts`: 64,000 characters in under 50 ms |

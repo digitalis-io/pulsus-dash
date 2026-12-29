@@ -3,9 +3,12 @@ package pulsusdb
 import (
 	"bufio"
 	"context"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
@@ -142,7 +145,7 @@ func (l *lineReader) fields(labels []Label, e decodedEntry) []LogField {
 		return slices.ContainsFunc(l.out[:taken], func(f LogField) bool { return f.Name == name && f.Source != SourceQuery })
 	}
 	add := func(p FieldParser, name string, path []string, value string) {
-		if value == "" || name == "" {
+		if name == "" {
 			return
 		}
 		if len(name) > maxFieldName || l.own >= maxLineFields {
@@ -156,6 +159,10 @@ func (l *lineReader) fields(labels []Label, e decodedEntry) []LogField {
 			return
 		}
 		l.seen[name] = true
+		// The first of a name counts, though it isn't listed: without a value, or under a key that reads as no name.
+		if value == "" || p == ParserLogfmt && !logfmtKey(path[0]) {
+			return
+		}
 		l.own++
 		l.out = append(l.out, LogField{Name: name, Source: SourceLine, Parser: p, Path: path, Value: value})
 	}
@@ -173,8 +180,12 @@ func (l *lineReader) fields(labels []Label, e decodedEntry) []LogField {
 type addField func(p FieldParser, name string, path []string, value string)
 
 // json reads the members of an object as LogQL's json stage does: nested ones joined by "_", every
-// other character "_", lists and nulls left out, the first of two equal names kept.
+// other character "_", lists and nulls left out, the first of two equal names kept. A text that the stage
+// doesn't take has no fields at all.
 func (l *lineReader) json(line string, add addField) bool {
+	if loneSurrogate(line) {
+		return false
+	}
 	l.text.Reset(line)
 	l.buf.Reset(&l.text)
 	d := &upstreamDecoder{r: l.buf, red: l.red}
@@ -225,7 +236,11 @@ func (l *lineReader) jsonMembers(d *upstreamDecoder, prefix string, path []strin
 			add(ParserJSON, name, at, d.String())
 		case tokNumber:
 			n, _ := d.Number()
-			add(ParserJSON, name, at, n)
+			if n, ok := extractedNumber(n); ok {
+				add(ParserJSON, name, at, n)
+			} else {
+				return protocolError()
+			}
 		case tokBool:
 			add(ParserJSON, name, at, strconv.FormatBool(d.Bool()))
 		}
@@ -252,12 +267,74 @@ func fieldName(key string, first bool) string {
 	return b.String()
 }
 
-// logfmt reads key=value pairs. The database's stage takes any text; here at least half of the words
-// must be pairs, else prose with one "=" in it would show as fields.
+// extractedNumber is a JSON number as the json stage gives it: an integer of 64 bits as written, any other in
+// the shortest form that reads back as the same double (1.50 is 1.5, 1e3 is 1000.0, 1e16 is 1e+16). ok is false for
+// one that no double can hold.
+func extractedNumber(s string) (n string, ok bool) {
+	if s != "-0" && !strings.ContainsAny(s, ".eE") {
+		if _, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return s, true
+		}
+		if _, err := strconv.ParseUint(s, 10, 64); err == nil {
+			return s, true
+		}
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return "", false
+	}
+	if a := math.Abs(f); a != 0 && (a < 1e-5 || a >= 1e16) {
+		n = strconv.FormatFloat(f, 'e', -1, 64)
+		return strings.Replace(n, "e-0", "e-", 1), true // Go writes two digits at least
+	}
+	n = strconv.FormatFloat(f, 'f', -1, 64)
+	if !strings.Contains(n, ".") {
+		n += ".0"
+	}
+	return n, true
+}
+
+// loneSurrogate reports whether a JSON text escapes half of a surrogate pair, which the json stage refuses.
+func loneSurrogate(s string) bool {
+	for i := 0; i+1 < len(s); i++ {
+		if s[i] != '\\' {
+			continue
+		}
+		i++
+		if s[i] != 'u' {
+			continue
+		}
+		c, ok := hex4(s[i+1:])
+		if !ok || !utf16.IsSurrogate(c) {
+			continue
+		}
+		if i += 4; !strings.HasPrefix(s[i+1:], `\u`) {
+			return true
+		}
+		low, ok := hex4(s[i+3:])
+		if !ok || utf16.DecodeRune(c, low) == utf8.RuneError {
+			return true
+		}
+		i += 6
+	}
+	return false
+}
+
+func hex4(s string) (rune, bool) {
+	if len(s) < 4 {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(s[:4], 16, 16)
+	return rune(n), err == nil //nolint:gosec // 16 bits
+}
+
+// logfmt reads key=value pairs as the logfmt stage does: a word that isn't a proper pair (a quote or a "=" in the
+// value, an escape it doesn't know) is passed over. The stage takes any text; here at least half of the words
+// must look like pairs, else prose with one "=" in it would show as fields.
 func (l *lineReader) logfmt(line string, add addField) {
 	type pair struct{ key, value string }
 	var pairs []pair
-	words := 0
+	words, shaped := 0, 0
 	for i := 0; i < len(line); {
 		if line[i] <= ' ' {
 			i++
@@ -268,46 +345,85 @@ func (l *lineReader) logfmt(line string, add addField) {
 		for i < len(line) && line[i] > ' ' && line[i] != '=' && line[i] != '"' {
 			i++
 		}
-		key := line[start:i]
-		if i >= len(line) || line[i] != '=' || !logfmtKey(key) {
-			for i < len(line) && line[i] > ' ' {
-				i++
+		key, value, ok := line[start:i], "", false
+		if i < len(line) && line[i] == '=' {
+			i++
+			if logfmtKey(key) {
+				shaped++
 			}
-			continue
-		}
-		i++
-		value := ""
-		if i < len(line) && line[i] == '"' {
-			end := i + 1
-			for end < len(line) && line[end] != '"' {
-				if line[end] == '\\' {
-					end++
-				}
-				end++
-			}
-			if end >= len(line) {
-				break // the quote isn't closed
-			}
-			v, err := strconv.Unquote(line[i : end+1])
-			if err != nil {
-				v = line[i+1 : end]
-			}
-			value, i = v, end+1
-		} else {
 			from := i
-			for i < len(line) && line[i] > ' ' {
+			if i < len(line) && line[i] == '"' {
+				for i++; i < len(line) && line[i] != '"'; i++ {
+					if line[i] == '\\' {
+						i++
+					}
+				}
+				if i >= len(line) {
+					break // the quote isn't closed: nothing after it is read
+				}
+				value, ok = unquoteLogfmt(line[from+1 : i])
 				i++
+				ok = ok && (i == len(line) || line[i] <= ' ')
+			} else {
+				for i < len(line) && line[i] > ' ' {
+					i++
+				}
+				value = line[from:i]
+				ok = !strings.ContainsAny(value, `="`)
 			}
-			value = line[from:i]
 		}
-		pairs = append(pairs, pair{key, value})
+		for i < len(line) && line[i] > ' ' {
+			i++
+		}
+		if ok && key != "" {
+			pairs = append(pairs, pair{key, value})
+		}
 	}
-	if 2*len(pairs) < words {
+	if 2*shaped < words {
 		return
 	}
 	for _, p := range pairs {
-		add(ParserLogfmt, fieldName(p.key, true), []string{p.key}, l.red.redact(p.value))
+		if p.value != "" { // without one the stage sets no label, and a later one counts
+			add(ParserLogfmt, fieldName(p.key, true), []string{p.key}, l.red.redact(p.value))
+		}
 	}
+}
+
+// unquoteLogfmt undoes the escapes of a quoted value: those of JSON, and \'. ok is false for any other.
+func unquoteLogfmt(s string) (value string, ok bool) {
+	if !strings.Contains(s, `\`) {
+		return s, true
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' {
+			b.WriteByte(s[i])
+			continue
+		}
+		if i++; i >= len(s) {
+			return "", false
+		}
+		if at := strings.IndexByte(`"\/'bfnrt`, s[i]); at >= 0 {
+			b.WriteByte("\"\\/'\b\f\n\r\t"[at])
+			continue
+		}
+		c, ok := hex4(s[i+1:])
+		if s[i] != 'u' || !ok {
+			return "", false
+		}
+		i += 4
+		if utf16.IsSurrogate(c) {
+			// Half a pair is written as U+FFFD, which redaction and counting take like any letter.
+			if low, ok := hex4(strings.TrimPrefix(s[i+1:], `\u`)); ok && strings.HasPrefix(s[i+1:], `\u`) && utf16.DecodeRune(c, low) != utf8.RuneError {
+				c = utf16.DecodeRune(c, low)
+				i += 6
+			} else {
+				c = utf8.RuneError
+			}
+		}
+		b.WriteRune(c)
+	}
+	return b.String(), true
 }
 
 // logfmtKey reports whether s reads as a key: a letter or "_", then letters, digits and "_.-/@".
