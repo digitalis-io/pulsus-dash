@@ -24,6 +24,8 @@ function lit(r: EditResult): string {
   return out + r.text.slice(at);
 }
 const edit = (before: string, ...edits: Edit[]) => lit(editQuery(before, edits));
+/** Two changes side by side are one stretch. */
+const tidy = (s: string) => s.replaceAll('««', '«').replaceAll('»«', '');
 
 describe('unit:logql-reader edit', () => {
   it.each<[string, Edit, string, string]>([
@@ -192,31 +194,45 @@ describe('unit:logql-reader edit', () => {
     // Ranges.
     [
       'a range',
-      { do: 'range', field: json('s'), min: { value: 500 }, max: { value: 600, open: true } },
+      {
+        do: 'range',
+        field: json('s'),
+        bounds: [
+          { op: '>=', value: 500 },
+          { op: '<', value: 600 },
+        ],
+      },
       '{app="shop"}',
       '{app="shop"}« | json | s>=500 and s<600»',
     ],
     [
       'another range',
-      { do: 'range', field: meta('s'), min: { value: 400 }, max: { value: 599 } },
+      {
+        do: 'range',
+        field: meta('s'),
+        bounds: [
+          { op: '>=', value: 400 },
+          { op: '<=', value: 599 },
+        ],
+      },
       '{app="shop"} | s>=500 and s<600',
       '{app="shop"} | s>=«400» and s«<=»«599»',
     ],
     [
       'one end less',
-      { do: 'range', field: meta('s'), min: { value: 500 } },
+      { do: 'range', field: meta('s'), bounds: [{ op: '>=', value: 500 }] },
       '{app="shop"} | s>=500 and s<600',
       '{app="shop"} | s>=500«»',
     ],
     [
       'instead of a value',
-      { do: 'range', field: meta('d'), min: { value: '1.5s', open: true } },
+      { do: 'range', field: meta('d'), bounds: [{ op: '>', value: '1.5s' }] },
       '{app="shop"} | d="1s" | d!="2s"',
       '{app="shop"}«» | d!="2s"« | d>1.5s»',
     ],
     [
       'of a label',
-      { do: 'range', field: label('port'), min: { value: 80 } },
+      { do: 'range', field: label('port'), bounds: [{ op: '>=', value: 80 }] },
       '{app="shop"}',
       '{app="shop"}« | port>=80»',
     ],
@@ -245,6 +261,309 @@ describe('unit:logql-reader edit', () => {
     ['the text left out before', text('x'), '{app="shop"} != "x"', '{app="shop"} «|=» "x"'],
     ['no text', noText('x "y"'), '{app="shop"}', '{app="shop"}« != "x \\"y\\""»'],
 
+    // Beside `keep` and `drop`, which would read `!= "x"` after them as a condition of their last label.
+    [
+      'a text left out, asked for after a keep',
+      noText('x'),
+      '{app="shop"} | keep a |= "x"',
+      '{app="shop"} «!= "x" »| keep a«»',
+    ],
+    [
+      'the condition between goes',
+      only(meta('s')),
+      '{app="shop"} | drop a | s="1" != "x" !~ "y"',
+      '{app="shop"} «!= "x" !~ "y" »| drop a«»',
+    ],
+
+    // Fields that a stage takes away.
+    [
+      'a field that is renamed',
+      only(json('s'), '5'),
+      '{app="shop"} | json | label_format t=s',
+      '{app="shop"} | json «| s="5" »| label_format t=s',
+    ],
+    [
+      'a field that is dropped',
+      not(json('s'), '5'),
+      '{app="shop"} | json\n| drop s |= "x"',
+      '{app="shop"} | json\n«| s!="5"\n»| drop s |= "x"',
+    ],
+    [
+      'a field that isn’t kept',
+      only(json('s'), '5'),
+      '{app="shop"} | json | keep m, t="1"',
+      '{app="shop"} | json «| s="5" »| keep m, t="1"',
+    ],
+    [
+      'kept only with a value',
+      only(json('s'), '5'),
+      '{app="shop"} | json | keep s="1"',
+      '{app="shop"} | json «| s="5" »| keep s="1"',
+    ],
+    [
+      'kept',
+      only(json('s'), '5'),
+      '{app="shop"} | json | keep m, s',
+      '{app="shop"} | json | keep m, s« | s="5"»',
+    ],
+    [
+      'metadata that isn’t kept',
+      only(meta('s'), '5'),
+      '{app="shop"} | keep m',
+      '{app="shop"} «| s="5" »| keep m',
+    ],
+    [
+      'dropped before it is there',
+      only(json('s'), '5'),
+      '{app="shop"} | drop s',
+      '{app="shop"} | drop s« | json | s="5"»',
+    ],
+    [
+      'parser there, after an earlier keep',
+      only(json('s'), '5'),
+      '{app="shop"} | keep m | json',
+      '{app="shop"} | keep m | json« | s="5"»',
+    ],
+    [
+      'named by a parser and dropped',
+      only(json('s'), '5'),
+      '{app="shop"} | json s="s" | drop s',
+      '{app="shop"} | json s="s" «| s="5" »| drop s',
+    ],
+    [
+      'named again after that',
+      only(inQuery('s'), '5'),
+      '{app="shop"} | json | drop s | json s="t"',
+      '{app="shop"} | json | drop s | json s="t"« | s="5"»',
+    ],
+    [
+      'dropped, with a parser missing',
+      only(both('s'), '5'),
+      '{app="shop"} | json | drop s',
+      '{app="shop"} | json «| logfmt | s="5" »| drop s',
+    ],
+    [
+      'the same, but others would see the new fields',
+      only(both('s'), '5'),
+      '{app="shop"} | json | drop s | t="1"',
+      'refused: taken-away',
+    ],
+    [
+      'dropped from the line before',
+      only(json('s'), '5'),
+      '{app="shop"} | json | drop s | line_format "{{.m}}"',
+      'refused: taken-away',
+    ],
+    [
+      'a condition after it was dropped',
+      only(json('s'), '5'),
+      '{app="shop"} | json | drop s | s="4"',
+      '{app="shop"} | json «| s="5" »| drop s«»',
+    ],
+    [
+      'a condition on what had the name before',
+      only(inQuery('s'), '5'),
+      '{app="shop"} | json | s="4" | label_format s=t',
+      '{app="shop"} | json | s="4" | label_format s=t« | s="5"»',
+    ],
+    [
+      'two names change places',
+      only(inQuery('s'), '5'),
+      '{app="shop"} | json | label_format s=t,t=s',
+      '{app="shop"} | json | label_format s=t,t=s« | s="5"»',
+    ],
+    [
+      'a range of a label that is dropped',
+      { do: 'range', field: label('port'), bounds: [{ op: '>', value: 80 }] },
+      '{app="shop"} | drop port',
+      '{app="shop"} «| port>80 »| drop port',
+    ],
+
+    // Asked for twice.
+    [
+      'not, in two conditions',
+      not(meta('s'), 'a'),
+      '{app="shop"} | s=~"a|b" | s="a"',
+      '{app="shop"} | s«!=»«"a"»«»',
+    ],
+    [
+      'not, of what both allow',
+      not(meta('s'), 'b'),
+      '{app="shop"} | s=~"a|b" | s=~"b|c|a"',
+      '{app="shop"} | s«=»«"a"» | s=~"b|c|a"',
+    ],
+    [
+      'not, allowed by one of two',
+      not(meta('s'), 'c'),
+      '{app="shop"} | s=~"a|b" | s=~"b|c"',
+      '{app="shop"} | s=~"a|b" | s=~"b|c"',
+    ],
+    [
+      'not the text asked for twice',
+      noText('a'),
+      '{app="shop"} |= "a" |= "a"',
+      '{app="shop"} «!=» "a"«»',
+    ],
+    [
+      'a text asked for and left out',
+      text('a'),
+      '{app="shop"} |= "a" != "a"',
+      '{app="shop"} |= "a"«»',
+    ],
+    [
+      'not, before its parser',
+      not(both('s'), '5'),
+      '{app="shop"} | json | s="5"',
+      '{app="shop"} | json«»« | logfmt | s!="5"»',
+    ],
+    [
+      'not a label asked for after the selector',
+      not(label('app'), 'a'),
+      '{svc="x", app=~"a|b"} | app="a"',
+      '{svc="x", app«!=»«"a"»}«»',
+    ],
+    [
+      'a text of the line before',
+      text('x'),
+      '{app="shop"} |= "x" | json | line_format "{{.m}}"',
+      '{app="shop"} |= "x" | json | line_format "{{.m}}"« |= "x"»',
+    ],
+    [
+      'no text of the changed line',
+      noText('x'),
+      '{app="shop"} |= "x" | decolorize',
+      '{app="shop"} |= "x" | decolorize« != "x"»',
+    ],
+
+    // What isn't a plain value is never taken for one.
+    [
+      'not, beside a variable',
+      not(meta('s'), 'b'),
+      '{app="shop"} | s="$a" or s="b"',
+      '{app="shop"} | s="$a" or s="b"« | s!="b"»',
+    ],
+    [
+      'not, a variable in the selector',
+      not(label('app'), 'web'),
+      '{app="$app"}',
+      '{app="$app"«, app!="web"»}',
+    ],
+    [
+      'only, instead of a variable',
+      only(meta('s'), 'b'),
+      '{app="shop"} | s=~"${a}|b"',
+      '{app="shop"} | s«=»«"b"»',
+    ],
+    [
+      'only the text that a number equals',
+      only(meta('s'), '200'),
+      '{app="shop"} | s==200',
+      '{app="shop"} | s«=»«"200"»',
+    ],
+    [
+      'not, beside a number',
+      not(meta('s'), '200.0'),
+      '{app="shop"} | s=200',
+      '{app="shop"} | s=200« | s!="200.0"»',
+    ],
+    [
+      'only, instead of a value or a range',
+      only(meta('s'), '5'),
+      '{app="shop"} | s="4" or (s>=5 and s<6)',
+      '{app="shop"} | «s="5"»',
+    ],
+    [
+      'a text beside a variable',
+      text('$x'),
+      '{app="shop"} |= "$x"',
+      '{app="shop"} |= "$x"« |= "\\x24x"»',
+    ],
+
+    // In any case.
+    [
+      'any case',
+      { ...only(meta('l'), 'error', 'err'), anyCase: true },
+      '{app="shop"} | l="info"',
+      '{app="shop"} | l«=~»«"(?i)error|err"»',
+    ],
+    [
+      'any case, one',
+      { ...not(meta('l'), 'debug'), anyCase: true },
+      '{app="shop"}',
+      '{app="shop"}« | l!~"(?i)debug"»',
+    ],
+    [
+      'any case, of several',
+      { ...not(meta('l'), 'error'), anyCase: true },
+      '{app="shop"} | l=~"info|ERROR|Error"',
+      '{app="shop"} | l«=»«"info"»',
+    ],
+    [
+      'any case, as it is',
+      { ...only(meta('l'), 'error', 'err'), anyCase: true },
+      '{app="shop"} | l=~"(?i)err|error"',
+      '{app="shop"} | l=~"(?i)err|error"',
+    ],
+    [
+      'turned to what is asked for in any case',
+      { ...not(meta('l'), 'ERROR'), anyCase: true },
+      '{app="shop"} | l=~"(?i)error"',
+      '{app="shop"} | l«!~»«"(?i)ERROR"»',
+    ],
+    [
+      'one spelling of any',
+      not(meta('l'), 'ERR'),
+      '{app="shop"} | l=~"(?i)error|err"',
+      '{app="shop"} | l=~"(?i)error|err"« | l!="ERR"»',
+    ],
+    [
+      'a spelling left out already',
+      not(meta('l'), 'ERR'),
+      '{app="shop"} | l!~"(?i)error|err"',
+      '{app="shop"} | l!~"(?i)error|err"',
+    ],
+
+    // Ranges.
+    [
+      'a range or a value',
+      {
+        do: 'range',
+        field: json('s'),
+        bounds: [
+          { op: '>=', value: 500 },
+          { op: '<', value: 600 },
+        ],
+        or: ['404'],
+      },
+      '{app="shop"}',
+      '{app="shop"}« | json | s="404" or (s>=500 and s<600)»',
+    ],
+    [
+      'the same range or value',
+      { do: 'range', field: json('s'), bounds: [{ op: '>=', value: 500 }], or: ['404', '1'] },
+      '{app="shop"} | json | s=~"404|1" or s>=500',
+      '{app="shop"} | json | s=~"404|1" or s>=500',
+    ],
+    [
+      'two lower ends',
+      {
+        do: 'range',
+        field: meta('s'),
+        bounds: [
+          { op: '>=', value: 5 },
+          { op: '>', value: 4 },
+        ],
+      },
+      '{app="shop"} | s>=1',
+      '{app="shop"} | s>=«5»« | s>4»',
+    ],
+    [
+      'a range, instead of one or a value',
+      { do: 'range', field: meta('s'), bounds: [{ op: '>', value: 5 }] },
+      '{app="shop"} | s="4" or s>=5',
+      '{app="shop"}«»« | s>5»',
+    ],
+
     // Refused.
     ['nothing to select', text('x'), '', 'refused: needs-label'],
     ['nothing to select in {}', text('x'), '{}', 'refused: needs-label'],
@@ -257,19 +576,18 @@ describe('unit:logql-reader edit', () => {
     ['a name nobody can write', only(meta('a.b'), 'x'), '{app="shop"}', 'refused: name'],
     [
       'a negative number',
-      { do: 'range', field: meta('s'), min: { value: -5 } },
+      { do: 'range', field: meta('s'), bounds: [{ op: '>=', value: -5 }] },
       '{app="shop"}',
       'refused: number',
     ],
     [
       'no number',
-      { do: 'range', field: meta('s'), min: { value: '5 or x' } },
+      { do: 'range', field: meta('s'), bounds: [{ op: '>=', value: '5 or x' }] },
       '{app="shop"}',
       'refused: number',
     ],
   ])('%s', (_name, e, before, after) => {
-    // Two changes side by side are one stretch.
-    expect(edit(before, e)).toBe(after.replaceAll('««', '«').replaceAll('»«', ''));
+    expect(edit(before, e)).toBe(tidy(after));
   });
 
   /** Edits the part of `before` between « and ». */
@@ -301,9 +619,12 @@ describe('unit:logql-reader edit', () => {
     expect(remove('{«a!="1"»}')).toBe('{«»}');
   });
 
-  it('takes away the parsers it is told to, if nothing reads them', () => {
-    const gone = (before: string) =>
-      at(before, (a) => ({ do: 'remove', at: a, parsers: ['json'] }));
+  it('takes away the parsers that clicks added, if nothing reads them', () => {
+    const gone = (before: string) => {
+      const from = before.indexOf('«');
+      const own = { text: before.replace(/[«»]/g, ''), added: ['json'] as const };
+      return lit(editQuery(own, { do: 'remove', at: { from, to: before.indexOf('»') - 1 } }));
+    };
     expect(gone('{a="1"} | json | «b="2"»')).toBe('{a="1"}«»');
     expect(gone('{a="1"} | logfmt | json | «b="2"»')).toBe('{a="1"} | logfmt«»');
     expect(gone('{a="1"} | json | «b="2"» | c="3"')).toBe('{a="1"} | json«» | c="3"');
@@ -311,10 +632,75 @@ describe('unit:logql-reader edit', () => {
     expect(gone('{a="1"} | json b="x" | «b="2"»')).toBe('{a="1"} | json b="x"«»');
   });
 
+  it('keeps count of the parsers it added from edit to edit', () => {
+    let q = editQuery('{a="1"}', only(json('s'), '5'));
+    const next = (e: Edit) => {
+      if (!q.ok) throw new Error(q.reason);
+      q = editQuery(q, e);
+      return q.ok ? [q.text, q.added] : q.reason;
+    };
+    expect(next(only(both('p'), 'x'))).toEqual([
+      '{a="1"} | json | s="5" | logfmt | p="x"',
+      ['json', 'logfmt'],
+    ]);
+    expect(next(only(json('s')))).toEqual(['{a="1"} | json | logfmt | p="x"', ['json', 'logfmt']]);
+    expect(next(only(both('p')))).toEqual(['{a="1"}', []]);
+    // One that was there before stays, and so does any in a text that was typed.
+    expect(edit('{a="1"} | json | s="5"', only(json('s')))).toBe('{a="1"} | json«»');
+    const before = editQuery('{a="1"} | json', only(both('s'), '5'));
+    expect(before.ok && before.added).toEqual(['logfmt']);
+    expect(before.ok && lit(editQuery(before, only(both('s'))))).toBe('{a="1"} | json«»');
+    // Before a stage that only takes fields away it isn't needed either; one that reads them needs it.
+    const own = (text: string) => lit(editQuery({ text, added: ['json'] }, only(json('s'))));
+    expect(own('{a="1"} | json | s="5" | drop s')).toBe('{a="1"}«» | drop s');
+    expect(own('{a="1"} | json | s="5" | drop s="1"')).toBe('{a="1"} | json«» | drop s="1"');
+    expect(own('{a="1"} | json | s="5" | line_format "{{.m}}"')).toBe(
+      '{a="1"} | json«» | line_format "{{.m}}"',
+    );
+  });
+
+  it('never leaves a text filter where keep or drop would take it', () => {
+    expect(negate('{a="1"} | keep b «|= "x"»')).toBe('{a="1"} «!= "x" »| keep b«»');
+    expect(remove('{a="1"} | json | drop b «|= "x"» != "y"')).toBe(
+      '{a="1"} | json «!= "y" »| drop b«»',
+    );
+    expect(remove('{a="1"} | drop b | «c="1"» !~ "y" |= "z"')).toBe(
+      '{a="1"} «!~ "y" »| drop b«» |= "z"',
+    );
+    expect(replace('{a="1"} | drop b «|= "x"» != "y"')).toBe('{a="1"} «!= "y" »| drop b«»');
+    expect(remove('{a="1"} | drop b="1" «|= "x"» != "y"')).toBe('{a="1"} | drop b="1"«» != "y"');
+    expect(remove('{a="1"} | keep b | drop c «|= "x"» != "y"')).toBe(
+      '{a="1"} «!= "y" »| keep b | drop c«»',
+    );
+    expect(negate('{a="1"} | label_format b=c «|= "x"»')).toBe(
+      '{a="1"} | label_format b=c «!=» "x"',
+    );
+  });
+
+  it('keeps the line break that ends a comment', () => {
+    expect(remove('{a="1"} # why\n| «b="1"» | c="2"')).toBe('{a="1"} # why\n«»| c="2"');
+    expect(remove('{a="1"} # why\n| «b="1"»')).toBe('{a="1"} # why\n«»');
+    expect(remove('{a="1", # why\n «b="1"», c="2"}')).toBe('{a="1", # why\n «»c="2"}');
+  });
+
+  it('puts a name that begins a stage in brackets when it comes first', () => {
+    expect(remove('{a="1"} | «b="1"» and json="2" and c="3"')).toBe(
+      '{a="1"} | «(»json="2"«)» and c="3"',
+    );
+    expect(remove('{a="1"} | «b="1"» and (json="2")')).toBe('{a="1"} | «»(json="2")');
+  });
+
   it('turns a part into its opposite', () => {
     expect(negate('{a="1", «b="2"»}')).toBe('{a="1", b«!=»"2"}');
     expect(negate('{a="1"} | «b!~"2.*"»')).toBe('{a="1"} | b«=~»"2.*"');
-    expect(negate('{a="1"} | «b >= 5»')).toBe('{a="1"} | b «<» 5');
+    // Lines without the field pass neither, so there is no opposite.
+    expect(negate('{a="1"} | «b >= 5»')).toBe('refused: no-part');
+    expect(negate('{a="1"} | «b = 5»')).toBe('refused: no-part');
+    expect(negate('{a="1"} | «b="$x"»')).toBe('refused: no-part');
+    expect(negate('{a="1"} «|= "$x"»')).toBe('refused: no-part');
+    expect(negate('{a="1"} | «b="1" or b!="2"»')).toBe('refused: no-part');
+    expect(negate('{a="1"} | «b=ip("10.0.0.1")»')).toBe('{a="1"} | b«!=»ip("10.0.0.1")');
+    expect(negate('{a="1"} | «b=~"(?i)x|y"»')).toBe('{a="1"} | b«!~»"(?i)x|y"');
     expect(negate('{a="1"} | «b="1" or b="2"»')).toBe('{a="1"} | «b!~"1|2"»');
     expect(negate('{a="1"} | «b="1" or c="2"»')).toBe('refused: no-part');
     expect(negate('{a="1"} «|~ "x"»')).toBe('{a="1"} «!~» "x"');
@@ -324,9 +710,20 @@ describe('unit:logql-reader edit', () => {
 
   it('gives a part other values', () => {
     expect(replace('{«a!="1"», b="1"}', '2')).toBe('{a!=«"2"», b="1"}');
-    expect(replace('{a="1"} | «b=~"x.*"»', 'x', 'y')).toBe('{a="1"} | b=~«"x|y"»');
-    expect(replace('{a="1"} |= "x" «!~ "y" or "z"»', 'n', 'm')).toBe(
-      '{a="1"} |= "x" «!=» «"n" or "m"»',
+    expect(replace('{a="1"} | «b="x"»', 'x', 'y')).toBe('{a="1"} | b«=~»«"x|y"»');
+    for (const part of [
+      '| «b=~"x.*"»',
+      '| «b>1.5s»',
+      '| «b=ip("10.0.0.1")»',
+      '| «b="$x"»',
+      '«|= ip("10.0.0.1")»',
+      '«|~ "x"»',
+      '«|= "$x"»',
+    ]) {
+      expect([part, replace(`{a="1"} ${part}`, '2')]).toEqual([part, 'refused: no-part']);
+    }
+    expect(replace('{a="1"} |= "x" «!= "y" or "z"»', 'n', 'm')).toBe(
+      '{a="1"} |= "x" != «"n" or "m"»',
     );
     expect(replace('{a="1"} | «b="2"»')).toBe('{a="1"}«»');
   });
@@ -336,7 +733,7 @@ describe('unit:logql-reader edit', () => {
     expect(r).toMatchObject({
       ok: true,
       text: '{app="shop"} |= "slow" | json | s!="200"',
-      parsers: ['json'],
+      added: ['json'],
       splices: [{ from: 0, to: 0 }],
     });
     expect(

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { goodQuery, anyText, NAMES, VALUES } from '../../../test/logqlTexts';
+import { fieldsOf, run, type MadeLine } from '../../../test/logqlMeaning';
+import { anyText, goodQuery, NAMES, smallQuery, VALUES } from '../../../test/logqlTexts';
 import { mulberry32 } from '../../../test/random';
-import { readBox, type KnownFields } from './box';
+import { boxNotice, readBox, type KnownFields } from './box';
 import { chipsOf, type Chip } from './chips';
 import { editQuery, type Edit, type Edited, type FieldRef } from './edit';
 import { readQuery, type Filter, type LogQuery, type Span } from './read';
@@ -23,11 +24,18 @@ function anyEdit(r: Random, text: string): Edit {
   const at: Span = pick(r, [...chipsOf(text), { from: 0, to: 1 }]);
   return pick<() => Edit>(r, [
     () => ({ do: 'only', field, values }),
-    () => ({ do: 'not', field, values }),
-    () => ({ do: 'range', field, min: { value: 5 }, max: { value: '7', open: true } }),
-    () => ({ do: 'range', field, max: { value: 5 } }),
+    () => ({ do: 'not', field, values, anyCase: r() < 0.3 }),
+    () => ({
+      do: 'range',
+      field,
+      bounds: [
+        { op: '>=', value: 5 },
+        { op: '<', value: '7' },
+      ],
+    }),
+    () => ({ do: 'range', field, bounds: [{ op: '<=', value: 5 }], or: values }),
     () => ({ do: 'text', values, not: r() < 0.5 }),
-    () => ({ do: 'remove', at, parsers: ['json'] }),
+    () => ({ do: 'remove', at }),
     () => ({ do: 'negate', at }),
     () => ({ do: 'replace', at, values }),
   ])();
@@ -195,14 +203,14 @@ describe('prop:logql-reader', () => {
       const [chip] = own;
       if (chip === undefined) continue;
       expect(chip.values).toEqual('values' in edit ? edit.values : null);
-      const back = editQuery(e.text, { do: 'remove', at: chip, parsers: e.parsers });
+      const back = editQuery(e, { do: 'remove', at: chip });
       // The label that came first can't be taken away: the database refuses a query without one.
       if (!back.ok) {
         expect(back.reason).toBe('needs-label');
         continue;
       }
       // A part written by hand after them may read what the parsers find, so they stay.
-      if (e.parsers.length > 0 && readQuery(text).stages.at(-1)?.kind === 'hand') continue;
+      if (e.added.length > 0 && readQuery(text).stages.at(-1)?.kind === 'hand') continue;
       done++;
       expect(back.text).toBe(text);
     }
@@ -242,6 +250,182 @@ describe('prop:logql-reader', () => {
       }
     }
     expect(compared).toBeGreaterThan(ROUNDS / 2);
+  });
+
+  /** A line of the shop: a level beside it, and JSON with some of the fields, or plain words. */
+  const madeLine = (r: Random): MadeLine => {
+    const some = (name: string) => (r() < 0.8 ? { [name]: pick(r, ['1', '2', 'x', '5', '']) } : {});
+    const json =
+      r() < 0.85 ? { ...some('status'), ...some('a_b'), ...some('msg'), ...some('level') } : null;
+    return {
+      labels: { svc: 'shop' },
+      metadata: { level: pick(r, ['1', '2', 'x']) },
+      json: json as MadeLine['json'],
+      text: json === null ? pick(r, ['x', '1 5', 'words']) : JSON.stringify(json),
+    };
+  };
+
+  it('a click on a listed value keeps or leaves out just the lines that it was listed for', () => {
+    const r = mulberry32(9);
+    const seen = { only: 0, not: 0, refused: 0 };
+    for (let n = 0; n < 2 * ROUNDS; n++) {
+      const text = smallQuery(r);
+      const q = readQuery(text);
+      const lines = Array.from({ length: 12 }, () => madeLine(r));
+      const listed = lines.flatMap((l) => fieldsOf(q, l)).filter((f) => f.field.source !== 'label');
+      if (listed.length === 0) continue;
+      const { field, value } = pick(r, listed);
+      // A name that metadata has is the metadata's, also after a stage took it away.
+      if (field.source === 'line' && field.name === 'level') continue;
+      const valueIn = (l: MadeLine) =>
+        fieldsOf(q, l).find((f) => f.field.name === field.name)?.value;
+      const asked = chipsOf(q).some((c) => c.field === field.name && !c.not);
+      const mixed = chipsOf(q).some((c) => c.words.includes(' or ') && c.values === null);
+      for (const act of ['only', 'not'] as const) {
+        const e = editQuery(text, { do: act, field, values: [value] });
+        if (!e.ok) {
+          expect(e.reason).toBe('taken-away');
+          seen.refused++;
+          continue;
+        }
+        seen[act]++;
+        const after = readQuery(e.text);
+        for (const l of lines) {
+          const [was, is, has] = [run(q, l).passes, run(after, l).passes, valueIn(l) === value];
+          const about = `${text}\n${act} ${field.source} ${field.name}=${value}\n${e.text}\n${JSON.stringify(l)}`;
+          if (is) expect(`${about}: ${String(has)}`).toBe(`${about}: ${String(act === 'only')}`);
+          else if (was)
+            expect(`${about}: ${String(has)}`).toBe(`${about}: ${String(act === 'not')}`);
+          // Nothing comes back that the query had left out, unless the click takes back what it asked for.
+          if (is && !was && !asked) expect(`${about}: more, ${String(mixed)}`).toBe('');
+        }
+      }
+    }
+    expect(seen.refused).toBeLessThan(seen.only / 4);
+  });
+
+  it('a text asked for or left out is so in the line that shows', () => {
+    const r = mulberry32(10);
+    for (let n = 0; n < ROUNDS; n++) {
+      const text = smallQuery(r);
+      const value = pick(r, ['1', '2', 'x', '5']);
+      const not = r() < 0.5;
+      const e = editQuery(text, { do: 'text', values: [value], not });
+      if (!e.ok) throw new Error(e.reason);
+      const [q, after] = [readQuery(text), readQuery(e.text)];
+      for (let k = 0; k < 8; k++) {
+        const l = madeLine(r);
+        const [was, is] = [run(q, l), run(after, l)];
+        const has = (is.sameLine ? l.text : 'x').includes(value);
+        if (is.passes) expect([text, e.text, l, has]).toEqual([text, e.text, l, !not]);
+        else if (was.passes) expect([text, e.text, l, has]).toEqual([text, e.text, l, not]);
+      }
+    }
+  });
+
+  it('removing or turning over one chip leaves all others as they were', () => {
+    const r = mulberry32(11);
+    let done = 0;
+    for (let n = 0; n < 2 * ROUNDS; n++) {
+      const text = r() < 0.5 ? smallQuery(r) : goodQuery(r);
+      const before = chipsOf(text);
+      const k = Math.floor(r() * before.length);
+      const chip = before[k];
+      const act = pick(r, ['remove', 'negate'] as const);
+      if (chip === undefined) continue;
+      const e = editQuery(text, { do: act, at: chip });
+      expect([text, act, chip.words, e.ok || e.reason === 'needs-label']).toEqual([
+        text,
+        act,
+        chip.words,
+        chip.can.includes(act),
+      ]);
+      if (!e.ok) continue;
+      done++;
+      const words = chipsOf(e.text).map((c) => c.words);
+      const others = before.filter((_, j) => j !== k).map((c) => c.words);
+      const rest = [...words];
+      for (const w of others) {
+        expect([text, e.text, w, rest.includes(w)]).toEqual([text, e.text, w, true]);
+        rest.splice(rest.indexOf(w), 1);
+      }
+      expect([text, e.text, rest.length]).toEqual([text, e.text, act === 'remove' ? 0 : 1]);
+      if (!text.startsWith('{svc="shop"}')) continue;
+      const [q, after] = [readQuery(text), readQuery(e.text)];
+      for (let j = 0; j < 5; j++) {
+        const l = madeLine(r);
+        if (!run(q, l).passes) continue;
+        // What passed all still passes the others, and never the opposite of the one.
+        expect([text, e.text, l, run(after, l).passes]).toEqual([
+          text,
+          e.text,
+          l,
+          act === 'remove',
+        ]);
+      }
+    }
+    expect(done).toBeGreaterThan(ROUNDS / 2);
+  });
+
+  it('every word of a box is in the query, or says why not', () => {
+    const r = mulberry32(12);
+    const known: KnownFields = {
+      complete: true,
+      fields: ['status', 'a_b', 'msg'].map((name) => ({
+        name,
+        source: 'line',
+        parsers: ['json'],
+        type: 'int',
+        lines: 1,
+        values: [],
+      })),
+    };
+    for (let n = 0; n < ROUNDS; n++) {
+      const word = () => {
+        const v = pick(r, ['1', '2', '5']);
+        return pick(r, [
+          v,
+          `-"${v}"`,
+          `status:${v}`,
+          `-status:${v}`,
+          `status:${v},2`,
+          `status:>${v}`,
+          `status:<=${v}`,
+          `msg:${v}`,
+        ]);
+      };
+      const box = Array.from({ length: 1 + Math.floor(r() * 4) }, word).join(' ');
+      const read = readBox(box, known);
+      if (read.kind === 'query') throw new Error(box);
+      const e = editQuery('{svc="shop"}', read.edits);
+      if (!e.ok) throw new Error(`${box}: ${e.reason}`);
+      const good = read.items.filter((i) => boxNotice(i) === null);
+      const lines = Array.from({ length: 10 }, () => madeLine(r));
+      for (const l of lines) {
+        // Values and comparisons of one field are alternatives to each other, comparisons hold together.
+        const own = (name: string) => l.json?.[name];
+        const fits = (field: string): boolean => {
+          const v = own(field);
+          const of = good.filter((i) => 'field' in i && i.field.name === field);
+          const values = of.flatMap((i) => (i.as === 'field' && !i.not ? i.values : []));
+          const out = of.flatMap((i) => (i.as === 'field' && i.not ? i.values : []));
+          const bounds = of.flatMap((i) => (i.as === 'range' ? [i.bound] : []));
+          const inside = bounds.every(({ op, value }) => {
+            if (v === undefined) return false;
+            const [a, b] = [Number.parseFloat(v), Number(value)];
+            return Number.isNaN(a) || (op === '>' ? a > b : a <= b);
+          });
+          const asked =
+            values.length + bounds.length === 0 ||
+            values.includes(v ?? '') ||
+            (bounds.length > 0 && inside);
+          return asked && !out.includes(v ?? '');
+        };
+        const texts = good.every((i) => i.as !== 'text' || l.text.includes(i.text) !== i.not);
+        const want = texts && fits('status') && fits('msg');
+        expect([box, e.text, l, run(readQuery(e.text), l).passes]).toEqual([box, e.text, l, want]);
+      }
+    }
   });
 
   it('reads any box whole, and its edits do what they say or are refused', () => {

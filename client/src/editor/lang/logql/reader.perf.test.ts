@@ -34,6 +34,18 @@ const TEXTS: Readonly<Record<string, string>> = {
   'many values': fill('a:', 'x,'),
   quotes: fill('', '"a" '),
   backslashes: fill('"', '\\'),
+  'open curly brackets after a word': fill('a', '{'),
+  'words in curly brackets': fill('a ', '{x '),
+  'lines of JSON after a word': fill('a\n', '{"k":"v"}\n'),
+  'lines of JSON': fill('', '{"k":"v"}\n'),
+  'one long JSON name': fill('{"', 'a'),
+  'one field over and over': fill('', 'a:1 -a:2 a:>5 '),
+  'many fields over and over': Array.from(
+    { length: 4000 },
+    (_, k) => `name${1 + (k % 199)}_of_a_field:${k}`,
+  ).join(' '),
+  'filters after keep': fill('{app="shop"} | keep a |= "y"', ' != "x"'),
+  'keeps and filters': fill('{app="shop"}', '|keep a|="x"'),
   minuses: fill('', '-'),
   spaces: fill('', ' '),
 };
@@ -42,7 +54,7 @@ const field: FieldRef = { name: 'a', source: 'line', parsers: ['json'] };
 const EDITS: readonly Edit[] = [
   { do: 'only', field, values: ['2'] },
   { do: 'not', field, values: ['2'] },
-  { do: 'range', field, min: { value: 1 } },
+  { do: 'range', field, bounds: [{ op: '>=', value: 1 }] },
   { do: 'text', values: ['x', 'y'], not: true },
   { do: 'only', field: { ...field, source: 'label' }, values: ['2'] },
 ];

@@ -61,7 +61,18 @@ const stage = (r: Random): string =>
     () => `| ${filter(r, 0)}`,
     () => `| ${filter(r, 0)}`,
     () =>
-      `| ${pick(r, ['line_format "{{.a}}"', 'label_format a=b', 'drop a="1"', 'keep a, status="1"', 'decolorize'])}`,
+      `| ${pick(r, [
+        'line_format "{{.a}}"',
+        'label_format a=b',
+        'drop a="1"',
+        'drop a',
+        'drop status, level',
+        'keep a, status',
+        'keep level',
+        'label_format x=status',
+        'keep a, status="1"',
+        'decolorize',
+      ])}`,
   ])();
 
 /** A query that the grammar takes; its selector always has a label with a value. */
@@ -69,6 +80,41 @@ export function goodQuery(r: Random): string {
   const matcher = () => `${pick(r, NAMES)}${pick(r, ['=', '!=', '=~', '!~'])}${text(r)}`;
   const matchers = [`svc${pick(r, SPACES)}=${pick(r, SPACES)}"shop"`, ...many(r, 2, matcher)];
   return `${pick(r, SPACES)}{${pick(r, SPACES)}${matchers.join(pick(r, [',', ', ', ' , ']))}${pick(r, SPACES)}}${many(r, 5, () => stage(r)).join('')}${pick(r, SPACES)}`;
+}
+
+/** A query over the fields of `madeLine`, with few names and values, so that its parts meet each other. */
+export function smallQuery(r: Random): string {
+  const name = () => pick(r, ['status', 'a_b', 'msg', 'level', 'status']);
+  const value = () => pick(r, ['1', '2', 'x', '5']);
+  const condition = () =>
+    pick(r, [
+      () => `${name()}${pick(r, ['=', '!='])}"${value()}"`,
+      () => `${name()}${pick(r, ['=~', '!~'])}"${value()}|${value()}"`,
+      () => `status${pick(r, ['>', '<=', '='])}2`,
+    ])();
+  const one = () =>
+    pick(r, [
+      () => ['| json'],
+      () => ['| json', `| ${condition()}`],
+      () => ['| json', '| json status="a_b"'],
+      () => [],
+    ])();
+  const later = () =>
+    pick(r, [
+      () => `| ${condition()}`,
+      () => `| ${condition()} and ${condition()}`,
+      () => `| ${condition()} or ${condition()}`,
+      () => `| (${condition()} or ${condition()}), ${condition()}`,
+      () => `| ${pick(r, ['drop', 'keep'])} ${name()}`,
+      () => `| ${pick(r, ['drop', 'keep'])} ${name()}, ${name()}="${value()}"`,
+      () =>
+        `| label_format ${pick(r, ['code=status', 'status=a_b', 'status=msg,msg=status', 'level=msg'])}`,
+      () => `${pick(r, ['|=', '!=', '|~', '!~'])} "${value()}"`,
+      () => `${pick(r, ['|=', '!='])} "${value()}"`,
+      () => '| line_format "{{.msg}}"',
+      () => '| json',
+    ])();
+  return ['{svc="shop"}', ...one(), ...many(r, 4, () => later())].join(pick(r, [' ', '\n  ']));
 }
 
 const TOKENS = [

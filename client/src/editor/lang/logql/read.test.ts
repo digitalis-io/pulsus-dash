@@ -13,6 +13,14 @@ const filter = (text: string): Filter | null => {
 };
 
 describe('unit:logql-reader read', () => {
+  it('reads a line filter after the names that a parser takes', () => {
+    expect(parts('{a="b"} | json a, b != "x"')).toEqual([
+      'condition: a="b"',
+      'parser: | json a, b',
+      'line: != "x"',
+    ]);
+  });
+
   it('reads the selector and the stages, each with its place', () => {
     expect(
       parts(
@@ -159,6 +167,15 @@ describe('unit:logql-reader read', () => {
       ['c', false, ['x', 'y']],
     ]);
     expect(units('| a="1" or b="2"')).toEqual([[null, false, null]]);
+    // On one field all the same, but not a list of values.
+    for (const f of [
+      'a="1" or a!="2"',
+      'a="1" or a=~"2"',
+      'a="1" or a="$x"',
+      'a="1" or (a>5 and a<6)',
+    ]) {
+      expect(units(`| ${f}`)).toEqual([['a', false, null]]);
+    }
     expect(units('| a=~"x.*" and b>5')).toEqual([
       ['a', false, null],
       ['b', false, null],

@@ -128,6 +128,9 @@ describe('unit:logql-reader literals', () => {
     // A bracket first in a class is one of its characters, unlike in the browser's patterns.
     expect(matchesEmpty('[]a]')).toBe(false);
     expect(matchesEmpty('[^]a]*')).toBe(true);
+    // A question mark after a quantifier only makes it lazy.
+    expect(['.+?', 'a{1,2}?', '(a+?)'].map(matchesEmpty)).toEqual([false, false, false]);
+    expect(['a*?', 'a??', 'a{0}?'].map(matchesEmpty)).toEqual([true, true, true]);
     expect(matchesEmpty('(?i)a')).toBe(false);
     expect(matchesEmpty('(?i)a*')).toBe(true);
     expect(matchesEmpty('(?P<x>a*)')).toBe(true);

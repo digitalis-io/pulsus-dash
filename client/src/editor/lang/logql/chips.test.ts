@@ -35,7 +35,11 @@ describe('unit:logql-reader chips', () => {
     ['a==1', 'a is 1'],
     ['a=ip("10.0.0.0/8")', 'a is an address in 10.0.0.0/8'],
     ['a="1" or a="2"', 'a is 1 or 2'],
-    ['a="1" or b="2"', 'several conditions, joined by “or”'],
+    ['a="1" or b="2"', 'a is 1 or b is 2'],
+    ['a="1" or (a>=5 and a<6)', 'a is 1 or a at least 5 and a below 6'],
+    ['a="1" or b="2" or c="3" or d="4" or e="5"', 'several conditions, joined by “or”'],
+    ['a=~"(?i)error|err"', 'a is error or err, in any case'],
+    ['a="$x"', 'a is $x'],
   ])('says %s', (filter, want) => {
     expect(words(`{x="y"} | ${filter}`)).toEqual(['x is y', want]);
   });
@@ -51,6 +55,35 @@ describe('unit:logql-reader chips', () => {
       'has an address in 10.0.0.1',
       'fields by pattern',
     ]);
+  });
+
+  it('offers only what a click can do for certain', () => {
+    const can = (part: string) => chipsOf(`{x="y"} ${part}`)[1]?.can;
+    for (const part of [
+      '| a="1"',
+      '| a=~"1|2"',
+      '| a="1" or a="2"',
+      '| a=~"(?i)x"',
+      '|= "x"',
+      '!= "x" or "y"',
+    ]) {
+      expect([part, can(part)]).toEqual([part, ['remove', 'negate', 'replace']]);
+    }
+    for (const part of ['| a=~"1.*"', '| a=ip("10.0.0.0/8")', '|~ "x"', '|= ip("10.0.0.0/8")']) {
+      expect([part, can(part)]).toEqual([part, ['remove', 'negate']]);
+    }
+    for (const part of [
+      '| a>5',
+      '| a=5',
+      '| a="$x"',
+      '| a="1" or a!="2"',
+      '| a="1" or b="2"',
+      '| a="1" or a>2',
+      '|= "$x"',
+      '|~ "${x}"',
+    ]) {
+      expect([part, can(part)]).toEqual([part, ['remove']]);
+    }
   });
 
   it('gives a query that counts one chip, and an empty one none', () => {
