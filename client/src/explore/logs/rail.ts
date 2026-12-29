@@ -1,0 +1,150 @@
+/**
+ * The fields beside the log lines (SRF-035): which come first, how each is shown, and what the query asks of its values
+ * already. Counts are those of the server's sample; `shownCount` makes them numbers about all lines, rounded, as they are
+ * estimates then.
+ */
+import type { LogField, LogFieldsResult, LogSample } from '../../api/logFields';
+import type { Chip } from '../../editor/lang/logql/chips';
+
+/** Fields in fewer of the lines, or with one value only, are under "More fields". */
+const LEAST_SHARE = 0.2;
+const MOST_FIRST = 12;
+/** A number with more values than this is a range, a text with more has no list. */
+const RANGE_FROM = 12;
+const MANY_FROM = 50;
+
+export type Asked = 'only' | 'not' | null;
+
+export interface RailValue {
+  readonly value: string;
+  /** Lines of the sample; null when none of them has it. */
+  readonly lines: number | null;
+  readonly asked: Asked;
+}
+
+export interface RailField {
+  readonly key: string;
+  readonly field: LogField;
+  /** `level` for the field that holds it, whatever its name. */
+  readonly name: string;
+  readonly isLevel: boolean;
+  /** `many`: nearly each line has its own value, so none are listed. */
+  readonly view: 'values' | 'range' | 'many';
+  readonly values: readonly RailValue[];
+  /** The query asks something of the field. */
+  readonly asked: boolean;
+}
+
+export interface Rail {
+  readonly first: readonly RailField[];
+  readonly more: readonly RailField[];
+}
+
+export const fieldKey = (f: Pick<LogField, 'name' | 'source'>): string => `${f.source} ${f.name}`;
+
+const NUMBERS: ReadonlySet<LogField['type']> = new Set(['int', 'float', 'duration', 'bytes']);
+
+/** What the chips of a field ask of a value. */
+export function askedOf(chips: readonly Chip[], value: string): Asked {
+  for (const c of chips) {
+    if (c.values === null) continue;
+    // A pattern in any case says so in its words only: a level is written in several ways.
+    const has = c.values.some((v) => v === value || (c.anyCase && same(v, value)));
+    if (has) return c.not ? 'not' : 'only';
+  }
+  return null;
+}
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+function viewOf(f: LogField): RailField['view'] {
+  if (NUMBERS.has(f.type) && f.distinct > RANGE_FROM) return 'range';
+  return f.distinct > MANY_FROM || f.values.length === 0 ? 'many' : 'values';
+}
+
+export function railOf(answer: LogFieldsResult, chips: readonly Chip[]): Rail {
+  const { sample, level } = answer;
+  const asked = new Map<string, Chip[]>();
+  for (const c of chips) {
+    if (c.field === null) continue;
+    const list = asked.get(c.field);
+    if (list === undefined) asked.set(c.field, [c]);
+    else list.push(c);
+  }
+  const all = answer.fields.map((field): RailField => {
+    const own = asked.get(field.name) ?? [];
+    const isLevel = level?.field === field.name && level.source === field.source;
+    const listed = field.values.map((v) => ({
+      value: v.value,
+      lines: v.lines,
+      asked: askedOf(own, v.value),
+    }));
+    // What the query leaves out has no lines any more; it is listed all the same, to take it back.
+    const missing = own
+      .flatMap((c) => c.values ?? [])
+      .filter((v, k, them) => them.indexOf(v) === k && !listed.some((l) => same(l.value, v)))
+      .slice(0, 5)
+      .map((value) => ({ value, lines: null, asked: askedOf(own, value) }));
+    return {
+      key: fieldKey(field),
+      field,
+      name: isLevel ? 'level' : field.name,
+      isLevel,
+      view: viewOf(field),
+      values: [...listed, ...missing],
+      asked: own.length > 0,
+    };
+  });
+  const isFirst = (f: RailField) =>
+    f.isLevel ||
+    f.asked ||
+    (f.field.distinct > 1 && f.field.lines >= LEAST_SHARE * Math.max(1, sample.lines));
+  const first = all
+    .filter(isFirst)
+    .sort((a, b) => Number(b.isLevel) - Number(a.isLevel) || Number(b.asked) - Number(a.asked))
+    .slice(0, MOST_FIRST);
+  const there = new Set(first.map((f) => f.key));
+  return { first, more: all.filter((f) => !there.has(f.key)) };
+}
+
+/** The fields with `typed` in their names, those that begin with it first. */
+export function findFields(rail: Rail, typed: string): readonly RailField[] {
+  const t = typed.trim().toLowerCase();
+  const at = (f: RailField) => {
+    const [a, b] = [f.name.toLowerCase().indexOf(t), f.field.name.toLowerCase().indexOf(t)];
+    return a < 0 ? b : b < 0 ? a : Math.min(a, b);
+  };
+  return [...rail.first, ...rail.more]
+    .filter((f) => at(f) >= 0)
+    .sort((a, b) => Number(at(a) > 0) - Number(at(b) > 0));
+}
+
+const COUNT = new Intl.NumberFormat('en-GB');
+const PERCENT = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 0 });
+const SHORT = new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 });
+
+export const countText = (n: number): string => COUNT.format(n);
+/** `816`, `7,464`, `48.2k`. */
+export const shortCount = (n: number): string =>
+  n < 10_000 ? COUNT.format(n) : SHORT.format(n).toLowerCase().replace('m', 'M').replace('bn', 'B');
+
+/** Two digits: more would say more than an estimate knows. */
+function rounded(n: number): number {
+  if (n < 10) return Math.max(1, Math.round(n));
+  const unit = 10 ** (Math.floor(Math.log10(n)) - 1);
+  return Math.round(n / unit) * unit;
+}
+
+/** What `lines` of the sample are of all lines: counted, estimated, or only a share when nobody knows how many there are. */
+export function shownCount(
+  lines: number,
+  sample: LogSample,
+): { readonly kind: 'exact' | 'about' | 'share'; readonly text: string } {
+  if (sample.exact) return { kind: 'exact', text: shortCount(lines) };
+  if (sample.total === undefined) {
+    const share = lines / Math.max(1, sample.lines);
+    return { kind: 'share', text: share < 0.01 ? '<1%' : PERCENT.format(share) };
+  }
+  const all = rounded((lines * sample.total) / Math.max(1, sample.lines));
+  return { kind: 'about', text: shortCount(all) };
+}

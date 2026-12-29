@@ -1,0 +1,151 @@
+// unit:log-page rail (SRF-035): the order of the fields, how each is shown, and honest counts.
+import { describe, expect, it } from 'vitest';
+import type { LogField, LogFieldsResult, LogSample } from '../../api/logFields';
+import { chipsOf } from '../../editor/lang/logql/chips';
+import { countText, findFields, railOf, shortCount, shownCount } from './rail';
+
+const sample = (o: Partial<LogSample> = {}): LogSample => ({
+  lines: 1000,
+  total: 48_210,
+  exact: false,
+  reads: 4,
+  missed: 0,
+  partial: 0,
+  ...o,
+});
+const field = (name: string, o: Partial<LogField> = {}): LogField => ({
+  name,
+  source: 'line',
+  parsers: ['json'],
+  type: 'string',
+  lines: 1000,
+  distinct: 2,
+  values: [
+    { value: 'a', lines: 600 },
+    { value: 'b', lines: 400 },
+  ],
+  ...o,
+});
+const answer = (fields: LogField[], o: Partial<LogFieldsResult> = {}): LogFieldsResult => ({
+  sample: sample(),
+  level: { field: 'detected_level', source: 'metadata', parsers: [], lines: 1000 },
+  fields,
+  moreFields: false,
+  ...o,
+});
+const names = (fs: readonly { name: string }[]) => fs.map((f) => f.name);
+
+describe('unit:log-page rail', () => {
+  it('puts the level first, then the useful fields, and the rest under more', () => {
+    const rail = railOf(
+      answer([
+        field('status'),
+        field('rare', { lines: 199 }),
+        field('one', { distinct: 1 }),
+        field('level'),
+        field('detected_level', { source: 'metadata', parsers: [] }),
+      ]),
+      [],
+    );
+    // The level is the field that the server names, not the one that is called so.
+    expect(rail.first.map((f) => [f.name, f.field.name])).toEqual([
+      ['level', 'detected_level'],
+      ['status', 'status'],
+      ['level', 'level'],
+    ]);
+    expect(names(rail.more)).toEqual(['rare', 'one']);
+    expect(rail.first[2]?.isLevel).toBe(false);
+  });
+
+  it('shows at most twelve at first', () => {
+    const rail = railOf(answer(Array.from({ length: 20 }, (_, k) => field(`f${String(k)}`))), []);
+    expect([rail.first.length, rail.more.length]).toEqual([12, 8]);
+  });
+
+  it('numbers with many values are a range, texts with many have no list', () => {
+    const rail = railOf(
+      answer([
+        field('status', { type: 'int', distinct: 12 }),
+        field('took', { type: 'duration', distinct: 13 }),
+        field('id', { distinct: 51 }),
+        field('empty', { values: [] }),
+      ]),
+      [],
+    );
+    expect(rail.first.map((f) => f.view)).toEqual(['values', 'range', 'many', 'many']);
+  });
+
+  it('marks what the query asks, and keeps what it leaves out in the list', () => {
+    const chips = chipsOf(
+      '{app="x"} | detected_level=~"(?i)error|err" | json | one="a" | status!~"b|c" | took>5',
+    );
+    const rail = railOf(
+      answer([
+        field('free'),
+        field('status'),
+        field('one', { distinct: 1 }),
+        field('took', { type: 'int', distinct: 99, min: 1, max: 9 }),
+        field('detected_level', {
+          source: 'metadata',
+          values: [
+            { value: 'ERROR', lines: 5 },
+            { value: 'info', lines: 5 },
+          ],
+        }),
+      ]),
+      chips,
+    );
+    const of = (name: string) => rail.first.find((f) => f.field.name === name);
+    // What is asked of comes before the others, also with one value left.
+    expect(rail.first.map((f) => f.field.name)).toEqual([
+      'detected_level',
+      'status',
+      'one',
+      'took',
+      'free',
+    ]);
+    expect(of('status')?.values).toEqual([
+      { value: 'a', lines: 600, asked: null },
+      { value: 'b', lines: 400, asked: 'not' },
+      { value: 'c', lines: null, asked: 'not' },
+    ]);
+    expect(of('one')?.values[0]?.asked).toBe('only');
+    expect(of('detected_level')?.values).toEqual([
+      { value: 'ERROR', lines: 5, asked: 'only' },
+      { value: 'info', lines: 5, asked: null },
+      { value: 'err', lines: null, asked: 'only' },
+    ]);
+    expect([of('took')?.asked, of('free')?.asked]).toEqual([true, false]);
+  });
+
+  it('finds fields by a part of their name, more fields too', () => {
+    const rail = railOf(
+      answer([
+        field('http_status'),
+        field('status'),
+        field('old_status', { lines: 1 }),
+        field('detected_level', { source: 'metadata' }),
+      ]),
+      [],
+    );
+    expect(names(findFields(rail, ' STATUS '))).toEqual(['status', 'http_status', 'old_status']);
+    expect(findFields(rail, 'detected')[0]?.name).toBe('level');
+    expect(findFields(rail, 'xyz')).toEqual([]);
+  });
+
+  it('says a count only as well as it is known', () => {
+    expect(shownCount(190, sample())).toEqual({ kind: 'about', text: '9,200' });
+    expect(shownCount(1, sample())).toEqual({ kind: 'about', text: '48' });
+    expect(shownCount(1, sample({ total: 1001 }))).toEqual({ kind: 'about', text: '1' });
+    expect(shownCount(700, sample({ total: 133_398 }))).toEqual({ kind: 'about', text: '93k' });
+    expect(shownCount(37, sample({ exact: true, lines: 42, total: 42 }))).toEqual({
+      kind: 'exact',
+      text: '37',
+    });
+    const { total: _, ...unknown } = sample();
+    expect(shownCount(190, unknown)).toEqual({ kind: 'share', text: '19%' });
+    expect(shownCount(2, unknown)).toEqual({ kind: 'share', text: '<1%' });
+    expect([9999, 48_210, 1_500_000].map(shortCount)).toEqual(['9,999', '48.2k', '1.5M']);
+    expect(countText(48_210)).toBe('48,210');
+  });
+});
