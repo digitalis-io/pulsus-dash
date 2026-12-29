@@ -18,6 +18,7 @@ import { PageTitleProvider } from './PageTitle';
 import { Sidebar } from './Sidebar';
 import { readSidebarState, writeSidebarState, type SidebarState } from './sidebarState';
 import { SkipLink } from './SkipLink';
+import { UpdatedHint } from './UpdatedHint';
 import styles from './AppShell.module.css';
 import { cx } from '../kit/cx';
 import { ValueGrabDialog } from '../charts/ValueGrabDialog';
@@ -61,6 +62,7 @@ function ShellBody() {
         <div className={cx(styles['column'])}>
           <Header />
           <EngineModeBanner mode={mode} />
+          <UpdatedHint />
           <main id="main" ref={mainRef} tabIndex={-1} className={cx(styles['main'])}>
             <Outlet />
           </main>

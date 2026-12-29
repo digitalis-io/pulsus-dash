@@ -47,6 +47,20 @@ async function after<T>(p: Promise<T>, ms = 400): Promise<T | 'waits'> {
 }
 
 describe('unit:session-gate', () => {
+  it('passes on the version of every answer, whatever its status', async () => {
+    const heard: (string | null)[] = [];
+    const answers = [200, 304, 409].map(
+      (status) =>
+        new Response(null, { status, headers: { 'X-Pulsus-Version': `v${String(status)}` } }),
+    );
+    const g = createSessionGate(
+      { onShut: vi.fn(), onUser: vi.fn(), onVersion: (v) => heard.push(v) },
+      () => Promise.resolve(answers.shift() ?? ok()),
+    );
+    for (let i = 0; i < 4; i++) await g.fetch(get());
+    expect(heard).toEqual(['v200', 'v304', 'v409', null]);
+  });
+
   it('sends the body as text at each attempt, never a stream of a clone', async () => {
     const clone = vi.spyOn(Request.prototype, 'clone');
     const { g, sent } = gate(refused('signed_out'));

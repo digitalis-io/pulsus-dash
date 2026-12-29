@@ -327,6 +327,10 @@ Every API response carries `Content-Type: application/json`, `Cache-Control: no-
 `^[A-Za-z0-9-]{1,64}$` is kept; otherwise the server generates a UUIDv7. The HTTP server uses
 `ReadHeaderTimeout` 10 s, `IdleTimeout` 120 s and `MaxHeaderBytes` 1 MiB.
 
+**`X-Pulsus-Version`** (#423) is the commit of the build, the same as `server.commit` below. Every answer to a caller who is known has it, a 403 too, so that an
+open page learns that the server was updated ([the client](../client/boards.md#a-board-of-a-newer-server-888)). It is set in `guard.authorise`: the 401 before
+sign-in and the public routes don't have it, nor does a build that doesn't know its commit.
+
 ### Bootstrap
 
 `GET /api/dash/v1/bootstrap` is the client's first call in `VITE_API_MODE=http`:

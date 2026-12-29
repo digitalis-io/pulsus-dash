@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.28-rc · 2026-12-28 |
+| **Version** | 1.29-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -178,6 +178,9 @@ X-Content-Type-Options: nosniff
 Referrer-Policy: strict-origin-when-cross-origin
 Permissions-Policy: camera=(), geolocation=(), microphone=(self), usb=(), payment=(), gamepad=(self)
 ```
+
+An answer to a caller who is known also has `X-Pulsus-Version`, the build's commit (#423). It MUST NOT be sent before sign-in (a 401, a public route), so nobody learns the version
+from outside; who gets it can ask `GET /version` for the same.
 
 #### T18-001 — Strict CSP, verified in CI
 **MUST** — The CSP MUST NOT contain `'unsafe-inline'` or `'unsafe-eval'`. A CI job MUST run the app
@@ -927,6 +930,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.22-rc | 2026-12-21 | #755: T18-020 a secret whose value ends in a credential (the Teams Workflows URL) is sealed without `last4` |
 | 1.27-rc | 2026-12-28 | #60 access tokens part A ([ADR-0093](../adr/0093-access-tokens-for-programs.md)): §4.1 access tokens; §4.8 no pepper for sessions and tokens; the secret detectors know our own prefixes |
 | 1.28-rc | 2026-12-28 | #60 access tokens part B: §4.1 the own password for whatever gives access, or takes an administrator's away |
+| 1.29-rc | 2026-12-28 | #423 part A: T18-002 `X-Pulsus-Version`, only for callers who are known |
 | 1.26-rc | 2026-12-26 | #60 part A ([ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.1 local passwords, the counters of guesses and the refusal of writes from other sites |
 | 1.25-rc | 2026-12-23 | #757: T18-030 the ticket reasons, a closed grammar; a Jira token is bound to its site and account |
 | 1.24-rc | 2026-12-22 | #767: T18-021 what a refusal tells the tenant (one value for both address rules in every API answer, never the destination or a resolved address) |

@@ -11,6 +11,7 @@ import { clearUserKeys, ownStorage, RELOADED_KEY } from '../state/storageKeys';
 import { hasUnsaved, letUnsavedGo, onUnsaved } from '../state/unsaved';
 import { sessionChannel, type SessionChannel } from '../signin/channel';
 import { chunkLoader } from './chunkLoader';
+import { server } from './serverVersion';
 import { coverPage, type PageCover } from './pageCover';
 import styles from './pageCover.module.css';
 
@@ -40,6 +41,7 @@ export const sessionGate = createSessionGate({
   onUser: (user) => {
     ownStorage(user === LOCAL_USER ? null : user);
   },
+  onVersion: server.heard,
 });
 
 const signedIn = (): boolean => {
