@@ -56,6 +56,7 @@ export function ColourField(p: {
             value="value"
             aria-label={tp('colour.scale')}
             className={cx(styles['field'], styles['scale'])}
+            data-token="value"
           >
             <RadioButton className={cx(styles['swatch'])}>
               <span className={cx(styles['ramp'])}>
