@@ -241,10 +241,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     // legend's swatches. It operates those on the board; their colours, those in the editor's
     // preview and the rest here it leaves.
     // Operated by K3.
-    ...ofSeries((n) => [
-      onBoard(`dialog "Edit panel" › button "Colour of ${n}"`),
-      ...coloursOf(n),
-    ]),
+    ...ofSeries((n) => [onBoard(`dialog "Edit panel" › button "Colour of ${n}"`), ...coloursOf(n)]),
     onBoard('dialog "Sort by" › option "As answered"'),
     onBoard('dialog "Unit" › option "Auto"'),
     onBoard('dialog "Visualisation" › option "Line"'),
@@ -367,7 +364,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › radio "Newest first"'),
     onBoard('none › searchbox "Filter lines"'),
     // The same rule (#888): with the colours of the legend's swatches, K2 ran past its timeout.
-    // Operated by K7, by K3 (a copy's) and by K3 (the editor's).
+    // Operated by K7, and by K3 (a copy's and the editor's).
     ...ofSeries((n) => [
       onBoard(`none › button "Colour of ${n}"`),
       onBoard(`none › button "Colour of ${n}" #2`),
