@@ -90,6 +90,28 @@ export function boardSteps(s: Script) {
     await expect(editor.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(2);
   };
 
+  /**
+   * Opens the colours of each of the twelve bucket series from its swatch (`n`: the copy's, ` #2`) and closes
+   * them (#888). A drain enters the state twice for each overlay it opens, 36 times over in K2.
+   */
+  const swatches = async (o: { colours?: boolean; n?: string } = {}): Promise<void> => {
+    for (const le of STUB_BUCKETS) {
+      const name = `Colour of stub_bucket{le="${le}"}`;
+      await s.reach('swatches', `button "${name}"${o.n ?? ''}`);
+      await press('Enter');
+      const picker = page.getByRole('dialog', { name, exact: true });
+      await expect(picker.getByRole('radio').first()).toBeVisible();
+      if (o.colours === true) {
+        // The arrows choose, all the way round; then Automatic, and Undo back to the start.
+        for (let i = 0; i < 8; i++) await press('ArrowRight');
+        await s.on('button "Automatic"');
+        await s.on('button "Undo"');
+      }
+      await press('Escape');
+      await expect(picker).toBeHidden();
+    }
+  };
+
   return {
     async boardList(): Promise<void> {
       await test.step('L23 Board list', async () => {
@@ -788,23 +810,31 @@ export function boardSteps(s: Script) {
         await expect(editor).toBeHidden();
 
         // The renamed panel's tools are new keys.
-        await s.drain('b-3 renamed panel', async () => {
+        const renamed = async (): Promise<void> => {
           await openEditor();
           await s.replaceText('textbox "Title"', 'Edge p99 by region');
           await closeEditor();
-        });
+        };
+        await renamed();
+        await swatches();
+        await s.on('button "Full screen: Edge p99 by region"');
+        await swatches();
+        await s.drain('b-3 renamed panel', renamed);
         // The renamed panel's menu has a Duplicate too: its copy's controls, once.
+        const copied = async (): Promise<void> => {
+          await renamed();
+          await s.menuItem('button "Panel menu: Edge p99 by region"', 1);
+          await expect(
+            page.getByRole('heading', { level: 3, name: 'Edge p99 by region (copy)' }),
+          ).toBeVisible();
+        };
+        await copied();
+        await swatches({ n: ' #2' });
+        await s.on('button "Full screen: Edge p99 by region (copy)"');
+        await swatches();
         await s.drain(
           'b-3 copy of the renamed panel',
-          async () => {
-            await openEditor();
-            await s.replaceText('textbox "Title"', 'Edge p99 by region');
-            await closeEditor();
-            await s.menuItem('button "Panel menu: Edge p99 by region"', 1);
-            await expect(
-              page.getByRole('heading', { level: 3, name: 'Edge p99 by region (copy)' }),
-            ).toBeVisible();
-          },
+          copied,
           0,
           panelNamed('Edge p99 by region (copy)'),
         );
@@ -837,23 +867,6 @@ export function boardSteps(s: Script) {
           await s.on('button "Legend table"');
           await expect(page.getByRole('dialog', { name: /^Legend\. / })).toBeVisible();
         });
-        const each = async (colours: boolean): Promise<void> => {
-          for (const le of STUB_BUCKETS) {
-            const name = `Colour of stub_bucket{le="${le}"}`;
-            await s.reach('legend colours', `button "${name}"`);
-            await press('Enter');
-            const picker = page.getByRole('dialog', { name, exact: true });
-            await expect(picker.getByRole('radio').first()).toBeVisible();
-            if (colours) {
-              // The arrows choose, all the way round; then Automatic, and Undo back to the start.
-              for (let i = 0; i < 8; i++) await press('ArrowRight');
-              await s.on('button "Automatic"');
-              await s.on('button "Undo"');
-            }
-            await press('Escape');
-            await expect(picker).toBeHidden();
-          }
-        };
         await s.goto('/t/demo/board/b-1');
         await s.on('button "Edit board"');
         await showPanel('Request latency');
@@ -865,10 +878,10 @@ export function boardSteps(s: Script) {
         await press('ArrowDown');
         await press('Enter');
         await expect(editor.getByRole('button', { name: 'Line Visualisation' })).toBeVisible();
-        await each(true);
+        await swatches({ colours: true });
         await closeEditor();
         await showPanel('Request latency');
-        await each(false);
+        await swatches();
       });
     },
     async guardAndConflict(): Promise<void> {
