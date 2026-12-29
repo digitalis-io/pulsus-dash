@@ -65,6 +65,8 @@ is 0–10 CSS px in 0.5 steps (default the `chart-line` token); 0 draws no strok
 in screen space, the pattern continuous across columns. `showPoints` `auto` draws points only when the
 drawn mean sample spacing is ≥ 3 × `pointSize` + 4 CSS px; `always` draws them at every sample that is
 not decimated away (a decimated column draws its first, last, min and max); `pointSize` 1–40 (default 5).
+A stroke or a point at the edge of its axis is drawn whole, over the plot's edge; bars end at the plot, and so
+does everything where a pin or a hard limit fixes an axis (#883).
 
 #### T27-002 — Interpolation and missing data
 **MUST** — `interpolation` `linear` joins samples straight; `stepBefore` holds the next value from the

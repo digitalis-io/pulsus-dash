@@ -203,6 +203,8 @@ impl<'a> MixedIn<'a> {
             domain: axis.domain,
             theme: self.theme,
             colouring: &g.colouring,
+            fixed: self.axes.iter().flatten().any(|a| a.manual)
+                || self.models.iter().flatten().any(|m| m.fixed),
         }
     }
 }

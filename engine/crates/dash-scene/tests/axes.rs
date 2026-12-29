@@ -29,16 +29,11 @@ fn chunk(series: &[(u64, &[f64])]) -> dash_wire::Chunk {
 }
 
 fn viewport(extra: &str, series: &[(u64, &[f64])]) -> Viewport {
-    viewport_in(
-        r#","style":{"fill":"auto","stack":null}"#,
-        extra,
-        series,
-    )
+    viewport_in(r#","style":{"fill":"auto","stack":null}"#, extra, series)
 }
 
 fn viewport_in(style: &str, extra: &str, series: &[(u64, &[f64])]) -> Viewport {
-    let json =
-        format!(r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}}{style}{extra}}}"#);
+    let json = format!(r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}}{style}{extra}}}"#);
     let Ok(spec) = VisSpec::from_json(&json) else {
         panic!("spec {extra}")
     };

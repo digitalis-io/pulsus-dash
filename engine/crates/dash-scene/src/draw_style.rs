@@ -140,6 +140,20 @@ pub fn stroke_of(style: &LineStyle) -> Stroke {
     }
 }
 
+/// TS `marksReach`: how far the style's shapes stand out from a value's row, whole CSS px: a dash's or a
+/// step's half width, a dot, a lone sample's disc or a point. 0 for bars, which end at the plot.
+pub fn marks_reach(style: &LineStyle) -> f64 {
+    let stroke = match stroke_of(style) {
+        Stroke::None => 0.0,
+        Stroke::Solid { width } | Stroke::Dash { width, .. } | Stroke::Dot { width } => width,
+    };
+    let point = match (style.draw, style.points) {
+        (DrawStyle::Bars, _) | (DrawStyle::Line, PointsMode::Never) => 0.0,
+        _ => point_size_of(style) / 2.0,
+    };
+    stroke.max(point).ceil()
+}
+
 /// TS `replacesStroke`: the style draws its own shapes instead of the plain line (a dash, dots,
 /// bars, points only, no stroke, or a solid stroke along step or smooth joins, T27-002).
 pub fn replaces_stroke(style: &LineStyle) -> bool {
