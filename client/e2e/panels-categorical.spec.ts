@@ -9,7 +9,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
-import { seriesColourIndex } from '../src/engine/canvas2d/seriesColour.ts';
+import { settleColours } from '../src/vis/settleColours.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
 import { fakeRequests, sec } from './fake.ts';
@@ -515,11 +515,12 @@ test.describe('panels-categorical (fake)', () => {
     await expect(frameIn(p2)).toHaveAttribute('data-frame-ready', 'true');
     const load = await landed(p2, VALUES);
     const bg = await token(page, 'surface-1');
+    const settled = settleColours(
+      Object.entries(keys).map(([version, key]) => ({ key, labels: { version } })),
+    );
     for (const [i, name] of BY_VALUE.entries()) {
-      const want = await token(
-        page,
-        `series-${String(1 + seriesColourIndex({ key: keys[name] ?? '', labels: { version: name } }))}`,
-      );
+      const at = settled.get(keys[name] ?? '') ?? NaN;
+      const want = await token(page, `series-${String(1 + at)}`);
       expect(shadeOf(load[i] ?? [0, 0, 0], want, bg), name).toBe(true);
     }
     // A pointer brush over P1's bars 0–1.

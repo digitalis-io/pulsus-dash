@@ -49,6 +49,7 @@ export function mountFields(vis: Vis, o: MountOpts = {}) {
     return (
       <FieldsSection
         vis={v}
+        title="T"
         cards={cards}
         onCards={setCards}
         fields={fields}

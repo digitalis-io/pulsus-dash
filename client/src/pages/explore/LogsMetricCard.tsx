@@ -14,6 +14,7 @@ import { ExploreAlertsTool, useChartAlerts } from './ExploreAlerts';
 import { metricPlan, metricResult } from '../../explore/logsRun';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useFollowing } from '../../state/followWindow';
+import { coloursOn } from '../../vis/distinctColours';
 import { noDataOf } from '../../vis/noData';
 import { t } from '../../i18n/t';
 import type { InspectOrigin } from '../../inspector/types';
@@ -57,6 +58,7 @@ export function LogsMetricCard({
   const shimmer = useDelayedFlag(fetching && !quiet, SHIMMER_DELAY_MS);
   const plan = useMemo(() => (series === null ? null : metricPlan(series)), [series]);
   const unit = plan?.spec?.unit ?? null;
+  const colours = useMemo(() => (plan?.spec == null ? undefined : coloursOn(plan.spec)), [plan]);
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
       surface: 'explore',
@@ -64,8 +66,9 @@ export function LogsMetricCard({
       title: t('explore.result.title'),
       query: q === '' ? null : { lang: 'logql', text: q },
       unit,
+      ...(colours === undefined ? {} : { colours }),
     }),
-    [q, unit],
+    [q, unit, colours],
   );
   const inspect = useChartInspect(origin);
   // #647: the series as Explore's result (the problem series' keys), the model and its layer.

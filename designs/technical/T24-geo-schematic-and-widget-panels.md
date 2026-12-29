@@ -822,7 +822,7 @@ no place. `geoFrame.shown` holds the indices of the `shown` rows.
 - **Final pass** over every legend label: T22-004's disambiguation (the shortest key set,
   ` · k="v"` / ` · k absent`); a label still shared gets ` (n)`, n from 1 in key order, skipping
   labels in use; the aggregate is never suffixed.
-- **Colour:** `seriesColourIndex` (T22-004) when `groupBy` is null, else j mod 8
+- **Colour:** settled among the groups (T22-004) when `groupBy` is null, else j mod 8
   ([T21-003](T21-time-and-distribution-panels.md#t21-003--encoded-twice)).
 - **One group** → the `solid` pattern and no legend. **Several:** j ≤ 6 → `CATEGORY_PATTERNS[j]`;
   j ≥ 7 → one aggregate **other (n)** (`OTHER_PATTERN`, `category-other`, `members` = the ids).

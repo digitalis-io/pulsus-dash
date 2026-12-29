@@ -99,7 +99,12 @@ export function hoverRows(
         const value = s.values[i] ?? NaN;
         if (!Number.isFinite(value)) continue;
         const name = s.labels[pick.categoryLabel] ?? seriesName(s.labels);
-        rows.push({ key: s.key, name, colourIndex: seriesColourIndex(s), value });
+        rows.push({
+          key: s.key,
+          name,
+          colourIndex: (pick.colourOf ?? seriesColourIndex)(s),
+          value,
+        });
       }
       break;
     case 'heatmap': {

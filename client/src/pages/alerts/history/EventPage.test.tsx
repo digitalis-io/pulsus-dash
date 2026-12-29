@@ -742,6 +742,21 @@ describe('the chart', () => {
     });
   });
 
+  it('tells its series apart by colour (ADR-0095)', async () => {
+    const s = await open([one(40, { end: ago(30), endedBy: 'resolved' })], (e) => {
+      e.series = (p) => {
+        const [first] = p.series;
+        if (first === undefined) return {};
+        const keys = ['11', '21', '32'].map((k) => k.padStart(16, '0'));
+        return { series: keys.map((key) => ({ ...first, key, labels: { pod: key } })) };
+      };
+    });
+    await region('Chart');
+    await waitFor(() => {
+      expect(spec(s)).toMatchObject({ seriesStyle: { [`${'0'.repeat(14)}21`]: { colour: 3 } } });
+    });
+  });
+
   const markers = (s: Awaited<ReturnType<typeof open>>) =>
     (s.engine.frames.at(-1)?.last('setEvents')?.[0] ?? []) as { atMs: number; title: string }[];
 

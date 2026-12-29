@@ -388,7 +388,10 @@ export function withFields(
 /** The fields of the line `v` as the matchers read them, before any display name of its configuration. */
 export function seriesInfosOf(v: FrameView, sources?: FieldSources): readonly FieldInfo[] {
   const shown = v.held ?? v.result;
-  return lineFieldInfos(originOf.get(shown) ?? shown, v.legendFormat, sources ?? UNRATED);
+  const infos = lineFieldInfos(originOf.get(shown) ?? shown, v.legendFormat, sources ?? UNRATED);
+  if (v.held === undefined || v.result.kind !== 'series') return infos;
+  const inside = new Set(v.result.series.map((s) => s.key));
+  return infos.map((f) => (inside.has(f.key) ? f : { ...f, beyond: true }));
 }
 
 /**
@@ -402,5 +405,5 @@ export function fieldInfosOf(v: PanelView, sources?: FieldSources): readonly Fie
     return tileFieldInfos(v.model.all, from);
   if (v.kind !== 'frame') return null;
   if (v.stat !== undefined) return tileFieldInfos(v.stat.all, from);
-  return v.vis === 'line' ? lineFieldInfos(v.held ?? v.result, v.legendFormat, from) : null;
+  return v.vis === 'line' ? seriesInfosOf(v, from) : null;
 }

@@ -41,6 +41,7 @@ import { locationOf, renderApp, type RenderAppOptions } from '../../test/renderA
 import { seedWith } from '../../test/seeds';
 import { fromRange } from '../../vis/autovis';
 import { framePlan } from '../../vis/framePlan';
+import { withDistinctTiles } from '../../vis/distinctColours';
 import { statPlan } from '../../vis/stat';
 import { GAP } from '../../boards/layout';
 import { panelUnits } from '../../vis/units';
@@ -1075,7 +1076,8 @@ function frameDataOf(r: RangeResult, vis: VisKind): FrameData {
       ],
     };
     const opts = { title: '', unit: units.value, options: undefined, thresholds };
-    return statPlan(result, { ...opts, legendFormat: null, base: null }).data;
+    const { data, all } = statPlan(result, { ...opts, legendFormat: null, base: null });
+    return { ...data, tiles: withDistinctTiles(data.tiles, all, 'Request rate') };
   }
   const plan = framePlan(vis, fromRange(r), {
     isolatedKey: null,

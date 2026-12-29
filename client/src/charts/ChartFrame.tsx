@@ -77,8 +77,9 @@ import { BarsNote, BarsNoteContext, useBarsNote, useReportBars } from './barsNot
 import { View3dSlotContext, type View3dEntry } from './view3dSlot';
 import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
-import { FOLLOW_HOLD_MS } from '../engine/controller/morph';
+import { FOLLOW_HOLD_MS, sameKeys } from '../engine/controller/morph';
 import { ChartEngineContext } from '../engine/index';
+import { sameButSeries } from '../engine/specSeries';
 import { formatTime, unitLabel } from '../i18n/format';
 import { t } from '../i18n/t';
 import { BeforeDrawContext } from './beforeDraw';
@@ -841,6 +842,8 @@ function ChartFrameBody({
   const sentRef = useRef<ResolvedWindow | null>(null);
   /** The data the frame has, and whether a follow was sent that its answer has not reached yet. */
   const shownRef = useRef<FrameData | null>(null);
+  /** The spec the frame has. */
+  const specRef = useRef<VisSpec | null>(null);
   const followRef = useRef(false);
   /** A refresh's window not sent yet: it goes with its answer (ADR-0055). */
   const pendingRef = useRef<PendingRefresh | null>(null);
@@ -1237,6 +1240,7 @@ function ChartFrameBody({
     ];
     const l = latest.current;
     frame.setSpec(l.engineSpec);
+    specRef.current = l.engineSpec;
     frame.setData(l.frameData);
     shownRef.current = l.frameData;
     followRef.current = false;
@@ -1330,6 +1334,14 @@ function ChartFrameBody({
     view3dMode,
   ]);
 
+  /** Gives the frame the latest spec, once. */
+  const showSpec = useCallback(() => {
+    const frame = frameRef.current;
+    const next = latest.current.engineSpec;
+    if (frame === null || specRef.current === next) return;
+    specRef.current = next;
+    frame.setSpec(next);
+  }, []);
   useEffect(() => {
     // A kind change on a kept frame clears its canvas (the engine), so it is not drawn.
     if (kindRef.current !== engineSpec.kind) {
@@ -1337,8 +1349,9 @@ function ChartFrameBody({
       setDrawn(false);
     }
     kindRef.current = engineSpec.kind;
-    frameRef.current?.setSpec(engineSpec);
-  }, [engineSpec]);
+    // What it says of single series goes with their data (`showData`), or below once none is held back.
+    if (specRef.current === null || !sameButSeries(specRef.current, engineSpec)) showSpec();
+  }, [engineSpec, showSpec]);
   /** Stops the pending refresh's hold timer. */
   const clearHold = useCallback(() => {
     if (holdRef.current !== null) window.clearTimeout(holdRef.current);
@@ -1370,9 +1383,10 @@ function ChartFrameBody({
     }
     followRef.current = false;
     shownRef.current = l.frameData;
+    showSpec();
     frame.setData(l.frameData);
     setHeld({ fromMs: l.fromMs, toMs: l.toMs, epoch: l.refreshEpoch, stale: l.stale });
-  }, [clearHold]);
+  }, [clearHold, showSpec]);
   /**
    * The pending refresh waits for its answer (ADR-0055): while it loads, up to
    * `REFRESH_LOAD_HOLD_MS`; with nothing loading, `FOLLOW_HOLD_MS`. Then its window goes alone:
@@ -1494,6 +1508,16 @@ function ChartFrameBody({
     clearHold,
     takeWindow,
   ]);
+  useEffect(() => {
+    // After the data's effect, which holds a follow's answer back: with it only where it has other series than are
+    // shown. With the same ones, as when a person picks a colour, the spec goes at once.
+    const shown = shownRef.current;
+    const others =
+      frameData.kind === 'series' &&
+      shown?.kind === 'series' &&
+      !sameKeys(frameData.series, shown.series);
+    if (!followRef.current || !others) showSpec();
+  }, [engineSpec, frameData, showSpec]);
   useEffect(() => {
     frameRef.current?.setTheme(theme);
   }, [theme]);

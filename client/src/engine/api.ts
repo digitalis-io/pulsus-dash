@@ -251,7 +251,10 @@ export interface SeriesStyle {
   /** `hidden` draws on the left scale; absent = `left`. */
   readonly axis?: 'left' | 'right' | 'hidden';
   readonly own?: LineStyle;
-  /** 0..7: a colour of its own (T28-004), before its level's and its key's; it makes no style of its own. */
+  /**
+   * 0..7: the colour it is drawn in, before its level's and its key's: one of its own (T28-004), or the one it took
+   * where another series has its usual one (ADR-0095). It makes no style of its own.
+   */
   readonly colour?: number;
 }
 
@@ -684,6 +687,8 @@ export type VisSpec =
       readonly categoryLabel: string;
       /** Bottom-to-top stack order only; colour is per series. */
       readonly categoryOrder: readonly string[];
+      /** 0..7 by key: the series that took another colour than their usual one (ADR-0095); absent = none. */
+      readonly colours?: Readonly<Record<string, number>>;
       /** The values are counts of log lines: merged steps add up. Absent: the highest stays (#849). */
       readonly counts?: true;
       /**

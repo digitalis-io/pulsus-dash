@@ -158,10 +158,11 @@ in a stat's defaults. `COLOUR_TOKENS` are all of them, `tokensOf(kind)` those th
 | Where | How it gets there |
 |---|---|
 | A line | `applyLine` writes `seriesStyle[key].colour` on the seam, never into the data, so a change uploads no samples; a configuration of colours alone writes nothing else, no unit, format or side ([ADR-0094](../../designs/adr/0094-a-series-own-colour-is-on-the-seam.md)). It makes no style group, no second axis and no shape of a swatch |
-| Everything that draws or names a line's series | `seriesColourOf(spec, series)` (`engine/canvas2d/seriesColour.ts`): the given colour, else the level's or the key's. Canvas 2D's strokes, fills, points, bars, axis texts and hover rows; `legendRows(result, format, spec)` for the table, list and chips |
+| Everything that draws or names a line's series | `seriesColourOf(spec, series)` (`engine/canvas2d/seriesColour.ts`): the colour on the spec (chosen, or settled where another series has its usual one, [Charts](charts.md#colours-vl-002-vl-006-t01-010-t02-004-t02-005)), else the level's or the key's. Canvas 2D's strokes, fills, points, bars, axis texts and hover rows; `legendRows(result, format, spec)` for the table, list and chips |
 | The GPU engine | `LineSpec.colours` (`SeriesColours`), read once from `seriesStyle`; every mark, right-axis text and hover row, in 2D, in the lanes and for a comparison's layers, asks `colours.of(series)` |
-| Tiles, bars, slices | `shownAs` (`vis/tileFields.ts`) sets `Mark.colourIndex`. A pie's chosen colours are given first, and its other slices choose among those left (`vis/pieColours.ts`) |
-| The Inspector | `InspectOrigin.colours`, by key, for the accent of a point or a value; a mark carries its own |
+| Tiles, bars, slices | `shownAs` (`vis/tileFields.ts`) sets `Mark.colourIndex`. The chosen colours are given first, and the other marks settle among those left (`withDistinct`, `vis/distinctColours.ts`) |
+| The Inspector | `InspectOrigin.colours` (`drawnColours`), by key, for the accent of a point or a value; a mark carries its own |
+| The picker | `resolveFields`: only what the fields choose. A settled colour is Automatic there, and is never stored |
 
 **A state always wins**, `ok` included. With thresholds every value has a state, so a tile or bar never shows its own colour. `colourNote(vis)` is the sentence
 that the editor and the legend's picker show then; there is one for a line coloured by value, and one for a stat with colour None, where only the trend has

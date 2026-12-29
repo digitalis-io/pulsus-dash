@@ -45,18 +45,24 @@ export function levelColourIndex(labels: Readonly<Record<string, string>>): numb
 }
 
 /**
- * The colour index of series `s` of `spec`: the one a person gave it (`SeriesStyle.colour`, T28-004), before its
- * level's and its key's. The one reader for all that draws or names a series of a time chart.
+ * The colour index of series `s` of `spec`: the one on the spec, which a person gave it (T28-004) or which it took
+ * where its usual one was taken (`settleColours`), before its level's and its key's. The one reader for all that
+ * draws or names a series of a time chart.
  */
 export function seriesColourOf(
   spec: VisSpec,
   s: { readonly key: string; readonly labels: Readonly<Record<string, string>> },
 ): number {
-  const given = spec.kind === 'line' ? spec.seriesStyle?.[s.key]?.colour : undefined;
+  const given =
+    spec.kind === 'line'
+      ? spec.seriesStyle?.[s.key]?.colour
+      : spec.kind === 'bars'
+        ? spec.colours?.[s.key]
+        : undefined;
   return given ?? seriesColourIndex(s);
 }
 
-/** 0..7: the series-N token index of the series; the one its panel gave it (a pie's part, a chosen one) first. */
+/** 0..7: the series-N token index of the series; the one it was given (chosen, or settled in its chart) first. */
 export function seriesColourIndex(s: {
   readonly key: string;
   readonly labels: Readonly<Record<string, string>>;

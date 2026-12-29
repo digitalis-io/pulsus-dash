@@ -65,7 +65,7 @@ export interface Mark {
   readonly state: State | null;
   readonly baseline: number | null;
   readonly anomaly: number | null;
-  /** 0..7: the series colour its panel gave it (a pie's parts, T22-004); absent: its key's own. */
+  /** 0..7: its colour, where that isn't its usual one: chosen, or settled among the marks (T22-004); absent: that. */
   readonly colourIndex?: number;
 }
 

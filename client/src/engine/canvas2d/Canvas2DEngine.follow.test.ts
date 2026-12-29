@@ -149,6 +149,33 @@ describe('refresh follow, Canvas 2D', () => {
     expect(win(h)).toEqual(WF);
   });
 
+  it('a spec that only moves colours keeps the hover, drawn in the new one; another drops it', () => {
+    const h = start();
+    const plot = h.a11y.at(-1)?.plot ?? { x: NaN, y: NaN, width: NaN, height: NaN };
+    pointer(h.canvas, 'pointermove', plot.x + plot.width / 2, plot.y + plot.height / 2);
+    h.flush();
+    expect(h.hover.at(-1)?.rows.map((r) => r.colourIndex)).toEqual([1]);
+    const line = { kind: 'line', title: 'T', unit: { kind: 'none' } } as const;
+    const recoloured: VisSpec = { ...line, seriesStyle: { [K]: { colour: 4 } } };
+    // With the data of a refresh, as a chart sends it.
+    h.frame.setTimeWindow(WF, 'follow');
+    h.frame.setSpec(recoloured);
+    h.frame.setData(flat(10));
+    h.flush();
+    expect(h.hover).not.toContain(null);
+    expect(h.hover.at(-1)?.rows.map((r) => r.colourIndex)).toEqual([4]);
+    // The glide still waits for the pointer, and runs once it is gone.
+    pointer(h.canvas, 'pointerleave', -10, -10);
+    h.flush();
+    h.advance(FOLLOW_MS / 2);
+    h.flush();
+    expect(between(win(h))).toBe(true);
+    pointer(h.canvas, 'pointermove', plot.x + plot.width / 2, plot.y + plot.height / 2);
+    h.flush();
+    h.frame.setSpec({ ...recoloured, title: 'Other' });
+    expect(h.hover.at(-1)).toBeNull();
+  });
+
   it('follow eases the value axis', () => {
     const h = start();
     const before = h.a11y.at(-1)?.valueAxis?.max ?? NaN;

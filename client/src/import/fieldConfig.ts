@@ -24,6 +24,7 @@ import { at as path, flag, isRec, line, list, number, own, rec, text, type Rec }
 import { changesValues, isStyle, ownStyle, settle, type Styled } from './lineStyle';
 import {
   cutOverrides,
+  apartColours,
   fixedColourOf,
   joinColours,
   mayMeet,
@@ -542,16 +543,24 @@ export function importFieldConfig(
     colouring,
   );
   // One line of series has one kind of name; a tile's can be shorter than its labels.
-  const joined = joinColours(got.reads, isLine || colouring.named);
-  const base = got.all ? joined.slice(0, 1) : [];
   // A stat's one colour is a default, and takes no room.
-  const free = base.length > 0 && kindTakes?.defaults.includes('colour') === true;
+  const free = got.all && kindTakes?.defaults.includes('colour') === true;
   const head = (rows ? [] : first).map((override) => ({ override, colours: 0, painted: [] }));
-  const cut = cutOverrides(
-    [...base, ...head, ...joined.slice(base.length)],
-    MAX_FIELD_OVERRIDES,
-    free,
-  );
+  const fitted = (reads: readonly Read[]): ReturnType<typeof cutOverrides> => {
+    const joined = joinColours(reads, isLine || colouring.named);
+    const n = got.all ? 1 : 0;
+    return cutOverrides(
+      [...joined.slice(0, n), ...head, ...joined.slice(n)],
+      MAX_FIELD_OVERRIDES,
+      free,
+    );
+  };
+  let cut = fitted(apartColours(got.reads, kind));
+  // More colours are more overrides: where that leaves something out, the names of one colour of ours share it.
+  if (cut.cut > 0) {
+    const shared = fitted(got.reads);
+    if (shared.cut < cut.cut) cut = shared;
+  }
   const allStay = got.all && cut.first;
   const byValue = mode.startsWith('continuous-');
   if (byValue) say('colourByValue', { mode });

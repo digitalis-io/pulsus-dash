@@ -59,6 +59,39 @@ function point(h: Harness, type: string, x: number, y: number): void {
   h.flush();
 }
 
+describe('unit:distinct-colours, bars over time (ADR-0095)', () => {
+  it('the colours of the spec fill the bars and are in the tooltip’s rows', () => {
+    // The keys ask for 2 and 3.
+    const data = seriesData(
+      one(10, 60_000, () => 10),
+      one(10, 60_000, () => 10, B, 'b'),
+    );
+    const fills = (h: Harness): Set<string> =>
+      new Set(barFills(h.layer(), new Set(seriesPalette.dark)).map((b) => b.fillStyle));
+    const tint = (...of: number[]): Set<string> =>
+      new Set(of.map((i) => seriesPalette.dark[i] ?? ''));
+    const rows = (h: Harness, s: ReturnType<typeof last>): unknown => {
+      point(h, 'pointermove', xOf(s, 5 * 60_000) + 2, yOf(s, 5));
+      return h.hover
+        .at(-1)
+        ?.rows.map((r) => [r.key, r.colourIndex])
+        .sort();
+    };
+    const usual = draw(BARS, data, 600_000, 600);
+    expect(fills(usual.h)).toEqual(tint(2, 3));
+    expect(rows(usual.h, usual.s)).toEqual([
+      [A, 2],
+      [B, 3],
+    ]);
+    const given = draw({ ...BARS, colours: { [B]: 6 } }, data, 600_000, 600);
+    expect(fills(given.h)).toEqual(tint(2, 6));
+    expect(rows(given.h, given.s)).toEqual([
+      [A, 2],
+      [B, 6],
+    ]);
+  });
+});
+
 describe('unit:bars-one-value (#849)', () => {
   it.each([300, 500, 1200].flatMap((w) => [1, 24, 168].map((h) => [w, h] as const)))(
     'a series of 100 is drawn as 100 on %i px over %i h, a bar a step',

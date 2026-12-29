@@ -21,7 +21,7 @@ import {
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { barchartModel, type BarchartModel } from './barchart';
-import { withPartColours } from './pieColours';
+import { withDistinct } from './distinctColours';
 import { categoryCoverage, categoryRows, panelRows, summaryFacts, type PanelRows } from './reduce';
 import { isPlainFormat, markFields, type PlanFields } from './tileFields';
 import type { Thresholds } from './thresholds';
@@ -61,7 +61,7 @@ export function pieGuard(all: readonly Mark[]): PieGuard {
 export interface PieModel {
   /** The title is set per call. */
   readonly spec: PieSpec;
-  /** Every part, sorted (`categoryRows`), with its colour among them (`withPartColours`). */
+  /** Every part, sorted (`categoryRows`), with its colour among them (`withDistinct`). */
   readonly all: readonly CategoryRow[];
   readonly label: string | null;
   readonly duplicates: number;
@@ -130,7 +130,7 @@ export function piePlan(
   const f = markFields(c.rows, o.fields, o.unit);
   // The chosen colours first (T28-004): the other slices take theirs of what is left. A new name changes neither
   // the order nor a colour (T28-006).
-  const all = withPartColours(f === null ? c.rows : c.rows.map(f.shown));
+  const all = withDistinct(f === null ? c.rows : c.rows.map(f.shown));
   // `other (n)` and the total are no fields: they take what is set for all slices.
   const d = o.fields?.vis.fields?.defaults;
   const rest: FieldFormat = {

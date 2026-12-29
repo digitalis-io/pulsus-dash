@@ -22,6 +22,7 @@ import {
 } from '../engine/canvas2d/gaugeLayout';
 import type { Measure } from '../engine/canvas2d/text';
 import { space } from '../styles/tokens';
+import { withDistinct } from './distinctColours';
 import type { ExploreResult } from './autovis';
 import {
   capMarks,
@@ -171,7 +172,7 @@ export function bargaugeModel(
   );
   const rows = scales === undefined ? c.rows : judgedOnly(c.rows, scales);
   const sorted = b.sort === 'worst' ? sortWorst(rows) : rows;
-  const all = f === null ? sorted : sorted.map(f.shown);
+  const all = withDistinct(f === null ? sorted : sorted.map(f.shown));
   const shared = all.filter((r) => scales?.[r.key] === undefined);
   const spec: BargaugeSpec = {
     kind: 'bargauge',

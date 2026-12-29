@@ -19,6 +19,10 @@ export const panel = (page: Page, title: string): Locator =>
 export interface Answer {
   names: readonly string[];
   scale: number;
+  /** The key of the series `i`; absent: its number. */
+  keyOf?: (i: number) => string;
+  /** The series come last to first. */
+  turned?: boolean;
 }
 
 interface RangeBody {
@@ -37,13 +41,14 @@ export async function answerWith(page: Page, now: (query: string) => Answer): Pr
     const end = Math.ceil(b.to / step) * step;
     const timestamps: number[] = [];
     for (let t = start; t <= end; t += step) timestamps.push(t);
-    const { names, scale } = now(b.query);
+    const { names, scale, keyOf, turned } = now(b.query);
     const frames = names.map((pod, i) => ({
-      key: (i + 1).toString(16).padStart(16, '0'),
+      key: keyOf?.(i) ?? (i + 1).toString(16).padStart(16, '0'),
       labels: { pod },
       timestamps,
       values: timestamps.map((t) => scale * (10 + 3 * i + 2 * Math.sin(t / 7e5 + i))),
     }));
+    if (turned === true) frames.reverse();
     await route.fulfill({
       json: {
         planned: {

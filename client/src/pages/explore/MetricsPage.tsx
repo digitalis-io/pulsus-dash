@@ -63,7 +63,8 @@ import { useTimeContext } from '../../state/useTimeContext';
 import { autoVis, chooseVis, EXPLORE_VIS, type VisParam } from '../../vis/autovis';
 import { barchartModel } from '../../vis/barchart';
 import { piePlan } from '../../vis/pie';
-import { canIsolate, framePlan } from '../../vis/framePlan';
+import { distinctPlan } from '../../vis/distinctColours';
+import { canIsolate } from '../../vis/framePlan';
 import { panelUnits } from '../../vis/units';
 import styles from '../pages.module.css';
 import { ExploreFilters } from './ExploreFilters';
@@ -236,7 +237,7 @@ export function MetricsPage() {
     if (shown === null) return null;
     if (shown.result.kind === 'string') return STRING_PLAN;
     if (vis === null) return null;
-    return framePlan(vis, shown.result, {
+    return distinctPlan(vis, shown.result, {
       isolatedKey,
       title: t('explore.result.title'),
       units: panelUnits(undefined, vis, shown.planned.rateApplied),
@@ -291,9 +292,9 @@ export function MetricsPage() {
   const problem = kind === 'line' ? alertModel?.problemKeys : undefined;
   const rows = useMemo(() => {
     if (shown === null) return [];
-    const parts = pie?.kind === 'pie' ? pie.model.all : [];
+    const parts = pie?.kind === 'pie' ? pie.model.all : (model?.all ?? []);
     return problemRows(seriesRows(shown.result, null, parts), sort, problem);
-  }, [shown, sort, problem, pie]);
+  }, [shown, sort, problem, pie, model]);
   const isolatable = shown !== null && canIsolate(vis, shown.result);
   const onIsolate = useMemo(
     () =>

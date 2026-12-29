@@ -221,6 +221,12 @@ describe('unit:geo-identity', () => {
     '{lat="40.7128", lon="-74.0060", site="b"}',
   ];
 
+  it('marks that ask for one colour are told apart (ADR-0095)', () => {
+    const at = (key: string, cloud_region: string) => inst(key, { cloud_region }, 1);
+    const s = rows([at('a1', 'eu-west-1'), at('b1', 'eu-west-2'), at('c2', 'us-east-1')]);
+    expect(s.groups.map((g) => g.colourIndex)).toEqual([1, 3, 2]);
+  });
+
   it('G: the groups block (k08–k18 → other (11))', () => {
     const s = rows(G(), TH);
     expect(s.groups.map((g) => [g.pattern, g.colourIndex])).toEqual([

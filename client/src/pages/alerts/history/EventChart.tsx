@@ -22,7 +22,7 @@ import { View3dTool } from '../../../panels/View3DButton';
 import { printTimeExpr } from '../../../state/timeExpr';
 import { useTimeContext } from '../../../state/useTimeContext';
 import { LINEAR } from '../../../vis/axes';
-import { framePlan } from '../../../vis/framePlan';
+import { distinctPlan } from '../../../vis/distinctColours';
 import { panelUnits } from '../../../vis/units';
 import { AlertLayer, useUnitFormat } from '../../board/AlertLayer';
 import { PanelNotices } from '../../board/PanelNotices';
@@ -101,7 +101,7 @@ export function EventChart(p: {
     // Only so many series are drawn: this alert's own is always one of them.
     const own = data.series.filter((s) => s.key === e.seriesKey);
     const series = [...own, ...data.series.filter((s) => s.key !== e.seriesKey)];
-    const f = framePlan(
+    const f = distinctPlan(
       'line',
       { kind: 'series', source: 'range', series, stepMs, completeness },
       { isolatedKey: null, title: th('event.chart.of', { rule: e.rule.title }), units },

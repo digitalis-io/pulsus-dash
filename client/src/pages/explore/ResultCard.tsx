@@ -22,6 +22,7 @@ import type { CategoryRow, FrameData, PickEvent, View3dState } from '../../engin
 import type { ExploreAlerts } from '../../alerts/exploreAlerts';
 import type { PanelAlertModel } from '../../alerts/overlays';
 import { ExploreAlertsTool, useChartAlerts } from './ExploreAlerts';
+import { drawnColours } from '../../vis/distinctColours';
 import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import {
   TABLE_ROWS,
@@ -166,6 +167,11 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   // The Inspector's origin (T25 §5): Explore's query is `q`.
   const q = p.q;
   const chartUnit = p.plan?.spec?.unit ?? null;
+  const { plan } = p;
+  const colours = useMemo(
+    () => (plan?.spec == null ? undefined : drawnColours(plan.spec, plan.data)),
+    [plan],
+  );
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
       surface: 'explore',
@@ -173,8 +179,9 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
       title: t('explore.result.title'),
       query: q === '' ? null : { lang: 'promql', text: q },
       unit: chartUnit,
+      ...(colours === undefined ? {} : { colours }),
     }),
-    [q, chartUnit],
+    [q, chartUnit, colours],
   );
   const inspect = useChartInspect(origin);
   const { onInspect, onEmptyClick, onSelect } = inspect;
