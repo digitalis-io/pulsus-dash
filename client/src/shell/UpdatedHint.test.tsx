@@ -9,23 +9,34 @@ it('unit:updated-hint: says so with Reload, once the server is another for two m
   let now = 0;
   const of = serverVersion('old', () => now);
   const onReload = vi.fn();
-  const { container } = render(<UpdatedHint of={of} onReload={onReload} />);
-  expect(container.innerHTML).toBe('');
+  render(<UpdatedHint of={of} onReload={onReload} />);
+  // The region is there first, so that a screen reader hears its text come.
+  const status = screen.getByRole('status');
+  const quiet = (): void => {
+    expect(status.isConnected).toBe(true);
+    expect(status.textContent).toBe('');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(status.closest('[class*="banner"]')).toBeNull();
+  };
+  quiet();
   act(() => {
     of.heard('new');
   });
-  expect(container.innerHTML).toBe('');
+  quiet();
   act(() => {
     now = 120_000;
     of.heard('new');
   });
-  expect(screen.getByRole('status').textContent).toBe('PulsusIX was updated. Reload');
+  expect(screen.getByRole('status')).toBe(status);
+  expect(status.textContent).toBe('PulsusIX was updated.');
+  expect(status.closest('[class*="banner"]')).not.toBeNull();
   // It takes no focus, and is one stop.
   expect(document.activeElement).toBe(document.body);
   const user = userEvent.setup();
   await user.tab();
   const button = screen.getByRole('button', { name: 'Reload' });
   expect(document.activeElement).toBe(button);
+  expect(status.contains(button)).toBe(false);
   expect(onReload).not.toHaveBeenCalled();
   await user.keyboard('{Enter}');
   expect(onReload).toHaveBeenCalledTimes(1);
@@ -34,6 +45,8 @@ it('unit:updated-hint: says so with Reload, once the server is another for two m
   // The servers are back at the page's own.
   act(() => {
     of.heard('old');
+    now = 240_000;
+    of.heard('old');
   });
-  expect(container.innerHTML).toBe('');
+  quiet();
 });

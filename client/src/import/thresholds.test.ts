@@ -166,7 +166,7 @@ describe('thresholds keep the edge', () => {
     }
   });
 
-  it('whole percents of a span: the value itself has the step’s state', () => {
+  it('percent of a span, in tenths: the value itself has the step’s state', () => {
     for (const [min, max] of [
       [0, 1],
       [0, 100],
@@ -174,9 +174,10 @@ describe('thresholds keep the edge', () => {
       [0, 500],
       [-50, 50],
     ] as const) {
-      for (let p = 0; p <= 100; p++) {
-        // As a person writes the number: 0.55, not what a product comes to.
-        const v = Number((min + ((max - min) * p) / 100).toFixed(2));
+      for (let tenths = 0; tenths <= 1000; tenths++) {
+        const p = tenths / 10;
+        // As a person writes the number: 0.999, not what a product comes to.
+        const v = Number((min + ((max - min) * tenths) / 1000).toFixed(3));
         const name = `${String(p)} % of ${String(min)}..${String(max)}`;
         const rising = field(
           [

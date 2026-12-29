@@ -36,7 +36,18 @@ describe('unit:another-version', () => {
   it('its own among them starts it again: servers are updated one after another', () => {
     expect(after(OWN, [0, NEW], [100, OWN], [130, NEW], [240, NEW])).toBe(false);
     expect(after(OWN, [0, NEW], [100, OWN], [130, NEW], [250, NEW])).toBe(true);
-    expect(after(OWN, [0, NEW], [120, NEW], [121, OWN])).toBe(false);
+  });
+
+  it('once said it stays while one server lags, until only its own answer for two minutes', () => {
+    const said = [
+      [0, NEW],
+      [120, NEW],
+    ] as const;
+    expect(after(OWN, ...said, [121, OWN])).toBe(true);
+    expect(after(OWN, ...said, [121, OWN], [200, NEW], [242, OWN])).toBe(true);
+    expect(after(OWN, ...said, [121, OWN], [240, OWN])).toBe(true);
+    // Rolled back.
+    expect(after(OWN, ...said, [121, OWN], [241, OWN])).toBe(false);
   });
 
   it('an answer without one says nothing either way', () => {
@@ -58,11 +69,12 @@ describe('unit:another-version', () => {
     now = 120_000;
     v.heard(NEW);
     expect(v.isOther()).toBe(true);
-    expect(changed).toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledTimes(1);
     stop();
-    changed.mockClear();
+    v.heard(OWN);
+    now = 240_000;
     v.heard(OWN);
     expect(v.isOther()).toBe(false);
-    expect(changed).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 });

@@ -392,6 +392,7 @@ describe('unit:board-newer-values: what is drawn', () => {
       ],
       ['another number', { kind: 'gauge', thresholds, options: { reducer: LATER } }],
       ['another query', { kind: 'stat', thresholds, options: { queryType: LATER } }],
+      ['the panel’s unit', { kind: 'gauge', thresholds, unit: { id: LATER } }],
       [
         'the unit of one tile',
         {
@@ -409,6 +410,20 @@ describe('unit:board-newer-values: what is drawn', () => {
       expect(drawnVis(vis)).not.toHaveProperty('thresholds');
     });
 
+    it('without its thresholds a stat shows no colour of its own either: they went before it', () => {
+      const vis = {
+        kind: 'stat',
+        thresholds,
+        unit: { id: LATER },
+        fields: { defaults: { colour: { mode: 'fixed', token: 'series-3' } } },
+      };
+      expect(drawnVis(vis)).toEqual({
+        kind: 'stat',
+        options: { colourMode: 'none' },
+        fields: { defaults: {} },
+      });
+    });
+
     it('a look that is unknown leaves the states as they are, and a line its thresholds', () => {
       const look = { kind: 'stat', thresholds, options: { graphMode: LATER } };
       expect(drawnVis(look)?.thresholds).toEqual(thresholds);
@@ -418,6 +433,7 @@ describe('unit:board-newer-values: what is drawn', () => {
         fields: { overrides: [{ ...bytes, set: { unit: { id: LATER } } }] },
       };
       expect(drawnVis(line)?.thresholds).toEqual(thresholds);
+      expect(drawnVis({ ...line, unit: { id: LATER } })?.thresholds).toEqual(thresholds);
     });
   });
 

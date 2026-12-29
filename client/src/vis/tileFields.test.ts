@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { FieldConfig, PanelVis, VisOptions } from '../api/types';
+import { drawnBoard } from '../boards/newer';
 import { tileSpec, unjudgedText } from '../engine/canvas2d/gaugeTiles';
 import { fkey, instant } from '../test/categoryFixtures';
 import type { ExploreResult } from './autovis';
@@ -110,6 +111,40 @@ describe('a tile of another unit (T28-003)', () => {
       ['mem', true],
       ['cpu', false],
     ]);
+  });
+
+  it('nor by one whose unit only a later version knows (T11-016)', () => {
+    const drawn = (kind: 'gauge' | 'bullet' | 'bargauge', unit: PanelUnit): PanelVis => {
+      const vis: PanelVis = {
+        kind,
+        unit,
+        thresholds: AT_80,
+        fields: { overrides: [over('mem', { unit: { id: 'bytes' } })] },
+      };
+      const query = { lang: 'promql', text: 'x' } as const;
+      const p = { id: 'a', title: 'T', grid: { x: 0, y: 0, w: 6, h: 6 }, query, vis };
+      return drawnBoard({ title: 'B', panels: [p], sections: [] }).panels[0]?.vis ?? vis;
+    };
+    const few = values({ cpu: 50, mem: 20 });
+    const states = (vis: PanelVis) => {
+      const s: Setup = {
+        ...(vis.unit === undefined ? {} : { unit: vis.unit }),
+        ...(vis.fields === undefined ? {} : { fields: vis.fields }),
+        thresholds: vis.thresholds ?? null,
+      };
+      const p =
+        vis.kind === 'gauge'
+          ? gauge(few, s)
+          : vis.kind === 'bullet'
+            ? bullet(few, s)
+            : bars(few, s);
+      return Object.fromEntries(p.all.map((x) => [x.name, x.state]));
+    };
+    for (const kind of ['gauge', 'bullet', 'bargauge'] as const) {
+      expect(states(drawn(kind, { id: 'percent' })), kind).toEqual({ cpu: 'ok', mem: null });
+      const later = drawn(kind, { id: 'later' } as unknown as PanelUnit);
+      expect(states(later), kind).toEqual({ cpu: null, mem: null });
+    }
   });
 
   it('a panel without thresholds or a target has nothing to miss', () => {
