@@ -8,10 +8,8 @@ import {
   createBrowserRouter,
   createMemoryRouter,
   data,
-  Navigate,
   Outlet,
   replace,
-  useLocation,
   type DataRouter,
   type LoaderFunctionArgs,
   type RouteObject,
@@ -75,16 +73,6 @@ export const sessionQuery = (api: Api) =>
 
 function BootFallback() {
   return <div aria-busy="true" />;
-}
-
-/**
- * An address the query pages had (`explore/…`), kept for good for bookmarks and links on boards. It
- * replaces its own history entry, opened or pushed; a loader's `replace()` would take the entry
- * before a pushed one.
- */
-function Moved({ to }: { to: string }) {
-  const { search, hash } = useLocation();
-  return <Navigate replace to={{ pathname: `../${to}`, search, hash }} />;
 }
 
 /** Shown while a message's link finds its page (#795): somebody was paged, so it says so. */
@@ -251,8 +239,6 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               },
               lazy: () => routeModules.logs().then((m) => ({ Component: m.LogsPage })),
             },
-            { path: 'explore/metrics', element: <Moved to="query/promql" /> },
-            { path: 'explore/logs', element: <Moved to="query/logql" /> },
             // Alerts › Rules and the rule editor (#528 §3.5, ADR-0017): no query text in these URLs
             // (T09); Explore's Create alert hands its query over in navigation state.
             {
