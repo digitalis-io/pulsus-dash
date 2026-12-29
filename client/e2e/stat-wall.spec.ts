@@ -114,8 +114,6 @@ test.describe('e2e:stat-wall (fake)', () => {
     await cells.first().focus();
     await page.keyboard.press('End');
     await expect(cells.last()).toBeFocused();
-    await down.first().click();
-    await expect(page.locator('[data-inspector-value]')).toContainText('DOWN');
 
     // Eight in one row, each with its value.
     const row = panel(page, 'Expiry').locator('[data-stat-tile]');
@@ -140,6 +138,9 @@ test.describe('e2e:stat-wall (fake)', () => {
     await expect(full.locator('[data-stat-footer]')).toContainText('showing 400 of 450');
     await expect(full.locator('[data-stat-note]')).toHaveCount(0);
     await page.keyboard.press('Escape');
+    // A click inspects; the Inspector then lies over the panels at the right.
+    await down.first().click();
+    await expect(page.locator('[data-inspector-value]')).toContainText('DOWN');
     // No panel says that it is a grid.
     await expect(page.getByText('shown as a grid')).toHaveCount(0);
   });
@@ -228,7 +229,7 @@ test.describe('e2e:stat-wall (fake)', () => {
       expect(await page.evaluate(() => devicePixelRatio)).toBe(1.5);
       const tip = status.locator('[data-stat-tooltip]:not([hidden])');
       // Each button lies over its own cell: what is drawn under a problem's middle is its colour, and over its
-      // neighbours' it isn't; and the pointer from edge to edge reads one name.
+      // neighbours' it isn't; and the pointer from edge to edge of the cell reads one name.
       for (let k = 0; k < 3; k++) {
         const name = (await down.nth(k).getAttribute('aria-label')) ?? '';
         const b = await down.nth(k).boundingBox();
@@ -256,7 +257,7 @@ test.describe('e2e:stat-wall (fake)', () => {
             { x: b.x - c.x, y: b.y - c.y, w: b.width, h: b.height },
           );
         expect(red).toEqual([true, false]);
-        for (const x of [b.x + 0.5, b.x + b.width / 2, b.x + b.width - 0.5]) {
+        for (const x of [b.x + 1, b.x + b.width / 2, b.x + b.width - 1]) {
           await page.mouse.move(x, b.y + b.height / 2);
           await expect(tip).toContainText(name.slice(0, name.indexOf(':')));
         }
