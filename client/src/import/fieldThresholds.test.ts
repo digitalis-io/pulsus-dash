@@ -319,6 +319,21 @@ describe('thresholds of a table’s columns', () => {
   });
 });
 
+it('very many overrides are read in little time, and nothing looks healthy for it', async () => {
+  const some = Array.from({ length: 2000 }, (_, i) =>
+    over(`s${String(i)}`, { max: 100 + i, thresholds: share(G, [10, 'red']) }),
+  );
+  const t = performance.now();
+  const m = await made(
+    panel('stat', { min: 0, max: 100, thresholds: abs(G, [80, 'red']) }, ...some),
+  );
+  // Each compared with each would take over 2 s.
+  expect(performance.now() - t).toBeLessThan(1500);
+  expect(m.verdict).toBe('approximated');
+  for (const v of [5, 50, 79]) expect(shown(m.vis, 's1999', v)).toBe('unknown');
+  expect(shown(m.vis, 's1999', 90)).toBe('failing');
+});
+
 interface Field {
   min?: number;
   max?: number;

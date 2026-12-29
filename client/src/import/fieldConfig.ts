@@ -427,7 +427,11 @@ function importOverrides(
       sources.set(its.thresholds, its.steps);
       for (const code of its.codes) here.push(note(code, at));
     } else if (its !== undefined && its.gaps.length > 0)
-      unsaid.push({ match, at: match === null ? -1 : reads.length, gaps: its.gaps });
+      unsaid.push(
+        match === null || its.ofAll === true
+          ? { match: null, at: -1, gaps: its.gaps }
+          : { match, at: reads.length, gaps: its.gaps },
+      );
     // Without a word of them here, the figures have no states there either, or the kind has none.
     if (its?.lost ?? steps !== undefined) values.push('thresholds');
     /** It brings its fields' states back, and has them. */

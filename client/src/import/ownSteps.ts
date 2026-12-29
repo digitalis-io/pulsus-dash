@@ -49,6 +49,8 @@ export interface OwnSteps {
   readonly codes: readonly NoteCode[];
   /** Of thresholds that aren't ours: the values that they may call bad. */
   readonly gaps: readonly Entry[];
+  /** `gaps` are of every field. */
+  readonly ofAll?: true;
   /** Something of them isn't here, which nothing else says. */
   readonly lost: boolean;
 }
@@ -118,6 +120,9 @@ function crossed(props: readonly unknown[]): boolean {
   return min != null && max != null && min >= max;
 }
 
+/** The most overrides of which each is compared with every other. A panel has room for 32. */
+const MAX_COMPARED = 200;
+
 /** What each override of a panel with the defaults `d` says of the thresholds of its fields; undefined: nothing. */
 export function overrideSteps(
   xs: readonly Source[],
@@ -130,6 +135,15 @@ export function overrideSteps(
   // Figures in the text's colour show no state, and a kind without thresholds of a field's own none of these.
   if (FIELD_KIND_PROPS[kind]?.set.includes('thresholds') !== true || colouring.plain === true)
     return xs.map(() => undefined);
+  if (xs.length > MAX_COMPARED) {
+    // Too many to say whose each is: any value may be bad.
+    const first = xs.findIndex((x) => x.match !== 'elsewhere' && has(x.props, 'thresholds'));
+    return xs.map(({ match, props }, i) =>
+      match !== 'elsewhere' && has(props, 'thresholds')
+        ? { steps: [], codes: [], gaps: i === first ? [ANY_STEPS] : [], ofAll: true, lost: true }
+        : undefined,
+    );
+  }
   const mode = text(d, 'color', 'mode');
   const judged = mode === 'thresholds' || (mode === '' && JUDGED.includes(kind));
   const colours: { readonly match: Clear; readonly is: boolean }[] = [];
