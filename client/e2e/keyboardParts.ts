@@ -61,6 +61,24 @@ const onBoard = (k: string): string => `/t/:tenant/board/:uid + ${k}`;
 const ofSeries = (f: (name: string) => string[]): string[] =>
   ['0', '1', '2'].flatMap((n) => f(`stub_metric{series="${n}"}`));
 const COLOURS = ['Blue', 'Ochre', 'Green', 'Magenta', 'Teal', 'Coral', 'Violet', 'Olive'];
+/** The dialog that a swatch opens: its eight colours. */
+const coloursOf = (name: string): string[] =>
+  COLOURS.map((c) => onBoard(`dialog "Colour of ${name}" › radio "${c}"`));
+/** The `le` bounds of the stub's bucket series (plan #64 §3.10). */
+export const STUB_BUCKETS = [
+  '0.005',
+  '0.01',
+  '0.025',
+  '0.05',
+  '0.1',
+  '0.25',
+  '0.5',
+  '1',
+  '2.5',
+  '5',
+  '10',
+  '+Inf',
+];
 
 /**
  * Keys a part's drains treat as done because an earlier part (`SINGLE_TEST_ORDER`) operates them,
@@ -126,7 +144,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › radio "Oldest first" #2'),
     // The redundant-drain rule (#888): the colours that the swatches of the Legend table open.
     // Operated by K3.
-    ...ofSeries((n) => COLOURS.map((c) => onBoard(`dialog "Colour of ${n}" › radio "${c}"`))),
+    ...ofSeries(coloursOf),
   ],
   // Its four b-1 `Open in Query` skips were for L25–L26, which moved to K7 (#130 plan §3.5).
   K4: [
@@ -225,7 +243,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     // Operated by K3.
     ...ofSeries((n) => [
       onBoard(`dialog "Edit panel" › button "Colour of ${n}"`),
-      ...COLOURS.map((c) => onBoard(`dialog "Colour of ${n}" › radio "${c}"`)),
+      ...coloursOf(n),
     ]),
     onBoard('dialog "Sort by" › option "As answered"'),
     onBoard('dialog "Unit" › option "Auto"'),
@@ -355,6 +373,8 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
       onBoard(`none › button "Colour of ${n}" #2`),
       onBoard(`dialog "Edit panel" › button "Colour of ${n}"`),
     ]),
+    // Operated by K6: the colours of twelve series, whose swatches K2 operates in full screen.
+    ...STUB_BUCKETS.flatMap((le) => coloursOf(`stub_bucket{le="${le}"}`)),
   ],
   // K8 drains only the panel editor's Style section, which no other part operates (`DRAIN_OWNED`).
   K8: [],

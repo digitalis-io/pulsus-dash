@@ -7,6 +7,7 @@
 import { expect, test } from '@playwright/test';
 import { enc, ORIGIN } from './helpers.ts';
 import { inspectorSheet } from './keyboardInspector.ts';
+import { STUB_BUCKETS } from './keyboardParts.ts';
 import type { Script } from './keyboardScript.ts';
 import { variablesEditor } from './keyboardVariables.ts';
 
@@ -15,21 +16,6 @@ const B1_PANELS = ['Request rate', 'Error ratio', 'Errors', 'Request latency'];
 const B3_PANELS = ['Edge p99', 'Edge errors', 'Pods'];
 /** b-3's panels whose variables the URL does not set: no request, so no Explore link (plan #64). */
 const UNSET_VARIABLES = new Set(['Edge p99', 'Pods']);
-/** The `le` bounds of the stub's bucket series (plan #64 §3.10). */
-const STUB_BUCKETS = [
-  '0.005',
-  '0.01',
-  '0.025',
-  '0.05',
-  '0.1',
-  '0.25',
-  '0.5',
-  '1',
-  '2.5',
-  '5',
-  '10',
-  '+Inf',
-];
 
 /** The board loops L23–L31, L34 and L35 (#192), one function per step (#130: the keyboard parts call them). */
 export function boardSteps(s: Script) {
