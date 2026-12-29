@@ -670,3 +670,9 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+
+.root[data-compact] .tree {
+  flex: none;
+  order: 3;
+  padding-inline-start: 0;
+}

@@ -648,7 +648,11 @@ function LogsView(): JSX.Element {
             status={
               view.kind === 'ok' || (refused !== null && !byText) ? null : (
                 <>
-                  <QueryStatus view={view} onNarrow={onNarrow} />
+                  <QueryStatus
+                    // A shorter time doesn't help against too many streams.
+                    view={byText && view.kind === 'error' ? { ...view, narrow: false } : view}
+                    onNarrow={onNarrow}
+                  />
                   {fix !== null && (
                     <Button
                       onPress={() => {

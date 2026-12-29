@@ -347,6 +347,7 @@ describe('unit:log-page truth: buttons that work', () => {
     expect(await screen.findByText('That is too much to read at once')).toBeInTheDocument();
     expect(screen.getByText(/Change the part in braces in its text/)).toBeInTheDocument();
     expect(screen.getByText(/resolved 100001 streams/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Narrow the time range' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'shop' })).toBeNull();
   });
 

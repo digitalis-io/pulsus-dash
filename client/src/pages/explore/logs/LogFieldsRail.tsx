@@ -320,6 +320,7 @@ function Field(p: FieldProps): JSX.Element {
                   key={v.value}
                   f={f}
                   v={v}
+                  among={f.values}
                   share={(v.lines ?? 0) / Math.max(1, sample.lines)}
                   count={v.lines === null ? null : shownCount(v.lines, sample)}
                   onPick={pick}
@@ -415,6 +416,7 @@ function Counted(
           key={v.value}
           f={f}
           v={v}
+          among={values}
           old={old && counted !== null}
           share={(v.lines ?? 0) / Math.max(1, all)}
           count={
@@ -435,6 +437,7 @@ function Counted(
 function Value({
   f,
   v,
+  among,
   old = false,
   share,
   count,
@@ -442,6 +445,8 @@ function Value({
 }: {
   readonly f: RailField;
   readonly v: RailValue;
+  /** The values it stands with. */
+  readonly among: readonly RailValue[];
   /** Counted for another query. */
   readonly old?: boolean;
   readonly share: number;
@@ -451,7 +456,10 @@ function Value({
   const words = v.value === '' ? tl('field.empty') : v.value;
   const what = { field: f.name, value: words };
   const asked = v.asked === null ? null : tl(`field.asked.${v.asked}`);
-  const parts = inTwo(words);
+  const parts = inTwo(
+    words,
+    among.map((a) => a.value),
+  );
   return (
     <div
       role="row"

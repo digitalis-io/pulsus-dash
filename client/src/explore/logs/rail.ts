@@ -172,11 +172,34 @@ export function endsOf(text: string, name: string): Ends {
 /** Values from here on are cut in the middle where there is no room: names of pods and files differ at their ends. */
 const LONG = 16;
 const END = 8;
+/** An end that is longer would leave nothing of the beginning. */
+const LONGEST_END = 20;
+/** Of what differs before the end that others have too. */
+const TELLS_APART = 5;
 
-/** A long value in two, the second to stay in sight; null for a short one. */
-export function inTwo(value: string): readonly [string, string] | null {
+/** How many letters two texts have in common at their ends. */
+function commonEnd(a: readonly string[], b: readonly string[]): number {
+  let n = 0;
+  while (n < Math.min(a.length, b.length) && a.at(-1 - n) === b.at(-1 - n)) n++;
+  return n;
+}
+
+/**
+ * A long value in two, the second to stay in sight; null for a short one. Where `others` end the same, as `…-x2k9p:web` and
+ * `…-7bzqd:web` do, the second part begins before that.
+ */
+export function inTwo(
+  value: string,
+  others: readonly string[] = [],
+): readonly [string, string] | null {
   const all = Array.from(value);
-  return all.length <= LONG ? null : [all.slice(0, -END).join(''), all.slice(-END).join('')];
+  if (all.length <= LONG) return null;
+  const same = Math.max(
+    0,
+    ...others.filter((o) => o !== value).map((o) => commonEnd(all, Array.from(o))),
+  );
+  const end = Math.max(END, Math.min(LONGEST_END, same + TELLS_APART));
+  return [all.slice(0, -end).join(''), all.slice(-end).join('')];
 }
 
 /** What `lines` of the sample are of all lines: counted, estimated, or only a share when nobody knows how many there are. */

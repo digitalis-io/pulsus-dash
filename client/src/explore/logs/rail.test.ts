@@ -166,5 +166,8 @@ describe('unit:log-page rail', () => {
       'traefik-agents-7bfbf8f6',
       '6c-x2k9p',
     ]);
+    // The end that others have as well doesn't tell them apart.
+    const pods = ['shop/web-7bfbf8f66c-x2k9p:web', 'shop/web-7bfbf8f66c-7bzqd:web'];
+    expect(pods.map((v) => inTwo(v, pods)?.[1])).toEqual(['x2k9p:web', '7bzqd:web']);
   });
 });
