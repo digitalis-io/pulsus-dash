@@ -479,6 +479,7 @@ type LinkDrift struct {
 	RuleHash      string
 	PanelHash     *string
 	ListedVars    []string
+	EveryVars     []string
 	Refs          []LinkDriftRef
 	ETag          int64
 }

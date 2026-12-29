@@ -302,6 +302,7 @@ describe('a data interval between a rule and its panel (ADR-0092)', () => {
       const d = await api.getAlertRuleLinkDrift(r.uid, b.uid, 'p-1');
       return {
         listed: d.listedVars,
+        every: d.everyVars,
         out: api.resyncAlertRuleLink(r.uid, pinned.rule.etag, b.uid, 'p-1', {
           boardVersion: d.boardVersion ?? 0,
           panelHash: d.panelHash ?? '',
@@ -314,8 +315,14 @@ describe('a data interval between a rule and its panel (ADR-0092)', () => {
       fields: [{ pointer: '/queries/0/text', messageKey: 'rule.resync.var.every' }],
     });
     const yes = await go({ allValue: '.+' }, 'rate(x{pod=~"$pod:.*"}[1m])');
-    expect(yes.listed).toBeUndefined();
+    expect(yes).toMatchObject({ listed: undefined, every: ['pod'] });
     expect((await yes.out).changed).toBe(true);
+    // Another pattern than the rule's (#883).
+    const other = await go({ allValue: 'a.*' }, 'rate(x{pod!~"$pod"}[5m])');
+    expect(other.every).toBeUndefined();
+    expect(await rejection(other.out)).toMatchObject({
+      fields: [{ pointer: '/queries/0/text', messageKey: 'rule.resync.var.every' }],
+    });
   });
 
   it('a re-sync raises an expression’s interval to its inputs’, never lowers it', async () => {

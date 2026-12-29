@@ -156,9 +156,16 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
     const queries = left.queries.map((q) => (q.ref === 'D' ? { ...q, text: 'x{pod!~"$pod"}' } : q));
     expect(refs({ ...left, queries }, { ...d, listedVars: ['pod'] })).toEqual([1]);
     // Where the board's All is the pattern `.+` itself, the panel sends it too.
-    for (const vars of [[], ['job']])
-      expect(refs(all('.+'), to('x{pod=~"$pod:.*"}', 'promql', vars))).toEqual([]);
-    expect(refs(all('.+'), { ...to('{a="1"} |~ "$pod"', 'logql', []) })).toEqual([]);
+    const every = { listedVars: [], everyVars: ['pod'] };
+    expect(refs(all('.+'), { ...to('x{pod=~"$pod:.*"}'), ...every })).toEqual([]);
+    expect(refs(all('.+'), { ...to('{a="1"} |~ "$pod"', 'logql'), ...every })).toEqual([]);
+    // With another pattern, or with no such variable on the board, it sends something else (#883).
+    for (const none of [{}, { everyVars: ['job'] }]) {
+      expect(refs(all('.+'), { ...to('x{pod=~"$pod:.*"}', 'promql', []), ...none })).toEqual([0]);
+      expect(refs(all('.+'), { ...to('x{pod=~"$pod"}', 'promql', []), ...none })).toEqual([]);
+    }
+    // But a query that the re-sync leaves is as it was.
+    expect(refs({ ...left, queries }, d)).toEqual([]);
     // A pattern of its own, and values, mean the same on the panel.
     expect(refs(all('a.*'), to('x{pod!~"$pod"}'))).toEqual([]);
     expect(refs({ ...SPEC, vars: { pod: ['a'] } }, to('x{pod!~"$pod"}'))).toEqual([]);

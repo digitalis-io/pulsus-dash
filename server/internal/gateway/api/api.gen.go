@@ -6342,10 +6342,13 @@ type AlertRuleImportReport struct {
 
 // AlertRuleLinkDrift A link evaluated against its board head (#579, ALR-096): boardVersion is the live head (absent when the board is deleted or missing), panelHash is present when the link is inSync or drifted, refs is the union by ref of the rule's and the panel's closures of the link's refs
 type AlertRuleLinkDrift struct {
-	BoardVersion *int64         `json:"boardVersion,omitempty"`
-	Link         RuleLinkStatus `json:"link"`
+	BoardVersion *int64 `json:"boardVersion,omitempty"`
 
-	// ListedVars The live board's variables whose All is their listed values (allMode, board spec v38; #888); absent: none. A re-sync is refused where a query would use one that the rule binds to every value of the label otherwise than as the whole value of a =~ matcher
+	// EveryVars The live board's variables whose All is the pattern .+ itself; absent: none. Of any other variable, also one that the board has no longer, a re-sync is refused where a query it brings would use one that the rule binds to every value of the label otherwise than as the whole value of a =~ matcher
+	EveryVars *[]string      `json:"everyVars,omitempty"`
+	Link      RuleLinkStatus `json:"link"`
+
+	// ListedVars The live board's variables whose All is their listed values (allMode, board spec v38; #888); absent: none. A re-sync is refused where any query of the rule would use one that the rule binds to every value of the label (varAll .+) otherwise than as the whole value of a =~ matcher
 	ListedVars *[]string `json:"listedVars,omitempty"`
 	PanelHash  *string   `json:"panelHash,omitempty"`
 	Refs       []struct {

@@ -35,6 +35,7 @@ import { ruleYamlDocument } from '../../alerts/ruleYaml';
 import { allPanels } from '../../boards/editorState';
 import { intervalText } from '../../boards/minStep';
 import { panelQueries } from '../../boards/panelQueries';
+import { EVERY_VALUE } from '../../boards/resolveVariables';
 import { isDataPanel } from '../../widgets/spec';
 import { canonicalJson } from '../../boards/spec';
 import type { StubLinkedRule } from './overlays';
@@ -476,10 +477,9 @@ export class StubRules {
     } catch {
       ruleHash = '';
     }
-    const listedVars =
-      head.status === 'live'
-        ? (head.spec.variables ?? []).filter((v) => v.allMode !== undefined).map((v) => v.name)
-        : [];
+    const variables = head.status === 'live' ? (head.spec.variables ?? []) : [];
+    const listedVars = variables.filter((v) => v.allMode !== undefined).map((v) => v.name);
+    const everyVars = variables.filter((v) => v.allValue === EVERY_VALUE).map((v) => v.name);
     const drift: LinkDrift = {
       etag: String(r.etag),
       link: {
@@ -495,6 +495,7 @@ export class StubRules {
       ruleHash,
       ...(ev.panelHash === undefined ? {} : { panelHash: ev.panelHash }),
       ...(listedVars.length === 0 ? {} : { listedVars }),
+      ...(everyVars.length === 0 ? {} : { everyVars }),
       refs: refs.map((ref) => {
         const a = ruleSide.find((q) => q.ref === ref);
         const b = panelSide.find((q) => q.ref === ref);

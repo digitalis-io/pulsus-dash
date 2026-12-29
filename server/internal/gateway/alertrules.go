@@ -298,6 +298,7 @@ type (
 		RuleHash     string             `json:"ruleHash"`
 		PanelHash    *string            `json:"panelHash,omitempty"`
 		ListedVars   []string           `json:"listedVars,omitempty"`
+		EveryVars    []string           `json:"everyVars,omitempty"`
 		Refs         []linkDriftRefJSON `json:"refs"`
 	}
 )

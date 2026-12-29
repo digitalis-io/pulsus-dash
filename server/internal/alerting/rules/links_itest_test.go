@@ -486,10 +486,10 @@ func TestResyncRefusals(t *testing.T) {
 				t.Errorf("unbound variable wrote")
 			}
 
-			// The rule watches every value (.+) of a variable whose All on the board is its listed values: refused
-			// where a query it would have uses the variable otherwise than as the whole value of =~, else
-			// re-synced. Where the board's All is a pattern, panel and rule send the same text.
-			const listed, pattern = "listed", "pattern"
+			// The rule watches every value (.+) of a variable: refused where a query that the re-sync brings uses it
+			// otherwise than as the whole value of =~, unless the board's All is the pattern .+ itself: then
+			// panel and rule send the same text. A query that the re-sync leaves counts for a listed All only.
+			const listed, pattern, other, plain, noAll = "listed", ".+", "a.*", "plain", "noAll"
 			for _, tc := range []struct {
 				name, all, mode, lang, text string
 				refused                     bool
@@ -503,7 +503,13 @@ func TestResyncRefusals(t *testing.T) {
 				{"another pattern", "a.*", listed, "promql", `rate(x{svc!~"$svc"}[1m])`, false},
 				{"the board's pattern, a part", ".+", pattern, "promql", `rate(x{svc=~"$svc:.*"}[1m])`, false},
 				{"the board's pattern, a line filter", ".+", pattern, "logql", `rate({a="1"} |~ "$svc" [1m])`, false},
-				{"no such variable on the board", ".+", "", "promql", `rate(x{svc!~"$svc"}[1m])`, false},
+				{"another pattern on the board", ".+", other, "promql", `rate(x{svc!~"$svc"}[1m])`, true},
+				{"another pattern on the board, whole", ".+", other, "promql", `rate(x{svc=~"$svc"}[1m])`, false},
+				{"the default pattern on the board", ".+", plain, "promql", `rate(x{svc!~"$svc"}[1m])`, true},
+				{"no All on the board", ".+", noAll, "promql", `rate(x{svc="$svc"}[1m])`, true},
+				{"no such variable on the board", ".+", "", "promql", `rate(x{svc!~"$svc"}[1m])`, true},
+				{"no such variable on the board, whole", ".+", "", "promql", `rate(x{svc=~"$svc"}[1m])`, false},
+				{"no such variable, a line filter", ".+", "", "logql", `rate({a="1"} |~ "$svc" [1m])`, true},
 			} {
 				be := e.boardAt(t, e.org, 42)
 				ue := e.linkedRule(t, be, func(m map[string]any) {
@@ -514,11 +520,12 @@ func TestResyncRefusals(t *testing.T) {
 				more := map[string]any{}
 				if tc.mode != "" {
 					v := map[string]any{"name": "svc", "label": "Service", "kind": "custom", "values": []string{"a", "b"},
-						"multi": true, "includeAll": true, "sort": "none"}
-					if tc.mode == listed {
+						"multi": true, "includeAll": tc.mode != noAll, "sort": "none"}
+					switch tc.mode {
+					case listed:
 						v["allMode"] = listed
-					} else {
-						v["allValue"] = ".+"
+					case pattern, other:
+						v["allValue"] = tc.mode
 					}
 					more["variables"] = []any{v}
 				}
@@ -526,6 +533,9 @@ func TestResyncRefusals(t *testing.T) {
 				d := do(t, h, http.MethodGet, linkPath(ue, be, "p-1", "/drift"), nil, "")
 				if got := fmt.Sprint(d.body["listedVars"]); (got == "[svc]") != (tc.mode == listed) {
 					t.Errorf("%s: drift listedVars %s with mode %q", tc.name, got, tc.mode)
+				}
+				if got := fmt.Sprint(d.body["everyVars"]); (got == "[svc]") != (tc.mode == pattern) {
+					t.Errorf("%s: drift everyVars %s with mode %q", tc.name, got, tc.mode)
 				}
 				was := e.writes(t)
 				r := resync(h, ue, be, e.etagOf(t, ue))
@@ -541,6 +551,17 @@ func TestResyncRefusals(t *testing.T) {
 				if e.writes(t) != was {
 					t.Errorf("%s: the refusal wrote", tc.name)
 				}
+			}
+
+			// A query of the rule's own that the re-sync leaves: no board of the link need have its variable.
+			bo := e.boardAt(t, e.org, 42)
+			uo := e.linkedRule(t, bo, func(m map[string]any) {
+				m["vars"], m["varAll"] = map[string]any{"svc": []string{}}, map[string]any{"svc": ".+"}
+				m["queries"] = append(m["queries"].([]any), map[string]any{"ref": "B", "lang": "promql", "text": `x{svc=~"$svc:.*"}`})
+			})
+			e.saveBoard(t, bo, boardJSON(t, "Checkout 43", []any{panelJSON("p-1", "rate(x[1m])")}, nil))
+			if r := resync(h, uo, bo, e.etagOf(t, uo)); r.status != http.StatusOK {
+				t.Errorf("a query that the re-sync leaves: %d %s, want 200", r.status, r.raw)
 			}
 
 			// The panel's A becomes LogQL while the rule's B stays PromQL.

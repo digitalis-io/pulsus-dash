@@ -75,20 +75,24 @@ export function unboundInterval(spec: AlertRuleSpec, drift: LinkDrift): boolean 
 /**
  * The queries of `spec`, a re-synced spec, by index, that use a variable it binds to every value of a label where
  * that watches other series than the panel shows (#888 A3f, the server's `misusesEvery`, which refuses it): not as
- * the whole value of a `=~` matcher. Only of the board's variables whose All is their listed values, as the
- * drift names them: where All is the pattern itself, panel and rule send the same.
+ * the whole value of a `=~` matcher. Not where the board's All is that pattern itself (`everyVars`): panel and
+ * rule send the same. A query that the re-sync leaves only counts for the board's listed ones (`listedVars`).
  */
 export function everyValueUnfit(
   spec: AlertRuleSpec,
-  drift: Pick<LinkDrift, 'listedVars'>,
+  drift: Pick<LinkDrift, 'listedVars' | 'everyVars' | 'refs'>,
 ): number[] {
-  const names = (drift.listedVars ?? []).filter(
-    (n) => spec.varAll?.[n] === EVERY_VALUE && spec.fanOut?.variable !== n,
+  const { listedVars = [], everyVars = [] } = drift;
+  const names = Object.entries(spec.varAll ?? {}).flatMap(([n, all]) =>
+    all === EVERY_VALUE && spec.fanOut?.variable !== n && !everyVars.includes(n) ? [n] : [],
   );
   const data = spec.queries.find((q) => q.lang !== 'expression')?.lang;
   return spec.queries.flatMap((q, i) => {
     const lang = (q.lang === 'expression' ? data : q.lang) === 'logql' ? 'logql' : 'promql';
-    return names.every((n) => wideUse(lang, q.text, n)) ? [] : [i];
+    const brought = drift.refs.some((r) => r.ref === q.ref && r.panel !== undefined && !r.same);
+    return names.every((n) => (!brought && !listedVars.includes(n)) || wideUse(lang, q.text, n))
+      ? []
+      : [i];
   });
 }
 

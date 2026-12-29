@@ -44,6 +44,7 @@ type Board struct {
 	panels  map[string]spec.Panel
 	vars    []string
 	listed  []string
+	every   []string
 }
 
 // View decodes a link board: a live board's spec at its schema version (spec.ErrSchemaTooNew sets
@@ -75,6 +76,9 @@ func View(lb store.LinkBoard) (Board, error) {
 		if v.AllMode != nil {
 			b.listed = append(b.listed, v.Name)
 		}
+		if v.AllValue != nil && *v.AllValue == EveryValue {
+			b.every = append(b.every, v.Name)
+		}
 	}
 	return b, nil
 }
@@ -100,6 +104,12 @@ func (b Board) Variables() []string { return b.vars }
 // ListedVariables are the names of a live board's variables whose All is the values they list (allMode,
 // board spec v38), not a pattern.
 func (b Board) ListedVariables() []string { return b.listed }
+
+// EveryValue is the All of every value of a label (ALR-098), as a board has it and as a rule stores it.
+const EveryValue = ".+"
+
+// EveryVariables are the names of a live board's variables whose All is the pattern EveryValue itself.
+func (b Board) EveryVariables() []string { return b.every }
 
 // Result is a link's state (Table 4.17a): Drift for drifted, Reason for unlinked, and PanelHash,
 // the raw SHA-256 of the panel side, for inSync and drifted.

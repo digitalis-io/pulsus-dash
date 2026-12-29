@@ -636,7 +636,7 @@ func (s *Service) LinkDrift(ctx context.Context, rc *core.RequestCtx, uid, board
 			h := "sha256:" + hex.EncodeToString(ev.res.PanelHash)
 			out.PanelHash = &h
 		}
-		out.ListedVars = ev.board.ListedVariables()
+		out.ListedVars, out.EveryVars = ev.board.ListedVariables(), ev.board.EveryVariables()
 		out.Refs, err = driftRefs(r, ev.board, l)
 		return err
 	})
@@ -715,7 +715,7 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 // version and panel hash; vars, varAll, fanOut and filters are kept. A board variable the rule
 // does not bind used in a changed query is refused (rule.resync.var.unbound), and so is
 // one that is an appended query's data interval (rule.resync.interval.unbound), and a query that uses a variable bound to every value of a
-// label, whose All on the board is its listed values, where that watches other series (rule.resync.var.every); then the rule
+// label where that watches other series than the panel shows (misusesEvery; rule.resync.var.every); then the rule
 // passes the spec's validation and the data scope (T16-036). Audit alert_rule.resync and a
 // notification at commit, so the evaluator re-plans (T16-031). With expect (#674 §3.1), a drifted
 // link whose board head version or panel hash is not expect's is core.ErrLinkPanelChanged under
@@ -823,20 +823,21 @@ func resyncedQueries(old rulespec.Rule, p spec.Panel, closure []alertlinks.Query
 	return qs, changed, unbound
 }
 
-// everyValue is a rule's All of every value of a label (ALR-098), as the client stores a listed All.
-const everyValue = ".+"
-
 // misusesEvery reports whether q of r uses a variable that r binds to every value of a label where that
-// watches other series than the panel shows: not as the whole value of a =~ matcher. listed are the board's
-// variables whose All is their listed values: where All is the pattern itself, panel and rule send the same.
-// An expression's own text counts, in the language of the rule's data. The fan-out's variable has a rule of
-// its own (T16-034).
-func misusesEvery(r rulespec.Rule, q rulespec.Query, listed []string) bool {
+// watches other series than the panel of b shows: not as the whole value of a =~ matcher. Where the board's
+// All is that pattern itself, panel and rule send the same. A query that the re-sync brings (changed) counts
+// for any other variable, also one that the board has no longer; one that it leaves only for those whose All
+// is their listed values, since it may be of another board. An expression's own text counts, in the
+// language of the rule's data. The fan-out's variable has a rule of its own (T16-034).
+func misusesEvery(r rulespec.Rule, q rulespec.Query, b linkstate.Board, changed bool) bool {
 	if q.Lang == langExpression {
 		q.Lang = firstDataLang(ruleQueries(r))
 	}
-	for _, name := range listed {
-		if r.VarAll[name] != everyValue || (r.FanOut != nil && r.FanOut.Variable == name) {
+	for name, all := range r.VarAll {
+		if all != linkstate.EveryValue || (r.FanOut != nil && r.FanOut.Variable == name) {
+			continue
+		}
+		if slices.Contains(b.EveryVariables(), name) || (!changed && !slices.Contains(b.ListedVariables(), name)) {
 			continue
 		}
 		if slices.ContainsFunc(rulespec.VarUses(q, name), func(u vars.Use) bool { return !u.EveryValue() }) {
@@ -878,7 +879,7 @@ func (s *Service) resynced(ctx context.Context, rc *core.RequestCtx, old rulespe
 		}
 	}
 	for i, q := range next.Queries {
-		if misusesEvery(next, q, ev.board.ListedVariables()) {
+		if misusesEvery(next, q, ev.board, slices.Contains(changed, i)) {
 			unbound = append(unbound, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/text", MessageKey: "rule.resync.var.every"})
 		}
 	}
