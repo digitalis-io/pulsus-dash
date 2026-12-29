@@ -409,6 +409,55 @@ describe('Overrides section (#565)', () => {
     expect(within(card).queryByRole('textbox', { name: 'When' })).toBeNull();
   });
 
+  it('a card of a label column knows no unit and no thresholds; with numbers beside it, theirs (#423)', () => {
+    const code = { ...info('code'), key: 'code', type: 'string' as const };
+    const last = { ...info('Last'), key: 'Last' };
+    const ok = {
+      match: { kind: 'value' as const, value: 200 },
+      colour: { role: 'state' as const, state: 'ok' as const },
+    };
+    const vis = (pattern: string): Vis => ({
+      kind: 'table',
+      unit: { id: 'percent' },
+      thresholds: { direction: 'above', steps: [{ value: 80, state: 'failing', label: '' }] },
+      fields: { overrides: [{ match: { by: 'regex', pattern }, set: { mappings: [ok] } }] },
+    });
+    const m = mountFields(vis('code'), { fields: [code, last] });
+    expect(m.card(1)).not.toHaveTextContent('200 is 200 %');
+    expect(m.card(1)).not.toHaveTextContent('Thresholds call');
+    cleanup();
+    const both = mountFields(vis('.*'), { fields: [code, last] });
+    expect(both.card(1)).toHaveTextContent('200 is 200 %');
+    expect(both.card(1)).toHaveTextContent('Thresholds call 200 failing.');
+  });
+
+  it('before a result the panel’s mappings count as there: an emptied card stays empty (#423)', async () => {
+    const on = { match: { kind: 'value' as const, value: 0 }, text: 'x' };
+    const m = mountFields(
+      {
+        kind: 'stat',
+        fields: {
+          defaults: { mappings: [on] },
+          overrides: [{ match: { by: 'name', name: 'rx0' }, set: { mappings: [on] } }],
+        },
+      },
+      { fields: null },
+    );
+    await m.user.click(within(m.card(1)).getByRole('button', { name: 'Mapping 1 menu' }));
+    await m.user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+    expect(m.last()?.overrides?.[0]?.set).toEqual({ mappings: [] });
+  });
+
+  it('folding the section keeps what is typed on a card (#423)', async () => {
+    const m = mountFields({ kind: 'stat' });
+    await m.add();
+    await m.property(1, 'Mappings');
+    await m.user.type(within(m.card(1)).getByRole('textbox', { name: 'When' }), '7');
+    for (let i = 0; i < 2; i++)
+      await m.user.click(screen.getByRole('button', { name: 'Overrides' }));
+    expect(within(m.card(1)).getByRole('textbox', { name: 'When' })).toHaveValue('7');
+  });
+
   it('a card says which mappings apply to it until it has its own; the defaults have them elsewhere (#423)', async () => {
     const on = (value: number) => ({ match: { kind: 'value' as const, value }, text: 'x' });
     const m = mountFields({

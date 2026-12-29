@@ -3,8 +3,9 @@
  * field says it all, so what can't be meant is refused and never guessed.
  */
 import { describe, expect, it } from 'vitest';
-import { matchText, parseMatch, type FieldMatch } from './mappingText';
+import { matchText, parseMatch, refusalOf, type FieldMatch } from './mappingText';
 import { checkBoardSpec } from './spec';
+import { textLooks } from '../vis/table/textMappings';
 
 const range = (r: Omit<FieldMatch, 'kind'>): FieldMatch => ({ kind: 'range', ...r });
 const value = (v: number): FieldMatch => ({ kind: 'value', value: v });
@@ -34,8 +35,8 @@ describe('what is typed', () => {
     ['<5', range({ lt: 5 })],
     ['<= 5', range({ lte: 5 })],
   ])('%s, on every kind', (typed, stored) => {
-    expect(parseMatch(typed, false)).toEqual(stored);
-    expect(parseMatch(typed, true)).toEqual(stored);
+    expect(parseMatch(typed, 'numbers')).toEqual(stored);
+    expect(parseMatch(typed, 'both')).toEqual(stored);
   });
 
   it.each<[string, FieldMatch]>([
@@ -51,8 +52,8 @@ describe('what is typed', () => {
     ['/err.*/', { kind: 'regex', pattern: 'err.*' }],
     ['/a/b/', { kind: 'regex', pattern: 'a/b' }],
   ])('%s, where there are texts', (typed, stored) => {
-    expect(parseMatch(typed, true)).toEqual(stored);
-    expect(parseMatch(typed, false)).toBeNull();
+    expect(parseMatch(typed, 'both')).toEqual(stored);
+    expect(parseMatch(typed, 'numbers')).toBeNull();
   });
 
   it.each([
@@ -68,23 +69,62 @@ describe('what is typed', () => {
     '-2e15 to 0',
     '1e999',
   ])('%j is refused everywhere', (typed) => {
-    expect(parseMatch(typed, false)).toBeNull();
-    expect(parseMatch(typed, true)).toBeNull();
+    expect(parseMatch(typed, 'numbers')).toBeNull();
+    expect(parseMatch(typed, 'both')).toBeNull();
   });
 
   it.each(['80%', '1,5', 'up', '1 2', '0x10', '""', '/a/', '١'])('%j is no number', (typed) => {
-    expect(parseMatch(typed, false)).toBeNull();
+    expect(parseMatch(typed, 'numbers')).toBeNull();
   });
 
   it('a pattern that isn’t valid, and a text that is too long, are refused', () => {
-    expect(parseMatch('/(?=a)/', true)).toBeNull();
-    expect(parseMatch('x'.repeat(256), true)).toEqual(text('x'.repeat(256)));
-    expect(parseMatch('x'.repeat(257), true)).toBeNull();
+    expect(parseMatch('/(?=a)/', 'both')).toBeNull();
+    expect(parseMatch('x'.repeat(256), 'both')).toEqual(text('x'.repeat(256)));
+    expect(parseMatch('x'.repeat(257), 'both')).toBeNull();
     // Long input is read in linear time.
     const at = performance.now();
-    parseMatch('1'.repeat(200_000), true);
-    parseMatch(`${'1'.repeat(200_000)} to x`, true);
+    parseMatch('1'.repeat(200_000), 'both');
+    parseMatch(`${'1'.repeat(200_000)} to x`, 'both');
     expect(performance.now() - at).toBeLessThan(1000);
+  });
+
+  it.each<[string, FieldMatch]>([
+    ['200', value(200)],
+    ['-1.5', value(-1.5)],
+    ['007', text('007')],
+    ['1e3', text('1e3')],
+    ['+5', text('+5')],
+    ['12345678901234567890', text('12345678901234567890')],
+    ['"5-10"', text('5-10')],
+    ['up', text('up')],
+    ['/5\\d\\d/', { kind: 'regex', pattern: '5\\d\\d' }],
+  ])('%s, where all values are texts: what takes the cell as it reads', (typed, stored) => {
+    expect(parseMatch(typed, 'texts')).toEqual(stored);
+    // It takes that cell.
+    if (!typed.includes('"') && !typed.startsWith('/'))
+      expect(textLooks([typed], [{ match: stored }])[0]).not.toBeNull();
+  });
+
+  it.each(['>= 500', '5-10', '2024-2025', '1 to 5', '1 to', '< 5'])(
+    '%s is no text and takes none: refused where all are texts, by name',
+    (typed) => {
+      expect(parseMatch(typed, 'texts')).toBeNull();
+      expect(refusalOf(typed, 'texts')).toBe('range');
+    },
+  );
+
+  it('a number with zeros in front, and one too small to be told from 0, are refused where numbers count', () => {
+    for (const holds of ['numbers', 'both'] as const) {
+      expect(parseMatch('007', holds)).toBeNull();
+      expect(refusalOf('007', holds)).toBe('zeros');
+      expect(refusalOf('-01.5', holds)).toBe('zeros');
+      expect(parseMatch('01 to 05', holds)).toBeNull();
+      expect(parseMatch('1e-400', holds)).toBeNull();
+      expect(parseMatch('0e5', holds)).toEqual(value(0));
+      expect(parseMatch('0.07', holds)).toEqual(value(0.07));
+      expect(refusalOf('5 to 1', holds)).toBe('other');
+    }
+    expect(matchText(text('007'))).toBe('"007"');
   });
 
   it('as it reads', () => {
@@ -158,9 +198,9 @@ describe('what is typed', () => {
     };
     for (let i = 0; i < 10_000; i++) {
       const m = one();
-      expect(parseMatch(matchText(m), true)).toEqual(m);
+      expect(parseMatch(matchText(m), 'both')).toEqual(m);
       if (m.kind === 'value' || m.kind === 'range')
-        expect(parseMatch(matchText(m), false)).toEqual(m);
+        expect(parseMatch(matchText(m), 'numbers')).toEqual(m);
       if (i % 100 === 0)
         expect(
           checkBoardSpec({

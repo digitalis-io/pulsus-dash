@@ -33,7 +33,7 @@ function mount(list: readonly FieldMapping[] | undefined, o: Partial<MappingsFie
       <MappingsField
         kind="stat"
         at="panel"
-        texts={false}
+        holds="numbers"
         inherited={false}
         reads={null}
         thresholds={null}
@@ -210,7 +210,7 @@ describe('mappings by hand', () => {
     const m = mount(undefined, {
       kind: 'table',
       at: 'column',
-      texts: true,
+      holds: 'texts',
       now: [
         { value: '', n: 2 },
         { value: '5 to 1', n: 1 },
@@ -270,7 +270,7 @@ describe('what it says', () => {
   });
 
   it('on a table, for all columns, what goes for which', () => {
-    const o = { kind: 'table', texts: true } as const;
+    const o = { kind: 'table', holds: 'both' } as const;
     expect(says([], o)).toContain('Numbers and ranges are for the columns of numbers');
     expect(says([], { ...o, at: 'column' })).not.toContain('columns of numbers');
     // A number takes no label there, so a text after it is reached.
@@ -320,6 +320,91 @@ describe('what it says', () => {
     await m.user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
     // An emptied list is what it looks like: it doesn't bring the others back.
     expect(m.last()).toEqual([]);
+  });
+
+  const values = (n: number): FieldMapping[] =>
+    Array.from({ length: n }, (_, value) => ({ ...DOWN, match: { kind: 'value', value } }));
+  const act = async (m: ReturnType<typeof mount>, n: number, item: string): Promise<void> => {
+    await m.user.click(screen.getByRole('button', { name: `Mapping ${String(n)} menu` }));
+    await m.user.click(await screen.findByRole('menuitem', { name: item }));
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+  };
+
+  it('32, one removed and brought back: no 33rd, and every row still stores', async () => {
+    const m = mount(values(32));
+    await waitFor(() => {
+      expect(m.rows()).toHaveLength(32);
+    });
+    await act(m, 1, 'Remove');
+    await m.user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(m.rows()).toHaveLength(32);
+    await m.user.type(m.show(1), '!');
+    expect(m.last()?.[0]?.text).toBe('DOWN!');
+    expect(m.last()).toHaveLength(32);
+  });
+
+  it('31, one doubled with another half typed: it waits, and says why', async () => {
+    const m = mount(values(31));
+    await waitFor(() => {
+      expect(m.rows()).toHaveLength(32);
+    });
+    await m.user.type(m.when(32), '99');
+    await act(m, 1, 'Duplicate');
+    expect(m.last()).toHaveLength(32);
+    await m.user.type(m.show(33), 'x');
+    expect(m.last()).toHaveLength(32);
+    expect(m.row(33)).toHaveTextContent('There are 32 mappings already. Remove one to store this.');
+    await act(m, 1, 'Remove');
+    expect(m.last()).toHaveLength(32);
+    expect(m.last()?.at(-1)?.text).toBe('x');
+  });
+
+  it('a column of texts: a range is refused with a way out, and the hint has none', async () => {
+    const o = { kind: 'table', at: 'column', holds: 'texts' } as const;
+    const m = mount(undefined, o);
+    await m.user.type(m.when(1), '5-10{Enter}');
+    expect(m.row(1)).toHaveTextContent(
+      'A range takes no text. Write "5-10" in quotes for this text, or a pattern such as /5\\d\\d/.',
+    );
+    await m.user.clear(m.when(1));
+    await m.user.type(m.when(1), '007{Enter}seven');
+    expect(m.last()).toEqual([{ match: { kind: 'text', text: '007' }, text: 'seven' }]);
+    expect(m.row(1)).toHaveTextContent('The text 007');
+    cleanup();
+    mount([{ match: { kind: 'range', gte: 500 }, text: 'x' }], o);
+    expect(document.body).toHaveTextContent('This column has texts. A range takes nothing here.');
+  });
+
+  it('zeros in front of a number: refused where numbers count, with what to write', async () => {
+    const m = mount(undefined);
+    await m.user.type(m.when(1), '007{Enter}');
+    expect(m.row(1)).toHaveTextContent('Write the number without zeros in front: 7.');
+    cleanup();
+    const both = mount(undefined, { kind: 'table', holds: 'both' });
+    await both.user.type(both.when(1), '007{Enter}');
+    expect(both.row(1)).toHaveTextContent('without zeros in front: 7. For the text, "007".');
+  });
+
+  it('what may have been a number and was taken for a text is shown as one', async () => {
+    const m = mount(undefined, { kind: 'table', holds: 'both' });
+    await m.user.type(m.when(1), '1,5{Enter}');
+    expect(m.row(1)).toHaveTextContent('The text 1,5');
+  });
+
+  it('200 and "200" on one card are two values of now', () => {
+    mount(undefined, {
+      kind: 'table',
+      at: 'card',
+      holds: 'both',
+      now: [
+        { value: 200, n: 2 },
+        { value: '200', n: 1 },
+      ],
+    });
+    expect(screen.getByRole('button', { name: '200, 2 times: add a mapping' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '"200", 1 times: add a mapping' })).toBeVisible();
   });
 
   it('a refused save is said at its row; a reader can’t edit', () => {

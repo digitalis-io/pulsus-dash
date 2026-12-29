@@ -123,3 +123,6 @@ export function reconcileRows(
   const waits = last !== undefined && last.stored === null && last.when + last.show !== '';
   return withEmpty([...(list ?? []).map(newRow), ...(waits ? [last] : [])]);
 }
+
+/** Stub. */
+export const isDraftRow = (_r: MappingRow, _holds: string): boolean => false;

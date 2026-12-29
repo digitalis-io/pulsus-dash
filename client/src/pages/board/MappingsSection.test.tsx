@@ -94,6 +94,14 @@ describe('unit:mappings-section', () => {
     expect(document.body).toHaveTextContent('Colours don’t show on a time chart.');
   });
 
+  it('folded and open again: what is typed is there', async () => {
+    const m = mount({ kind: 'stat' });
+    await m.user.type(screen.getByRole('textbox', { name: 'When' }), '80%');
+    for (let i = 0; i < 2; i++)
+      await m.user.click(screen.getByRole('button', { name: 'Mappings' }));
+    expect(screen.getByRole('textbox', { name: 'When' })).toHaveValue('80%');
+  });
+
   it('closed, it still says how many', async () => {
     const m = mount({
       kind: 'stat',

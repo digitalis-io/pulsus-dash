@@ -312,4 +312,30 @@ describe('unit:column-format-editor', () => {
     await t.user.click(within(again).getByRole('button', { name: 'Reset' }));
     expect(await saved(2)).toEqual({ kind: 'table', fields: { defaults: { mappings: [on] } } });
   });
+
+  it('Values… with something half typed: Done and Escape ask once (#423)', async () => {
+    const { t } = await open();
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
+    const body = screen.getByRole('grid', { name: 'Hosts' });
+    const dialog = await fromMenu(t, body, 'Last', 'Values…');
+    const when = within(dialog).getByRole('textbox', { name: 'When' });
+    await waitFor(() => {
+      expect(when).toHaveFocus();
+    });
+    await t.user.keyboard('7');
+    await t.user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Give it a text or a colour. Close again to drop it.');
+    await waitFor(() => {
+      expect(within(dialog).getByRole('textbox', { name: 'Show' })).toHaveFocus();
+    });
+    // An edit asks anew, Escape too.
+    await t.user.click(when);
+    await t.user.keyboard('0{Escape}');
+    expect(dialog).toBeInTheDocument();
+    await t.user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /^Last/ })).toBeNull();
+    });
+  });
 });

@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 import type { FieldMapping } from '../api/types';
 import { isNewer } from './fieldsEditor';
 import {
+  copyRow,
   editRow,
+  isDraftRow,
   listOf,
   moveRow,
   reconcileRows,
@@ -38,14 +40,14 @@ describe('unit:mapping-rows', () => {
 
   it('a row stores with its first valid When and text or colour, and another one follows', () => {
     const empty = at(rowsOf([]), 0);
-    const when = editRow(empty, { when: '0' }, false);
+    const when = editRow(empty, { when: '0' }, 'numbers');
     expect(when.stored).toBeNull();
-    expect(editRow(when, { show: 'DOWN' }, false).stored).toEqual({
+    expect(editRow(when, { show: 'DOWN' }, 'numbers').stored).toEqual({
       match: { kind: 'value', value: 0 },
       text: 'DOWN',
     });
-    expect(editRow(when, { show: '  ' }, false).stored).toBeNull();
-    const coloured = editRow(when, { colour: { role: 'state', state: 'ok' } }, false);
+    expect(editRow(when, { show: '  ' }, 'numbers').stored).toBeNull();
+    const coloured = editRow(when, { colour: { role: 'state', state: 'ok' } }, 'numbers');
     expect(coloured.stored).toEqual({
       match: { kind: 'value', value: 0 },
       colour: { role: 'state', state: 'ok' },
@@ -56,33 +58,36 @@ describe('unit:mapping-rows', () => {
 
   it('what isn’t valid keeps the last that was, and says why', () => {
     const row = at(rowsOf([DOWN]), 0);
-    const bad = editRow(row, { when: '80%' }, false);
+    const bad = editRow(row, { when: '80%' }, 'numbers');
     expect(bad.stored).toEqual(DOWN);
-    expect(rowIssue(bad, false)).toBe('when');
-    expect(editRow(bad, { when: '80' }, false).stored?.match).toEqual({ kind: 'value', value: 80 });
+    expect(rowIssue(bad, 'numbers')).toBe('when');
+    expect(editRow(bad, { when: '80' }, 'numbers').stored?.match).toEqual({
+      kind: 'value',
+      value: 80,
+    });
     // Without a text its colour is left; without both the last text is.
-    expect(editRow(row, { show: '' }, false).stored).not.toHaveProperty('text');
-    const none = editRow(at(rowsOf([UP]), 0), { show: '' }, false);
+    expect(editRow(row, { show: '' }, 'numbers').stored).not.toHaveProperty('text');
+    const none = editRow(at(rowsOf([UP]), 0), { show: '' }, 'numbers');
     expect(none.stored).toEqual(UP);
-    expect(rowIssue(none, false)).toBe('nothing');
-    const long = editRow(row, { show: 'x'.repeat(65) }, false);
+    expect(rowIssue(none, 'numbers')).toBe('nothing');
+    const long = editRow(row, { show: 'x'.repeat(65) }, 'numbers');
     expect(long.stored).toEqual(DOWN);
-    expect(rowIssue(long, false)).toBe('long');
-    expect(rowIssue(row, false)).toBeNull();
+    expect(rowIssue(long, 'numbers')).toBe('long');
+    expect(rowIssue(row, 'numbers')).toBeNull();
   });
 
   it('an empty row has nothing to say; one with a text alone lacks its When', () => {
     const empty = at(rowsOf([]), 0);
-    expect(rowIssue(empty, false)).toBeNull();
-    expect(rowIssue(editRow(empty, { show: 'DOWN' }, false), false)).toBe('when');
-    expect(rowIssue(editRow(empty, { when: '0' }, false), false)).toBe('nothing');
+    expect(rowIssue(empty, 'numbers')).toBeNull();
+    expect(rowIssue(editRow(empty, { show: 'DOWN' }, 'numbers'), 'numbers')).toBe('when');
+    expect(rowIssue(editRow(empty, { when: '0' }, 'numbers'), 'numbers')).toBe('nothing');
   });
 
   it('a text mapping on a panel without texts is kept and named', () => {
     const row = at(rowsOf([{ match: { kind: 'text', text: 'up' }, text: 'UP' }]), 0);
-    expect(rowIssue(row, false)).toBe('texts');
-    expect(rowIssue(row, true)).toBeNull();
-    expect(editRow(row, { show: 'Up' }, false).stored).toEqual({
+    expect(rowIssue(row, 'numbers')).toBe('texts');
+    expect(rowIssue(row, 'both')).toBeNull();
+    expect(editRow(row, { show: 'Up' }, 'numbers').stored).toEqual({
       match: { kind: 'text', text: 'up' },
       text: 'Up',
     });
@@ -94,8 +99,11 @@ describe('unit:mapping-rows', () => {
     const rows = rowsOf([newer, icon]);
     expect(isNewer(newer)).toBe(true);
     expect(isNewer(icon)).toBe(false);
-    expect(editRow(at(rows, 0), { when: '1' }, false).stored).toBe(newer);
-    expect(editRow(at(rows, 1), { show: 'OFF' }, false).stored).toEqual({ ...icon, text: 'OFF' });
+    expect(editRow(at(rows, 0), { when: '1' }, 'numbers').stored).toBe(newer);
+    expect(editRow(at(rows, 1), { show: 'OFF' }, 'numbers').stored).toEqual({
+      ...icon,
+      text: 'OFF',
+    });
   });
 
   it('moves among the rows that store something', () => {
@@ -112,10 +120,51 @@ describe('unit:mapping-rows', () => {
     expect(rows).toHaveLength(32);
   });
 
+  it('never more than 32: the waiting row goes, or stays unstored with what is typed in it', () => {
+    const many = Array.from({ length: 31 }, (_, i) => ({
+      ...UP,
+      match: { kind: 'value' as const, value: i },
+    }));
+    const rows = rowsOf(many);
+    expect(rows).toHaveLength(32);
+    // Another one before the empty row: it goes.
+    const copy = copyRow(at(rows, 0));
+    expect(withEmpty([copy, ...rows])).toHaveLength(32);
+    // With something in it, it stays, and stores nothing.
+    const typed = editRow(at(rows, 31), { when: '99' }, 'numbers');
+    const full = withEmpty([copy, ...rows.slice(0, 31), typed]);
+    expect(full).toHaveLength(33);
+    const filled = withEmpty(
+      full.map((r) => (r.id === typed.id ? editRow(r, { show: 'x' }, 'numbers') : r)),
+    );
+    expect(listOf(filled)).toHaveLength(32);
+    expect(at(filled, 32)).toMatchObject({ when: '99', show: 'x', stored: null });
+    // Once there is room, it is a mapping.
+    const room = withEmpty(filled.slice(1));
+    expect(listOf(room).at(-1)).toEqual({ match: { kind: 'value', value: 99 }, text: 'x' });
+  });
+
+  it('a stored range in a column of texts is kept, and named', () => {
+    const row = at(rowsOf([{ match: { kind: 'range', gte: 500 }, text: 'x' }]), 0);
+    expect(rowIssue(row, 'texts')).toBe('ranges');
+    expect(rowIssue(row, 'both')).toBeNull();
+    expect(editRow(row, { show: 'y' }, 'texts').stored?.text).toBe('y');
+  });
+
+  it('what is typed and not stored is a draft; an empty row is none', () => {
+    const rows = rowsOf([DOWN]);
+    expect(rows.some((r) => isDraftRow(r, 'numbers'))).toBe(false);
+    expect(isDraftRow(editRow(at(rows, 1), { when: '7' }, 'numbers'), 'numbers')).toBe(true);
+    expect(isDraftRow(editRow(at(rows, 1), { show: 'x' }, 'numbers'), 'numbers')).toBe(true);
+    expect(isDraftRow(editRow(at(rows, 0), { when: '80%' }, 'numbers'), 'numbers')).toBe(true);
+    const texts = at(rowsOf([{ match: { kind: 'text', text: 'up' }, text: 'UP' }]), 0);
+    expect(isDraftRow(texts, 'numbers')).toBe(false);
+  });
+
   it('a change from outside replaces them, and keeps what waits', () => {
     const rows = rowsOf([DOWN]);
     expect(reconcileRows(rows, [DOWN])).toBe(rows);
-    const typed = [at(rows, 0), editRow(at(rows, 1), { when: '7' }, false)];
+    const typed = [at(rows, 0), editRow(at(rows, 1), { when: '7' }, 'numbers')];
     const next = reconcileRows(typed, [UP]);
     expect(next.map((r) => r.when)).toEqual(['1', '7']);
   });

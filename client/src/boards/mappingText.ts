@@ -101,3 +101,6 @@ export function matchText(m: FieldMatch, number: (v: number) => string = String)
       return '';
   }
 }
+
+/** Stub. */
+export const refusalOf = (_text: string, _holds: string): string => '';

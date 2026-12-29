@@ -5,11 +5,19 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { FieldMapping } from '../api/types';
-import { healthyOver, meanGap, rangeGap, showsMean, takenBy } from './mappingNotes';
+import {
+  healthyOver,
+  mapsElsewhere,
+  meanGap,
+  rangeGap,
+  readsOf,
+  showsMean,
+  takenBy,
+} from './mappingNotes';
 import { parseMatch } from './mappingText';
 
 const on = (when: string, more: Partial<FieldMapping> = { text: 'x' }): FieldMapping => {
-  const match = parseMatch(when, true);
+  const match = parseMatch(when, 'both');
   if (match === null) throw new Error(when);
   return { match, ...more };
 };
@@ -51,22 +59,38 @@ describe('unit:mapping-notes', () => {
         { value: 50, state: 'watch' as const, label: '' },
       ],
     };
-    expect(healthyOver(on('90', OK), above)).toEqual({ value: 90, state: 'failing' });
-    expect(healthyOver(on('10', OK), above)).toBeNull();
-    expect(healthyOver(on('90'), above)).toBeNull();
-    expect(healthyOver(on('0 to 60', OK), above)).toEqual({ value: 60, state: 'watch' });
-    expect(healthyOver(on('0 to <50', OK), above)).toBeNull();
-    expect(healthyOver(on('> 80', OK), above)?.state).toBe('failing');
+    expect(healthyOver([on('90', OK)], 0, above)).toEqual({ value: 90, state: 'failing' });
+    expect(healthyOver([on('10', OK)], 0, above)).toBeNull();
+    expect(healthyOver([on('90')], 0, above)).toBeNull();
+    expect(healthyOver([on('0 to 60', OK)], 0, above)).toEqual({ value: 50, state: 'watch' });
+    expect(healthyOver([on('0 to <50', OK)], 0, above)).toBeNull();
+    expect(healthyOver([on('> 80', OK)], 0, above)?.state).toBe('failing');
     // The worst of what the range takes.
-    expect(healthyOver(on('>= 0', OK), above)).toEqual({ value: 80, state: 'failing' });
+    expect(healthyOver([on('>= 0', OK)], 0, above)).toEqual({ value: 80, state: 'failing' });
     const below = {
       direction: 'below' as const,
       steps: [{ value: 0, state: 'failing' as const, label: '' }],
     };
-    expect(healthyOver(on('0', OK), below)).toEqual({ value: 0, state: 'failing' });
-    expect(healthyOver(on('< 5', OK), below)?.state).toBe('failing');
-    expect(healthyOver(on('up', OK), below)).toBeNull();
-    expect(healthyOver(on('0', OK), null)).toBeNull();
+    expect(healthyOver([on('0', OK)], 0, below)).toEqual({ value: 0, state: 'failing' });
+    expect(healthyOver([on('< 5', OK)], 0, below)?.state).toBe('failing');
+    expect(healthyOver([on('up', OK)], 0, below)).toBeNull();
+    expect(healthyOver([on('0', OK)], 0, null)).toBeNull();
+  });
+
+  it('only of what no row before it takes', () => {
+    const t = {
+      direction: 'above' as const,
+      steps: [{ value: 80, state: 'failing' as const, label: '' }],
+    };
+    const bad = { colour: { role: 'state', state: 'failing' } } as const;
+    expect(healthyOver([on('>= 80', bad), on('>= 0', OK)], 1, t)).toBeNull();
+    expect(healthyOver([on('80 to 90', bad), on('>= 0', OK)], 1, t)).toEqual({
+      value: 91,
+      state: 'failing',
+    });
+    // Between two that are taken.
+    const list = [on('80 to 90', bad), on('>= 95', bad), on('>= 0', OK)];
+    expect(healthyOver(list, 2, t)).toEqual({ value: 92.5, state: 'failing' });
   });
 
   it('a mean between two values', () => {
@@ -83,6 +107,53 @@ describe('unit:mapping-notes', () => {
     expect(rangeGap(list('< 20', '>= 90'))).toEqual([20, 90]);
     expect(rangeGap(list('0 to 10', '2 to 3', '8 to 20'))).toBeNull();
     expect(rangeGap(list('0 to 1', '5'))).toBeNull();
+    // A value between them is taken; the open point is not.
+    expect(rangeGap(list('1 to 5', '6', '7 to 9'))).toEqual([5, 6]);
+    expect(rangeGap(list('1 to <5', '5', '>5 to 9'))).toBeNull();
+    expect(rangeGap(list('< 5', '> 5'))).toEqual([5, 5]);
+    expect(rangeGap(list('< 5', '>= 5'))).toBeNull();
+    expect(rangeGap(list('0', '1', '>= 5'))).toBeNull();
+  });
+
+  it('how a number reads: with the overrides of its own field, whichever sets it', () => {
+    const vis = {
+      kind: 'table' as const,
+      unit: { id: 'percent' as const },
+      fields: {
+        overrides: [
+          {
+            match: { by: 'regex' as const, pattern: 'La.*' },
+            set: { unit: { id: 'bytes' as const } },
+          },
+          { match: { by: 'name' as const, name: 'Last' }, set: { decimals: 1, noValue: 'x' } },
+          {
+            match: { by: 'name' as const, name: 'When' },
+            set: { unit: { id: 'dateTime' as const } },
+          },
+        ],
+      },
+    };
+    const field = (key: string) => ({
+      key,
+      shownName: key,
+      labelText: key,
+      labels: {},
+      type: 'number' as const,
+      source: { ref: null, rateApplied: false },
+    });
+    expect(readsOf(vis, field('Last'))).toMatchObject({ unit: { kind: 'bytes' }, decimals: 1 });
+    expect(readsOf(vis, field('Mean'))).toMatchObject({ unit: { kind: 'percent' } });
+    expect(readsOf(vis, field('When'))).toBeNull();
+  });
+
+  it('mappings from elsewhere, also for fields that no result has', () => {
+    const own = { mappings: list('0') };
+    const vis = { kind: 'stat' as const, fields: { defaults: own } };
+    expect(mapsElsewhere(vis, [], [])).toBe(true);
+    expect(mapsElsewhere({ kind: 'stat' }, [], [])).toBe(false);
+    expect(
+      mapsElsewhere({ kind: 'stat' }, [{ match: { by: 'name', name: 'a' }, set: own }], []),
+    ).toBe(true);
   });
 
   it('whether the panel shows a mean', () => {
