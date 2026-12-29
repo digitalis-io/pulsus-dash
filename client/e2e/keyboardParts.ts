@@ -364,10 +364,9 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › radio "Newest first"'),
     onBoard('none › searchbox "Filter lines"'),
     // The same rule (#888): with the colours of the legend's swatches, K2 ran past its timeout.
-    // Operated by K7, and by K3 (a copy's and the editor's).
+    // Operated by K7, and by K3 (the editor's).
     ...ofSeries((n) => [
       onBoard(`none › button "Colour of ${n}"`),
-      onBoard(`none › button "Colour of ${n}" #2`),
       onBoard(`dialog "Edit panel" › button "Colour of ${n}"`),
     ]),
     // Operated by K6: the colours of twelve series, whose swatches K2 operates in full screen.
