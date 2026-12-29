@@ -9,7 +9,7 @@ New here? Read [Start here](start-here.md), then [Access](access.md), then the p
 |---|---|
 | [Start here](start-here.md) | The address, a first request, times, errors, saving safely, lists, limits |
 | [Access](access.md) | Access tokens: getting one, sending it, what it may do, refusals. The roles. Signing in with a password; making service accounts and tokens |
-| [Query metrics and logs](queries.md) | Ranges and single moments, log lines, labels and their values |
+| [Query metrics and logs](queries.md) | Ranges and single moments, log lines, their fields and what changed, labels and their values, numbers of series |
 | [Boards and folders](boards.md) | List, read, create, change, move, and import dashboard files |
 | [Mark deployments](annotations.md) | Put a deployment or another event on every chart |
 | [Alerts and alert rules](alerts.md) | What fires, acknowledging, pausing for maintenance, rules as YAML, history, incidents |

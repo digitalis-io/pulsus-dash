@@ -107,6 +107,7 @@ func (c *Client) QueryRange(ctx context.Context, rc *core.RequestCtx, q RangeQue
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return nil, err
 	}
+	defer onPanic(resp.close)
 	comp := newComp(resp.hdr, c.o.Limits)
 	src, err := newSource(resp, comp, c.o.Limits)
 	if err == nil {
@@ -133,6 +134,7 @@ func (c *Client) Query(ctx context.Context, rc *core.RequestCtx, q InstantQuery)
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return nil, err
 	}
+	defer onPanic(resp.close)
 	comp := newComp(resp.hdr, c.o.Limits)
 	src, err := newSource(resp, comp, c.o.Limits)
 	var res instantResult
@@ -413,7 +415,9 @@ func decodeTop(d *upstreamDecoder, comp *compBuilder, onData func(*upstreamDecod
 				return protocolError()
 			}
 			sawData = true
-			if err := onData(d, comp); err != nil {
+			if err := onData(d, comp); errors.Is(err, errEnough) {
+				return nil // the rest of the body isn't wanted
+			} else if err != nil {
 				return err
 			}
 		case "warnings", "infos":

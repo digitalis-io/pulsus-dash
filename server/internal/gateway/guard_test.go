@@ -58,6 +58,11 @@ viewer
 	GET /api/dash/v1/prom/metadata
 	GET /api/dash/v1/logs/labels
 	GET /api/dash/v1/logs/label/{name}/values
+	POST /api/dash/v1/query/logql/fields
+	POST /api/dash/v1/query/logql/field-values
+	POST /api/dash/v1/query/logql/compare
+	GET /api/dash/v1/prom/cardinality
+	GET /api/dash/v1/prom/cardinality/{metric}
 	GET /api/dash/v1/logs/series
 	GET /api/dash/v1/datasource/check
 	GET /api/dash/v1/boards

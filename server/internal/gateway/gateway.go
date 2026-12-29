@@ -176,6 +176,7 @@ func New(d Deps) http.Handler {
 	r.Post("/api/dash/v1/query/logql/range", q.serveLogsRange)
 	r.Post("/api/dash/v1/query/logql/volume", q.serveLogsVolume)
 	r.Post("/api/dash/v1/query/logql/patterns", q.servePatterns)
+	newAnalysisRoutes(q).mount(r)
 	r.Post("/api/dash/v1/variables/values", q.serveVariableValues)
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
 	(&authRoutes{d: d}).mount(r)
