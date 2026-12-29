@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc13 · 2026-12-28 |
+| **Version** | 1.0-rc14 · 2026-12-29 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -532,6 +532,9 @@ panel's queries is the whole value of a `=~` matcher; the editor MUST say so and
 value of the label would mean something else (`!~".+"` finds only series without the label): the rule binds the listed values, and the
 editor MUST say that new ones aren't watched. Over 200 values only the first is possible, and creating the rule MUST be refused where
 it isn't. Promoted thresholds (ALR-090) do the same.
+
+A text variable (SRF-017) MUST be bound to the text of that moment. The editor MUST say which text the rule watches and that what is typed later isn't watched, and every
+place that shows the rule's queries for editing MUST show the text with them.
 
 *Acceptance:* Given `{service="$service"}` with `service` = checkout, when the rule is saved with
 "bind", then changing the board's `service` to payments leaves the rule evaluating checkout; given
@@ -1890,6 +1893,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc10 | 2026-12-22 | #792, #793, #794 (owner): ALR-105, the alert history: what alerted, linked with the charts, with a link to share. As built: the list, the page of one alert, its link to share, the links of messages that open it, and the way from a chart's marks to the alert and back (#792, #793) |
 | 1.0-rc11 | 2026-12-26 | #856: ALR-093 heatmaps and state timelines show marks and lanes under their cells; ALR-092 no line there; ALR-040 refers to both for Explore too |
 | 1.0-rc13 | 2026-12-28 | #888 part A3f: ALR-098, a listed All is bound as every value of the label where the queries allow it, else as listed |
+| 1.0-rc14 | 2026-12-29 | #888 part D5: ALR-098, a text variable is bound to its text of that moment, and the editors show it |
 | 1.0-rc12 | 2026-12-26 | #879: ALR-101 a personal board is a missing board; rules lie in shared folders only |
 | 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 

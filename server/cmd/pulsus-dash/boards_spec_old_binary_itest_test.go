@@ -53,15 +53,15 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v45, the colour-by-value version,
-// T28-004), whose first panel has the newest shape, a bar gauge coloured by value; oldRefusal is the
-// previous release's first field error for it (a v44 binary knows no colour for all of its bars, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v46, the text version, SRF-017), whose first
+// variable has the newest shape, a text that is a regular expression; oldRefusal is the previous release's first
+// field error for it (a v45 binary knows no pattern, T05 §7.1).
 const (
-	newFixture = "v45-colour-by-value.json"
-	oldRefusal = "/panels/0/vis/fields/defaults/colour board.json.unknownKey"
+	newFixture = "v46-text-variable.json"
+	oldRefusal = "/variables/0/pattern board.json.unknownKey"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a bar gauge coloured by value) added below its top-level panels.
+// withNewestKind is spec with the newest version's shape, a text variable, and a panel that uses it below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -77,11 +77,12 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "by-value-newest", "title": "Errors",
+	s["panels"] = append(panels, map[string]any{"id": "text-newest", "title": "Errors",
 		"grid":  map[string]any{"x": 0, "y": bottom, "w": 6, "h": 8},
-		"query": map[string]any{"lang": "promql", "text": "up"},
-		"vis": map[string]any{"kind": "bargauge", "fields": map[string]any{"defaults": map[string]any{
-			"colour": map[string]any{"mode": "value"}}}}})
+		"query": map[string]any{"lang": "promql", "text": `up{job=~"$newest_text"}`},
+		"vis":   map[string]any{"kind": "line"}})
+	variables, _ := s["variables"].([]any)
+	s["variables"] = append(variables, map[string]any{"name": "newest_text", "label": "", "kind": "text", "pattern": true})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +199,7 @@ func TestBoardSpecOldBinary(t *testing.T) {
 				t.Errorf("N get V = %d %s, want schema_version %d and V's canonical spec", code, b, spec.BoardSchemaVersion)
 			}
 			if code, _, b := do(t, n, "PUT", boardsURL+"/"+vUID, []byte(`{"spec":`+string(withNewestKind(t, canonV))+`}`), "If-Match", `"1"`); code != 200 {
-				t.Errorf("N save V with a bar gauge by value = %d %s, want 200", code, b)
+				t.Errorf("N save V with a text variable = %d %s, want 200", code, b)
 			}
 			if code, _, b := doAt(t, old, "GET", boardsURL+"/"+vUID, nil); code != 503 || errMsg(t, b) != tooNew {
 				t.Errorf("old get V = %d %s, want 503 %s", code, b, tooNew)

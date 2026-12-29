@@ -20,7 +20,7 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 |---|---|
 | `read.ts` | limits, then `JSON.parse`; every form of the format as one `SourceBoard`; the key and the hash |
 | `json.ts` | typed reads of own members; a member of another type is its default |
-| `variables.ts` | variables, and the questions about their values |
+| `variables.ts`, `texts.ts` | variables, and the questions about their values; what a text box is |
 | `refs.ts`, `queries.ts` | where a query text refers to variables; texts, macros, packing |
 | `promShape.ts` | the labels a PromQL result keeps, whether it is a scalar or one bare selector, by the editor's parser |
 | `legacy.ts` | the oldest panel kinds rewritten as the current ones, with their own defaults |
@@ -366,7 +366,19 @@ A filter of the values becomes a matcher in the variable's query. One that keeps
 the custom value or the filter; else the values that the variable lists, as in the source (`allMode: "listed"`,
 [boards](boards.md#all-as-the-listed-values-888)). The note `varAllWide` is left for a custom value that is too long to carry, for a list that is
 known to be too long to send, and for an All of `.*` in a log query (above, "A kind that draws the answer").
-Constants stay. Text boxes, and more than 32 variables, are written into the queries.
+Constants stay. More than 32 variables are written into the queries.
+
+**Text boxes** (`texts.ts`, converter 17). The source writes the text into a query as it is, so in a pattern it is a pattern and elsewhere itself. A box is a
+[text variable](boards.md#text-variables-888) by its uses in all queries of the board, those of other variables too (`TextUse`, gathered as the texts are converted;
+`textKind` decides, and the board is converted again when it isn't what was assumed):
+
+| Every use | Then |
+|---|---|
+| in a pattern (`=~`, `!~`, `\|~`) | `text` with `pattern`, if the saved text is an expression of its own. With alternatives in a longer pattern it isn't: there the source's `x$q` with `a\|b` is `xa\|b`, and ours `x(?:a\|b)` |
+| in a comparison (`=`, `!=`, `\|=`), or outside strings in PromQL and as a minimum step while the saved text is a number or a duration | `text` |
+| both, or a place that takes no value (a function's argument, a stage, a class, a range of a log query), or a saved text over 200 characters or with a control | the saved text is written in, `varText`, approximated |
+
+The saved text is the default.
 
 ## Adding a rule
 

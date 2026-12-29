@@ -899,13 +899,15 @@ Their values are in the board URL only; nothing about a pick is saved.
 | `boards/shownTitle.ts`, `boards/useShownTitle.ts` | a title or a description with the picked values (below) |
 | `boards/variableBlock.ts` | what a panel's references block: missing, too many, newer, loading, empty |
 | `boards/wideUses.ts`, `boards/wideLoader.ts` | where `.+` may stand for a list that can't be sent, and its loading ([below](#all-as-the-listed-values-888)) |
+| `boards/textValue.ts` | what a typed text is sent as ([below](#text-variables-888)) |
 | `boards/variablesSpec.ts` | the v9 rules, the server's `spec/variables.go` |
 | `pages/board/VariablePicker.tsx`, `kit/ListBox.tsx` | the chip and the picker |
+| `pages/board/TextVariable.tsx` | the field of a text variable |
 
 **Titles** (SRF-080). `shownTitle(title, states)` writes what each `$name` has picked: a value, `a, b, c +4`, "All", or "…" while it
 loads. Anything else stays as written: a variable that is unset, failed, waiting or too large, a macro, a name the
 board doesn't know. Controls, line breaks and direction characters of a value become spaces, a variable's text has at most 60
-characters and the title 200. Components call `usePanelTitle(panel)` or `useShownTitle(title)`, never `panel.title`; a title without a
+characters and the title 200. An empty text of a text variable is "(empty)" in a title, and nothing in a description. Components call `usePanelTitle(panel)` or `useShownTitle(title)`, never `panel.title`; a title without a
 `$` doesn't read the context, so it renders for no pick. As stored: the title fields, the board's title, a copy's title, links on
 alert pages, the import screen. Without a component:
 
@@ -948,7 +950,7 @@ came from the address or the default. A selected value the list no longer holds 
 `alpha*` by UTF-16 code units; `num*` by `Number()`, values that are not numbers last in code-unit
 order; `none` as served.
 
-An All with `allMode: 'listed'` is [its own case](#all-as-the-listed-values-888).
+An All with `allMode: 'listed'` is [its own case](#all-as-the-listed-values-888), and so is [a text](#text-variables-888).
 
 **Lists** (`useVariableLists`): a custom variable's values, sorted, with no request. A query
 variable's list is `api.variableValues(tenant, {lang, query, fromMs, toMs, vars, limit: 1000})`
@@ -1010,7 +1012,27 @@ many values selected for ‹label›"; a waiting, failed or unset one "Set a val
 Without `allMode` nothing changes: the states, the requests and the store entries are those of before. Gates: `unit:all-listed`,
 `unit:board-spec-all-listed`, `e2e:board-variables`.
 
-**The bar**, in order: a chip per defined variable but constants (spec order), the text chip of
+<a id="text-variables-888"></a>
+
+**Text variables** (#888, board spec v46; SRF-017, T07-031). The kind `text` has a `default` and `pattern` alone, and is ready at once.
+
+| | |
+|---|---|
+| **Sent**, plain | `{values: [text]}`: the planner writes it as itself where texts are compared and quotes it in a pattern, `(?-i:(?:a\.b))` |
+| **Sent**, `pattern` | `{all: '(?:text)'}`, `(?:)` for the empty one: written as it is in a pattern, and refused elsewhere by name. **One closed group**, so that no text joins the query's own expression: `web-$q` with `a\|b` is `web-(?:a\|b)`, and a `+` after it repeats the whole |
+| **Not sent** | a pattern that isn't an expression of its own (`patternProblem`): a group or class that stays open, a `)` too many, a `\` at the end, nothing to repeat, and what the engines read apart (`\Q`, lookarounds, the flag `x`, `[` in a class). `VarState` is `failed` with `pattern`, the panel `variablePattern`; the field says which. What else is wrong with it stays in its group, and the server's refusal is on the panel |
+| **The address** | `var-q=` is the empty text, no `var-q` the default. `readBoardParams` takes an empty value for the names in `texts` alone. What applies is always written, one history entry each |
+| **Controls** | go (`cleanText`), in the field and out of an address |
+
+`TextVariable` applies on Enter or on leaving the field and its Clear, never on a key; Escape puts back what applies. A pattern that isn't sent and `url.tooLong`
+stay in the field with the reason. `VarState.text` marks such a variable for titles and [alerts](alerts.md#a-typed-text-888).
+
+**The same query everywhere.** `wire/fixtures/plan/text.json` (`npm run text-plan-fixtures -- --write`) has hostile and random texts, what is sent for each, and the queries that the
+stub's planner makes of them in every place of both languages. The Go suite plans them too, by the planners, the panel routes and an alert rule that keeps the text, and
+checks with a reader of its own that nothing but the string that names the variable is another one, and that a pattern is one node of its expression. Gates:
+`unit:text-variable`, `unit:text-variable-plan`, `unit:board-spec-text-variable`, `e2e:board-variables`.
+
+**The bar**, in order: a chip per defined variable but constants, a field per text variable (spec order), the text chip of
 each referenced variable the board does not define, the filters, `+ Filter`. A chip is a 28 px
 field (its corner on the radius scale, VL-019): the muted label, the value (ellipsised), a chevron; Loading shimmers and is `aria-busy`;
 waiting reads "Waiting for ‹label›"; failed "Values unavailable" and too large "Selection too

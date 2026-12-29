@@ -164,7 +164,7 @@ The most common reasons for "approximated", and what to do:
 | The queries are packed, or split over panels | A panel here holds four queries. A chart whose queries have names keeps them all in one; other panels become several | |
 | Not repeated for each value | One panel shows everything that is picked, instead of one panel for each | |
 | The columns have different units | A table here has one unit | |
-| A text box is fixed | There are no text fields for variables here yet: its saved text is in the queries | Edit the query |
+| A text box is fixed | It is a [text variable](boards.md#text-variables) where every query uses it alike. This one is used both as a text and in a pattern, or in a place that takes no value, or its saved text can't be sent: the text is in the queries | Edit the queries so that they use it in one way, and add a variable of the kind **Text** |
 
 ### What does not come along
 

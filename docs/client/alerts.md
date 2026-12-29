@@ -1027,6 +1027,14 @@ All of the panel's queries count, whatever the condition names, so the choice do
 is refused (`noValues`). Promoted thresholds take the same choice. A re-sync that would bring such a use to a rule on `.+` is
 [refused](#drift-compare-and-re-sync-674). `ListedAllChoice` draws it in both windows.
 
+<a id="a-typed-text-888"></a>
+
+**A typed text** (#888, ALR-098, T16-034). A rule binds the text of a [text variable](boards.md#text-variables-888) as the panel sends it: `[text]`, or `[]` with `varAll`
+`(?:text)` for a pattern. `alerts/typedText.ts` has the words: `typedTexts` (`PanelSource.texts`, once, as the window opens) and `typedSentence`, which `TypedTexts` draws in
+both windows; and `boundRows`, each variable of a rule in words, in the drawer's Variables and over the queries of the rule editor. A rule doesn't store that a pattern was typed:
+`readPattern` knows it by its group, so a typed `.+` is `matches “.+”` and never "every value". `[]` without a marker is "no value", or "one alert per value" for the
+fan-out's variable. A text that isn't sent refuses the rule (`pattern`).
+
 **The window.** `ModalDialog size="workspace" icon="bell"`: the panel's own `PanelBody` on the left
 (the run kept going while it is open), a 400 px drawer on the right on `surface-2` (8 px radius,
 elevation 2, a hairline separator, a 3 px top edge in the severity's colour): the link chip

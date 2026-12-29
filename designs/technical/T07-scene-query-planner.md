@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.32-rc · 2026-12-29 |
+| **Version** | 1.33-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -655,6 +655,11 @@ brace beside it. The guard's parsing is bounded per query. The value route (`POS
 the position rules, not the guard. Gates: `unit:var-render`, `unit:regex-probe-guard`,
 `FuzzMultiRegexRoundTrip`, `unit:plan-parity` (cases M, R, L, H), `itest:plan-authority`,
 `itest:logql-planned`, `itest:variable-values`.
+
+*A typed text (#888, SRF-017).* The text of a text variable is one picked value, or, as a regular expression `X`, All with `(?:X)`. The client MUST send `X` only as such a
+closed group, and only where `X` is an expression of its own: its groups, classes and escapes end in it, and it holds nothing that engines read apart (`\Q`, lookarounds, the flag
+`x`, a bare `[` in a class). So no text joins the expression around it, and the server needs no rule of its own. Gate: `unit:text-variable-plan`: hostile and random texts in every
+place of both languages give the same query by the client's mirror, the planners, the panel routes and an alert rule, and change nothing but the string that names the variable.
 
 *Alert rule fan-out (#570, T16-034).* The planners' `RegexVars` input lists an alert rule's fan-out
 variable; panels never set it. A listed variable MUST be the whole value of a positive selector
@@ -1489,3 +1494,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.31-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T07-003 v1 note: a board panel's one step from its minimum and its queries' data intervals |
 | 1.30-rc | 2026-12-28 | #888 part A3c: Satisfies row SRF-080 (variables in titles) |
 | 1.32-rc | 2026-12-29 | §4.16, T07-033, T07-034: the fields of log lines, what differs between two stretches, and the number of series; Satisfies rows SRF-032 and SRF-035 |
+| 1.33-rc | 2026-12-29 | #888 part D5: T07-031 what a typed text is sent as |
