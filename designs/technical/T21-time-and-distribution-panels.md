@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-27 |
+| **Version** | 1.18-rc · 2026-12-29 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0045](../adr/0045-histogram-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -295,8 +295,8 @@ across rows, with its series. `change` is the latest transition into that state 
 atMs). `extent` and `baselineRatio` are null. #160 renders these as text, with "no baseline".
 
 #### T21-011 — Field-config subset
-**MUST** — `ValueMapping` is the subset of VIZ-057 that these panels use, and #158 keeps it valid with
-the same meaning. Booleans arrive as 1 and 0 and match `value`. A `nan` mapping matches null, NaN and
+**MUST** — `ValueMapping` is what these panels have of VIZ-057. The mappings of fields ([T28](T28-field-configuration-and-import.md) T28-005) are lists of
+their own with other ranges and without `nan`, and a state timeline takes none of them. In both ±∞ is no data. Booleans arrive as 1 and 0 and match `value`. A `nan` mapping matches null, NaN and
 uncovered time, and may only relabel no data. Its colour must be `{role:'state', state:'unknown'}`, and
 any other colour is `board.options.mappings.invalid`. On import, a null or NaN mapping keeps its text, its
 colour is replaced by Unknown, and the report notes "no-data colour kept as Unknown". A recolour could
@@ -1245,3 +1245,4 @@ None.
 | 1.15-rc | 2026-12-26 | #856: T21-003 rows give way to the band of the panel's alerts |
 | 1.16-rc | 2026-12-26 | #869: T21-004 the last value's time when a window up to now is asked for again; T21-005 a mark focused by the keyboard holds a refresh and stays the same mark |
 | 1.17-rc | 2026-12-27 | #888: the empty state says "No data" (VIZ-151) |
+| 1.18-rc | 2026-12-29 | #423: T21-011 the mappings of fields are lists of their own (T28-005) |

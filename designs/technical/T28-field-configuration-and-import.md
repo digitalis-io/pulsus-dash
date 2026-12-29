@@ -289,11 +289,9 @@ export type FieldMatcher =
   | { by: 'value'; reducer: 'last' | 'mean' | 'min' | 'max' | 'sum' | 'count'; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'ne'; value: number };
 export type FieldColour = { mode: 'palette' } | { mode: 'fixed'; token: ColourToken } | { mode: 'thresholds' }
   | { mode: 'scheme'; scheme: 'blues' | 'greens' | 'reds' | 'oranges' | 'purples' | 'health' | 'diverging' };
-export type MappingMatch = { kind: 'value'; value: number } | { kind: 'text'; text: string }
-  | { kind: 'range'; from: number | null; to: number | null; toInclusive?: boolean }
-  | { kind: 'regex'; pattern: string } | { kind: 'nan' }   // T21 alias of special nullOrNaN
-  | { kind: 'special'; special: 'null' | 'nan' | 'nullOrNaN' | 'true' | 'false' | 'empty' };
-export interface FieldMapping { match: MappingMatch; text?: string; colour?: MappedColour; icon?: GlyphId }
+export interface FieldMatch { kind: 'value' | 'range' | 'text' | 'regex'; value?: number;   // T28-005: the members of its kind
+  gt?: number; gte?: number; lt?: number; lte?: number; text?: string; pattern?: string }
+export interface FieldMapping { match: FieldMatch; text?: string; colour?: MappedColour }   // text or colour, or both
 export interface DataLink { title: string; url: string; newTab?: boolean }
 export interface FieldDefaults { decimals?: number; min?: number; max?: number; colour?: FieldColour;
   noValue?: string; mappings?: FieldMapping[]; links?: DataLink[]; hideFrom?: HideFrom }
@@ -314,8 +312,10 @@ export interface ResolvedField { unit: Unit; decimals: number | null; min: numbe
   thresholds: Thresholds | null; displayName: string; hideFrom: Required<HideFrom>;
   style: Partial<StyleOptions>; axisPlacement: 'left' | 'right' | 'hidden'; matchedBy: readonly number[] }
 export function resolveFields(vis: PanelVis, kind: DataVisKind, fields: readonly FieldInfo[], rateApplied: boolean): readonly ResolvedField[];
-export function applyMapping(v: number | string | null, m: readonly FieldMapping[]): FieldMapping | null;
-export function formatField(v: number | null, f: ResolvedField): { text: string; colour: DisplayColour | null; icon: GlyphId | null };
+export function mappingOf(v: number | null, m: readonly FieldMapping[] | undefined): FieldMapping | null;   // vis/mappings.ts
+export function lookOf(m: FieldMapping | null, byThresholds: State | null): Look | null;                     // vis/mappedLooks.ts
+export function textLooks(texts: readonly string[], m: readonly FieldMapping[]): readonly (FieldMapping | null)[];   // vis/table/textMappings.ts
+export function formatField(v: number | null, f: FieldFormat, missing?: string): string;                     // vis/fieldFormat.ts
 // client/src/import/fieldConfig.ts
 export function importFieldConfig(source: unknown, kind: DataVisKind): { vis: Partial<PanelVis>; notes: readonly ImportNote[] };
 ```

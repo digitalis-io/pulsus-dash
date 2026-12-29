@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.29-rc · 2026-12-28 |
+| **Version** | 1.30-rc · 2026-12-29 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -1375,7 +1375,7 @@ table's columns) MUST offer field defaults and ordered overrides that set the fi
 decimals, min/max, display name, colour, thresholds, mappings, links, style, axis, hide) on the fields
 a matcher selects, by name, regex, type, query or reduced value, with one precedence: panel properties,
 then defaults, then each matching override in order, the later winning per property. A kind MUST refuse a
-property that it does not take, never ignore it; [T28](../technical/T28-field-configuration-and-import.md) §6 lists the
+property that it does not take, never ignore it (only the colour of a value mapping is kept where a kind can't show it, T28-005); [T28](../technical/T28-field-configuration-and-import.md) §6 lists the
 kinds, what each takes, and why the others take none.
 
 *Acceptance:* Given a panel in bytes with an override by regex `^rx` setting bits and a later override
@@ -1385,9 +1385,9 @@ the colour, every other series keeps bytes, and the editor shows "matches 2" and
 #### VIZ-141 — Value and range mappings
 **MUST** · M-UI1 · Engineer, SRE, NOC
 
-Value, text, range, regex and special (null, NaN, true, false, empty) mappings MUST map a value to text,
-colour and icon on every data kind, first match winning, with the raw value kept in the table view's CSV.
-A mapping MUST NOT recolour missing data as healthy.
+Value, range, text and regex mappings MUST map a value to a text, a colour or both on every kind that takes fields (VIZ-140), first
+match winning, with the raw value kept in the table view's CSV. A mapped state MUST count as any other does, and always has its glyph. A
+value that is missing, not a number or infinite MUST NOT match: the no-value text says it, and it is never healthy.
 
 *Acceptance:* Given a stat grid with 0 → "down" (failing), 1 → "up" (ok) and null → "no data", when the
 values are 0, 1 and null, then the tiles read "down", "up" and "no data" in their colours with their
@@ -1833,6 +1833,7 @@ board.
 | 1.27-rc | 2026-12-28 | #565: VIZ-140 is of the kinds whose marks are fields, each with the properties it takes; the others refuse them (T28 §6) |
 | 1.28-rc | 2026-12-28 | #888: VIZ-152 a panel says what it shows |
 | 1.29-rc | 2026-12-28 | #888: Table 5-10 legends: a table's placement and columns, the first sort |
+| 1.30-rc | 2026-12-29 | #423: VIZ-141 the kinds of match, no data by the no-value text alone, a mapped state counts; no icon, true or false; VIZ-140 a mapping's colour is kept where a kind can't show it |
 
 ## Resolved during formalisation
 

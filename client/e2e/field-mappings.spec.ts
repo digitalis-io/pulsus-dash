@@ -1,0 +1,87 @@
+/**
+ * `e2e:field-mappings` (#423; VIZ-141, T28-005, T22-013, T22-023, VIZ-067): against the http-mode BFF, a saved board whose
+ * values are mapped: "0 is down, 1 is up, and there may be no data" reads so on a stat and in a table, with the glyph of
+ * a problem, in the panel's chip, the tooltip and the Inspector; the rows that are exported keep their numbers. At
+ * 390 px too, and without accessibility violations.
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import { BOARDS_API, createBoard, deleteBoard } from './boardApi.ts';
+import { boardUrl, panel } from './legendBeside.ts';
+import { answerValues, PANELS, UP_DOWN } from './mappedBoard.ts';
+
+test.describe('e2e:field-mappings (fake)', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF, viewport: { width: 1440, height: 900 } });
+
+  let uid: string | null = null;
+  test.afterEach(async ({ request }) => {
+    await deleteBoard(request, uid);
+    uid = null;
+  });
+
+  test('e2e:field-mappings', async ({ page, request }, info) => {
+    test.setTimeout(90_000);
+    await answerValues(page);
+    uid = await createBoard(request, `FM ${info.project.name} ${crypto.randomUUID()}`, PANELS);
+    const stored = (await (await request.get(`${BOARDS_API}/${uid}`)).json()) as {
+      schema_version: number;
+      spec: { panels: { vis: { fields: unknown } }[] };
+    };
+    expect(stored.schema_version).toBeGreaterThanOrEqual(43);
+    expect(stored.spec.panels[0]?.vis.fields).toEqual({
+      defaults: { mappings: UP_DOWN, noValue: 'no data' },
+    });
+
+    await page.goto(boardUrl(uid));
+    const stat = panel(page, 'Services');
+    const tiles = stat.locator('[data-stat-tile]');
+    await expect(tiles).toHaveCount(4);
+    const names = (): Promise<(string | null)[]> =>
+      tiles.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+    expect(await names()).toEqual([
+      'cart: DOWN, Failing',
+      'checkout: UP, OK',
+      'payments: UP, OK',
+      'search: no data',
+    ]);
+    // Without any threshold the panel knows its problem.
+    await expect(stat).toHaveAttribute('data-stat-state', 'failing');
+    await expect(stat).toContainText('1 failing');
+
+    // The tooltip has the number beside the text, and so has the Inspector.
+    await tiles.nth(0).hover();
+    await expect(page.locator('[data-stat-tooltip]:popover-open')).toContainText('DOWN · 0');
+    await tiles.nth(0).click();
+    const inspector = page.getByRole('complementary', { name: 'Inspector' });
+    await expect(inspector).toContainText('DOWN · 0');
+    await expect(inspector).toContainText('Failing');
+    await page.keyboard.press('Escape');
+
+    // The table: coloured text and glyph in cells of the automatic type, a text by a pattern.
+    const table = panel(page, 'Table');
+    const row = (name: string) => table.getByRole('row').filter({ hasText: name });
+    await expect(row('cart')).toContainText('■');
+    await expect(row('cart')).toContainText('DOWN');
+    await expect(row('checkout')).toContainText('UP');
+    await expect(row('search')).toContainText('no data');
+    await expect(row('Payments').locator('[data-series="6"]')).toHaveText('Payments');
+
+    // The worst first, by the mapped state; the text is cut nowhere here.
+    const load = panel(page, 'Load').getByRole('option');
+    await expect(load.first()).toHaveText('checkout: Overloaded, Failing');
+    await expect(load.filter({ hasText: 'cart' })).toHaveText('cart: Idle');
+
+    const axe = await new AxeBuilder({ page }).include('[data-panel]').analyze();
+    expect(axe.violations).toEqual([]);
+
+    // A phone: the same words, nothing wider than the screen.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(tiles).toHaveCount(4);
+    await expect(tiles.nth(0)).toHaveAccessibleName('cart: DOWN, Failing');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+  });
+});

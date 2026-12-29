@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.43-rc · 2026-12-28 |
+| **Version** | 1.44-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -225,6 +225,9 @@ Amended by #173 Part 3a: the view is `PanelTable`, a read-only `role="grid"` nam
 
 Amended by #216 Part 2a: `PanelTable` shows any `TableView` (§5; `PanelRows` is one). A caller may give its own caption and close label (a list widget: `‹n› boards · ‹d› shown` and `Show list (Shift+T)`, [T24-026](T24-geo-schematic-and-widget-panels.md#t24-026--table-csv-facts)). Null rows (a list with no snapshot) show the caller's state text as a status in place of the grid, with `Export CSV` disabled
 
+Where a value mapping gives a text (T28-005), the table has a last column `text` with it, or with the text of a missing value; `value` stays the number, in the view in the mark's unit and in the CSV raw,
+`state` is the one the mark shows, and `delta` is empty beside a text.
+
 #### T22-014 — Summary facts
 **MUST** — `summaryFacts` MUST fill `SummaryFacts` (VIZ-068). `subject` = title. *Focus mark* = the single tile, else the worst state (ties: higher value, then lower key). `current` = the focus mark's reduced value (formatted) and name. `change` is **one event** in the focus series: the largest \|Δ\| between consecutive finite samples in the window (first on ties); `from` = the value before it, `to` = the value after it, `atMs` (onset) = the time of the after sample. It is null for instant results and for fewer than 2 finite samples. `extent` = min and max of the **reduced mark values** (every pre-cap mark), not raw samples; null if none is finite. `baselineRatio` = current / the focus mark's baseline, when both are finite, the baseline ≠ 0 and the baseline run is complete (not truncated and no warnings, T22-006); otherwise null. #160 writes the text
 
@@ -315,8 +318,9 @@ the header **issue chip** when any pre-cap mark is non-OK, e.g. `■ 3 failing �
 watch` (worst first, zero counts left out), a button that focuses the first worst mark in draw order
 and scrolls to it; a table or bar gauge adds `Show issues only`, a session filter keeping non-OK
 rows; (c) in 3D keep non-OK marks fully lit with a glyph billboard (VIZ-076) and fog OK marks to 60 %
-(VL-024), as VIZ-085's outlier lanes; (d) use state colours only for states (T02-004). Without
-thresholds there is no chip. In forced colours the chip (`CanvasText`) and marks keep their glyphs.
+(VL-024), as VIZ-085's outlier lanes; (d) use state colours only for states (T02-004). A state that a value
+mapping gives is one of them (T28-005), before the order by the worst and the cap; a panel of tiles is ok only when a tile has a value and every one with a value is ok. Without
+any state there is no chip. In forced colours the chip (`CanvasText`) and marks keep their glyphs.
 
 #### 4.7.2 The table model (`client/src/vis/table/model.ts`)
 
@@ -404,6 +408,8 @@ export type ColumnFilter = { field: string } & (
 drawing chart cells on the engine (T22-021). No cell MAY execute markup (T02-019). A number is written in its
 column's format; one with a date unit (v36) reads `YYYY-MM-DD HH:mm:ss` in the board's zone, and an empty cell
 of any column shows the column's no-value text. Sorts, filters, `${__value.raw}`, copy and export keep the raw value.
+Where a value mapping takes a cell's value (T28-005), its text is the cell's; an `auto` cell shows a mapped state as `colorText` does and a mapped series colour as a
+swatch before the text, and the other types show the mapped state.
 
 
 DOM text cells are React. Gauge, sparkline and mini-heatmap cells are drawn by one `tableCells`
@@ -415,7 +421,7 @@ and opens a popover on Enter or a click.
 | `cell.type` | Draws | Engine marks |
 |---|---|---|
 | `auto` | Numbers right-aligned with tabular digits in the field unit; time in the board zone (`YYYY-MM-DD HH:mm:ss`); strings left; JSON compact | M8 |
-| `colorText` | Text in the state colour with the glyph (thresholds needed; without them the editor notes `Needs thresholds`) | M8, M9 |
+| `colorText` | Text in the state colour with the glyph (thresholds or a mapped colour needed; without either the editor notes `Needs thresholds`) | M8, M9 |
 | `colorBackground` `{mode: 'basic' \| 'gradient', row?: boolean}` | The state colour at 20 % alpha, or the threshold ramp up to the value; `row` colours the whole row by this cell's state; the glyph is kept | M3 |
 | `gauge` `{mode: 'basic' \| 'gradient' \| 'lcd'}` | The bar gauge row (T22-030) inside the cell, on the column's scale | M3, M8 |
 | `sparkline` | The row's series over the window, 1 px, min/max per pixel, with the last point as a dot (series rows of a range only) | M1, M4 |
@@ -1347,4 +1353,5 @@ None.
 | 1.40-rc | 2026-12-28 | Owner decision 2026-12-28: T22-004 what small stat tiles show |
 | 1.41-rc | 2026-12-28 | #888 part D3: T22-019 a legend table beside the plot, its columns and the first sort of a table or a list; a list at the right is a fixed third of the width, and at the bottom under 360 px; §6.4.1 board spec v41, the legend-table version |
 | 1.42-rc | 2026-12-28 | #888 part D4: T22-004 a slice with a colour given (T28-004) |
+| 1.44-rc | 2026-12-29 | #423 part B1: T22-013 a column `text`; T22-023 states from value mappings, and when a panel of tiles is ok; T22-025 cells with mappings (T28-005) |
 | 1.43-rc | 2026-12-28 | #888: T22-004 the marks of every kind are told apart, as the parts of a pie were; one in a state colour keeps its place (ADR-0095) |
