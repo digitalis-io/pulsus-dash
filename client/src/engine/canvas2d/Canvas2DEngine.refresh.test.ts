@@ -134,6 +134,48 @@ describe('refresh follow, stat and fixed ranges, Canvas 2D', () => {
     expect(h.queued()).toBe(0);
   });
 
+  it('a mapped value is not counted: its text is there at once (#423)', () => {
+    const one = (v: number): FrameData => {
+      const g = grid(v);
+      return g.kind === 'stats' ? { ...g, tiles: g.tiles.slice(0, 1) } : g;
+    };
+    const text = (value: number, to: string) =>
+      ({ match: { kind: 'value', value }, text: to }) as const;
+    const busy = { match: { kind: 'range', gt: 20, lt: 180 }, text: 'busy' } as const;
+    const spec: VisSpec = {
+      ...STAT,
+      fieldFormat: {
+        '00000000000000b1': {
+          unit: { kind: 'none' },
+          decimals: null,
+          noValue: null,
+          mappings: [text(0, 'DOWN'), text(1, 'UP'), busy],
+        },
+      },
+    };
+    const during = (from: number, to: number): string[] => {
+      const h = start(spec, one(from), [300, 160]);
+      h.frame.setTimeWindow(WF, 'follow');
+      h.frame.setData(one(to));
+      h.flush();
+      const seen: string[] = [];
+      for (let k = 0; k < 8; k++) {
+        h.advance(FOLLOW_MS / 8);
+        seen.push(shown(h));
+      }
+      return seen;
+    };
+    expect(new Set(during(0, 1))).toEqual(new Set(['UP']));
+    expect(new Set(during(1, 0))).toEqual(new Set(['DOWN']));
+    expect(new Set(during(200, 0))).toEqual(new Set(['DOWN']));
+    expect(new Set(during(0, 200))).toEqual(new Set(['200']));
+    // Between two numbers it counts, and says nothing of the values that it only passes.
+    const on = during(10, 200);
+    expect(on.at(-1)).toBe('200');
+    expect(new Set(on).size).toBeGreaterThan(2);
+    expect(on.every((x) => /^\d+$/.test(x))).toBe(true);
+  });
+
   it('stat cuts without a follow', () => {
     const h = start(STAT, flat(100), [300, 160]);
     h.frame.setTimeWindow(WF);

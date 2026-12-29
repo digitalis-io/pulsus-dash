@@ -565,3 +565,97 @@ describe('unit:value-first (stat, #828)', () => {
     }
   });
 });
+
+// #423 (VIZ-141, T28-005, T22-023): the drawing of mapped values, whose states and colours the plan has put on the tiles.
+describe('mapped stat tiles', () => {
+  const state = (s: 'ok' | 'failing' | 'unknown') => ({ role: 'state', state: s }) as const;
+  const MAPPINGS = [
+    { match: { kind: 'value', value: 1 }, text: 'UP', colour: state('ok') },
+    { match: { kind: 'value', value: 0 }, text: 'DOWN', colour: state('failing') },
+    { match: { kind: 'range', gte: 5 }, text: 'L'.repeat(64), colour: state('failing') },
+    { match: { kind: 'value', value: 4 }, text: 'Phase 4 done' },
+  ] as const;
+  const FORMAT = {
+    unit: { kind: 'none' },
+    decimals: null,
+    noValue: null,
+    mappings: MAPPINGS,
+  } as const;
+  const keyAt = (i: number): string => `00000000000000a${String(i)}`;
+  const at = (value: number, more: Partial<StatTile> = {}, i = 1): StatTile => ({
+    key: keyAt(i),
+    labels: { job: String(i) },
+    name: `job ${String(i)}`,
+    value,
+    state: null,
+    baseline: null,
+    anomaly: null,
+    spark: null,
+    ...more,
+  });
+  const statOf = (tiles: readonly StatTile[], more: object = {}): VisSpec => ({
+    kind: 'stat',
+    title: 'T',
+    unit: { kind: 'none' },
+    fieldFormat: Object.fromEntries(tiles.map((x) => [x.key, FORMAT])),
+    ...more,
+  });
+  const drawn = (tiles: readonly StatTile[], w = 300, h = 160, more: object = {}): Harness =>
+    show(
+      { kind: 'stats', tiles, coverage: EMPTY_COVERAGE },
+      { fromMs: 0, toMs: MIN },
+      w,
+      h,
+      statOf(tiles, more),
+    );
+  const texts = (h: Harness): string[] =>
+    h
+      .layer()
+      .calls('fillText')
+      .map((c) => String(c.args[0]));
+  const failing = { state: 'failing', mapped: true } as const;
+
+  it('one text with its glyph, never split into figures and a unit', () => {
+    expect(texts(drawn([at(0, failing)]))).toEqual(['■', 'DOWN']);
+    expect(texts(drawn([at(4)]))).toEqual(['Phase 4 done']);
+    // A mapped Unknown says so by more than its colour; a tile without a value has only its text.
+    expect(texts(drawn([at(3, { state: 'unknown', mapped: true })]))).toEqual(['○', '3']);
+    expect(texts(drawn([at(NaN, { state: 'unknown' })]))).toEqual(['—']);
+  });
+
+  it('a long text shrinks, then ends in "…"; its glyph stays', () => {
+    for (const h of [
+      drawn([at(5, failing)], 90, 60),
+      drawn([at(5, failing), at(5, failing, 2)], 180, 60),
+    ]) {
+      const all = texts(h).filter((s) => !s.startsWith('job'));
+      expect(all.filter((s) => s === '■').length).toBeGreaterThan(0);
+      for (const s of all.filter((x) => x !== '■')) expect(s).toMatch(/^L*…$/);
+      const last = h.layer().calls('fillText').at(-1);
+      expect(Number(last?.args[1]) + 7 * String(last?.args[0]).length).toBeLessThanOrEqual(180);
+    }
+  });
+
+  it('a long text takes no value from the tiles beside it', () => {
+    const h = drawn([at(5, failing), at(3, {}, 2)], 180, 80);
+    expect(texts(h)).toContain('3');
+  });
+
+  it('no value is healthy: an infinite one has neither text nor colour of an open range', () => {
+    const h = drawn([at(Infinity)]);
+    expect(texts(h).join('')).not.toContain('L');
+    expect(h.layer().ops.some((o) => o.fillStyle === themeColours('dark').state.ok)).toBe(false);
+  });
+
+  it('a mapped colour is the ground of its tile alone', () => {
+    const c = themeColours('dark');
+    const spec = { kind: 'stat', title: 'T', unit: { kind: 'none' } } as const;
+    const plain = at(2, { colourIndex: 2 });
+    expect(groundOf(c, spec, { ...plain, mappedColour: 0 }, false)).toEqual(
+      groundOf(c, spec, { ...plain, colourIndex: 0 }, false),
+    );
+    expect(lightOf(c, spec, { ...plain, mappedColour: 0 }, false)).toEqual(
+      lightOf(c, spec, { ...plain, colourIndex: 0 }, false),
+    );
+  });
+});
