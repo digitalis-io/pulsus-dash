@@ -21,7 +21,7 @@ import { readQuery } from '../../editor/lang/logql/read';
 import type { Diagnostic } from '../../editor/lang/types';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
 import { closed, knownLabels, knownOf, refusedFor } from '../../explore/logs/choices';
-import { useDraft, useDraftText } from '../../explore/logs/draft';
+import { Draft, useDraft } from '../../explore/logs/draft';
 import { planBox, type Notice } from '../../explore/logs/planBox';
 import { gatedApi, PAGE_READS, ReadGate } from '../../explore/logs/readGate';
 import { useLogFields, useLogLabels, type LogFieldsAsk } from '../../explore/logs/useLogFields';
@@ -230,15 +230,19 @@ function LogsView(): JSX.Element {
 
   // --- the box, the chips and the clicks ---
 
-  const [box, setBox] = useState('');
+  // Outside the state of the page: a key re-renders the box, not the lines.
+  const [box] = useState(() => new Draft(''));
   const [notices, setNotices] = useState<readonly Notice[]>(NO_NOTICES);
   /** The box waits for the fields and goes on by itself. */
   const [waits, setWaits] = useState(false);
 
-  const onBox = useCallback((text: string) => {
-    setBox(text);
-    setWaits(false);
-  }, []);
+  const onBox = useCallback(
+    (text: string) => {
+      box.set(text);
+      setWaits(false);
+    },
+    [box],
+  );
   const edit = useCallback(
     (edits: Edit | readonly Edit[]): boolean => {
       const no = apply(edits);
@@ -252,7 +256,7 @@ function LogsView(): JSX.Element {
       const plan = planBox(text, known, q.trim() === '');
       if (plan.kind === 'query') {
         run(plan.text);
-        setBox('');
+        box.set('');
         setNotices(NO_NOTICES);
         return;
       }
@@ -267,31 +271,31 @@ function LogsView(): JSX.Element {
       } else if (plan.waits && q.trim() === '') {
         setNotices(said(tl('box.choose')));
       }
-      setBox(plan.rest);
+      box.set(plan.rest);
       setWaits(plan.waits);
       if (plan.edits.length > 0 || !plan.waits || plan.notices.length > 0) setNotices(plan.notices);
     },
-    [known, q, run, apply],
+    [known, q, run, apply, box],
   );
   // What waited for the fields goes on when they are known.
-  const latest = useRef({ submit, box, waits });
+  const latest = useRef({ submit, waits });
   useEffect(() => {
-    latest.current = { submit, box, waits };
+    latest.current = { submit, waits };
   });
   useEffect(() => {
     const l = latest.current;
-    if (l.waits && known !== null && q.trim() !== '') l.submit(l.box);
-  }, [known, q]);
+    if (l.waits && known !== null && q.trim() !== '') l.submit(box.get());
+  }, [known, q, box]);
 
   const choosePlace = useCallback(
     (label: string, value: string) => {
       const field: FieldRef = { name: label, source: 'label', parsers: [] };
       // Words that wait in the box go along; those that may be fields follow when these are known.
-      const plan = planBox(box, knownLabels(labels.values ?? []), true);
+      const plan = planBox(box.get(), knownLabels(labels.values ?? []), true);
       const words = waits && plan.kind === 'edits' ? plan : null;
       if (!edit([{ do: 'only', field, values: [value] }, ...(words?.edits ?? [])])) return;
       if (words !== null) {
-        setBox(words.rest);
+        box.set(words.rest);
         setWaits(words.waits);
         setNotices(words.notices);
       }
@@ -300,8 +304,8 @@ function LogsView(): JSX.Element {
     [box, waits, labels.values, edit],
   );
   const onNear = (typed: string, name: string) => {
-    const next = box.replace(typed, name);
-    setBox(next);
+    const next = box.get().replace(typed, name);
+    box.set(next);
     submit(next);
   };
   const onLevel = useMemo(() => {
@@ -334,7 +338,6 @@ function LogsView(): JSX.Element {
 
   // --- the text ---
 
-  const text = useDraftText(draft);
   const dirty = useDraft(draft, (d) => d !== q);
   const draftOver = useDraft(draft, (d) => d !== q && overQueryLimit(d));
   const [runRefusal, setRunRefusal] = useState<RunRefusal | null>(null);
@@ -513,7 +516,7 @@ function LogsView(): JSX.Element {
       key={tenant}
       fields={fields}
       ask={ask}
-      text={text}
+      draft={draft}
       onEdit={edit}
       onType={onType}
     />
@@ -544,7 +547,7 @@ function LogsView(): JSX.Element {
           <ContextSummary />
           <ExploreFilters state={exploreFilters} />
           <LogQueryBar
-            box={{ text: box, onText: onBox, onSubmit: submit, known, answer: fields.answer, ask }}
+            box={{ typed: box, onText: onBox, onSubmit: submit, known, answer: fields.answer, ask }}
             boxRef={boxRef}
             draft={draft}
             onEdit={edit}

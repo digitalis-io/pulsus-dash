@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.19-rc · 2026-12-29 |
+| **Version** | 1.20-rc · 2026-12-29 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -622,10 +622,10 @@ Mockup: [07-logs-workbench](../mockups/07-logs-workbench.svg).
 
 | Region | Contents |
 |---|---|
-| Query bar | LogQL query, field pickers, run, pause/tail control |
-| Volume | Histogram stacked by level, brushable |
-| Patterns (left) | Auto patterns with sparkline and count |
-| Detected fields (left, below patterns) | Facets with value counts |
+| Query bar | One box for words, fields and queries, with a chip for each part; below it always the LogQL text, run, share, alert |
+| Volume | Number of lines and of each level, histogram stacked by level, brushable |
+| Patterns | A view of the same query beside the lines: auto patterns with sparkline and count |
+| Detected fields (left) | The level first, then the useful fields: values with counts, Only and Not. A sheet from the bottom on a phone |
 | Stream (right) | GPU-rendered virtualised lines; expanded lines show parsed fields and trace links |
 
 #### SRF-033 — Log volume histogram
@@ -658,8 +658,13 @@ clicking a value MUST filter.
 *Acceptance:* Given detected field `upstream` with 3 values, when the user clicks `payments`, then the
 query gains that filter and the stream updates.
 
-> **Note (2026-12-29):** the server part is there (T07-033). It counts over a sample of its own, since PulsusDB's
-> `/detected_fields` has no counts of values.
+- **Only** and **Not** on each value, by pointer, keyboard and touch; the same on the fields of an opened line (SRF-037).
+- The level comes first and is the field that the server names (T07-033), whatever its name.
+- A count that is an estimate MUST say so, and from how many lines. Opening a field MUST count it in all lines, or say why not.
+- Numbers with many values MUST offer a range, fields with a value per line the search box instead of a list.
+
+> **Note (2026-12-29):** the server counts over a sample of its own, since PulsusDB's `/detected_fields` has no counts of values. The level is always
+> counted in all lines, since a sample can miss a burst of errors.
 
 #### SRF-081 — One box for words, fields and queries
 **MUST** · M-UI2 · SRE, Engineer, Support
@@ -673,6 +678,10 @@ the chips, and what the page can't read stays as written and shows as "written b
   page says so.
 - A name that is no field but like one MUST get the nearest names and no filter: "There is no field statuscode. Did you mean status?"
 - Every word MUST be in the query, or the page MUST say why it isn't.
+
+- Undo MUST step through clicks and edits alike, and each MUST be a step for the browser's Back. The part of the text that a click changed MUST light up for a moment.
+- A query that can't be answered MUST offer some that can: places to look in when it covers too many streams (a shorter time doesn't help then), a shorter time when it reads
+  too much, the query without its last filter when nothing matches.
 
 *Acceptance:* Given lines in JSON with the field `status`, when the user enters `timeout status:500` over `{app="shop"}`, then the
 query is `{app="shop"} |= "timeout" | json | status="500"` with a chip for each part; when they turn the chip of `status` into its
@@ -1278,3 +1287,4 @@ release and in the team channel.
 | R15 | 1.1-rc: the top bar, the Time Ribbon on every space and "one GPU scene per board" assumed the previous shell (roadmap Q13) | SRF-001 uses the application layout of D9; SRF-014 and SRF-019 use one canvas per viewport drawn by one shared engine and GPU device (D7) |
 | 1.18-rc | 2026-12-29 | SRF-032, SRF-035: notes on the server part; SRF-035 no longer names the source of the fields |
 | 1.19-rc | 2026-12-29 | New SRF-081: the search box of the logs workbench, and that chips and text are one query |
+| 1.20-rc | 2026-12-29 | The logs workbench as built: §4.5 regions; SRF-035 Only and Not, honest counts, ranges; SRF-081 undo, the lit change, what is offered when a query can't be answered |

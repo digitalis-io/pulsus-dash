@@ -1,20 +1,79 @@
 # Query: LogQL
 
-**Query › LogQL** runs one LogQL query against the tenant's data source. A log query shows how many
-lines arrived over time, by level, and the lines themselves; a metric query (such as
-`sum by (level) (count_over_time({app="checkout"}[1m]))`) shows a line chart. The tenant in the
-address chooses the data source. The time range, the auto-refresh interval and **Refresh now** in
-the header apply here as on boards and on Query › PromQL. This page is for people who read logs;
-how the page is built is in [Query: the LogQL page](../client/explore.md#logs-page).
+**Query › LogQL** is for finding log lines. You need to know neither the names of the fields nor the LogQL language: choose a service, click what you want
+to see or not, and read the query that comes of it. If you know the language, write it. For developers: [the log page](../client/log-page.md).
 
-The page has a **Query** card, then the result: the **Volume** and **Log lines** cards for a log
-query, or the **Result** card for a metric query. Before the first query it says "Run a query to
-see log lines".
+The tenant in the address chooses the data source. The time range, the auto-refresh interval and **Refresh now** in the header apply here as on boards.
+
+## Start: where to look
+
+Without a query the page asks **Where do you want to look?** and lists the services that have logs in the time range. Click one. Or type its name into **Find a
+service** and press Enter.
+
+## The search box
+
+Press **/** anywhere on the page to go to the box, type, and press **Enter**.
+
+| Type | You get |
+|---|---|
+| `timeout payments` | lines with both words, large and small letters as typed |
+| `"connection refused"` | lines with exactly this text |
+| `-debug` | lines without it |
+| `status:500` | lines whose field `status` is 500. `status:500,502` for either |
+| `-status:200` | all but those |
+| `status:>=500`, `took:<1.5s` | a comparison, for numbers, durations and sizes |
+| `level:error` | errors, however the lines call the field for it and write the word |
+| `{app="shop"} \|= "x"` | this query, instead of the one before |
+
+- **Suggestions** come while you type: fields, then the values of the field, with how many lines have each. **↓** and **↑** choose, **Enter** or **Tab** takes it, **Esc**
+  closes the list.
+- **A word that can't be used stays in the box, and the page says why.** For `statuscode:ok` it says "There is no field statuscode. Did you mean status?", with a button for that.
+- Something like `http://example.test` or `14:05` is searched for as text, and the page says so if it could have been meant as a field.
+
+## The query: chips and text
+
+Each part of the query is a **chip** beside the box. Click a chip to turn it into its opposite ("status is 500" becomes "status is not 500"). Click **×** to take it away.
+
+The LogQL **text** is always below. It is the same query: what you click changes the text, and that part lights up for a moment, which is a good way to learn the
+language. What you type changes the chips. A part that the page can't read is a chip "written by hand" and stays as it is.
+
+- **Undo** takes back the last change, whether you clicked or typed it. So do **Ctrl+Z** (**⌘Z** on macOS) outside a text field, and the browser's **Back**.
+  **Ctrl+Shift+Z** does it again.
+- With the box empty, **Backspace** goes to the chips. There **←** and **→** move, and **Backspace** takes one away.
+- One label has to stay: the database takes no query without one.
+- The **link** button copies a link with the time fixed, so others see the same lines.
+- **Create alert** opens a new alert rule with this query. If the query lists lines, the rule counts them over 5 minutes.
+
+## The fields
+
+On the left are the fields of the lines, those most useful to narrow by first and the **level** before all. Under each are its most frequent values with a bar and the number
+of lines.
+
+- **Only** shows only lines with this value, **Not** all but those. They come when the pointer or the focus is on a value. Click again to take it back, or **All** to ask nothing of the
+  field.
+- **Mind what the numbers are.** "Estimates, from 1,000 of 48,210 lines" means that 1,000 lines were looked at, and the numbers are what that means for all. They are
+  rounded, and a rare value can be missing. "Counted in all 816 lines" means they are exact. The levels are always counted in all lines where that is possible.
+- **Click a field's name** to count it in all lines and see up to 50 values. If there are too many lines to count, the page says so.
+- **Numbers** with many values have a range instead: fill in one end or both, then **Only**.
+- **Fields such as ids**, where nearly every line has its own value, have no list. "Type request_id: to find one" puts the name into the box.
+- **Find a field** searches all of them. **More fields** opens the rest: those in few lines, and those with a single value.
+- **By keyboard**, Tab goes to the list, the arrows move, **O** is Only and **X** is Not.
+- **On a phone** or in a narrow window press **Fields**: they come from the bottom.
+
+An auto-refresh doesn't change the fields. **Refresh now** does.
+
+## When nothing shows
+
+| You see | What to do |
+|---|---|
+| Grey rows | It is being read |
+| "Still reading, 12 seconds so far" | Wait, choose **Last 15 minutes**, or **Stop**. The lines from before stay, dimmed |
+| "That is too much to read at once" | The query covers more than 100,000 streams. A shorter time doesn't help: choose one of the services listed |
+| "That took too much to read" | Choose a shorter time or **Errors only** |
+| "No lines match" | The page says how many lines there are without the last filter, with a button to remove it |
+| "This query can't be read" | The text has an error: it is underlined, and said below. If only the closing bracket is missing, a button adds it |
 
 ## Writing a query
-
-The **Query** card has the `LogQL` tag, the Run hint (`Shift+Enter`) and the **Run** button, then
-the query editor and a status line.
 
 - **Completion.** Inside `{…}` the editor offers label names, and label values after `=`, `!=`,
   `=~` or `!~`. The suggestions come from the data source over the time range shown. After the
@@ -36,18 +95,14 @@ The text is sent as you typed it. The server builds the volume query from it and
 
 ## Errors
 
-A failed query shows its message in the status line.
-
-- A **syntax error** from PulsusDB underlines the place it reports in the editor (for
+- A **syntax error** from PulsusDB underlines the place it reports in the text (for
   `{app="x"`, the last character, with "expected '}'"). When PulsusDB gives no position, the whole
   query is underlined and the message ends "(position unknown)". Editing the query removes the
   underline.
-- **Too broad** (too many streams) and **timed out** errors offer **Narrow the time range**, which
-  halves the time range around its centre.
 - **Busy**, **unavailable**, a network error and an unknown tenant are shown as such, as on
   Query › PromQL.
 - When only the volume fails, the **Volume** card says "The volume could not be loaded: …" and the
-  lines still show. When the lines fail too, only the status line reports it.
+  lines still show.
 
 ## Reading the volume
 
@@ -55,6 +110,8 @@ The **Volume** card is a bar chart of the lines in each time step, stacked by le
 error, warning, info, debug, trace and lines without a level, from the bottom up. Each level has
 its own colour, the same as its bar in the log lines. The tooltip under the pointer (or the
 keyboard crosshair) names each level with its count, so the colours are never the only clue.
+
+Above the bars are the number of lines and of each level. **Click a level** to see only its lines.
 
 A longer range or a narrower window has longer time steps, so the bars stay wide enough to tell apart. For a moment
 while you zoom out, steps can be too narrow to draw: each bar then adds up several, and the chart says how many.
@@ -143,6 +200,8 @@ The **Log lines** card lists the lines, **newest first** by default.
   field, and **Enter** on **Show more** shows the next entries. **←** on a top-level field or
   **Escape** returns to the line, and **←** on the line closes it. Screen readers hear the fields
   as a tree named "Fields of the line at" the line's time, with each field's level and position.
+- **Only and Not on a line's fields.** Each value in an opened line has them too, on hover and always on a phone. By keyboard: **O** and **X** on the field. The Inspector has
+  them on the line's labels.
 - **Loading more.** The lines arrive in pages of 1 000. Scrolling near the end loads the next page;
   scrolling back past lines that were let go loads them again. **End of results** marks the last
   line of the time range. When a page fails, the list shows **Retry**.
@@ -238,10 +297,9 @@ filter `label=value`** drops one.
 ## Metric queries
 
 A metric query (a range aggregation such as `count_over_time`, `rate` or `sum by (…)`) draws a line
-chart in the **Result** card, one line per series, and no volume or lines. The first time it runs
-the page shows the Volume and Log lines cards until the answer arrives. Running it again keeps the
+chart in the **Result** card, one line per series, and no volume, lines or fields. Running it again keeps the
 last chart, with a thin bar along its top while it waits more than 300 ms; when the run fails the
-chart stays and the status line shows the error. The status line says how many series came back
+chart stays and the error is said under the text. The card says how many series came back
 and the step.
 
 A metric chart shows the alert rules that cover its query (a rule whose LogQL query is exactly this
@@ -273,6 +331,9 @@ under **Warnings**; other notes under **Notes**.
 
 | Limit | What happens |
 |---|---|
+| Four reads at once | The others of the page wait for their turn |
+| Fields come from 1,000 lines | Rare fields and values can be missing; open a field to count it in all lines |
+| 50 values of a field | Type the field's name in the box to find others |
 | 128 KB of query text (UTF-8) | Completion pauses and a note says so; Run sends nothing and shows the message |
 | 1 000 lines per page | The next page loads as you scroll |
 | 10⁶ lines held | Lines far from the view are let go and loaded again when you scroll back |
@@ -280,11 +341,12 @@ under **Warnings**; other notes under **Notes**.
 | 1 000 patterns, 10 NEW checks | The list keeps the first 1 000 patterns; at most 10 NEW candidates are checked against the baseline, the rest are "not checked" and show no badge |
 | Patterns of loaded lines | A query with a pipeline lists the patterns of the loaded lines only (up to 10⁶), at most 10 000 of them (the rest are "lines in other patterns"); NEW checks go 200 patterns at a time, one batch every 2 seconds |
 
-Not built yet: live tail, patterns of a pipeline query over the whole time range, filtering or excluding a pattern, detected fields, links from a line or a field to its trace,
-copying or filtering from a field, expanding a folded row, and context lines from the server
+Not built yet: live tail, what changed at a peak, saved queries, adding a query to a board, patterns of a pipeline query over the whole time range, filtering or excluding a pattern, links from a line or a field to its trace,
+copying from a field, expanding a folded row, and context lines from the server
 around a line (context shows loaded lines only, counted in lines, not time).
 
 Requirements: [SRF-033](../../designs/product/04-surfaces.md#srf-033--log-volume-histogram),
+[SRF-035](../../designs/product/04-surfaces.md#srf-035--detected-fields), [SRF-081](../../designs/product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries),
 [SRF-036](../../designs/product/04-surfaces.md#srf-036--log-stream) (the stream and its
 minimap), [SRF-034](../../designs/product/04-surfaces.md#srf-034--patterns-as-the-default-for-large-results)
 (patterns, in part), [VIZ-035](../../designs/product/05-visualisation-catalogue.md#viz-035--log-patterns-with-new-badge),

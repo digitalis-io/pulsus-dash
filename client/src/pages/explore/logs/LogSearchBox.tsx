@@ -15,6 +15,7 @@ import {
 } from 'react';
 import type { LogField, LogFieldsResult, LogFieldValue } from '../../../api/logFields';
 import { levelValues, type KnownFields } from '../../../editor/lang/logql/box';
+import { useDraft, type Draft } from '../../../explore/logs/draft';
 import { shortCount, shownCount } from '../../../explore/logs/rail';
 import { fieldNamed, suggest, typedAt, type Suggestion } from '../../../explore/logs/suggest';
 import {
@@ -33,7 +34,7 @@ export interface LogSearchBoxHandle {
 }
 
 export interface LogSearchBoxProps {
-  readonly text: string;
+  readonly typed: Draft;
   readonly onText: (text: string) => void;
   readonly onSubmit: (text: string) => void;
   /** Null while the fields are being read. */
@@ -55,7 +56,8 @@ function hintOf(f: Partial<Pick<LogField, 'type' | 'distinct'>>): string {
 }
 
 export function LogSearchBox({ ref, ...p }: LogSearchBoxProps): JSX.Element {
-  const { text, known, answer, ask } = p;
+  const { known, answer, ask } = p;
+  const text = useDraft(p.typed, (typed) => typed);
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);

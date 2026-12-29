@@ -16,7 +16,7 @@ The BFF side (the pager, the `(ts, skip)` cursor and its binding) is in
 
 On Query › LogQL (`src/pages/explore/LogsPage.tsx`) the input is `pagerInput({tenant, q, window,
 step, dir})` (the URL text, the Context window, the width held per grid step and the URL
-direction), the generation is `${refreshEpoch}.${runSeq}`, and `LogsStreamCard` renders `LogStream`
+direction), the generation is `${refreshEpoch}.${runSeq}`, and `LogLinesCard` renders `LogStream`
 in a 560 px box (`size.log-stream`) with `wrap` and the order from the URL. A minimal page:
 
 ```tsx
@@ -337,7 +337,7 @@ browser. The browser never reads the query to choose (ADR-0021): the route's ans
 | Summary | A 24 px line in `font.size.xs` `text-muted`: "3 patterns · 1 new · baseline 7 days earlier", then "· top 1,000 patterns" when the list hit the cap and "· 2 not checked" when `pattern_coverage.unverified` is above 0; "No lines in the baseline window; NEW is not shown" and "No patterns in this time range" stand alone. The polite announcer says "3 patterns, 1 new" once per answer |
 | States | Loading: "Loading patterns…" and an empty list with `aria-busy`; a rejection: "Could not load patterns." and **Retry**; an abort is not an error |
 | Keys | The list is a region "Log patterns", a tab stop, holding a `list`; rows are `listitem`s with `tabIndex=-1`, `aria-posinset`, `aria-setsize` and the name "NEW, absent from the baseline. 1,832 lines. ‹template›". Enter on the region focuses the first visible row; ↑ and ↓ move by one row. The row last focused is the list's active pattern, a roving tab stop: after a sort or a new answer it is the one row with tabindex 0 (the first row when its pattern is gone) and is scrolled into view, while focus stays on the select that changed it, so Tab back into the list lands on it; the region is the tab stop until a row is active, or while the active row is outside the viewport (an overscan row may be mounted off-screen, so its laid-out box is read against the scroll offset) |
-| Notice and badge | While Patterns is shown, Explore's notice (`LogsStreamCard`) and the board panel's header badge (`PanelFrame`) read `patternsCompleteness(entry)`: the answer's completeness (its `truncated` includes the 1 000 cap, its warnings "NEW not verified for n patterns") with the note "NEW compares templates with the baseline window; n not checked" when the diff ran. While the answer loads, after an error and for the `pipeline` answer there is no notice and no badge; Lines shows the pager's again |
+| Notice and badge | While Patterns is shown, Explore's notice (`LogLinesCard`) and the board panel's header badge (`PanelFrame`) read `patternsCompleteness(entry)`: the answer's completeness (its `truncated` includes the 1 000 cap, its warnings "NEW not verified for n patterns") with the note "NEW compares templates with the baseline window; n not checked" when the diff ran. While the answer loads, after an error and for the `pipeline` answer there is no notice and no badge; Lines shows the pager's again |
 
 ### Patterns of loaded lines (#377)
 
@@ -489,7 +489,7 @@ pool update).
   (`log-scrollbar-<theme>.png`; T26-065). The earlier pages' baselines are unchanged by #379.
 - `unit:log-patterns-view` (`logs/patterns.test.ts`, `logs/patternCache.test.ts`,
   `logs/LogStream.patterns.test.tsx`, `data/decodePatterns.test.ts`, `api/HttpApiPatterns.test.ts`,
-  the stub's patterns in `api/StubApi.test.ts`, `pages/explore/LogsStreamCard.test.tsx`, BL34–BL36
+  the stub's patterns in `api/StubApi.test.ts`, `pages/explore/logs/LogLinesCard.test.tsx`, BL34–BL36
   in `pages/board/BoardLogPanels.test.tsx` and LP24 in `pages/explore/LogsPage.test.tsx`): the sort
   orders, the sparkline path, the summary, the decoder, the request body, one call per pager and
   baseline, the rows, the states, the announcement, the keys, Lines keeping its top row, motion

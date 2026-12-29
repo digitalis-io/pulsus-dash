@@ -4,7 +4,7 @@
  * opened field is counted in all lines. The values are one grid, a single stop for Tab: arrows move, `o` is Only, `x` Not.
  */
 import {
-  useDeferredValue,
+  memo,
   useId,
   useLayoutEffect,
   useMemo,
@@ -18,6 +18,7 @@ import { chipsOf, type Chip } from '../../../editor/lang/logql/chips';
 import { levelValues } from '../../../editor/lang/logql/box';
 import { editQuery, type Bound, type Edit } from '../../../editor/lang/logql/edit';
 import { numberKind } from '../../../editor/lang/logql/literals';
+import { useDraftText, type Draft } from '../../../explore/logs/draft';
 import {
   askedOf,
   countText,
@@ -43,8 +44,8 @@ import styles from './LogFields.module.css';
 export interface LogFieldsRailProps {
   readonly fields: LogFields;
   readonly ask: LogFieldsAsk;
-  /** The text whose conditions are marked. */
-  readonly text: string;
+  /** Its conditions are marked. */
+  readonly draft: Draft;
   readonly onEdit: (e: Edit) => void;
   /** To find a value of a field that has too many to list. */
   readonly onType: (field: string) => void;
@@ -53,7 +54,7 @@ export interface LogFieldsRailProps {
 /** Fields of a search that show their values at once. */
 const FEW = 4;
 
-export function LogFieldsRail(p: LogFieldsRailProps): JSX.Element {
+export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps): JSX.Element {
   const { answer, old, loading, failed } = p.fields;
   const [find, setFind] = useState('');
   const [all, setAll] = useState(false);
@@ -61,7 +62,7 @@ export function LogFieldsRail(p: LogFieldsRailProps): JSX.Element {
   const grid = useRef<HTMLDivElement>(null);
   const findId = useId();
 
-  const text = useDeferredValue(p.text);
+  const text = useDraftText(p.draft);
   const chips = useMemo(() => chipsOf(text), [text]);
   const rail = useMemo(() => (answer === null ? null : railOf(answer, chips)), [answer, chips]);
   const q = find.trim();
@@ -184,7 +185,7 @@ export function LogFieldsRail(p: LogFieldsRailProps): JSX.Element {
       )}
     </div>
   );
-}
+});
 
 const NO_SAMPLE: LogSample = { lines: 0, exact: true, reads: 0, missed: 0, partial: 0 };
 
