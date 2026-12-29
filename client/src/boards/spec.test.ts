@@ -2605,7 +2605,7 @@ describe('unit:board-spec-mappings (TS)', () => {
     expect(JSON.parse(c)).toEqual(x);
     expect(c).toContain('"mappings":[]');
     // The Go suite (mappings_test.go v43CanonicalSHA256) holds the same hash: byte-equal forms.
-    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe('7a539890b0abc2c753fd1f9f14e6f517cccb6a579ac0737d9d0594f8c4a2219b');
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe('289a6f59105675e9dde8c8286864b60a154cb03e93d380b6670626508c13e29f');
   });
 
   it('every refusal is the server’s, and has its text', () => {

@@ -9,7 +9,7 @@ import (
 
 // v43CanonicalSHA256 is the SHA-256 of v43-mappings.json's canonical form; boards/spec.test.ts holds the
 // same value, so the two canonical forms are byte-equal.
-const v43CanonicalSHA256 = "7a539890b0abc2c753fd1f9f14e6f517cccb6a579ac0737d9d0594f8c4a2219b"
+const v43CanonicalSHA256 = "289a6f59105675e9dde8c8286864b60a154cb03e93d380b6670626508c13e29f"
 
 // unit:board-spec-mappings (VIZ-141, T28-005, T11-016): board spec v43, the field-mappings version. The fixture
 // has a stat (its first panel, the newest shape for itest:board-spec-old-binary) with mappings for all its tiles,

@@ -71,7 +71,7 @@ export function matchMapping(m: readonly ValueMapping[], v: number | null): numb
 }
 
 /** Only Go's `unicode.IsSpace` characters (what the server's `strings.TrimSpace` trims). */
-const BLANK = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/;
+export const BLANK = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);

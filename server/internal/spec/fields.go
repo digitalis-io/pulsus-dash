@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"cmp"
 	"math"
 	"reflect"
 	"regexp"
@@ -28,6 +29,8 @@ type FieldDefaults struct {
 	NoValue  *string  `json:"noValue,omitempty"`
 	// Colour is every tile's of a stat (board spec v42, the field-colour version, T28-004).
 	Colour *FieldColour `json:"colour,omitempty"`
+	// Mappings say what a value shows (board spec v43, T28-005).
+	Mappings []FieldMapping `json:"mappings,omitzero"`
 }
 
 // FieldColour is a colour of its own for a series, a tile, a bar or a slice (board spec v42, the
@@ -67,6 +70,32 @@ type FieldProps struct {
 	Style *Options `json:"style,omitempty"`
 	// Colour is the field's own (board spec v42, T28-004).
 	Colour *FieldColour `json:"colour,omitempty"`
+	// Mappings replace the ones before them whole (board spec v43, T28-005); an empty list is stored, and
+	// means none.
+	Mappings []FieldMapping `json:"mappings,omitzero"`
+}
+
+// FieldMapping says what one of a field's values shows (board spec v43, the field-mappings version, #423,
+// VIZ-141, T28-005): a text in place of the number, a colour, or both. The first one of a list that matches
+// a value is taken whole.
+type FieldMapping struct {
+	Match  FieldMatch     `json:"match"`
+	Text   *string        `json:"text,omitempty"`
+	Colour *MappingColour `json:"colour,omitempty"`
+}
+
+// FieldMatch is what a FieldMapping matches, exactly the members of its Kind: value (Value), range (Gt or
+// Gte, Lt or Lte, at least one), text (Text, an empty one for an empty cell) or regex (Pattern, the portable
+// subset on the whole text).
+type FieldMatch struct {
+	Kind    string   `json:"kind"`
+	Value   *float64 `json:"value,omitempty"`
+	Gt      *float64 `json:"gt,omitempty"`
+	Gte     *float64 `json:"gte,omitempty"`
+	Lt      *float64 `json:"lt,omitempty"`
+	Lte     *float64 `json:"lte,omitempty"`
+	Text    *string  `json:"text,omitempty"`
+	Pattern *string  `json:"pattern,omitempty"`
 }
 
 // The field rules (board spec v31, #421, T28 §6, T28-008; the client's boards/fields.ts
@@ -93,29 +122,32 @@ var (
 	// calmTokens are the ones a stat's tile may take: the ground of the others reads as a warning
 	// or a failure (T22-023; the client's CALM_TOKENS).
 	calmTokens = []string{"series-1", "series-3", "series-4", "series-5", "series-7"}
-	tileProps  = kindProps{defaults: []string{"decimals", "noValue"},
-		set: []string{"unit", "decimals", "min", "max", "noValue", "displayName"}}
-	categoryProps = kindProps{defaults: []string{"decimals", "noValue"},
-		set: []string{"decimals", "noValue", "displayName", "colour"}}
+	// calmIndices are calmTokens as a mapping's colour names them.
+	calmIndices = []float64{0, 2, 3, 4, 6}
+	tileProps   = kindProps{defaults: []string{"decimals", "noValue", "mappings"},
+		set: []string{"unit", "decimals", "min", "max", "noValue", "displayName", "mappings"}}
+	categoryProps = kindProps{defaults: []string{"decimals", "noValue", "mappings"},
+		set: []string{"decimals", "noValue", "displayName", "colour", "mappings"}}
 	// fieldKindProps are the kinds that take vis.fields, and the properties each takes in its
 	// defaults and in an override's set (the client's boards/fields.ts FIELD_KIND_PROPS). A stat's
 	// min and max live in its options (T28-003), as a gauge's, a bullet's and a bar gauge's do (v39);
 	// a table's fields are its columns (v36); the bars of a bar chart and the slices of a pie share
 	// one unit and one scale (v39). A colour of its own (v42) is for a line's series, a stat's tiles, all of
-	// them too, and bars and slices; a gauge, a bullet and a table are coloured by state. Any other property is an unknown key at its place,
+	// them too, and bars and slices; a gauge, a bullet and a table are coloured by state. Every one of them takes
+	// value mappings (v43), as it does decimals and a no-value text. Any other property is an unknown key at its place,
 	// as vis.fields is on any other kind (T28 §6 says why).
 	fieldKindProps = map[string]kindProps{
-		"line": {defaults: []string{"decimals", "min", "max", "noValue"},
-			set: []string{"unit", "decimals", "min", "max", "noValue", "displayName", "axisPlacement", "style", "colour"}},
-		"stat": {defaults: []string{"decimals", "noValue", "colour"},
+		"line": {defaults: []string{"decimals", "min", "max", "noValue", "mappings"},
+			set: []string{"unit", "decimals", "min", "max", "noValue", "displayName", "axisPlacement", "style", "colour", "mappings"}},
+		"stat": {defaults: []string{"decimals", "noValue", "colour", "mappings"},
 			set: append(slices.Clone(tileProps.set), "colour")},
 		"gauge":    tileProps,
 		"bullet":   tileProps,
 		"bargauge": {defaults: tileProps.defaults, set: append(slices.Clone(tileProps.set), "colour")},
 		"barchart": categoryProps,
 		"pie":      categoryProps,
-		"table": {defaults: []string{"decimals", "noValue"},
-			set: []string{"unit", "decimals", "noValue", "displayName"}},
+		"table": {defaults: []string{"decimals", "noValue", "mappings"},
+			set: []string{"unit", "decimals", "noValue", "displayName", "mappings"}},
 	}
 	// dateUnitIDs are the units of a number that is a time (board spec v36): milliseconds and
 	// seconds since 1970. Only a table's override takes one; elsewhere they are unknown units.
@@ -333,6 +365,7 @@ func (v *validator) fieldConfig(pointer, kind string, f FieldConfig) {
 			v.str(dp+"/noValue", *d.NoValue, runesWithin("board.fields.noValue.invalid", 0, maxNoValueRunes))
 		}
 		v.fieldColour(dp+"/colour", kind, takes.defaults, d.Colour)
+		v.fieldMappings(dp+"/mappings", d.Mappings)
 	}
 	if len(f.Overrides) > maxFieldOverrides {
 		v.add(pointer+"/overrides", "board.fields.overrides.count")
@@ -367,6 +400,71 @@ func (v *validator) fieldColour(pointer, kind string, takes []string, c *FieldCo
 	case c.Mode == "fixed":
 		v.add(pointer+"/token", keyRequired)
 	}
+}
+
+// fieldMappings checks a list of value mappings (board spec v43, T28-005; the client's mappings): at most 32,
+// and of each the first of its members at fault, in the order match, text, colour.
+func (v *validator) fieldMappings(pointer string, ms []FieldMapping) {
+	const bad = "board.fields.mappings.invalid"
+	if len(ms) > maxMappings {
+		v.add(pointer, "board.fields.mappings.count")
+		return
+	}
+	for i, m := range ms {
+		p := pointer + "/" + strconv.Itoa(i)
+		switch {
+		case !fieldMatchValid(m.Match):
+			v.add(p+"/match", bad)
+		case hasNUL(m.Match.Text), hasNUL(m.Match.Pattern):
+			v.add(p+"/match", "board.string.nul")
+		case m.Text != nil && (strings.TrimSpace(*m.Text) == "" || utf8.RuneCountInString(*m.Text) > maxMappingTextRunes):
+			v.add(p+"/text", bad)
+		case hasNUL(m.Text):
+			v.add(p+"/text", "board.string.nul")
+		case m.Text == nil && m.Colour == nil, m.Colour != nil && !mappedColourValid(*m.Colour):
+			v.add(p+"/colour", bad)
+		}
+	}
+}
+
+// fieldMatchValid reports a match valid: a listed kind with its own members only; numbers with |v| <= 1e15; a
+// range of at least one bound, one for each side, the low one under the high one; a text of at most 256 code
+// points; a pattern of the portable subset.
+func fieldMatchValid(m FieldMatch) bool {
+	for _, n := range []*float64{m.Value, m.Gt, m.Gte, m.Lt, m.Lte} {
+		if n != nil && math.Abs(*n) > fieldLimit {
+			return false
+		}
+	}
+	bounds := m.Gt != nil || m.Gte != nil || m.Lt != nil || m.Lte != nil
+	value, text, pattern := m.Value != nil, m.Text != nil, m.Pattern != nil
+	switch m.Kind {
+	case "value":
+		return value && !bounds && !text && !pattern
+	case "range":
+		if !bounds || value || text || pattern || (m.Gt != nil && m.Gte != nil) || (m.Lt != nil && m.Lte != nil) {
+			return false
+		}
+		lo, hi := cmp.Or(m.Gt, m.Gte), cmp.Or(m.Lt, m.Lte)
+		return lo == nil || hi == nil || *lo < *hi
+	case "text":
+		return text && !value && !bounds && !pattern && utf8.RuneCountInString(*m.Text) <= maxFieldNameRunes
+	case "regex":
+		return pattern && !value && !bounds && !text && !portableRegexIssue(*m.Pattern)
+	}
+	return false
+}
+
+// mappedColourValid reports a mapping's colour valid: a health state, or the index of a series colour that no
+// one reads as a warning or a failure (calmTokens, T22-023), on every kind.
+func mappedColourValid(c MappingColour) bool {
+	switch c.Role {
+	case "state":
+		return c.State != nil && c.Index == nil && slices.Contains(healthStates, *c.State)
+	case "series":
+		return c.Index != nil && c.State == nil && slices.Contains(calmIndices, *c.Index)
+	}
+	return false
 }
 
 // fieldLimits checks min and max where the kind takes them (fieldBounds); else each is an unknown key.
@@ -430,11 +528,12 @@ func (v *validator) fieldMatcher(mp string, m FieldMatcher) {
 // fieldProps checks an override's properties (T28-003, T28-006, T27-006) in member order: 1 to 24
 // of them; the unit, where the kind takes one, by vis.unit's rules (a table's may be a date,
 // dateUnitIDs); decimals, min and max; the no-value text; the display name; the axis placement and the style (a line's only), which sets at least one key, each by its
-// vis.options rule: a key that needs another needs it in the same style; then the colour (fieldColour).
+// vis.options rule: a key that needs another needs it in the same style; then the colour (fieldColour)
+// and the value mappings (fieldMappings).
 func (v *validator) fieldProps(sp string, s FieldProps, kind string, takes []string) {
 	n := 0
 	for _, set := range []bool{s.Unit != nil, s.Decimals != nil, s.Min != nil, s.Max != nil, s.NoValue != nil,
-		s.DisplayName != nil, s.AxisPlacement != nil, s.Style != nil, s.Colour != nil} {
+		s.DisplayName != nil, s.AxisPlacement != nil, s.Style != nil, s.Colour != nil, s.Mappings != nil} {
 		if set {
 			n++
 		}
@@ -480,4 +579,8 @@ func (v *validator) fieldProps(sp string, s FieldProps, kind string, takes []str
 		}
 	}
 	v.fieldColour(sp+"/colour", kind, takes, s.Colour)
+	v.fieldMappings(sp+"/mappings", s.Mappings)
 }
+
+// hasNUL reports U+0000 in s, which jsonb rejects.
+func hasNUL(s *string) bool { return s != nil && strings.ContainsRune(*s, 0) }

@@ -3232,12 +3232,34 @@ export interface components {
             max?: number;
             noValue?: string;
             colour?: components["schemas"]["FieldColour"];
+            mappings?: components["schemas"]["FieldMapping"][];
         };
         FieldColour: {
             /** @enum {string} */
             mode: "fixed";
             /** @enum {string} */
             token?: "series-1" | "series-2" | "series-3" | "series-4" | "series-5" | "series-6" | "series-7" | "series-8";
+        };
+        FieldMapping: {
+            match: components["schemas"]["FieldMatch"];
+            text?: string;
+            colour?: components["schemas"]["MappedColour"];
+        };
+        FieldMatch: {
+            /** @enum {string} */
+            kind: "value" | "range" | "text" | "regex";
+            /** Format: double */
+            value?: number;
+            /** Format: double */
+            gt?: number;
+            /** Format: double */
+            gte?: number;
+            /** Format: double */
+            lt?: number;
+            /** Format: double */
+            lte?: number;
+            text?: string;
+            pattern?: string;
         };
         FieldOverride: {
             match: components["schemas"]["FieldMatcher"];
@@ -3264,6 +3286,7 @@ export interface components {
             axisPlacement?: "left" | "right" | "hidden";
             style?: components["schemas"]["LineStyleOptions"];
             colour?: components["schemas"]["FieldColour"];
+            mappings?: components["schemas"]["FieldMapping"][];
         };
         LineStyleOptions: {
             fillOpacity?: number;

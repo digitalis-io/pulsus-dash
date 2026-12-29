@@ -8,6 +8,7 @@ import { listed } from './listed';
 import type {
   FieldColour,
   FieldDefaults,
+  FieldMapping,
   FieldMatcher,
   FieldProps,
   LineStyleOptions,
@@ -17,6 +18,7 @@ import type {
 import { CALM_SERIES } from '../engine/canvas2d/seriesColour';
 import { portableRegexIssue } from '../vis/fields';
 import type { PanelUnit } from '../vis/units';
+import { BLANK, HEALTH_STATES, MAX_MAPPING_TEXT, MAX_MAPPINGS } from '../vis/valueMappings';
 
 /** At most this many overrides; each sets 1 to this many properties (T28-008). */
 export const MAX_FIELD_OVERRIDES = 32;
@@ -25,7 +27,7 @@ export const MAX_FIELD_PROPS = 24;
 export const MAX_FIELD_NAME = 256;
 /** A no-value text: at most this many code points. */
 export const MAX_NO_VALUE = 64;
-/** |min| and |max| at most this (T28-003). */
+/** |min|, |max| and a mapping's numbers at most this (T28-003). */
 const FIELD_LIMIT = 1e15;
 
 const MATCHERS: readonly string[] = ['name', 'regex', 'type', 'query'];
@@ -51,15 +53,15 @@ export interface KindProps {
   readonly set: readonly (keyof FieldProps)[];
 }
 const EVERY: KindProps = {
-  defaults: ['decimals', 'noValue'],
-  set: ['unit', 'decimals', 'noValue', 'displayName'],
+  defaults: ['decimals', 'noValue', 'mappings'],
+  set: ['unit', 'decimals', 'noValue', 'displayName', 'mappings'],
 };
 const TILE_PROPS: KindProps = { ...EVERY, set: [...EVERY.set, 'min', 'max'] };
 const BAR_PROPS: KindProps = { ...TILE_PROPS, set: [...TILE_PROPS.set, 'colour'] };
 const STAT_PROPS: KindProps = { ...BAR_PROPS, defaults: [...EVERY.defaults, 'colour'] };
 const CATEGORY_PROPS: KindProps = {
   defaults: EVERY.defaults,
-  set: ['decimals', 'noValue', 'displayName', 'colour'],
+  set: ['decimals', 'noValue', 'displayName', 'colour', 'mappings'],
 };
 const LINE_PROPS: KindProps = {
   defaults: [...EVERY.defaults, 'min', 'max'],
@@ -70,6 +72,7 @@ const LINE_PROPS: KindProps = {
  * max live in its options (T28-003), as a gauge's, a bullet's and a bar gauge's do (v39); a table's
  * fields are its columns (v36); the bars of a bar chart and the slices of a pie share one unit (v39).
  * A colour of its own (v42) is for what has no state as its colour: not a gauge, a bullet or a table.
+ * Every one of them takes value mappings (v43), as it does decimals and a no-value text.
  * Any other property is an unknown key at its place, as `vis.fields` is on any other kind (T28 §6 says why).
  */
 export const FIELD_KIND_PROPS: Readonly<Partial<Record<PanelVisKind, KindProps>>> = {
@@ -147,6 +150,59 @@ function colour(
   else if (COLOUR_MODES.includes(c.mode)) r.add(`${pointer}/token`, 'board.json.required');
 }
 
+/** The members of a match that hold a number, each kind's own members, and the roles of a colour. */
+const MATCH_NUMBERS = ['value', 'gt', 'gte', 'lt', 'lte'] as const;
+const MATCH_KINDS: Readonly<Record<FieldMapping['match']['kind'], readonly string[]>> = {
+  value: ['value'],
+  range: ['gt', 'gte', 'lt', 'lte'],
+  text: ['text'],
+  regex: ['pattern'],
+};
+const KINDS = Object.keys(MATCH_KINDS);
+const COLOUR_ROLES: readonly string[] = ['state', 'series'];
+
+/** Go `fieldMatchValid`: a listed kind with its own members only, and what each kind asks of them. */
+function matchValid(m: FieldMapping['match']): boolean {
+  if (!listed(KINDS, m.kind)) return false;
+  const own = MATCH_KINDS[m.kind];
+  if (Object.keys(m).length < 2) return false;
+  if (Object.keys(m).some((k) => k !== 'kind' && !own.includes(k))) return false;
+  if (MATCH_NUMBERS.some((k) => Math.abs(m[k] ?? 0) > FIELD_LIMIT)) return false;
+  if (m.kind === 'text') return runes(m.text ?? '') <= MAX_FIELD_NAME;
+  if (m.kind === 'regex') return !portableRegexIssue(m.pattern ?? '');
+  if (m.gt !== undefined && m.gte !== undefined) return false;
+  if (m.lt !== undefined && m.lte !== undefined) return false;
+  return !((m.gt ?? m.gte ?? -Infinity) >= (m.lt ?? m.lte ?? Infinity));
+}
+
+/** Go `mappedColourValid`: a health state, or a series colour that nobody reads as a warning, on every kind (T22-023). */
+function mappedColourValid(c: NonNullable<FieldMapping['colour']>): boolean {
+  if (!listed(COLOUR_ROLES, c.role)) return false;
+  if (c.role === 'state') return listed(HEALTH_STATES, c.state) && c.index === undefined;
+  return CALM_SERIES.includes(c.index ?? NaN) && c.state === undefined;
+}
+
+/** Go `fieldMappings`: at most 32, and of each the first member at fault: match, text, then colour. */
+function mappings(r: FieldRules, pointer: string, ms: readonly FieldMapping[] | undefined): void {
+  if (ms === undefined) return;
+  if (ms.length > MAX_MAPPINGS) {
+    r.add(pointer, 'board.fields.mappings.count');
+    return;
+  }
+  const bad = 'board.fields.mappings.invalid';
+  ms.forEach(({ match: m, text, colour: c }, i) => {
+    const p = `${pointer}/${String(i)}`;
+    const nul = (s: string | undefined): boolean => s?.includes('\u0000') === true;
+    if (!matchValid(m)) r.add(`${p}/match`, bad);
+    else if (nul(m.text) || nul(m.pattern)) r.add(`${p}/match`, 'board.string.nul');
+    else if (text !== undefined && (BLANK.test(text) || runes(text) > MAX_MAPPING_TEXT))
+      r.add(`${p}/text`, bad);
+    else if (nul(text)) r.add(`${p}/text`, 'board.string.nul');
+    else if (c === undefined ? text === undefined : !mappedColourValid(c))
+      r.add(`${p}/colour`, bad);
+  });
+}
+
 function defaults(
   r: FieldRules,
   dp: string,
@@ -162,6 +218,7 @@ function defaults(
     r.str(`${dp}/noValue`, d.noValue, within('board.fields.noValue.invalid', 0, MAX_NO_VALUE));
   }
   colour(r, `${dp}/colour`, takes, kind, d.colour);
+  mappings(r, `${dp}/mappings`, d.mappings);
 }
 
 function matcher(r: FieldRules, mp: string, m: FieldMatcher): void {
@@ -212,9 +269,8 @@ function props(
   kind: PanelVisKind,
 ): void {
   const { unit, decimals, min, max, noValue, displayName, axisPlacement, style, colour: own } = s;
-  const n = [unit, decimals, min, max, noValue, displayName, axisPlacement, style, own].filter(
-    (x) => x !== undefined,
-  ).length;
+  const all = [unit, decimals, min, max, noValue, displayName, axisPlacement, style, own];
+  const n = [...all, s.mappings].filter((x) => x !== undefined).length;
   if (n === 0 || n > MAX_FIELD_PROPS) r.add(sp, 'board.fields.set.count');
   if (s.unit !== undefined) {
     if (takes.includes('unit')) r.unit(`${sp}/unit`, s.unit, kind === 'table');
@@ -249,6 +305,7 @@ function props(
     else r.style(`${sp}/style`, style);
   }
   colour(r, `${sp}/colour`, takes, kind, own);
+  mappings(r, `${sp}/mappings`, s.mappings);
 }
 
 /**

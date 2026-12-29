@@ -1733,6 +1733,30 @@ func (e FieldColourToken) Valid() bool {
 	}
 }
 
+// Defines values for FieldMatchKind.
+const (
+	FieldMatchKindRange FieldMatchKind = "range"
+	FieldMatchKindRegex FieldMatchKind = "regex"
+	FieldMatchKindText  FieldMatchKind = "text"
+	FieldMatchKindValue FieldMatchKind = "value"
+)
+
+// Valid indicates whether the value is a known member of the FieldMatchKind enum.
+func (e FieldMatchKind) Valid() bool {
+	switch e {
+	case FieldMatchKindRange:
+		return true
+	case FieldMatchKindRegex:
+		return true
+	case FieldMatchKindText:
+		return true
+	case FieldMatchKindValue:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FieldMatcherBy.
 const (
 	FieldMatcherByName  FieldMatcherBy = "name"
@@ -7829,11 +7853,12 @@ type FieldConfig struct {
 
 // FieldDefaults defines model for FieldDefaults.
 type FieldDefaults struct {
-	Colour   *FieldColour `json:"colour,omitempty"`
-	Decimals *float32     `json:"decimals,omitempty"`
-	Max      *float32     `json:"max,omitempty"`
-	Min      *float32     `json:"min,omitempty"`
-	NoValue  *string      `json:"noValue,omitempty"`
+	Colour   *FieldColour    `json:"colour,omitempty"`
+	Decimals *float32        `json:"decimals,omitempty"`
+	Mappings *[]FieldMapping `json:"mappings,omitempty"`
+	Max      *float32        `json:"max,omitempty"`
+	Min      *float32        `json:"min,omitempty"`
+	NoValue  *string         `json:"noValue,omitempty"`
 }
 
 // FieldError defines model for FieldError.
@@ -7841,6 +7866,28 @@ type FieldError struct {
 	MessageKey string `json:"message_key"`
 	Pointer    string `json:"pointer"`
 }
+
+// FieldMapping defines model for FieldMapping.
+type FieldMapping struct {
+	Colour *MappedColour `json:"colour,omitempty"`
+	Match  FieldMatch    `json:"match"`
+	Text   *string       `json:"text,omitempty"`
+}
+
+// FieldMatch defines model for FieldMatch.
+type FieldMatch struct {
+	Gt      *float64       `json:"gt,omitempty"`
+	Gte     *float64       `json:"gte,omitempty"`
+	Kind    FieldMatchKind `json:"kind"`
+	Lt      *float64       `json:"lt,omitempty"`
+	Lte     *float64       `json:"lte,omitempty"`
+	Pattern *string        `json:"pattern,omitempty"`
+	Text    *string        `json:"text,omitempty"`
+	Value   *float64       `json:"value,omitempty"`
+}
+
+// FieldMatchKind defines model for FieldMatch.Kind.
+type FieldMatchKind string
 
 // FieldMatcher defines model for FieldMatcher.
 type FieldMatcher struct {
@@ -7872,6 +7919,7 @@ type FieldProps struct {
 	Colour        *FieldColour             `json:"colour,omitempty"`
 	Decimals      *float32                 `json:"decimals,omitempty"`
 	DisplayName   *string                  `json:"displayName,omitempty"`
+	Mappings      *[]FieldMapping          `json:"mappings,omitempty"`
 	Max           *float32                 `json:"max,omitempty"`
 	Min           *float32                 `json:"min,omitempty"`
 	NoValue       *string                  `json:"noValue,omitempty"`
