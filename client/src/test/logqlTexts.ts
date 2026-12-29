@@ -79,7 +79,13 @@ const stage = (r: Random): string =>
 export function goodQuery(r: Random): string {
   const matcher = () => `${pick(r, NAMES)}${pick(r, ['=', '!=', '=~', '!~'])}${text(r)}`;
   const matchers = [`svc${pick(r, SPACES)}=${pick(r, SPACES)}"shop"`, ...many(r, 2, matcher)];
-  return `${pick(r, SPACES)}{${pick(r, SPACES)}${matchers.join(pick(r, [',', ', ', ' , ']))}${pick(r, SPACES)}}${many(r, 5, () => stage(r)).join('')}${pick(r, SPACES)}`;
+  const stages: string[] = [];
+  for (const one of many(r, 5, () => stage(r))) {
+    // After a `keep` or `drop` that ends in a name, `!= "x"` is a condition of that name.
+    const taken = /(?:keep|drop) [a-z, ]+$/.test(stages.at(-1) ?? '') && one.trim().startsWith('!');
+    if (!taken) stages.push(one);
+  }
+  return `${pick(r, SPACES)}{${pick(r, SPACES)}${matchers.join(pick(r, [',', ', ', ' , ']))}${pick(r, SPACES)}}${stages.join('')}${pick(r, SPACES)}`;
 }
 
 /** A query over the fields of `madeLine`, with few names and values, so that its parts meet each other. */

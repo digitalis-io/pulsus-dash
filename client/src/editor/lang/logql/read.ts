@@ -6,7 +6,10 @@
  */
 import { FUNCTIONS, STAGES } from './grammar';
 import { lexLogQL, type Token } from './lexer';
-import { listOf, matchesEmpty, unquote } from './literals';
+import { ANY_CASE, listOf, matchesEmpty, unquote } from './literals';
+
+/** A variable as the server reads it. An escaped `\x24name` is none. */
+const VARIABLE = /\$[A-Za-z_{]/;
 
 /** A stretch of a text: UTF-16 offsets, `to` excluded. */
 export interface Span {
@@ -18,6 +21,8 @@ export interface Value extends Span {
   readonly kind: 'string' | 'number' | 'ip';
   /** Decoded; a number as written. */
   readonly text: string;
+  /** The server puts something else in its place, or in the place of a piece of it. */
+  readonly variable: boolean;
 }
 
 /** `name op value`: a matcher of the selector, or a condition of a label filter. */
@@ -41,6 +46,8 @@ export type Filter = Condition | Group;
 
 export interface Hand extends Span {
   readonly kind: 'hand';
+  /** It ends in a comment, so only a line break ends it. */
+  readonly comment: boolean;
 }
 
 export interface Selector extends Span {
@@ -74,7 +81,26 @@ export interface OtherStage extends Span {
   readonly name: string;
   /** The labels it sets. */
   readonly fields: readonly string[];
+  /** The labels it takes away under some condition or none: of `drop` those named, of `label_format` those renamed. */
+  readonly takes: readonly string[];
+  /** Of `keep`: the labels it keeps whatever their value. */
+  readonly keeps: readonly string[] | null;
+  /** Of `drop` and `keep`: it looks at the value of a label. */
+  readonly conditional: boolean;
+  /** It ends in a bare label, and would take a following `!= "x"` as a condition of that. */
+  readonly open: boolean;
 }
+
+/** Whether a stage may see a field that a parser before it found. */
+export const readsFields = (s: Stage): boolean =>
+  s.kind === 'filter' ||
+  s.kind === 'hand' ||
+  (s.kind === 'other' &&
+    (s.name === 'keep' || s.name === 'drop' ? s.conditional : s.name !== 'decolorize'));
+
+/** Whether a stage may take a label away. */
+export const takesAway = (s: OtherStage, name: string): boolean =>
+  s.keeps === null ? s.takes.includes(name) && !s.fields.includes(name) : !s.keeps.includes(name);
 
 export type Stage = LineFilter | FilterStage | ParserStage | OtherStage | Hand;
 
@@ -118,7 +144,7 @@ class Reader {
       return { text, kind: 'empty', selector: null, stages: [] };
     }
     if (first.kind !== 'lbrace') {
-      const all: Hand = { kind: 'hand', from: first.from, to: last.to };
+      const all: Hand = { kind: 'hand', comment: false, from: first.from, to: last.to };
       return { text, kind: this.#counts() ? 'metric' : 'hand', selector: null, stages: [all] };
     }
     const selector = this.#selector(first);
@@ -132,7 +158,7 @@ class Reader {
         const before = stages.at(-1);
         if (before?.kind === 'hand') {
           stages.pop();
-          stage = { kind: 'hand', from: before.from, to: stage.to };
+          stage = { ...stage, from: before.from };
         }
       }
       stages.push(stage);
@@ -211,7 +237,8 @@ class Reader {
   /** One part from here to the next stage, or for a `#` to the end of its line. */
   #hand(): Hand {
     const from = this.#at()?.from ?? 0;
-    if (this.#comment()) this.#skipLine();
+    const comment = this.#comment();
+    if (comment) this.#skipLine();
     else {
       do this.#i++;
       while (
@@ -222,7 +249,7 @@ class Reader {
         !this.#comment()
       );
     }
-    return { kind: 'hand', from, to: this.#end() };
+    return { kind: 'hand', comment, from, to: this.#end() };
   }
 
   #selector(open: Token): Selector {
@@ -250,7 +277,8 @@ class Reader {
         continue;
       }
       this.#i = start;
-      if (this.#comment()) this.#skipLine();
+      const comment = this.#comment();
+      if (comment) this.#skipLine();
       else {
         do this.#i++;
         while (
@@ -259,7 +287,7 @@ class Reader {
           !this.#comment()
         );
       }
-      items.push({ kind: 'hand', from: t.from, to: this.#end() });
+      items.push({ kind: 'hand', comment, from: t.from, to: this.#end() });
     }
     return { from: open.from, to: this.#end(), closed: false, items };
   }
@@ -270,7 +298,13 @@ class Reader {
     const text = unquote(this.#source(t));
     if (text === null) return null;
     this.#i++;
-    return { kind: 'string', text, from: t.from, to: t.to };
+    return {
+      kind: 'string',
+      text,
+      variable: VARIABLE.test(this.#source(t)),
+      from: t.from,
+      to: t.to,
+    };
   }
 
   #ip(): Value | null {
@@ -279,7 +313,7 @@ class Reader {
     this.#i += 2;
     const v = this.#string();
     const close = this.#take('rparen');
-    return v === null || close === null ? null : { kind: 'ip', text: v.text, from, to: close.to };
+    return v === null || close === null ? null : { ...v, kind: 'ip', from, to: close.to };
   }
 
   #condition(): Condition | null {
@@ -294,7 +328,7 @@ class Reader {
       if (op.kind === 'matchOp' && t?.kind === 'ident') value = this.#ip();
       else if (t?.kind === 'number' || t?.kind === 'duration' || t?.kind === 'bytes') {
         this.#i++;
-        value = { kind: 'number', text: this.#source(t), from: t.from, to: t.to };
+        value = { kind: 'number', text: this.#source(t), variable: false, from: t.from, to: t.to };
       }
     }
     if (value === null) return null;
@@ -410,10 +444,15 @@ class Reader {
       from: t.from,
       to: this.#end(),
     });
-    const other = (fields: readonly string[] = []): OtherStage => ({
+    const other = (more: Partial<OtherStage> = {}): OtherStage => ({
+      fields: [],
+      takes: [],
+      keeps: null,
+      conditional: false,
+      open: false,
+      ...more,
       kind: 'other',
       name,
-      fields,
       from: t.from,
       to: this.#end(),
     });
@@ -436,23 +475,31 @@ class Reader {
       case 'line_format':
         return this.#string() && other();
       case 'label_format': {
+        const takes: string[] = [];
         const names = this.#list(() => {
           const label = this.#take('ident');
           const op = this.#take('matchOp');
           if (label === null || op === null || this.#source(op) !== '=') return null;
-          return (this.#take('ident') ?? this.#string()) && this.#source(label);
+          const old = this.#take('ident');
+          if (old !== null) takes.push(this.#source(old));
+          return (old ?? this.#string()) && this.#source(label);
         });
-        return names && other(names);
+        return names && other({ fields: names, takes });
       }
       case 'drop':
-      case 'keep':
-        return (
-          this.#list(() => {
-            const label = this.#take('ident');
-            if (label === null || (this.#take('matchOp') && this.#string() === null)) return null;
-            return '';
-          }) && other()
-        );
+      case 'keep': {
+        const bare: string[] = [];
+        const takes = this.#list(() => {
+          const label = this.#take('ident');
+          if (label === null) return null;
+          if (!this.#take('matchOp')) bare.push(this.#source(label));
+          else if (this.#string() === null) return null;
+          return this.#source(label);
+        });
+        if (takes === null) return null;
+        const more = { conditional: bare.length < takes.length, open: this.#is('ident', -1) };
+        return other({ ...more, ...(name === 'keep' ? { keeps: bare } : { takes }) });
+      }
       case 'unwrap': {
         if (this.#take('ident') === null) return null;
         if (!this.#take('lparen')) return other();
@@ -484,35 +531,71 @@ export function selects(s: Selector | null): boolean {
 export interface Unit {
   /** Its place, and what to remove when it goes. */
   readonly node: Filter;
-  /** Null when conditions on several fields are joined by `or`, or the like: a unit only as a whole. */
+  /** Null when it is about several fields: conditions on them joined by `or`, a unit only as a whole. */
   readonly name: string | null;
   readonly not: boolean;
-  /** The values it asks for, when that is all it does. */
+  /** The values it asks for or leaves out, when it is a list of these; null for anything else. */
   readonly values: readonly string[] | null;
+  /** The values stand for all their spellings in large and small letters. */
+  readonly anyCase: boolean;
+  /**
+   * `values`: other values can take the place of its own. `sign`: only its opposite is certain. `none`: neither; a
+   * comparison has no opposite, as lines without the field pass none, and what a variable stands for isn't known here.
+   */
+  readonly change: 'values' | 'sign' | 'none';
   /** Null for a group. */
   readonly condition: Condition | null;
 }
 
 function conditionUnit(c: Condition): Unit {
   const { op, value } = c;
-  let values: readonly string[] | null = null;
-  if (value.kind !== 'ip' && !/[<>]/.test(op)) {
-    values = op.includes('~') ? listOf(value.text) : [value.text];
+  const unit = { node: c, name: c.name, not: op.startsWith('!'), anyCase: false, condition: c };
+  // A number equals more texts than its own: 200 is 200.0.
+  if (value.kind === 'number') {
+    return { ...unit, values: /[<>]/.test(op) ? null : [value.text], change: 'none' };
   }
-  return { node: c, name: c.name, not: op.startsWith('!'), values, condition: c };
+  if (value.variable) return { ...unit, values: null, change: 'none' };
+  if (value.kind === 'ip') return { ...unit, values: null, change: 'sign' };
+  if (!op.includes('~')) return { ...unit, values: [value.text], change: 'values' };
+  const anyCase = value.text.startsWith(ANY_CASE);
+  const values = listOf(anyCase ? value.text.slice(ANY_CASE.length) : value.text);
+  return { ...unit, values, anyCase, change: values === null ? 'sign' : 'values' };
+}
+
+/** The one field that all of a filter is about, or null. */
+function fieldOf(f: Filter): string | null {
+  if (f.kind === 'condition') return f.name;
+  const [first, ...rest] = f.items.map(fieldOf);
+  return first !== undefined && rest.every((name) => name === first) ? first : null;
 }
 
 /** The parts of a filter that must all hold. */
 export function unitsOf(f: Filter): Unit[] {
   if (f.kind === 'condition') return [conditionUnit(f)];
   if (f.join === 'and') return f.items.flatMap(unitsOf);
-  const name = f.items[0]?.kind === 'condition' ? f.items[0].name : null;
+  const name = fieldOf(f);
   const values: string[] = [];
   for (const c of f.items) {
-    if (c.kind !== 'condition' || c.name !== name || c.op !== '=' || c.value.kind !== 'string') {
-      return [{ node: f, name: null, not: false, values: null, condition: null }];
+    if (name === null || c.kind !== 'condition' || c.op !== '=' || !isPlain(c.value)) {
+      return [
+        {
+          node: f,
+          name,
+          not: false,
+          values: null,
+          anyCase: false,
+          change: 'none',
+          condition: null,
+        },
+      ];
     }
     values.push(c.value.text);
   }
-  return [{ node: f, name, not: false, values, condition: null }];
+  return [{ node: f, name, not: false, values, anyCase: false, change: 'values', condition: null }];
 }
+
+/** Whether a line filter asks for texts as they stand, so that others can take their place. */
+export const isPlainLine = (s: LineFilter): boolean =>
+  (s.op === '|=' || s.op === '!=') && s.values.every(isPlain);
+
+const isPlain = (v: Value) => v.kind === 'string' && !v.variable;

@@ -60,6 +60,8 @@ const read = (text: string, known: KnownFields | null = KNOWN) => {
         return `unknown: ${i.name}, near ${i.near.join('; ')}`;
       case 'no-range':
         return `no range, but ${i.instead}`;
+      case 'conflict':
+        return `conflict: ${i.text}`;
       default:
         return `${i.as}: ${i.name}`;
     }
@@ -86,7 +88,7 @@ describe('unit:logql-reader box', () => {
           values: [],
         },
       ],
-      level: { field: 'a', source: 'line', parsers: ['json'], lines: 1 },
+      level: { field: 'b', source: 'line', parsers: ['json'], lines: 1 },
     };
     const known: KnownFields = { ...answer, complete: true };
     expect(read('a:1', known)).toEqual(['line a: 1']);
@@ -230,7 +232,7 @@ describe('unit:logql-reader box', () => {
       'There is no field statuscode. Did you mean status?',
       'Which status? Write a value after the colon.',
       '“colour:red” is searched for as text: there is no field colour.',
-      '“http://x” is searched for as text: it is an address.',
+      '“http://x” is searched for as text: it is an address or a path.',
       '“status:>x” is searched for as text: status can’t be compared with that.',
       null,
       null,

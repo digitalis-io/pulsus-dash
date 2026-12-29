@@ -1,6 +1,16 @@
 /** The parts of a log query as chips (T09 §4.10): what each says, where it stands, and what a click may do to it. */
 import { tq, type LogQueryMessageId } from '../../../i18n/messages.logQuery';
-import { readQuery, unitsOf, type LineFilter, type LogQuery, type Span, type Unit } from './read';
+import {
+  isPlainLine,
+  readQuery,
+  readsFields,
+  unitsOf,
+  type Filter,
+  type LineFilter,
+  type LogQuery,
+  type Span,
+  type Unit,
+} from './read';
 
 export type ChipAction = 'remove' | 'negate' | 'replace';
 
@@ -19,6 +29,8 @@ export interface Chip extends Span {
 
 const SHOWN = 3;
 const ALL: readonly ChipAction[] = ['remove', 'negate', 'replace'];
+const NO_VALUES: readonly ChipAction[] = ['remove', 'negate'];
+const REMOVE: readonly ChipAction[] = ['remove'];
 const PARSER_NAME: Readonly<Record<string, string>> = { json: 'JSON', logfmt: 'logfmt' };
 
 /** “a, b or c”, the rest of many as a number. */
@@ -38,20 +50,38 @@ const COMPARED: Readonly<Record<string, LogQueryMessageId>> = {
 
 function unitWords(u: Unit): string {
   const c = u.condition;
-  if (u.name === null) return tq('either');
   const say = (id: LogQueryMessageId, values = '') => tq(id, { field: u.name ?? '', values });
   if (u.values !== null) {
     if (u.values.length === 1 && u.values[0] === '') return say(u.not ? 'has' : 'hasNot');
-    return say(u.not ? 'isNot' : 'is', anyOf(u.values.map((v) => (v === '' ? tq('empty') : v))));
+    const words = say(
+      u.not ? 'isNot' : 'is',
+      anyOf(u.values.map((v) => (v === '' ? tq('empty') : v))),
+    );
+    return u.anyCase ? tq('anyCase', { words }) : words;
   }
-  const text = c?.value.text ?? '';
-  if (c?.value.kind === 'ip') return say(u.not ? 'notInNet' : 'inNet', text);
-  return say(COMPARED[c?.op ?? ''] ?? (u.not ? 'matchesNot' : 'matches'), text);
+  if (c === null) return eitherWords(u.node) ?? tq('either');
+  const { op, value } = c;
+  if (value.kind === 'ip') return say(u.not ? 'notInNet' : 'inNet', value.text);
+  // A variable: what it stands for isn't known here.
+  if (!op.includes('~') && value.kind === 'string') return say(u.not ? 'isNot' : 'is', value.text);
+  return say(COMPARED[op] ?? (u.not ? 'matchesNot' : 'matches'), value.text);
+}
+
+/** A filter with `or` in words; null when it is long. */
+function eitherWords(f: Filter): string | null {
+  if (f.kind === 'condition' || f.join === 'and') {
+    return unitsOf(f)
+      .map(unitWords)
+      .join(` ${tq('and')} `);
+  }
+  if (f.items.length > SHOWN + 1) return null;
+  const words = f.items.map(eitherWords);
+  return words.reduce((a, b) => (a === null || b === null ? null : tq('or', { a, b })));
 }
 
 function unitChip(u: Unit, kind: 'label' | 'field'): Chip {
   const { node, name, not, values } = u;
-  const can = name === null ? ALL.slice(0, 1) : ALL;
+  const can = u.change === 'values' ? ALL : u.change === 'sign' ? NO_VALUES : REMOVE;
   return { kind, words: unitWords(u), field: name, not, values, can, from: node.from, to: node.to };
 }
 
@@ -71,8 +101,8 @@ function lineChip(s: LineFilter): Chip {
     words: tq(id[not ? 1 : 0], { values }),
     field: null,
     not,
-    values: plain && s.values.every((v) => v.kind === 'string') ? texts : null,
-    can: ALL,
+    values: isPlainLine(s) ? texts : null,
+    can: isPlainLine(s) ? ALL : s.values.some((v) => v.variable) ? REMOVE : NO_VALUES,
     from: s.from,
     to: s.to,
   };
@@ -101,7 +131,7 @@ export function chipsOf(query: string | LogQuery): Chip[] {
     if (m.kind === 'hand') out.push(kept('hand', tq('hand'), m));
     else out.push(...unitsOf(m).map((u) => unitChip(u, 'label')));
   }
-  const lastReader = q.stages.findLastIndex((s) => s.kind !== 'line');
+  const lastReader = q.stages.findLastIndex(readsFields);
   q.stages.forEach((s, k) => {
     if (s.kind === 'line') out.push(lineChip(s));
     else if (s.kind === 'filter') out.push(...unitsOf(s.filter).map((u) => unitChip(u, 'field')));
@@ -114,7 +144,7 @@ export function chipsOf(query: string | LogQuery): Chip[] {
       const words =
         as === undefined ? tq('readBy', { parser: s.name }) : tq('readAs', { parser: as });
       // Not to be taken away as long as something after it may read its fields.
-      out.push(kept('parser', words, s, k === lastReader ? ['remove'] : []));
+      out.push(kept('parser', words, s, k > lastReader ? REMOVE : []));
     }
   });
   return out;

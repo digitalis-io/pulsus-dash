@@ -1,11 +1,12 @@
 /**
  * The search box of the log page (T09 §4.10): words, "a text in quotes", `field:value`, `-field:value`, `field:a,b`,
  * `field:>500`, `level:error`, or a whole LogQL query. It says how it took each word, and in doubt searches for the
- * text: a search for the wrong text shows itself, a filter on the wrong field looks like an answer.
+ * text: a search for the wrong text shows itself, a filter on the wrong field looks like an answer. Every word is in the
+ * edits, or `boxNotice` has the reason.
  */
 import { tq } from '../../../i18n/messages.logQuery';
 import type { Bound, Edit, FieldParser, FieldRef, FieldSource } from './edit';
-import { numberKind } from './literals';
+import { amountOf, numberKind } from './literals';
 import { readQuery, type Span } from './read';
 
 /** A field of the API's answer, as far as the box needs it. */
@@ -36,21 +37,21 @@ export type BoxItem = Span &
         readonly not: boolean;
         /** Why a word with a colon is searched for as text; null for a plain word. */
         readonly because: 'address' | 'no-field' | 'no-number' | null;
-        /** The name before the colon, when it is no field or no number. */
+        /** The name before the colon, when it is no field or can't be compared. */
         readonly name: string | null;
+        /** Fields with names like it. */
+        readonly near: readonly string[];
+        readonly complete: boolean;
       }
     | {
         readonly as: 'field';
         readonly field: FieldRef;
         readonly not: boolean;
         readonly values: readonly string[];
+        /** In large or small letters: a level. */
+        readonly anyCase: boolean;
       }
-    | {
-        readonly as: 'range';
-        readonly field: FieldRef;
-        readonly min?: Bound;
-        readonly max?: Bound;
-      }
+    | { readonly as: 'range'; readonly field: FieldRef; readonly bound: Bound }
     /** No such field, but some with names like it: asks, and searches for nothing. */
     | {
         readonly as: 'unknown';
@@ -62,6 +63,16 @@ export type BoxItem = Span &
     | { readonly as: 'no-value'; readonly name: string }
     /** The fields aren't loaded. */
     | { readonly as: 'no-fields'; readonly name: string }
+    /** A comparison can't be left out: lines without the field have neither it nor its opposite. */
+    | {
+        readonly as: 'no-range';
+        readonly text: string;
+        readonly name: string;
+        /** What to write for the opposite. */
+        readonly instead: string;
+      }
+    /** Together with other words no line could pass, so none of them is used. */
+    | { readonly as: 'conflict'; readonly text: string }
   );
 
 export type BoxReading =
@@ -72,10 +83,16 @@ export type BoxReading =
       readonly items: readonly BoxItem[];
       /** What to do to the query, for `editQuery`. */
       readonly edits: readonly Edit[];
+      /** What to say about all of it, when it looks like a query and isn't taken for one. */
+      readonly notice: string | null;
     };
 
 const FIELD = /^([\p{L}_][\p{L}\p{N}_.\-/@]*):(.*)$/su;
 const COMPARISON = /^(>=|<=|>|<)(.*)$/s;
+/** `https://…`, `C:\\…` and `C:/…`. */
+const ADDRESS = /^(?:[^:]*:\/\/|\p{L}:[\\/])/u;
+/** A name and a port, as far as anyone can tell. */
+const PORT = /^[0-9]{1,5}$/;
 const MAX_NAME = 64;
 /** So many names are compared with the known ones; a text with more of them is no search. */
 const MAX_LOOKED_UP = 20;
@@ -95,15 +112,13 @@ export const levelField = (known: KnownFields): FieldRef | null =>
     ? null
     : { name: known.level.field, source: known.level.source, parsers: known.level.parsers };
 
-/** The values that lines have for a level: `error` may be written `ERROR` or `err`. As typed when none is known. */
-export function levelValues(known: KnownFields, level: string): readonly string[] {
-  const lower = level.toLowerCase();
-  const alike = LEVELS.find((l) => l.includes(lower)) ?? [lower];
-  const values = known.fields.find(
-    (f) => f.name === known.level?.field && f.source === known.level.source,
-  )?.values;
-  const found = values?.map((v) => v.value).filter((v) => alike.includes(v.toLowerCase())) ?? [];
-  return found.length > 0 ? found : [level];
+/**
+ * The words for a level that mean the same, the one asked for among them. Lines write them in large and small letters,
+ * and a sample can miss the rare ones, so ask for them with `anyCase`.
+ */
+export function levelValues(level: string): readonly string[] {
+  const word = level.toLowerCase();
+  return LEVELS.find((l) => l.includes(word)) ?? [word];
 }
 
 const bare = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -267,15 +282,7 @@ const UNIT: Readonly<Partial<Record<KnownField['type'], string>>> = {
   bytes: 'bytes',
 };
 
-function rangeOf(f: KnownField, sign: string, value: string, not: boolean): BoxItem | null {
-  if (UNIT[f.type] === undefined || numberKind(value) !== UNIT[f.type]) return null;
-  const open = !sign.endsWith('=');
-  const at = { from: 0, to: 0, as: 'range', field: refOf(f) } as const;
-  // Not above 500 is at most 500.
-  return sign.startsWith('>') !== not
-    ? { ...at, min: { value, open: open !== not } }
-    : { ...at, max: { value, open: open !== not } };
-}
+const OPPOSITE = { '>': '<=', '>=': '<', '<': '>=', '<=': '>' } as const;
 
 /** Reads the box. `known` is null while the fields aren't loaded. */
 export function readBox(text: string, known: KnownFields | null): BoxReading {
@@ -295,43 +302,57 @@ export function readBox(text: string, known: KnownFields | null): BoxReading {
 
   const take = (w: Word): BoxItem => {
     const at = { from: w.from, to: w.to };
-    const asText = (because: 'address' | 'no-field' | 'no-number' | null): BoxItem => ({
+    const { name } = w;
+    const asText = (
+      because: 'address' | 'no-field' | 'no-number' | null,
+      like: readonly string[] = [],
+    ): BoxItem => ({
       ...at,
       as: 'text',
       text: w.text,
       not: w.not,
       because,
-      name: because === 'address' ? null : w.name,
+      name: because === 'address' ? null : name,
+      near: like,
+      complete: known?.complete === true,
     });
-    const { name } = w;
     if (name === null || w.quoted) return asText(null);
-    // `https://…`, and `std::string` with it.
-    if (w.rest.startsWith('//')) return asText('address');
-    if (w.rest.startsWith(':')) return asText(null);
-    if (known === null || find === null) {
-      return w.rest === '' ? asText(null) : { ...at, as: 'no-fields', name };
-    }
-    const level = name.toLowerCase() === 'level' ? levelField(known) : null;
-    const f = level === null ? find(name) : null;
-    if (level === null && f === null) {
+    if (ADDRESS.test(w.text)) return asText('address');
+    // `std::string`, and a word at the end of a clause.
+    if (w.rest.startsWith(':') || (known === null && w.rest === '')) return asText(null);
+    if (known === null || find === null) return { ...at, as: 'no-fields', name };
+    const own = find(name);
+    const isLevel =
+      known.level !== undefined &&
+      (name.toLowerCase() === 'level' ||
+        (own?.name === known.level.field && own.source === known.level.source));
+    const f = isLevel ? levelField(known) : own;
+    if (f === null) {
       const like = w.rest === '' ? [] : nearest(name);
-      return like.length === 0
-        ? asText('no-field')
+      // `host:8080` is as likely a host as a slip.
+      return like.length === 0 || PORT.test(w.rest)
+        ? asText('no-field', like)
         : { ...at, as: 'unknown', name, near: like, complete: known.complete };
     }
-    if (w.values.length === 0) return { ...at, as: 'no-value', name };
-    if (level !== null) {
-      const values = [...new Set(w.values.flatMap((v) => levelValues(known, v)))];
-      return { ...at, as: 'field', field: level, not: w.not, values };
-    }
-    if (f === null) return asText('no-field');
     const c = COMPARISON.exec(w.rest);
+    if (w.values.length === 0 || c?.[2] === '') return { ...at, as: 'no-value', name };
     if (c !== null) {
-      const range = rangeOf(f, c[1] ?? '', c[2] ?? '', w.not);
-      if (range !== null) return { ...range, ...at };
-      return c[2] === '' ? { ...at, as: 'no-value', name } : asText('no-number');
+      const [op, value = ''] = [c[1] as Bound['op'], c[2]];
+      const unit = isLevel || own === null ? undefined : UNIT[own.type];
+      if (unit === undefined || numberKind(value) !== unit) return asText('no-number');
+      if (!w.not) return { ...at, as: 'range', field: refOf(f), bound: { op, value } };
+      const instead = `${name}:${OPPOSITE[op]}${value}`;
+      return { ...at, as: 'no-range', text: text.slice(w.from, w.to), name, instead };
     }
-    return { ...at, as: 'field', field: refOf(f), not: w.not, values: [...new Set(w.values)] };
+    const values = isLevel ? w.values.flatMap(levelValues) : w.values;
+    return {
+      ...at,
+      as: 'field',
+      field: refOf(f),
+      not: w.not,
+      values: [...new Set(values)],
+      anyCase: isLevel,
+    };
   };
 
   const items: BoxItem[] = [];
@@ -345,83 +366,163 @@ export function readBox(text: string, known: KnownFields | null): BoxReading {
     i = Math.max(w.to, i + 1);
     if (w.text !== '') items.push(take(w));
   }
-  return { kind: 'search', items, edits: editsOf(items) };
+  const looksLikeOne = /^\s*(?:\{|#[^\n]*\n\s*\{)/.test(text);
+  return {
+    kind: 'search',
+    ...settle(items, text),
+    notice: looksLikeOne ? tq('textQuery', { selector: '{app="shop"}' }) : null,
+  };
 }
 
-/** A text in curly brackets is a query, unless it is a piece of JSON; so is one that counts lines of a selector. */
+/** The beginning of a selector, as far as it is typed: `{app="x`, `{app=`, `{ap`, `{` or `{}`. */
+const SELECTOR = /^\{\s*(?:$|\}|[A-Za-z_][A-Za-z0-9_]*\s*(?:$|!$|(?:=~|!~|!=|=)\s*(?:$|["`])))/;
+
+/** Whether a text is a query: one that begins as a selector does, or one that counts lines of a selector. */
 function isQuery(text: string): boolean {
   const s = text.trim();
-  if (!s.startsWith('{')) {
-    return /\{[^]*\[/.test(s) && readQuery(s).kind === 'metric';
-  }
-  if (!/^\{\s*"/.test(s)) return true;
-  try {
-    JSON.parse(s);
-    return false;
-  } catch {
-    return true;
-  }
+  if (s.startsWith('{')) return SELECTOR.test(s);
+  const open = s.indexOf('{');
+  return open >= 0 && s.indexOf('[', open) > open && readQuery(s).kind === 'metric';
 }
 
-/** One edit for each field and sign, so that `status:500 status:502` asks for either. */
-function editsOf(items: readonly BoxItem[]): Edit[] {
-  const fields = new Map<string, { field: FieldRef; only: string[]; not: string[] }>();
-  const ranges = new Map<string, { field: FieldRef; min?: Bound; max?: Bound }>();
-  const has: string[] = [];
-  const hasNot: string[] = [];
+/** What a box asks of one field. */
+interface Asked {
+  readonly field: FieldRef;
+  readonly anyCase: boolean;
+  readonly items: BoxItem[];
+  readonly values: Set<string>;
+  readonly not: Set<string>;
+  readonly bounds: Bound[];
+}
+
+/**
+ * The items, those that contradict each other told apart, and one edit for each field and sign: the values of one field
+ * are alternatives, to its comparisons too; the comparisons hold together; and what is left out is left out of all.
+ */
+function settle(
+  items: readonly BoxItem[],
+  text: string,
+): { items: readonly BoxItem[]; edits: readonly Edit[] } {
+  const fields = new Map<string, Asked>();
+  const has = new Set<string>();
+  const hasNot = new Set<string>();
   for (const item of items) {
-    if (item.as === 'text') (item.not ? hasNot : has).push(item.text);
-    else if (item.as === 'field') {
-      const key = `${item.field.source} ${item.field.name}`;
-      const f = fields.get(key) ?? { field: item.field, only: [], not: [] };
-      for (const v of item.values) (item.not ? f.not : f.only).push(v);
+    if (item.as === 'text') (item.not ? hasNot : has).add(item.text);
+    if (item.as !== 'field' && item.as !== 'range') continue;
+    const key = `${item.field.source} ${item.field.name}`;
+    let f = fields.get(key);
+    if (f === undefined) {
+      const anyCase = item.as === 'field' && item.anyCase;
+      f = { field: item.field, anyCase, items: [], values: new Set(), not: new Set(), bounds: [] };
       fields.set(key, f);
-    } else if (item.as === 'range') {
-      const key = `${item.field.source} ${item.field.name}`;
-      const { min, max } = item;
-      ranges.set(key, {
-        ...(ranges.get(key) ?? { field: item.field }),
-        ...(min && { min }),
-        ...(max && { max }),
-      });
+    }
+    f.items.push(item);
+    if (item.as === 'range') f.bounds.push(item.bound);
+    else for (const v of item.values) (item.not ? f.not : f.values).add(v);
+  }
+
+  const conflicts = new Set<BoxItem>();
+  const edits: Edit[] = [];
+  const after: Edit[] = [];
+  for (const f of fields.values()) {
+    const { field, anyCase } = f;
+    const more = anyCase ? { anyCase } : {};
+    const bad = new Set<BoxItem>();
+    if (!fits(f.bounds)) for (const i of f.items) if (i.as === 'range') bad.add(i);
+    // A word of which nothing is left, and the words that left it out.
+    const lost = new Set<string>();
+    for (const i of f.items) {
+      if (i.as !== 'field' || i.not || !i.values.every((v) => f.not.has(v))) continue;
+      bad.add(i);
+      for (const v of i.values) lost.add(v);
+    }
+    for (const i of f.items) {
+      if (i.as === 'field' && i.not && i.values.some((v) => lost.has(v))) bad.add(i);
+    }
+    for (const i of bad) conflicts.add(i);
+    const good = f.items.filter((i) => !bad.has(i));
+    const valuesOf = (not: boolean) => [
+      ...new Set(good.flatMap((i) => (i.as === 'field' && i.not === not ? i.values : []))),
+    ];
+    const not = valuesOf(true);
+    const out = new Set(not);
+    const values = valuesOf(false).filter((v) => !out.has(v));
+    const bounds = good.flatMap((i) => (i.as === 'range' ? [i.bound] : []));
+    if (bounds.length > 0) {
+      edits.push({ do: 'range', field, bounds, ...(values.length > 0 && { or: values }) });
+    } else if (values.length > 0) edits.push({ do: 'only', field, values, ...more });
+    // Asked for some values only, all others are out.
+    if (not.length > 0 && (bounds.length > 0 || values.length === 0)) {
+      after.push({ do: 'not', field, values: not, ...more });
     }
   }
-  const edits: Edit[] = [];
-  for (const { field, only } of fields.values()) {
-    if (only.length > 0) edits.push({ do: 'only', field, values: only });
+  edits.push(...after);
+  for (const item of items) {
+    if (item.as === 'text' && has.has(item.text) && hasNot.has(item.text)) conflicts.add(item);
   }
-  for (const r of ranges.values()) edits.push({ do: 'range', ...r });
-  for (const { field, not } of fields.values()) {
-    if (not.length > 0) edits.push({ do: 'not', field, values: not });
+  const only = (of: Set<string>, other: Set<string>) => [...of].filter((v) => !other.has(v));
+  const [texts, noTexts] = [only(has, hasNot), only(hasNot, has)];
+  if (texts.length > 0) edits.push({ do: 'text', values: texts });
+  if (noTexts.length > 0) edits.push({ do: 'text', values: noTexts, not: true });
+  return {
+    items: items.map((i) =>
+      conflicts.has(i)
+        ? { from: i.from, to: i.to, as: 'conflict', text: text.slice(i.from, i.to) }
+        : i,
+    ),
+    edits,
+  };
+}
+
+/** Whether some number is within all the bounds. */
+function fits(bounds: readonly Bound[]): boolean {
+  let [low, high, open] = [-Infinity, Infinity, false];
+  let highOpen = false;
+  for (const { op, value } of bounds) {
+    const n = amountOf(String(value));
+    const strict = op.length === 1;
+    if (op.startsWith('>')) {
+      if (n > low || (n === low && strict)) [low, open] = [n, strict];
+    } else if (n < high || (n === high && strict)) [high, highOpen] = [n, strict];
   }
-  if (has.length > 0) edits.push({ do: 'text', values: has });
-  if (hasNot.length > 0) edits.push({ do: 'text', values: hasNot, not: true });
-  return edits;
+  return low < high || (low === high && !open && !highOpen);
 }
 
 /** What to tell about a word that was not taken as it may have been meant; null when there is nothing to say. */
 export function boxNotice(item: BoxItem): string | null {
   switch (item.as) {
-    case 'unknown': {
-      const near =
-        item.near.length > 1
-          ? tq('or', { a: item.near.slice(0, -1).join(', '), b: item.near.at(-1) ?? '' })
-          : (item.near[0] ?? '');
-      return tq(item.complete ? 'unknownNear' : 'unknownInSample', { field: item.name, near });
-    }
+    case 'unknown':
+      return tq(item.complete ? 'unknownNear' : 'unknownInSample', {
+        field: item.name,
+        near: oneOf(item.near),
+      });
     case 'no-value':
       return tq('valueMissing', { field: item.name });
     case 'no-fields':
       return tq('fieldsMissing', { field: item.name });
-    case 'text':
-      if (item.because === 'address') return tq('textAddress', { text: item.text });
-      if (item.because === 'no-number') {
-        return tq('textNoNumber', { text: item.text, field: item.name ?? '' });
-      }
-      return item.because === null
-        ? null
-        : tq('textNoField', { text: item.text, field: item.name ?? '' });
+    case 'no-range':
+      return tq('notRange', { text: item.text, instead: item.instead, field: item.name });
+    case 'conflict':
+      return tq('conflict', { text: item.text });
+    case 'text': {
+      const { text, because } = item;
+      const field = item.name ?? '';
+      if (because === null) return null;
+      if (because === 'address') return tq('textAddress', { text });
+      if (because === 'no-number') return tq('textNoNumber', { text, field });
+      if (item.near.length === 0) return tq('textNoField', { text, field });
+      return tq(item.complete ? 'textNear' : 'textNearInSample', {
+        text,
+        field,
+        near: oneOf(item.near),
+      });
+    }
     default:
       return null;
   }
 }
+
+const oneOf = (names: readonly string[]): string =>
+  names.length > 1
+    ? tq('or', { a: names.slice(0, -1).join(', '), b: names.at(-1) ?? '' })
+    : (names[0] ?? '');

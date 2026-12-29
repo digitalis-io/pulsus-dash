@@ -9,6 +9,18 @@ const both = (name: string): FieldRef => ({ name, source: 'line', parsers: ['jso
 
 const only = (field: FieldRef, ...values: string[]): Edit => ({ do: 'only', field, values });
 const not = (field: FieldRef, ...values: string[]): Edit => ({ do: 'not', field, values });
+const onlyAny = (field: FieldRef, ...values: string[]): Edit => ({
+  do: 'only',
+  field,
+  values,
+  anyCase: true,
+});
+const notAny = (field: FieldRef, ...values: string[]): Edit => ({
+  do: 'not',
+  field,
+  values,
+  anyCase: true,
+});
 const text = (...values: string[]): Edit => ({ do: 'text', values });
 const noText = (...values: string[]): Edit => ({ do: 'text', values, not: true });
 
@@ -67,10 +79,10 @@ describe('unit:logql-reader edit', () => {
       '{app="shop"} | json t="t"« | json | s="5"»',
     ],
     [
-      'the parser names it',
+      'a parser gives the name to something else',
       only(json('s'), '5'),
       '{app="shop"} | json s="a.s"',
-      '{app="shop"} | json s="a.s"« | s="5"»',
+      '{app="shop"} «| json | s="5" »| json s="a.s"',
     ],
     [
       'another line since',
@@ -128,12 +140,6 @@ describe('unit:logql-reader edit', () => {
       only(meta('s'), 'b', 'a'),
       '{app="shop"} | s=~`a|b`',
       '{app="shop"} | s=~`a|b`',
-    ],
-    [
-      'only a number as it is',
-      only(meta('s'), '200'),
-      '{app="shop"} | s=200',
-      '{app="shop"} | s=200',
     ],
     [
       'only, joined by or',
@@ -316,19 +322,19 @@ describe('unit:logql-reader edit', () => {
       'dropped before it is there',
       only(json('s'), '5'),
       '{app="shop"} | drop s',
-      '{app="shop"} | drop s« | json | s="5"»',
+      'refused: taken-away',
     ],
     [
       'parser there, after an earlier keep',
-      only(json('s'), '5'),
+      only(inQuery('s'), '5'),
       '{app="shop"} | keep m | json',
       '{app="shop"} | keep m | json« | s="5"»',
     ],
     [
-      'named by a parser and dropped',
+      'the same, and it is dropped',
       only(json('s'), '5'),
       '{app="shop"} | json s="s" | drop s',
-      '{app="shop"} | json s="s" «| s="5" »| drop s',
+      '{app="shop"} «| json | s="5" »| json s="s" | drop s',
     ],
     [
       'named again after that',
@@ -353,6 +359,18 @@ describe('unit:logql-reader edit', () => {
       only(json('s'), '5'),
       '{app="shop"} | json | drop s | line_format "{{.m}}"',
       'refused: taken-away',
+    ],
+    [
+      'left out before a parser finds it',
+      not(inQuery('s'), '5'),
+      '{app="shop"} | s!="5" | json',
+      '{app="shop"} | s!="5" | json« | s!="5"»',
+    ],
+    [
+      'conditions on something else with its name',
+      not(json('s'), '5'),
+      '{app="shop"} | json | json s="t" | s="5" | drop s',
+      '{app="shop"} | json «| s!="5" »| json s="t" | s="5" | drop s',
     ],
     [
       'a condition after it was dropped',
@@ -482,31 +500,31 @@ describe('unit:logql-reader edit', () => {
     // In any case.
     [
       'any case',
-      { ...only(meta('l'), 'error', 'err'), anyCase: true },
+      onlyAny(meta('l'), 'error', 'err'),
       '{app="shop"} | l="info"',
       '{app="shop"} | l«=~»«"(?i)error|err"»',
     ],
     [
       'any case, one',
-      { ...not(meta('l'), 'debug'), anyCase: true },
+      notAny(meta('l'), 'debug'),
       '{app="shop"}',
       '{app="shop"}« | l!~"(?i)debug"»',
     ],
     [
       'any case, of several',
-      { ...not(meta('l'), 'error'), anyCase: true },
+      notAny(meta('l'), 'error'),
       '{app="shop"} | l=~"info|ERROR|Error"',
       '{app="shop"} | l«=»«"info"»',
     ],
     [
       'any case, as it is',
-      { ...only(meta('l'), 'error', 'err'), anyCase: true },
+      onlyAny(meta('l'), 'error', 'err'),
       '{app="shop"} | l=~"(?i)err|error"',
       '{app="shop"} | l=~"(?i)err|error"',
     ],
     [
       'turned to what is asked for in any case',
-      { ...not(meta('l'), 'ERROR'), anyCase: true },
+      notAny(meta('l'), 'ERROR'),
       '{app="shop"} | l=~"(?i)error"',
       '{app="shop"} | l«!~»«"(?i)ERROR"»',
     ],
@@ -710,7 +728,7 @@ describe('unit:logql-reader edit', () => {
 
   it('gives a part other values', () => {
     expect(replace('{«a!="1"», b="1"}', '2')).toBe('{a!=«"2"», b="1"}');
-    expect(replace('{a="1"} | «b="x"»', 'x', 'y')).toBe('{a="1"} | b«=~»«"x|y"»');
+    expect(replace('{a="1"} | «b="x"»', 'x', 'y')).toBe('{a="1"} | b«=~"x|y"»');
     for (const part of [
       '| «b=~"x.*"»',
       '| «b>1.5s»',

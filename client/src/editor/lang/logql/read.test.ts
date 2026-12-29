@@ -144,7 +144,7 @@ describe('unit:logql-reader read', () => {
     expect(kind('  ')).toBe('empty');
     expect(kind('timeout')).toBe('hand');
     expect(kind('({app="a"})')).toBe('hand');
-    expect(readQuery('sum(').stages).toEqual([{ kind: 'hand', from: 0, to: 4 }]);
+    expect(readQuery('sum(').stages).toEqual([{ kind: 'hand', comment: false, from: 0, to: 4 }]);
   });
 
   it('knows which selectors the database refuses', () => {

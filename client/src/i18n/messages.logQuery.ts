@@ -27,6 +27,8 @@ export const logQueryMessages = {
   hand: 'written by hand',
   metric: 'a query that counts, written by hand',
   or: '{a} or {b}',
+  and: 'and',
+  anyCase: '{words}, in any case',
   more: '{n} more',
   quoted: '“{text}”',
   empty: 'empty',
@@ -37,7 +39,13 @@ export const logQueryMessages = {
   unknownInSample: 'No field {field} was found in the lines looked at. Did you mean {near}?',
   valueMissing: 'Which {field}? Write a value after the colon.',
   fieldsMissing: 'The fields aren’t known yet, so {field} can’t be looked up.',
-  textAddress: '“{text}” is searched for as text: it is an address.',
+  textAddress: '“{text}” is searched for as text: it is an address or a path.',
+  textNear: '“{text}” is searched for as text: there is no field {field}. Did you mean {near}?',
+  textNearInSample:
+    '“{text}” is searched for as text: no field {field} was found in the lines looked at. Did you mean {near}?',
+  textQuery: 'This is searched for word by word. A query begins with a label, such as {selector}.',
+  conflict: '“{text}” isn’t used: with the rest of the box no line could pass.',
+  notRange: '“{text}” isn’t used. Write {instead}: lines without {field} have neither.',
   textNoField: '“{text}” is searched for as text: there is no field {field}.',
   textNoNumber: '“{text}” is searched for as text: {field} can’t be compared with that.',
 } as const;

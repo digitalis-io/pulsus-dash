@@ -260,7 +260,7 @@ describe('prop:logql-reader', () => {
     return {
       labels: { svc: 'shop' },
       metadata: { level: pick(r, ['1', '2', 'x']) },
-      json: json as MadeLine['json'],
+      json: json,
       text: json === null ? pick(r, ['x', '1 5', 'words']) : JSON.stringify(json),
     };
   };
@@ -277,10 +277,16 @@ describe('prop:logql-reader', () => {
       const { field, value } = pick(r, listed);
       // A name that metadata has is the metadata's, also after a stage took it away.
       if (field.source === 'line' && field.name === 'level') continue;
+      // And whether its twin in the line is `level_extracted` depends on that name being there for each line.
+      if (field.name === 'level_extracted' && /drop|keep|label_format/.test(text)) continue;
+      const others = lines.filter((l) => {
+        // The same name from another source is another field, which a query can't tell apart.
+        const named = fieldsOf(q, l).find((f) => f.field.name === field.name);
+        return named === undefined || named.field.source === field.source;
+      });
       const valueIn = (l: MadeLine) =>
         fieldsOf(q, l).find((f) => f.field.name === field.name)?.value;
-      const asked = chipsOf(q).some((c) => c.field === field.name && !c.not);
-      const mixed = chipsOf(q).some((c) => c.words.includes(' or ') && c.values === null);
+      const own = chipsOf(q).filter((c) => c.field === field.name);
       for (const act of ['only', 'not'] as const) {
         const e = editQuery(text, { do: act, field, values: [value] });
         if (!e.ok) {
@@ -290,14 +296,15 @@ describe('prop:logql-reader', () => {
         }
         seen[act]++;
         const after = readQuery(e.text);
-        for (const l of lines) {
+        for (const l of others) {
           const [was, is, has] = [run(q, l).passes, run(after, l).passes, valueIn(l) === value];
           const about = `${text}\n${act} ${field.source} ${field.name}=${value}\n${e.text}\n${JSON.stringify(l)}`;
           if (is) expect(`${about}: ${String(has)}`).toBe(`${about}: ${String(act === 'only')}`);
           else if (was)
             expect(`${about}: ${String(has)}`).toBe(`${about}: ${String(act === 'not')}`);
-          // Nothing comes back that the query had left out, unless the click takes back what it asked for.
-          if (is && !was && !asked) expect(`${about}: more, ${String(mixed)}`).toBe('');
+          // Nothing comes back that the query had left out, unless the click takes the place of what it asked for.
+          const asked = own.some((c) => act === 'only' || !c.not);
+          if (is && !was && !asked) expect(`${about}: more`).toBe('');
         }
       }
     }

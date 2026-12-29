@@ -76,6 +76,9 @@ export function unquote(token: string): string | null {
   return flush() ? out + body.slice(from) : null;
 }
 
+/** Before a pattern: large and small letters are the same. */
+export const ANY_CASE = '(?i)';
+
 /** `values` as one pattern that matches exactly them. */
 export const listPattern = (values: readonly string[]): string =>
   values.map((v) => v.replace(/[\\.+*?()|[\]{}^$]/g, '\\$&')).join('|');
@@ -114,6 +117,8 @@ export function matchesEmpty(pattern: string): boolean {
   const level = (): Level => ({ any: false, all: true, last: true });
   let at = level();
   const outer: Level[] = [];
+  // Whether the last character was a quantifier: a `?` after one only makes it lazy.
+  let quantified = false;
   const item = (empty: boolean) => {
     at.all &&= at.last;
     at.last = empty;
@@ -121,6 +126,9 @@ export function matchesEmpty(pattern: string): boolean {
   const result = () => at.any || (at.all && at.last);
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern.charAt(i);
+    const lazy = c === '?' && quantified;
+    quantified = false;
+    if (lazy) continue;
     if (c === '\\') item(/[AzB]/.test(pattern.charAt(++i)));
     else if (c === '(') {
       outer.push(at);
@@ -135,8 +143,10 @@ export function matchesEmpty(pattern: string): boolean {
       const any = result();
       at = level();
       at.any = any;
-    } else if (c === '*' || c === '?') at.last = true;
-    else if (c === '[') {
+    } else if (c === '*' || c === '?' || c === '+') {
+      if (c !== '+') at.last = true;
+      quantified = true;
+    } else if (c === '[') {
       let j = i + 1;
       if (pattern.charAt(j) === '^') j++;
       if (pattern.charAt(j) === ']') j++;
@@ -150,9 +160,10 @@ export function matchesEmpty(pattern: string): boolean {
       if (m === null) item(false);
       else {
         if (Number(m[1]) === 0) at.last = true;
+        quantified = true;
         i = REPEAT.lastIndex - 1;
       }
-    } else if (c !== '+') item(c === '^' || c === '$');
+    } else item(c === '^' || c === '$');
   }
   while (outer.length > 0) {
     const empty = result();
@@ -180,4 +191,33 @@ export function numberText(n: number): string | null {
   if (n >= 1) return BigInt(n).toString();
   const [digits = '', exponent = ''] = s.split('e-');
   return `0.${'0'.repeat(Number(exponent) - 1)}${digits.replace('.', '')}`;
+}
+
+const UNITS: Readonly<Record<string, number>> = {
+  ns: 1e-9,
+  us: 1e-6,
+  µs: 1e-6,
+  ms: 1e-3,
+  s: 1,
+  m: 60,
+  h: 3600,
+  d: 86_400,
+  w: 604_800,
+  y: 31_536_000,
+};
+
+/** The size of a number of a query, to compare it with others of its kind. */
+export function amountOf(s: string): number {
+  const kind = numberKind(s);
+  if (kind === 'duration') {
+    let sum = 0;
+    for (const [, n, unit] of s.matchAll(/([0-9.]+)([a-zµ]+)/g))
+      sum += Number(n) * (UNITS[unit ?? ''] ?? 0);
+    return sum;
+  }
+  if (kind === 'bytes') {
+    const [, n, prefix = '', binary] = /^([0-9.]+)([a-z]?)(i?)b$/i.exec(s) ?? [];
+    return Number(n) * (binary ? 1024 : 1000) ** ' KMGTPE'.indexOf(prefix.toUpperCase() || ' ');
+  }
+  return kind === null ? NaN : Number(s);
 }

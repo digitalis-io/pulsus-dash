@@ -94,10 +94,12 @@ describe('unit:logql-reader chips', () => {
   });
 
   it('lets a parser go when nothing reads its fields', () => {
-    expect(chipsOf('{a="b"} | logfmt | json |= "x"').map((c) => c.can)).toEqual([
+    expect(chipsOf('{a="b"} | logfmt | s="1" | json | keep a |= "x"').map((c) => c.can)).toEqual([
       ['remove', 'negate', 'replace'],
       [],
+      ['remove', 'negate', 'replace'],
       ['remove'],
+      [],
       ['remove', 'negate', 'replace'],
     ]);
   });
