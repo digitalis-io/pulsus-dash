@@ -94,6 +94,33 @@ func (q *Queries) DeleteFolder(ctx context.Context, arg DeleteFolderParams) erro
 	return err
 }
 
+const deletedFolder = `-- name: DeletedFolder :one
+SELECT id, path, (owner_id IS NOT NULL)::boolean AS personal FROM folders
+WHERE org_id = $1 AND uid = $2 AND deleted_at IS NOT NULL AND parent_id IS NOT NULL
+  AND (owner_id IS NULL OR owner_id = $3::uuid)
+`
+
+type DeletedFolderParams struct {
+	OrgID  pgtype.UUID
+	Uid    string
+	Viewer pgtype.UUID
+}
+
+type DeletedFolderRow struct {
+	ID       pgtype.UUID
+	Path     string
+	Personal bool
+}
+
+// audience: viewer
+// A deleted folder with the uid, if the viewer may see it. The caller holds the tree lock.
+func (q *Queries) DeletedFolder(ctx context.Context, arg DeletedFolderParams) (DeletedFolderRow, error) {
+	row := q.db.QueryRow(ctx, deletedFolder, arg.OrgID, arg.Uid, arg.Viewer)
+	var i DeletedFolderRow
+	err := row.Scan(&i.ID, &i.Path, &i.Personal)
+	return i, err
+}
+
 const ensurePersonalRoot = `-- name: EnsurePersonalRoot :exec
 INSERT INTO folders (org_id, id, uid, title, path, managed_by, owner_id)
 VALUES ($1, $2, $3::text, 'Personal', '/' || $3::text || '/', 'system', $4::uuid)
@@ -117,6 +144,25 @@ func (q *Queries) EnsurePersonalRoot(ctx context.Context, arg EnsurePersonalRoot
 		arg.Owner,
 	)
 	return err
+}
+
+const folderInUse = `-- name: FolderInUse :one
+SELECT (EXISTS (SELECT 1 FROM boards b WHERE b.org_id = $1 AND b.folder_id = $2 AND b.deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM alert_rules r WHERE r.org_id = $1 AND r.folder_id = $2 AND r.deleted_at IS NULL))::boolean AS used
+`
+
+type FolderInUseParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// audience: system
+// Whether a live board or a live rule is in the folder. The caller holds its row.
+func (q *Queries) FolderInUse(ctx context.Context, arg FolderInUseParams) (bool, error) {
+	row := q.db.QueryRow(ctx, folderInUse, arg.OrgID, arg.ID)
+	var used bool
+	err := row.Scan(&used)
+	return used, err
 }
 
 const folderIsPersonal = `-- name: FolderIsPersonal :one
@@ -195,6 +241,22 @@ func (q *Queries) FoldersForWrite(ctx context.Context, arg FoldersForWriteParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const holdFolder = `-- name: HoldFolder :exec
+SELECT 1 FROM folders WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type HoldFolderParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// audience: system
+// FOR UPDATE: it waits for a board or a rule that is being put into the folder, and they for it.
+func (q *Queries) HoldFolder(ctx context.Context, arg HoldFolderParams) error {
+	_, err := q.db.Exec(ctx, holdFolder, arg.OrgID, arg.ID)
+	return err
 }
 
 const holdPersonalRoot = `-- name: HoldPersonalRoot :one
@@ -541,6 +603,22 @@ SELECT set_config('lock_timeout', '5s', true)
 // every folder with an owner; "system" answers nobody, or follows a visible read in the transaction.
 func (q *Queries) SetFolderLockTimeout(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, setFolderLockTimeout)
+	return err
+}
+
+const setFolderUID = `-- name: SetFolderUID :exec
+UPDATE folders SET uid = $1 WHERE org_id = $2 AND id = $3 AND deleted_at IS NOT NULL
+`
+
+type SetFolderUIDParams struct {
+	Uid   string
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// audience: system
+func (q *Queries) SetFolderUID(ctx context.Context, arg SetFolderUIDParams) error {
+	_, err := q.db.Exec(ctx, setFolderUID, arg.Uid, arg.OrgID, arg.ID)
 	return err
 }
 

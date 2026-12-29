@@ -55,6 +55,33 @@ func (q *Queries) BoardIDByUID(ctx context.Context, arg BoardIDByUIDParams) (pgt
 	return id, err
 }
 
+const boardOfUID = `-- name: BoardOfUID :one
+SELECT b.id, (b.deleted_at IS NOT NULL)::boolean AS deleted, (f.owner_id IS NOT NULL)::boolean AS personal
+FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = $1 AND b.uid = $2 AND (f.owner_id IS NULL OR f.owner_id = $3::uuid)
+`
+
+type BoardOfUIDParams struct {
+	OrgID  pgtype.UUID
+	Uid    string
+	Viewer pgtype.UUID
+}
+
+type BoardOfUIDRow struct {
+	ID       pgtype.UUID
+	Deleted  bool
+	Personal bool
+}
+
+// audience: viewer
+// The board with the uid, deleted or not, if the viewer may see it.
+func (q *Queries) BoardOfUID(ctx context.Context, arg BoardOfUIDParams) (BoardOfUIDRow, error) {
+	row := q.db.QueryRow(ctx, boardOfUID, arg.OrgID, arg.Uid, arg.Viewer)
+	var i BoardOfUIDRow
+	err := row.Scan(&i.ID, &i.Deleted, &i.Personal)
+	return i, err
+}
+
 const ensureRootFolder = `-- name: EnsureRootFolder :exec
 
 INSERT INTO folders (org_id, id, uid, title, path) VALUES ($1, $2, 'root', 'Root', '/') ON CONFLICT (org_id, uid) DO NOTHING
@@ -71,6 +98,37 @@ type EnsureRootFolderParams struct {
 func (q *Queries) EnsureRootFolder(ctx context.Context, arg EnsureRootFolderParams) error {
 	_, err := q.db.Exec(ctx, ensureRootFolder, arg.OrgID, arg.ID)
 	return err
+}
+
+const freeBoardUID = `-- name: FreeBoardUID :one
+UPDATE boards SET uid = $1 WHERE org_id = $2 AND id = $3 AND uid = $4 AND deleted_at IS NOT NULL
+RETURNING etag, links_gone
+`
+
+type FreeBoardUIDParams struct {
+	NewUid string
+	OrgID  pgtype.UUID
+	ID     pgtype.UUID
+	Uid    string
+}
+
+type FreeBoardUIDRow struct {
+	Etag      int64
+	LinksGone bool
+}
+
+// audience: system
+// After BoardOfUID: a deleted board gives its uid up and gets another. All that hangs on its id stays with it.
+func (q *Queries) FreeBoardUID(ctx context.Context, arg FreeBoardUIDParams) (FreeBoardUIDRow, error) {
+	row := q.db.QueryRow(ctx, freeBoardUID,
+		arg.NewUid,
+		arg.OrgID,
+		arg.ID,
+		arg.Uid,
+	)
+	var i FreeBoardUIDRow
+	err := row.Scan(&i.Etag, &i.LinksGone)
+	return i, err
 }
 
 const getBoardHead = `-- name: GetBoardHead :one
@@ -164,7 +222,7 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 
 const insertBoard = `-- name: InsertBoard :one
 INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag, tags, tags_version)
-VALUES ($1, $2, $3, $4, $5, 1, 1, $6::text[], 1) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id
+VALUES ($1, $2, $3, $4, $5, 1, $6::bigint, $7::text[], 1) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id
 `
 
 type InsertBoardParams struct {
@@ -173,6 +231,7 @@ type InsertBoardParams struct {
 	Uid      string
 	FolderID pgtype.UUID
 	Title    string
+	Etag     int64
 	Tags     []string
 }
 
@@ -185,6 +244,7 @@ func (q *Queries) InsertBoard(ctx context.Context, arg InsertBoardParams) (pgtyp
 		arg.Uid,
 		arg.FolderID,
 		arg.Title,
+		arg.Etag,
 		arg.Tags,
 	)
 	var id pgtype.UUID
@@ -503,7 +563,7 @@ func (q *Queries) SharedBoardID(ctx context.Context, arg SharedBoardIDParams) (p
 }
 
 const softDeleteBoard = `-- name: SoftDeleteBoard :exec
-UPDATE boards SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2
+UPDATE boards SET deleted_at = now(), etag = etag + 1, links_gone = true WHERE org_id = $1 AND id = $2
 `
 
 type SoftDeleteBoardParams struct {
@@ -512,6 +572,7 @@ type SoftDeleteBoardParams struct {
 }
 
 // audience: system
+// The caller marks the links to the board (MarkGoneLinks).
 func (q *Queries) SoftDeleteBoard(ctx context.Context, arg SoftDeleteBoardParams) error {
 	_, err := q.db.Exec(ctx, softDeleteBoard, arg.OrgID, arg.ID)
 	return err

@@ -92,10 +92,10 @@ func tagsParam(tags []string) []string {
 	return tags
 }
 
-// InsertBoard inserts a board head at version 1 and ETag 1 with its tags cache fresh. It returns
+// InsertBoard inserts a board head at version 1 and the given ETag with its tags cache fresh. It returns
 // false, writing nothing, when the uid is taken in the organisation.
-func (t *OrgTx) InsertBoard(ctx context.Context, id uuid.UUID, uid string, folder uuid.UUID, title string, tags []string) (bool, error) {
-	_, err := t.q.InsertBoard(ctx, dbgen.InsertBoardParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Uid: uid, FolderID: pgUUID(folder), Title: title, Tags: tagsParam(tags)})
+func (t *OrgTx) InsertBoard(ctx context.Context, id uuid.UUID, uid string, folder uuid.UUID, title string, tags []string, etag int64) (bool, error) {
+	_, err := t.q.InsertBoard(ctx, dbgen.InsertBoardParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Uid: uid, FolderID: pgUUID(folder), Title: title, Tags: tagsParam(tags), Etag: etag})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -103,6 +103,38 @@ func (t *OrgTx) InsertBoard(ctx context.Context, id uuid.UUID, uid string, folde
 		return false, fmt.Errorf("store: insert board: %w", err)
 	}
 	return true, nil
+}
+
+// UIDHolder is the board that has a uid, as a create that asks for the uid sees it.
+type UIDHolder struct {
+	ID                uuid.UUID
+	Deleted, Personal bool
+}
+
+// BoardOfUID is the board with the uid, deleted or not, or core.ErrNotFound when none is or the viewer may not see it.
+func (t *OrgTx) BoardOfUID(ctx context.Context, viewer uuid.UUID, uid string) (UIDHolder, error) {
+	r, err := t.q.BoardOfUID(ctx, dbgen.BoardOfUIDParams{OrgID: pgUUID(t.org), Uid: uid, Viewer: pgUUID(viewer)})
+	if err != nil {
+		return UIDHolder{}, notFound("board of uid", err)
+	}
+	return UIDHolder{ID: uuid.UUID(r.ID.Bytes), Deleted: r.Deleted, Personal: r.Personal}, nil
+}
+
+// FreedBoard is a deleted board that gave its uid up: the uid it has now, its last ETag, and whether its delete marked the links to it
+// (not before migration 52).
+type FreedBoard struct {
+	UID       string
+	ETag      int64
+	LinksGone bool
+}
+
+// FreeBoardUID gives the deleted board id another uid, so that uid can be inserted; core.ErrNotFound when it no longer has it.
+func (t *OrgTx) FreeBoardUID(ctx context.Context, id uuid.UUID, uid, newUID string) (FreedBoard, error) {
+	r, err := t.q.FreeBoardUID(ctx, dbgen.FreeBoardUIDParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Uid: uid, NewUid: newUID})
+	if err != nil {
+		return FreedBoard{}, notFound("free board uid", err)
+	}
+	return FreedBoard{UID: newUID, ETag: r.Etag, LinksGone: r.LinksGone}, nil
 }
 
 // sourceBy is a version's source: what was said, else 'api' for one written with a token and 'ui' for the pages.
@@ -204,7 +236,8 @@ func (t *OrgTx) MoveBoardHead(ctx context.Context, id uuid.UUID, version int64, 
 	return nil
 }
 
-// SoftDeleteBoard marks the board deleted and increments its ETag; its versions are kept.
+// SoftDeleteBoard marks the board deleted and increments its ETag; its versions are kept. The caller marks the links to it next
+// (MarkGoneLinks).
 func (t *OrgTx) SoftDeleteBoard(ctx context.Context, id uuid.UUID) error {
 	if err := t.q.SoftDeleteBoard(ctx, dbgen.SoftDeleteBoardParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
 		return fmt.Errorf("store: delete board: %w", err)

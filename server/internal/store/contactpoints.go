@@ -162,13 +162,16 @@ func (t *OrgTx) ContactPointByUID(ctx context.Context, uid string) (ContactPoint
 }
 
 // CreateContactPoint inserts r (ID, UID, Name, Delivery, IsDefault, IsFallback, IsHeartbeat,
-// ManagedBy, Templates) at version 1 with no integrations; false when the uid is taken (live or
-// deleted). A second default fails with 23505 on contact_points_default, a second fallback on
+// ManagedBy, Templates) with no integrations, at version 1 or, after freed (nil: none), the version that follows it; false when the uid is
+// taken (live or deleted). A second default fails with 23505 on contact_points_default, a second fallback on
 // contact_points_fallback, a second heartbeat point on contact_points_heartbeat
 // (UniqueConstraint); both flags with 23514.
-func (t *OrgTx) CreateContactPoint(ctx context.Context, r ContactPointRow) (bool, error) {
+func (t *OrgTx) CreateContactPoint(ctx context.Context, r ContactPointRow, freed *FreedContactPoint) (bool, error) {
 	p := dbgen.CreateContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(r.ID), Uid: r.UID, Name: r.Name,
-		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat, Templates: r.Templates}
+		Delivery: r.Delivery, IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat, Templates: r.Templates, Version: 1}
+	if freed != nil {
+		p.Version, p.FallbackGeneration, p.ReceiverRevision = freed.version+1, freed.fallbackGeneration, freed.receiverRevision+1
+	}
 	if r.ManagedBy != nil {
 		p.ManagedBy = pgtype.Text{String: *r.ManagedBy, Valid: true}
 	}
@@ -177,6 +180,22 @@ func (t *OrgTx) CreateContactPoint(ctx context.Context, r ContactPointRow) (bool
 		return false, fmt.Errorf("store: create contact point: %w", err)
 	}
 	return n == 1, nil
+}
+
+// FreedContactPoint is what goes on from a deleted contact point to the next one of its uid: the version (its ETag), and the two
+// counters that the watchdog and the dispatcher compare by uid.
+type FreedContactPoint struct{ version, fallbackGeneration, receiverRevision int64 }
+
+// FreeContactPointUID gives a deleted contact point another uid, so that uid can be inserted; nil when a live or a provisioned one has it.
+func (t *OrgTx) FreeContactPointUID(ctx context.Context, uid, newUID string) (*FreedContactPoint, error) {
+	r, err := t.q.FreeContactPointUID(ctx, dbgen.FreeContactPointUIDParams{OrgID: pgUUID(t.org), Uid: uid, NewUid: newUID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: free contact point uid: %w", err)
+	}
+	return &FreedContactPoint{version: r.Version, fallbackGeneration: r.FallbackGeneration, receiverRevision: r.ReceiverRevision}, nil
 }
 
 // SetContactPointIntegrations writes the integrations of a contact point just created.

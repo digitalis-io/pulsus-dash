@@ -39,8 +39,26 @@ echo "$BOARD"
   use its `spec` as a pattern. All parts are described on [the developers' page](../server/boards-api.md#board-spec).
 - The grid has 12 columns. Panels of one board must not overlap.
 - Add `"folder": "…"` beside `spec` to put it into [a folder](#folders). Without it the board is at the top of Shared.
-- **The server chooses the `uid`; you can't.** And two boards may have the same title. So a script that runs again has to look whether
-  its board is there, or keep the `uid`. Otherwise you get another board with each run.
+- Two boards may have the same title, and without a `uid` the server chooses one. So a script that runs again would make another board with each run. Choose the `uid` yourself then.
+
+**Under your own `uid`:** up to 40 lower case letters, digits and `-`. The second create of it is refused, and makes no second board:
+
+```sh
+jq '{uid: "checkout-by-script"} + .' new.json > mine.json
+for i in 1 2; do
+  curl -sS -H "@$HEADERS" "$PULSUSIX/api/dash/v1/boards" -H 'Content-Type: application/json' --data-binary @mine.json > answer.json
+done
+jq .error answer.json
+```
+
+```json
+{"code": "conflict", "message": "the uid is taken", "hint": {"reason": "uid_taken", "uid": "checkout-by-script"}}
+```
+
+- `hint.uid` is missing when you can't see what has the uid: it is in somebody's Personal area. Choose another one then.
+- **When a board is deleted, its `uid` is free again.** A create makes a new board: no version, star or link of an alert rule comes over from the old one. Links in a browser lead to the
+  new one. Its `etag` isn't `1` but goes on, so nobody saves over it by mistake.
+- Folders and [alert rules](alerts.md#create-a-rule) take a `uid` in the same way.
 
 ## Change a board
 
@@ -99,9 +117,22 @@ api -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD/folder" -H 'Content-Type: applic
 ```
 
 - Moving doesn't change the board's version, so it needs no `If-Match`.
-- The titles of the folders in one place are different. A title that is taken is refused with 400 and the key
-  `folders.title.taken`: look the folder up in `board-tree` then.
+- The titles of the folders in one place are different. A title that is taken is refused with 409 and the reason `title_taken`; `hint.uid` is the folder that has it.
 - `PATCH /api/dash/v1/folders/{uid}` with `title`, `parent` or both renames or moves a folder with all that is in it.
+
+Read one folder. The mark of its title and place is in the header `ETag` only:
+
+```sh
+api -D head.txt "$PULSUSIX/api/dash/v1/folders/$FOLDER"
+TAG=$(tr -d '\r' < head.txt | sed -n 's/^[Ee][Tt][Aa][Gg]: //p')
+api -X PATCH "$PULSUSIX/api/dash/v1/folders/$FOLDER" -H "If-Match: $TAG" -H 'Content-Type: application/json' --data-binary '{"title": "Shop and payments"}'
+```
+
+```json
+{"uid": "a1b2c3d4e5f6g7", "title": "Shop", "parent": "root"}
+```
+
+`If-Match` is your choice here, also with a delete. With it a folder that somebody has renamed or moved since is left alone: 409 with the reason `stale`, and `current`.
 
 **Between Shared and Personal**, which only a person can do, a move changes who sees the board, so it may be refused with 409 until you say that you mean it. Nothing is
 moved then. `hint.reason` in the answer says which of the two it is:
@@ -129,7 +160,9 @@ curl -sS --fail-with-body -b "$JAR" -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD/
 ```sh
 api -X DELETE "$PULSUSIX/api/dash/v1/boards/$BOARD" \
   -H "If-Match: $(api "$PULSUSIX/api/dash/v1/boards/$BOARD" | jq .etag)"
-api -X DELETE "$PULSUSIX/api/dash/v1/folders/$FOLDER"
+curl -sS -H "@$HEADERS" "$PULSUSIX/api/dash/v1/boards/checkout-by-script" > mine.json
+api -X DELETE "$PULSUSIX/api/dash/v1/boards/checkout-by-script" -H "If-Match: $(jq .etag mine.json)"
+api -X DELETE "$PULSUSIX/api/dash/v1/folders/$FOLDER?ifEmpty=true"
 ```
 
 ```json
@@ -137,7 +170,7 @@ api -X DELETE "$PULSUSIX/api/dash/v1/folders/$FOLDER"
 ```
 
 Deleting a folder deletes nothing in it: its boards and folders move up to the folder above. The answer
-counts them.
+counts them. With `ifEmpty=true` a folder with something in it stays: 409 with the reason `not_empty`. Alert rules count too, also those that you can't read.
 
 ## Import dashboard files
 

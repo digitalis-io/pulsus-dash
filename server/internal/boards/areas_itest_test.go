@@ -109,13 +109,13 @@ func TestPersonalTree(t *testing.T) {
 				if err := e.svc.MoveBoard(ctx, u1, b4, core.BoardMove{Folder: r[0], Confirm: true}); refusal(err) != "/folder boards.folder.unknown" {
 					t.Errorf("a board into a root by its uid: %v", err)
 				}
-				if _, err := e.svc.DeleteFolder(ctx, u1, r[0]); refusal(err) != "notFound" {
+				if _, err := e.svc.DeleteFolder(ctx, u1, r[0], core.FolderDelete{}); refusal(err) != "notFound" {
 					t.Errorf("delete a root by its uid: %v", err)
 				}
 			}
 			for _, rc := range []*core.RequestCtx{u1, e.someone()} {
 				_, err1 := e.svc.UpdateFolder(ctx, rc, core.PersonalFolder, core.FolderChange{Title: ptr("Mine")})
-				_, err2 := e.svc.DeleteFolder(ctx, rc, core.PersonalFolder)
+				_, err2 := e.svc.DeleteFolder(ctx, rc, core.PersonalFolder, core.FolderDelete{})
 				if refusal(err1) != " folders.root" || refusal(err2) != " folders.root" {
 					t.Errorf("a change of the area: %v, %v", err1, err2)
 				}
@@ -128,7 +128,7 @@ func TestPersonalTree(t *testing.T) {
 			if _, err := e.svc.CreateFolder(ctx, u1, "six", at); refusal(err) != "/parent folders.parent.tooDeep" {
 				t.Errorf("a sixth level: %v", err)
 			}
-			if _, err := e.svc.DeleteFolder(ctx, u1, mine); err != nil {
+			if _, err := e.svc.DeleteFolder(ctx, u1, mine, core.FolderDelete{}); err != nil {
 				t.Fatal(err)
 			}
 			if o := e.owners(t); o["Below"] != u1.Actor.ID.String() {
@@ -197,7 +197,7 @@ func TestAreaMove(t *testing.T) {
 			b := e.folderAs(t, u1, "B", a)
 			cc := e.folderAs(t, u1, "C", b)
 			gone := e.folderAs(t, u1, "Gone", b)
-			if _, err := e.svc.DeleteFolder(ctx, u1, gone); err != nil {
+			if _, err := e.svc.DeleteFolder(ctx, u1, gone, core.FolderDelete{}); err != nil {
 				t.Fatal(err)
 			}
 			boards := []string{e.boardAs(t, u1, "in a", a), e.boardAs(t, u1, "in c", cc)}
@@ -227,6 +227,7 @@ func TestAreaMove(t *testing.T) {
 			move := func(to string) {
 				t.Helper()
 				f, err := e.svc.UpdateFolder(ctx, u1, a, core.FolderChange{Parent: &to})
+				f.ETag = ""
 				if err != nil || f != (core.Folder{UID: a, Title: "A", Parent: to}) {
 					t.Fatalf("move to %s = %+v, %v", to, f, err)
 				}
@@ -362,7 +363,7 @@ func TestPersonalAudit(t *testing.T) {
 			do(e.svc.MoveBoard(ctx, u, b, core.BoardMove{Folder: core.RootFolder}))
 			do(e.svc.MoveBoard(ctx, u, b, core.BoardMove{Folder: g}))
 			do(e.svc.DeleteBoard(ctx, u, b, 2))
-			_, err = e.svc.DeleteFolder(ctx, u, g)
+			_, err = e.svc.DeleteFolder(ctx, u, g, core.FolderDelete{})
 			do(err)
 			evs, prevs, hashes := auditRows(t, e, e.org)
 			var got []string
@@ -468,7 +469,7 @@ func TestAreaMoveTooLarge(t *testing.T) {
 				if _, err := e.svc.UpdateFolder(ctx, u, f, core.FolderChange{Parent: &x.to, Confirm: true}); err != nil {
 					t.Errorf("two boards to %s: %v", x.to, err)
 				}
-				if _, err := e.svc.DeleteFolder(ctx, u, f); err != nil {
+				if _, err := e.svc.DeleteFolder(ctx, u, f, core.FolderDelete{}); err != nil {
 					t.Fatal(err)
 				}
 			}

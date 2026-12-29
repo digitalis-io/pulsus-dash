@@ -1417,7 +1417,7 @@ match `^[a-z0-9-]{1,40}$`, an unknown or deleted board, or a board of another or
 | Route | Request | Success | Errors |
 |---|---|---|---|
 | `GET /api/dash/v1/boards?q=…&tag=…` | `q`, `tag` optional ([listing and search](#listing-and-search)) | 200 `BoardList` `{"items":[BoardSummary…],"truncated":false,"applied":{},"tagsStale":0}`, most recently updated first, at most 1000 (`truncated` is true when more matched) | 400, 503 |
-| `POST /api/dash/v1/boards` | `{"spec":{…},"folder":"…","import":{…}}` (`folder` optional: a folder's uid, `root` or `personal`; `import` only for an [imported board](#imported-boards)) | 201 `Board`, headers `ETag` and `Location: /api/dash/v1/boards/<uid>` | 400, 409 (imports), 413, 503 |
+| `POST /api/dash/v1/boards` | `{"uid":"…","spec":{…},"folder":"…","import":{…}}` (`uid` optional, [below](#ids-of-the-callers-choice); `folder` optional: a folder's uid, `root` or `personal`; `import` only for an [imported board](#imported-boards)) | 201 `Board`, headers `ETag` and `Location: /api/dash/v1/boards/<uid>` | 400, 409, 413, 503 |
 | `GET /api/dash/v1/boards/{uid}` | — | 200 `Board`, header `ETag` | 404, 503 |
 | `PUT /api/dash/v1/boards/{uid}` | `If-Match`; `{"spec":{…},"message":"…","import":{…}}` (`message` optional, at most 500 characters; `import` for the replace of an [imported board](#imported-boards)) | 200 `{"board":Board,"changed":true}`, header `ETag` | 400, 404, 409, 413, 428, 503 |
 | `DELETE /api/dash/v1/boards/{uid}` | `If-Match` | 204 | 400, 404, 409, 428, 503 |
@@ -1425,9 +1425,10 @@ match `^[a-z0-9-]{1,40}$`, an unknown or deleted board, or a board of another or
 | `GET /api/dash/v1/boards/{uid}/import` | — | 200 `{"version","name","converter","created_at","report"}` ([imported boards](#imported-boards)) | 404, 503 |
 | `POST /api/dash/v1/board-imports/lookup` | `{"keys":["…"]}`, 1 to 200 | 200 `{"items":[…]}` | 400, 413, 503 |
 | `GET /api/dash/v1/board-tree` | — | 200 `{"folders":[{"uid","title","parent"}…],"boards":[{"uid","title","folder"}…],"truncated":false,"private":false}` ([folders](#folders)) | 503 |
-| `POST /api/dash/v1/folders` | `{"title":"…","parent":"…"}` | 201 `Folder` `{"uid","title","parent"}` | 400, 503 |
-| `PATCH /api/dash/v1/folders/{uid}` | `{"title":"…","parent":"…","confirm":true,"shares":12}`, at least one of the first two | 200 `Folder` | 400, 404, 409, 503 |
-| `DELETE /api/dash/v1/folders/{uid}` | — | 200 `{"parent","boards","folders"}`: where the contents went and how many | 400, 404, 409, 503 |
+| `POST /api/dash/v1/folders` | `{"uid":"…","title":"…","parent":"…"}` (`uid` optional) | 201 `Folder` `{"uid","title","parent"}`, headers `ETag` and `Location` | 400, 409, 503 |
+| `GET /api/dash/v1/folders/{uid}` | — | 200 `Folder`, header `ETag` | 404, 503 |
+| `PATCH /api/dash/v1/folders/{uid}` | `If-Match` optional; `{"title":"…","parent":"…","confirm":true,"shares":12}`, at least one of the first two | 200 `Folder`, header `ETag` | 400, 404, 409, 503 |
+| `DELETE /api/dash/v1/folders/{uid}?ifEmpty=true` | `If-Match` and `ifEmpty` optional | 200 `{"parent","boards","folders"}`: where the contents went and how many | 400, 404, 409, 503 |
 | `GET /api/dash/v1/me/starred-boards` | — | 200 `{"items":[{"uid","title"}…],"applied":{},"truncated":false}`, by title, at most 200 (`truncated` is true when more are starred) | 503 |
 | `PUT /api/dash/v1/me/starred-boards/{uid}` | — | 204; starring twice is a no-op | 404, 503 |
 | `DELETE /api/dash/v1/me/starred-boards/{uid}` | — | 204; also for a board that is not starred, unknown or deleted | 503 |
@@ -1439,8 +1440,22 @@ match `^[a-z0-9-]{1,40}$`, an unknown or deleted board, or a board of another or
 `updated_at` is the time of the head version and `updated_by` its author,
 `{"kind":"local","name":"Local user"}`. `tags` is the head spec's tags (`[]` when it has none), or
 `null` when the server does not know them yet ([listing and search](#listing-and-search)). A
-board's uid is 14 characters of `[0-9a-z]` from a cryptographic random source. A new board goes
+board's uid is 14 characters of `[0-9a-z]` from a cryptographic random source, unless the create names one. A new board goes
 into `folder`, or into the organisation's root folder without one.
+
+### Ids of the caller's choice
+
+`uid` in a create of a board, a folder or an [alert rule](alert-rules-api.md#ids-of-the-callers-choice) is the uid of the new thing:
+`^[a-z0-9-]{1,40}$`, else 400 at `/uid` (`board.uid.invalid`, `folders.uid.invalid`; `folders.uid.reserved` for `root` and `personal`).
+
+- **In use:** 409 `conflict` `the uid is taken`, `hint.reason` `uid_taken`. `hint.uid` is there when the caller may see what has the uid. Without it that is
+  in somebody else's Personal area, live or deleted, and no more is said. For a folder the uid is looked at before the title.
+- **Free again after a deletion.** The create makes a new thing with a new inner id at version 1. The deleted row stays as it was, under a random uid, so its versions, stars, views and
+  import records stay with it. What it was can't be read through the new one. The event `board.uid.free` or `folder.uid.free` says so.
+- **The new board's ETag goes on** from the deleted one's: whoever still has that open gets 409 instead of saving over the new board.
+- **Links of alert rules** to the deleted board don't go over to the new one ([rule link lifecycle](rule-link-lifecycle.md#a-uid-used-again)).
+- **A deleted folder's alert rules** go to the top level of Shared when its uid is used again: they would show its random uid otherwise.
+- Only one of several creates at once gets the uid (`TestOwnUIDRace`).
 
 ### Listing and search
 
@@ -1531,7 +1546,8 @@ then uid, from one read-only snapshot, without the specs. It is cut at 2,000 boa
 ([listing and search](#listing-and-search)) finds the boards past the cut, by a part of the title or a whole tag.
 A board or folder whose folder is deleted comes back at the top level of its area, so none is ever lost from view.
 
-**Rules.** Every write trims the title. A refusal is 400 `invalid request` with one entry in `fields`:
+**Rules.** Every write trims the title. A refusal is 400 `invalid request` with one entry in `fields`; a title that is taken is
+409 `conflict` with the same entry, `hint.reason` `title_taken` and the uid of the folder that has it as `hint.uid`:
 
 | Pointer | `message_key` | When |
 |---|---|---|
@@ -1555,6 +1571,13 @@ with `managed_by` answers every change, and a delete of its parent, with 409 `co
 
 **Delete.** The folder is soft-deleted; its folders and boards, deleted ones too, move to its parent. Alert rules
 keep their own folder and stay in the deleted one: their filter, export and import answer as before. An import refuses a new rule for a deleted folder (`unknownFolder`).
+
+**`ifEmpty=true`** on the delete refuses a folder with a live board, folder or alert rule in it: 409, `hint.reason` `not_empty`, and nothing about what it is, since it
+may be a rule that the caller can't read. The folder's row is held first, so a board or rule that is on its way into it counts.
+
+**ETag.** A folder's `ETag` is a hash of its inner id, title and parent, so no column holds it. What is in the
+folder doesn't change it. `If-Match` on `PATCH` and `DELETE` is optional: without it the later wins, with another ETag than the folder's the answer is 409, `hint.reason` `stale`, with `current`. Anything but one
+strong ETag is 400.
 
 **Two writers.** Each folder write locks the organisation's root row `FOR NO KEY UPDATE` first and checks
 the rules on the rows as they are then. So of "A into B" and "B into A" at once the second is refused
@@ -1704,6 +1727,7 @@ change, so the two commit or roll back together (T11-006, T06-004):
 | `board.create` | `POST` | `[{"op":"add","path":"","value":<spec>}]` |
 | `board.update` | a `PUT` that changed the spec | the RFC 6902 JSON Patch from the previous spec to the new one |
 | `board.delete` | `DELETE` | none (`NULL`) |
+| `board.uid.free`, `folder.uid.free` | a create under the uid of a deleted one, before its `create`; the uid is the event's `resource_id` | `test`, then `replace`, of `/uid` with the deleted one's new uid; for a folder also `add` of `/rules`, the uids of the alert rules that moved |
 | `board.move` | a move to another folder | `test`, then `replace`, of `/folder`; to the other area, of `/area` (`shared`, `personal`) instead |
 | `folder.create` | `POST /folders` | `[{"op":"add","path":"","value":{"title","parent"}}]` |
 | `folder.rename`, `folder.move` | `PATCH /folders/{uid}`: one event each when both change, the rename first | `test`, then `replace`, of `/title` or `/parent` |
@@ -1737,7 +1761,8 @@ role cannot update or delete audit events (T11-017).
 | 400 | `invalid` | `message must be valid text of at most 500 characters` | `message` too long or containing U+0000 |
 | 400 | `invalid` | `If-Match must be an ETag from this API` | see [concurrency](#concurrency-etag-and-if-match) |
 | 404 | `not_found` | `board not found`, `folder not found` | see [routes](#routes) |
-| 409 | `conflict` | `folder is managed from its source` | see [folders](#folders) |
+| 409 | `conflict` | `the uid is taken` | see [ids of the caller's choice](#ids-of-the-callers-choice) |
+| 409 | `conflict` | `folder is managed from its source`, `a folder with this title is here already`, `folder changed since it was read`, `folder is not empty` | see [folders](#folders) |
 | 409 | `conflict` | `the move needs to be confirmed`, `the move shows boards to everyone and needs their number` | see [Shared and Personal](#shared-and-personal) (body `MoveConflict`) |
 | 409 | `conflict` | `board changed since it was read` | stale `If-Match` (body `BoardConflict`) |
 | 413 | `invalid` | `request body too large` | a body over 2 MiB |

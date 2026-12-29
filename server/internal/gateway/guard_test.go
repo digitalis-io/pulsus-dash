@@ -70,6 +70,7 @@ viewer
 	GET /api/dash/v1/boards/{uid}/import
 	POST /api/dash/v1/board-imports/lookup
 	GET /api/dash/v1/board-tree
+	GET /api/dash/v1/folders/{uid}
 	GET /api/dash/v1/annotations
 	GET /api/dash/v1/alerting/rules
 	GET /api/dash/v1/alerting/rule-filter-options

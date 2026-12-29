@@ -40,14 +40,14 @@ func (t *OrgTx) RuleSpecsAt(ctx context.Context, refs []core.EvalRuleRef) ([]cor
 	return out, nil
 }
 
-// RuleTickState reads a rule's pause flag and evaluation epoch now (#616, #682): a deleted rule
-// is not paused (its epoch is read); a missing one is (false, 0).
-func (t *OrgTx) RuleTickState(ctx context.Context, id uuid.UUID) (bool, int64, error) {
+// RuleTickState reads what a tick has to know of its rule now (#616, #682): a deleted rule
+// is not paused (its epoch is read); a missing one is all zero.
+func (t *OrgTx) RuleTickState(ctx context.Context, id uuid.UUID) (core.RuleTick, error) {
 	r, err := t.q.RuleTickState(ctx, dbgen.RuleTickStateParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
 	if err != nil {
-		return false, 0, fmt.Errorf("store: rule tick state: %w", err)
+		return core.RuleTick{}, fmt.Errorf("store: rule tick state: %w", err)
 	}
-	return r.Paused, r.Epoch, nil
+	return core.RuleTick{Paused: r.Paused, Epoch: r.Epoch, Fresh: r.Fresh, Back: r.BackAt.Time}, nil
 }
 
 // RuleEvalMarks reads last_eval_at of the given rules; a rule never evaluated is left out.

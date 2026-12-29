@@ -198,7 +198,7 @@ func (s *Service) hbCreate(ctx context.Context, tx *store.OrgTx, rc *core.Reques
 	}
 	owner := core.DeploymentHeartbeatOwner
 	ok, err := tx.CreateContactPoint(ctx, store.ContactPointRow{ID: id, UID: core.DeploymentHeartbeatUID, Name: core.DeploymentHeartbeatName,
-		Delivery: delivery, IsHeartbeat: true, ManagedBy: &owner})
+		Delivery: delivery, IsHeartbeat: true, ManagedBy: &owner}, nil)
 	if err != nil {
 		return err
 	}

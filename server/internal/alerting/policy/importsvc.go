@@ -93,7 +93,7 @@ func (s *Service) Import(ctx context.Context, rc *core.RequestCtx, raw []byte, o
 			res.Changed, res.Version, res.Diff = string(canonical(im.Tree)) != string(canonical(old)), cur.Version, diffTrees(old, im.Tree)
 			return nil
 		}
-		sr, diff, err := s.saveTree(ctx, tx, rc, o.IfMatch, im.Tree, false, "notification_policy.import")
+		sr, diff, err := s.saveTree(ctx, tx, rc, o.IfMatch, im.Tree, "notification_policy.import")
 		if err != nil {
 			return err
 		}

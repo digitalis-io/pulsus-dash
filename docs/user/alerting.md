@@ -1081,9 +1081,9 @@ decides).
 #### One page per incident
 
 A route with `groupBy: ["@incident"]` sends one notification per [incident](#incidents) and
-contact point (#694): 14 related alerts of 5 rules on one entity are one page. **A route you add to
-the policy (in the app, or through the API) groups by incident unless you choose otherwise**; routes you already have, and
-the root, keep their grouping. The incident's number is in the payload (`incident: {"id":
+contact point (#694): 14 related alerts of 5 rules on one entity are one page. **A route you add in
+the app groups by incident unless you choose otherwise**; routes you already have, and
+the root, keep their grouping. Through the API a route has the grouping that you send, and without one that of the route above it. The incident's number is in the payload (`incident: {"id":
 "INC-42"}`) and in templates as `{{ .Incident.ID }}`; `{{ .Incident.Title }}` is the alerts'
 common name. Nothing else of the incident is sent, so a team only sees its own alerts.
 

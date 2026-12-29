@@ -256,33 +256,3 @@ func TestDestinationsScope(t *testing.T) {
 		})
 	}
 }
-
-// TestSaveAsWritten (#764 §3.2): an inheriting route whose matchers change keeps no groupBy when
-// saved as written; the editor's default would group it by incident.
-func TestSaveAsWritten(t *testing.T) {
-	for _, c := range storetest.Clusters(t) {
-		t.Run(c.Name, func(t *testing.T) {
-			e := newEnv(t, c)
-			editor := policy.NewService(policy.Options{DB: e.db, IncidentDefault: true})
-			tree := func(v string) []byte {
-				return []byte(`{"groupBy":["job"],"routes":[{"name":"A","matchers":[{"name":"team","op":"=","value":"` + v + `"}]}]}`)
-			}
-			for i, x := range []struct {
-				save func() (policy.SaveResult, error)
-				want string
-			}{
-				{func() (policy.SaveResult, error) { return editor.SaveAsWritten(itestCtx(t), rc(e.org), 0, tree("a")) }, "unset"},
-				{func() (policy.SaveResult, error) { return editor.SaveAsWritten(itestCtx(t), rc(e.org), 1, tree("b")) }, "unset"},
-				{func() (policy.SaveResult, error) { return editor.Save(itestCtx(t), rc(e.org), 2, tree("c")) }, "@incident"},
-			} {
-				res, err := x.save()
-				if err != nil || !res.Changed {
-					t.Fatalf("%d: %+v, %v", i, res, err)
-				}
-				if got := groupByOf(t, treeOf(t, e, e.org), "A"); got != x.want {
-					t.Errorf("%d: groupBy %s, want %s", i, got, x.want)
-				}
-			}
-		})
-	}
-}

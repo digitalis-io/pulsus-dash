@@ -287,7 +287,7 @@ var (
 		{"sort", false, tString}, {"refresh", false, tString}}
 
 	// The request envelopes of POST /boards (BoardCreate) and PUT /boards/{uid} (BoardUpdate).
-	tCreate = valueType{kind: kObject, shape: []field{{"spec", true, valueType{kind: kAny}}, {"folder", false, tString},
+	tCreate = valueType{kind: kObject, shape: []field{{"uid", false, tString}, {"spec", true, valueType{kind: kAny}}, {"folder", false, tString},
 		{"import", false, valueType{kind: kObject, shape: append(slices.Clone(importShape), field{"again", false, tBool})}}}}
 	tUpdate = valueType{kind: kObject, shape: []field{{"spec", true, valueType{kind: kAny}}, {"message", false, tString},
 		{"import", false, valueType{kind: kObject, shape: importShape}}}}
@@ -319,11 +319,11 @@ func checkShape(raw []byte) []FieldError { return checkValue(raw, tBoard) }
 type Envelope int
 
 const (
-	// CreateEnvelope is {"spec": …, "folder": "…", "import": {…}} with folder (#877) and import (#888) optional.
+	// CreateEnvelope is {"uid": "…", "spec": …, "folder": "…", "import": {…}} with uid, folder (#877) and import (#888) optional.
 	CreateEnvelope Envelope = iota
 	// UpdateEnvelope is {"spec": …, "message": "…", "import": {…}} with message and import optional.
 	UpdateEnvelope
-	// FolderCreateEnvelope is {"title": "…", "parent": "…"}, FolderUpdateEnvelope the same with both
+	// FolderCreateEnvelope is {"uid": "…", "title": "…", "parent": "…"} with uid optional, FolderUpdateEnvelope the last two, both
 	// optional, and BoardMoveEnvelope {"folder": "…"} (#877); the last two take an optional "confirm" (#879) and "shares".
 	FolderCreateEnvelope
 	FolderUpdateEnvelope
@@ -334,7 +334,7 @@ const (
 
 // envelopes are the shapes of the request bodies.
 var envelopes = map[Envelope]valueType{CreateEnvelope: tCreate, UpdateEnvelope: tUpdate,
-	FolderCreateEnvelope: {kind: kObject, shape: []field{{"title", true, tString}, {"parent", true, tString}}},
+	FolderCreateEnvelope: {kind: kObject, shape: []field{{"uid", false, tString}, {"title", true, tString}, {"parent", true, tString}}},
 	FolderUpdateEnvelope: {kind: kObject, shape: []field{{"title", false, tString}, {"parent", false, tString}, {"confirm", false, tBool}, {"shares", false, tInt}}},
 	BoardMoveEnvelope:    {kind: kObject, shape: []field{{"folder", true, tString}, {"confirm", false, tBool}, {"shares", false, tInt}}},
 	ImportLookupEnvelope: {kind: kObject, shape: []field{{"keys", true, valueType{kind: kArray, elem: &tString}}}}}

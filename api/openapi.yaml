@@ -446,7 +446,7 @@ paths:
             Location: { description: URL of the new board, schema: { type: string } }
           content: { application/json: { schema: { $ref: '#/components/schemas/Board' } } }
         '400': { description: Invalid board, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'An import of a board that is imported already in the area, without again (hint.reason imported, hint.uid the board); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The uid is taken (hint.reason uid_taken; hint.uid when the caller may see the board that has it), or an import of a board that is imported already in the area, without again (imported, hint.uid the board); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/boards/{uid}:
@@ -554,11 +554,24 @@ paths:
       tags: [boards]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FolderCreate' } } } }
       responses:
-        '201': { description: Folder created, content: { application/json: { schema: { $ref: '#/components/schemas/Folder' } } } }
+        '201': { description: Folder created, headers: { ETag: { description: 'Strong entity tag of its title and place; what is in the folder does not change it', schema: { type: string } }, Location: { description: URL of the new folder, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/Folder' } } } }
         '400': { description: 'Refused, with the field and its message key', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The uid is taken (hint.reason uid_taken; hint.uid when the caller may see the folder that has it), or a folder in the same place has the title (title_taken, with its uid as hint.uid); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/folders/{uid}:
+    get:
+      operationId: getFolder
+      summary: 'Read a folder'
+      x-permission: board.read
+      tags: [boards]
+      description: 'The title and place of one folder. What is in it is in the board tree. root and personal are no folders here: 404.'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The folder, headers: { ETag: { description: 'Strong entity tag of its title and place; what is in the folder does not change it', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/Folder' } } } }
+        '404': { description: Folder not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     patch:
       operationId: updateFolder
       summary: 'Rename or move a folder'
@@ -567,12 +580,13 @@ paths:
       description: 'Renames a folder, moves it with all it holds, or both. A move from Shared to Personal by which others lose something needs confirm; alert rules filed in the folder then go to the top level of Shared (#879). A move from a private Personal area to Shared needs shares (IA-029).'
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: false, description: 'The ETag of the folder as it was read; without it the change is made whatever the folder is now', schema: { type: string, pattern: '^"[0-9a-f]{16}"$' } }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FolderUpdate' } } } }
       responses:
-        '200': { description: The folder as it is now, content: { application/json: { schema: { $ref: '#/components/schemas/Folder' } } } }
+        '200': { description: The folder as it is now, headers: { ETag: { description: 'Strong entity tag of its title and place; what is in the folder does not change it', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/Folder' } } } }
         '400': { description: 'Refused, with the field and its message key', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Folder not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'The folder is managed from its source (hint.reason managed), or the move to Personal needs confirm (hint.reason confirm, with the counts), or the move to Shared needs shares (hint.reason share, with boards); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/MoveConflict' } } } }
+        '409': { description: 'The folder is managed from its source (hint.reason managed), or the move to Personal needs confirm (hint.reason confirm, with the counts), or the move to Shared needs shares (hint.reason share, with boards), or a folder in the same place has the title (title_taken, with its uid as hint.uid), or the folder is not as If-Match says (stale, with current); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/MoveConflict' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     delete:
@@ -580,14 +594,16 @@ paths:
       summary: 'Delete a folder; what is in it moves up'
       x-permission: board.write
       tags: [boards]
-      description: Deletes a folder and moves its boards and folders to its parent. No board is deleted.
+      description: 'Deletes a folder and moves its boards and folders to its parent. No board is deleted. With ifEmpty=true a folder that holds something is not deleted.'
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: ifEmpty, in: query, required: false, description: 'true: only when no board, folder or alert rule is in it', schema: { type: boolean } }
+        - { name: If-Match, in: header, required: false, description: 'The ETag of the folder as it was read; without it the change is made whatever the folder is now', schema: { type: string, pattern: '^"[0-9a-f]{16}"$' } }
       responses:
         '200': { description: Where the contents went and how many, content: { application/json: { schema: { $ref: '#/components/schemas/FolderDeleted' } } } }
         '400': { description: 'The root, or a child folder whose title exists in the parent (folders.delete.nameTaken with hint.title)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Folder not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: The folder or one in it is managed from its source (hint.reason managed), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The folder or one in it is managed from its source (hint.reason managed), or something is in it and ifEmpty was given (not_empty; what it is, or how much, is not told), or it is not as If-Match says (stale, with current); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/FolderConflict' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/me/starred-boards:
     get:
@@ -732,12 +748,12 @@ paths:
       operationId: createAlertRule
       summary: 'Create an alert rule'
       tags: [alerting]
-      description: "Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its link rows are stored with their states against the board heads (#579); boards are not changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation."
+      description: "Creates a rule at version 1 at the top level of Shared (with the uid of a deleted rule: that rule at its next version, starting from Normal, with an alert_rule.restore audit event, for a caller who may change it), with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its link rows are stored with their states against the board heads (#579); boards are not changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec (and of the uid, when one is given): the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation."
       x-permission: alert.rule.write
       parameters:
         - { name: Idempotency-Key, in: header, required: false, description: 'One key per draft, the same on every retry: 1 to 255 characters from U+0021 to U+007E, sent once', schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$' } }
         - { name: paused, in: query, required: false, description: 'true creates the rule paused (#627): no query runs and no notification is sent until it is resumed; false or absent: live. One write: the rule row paused, an open pause span and one alert_rule.create event (no alert_rule.pause). The Idempotency-Key''s request hash binds the flag, so the same key with the other flag is 422', schema: { type: string, enum: ['true', 'false'] } }
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleWrite' } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleCreate' } } } }
       responses:
         '201':
           description: Rule created, or replayed for its Idempotency-Key
@@ -748,6 +764,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/AlertRule' } } }
         '400': { description: 'Invalid request or rule (fields), an invalid paused (rules.paused.invalid at /paused: a value other than true or false, or the parameter twice), or an invalid Idempotency-Key (hint reason idempotency_key_invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'forbidden: the caller lacks the permission (hint reason, request_access owner_team or board; a link''s board at its /spec/links/<i>/board pointer, rule.links.board.forbidden), or the request replayed for its Idempotency-Key made a rule the caller cannot read (hint reason idempotency_replay_forbidden; no rule, uid or ETag; #527), or scope_denied: the data scope does not cover the rule''s queries', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The uid is taken (hint.reason uid_taken; hint.uid when the caller may read the rule that has it), or the deleted rule that has it is being changed at this moment (uid_busy: try again); nothing written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '422': { description: 'The Idempotency-Key was used in the last 24 h with another spec, or a batch holds it (conflict, hint reason idempotency_key_reused; no rule, uid or ETag); nothing written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -1160,7 +1177,7 @@ paths:
       operationId: createContactPoint
       summary: 'Create a contact point'
       tags: [alerting]
-      description: Creates a contact point at version 1. Secret settings are SecretInput (write-only, ALR-062); they are sealed in the secret store and the row keeps references only; secret.set audit events precede contact_point.create. Hand-written handler; excluded from server generation.
+      description: Creates a contact point at version 1, or, with the uid of a deleted one, at the version after its last; nothing else of that one comes back, no secret either. Secret settings are SecretInput (write-only, ALR-062); they are sealed in the secret store and the row keeps references only; secret.set audit events precede contact_point.create. Hand-written handler; excluded from server generation.
       x-permission: alert.contact.write
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointCreate' } } } }
       responses:
@@ -1171,7 +1188,7 @@ paths:
             Location: { description: URL of the new contact point, schema: { type: string } }
           content: { application/json: { schema: { $ref: '#/components/schemas/ContactPoint' } } }
         '400': { description: The body is not a JSON object, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'The uid is taken (hint.reason uid_taken; a deleted uid stays reserved), or another contact point is the default (default_taken), the fallback (fallback_taken) or the heartbeat point (heartbeat_taken, #645)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The uid is taken (hint.reason uid_taken; that of a deleted one is free, but for one that the deployment made), or another contact point is the default (default_taken), the fallback (fallback_taken) or the heartbeat point (heartbeat_taken, #645)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '422': { description: 'Invalid members (fields: pointer from the body root and message_key)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '500': { description: A stored secret cannot be read, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -1776,11 +1793,10 @@ paths:
       operationId: putNotificationPolicy
       summary: 'Save the notification policy'
       tags: [alerting]
-      description: 'Saves the tree as the next version when If-Match equals the head ("0" for the first save), under the organisation''s routing lock; an unchanged tree writes nothing. Audited as notification_policy.create or notification_policy.update with the route ids added, removed and changed. Durations are <int><unit> terms (y, w, d, h, m, s, ms), at most 365 days, groupInterval at least 1s and repeatInterval at least groupInterval (ADR-0077). Every receiver names a live contact point. The save never touches dispatch state: the dispatcher applies it at its next pass (§4.1). Hand-written handler; excluded from server generation.'
+      description: 'Saves the tree, as it is sent, as the next version when If-Match equals the head ("0" for the first save), under the organisation''s routing lock; an unchanged tree writes nothing. Audited as notification_policy.create or notification_policy.update with the route ids added, removed and changed. Durations are <int><unit> terms (y, w, d, h, m, s, ms), at most 365 days, groupInterval at least 1s and repeatInterval at least groupInterval (ADR-0077). Every receiver names a live contact point. The save never touches dispatch state: the dispatcher applies it at its next pass (§4.1). Hand-written handler; excluded from server generation.'
       x-permission: alert.policy.write
       parameters:
         - { name: If-Match, in: header, required: false, schema: { type: string, pattern: '^"(0|[1-9][0-9]{0,18})"$' } }
-        - { name: newRoutes, in: query, required: false, schema: { type: string, enum: [asWritten] }, description: 'asWritten (#764) stores the tree as sent. Absent, a route new to the head whose groupBy is unset is stored with ["@incident"]; another value is 400' }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PolicyTree' } } } }
       responses:
         '200': { description: 'Saved, or unchanged', headers: { ETag: { description: Strong entity tag of the head version, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationPolicySaveResult' } } } }
@@ -1794,7 +1810,7 @@ paths:
       operationId: importNotificationPolicy
       summary: 'Import a notification policy from YAML'
       tags: [alerting]
-      description: 'Imports a YAML route block (#635, T16-025): a top-level route (with inhibit_rules; other keys are listed in ignored) or a bare route block; one plain YAML document (no anchors, aliases, repeated keys or other tags). Receivers name a live contact point by uid, else by a unique name (the root''s default is stored as no receiver); timings are kept as written, an omitted root group_by is [] and omitted root timings stay unset (10s / 5m / 4h); matchers, match and match_re are read, time intervals are unsupported. A dry run (alert.policy.read) writes nothing; a commit (alert.policy.write) saves the tree as the next version when If-Match is the head, without the @incident default for new routes, audited as notification_policy.import. Hand-written handler; excluded from server generation.'
+      description: 'Imports a YAML route block (#635, T16-025): a top-level route (with inhibit_rules; other keys are listed in ignored) or a bare route block; one plain YAML document (no anchors, aliases, repeated keys or other tags). Receivers name a live contact point by uid, else by a unique name (the root''s default is stored as no receiver); timings are kept as written, an omitted root group_by is [] and omitted root timings stay unset (10s / 5m / 4h); matchers, match and match_re are read, time intervals are unsupported. A dry run (alert.policy.read) writes nothing; a commit (alert.policy.write) saves the tree as the next version when If-Match is the head, audited as notification_policy.import. Hand-written handler; excluded from server generation.'
       x-permission: alert.policy.write
       parameters:
         - { name: dryRun, in: query, required: false, schema: { type: boolean } }
@@ -3612,7 +3628,7 @@ components:
       properties: { uid: { type: string }, title: { type: string }, version: { type: integer, format: int64 }, updated_at: { type: string, format: date-time }, updated_by: { $ref: '#/components/schemas/Author' }, etag: { type: string }, schema_version: { type: integer, format: int64 }, spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage } }
     BoardList: { type: object, additionalProperties: false, required: [items, truncated, applied, tagsStale], properties: { items: { type: array, items: { $ref: '#/components/schemas/BoardSummary' } }, truncated: { type: boolean }, applied: { $ref: '#/components/schemas/BoardListApplied' }, tagsStale: { type: integer, format: int64, minimum: 0 } } }
     BoardListApplied: { type: object, additionalProperties: false, properties: { q: { type: string, minLength: 1, maxLength: 100 }, tag: { $ref: '#/components/schemas/AnnotationTag' } } }
-    BoardCreate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, folder: { type: string, description: 'The uid of the folder the board goes into, root or personal; absent, root (#877)' }, import: { $ref: '#/components/schemas/BoardImportCreate' } } }
+    BoardCreate: { type: object, additionalProperties: false, required: [spec], properties: { uid: { type: string, pattern: '^[a-z0-9-]{1,40}$', description: 'The uid of the board to make; absent, the server chooses one. The uid of a deleted board is free: the new board has nothing of that one, but its etag goes on from there' }, spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, folder: { type: string, description: 'The uid of the folder the board goes into, root or personal; absent, root (#877)' }, import: { $ref: '#/components/schemas/BoardImportCreate' } } }
     BoardUpdate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, message: { type: string, maxLength: 500 }, import: { $ref: '#/components/schemas/BoardImport' } } }
     # Imported boards (#888, SRF-025). The report is stored and answered as data.
     BoardImport: { type: object, additionalProperties: false, required: [key, hash, name, converter, report], description: Where an imported board came from, properties: { key: { type: string, minLength: 1, maxLength: 200, description: Names the board at its source }, hash: { type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 of the board at its source }, name: { type: string, maxLength: 200, description: The name of the file }, converter: { type: integer, format: int32, minimum: 1 }, report: { type: object, description: 'At most 512 KiB', x-go-type: json.RawMessage } } }
@@ -3627,10 +3643,11 @@ components:
     # Personal area (#879); neither is in a list. A board or folder of another person's Personal area is
     # answered as one that does not exist.
     BoardMove: { type: object, additionalProperties: false, required: [folder], properties: { folder: { type: string, description: 'A folder uid, root or personal' }, confirm: { type: boolean, description: Move to Personal without asking }, shares: { type: integer, format: int64, minimum: 0, description: 'Move from a private Personal area to Shared: the number of boards everyone will see. Another number than the server counts is asked again' } } }
-    MoveConflict: { type: object, additionalProperties: false, required: [error], description: 'What a move between Shared and Personal does to others: takes from them (hint.reason confirm, with all counts) or shows to them (hint.reason share, with boards)', properties: { error: { $ref: '#/components/schemas/ErrorBody' }, boards: { type: integer, format: int64, description: 'The live boards that would move; with hint.reason share, those everyone would see' }, links: { $ref: '#/components/schemas/MoveRuleCount' }, filed: { $ref: '#/components/schemas/MoveRuleCount' } } }
+    MoveConflict: { type: object, additionalProperties: false, required: [error], description: 'What a move between Shared and Personal does to others: takes from them (hint.reason confirm, with all counts) or shows to them (hint.reason share, with boards); or another refusal of a change of a folder: current is there with hint.reason stale', properties: { error: { $ref: '#/components/schemas/ErrorBody' }, boards: { type: integer, format: int64, description: 'The live boards that would move; with hint.reason share, those everyone would see' }, links: { $ref: '#/components/schemas/MoveRuleCount' }, filed: { $ref: '#/components/schemas/MoveRuleCount' }, current: { $ref: '#/components/schemas/Folder' } } }
+    FolderConflict: { type: object, additionalProperties: false, required: [error], description: 'A folder that is not deleted; current is there with hint.reason stale', properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/Folder' } } }
     MoveRuleCount: { type: object, additionalProperties: false, required: [count, hidden], description: Alert rules that lose their link (links) or their folder (filed), properties: { count: { type: integer, format: int64, description: Those the caller may read }, hidden: { type: boolean, description: Whether there are others } } }
     Folder: { type: object, additionalProperties: false, required: [uid, title, parent], properties: { uid: { type: string }, title: { type: string }, parent: { type: string, description: 'The uid of the folder it is in; root or personal at the top level' } } }
-    FolderCreate: { type: object, additionalProperties: false, required: [title, parent], properties: { title: { type: string, description: 'Trimmed; 1–100 characters, no Cc' }, parent: { type: string, description: 'A folder uid, root or personal' } } }
+    FolderCreate: { type: object, additionalProperties: false, required: [title, parent], properties: { uid: { type: string, pattern: '^[a-z0-9-]{1,40}$', description: 'The uid of the folder to make, not root or personal; absent, the server chooses one. The uid of a deleted folder is free' }, title: { type: string, description: 'Trimmed; 1–100 characters, no Cc' }, parent: { type: string, description: 'A folder uid, root or personal' } } }
     FolderUpdate: { type: object, additionalProperties: false, minProperties: 1, properties: { title: { type: string, description: 'Trimmed; 1–100 characters, no Cc' }, parent: { type: string, description: 'A folder uid, root or personal' }, confirm: { type: boolean, description: Move to Personal without asking }, shares: { type: integer, format: int64, minimum: 0, description: 'Move from a private Personal area to Shared: the number of boards everyone will see. Another number than the server counts is asked again' } } }
     FolderDeleted: { type: object, additionalProperties: false, required: [parent, boards, folders], properties: { parent: { type: string, description: Where the contents went }, boards: { type: integer, format: int64 }, folders: { type: integer, format: int64 } } }
     TreeBoard: { type: object, additionalProperties: false, required: [uid, title, folder], properties: { uid: { type: string }, title: { type: string }, folder: { type: string, description: 'The uid of the folder it is in; root or personal at the top level' } } }
@@ -3865,6 +3882,7 @@ components:
               rule: { $ref: '#/components/schemas/AlertRuleLinkQuery' }
               panel: { $ref: '#/components/schemas/AlertRuleLinkQuery' }
               same: { type: boolean }
+    AlertRuleCreate: { type: object, additionalProperties: false, required: [spec], properties: { uid: { type: string, pattern: '^[a-z0-9-]{1,40}$', description: 'The uid of the rule to make, not export; absent, the server chooses one. The uid of a deleted rule brings that rule back as its next version, as an import does' }, spec: { $ref: '#/components/schemas/AlertRuleSpec' } } }
     AlertRuleWrite: { type: object, additionalProperties: false, required: [spec], properties: { spec: { $ref: '#/components/schemas/AlertRuleSpec' } } }
     AlertRuleBatch:
       description: '1 to 8 rule specs created all or none (#527, ALR-090): each item is an AlertRuleWrite.'
@@ -4847,7 +4865,7 @@ components:
         op: { type: string, enum: ['=', '!=', '=~', '!~'] }
         value: { type: string, maxLength: 1024, description: 'A regex (=~, !~) is RE2, anchored, at most 512 bytes and 2 000 instructions' }
     PolicyDuration: { type: string, pattern: '^([0-9]+y)?([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?([0-9]+ms)?$', description: '<int><unit> terms in this order, kept as written; at most 365 days' }
-    PolicyGroupBy: { type: array, maxItems: 32, items: { type: string }, description: 'Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident''s, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"], unless newRoutes is asWritten; the root and the routes already in the head are kept as written' }
+    PolicyGroupBy: { type: array, maxItems: 32, items: { type: string }, description: 'Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident''s, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. Unset, a route groups as the one above it, also a new route' }
     PolicyRoute:
       type: object
       additionalProperties: false

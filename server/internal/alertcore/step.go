@@ -112,6 +112,29 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 	return s, recs
 }
 
+// Restart ends an instance at t because its rule was deleted and is back: what was before says nothing about what the rule finds
+// now. The instance is then as one paused at t, whose next result starts from Normal with no timer, no flap and nothing held back.
+// The records tell the readers so at once, whatever Damping says: the dispatcher may have closed the alert at the deletion, or
+// still hold it open. An instance that is Normal, and last told as such, has nothing to end and no record.
+func Restart(prev InstanceState, t int64) (InstanceState, []Transition) {
+	from, told := stateOr(prev.State), stateOr(prev.Notified)
+	s := NewInstance()
+	s.Since, s.LastEval = prev.Since, max(t, prev.LastEval)
+	plain := prev.Flags == 0 && prev.NotifiedFlags == 0 && dataOr(prev.Data) == DataOK && dataOr(prev.NotifiedData) == DataOK
+	if from == Normal && told == Normal && plain {
+		return s, nil
+	}
+	s.State, s.Notified = Paused, Paused
+	switch {
+	case from != Paused:
+		s.Since = t
+		return s, []Transition{{T: t, From: from, To: Paused, Data: DataOK, History: true, Outbox: true}}
+	case told != Paused:
+		return s, []Transition{{T: t, From: told, To: Paused, Data: DataOK, Outbox: true}}
+	}
+	return s, nil
+}
+
 func stateOr(s State) State {
 	if s == "" {
 		return Normal

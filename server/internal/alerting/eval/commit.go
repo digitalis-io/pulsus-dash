@@ -56,7 +56,12 @@ func (e *Evaluator) commit(ctx context.Context, t *term, w writer, start time.Ti
 		if r.skip {
 			// Its pause read failed (#616): no query ran and nothing is written; the tick is still
 			// due (lastDone unchanged), so a pass at least retryAfterCommit later runs it again.
-			t.rules[r.j.rule.ID].retryAt = e.o.Clock().Add(retryAfterCommit)
+			// One whose rule was brought back at a time still ahead of this clock runs from then on.
+			if r.notBefore.IsZero() {
+				t.rules[r.j.rule.ID].retryAt = e.o.Clock().Add(retryAfterCommit)
+			} else {
+				t.rules[r.j.rule.ID].notBefore = r.notBefore
+			}
 			e.taken(t, r.j.rule.ID)
 			continue
 		}

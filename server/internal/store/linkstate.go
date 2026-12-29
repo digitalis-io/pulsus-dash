@@ -38,12 +38,13 @@ type LinkBoard struct {
 }
 
 // StoredLink is one stored link row of a board: its rule, panel and refs, and the source and
-// rule query hashes it is evaluated with.
+// rule query hashes it is evaluated with. Gone: it was made for a board that is deleted, whether or not another has its uid now.
 type StoredLink struct {
 	RuleID               uuid.UUID
 	PanelID              string
 	Refs                 []string
 	SourceHash, RuleHash []byte
+	Gone                 bool
 }
 
 // CheckedHead is the board state a link row was computed from (#579): the head version and
@@ -123,7 +124,36 @@ func (t *OrgTx) BoardLinkRows(ctx context.Context, uid string) ([]StoredLink, er
 	out := make([]StoredLink, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, StoredLink{RuleID: uuid.UUID(r.RuleID.Bytes), PanelID: r.PanelID, Refs: r.Refs,
-			SourceHash: r.SourceQueryHash, RuleHash: r.RuleQueryHash})
+			SourceHash: r.SourceQueryHash, RuleHash: r.RuleQueryHash, Gone: r.BoardGone})
+	}
+	return out, nil
+}
+
+// MarkGoneLinks marks the links to the board uid, which is deleted: they don't bind to the next board of the uid. The
+// caller holds the uid's link lock.
+func (t *OrgTx) MarkGoneLinks(ctx context.Context, uid string) error {
+	if err := t.q.MarkGoneLinks(ctx, dbgen.MarkGoneLinksParams{OrgID: pgUUID(t.org), Uid: uid}); err != nil {
+		return fmt.Errorf("store: mark gone links: %w", err)
+	}
+	return nil
+}
+
+// GoneLink is a marked link of a rule, with the source it was made with.
+type GoneLink struct {
+	Board, Panel  string
+	SourceVersion int64
+	SourceHash    []byte
+}
+
+// GoneLinks is the rule's links whose board is deleted, whether or not another has its uid now.
+func (t *OrgTx) GoneLinks(ctx context.Context, rule uuid.UUID) ([]GoneLink, error) {
+	rows, err := t.q.GoneLinks(ctx, dbgen.GoneLinksParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
+	if err != nil {
+		return nil, fmt.Errorf("store: gone links: %w", err)
+	}
+	out := make([]GoneLink, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, GoneLink{Board: r.BoardUid, Panel: r.PanelID, SourceVersion: r.SourceBoardVersion, SourceHash: r.SourceQueryHash})
 	}
 	return out, nil
 }

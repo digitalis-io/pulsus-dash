@@ -184,7 +184,7 @@ func TestPersonalAlerts(t *testing.T) {
 			f := e.folder(t, "Kafka", core.RootFolder)
 			sub := e.folder(t, "Brokers", f)
 			old := e.folder(t, "Old", sub)
-			if _, err := e.boards.DeleteFolder(ctx, e.user, old); err != nil {
+			if _, err := e.boards.DeleteFolder(ctx, e.user, old, core.FolderDelete{}); err != nil {
 				t.Fatal(err)
 			}
 			live1, live2, dead, inOld := e.rule(t, "one"), e.rule(t, "two"), e.rule(t, "dead"), e.rule(t, "in old")

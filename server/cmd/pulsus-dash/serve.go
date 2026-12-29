@@ -334,7 +334,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	boardSvc := boards.NewWith(db, logger, boards.Options{Authz: az})
 	ruleSvc := rules.NewWith(db, logger, rules.Options{Authz: az})
 	ruleSvc.SetRedaction(loader)
-	polSvc := policy.NewService(policy.Options{DB: db, Logger: logger, IncidentDefault: true})
+	polSvc := policy.NewService(policy.Options{DB: db, Logger: logger})
 	// The notification preview (#709): the worker's renderers in a read-only snapshot, delivery
 	// enabled or not.
 	previews, err := preview.New(preview.Options{DB: db, Secrets: sec, Templates: tpl, Redaction: loader, Policies: polSvc,

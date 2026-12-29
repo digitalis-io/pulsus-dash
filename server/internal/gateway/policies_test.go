@@ -16,13 +16,7 @@ import (
 type fakePolicies struct {
 	version int64
 	saves   int
-	written int
 	dest    *policy.DestRequest
-}
-
-func (f *fakePolicies) SaveAsWritten(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (policy.SaveResult, error) {
-	f.written++
-	return f.Save(ctx, rc, ifMatch, raw)
 }
 
 func (f *fakePolicies) Destinations(_ context.Context, _ *core.RequestCtx, req policy.DestRequest) (policy.DestResult, error) {
@@ -274,21 +268,5 @@ func TestDestinationsGateway(t *testing.T) {
 	}
 	if d := f.dest; d == nil || d.Rule == nil || d.Rule.Severity != "SEV1" || d.Rule.Labels["team"] != "a" || d.Draft != nil || !d.Readable.All {
 		t.Errorf("the service was asked %+v", d)
-	}
-}
-
-// TestSaveAsWrittenGateway (#764 §3.2): newRoutes=asWritten stores as written, absent keeps the
-// default, another value is 400.
-func TestSaveAsWrittenGateway(t *testing.T) {
-	f := &fakePolicies{}
-	h := New(Deps{Policies: f, Org: core.OrgID{1}})
-	for i, c := range []struct {
-		query           string
-		status, written int
-	}{{"", 200, 0}, {"?newRoutes=asWritten", 200, 1}, {"?newRoutes=x", 400, 1}, {"?newRoutes=", 400, 1}} {
-		r := doRule(t, h, "PUT", policyPath+c.query, `{"routes":[]}`, map[string]string{"If-Match": `"` + strconv.FormatInt(f.version, 10) + `"`})
-		if r.status != c.status || f.written != c.written {
-			t.Errorf("%d: %q = %d, %d as written, want %d, %d", i, c.query, r.status, f.written, c.status, c.written)
-		}
 	}
 }

@@ -22,8 +22,9 @@ const RootFolder = "root"
 // folder behind it has another uid, which no answer carries and no request can use.
 const PersonalFolder = "personal"
 
-// Folder is a board folder. Parent is its parent's uid, at the top level RootFolder or PersonalFolder.
-type Folder struct{ UID, Title, Parent string }
+// Folder is a board folder. Parent is its parent's uid, at the top level RootFolder or PersonalFolder. ETag tells its title and place
+// from any others; the tree leaves it out.
+type Folder struct{ UID, Title, Parent, ETag string }
 
 // TreeBoard is a board's place in the tree. Folder is RootFolder or PersonalFolder at the top level.
 type TreeBoard struct{ UID, Title, Folder string }
@@ -47,7 +48,24 @@ type FolderChange struct {
 	Title, Parent *string
 	Confirm       bool
 	Shares        *int64
+	// IfMatch is the folder's ETag as the caller knows it, "" for any (*FolderConflictError).
+	IfMatch string
 }
+
+// FolderDelete is the conditions of a delete: IfMatch as in FolderChange, IfEmpty refuses it with ErrFolderNotEmpty when a live board,
+// folder or alert rule is in the folder.
+type FolderDelete struct {
+	IfMatch string
+	IfEmpty bool
+}
+
+// FolderConflictError is a folder that isn't as IfMatch says. Current is what it is.
+type FolderConflictError struct{ Current Folder }
+
+func (e *FolderConflictError) Error() string { return "folder changed since it was read" }
+
+// ErrFolderNotEmpty says no more than that: what is in the folder may be something the caller can't see.
+var ErrFolderNotEmpty = errors.New("folder is not empty")
 
 // BoardMove is where a board goes. Confirm and Shares are as in FolderChange.
 type BoardMove struct {
@@ -107,6 +125,7 @@ const (
 	FolderMoveTooLarge    = "folders.move.tooLarge"
 	FolderIsRoot          = "folders.root"
 	FolderDeleteNameTaken = "folders.delete.nameTaken"
+	FolderUIDReserved     = "folders.uid.reserved"
 	BoardFolderUnknown    = "boards.folder.unknown"
 )
 
@@ -123,8 +142,8 @@ func (folderNotFound) Error() string        { return "folder not found" }
 func (folderNotFound) Is(target error) bool { return target == ErrNotFound }
 
 // FolderError is a refused folder change: the request field it is about ("" for the whole request),
-// its message key, and for FolderDeleteNameTaken the title that clashes.
-type FolderError struct{ Pointer, Key, Title string }
+// its message key, for FolderDeleteNameTaken the title that clashes, and for FolderTitleTaken the uid of the folder that has it.
+type FolderError struct{ Pointer, Key, Title, UID string }
 
 func (e *FolderError) Error() string { return "folder refused: " + e.Key }
 
@@ -134,12 +153,19 @@ func (e *FolderError) Error() string { return "folder refused: " + e.Key }
 // or board in another person's Personal area is one that doesn't exist (IA-029).
 type Folders interface {
 	Tree(ctx context.Context, rc *RequestCtx) (BoardTree, error)
+	// GetFolder returns a live folder; the areas themselves are none.
+	GetFolder(ctx context.Context, rc *RequestCtx, uid string) (Folder, error)
 	CreateFolder(ctx context.Context, rc *RequestCtx, title, parent string) (Folder, error)
+	// CreateFolderAs is CreateFolder under the caller's uid, "" for one the service makes; or a *UIDTakenError.
+	CreateFolderAs(ctx context.Context, rc *RequestCtx, title, parent, uid string) (Folder, error)
 	UpdateFolder(ctx context.Context, rc *RequestCtx, uid string, c FolderChange) (Folder, error)
 	// DeleteFolder deletes the folder and moves its boards and folders to its parent.
-	DeleteFolder(ctx context.Context, rc *RequestCtx, uid string) (FolderDeleted, error)
+	DeleteFolder(ctx context.Context, rc *RequestCtx, uid string, d FolderDelete) (FolderDeleted, error)
 	// MoveBoard moves a board; its version, ETag and link stay.
 	MoveBoard(ctx context.Context, rc *RequestCtx, uid string, m BoardMove) error
 	// CreateBoardIn is CreateBoard in a folder.
 	CreateBoardIn(ctx context.Context, rc *RequestCtx, spec []byte, folder string) (Board, error)
+	// CreateBoardAs is CreateBoardIn under the caller's uid; or a *UIDTakenError. The uid of a deleted board is free: the new
+	// one has nothing of it but a later ETag.
+	CreateBoardAs(ctx context.Context, rc *RequestCtx, spec []byte, folder, uid string) (Board, error)
 }

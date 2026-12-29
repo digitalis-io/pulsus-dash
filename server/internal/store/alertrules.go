@@ -57,6 +57,7 @@ type RuleLinkRow struct {
 	Drift, Reason        string
 	PanelHash            []byte
 	Checked              *CheckedHead
+	Gone                 bool // StoredLink.Gone
 }
 
 // InsertRule inserts a rule head at version 1 and ETag 1, paused or not (#682). It returns false,
@@ -262,7 +263,7 @@ func (t *OrgTx) ReplaceRuleLinks(ctx context.Context, rule uuid.UUID, rows []Rul
 		err := t.q.InsertRuleLink(ctx, dbgen.InsertRuleLinkParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), BoardUid: r.BoardUID,
 			PanelID: r.PanelID, Origin: r.Origin, SourceBoardVersion: r.SourceBoardVersion, SourceQueryHash: r.SourceHash,
 			RuleQueryHash: r.RuleHash, Refs: tagsParam(r.Refs), State: string(state), Drift: r.Drift, Reason: r.Reason,
-			PanelHash: r.PanelHash, Cv: cv, Cd: cd})
+			PanelHash: r.PanelHash, Cv: cv, Cd: cd, Gone: r.Gone})
 		if err != nil {
 			return fmt.Errorf("store: insert rule link: %w", err)
 		}

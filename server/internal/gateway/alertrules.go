@@ -343,7 +343,12 @@ func (a *ruleRoutes) fail(ctx context.Context, w http.ResponseWriter, op string,
 	var ce *core.RuleConflictError
 	var hu *core.HistoryUnavailable
 	var fe *core.ForbiddenError
+	var ue *core.UIDTakenError
 	switch {
+	case errors.Is(err, core.ErrUIDBusy):
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: err.Error(), Hint: hint("reason", "uid_busy")})
+	case errors.As(err, &ue):
+		WriteErrorBody(w, http.StatusConflict, uidTaken(ue))
 	case errors.As(err, &ve):
 		writeRuleFields(w, msgInvalidRule, ve.Fields)
 	case errors.Is(err, core.ErrIdempotencyReplayForbidden):
@@ -426,22 +431,32 @@ func ruleIdempotencyKey(w http.ResponseWriter, r *http.Request) (core.Idempotenc
 // ruleBody reads an AlertRuleWrite body to its end (413 past the 2 MiB limit of bodyLimit),
 // checks it with CheckEnvelope (400 "invalid request" with fields) and returns its spec's bytes.
 func ruleBody(w http.ResponseWriter, r *http.Request) (json.RawMessage, bool) {
+	env, ok := ruleEnvelope(w, r, rulespec.CheckEnvelope)
+	return env.Spec, ok
+}
+
+// ruleEnvelopeJSON is an AlertRuleCreate body, or an AlertRuleWrite one, which has no uid.
+type ruleEnvelopeJSON struct {
+	UID  *string         `json:"uid"`
+	Spec json.RawMessage `json:"spec"`
+}
+
+// ruleEnvelope is ruleBody for the body whose shape check knows.
+func ruleEnvelope(w http.ResponseWriter, r *http.Request, check func([]byte) []rulespec.FieldError) (ruleEnvelopeJSON, bool) {
+	var env ruleEnvelopeJSON
 	body, ok := readRuleBody(w, r)
 	if !ok {
-		return nil, false
+		return env, false
 	}
-	if fields := rulespec.CheckEnvelope(body); len(fields) > 0 {
+	if fields := check(body); len(fields) > 0 {
 		writeRuleFields(w, msgInvalidRequest, fields)
-		return nil, false
-	}
-	var env struct {
-		Spec json.RawMessage `json:"spec"`
+		return env, false
 	}
 	if err := json.Unmarshal(body, &env); err != nil {
 		WriteError(w, http.StatusBadRequest, api.Invalid, msgInvalidRequest)
-		return nil, false
+		return env, false
 	}
-	return env.Spec, true
+	return env, true
 }
 
 // readRuleBody reads a rule route's body to its end: false (after a 413 past the 2 MiB limit of
@@ -690,12 +705,19 @@ func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
 		writeReqError(w, perr)
 		return
 	}
-	spec, ok := ruleBody(w, r)
+	env, ok := ruleEnvelope(w, r, rulespec.CheckCreateEnvelope)
 	if !ok {
 		return
 	}
-	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), spec, key, renderRule,
-		core.RuleCreateOptions{Paused: paused})
+	uid := ""
+	if env.UID != nil {
+		if uid = *env.UID; !uidPattern.MatchString(uid) {
+			writeRuleFields(w, msgInvalidRequest, []rulespec.FieldError{{Pointer: "/uid", MessageKey: "rule.uid.invalid"}})
+			return
+		}
+	}
+	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), env.Spec, key, renderRule,
+		core.RuleCreateOptions{Paused: paused, UID: uid})
 	if errors.Is(err, core.ErrIdempotencyKeyReused) {
 		writeKeyReused(w)
 		return

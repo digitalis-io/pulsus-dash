@@ -352,8 +352,13 @@ type RuleBatchResult struct {
 	Replayed bool
 }
 
-// RuleCreateOptions are a single create's choices (#627): Paused creates the rule paused.
-type RuleCreateOptions struct{ Paused bool }
+// RuleCreateOptions are a single create's choices: Paused creates the rule paused (#627); UID is the uid the caller asks for, "" for
+// one the service makes. A uid in use is a *UIDTakenError; the uid of a deleted rule brings that rule back as its next version, as an
+// import does.
+type RuleCreateOptions struct {
+	Paused bool
+	UID    string
+}
 
 // RuleCreateResult is a create's 201 answer: the rule's uid, its ETag and the body render made.
 // Rule is the created rule, zero on a replay; Replayed when an earlier create with the same
@@ -539,6 +544,16 @@ type EvalRuleRef struct {
 type InstanceKey struct {
 	Rule       uuid.UUID
 	LabelsHash [8]byte
+}
+
+// RuleTick is what a tick reads of its rule as it starts: its pause flag (#616), its evaluation epoch (#682), and, when it was deleted and
+// brought back and no tick has run since, Fresh with when that was, or when it was
+// resumed after that, by the database's clock.
+type RuleTick struct {
+	Paused bool
+	Epoch  int64
+	Fresh  bool
+	Back   time.Time
 }
 
 // EvalMark is a rule's last evaluated tick and its status (ok, error or noData).

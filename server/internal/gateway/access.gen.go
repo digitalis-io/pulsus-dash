@@ -55,6 +55,7 @@ var operationAccess = map[string]access{
 	"GET /api/dash/v1/boards/{uid}/import":                                            {all: []core.Permission{"board.read"}, token: tokenAny},
 	"GET /api/dash/v1/bootstrap":                                                      {session: true, token: tokenAny},
 	"GET /api/dash/v1/datasource/check":                                               {all: []core.Permission{"query.read"}, token: tokenAny},
+	"GET /api/dash/v1/folders/{uid}":                                                  {all: []core.Permission{"board.read"}, token: tokenAny},
 	"GET /api/dash/v1/logs/label/{name}/values":                                       {all: []core.Permission{"query.read"}, token: tokenAny},
 	"GET /api/dash/v1/logs/labels":                                                    {all: []core.Permission{"query.read"}, token: tokenAny},
 	"GET /api/dash/v1/logs/series":                                                    {all: []core.Permission{"query.read"}, token: tokenAny},

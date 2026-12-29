@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
+
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alertlinks"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -75,6 +77,15 @@ func View(lb store.LinkBoard) (Board, error) {
 		}
 	}
 	return b, nil
+}
+
+// For is the board as a link sees it that may be gone: the uid's board is live, but the link was made for a deleted one
+// that had the uid before it.
+func (b Board) For(gone bool) Board {
+	if gone && b.Status == store.BoardLive {
+		return Board{Status: store.BoardDeleted, Version: b.Version}
+	}
+	return b
 }
 
 // Panel returns the panel id of a live board.
@@ -160,10 +171,26 @@ func HashBytes(h string) ([]byte, error) { return hashBytes(h, nil) }
 // a defect of the caller's lock order.
 var errNotLocked = errors.New("linkstate: the board's link lock is not held")
 
-// RuleRows are the link rows of next (none for nil links): each with the rule-side hash of its
+// Gone reports whether l is one of the rule's links whose board is gone: the same panel and the same source. A link that
+// is made anew, or with another source, is meant for the board that has the uid now.
+func Gone(links []store.GoneLink, l rulespec.Link) bool {
+	for _, g := range links {
+		if g.Board == l.Board && g.Panel == l.Panel && g.SourceVersion == l.Source.BoardVersion {
+			sh, err := hashBytes(l.Source.QueryHash, nil)
+			return err == nil && string(sh) == string(g.SourceHash)
+		}
+	}
+	return false
+}
+
+// RuleRows are the link rows of next, the rule's next version (none for nil links): each with the rule-side hash of its
 // refs, the source it was made with and its state against its board's head, read once per board.
 // It takes no lock: every board of next's links must be in locks (else an error).
-func RuleRows(ctx context.Context, tx *store.OrgTx, locks store.LinkLocks, next rulespec.Rule) ([]store.RuleLinkRow, error) {
+func RuleRows(ctx context.Context, tx *store.OrgTx, locks store.LinkLocks, rule uuid.UUID, next rulespec.Rule) ([]store.RuleLinkRow, error) {
+	gone, err := tx.GoneLinks(ctx, rule)
+	if err != nil {
+		return nil, err
+	}
 	qs := make([]alertlinks.Query, 0, len(next.Queries))
 	for _, q := range next.Queries {
 		qs = append(qs, alertlinks.Query{Ref: q.Ref, Lang: q.Lang, Text: q.Text})
@@ -193,10 +220,11 @@ func RuleRows(ctx context.Context, tx *store.OrgTx, locks store.LinkLocks, next 
 			}
 			views[l.Board] = b
 		}
-		res := Evaluate(b, l.Panel, l.Refs, sh, rh)
+		isGone := Gone(gone, l)
+		res := Evaluate(b.For(isGone), l.Panel, l.Refs, sh, rh)
 		rows = append(rows, store.RuleLinkRow{BoardUID: l.Board, PanelID: l.Panel, Refs: l.Refs, Origin: l.Origin,
 			SourceBoardVersion: l.Source.BoardVersion, SourceHash: sh, RuleHash: rh, State: res.State, Drift: res.Drift,
-			Reason: res.Reason, PanelHash: res.PanelHash, Checked: Checked(b, res)})
+			Reason: res.Reason, PanelHash: res.PanelHash, Checked: Checked(b, res), Gone: isGone})
 	}
 	return rows, nil
 }
@@ -229,7 +257,7 @@ func recompute(ctx context.Context, tx *store.OrgTx, locks store.LinkLocks, uid 
 	rows := make([]store.LinkStateRow, 0, len(links))
 	unverified := 0
 	for _, l := range links {
-		res := Evaluate(b, l.PanelID, l.Refs, l.SourceHash, l.RuleHash)
+		res := Evaluate(b.For(l.Gone), l.PanelID, l.Refs, l.SourceHash, l.RuleHash)
 		if res.State == core.LinkUnverified {
 			unverified++
 		}
