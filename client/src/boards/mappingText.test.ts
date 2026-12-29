@@ -69,9 +69,7 @@ describe('what is typed', () => {
     '1e999',
   ])('%j is refused everywhere', (typed) => {
     expect(parseMatch(typed, false)).toBeNull();
-    // A comparison that isn't finished is a text only by itself.
-    if (!['1 to', '>', '> 80 to', '>= 80 to >90'].includes(typed))
-      expect(parseMatch(typed, true)).toBeNull();
+    expect(parseMatch(typed, true)).toBeNull();
   });
 
   it.each(['80%', '1,5', 'up', '1 2', '0x10', '""', '/a/', '١'])('%j is no number', (typed) => {
