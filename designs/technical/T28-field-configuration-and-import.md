@@ -213,7 +213,7 @@ back when the kind returns; saving drops it.
 - Colours by their hue, in every shade: green ok, yellow watch, orange degraded, red failing. Blue, purple, grey and the rest count as ok, noted.
 - **One step only** (#423): on a stat such a colour is the panel's own, `defaults.colour` by its hue, or `colourMode: 'none'` without one, and nothing is noted. Not where an override or a
   mapping can give a value a state. A single green step says nothing; a red one is a state without an edge, noted.
-- Percent to a value: `min + (p × (max − min)) / 100`, rounded to 15 significant digits, so that it is the value a person would write (99.9 % of 0 to 1 is 0.999).
+- Percent to a value: `min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit, so that it is the value a person would write (99.9 % of 0 to 1 is 0.999).
 - States that only get worse with the value: `above`, the same steps. States that only get better: `below`, each at the largest
   double under its upper edge, labelled `< edge`; for an edge of 0, −1e-9, noted.
 - Neither: the steps of one direction if they give no healthy value a state, noted; else none.

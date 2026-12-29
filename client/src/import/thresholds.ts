@@ -185,8 +185,12 @@ export function thresholdsOf(raw: readonly Band[], banded: boolean): ThresholdRe
 }
 
 /** `percent` of min to max, as a person writes the number: 99.9 % of 0 to 1 is 0.999, not a little over it. */
-const share = (percent: number, min: number, max: number): number =>
-  Number((min + (percent * (max - min)) / 100).toPrecision(15));
+function share(percent: number, min: number, max: number): number {
+  // To 15 digits of the larger limit: what is left of −50 + 49.1 has the error of the 50.
+  const places = 14 - Math.floor(Math.log10(Math.max(Math.abs(min), Math.abs(max))));
+  const v = min + (percent * (max - min)) / 100;
+  return Number(v.toFixed(Math.min(Math.max(places, 0), 100)));
+}
 
 /**
  * The thresholds of a field configuration's `defaults`. Percent steps need a span: min and max, or a percent

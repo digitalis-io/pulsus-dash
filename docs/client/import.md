@@ -220,7 +220,7 @@ get better become `below`, which here fires at `v ≤ value`. So each gets the l
 green from 1" the value 1 is healthy. An edge of 0 becomes −1e-9, approximated. If they do neither, they are kept only
 where no healthy value would get a state. An old graph's `gt` and `lt` are both strict.
 
-Steps in percent become values: `min + (p × (max − min)) / 100`, rounded to 15 digits (`share`), so that 55 % of 0 to 100 is 55, and 99.9 % of 0 to 1 is 0.999 and not a little over it.
+Steps in percent become values: `min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit (`share`), so that 55 % of 0 to 100 is 55, and 99.9 % of 0 to 1 is 0.999 and not a little over it.
 
 ### Queries
 

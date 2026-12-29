@@ -115,7 +115,7 @@ describe('a tile of another unit (T28-003)', () => {
 
   it('nor by one whose unit only a later version knows (T11-016)', () => {
     const drawn = (kind: 'gauge' | 'bullet' | 'bargauge', unit: PanelUnit): PanelVis => {
-      const vis: PanelVis = {
+      const vis = {
         kind,
         unit,
         thresholds: AT_80,
