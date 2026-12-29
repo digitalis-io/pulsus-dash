@@ -105,5 +105,14 @@ test.describe('e2e:log-page', () => {
     await expect.poll(() => q(page)).toBe('{service_name="stub"} | json | status="504"');
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
+    await open(page, '/t/demo/query/logql');
+    await expect(page.getByRole('button', { name: 'stub', exact: true })).toBeVisible();
+    expect(
+      await page.evaluate(() =>
+        [...document.querySelectorAll('main *')]
+          .filter((e) => e.getBoundingClientRect().right > innerWidth)
+          .map((e) => e.tagName),
+      ),
+    ).toEqual([]);
   });
 });
