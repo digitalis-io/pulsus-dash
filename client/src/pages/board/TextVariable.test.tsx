@@ -1,12 +1,17 @@
 /** unit:text-variable (#888; SRF-017, T08-007, T08-008): the field of a text variable above the board. */
-import { act, screen } from '@testing-library/react';
+import { act, render as rtlRender, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createPath, parsePath, Router, type To } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import type { BoardVariable } from '../../api/types';
 import { resolveVariables } from '../../boards/resolveVariables';
 import type { VariableLists } from '../../boards/useVariableLists';
 import { useBoardParams } from '../../state/useBoardParams';
+import { createClock } from '../../state/clock';
+import { ClockContext } from '../../state/useTimeContext';
+import { T } from '../../test/renderApp';
 import { renderRouted } from '../../test/routedHarness';
 import { BoardFilterBar } from './BoardFilterBar';
 
@@ -27,6 +32,9 @@ function Host({ def }: { def: BoardVariable }) {
   );
 }
 
+const field = (label = 'Search') => screen.getByRole<HTMLInputElement>('textbox', { name: label });
+const sent = (): unknown => JSON.parse(screen.getByTestId('sent').textContent);
+
 function mount(def: BoardVariable = Q, search = '') {
   const r = renderRouted(<Host def={def} />, { url: BASE + search });
   const user = userEvent.setup();
@@ -36,12 +44,117 @@ function mount(def: BoardVariable = Q, search = '') {
   return {
     ...r,
     user,
-    field: () => screen.getByRole<HTMLInputElement>('textbox', { name: label }),
+    field: () => field(label),
     address: () => new URLSearchParams(r.router.state.location.search).get(`var-${def.name}`),
-    sent: (): unknown => JSON.parse(screen.getByTestId('sent').textContent),
+    sent,
     navigations: () => navigations,
   };
 }
+
+/**
+ * The board of a slow machine: a navigation is in the history at once, as with the app's router, and what it changes
+ * renders only when it is let go. The bar is what it was until then.
+ */
+function slow(def: BoardVariable = Q, search = '') {
+  const entries = [createPath(parsePath(BASE + search))];
+  let renders = 0;
+  const navigator = {
+    createHref: createPath,
+    go: () => undefined,
+    push: (to: To) => {
+      entries.push(typeof to === 'string' ? to : createPath(to));
+    },
+    replace: () => undefined,
+  };
+  const queryClient = new QueryClient();
+  const clock = createClock(() => T);
+  const at = (path: string) => (
+    <QueryClientProvider client={queryClient}>
+      <ClockContext.Provider value={clock}>
+        <Router
+          navigator={navigator}
+          location={{ ...parsePath(path), key: `k${String(renders++)}` }}
+        >
+          <Host def={def} />
+        </Router>
+      </ClockContext.Provider>
+    </QueryClientProvider>
+  );
+  const view = rtlRender(at(entries[0] ?? ''));
+  return {
+    user: userEvent.setup(),
+    field,
+    sent,
+    navigations: () => entries.length - 1,
+    address: () => new URLSearchParams(parsePath(entries.at(-1) ?? '').search).get('var-q'),
+    /** The board renders the address, or `path`. */
+    release: (path = entries.at(-1) ?? '') => {
+      view.rerender(at(path));
+    },
+  };
+}
+
+describe('the field of a text variable on a slow board', () => {
+  it('Enter, then Tab before the board has rendered: one history entry', async () => {
+    const m = slow();
+    await m.user.type(m.field(), 'abc{Enter}');
+    expect([m.address(), m.sent()]).toEqual(['abc', { values: [''] }]);
+    await m.user.keyboard('{Enter}');
+    await m.user.tab();
+    await m.user.tab();
+    expect(m.navigations()).toBe(1);
+    m.release();
+    expect([m.sent(), m.field().value, m.navigations()]).toEqual([{ values: ['abc'] }, 'abc', 1]);
+  });
+
+  it('what is typed after Enter stays, and applies next', async () => {
+    const m = slow();
+    await m.user.type(m.field(), 'abc{Enter}def');
+    expect(m.field()).toHaveValue('abcdef');
+    m.release();
+    expect([m.sent(), m.field().value]).toEqual([{ values: ['abc'] }, 'abcdef']);
+    await m.user.keyboard('{Enter}');
+    m.release();
+    expect([m.sent(), m.navigations()]).toEqual([{ values: ['abcdef'] }, 2]);
+  });
+
+  it('two texts, one after the other: each once, and letters after both stay', async () => {
+    const m = slow();
+    await m.user.type(m.field(), 'a{Enter}b{Enter}c');
+    expect(m.navigations()).toBe(2);
+    m.release();
+    expect([m.sent(), m.field().value, m.address()]).toEqual([{ values: ['ab'] }, 'abc', 'ab']);
+  });
+
+  it('the texts of two that render one by one: letters after both stay', async () => {
+    const m = slow();
+    await m.user.type(m.field(), 'a{Enter}b{Enter}c');
+    m.release(`${BASE}&var-q=a`);
+    expect([m.sent(), m.field().value]).toEqual([{ values: ['a'] }, 'abc']);
+    m.release();
+    expect([m.sent(), m.field().value]).toEqual([{ values: ['ab'] }, 'abc']);
+  });
+
+  it('back to what the board still shows is a change too', async () => {
+    const m = slow(Q, '&var-q=old');
+    await m.user.type(m.field(), 'er{Enter}{Backspace}{Backspace}{Enter}');
+    expect([m.navigations(), m.address()]).toEqual([2, 'old']);
+    m.release();
+    expect([m.sent(), m.field().value]).toEqual([{ values: ['old'] }, 'old']);
+  });
+
+  it('Escape puts back the text that was sent, and another navigation shows its own', async () => {
+    const m = slow(Q, '&var-q=old');
+    await m.user.type(m.field(), 'er{Enter}x{Escape}');
+    expect(m.field()).toHaveValue('older');
+    m.release(`${BASE}&var-q=other`);
+    expect(m.field()).toHaveValue('other');
+    // The first one never came: it can be sent again.
+    await m.user.clear(m.field());
+    await m.user.type(m.field(), 'older{Enter}');
+    expect(m.address()).toBe('older');
+  });
+});
 
 describe('the field of a text variable', () => {
   it('sends nothing while typing; Enter applies, once', async () => {
