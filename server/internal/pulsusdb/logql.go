@@ -337,6 +337,7 @@ func (c *Client) LogQuery(ctx context.Context, rc *core.RequestCtx, q LogInstant
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return nil, err
 	}
+	defer onPanic(resp.close)
 	comp := newComp(resp.hdr, c.o.Limits)
 	src, err := newSource(resp, comp, c.o.Limits)
 	var res instantResult

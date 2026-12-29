@@ -20,7 +20,7 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [getReadyz](../../api/openapi.yaml#L12) | `GET /readyz` | Whether the server can serve: its database and schema | public | not needed |
 | [getVersion](../../api/openapi.yaml#L22) | `GET /api/dash/v1/version` | The server's version and commit | any | yes |
 | [getBootstrap](../../api/openapi.yaml#L32) | `GET /api/dash/v1/bootstrap` | Who you are and what you may do; the organisation and its tenants | any | yes |
-| [getDatasourceCheck](../../api/openapi.yaml#L2065) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
+| [getDatasourceCheck](../../api/openapi.yaml#L2130) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
 
 ## Sign-in and users
 
@@ -62,9 +62,14 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [getPromSeries](../../api/openapi.yaml#L1950) | `GET /api/dash/v1/prom/series` | List the series that match a selector | viewer | yes |
 | [getPromMetadata](../../api/openapi.yaml#L1966) | `GET /api/dash/v1/prom/metadata` | The type and help text of metrics | viewer | yes |
 | [postLogqlRange](../../api/openapi.yaml#L1980) | `POST /api/dash/v1/query/logql/range` | Read log lines, or a metric computed from them | viewer | yes |
-| [getLogsLabels](../../api/openapi.yaml#L2016) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
-| [getLogsLabelValues](../../api/openapi.yaml#L2032) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
-| [getLogsSeries](../../api/openapi.yaml#L2049) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
+| [postLogqlFields](../../api/openapi.yaml#L2016) | `POST /api/dash/v1/query/logql/fields` | The fields of log lines, with their most frequent values | viewer | yes |
+| [postLogqlFieldValues](../../api/openapi.yaml#L2028) | `POST /api/dash/v1/query/logql/field-values` | More values of one field of log lines, counted exactly where that is cheap enough | viewer | yes |
+| [postLogqlCompare](../../api/openapi.yaml#L2040) | `POST /api/dash/v1/query/logql/compare` | What differs in the log lines of one stretch of time from another | viewer | yes |
+| [getPromCardinality](../../api/openapi.yaml#L2052) | `GET /api/dash/v1/prom/cardinality` | How many series there are, in total and per metric | viewer | yes |
+| [getPromMetricCardinality](../../api/openapi.yaml#L2068) | `GET /api/dash/v1/prom/cardinality/{metric}` | How many values each label of a metric has | viewer | yes |
+| [getLogsLabels](../../api/openapi.yaml#L2081) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
+| [getLogsLabelValues](../../api/openapi.yaml#L2097) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
+| [getLogsSeries](../../api/openapi.yaml#L2114) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
 
 ## Boards and folders
 

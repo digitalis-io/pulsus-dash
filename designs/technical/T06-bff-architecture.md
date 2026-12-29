@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.40-rc · 2026-12-28 |
+| **Version** | 1.41-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -888,6 +888,8 @@ token's data scope applies.
 | `POST /api/dash/v1/query/logql/range` (`?tenant=`) | JSON request → JSON | LogQL queries (M-UI1, #65, #116): `LogqlRangeRequest` (the raw text and `vars`, planned by `logs.Plan`; `limit` 1 to 5 000, `direction`, `cursor`) → `LogqlRangeResponse`, either a log page (`kind: streams`, the `log_lines/1` JSON image of [T04](T04-wire-format-and-data-plane.md) §4.3, written after the page's last upstream response, with an opaque unsigned cursor bound to the hash of the planned text, direction, `from` and `to`) or a LogQL metric result (`kind: series`, frames streamed series by series); both carry `planned` (`LogqlPlannedQuery`) after `kind`; `x-permission: query.read` | `api/openapi.yaml` |
 | `POST /api/dash/v1/query/logql/volume` (`?tenant=`) | JSON request → JSON frames | Log volume per level on the grid (#65, #116): `LogqlVolumeRequest` (the raw text and `vars`; `logs.Plan` applies the volume template) → `LogqlVolumeResponse` (`planned` first, then the range frame) with frames labelled exactly `{level}`, written after the whole upstream matrix was read (T06-011 case 3) | `api/openapi.yaml` |
 | `GET /api/dash/v1/logs/{labels,label/{name}/values,series}` (`?tenant=`) | JSON | LogQL completion metadata (#65): stream label names and values and stream label sets, as the PromQL completion routes | `api/openapi.yaml` |
+| `POST /api/dash/v1/query/logql/{fields,field-values,compare}` (`?tenant=`) | JSON request → JSON | The fields of log lines with their top values, more values of one field, and what differs between two stretches of time ([T07](T07-scene-query-planner.md) §4.16, T07-033) | `api/openapi.yaml` |
+| `GET /api/dash/v1/prom/cardinality`, `…/cardinality/{metric}` (`?tenant=`) | JSON | The number of series per metric, and of values per label of a metric (T07-034) | `api/openapi.yaml` |
 | `GET /api/dash/v1/datasource/check` (`?tenant=`) | JSON | The binding's `runtimeinfo` check (T06-025): `{state, checked_at}`; never part of readiness (T06-026) | `api/openapi.yaml` (`DatasourceStatus`) |
 
 The log routes accept times up to `maxLogTimeMs` = 9223372036854 ms (2262-04-11T23:47:16.854Z, the
@@ -1106,4 +1108,5 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.37-rc | 2026-12-28 | #60 part E: §4.11 the command that turns sign-in on, and the viewer of a transaction |
 | 1.38-rc | 2026-12-28 | #60 access tokens part A ([ADR-0093](../adr/0093-access-tokens-for-programs.md)): §4.11 the check of tokens; T06-023 `x-token` |
 | 1.39-rc | 2026-12-28 | #60 access tokens part B: §4.11 the routes for service accounts and tokens, the own password, 10 feeds for each token |
-| 1.40-rc | 2026-12-28 | §5.1 one folder with its ETag, `If-Match`, `ifEmpty`, 409 for a taken title or uid |
+| 1.40-rc | 2026-12-29 | §5.1 rows: the log field routes and the cardinality routes (T07-033, T07-034) |
+| 1.41-rc | 2026-12-29 | §5.1 one folder with its ETag, `If-Match`, `ifEmpty`, 409 for a taken title or uid |

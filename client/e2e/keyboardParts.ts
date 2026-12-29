@@ -57,6 +57,28 @@ export const REQUIRED_STATES: readonly string[] = [
 
 const BOARD = '/t/:tenant/board/:uid + none ›';
 const onBoard = (k: string): string => `/t/:tenant/board/:uid + ${k}`;
+/** The stub's series: `f` of each, for the legend's swatches and their colours (#888). */
+const ofSeries = (f: (name: string) => string[]): string[] =>
+  ['0', '1', '2'].flatMap((n) => f(`stub_metric{series="${n}"}`));
+const COLOURS = ['Blue', 'Ochre', 'Green', 'Magenta', 'Teal', 'Coral', 'Violet', 'Olive'];
+/** The dialog that a swatch opens: its eight colours. */
+const coloursOf = (name: string): string[] =>
+  COLOURS.map((c) => onBoard(`dialog "Colour of ${name}" › radio "${c}"`));
+/** The `le` bounds of the stub's bucket series (plan #64 §3.10). */
+export const STUB_BUCKETS = [
+  '0.005',
+  '0.01',
+  '0.025',
+  '0.05',
+  '0.1',
+  '0.25',
+  '0.5',
+  '1',
+  '2.5',
+  '5',
+  '10',
+  '+Inf',
+];
 
 /**
  * Keys a part's drains treat as done because an earlier part (`SINGLE_TEST_ORDER`) operates them,
@@ -120,6 +142,9 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › radio "Newest first" #2'),
     onBoard('none › radio "Oldest first"'),
     onBoard('none › radio "Oldest first" #2'),
+    // The redundant-drain rule (#888): the colours that the swatches of the Legend table open.
+    // Operated by K3.
+    ...ofSeries(coloursOf),
   ],
   // Its four b-1 `Open in Query` skips were for L25–L26, which moved to K7 (#130 plan §3.5).
   K4: [
@@ -212,6 +237,20 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Edit board"'),
     onBoard('none › button "Filter"'),
     onBoard('none › button "Share"'),
+    // The redundant-drain rule (#888): K7 ran past its 30-minute timeout once its drains reached the
+    // legend's swatches. It operates those on the board; their colours, those in the editor's
+    // preview and the rest here it leaves.
+    // Operated by K3.
+    ...ofSeries((n) => [onBoard(`dialog "Edit panel" › button "Colour of ${n}"`), ...coloursOf(n)]),
+    onBoard('dialog "Sort by" › option "As answered"'),
+    onBoard('dialog "Unit" › option "Auto"'),
+    onBoard('dialog "Visualisation" › option "Line"'),
+    onBoard('dialog "Visualisation" › option "Stat"'),
+    onBoard('none › button "Display"'),
+    // Operated by K4 and K6.
+    onBoard('dialog "Visualisation" › option "Heatmap"'),
+    // Operated by K6.
+    onBoard('dialog "Visualisation" › option "Logs"'),
   ],
   K2: [
     // Drain failure after #67's L34 (in K3): a radio group's second option is no tab stop.
@@ -324,6 +363,14 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › checkbox "Wrap lines"'),
     onBoard('none › radio "Newest first"'),
     onBoard('none › searchbox "Filter lines"'),
+    // The same rule (#888): with the colours of the legend's swatches, K2 ran past its timeout.
+    // Operated by K7, and by K3 (the editor's).
+    ...ofSeries((n) => [
+      onBoard(`none › button "Colour of ${n}"`),
+      onBoard(`dialog "Edit panel" › button "Colour of ${n}"`),
+    ]),
+    // Operated by K6: the colours of twelve series, whose swatches K2 operates in full screen.
+    ...STUB_BUCKETS.flatMap((le) => coloursOf(`stub_bucket{le="${le}"}`)),
   ],
   // K8 drains only the panel editor's Style section, which no other part operates (`DRAIN_OWNED`).
   K8: [],
@@ -355,6 +402,8 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › checkbox "Save current time range"'),
     onBoard('none › checkbox "Save refresh and time zone"'),
     onBoard('none › textbox "Section 1 title"'),
+    // Operated by K7 (#888), whose drains open each one's colours.
+    ...ofSeries((n) => [onBoard(`none › button "Colour of ${n}"`)]),
     // Operated by K1 and K3.
     onBoard('none › link "Boards"'),
     onBoard('none › link "Open in Query: Request rate"'),

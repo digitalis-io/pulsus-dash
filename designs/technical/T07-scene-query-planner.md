@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2026-12-28 |
+| **Version** | 1.32-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -146,6 +146,8 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [SRF-044](../product/04-surfaces.md#srf-044--traceql-metrics-and-service-graph-slice) | §4.12 (R5, service-graph slice) | `itest:service-graph-slice`: a TraceQL metrics query and its service-graph slice plan to one `traceql_metrics_range` and one `service_graph` call |
 | [SRF-041](../product/04-surfaces.md#srf-041--selection-vs-baseline-compare) | §4.12 (R6; TraceQL `compare()` native) | `itest:compare-native-and-r6` |
 | [SRF-034](../product/04-surfaces.md#srf-034--patterns-as-the-default-for-large-results) | §4.12 (R9 pattern diff, NEW verification) | `itest:pattern-diff-verify` |
+| [SRF-035](../product/04-surfaces.md#srf-035--detected-fields) | §4.16, T07-033 (the server part) | `unit:log-fields`: made-up lines give each field its source, parser, type and values, with the sample they are of |
+| [SRF-032](../product/04-surfaces.md#srf-032--cardinality-explorer) | §4.16, T07-034 (the server part) | `unit:cardinality`: a metric's labels come with their number of values and of series, the largest first |
 | [ALR-085](../product/07-alerting.md#alr-085--history-queryable-as-telemetry) | §4.11, T07-020, T07-021, T07-022 | `itest:vsrc-alerts-per-team`: `sum by (team) (count_over_time(ALERTS{alertstate="firing"}[1w]))` over a seeded week matches the transition table; `{source="pulsus-dash", kind="alert_transition"}` rows match; the PulsusDB query log shows neither |
 | [ALR-086](../product/07-alerting.md#alr-086--prometheus-compatible-read-api-for-history) | §4.11 (pure-virtual evaluation reused by T06 §4.13) | `itest:prom-read-alerts` (T06 co-owns) |
 | [ENT-006](../product/11-enterprise.md#ent-006--scoped-users-see-no-out-of-scope-data) | §4.7, §4.11 (scope on virtual sources), T07-014, T07-016, T07-023 | `prop:scope-every-physical`: every physical query in the golden-plan corpus, including planner-generated ones, carries a `ScopeProof`; `itest:scope-paths` (T10 (draft) co-owns) |
@@ -1185,6 +1187,49 @@ board panel that reduces each series to one value MUST send the statistic its re
 `rank_finite` (§4.15, "Who sends it"; #549), and a request with `rank_finite` MUST rank on finite
 samples only.
 
+### 4.16 Looking at data before the query is written
+
+PulsusDB's own list of detected fields comes from a sample it doesn't describe and has no counts of
+values, and its number of series per metric knows no selector. The BFF therefore counts log fields itself, over lines it
+read, and reads the number of series as the database keeps it.
+
+#### T07-033 — Log fields are counted over one bounded, described sample
+**MUST** — The fields of log lines, their most frequent values and what differs between two stretches
+of time MUST be counted over at most 1,000 lines of each stretch, and each answer MUST say how many
+lines that were, how many there are when that is known, whether these were all, and how many of them were not
+read completely. Counts MUST NOT be called exact when a part, a line's fields or the database's answer was cut. When there are
+more lines than are read, they MUST be read from four equal parts of the stretch, from each in
+proportion to its lines. A field MUST carry where a query finds it: a label, structured metadata, the query's own
+stages, or the line with its parser, under the name LogQL gives it. Which field holds the
+level MUST be answered from the values found, not assumed. Exact counts MAY replace those of the
+sample by one metric query of at most 6 s, and MUST NOT be tried for a field most lines have a value of their own for, or
+when over 500,000 lines had to be parsed. A difference MUST NOT be reported with fewer than 30 lines
+on a side, 10 lines with the value, 5 points of share or 4 standard errors, nor for a field that one side left uncounted; shares of fields in the text
+are of the lines read completely, and the answer MUST say when these are too few to compare such fields. Only a query for lines is taken.
+
+Tests: `unit:log-fields`, `unit:log-compare`.
+
+#### T07-034 — The number of series is read from the index and kept for a minute
+**MUST** — The number of series in total and per metric MUST come from the database's index, or for a
+selector from one instant query; the values of a metric's labels from at most 50,000 series and 32 MiB,
+counted as they arrive, and an answer that was cut MUST say so. These answers are of now and MUST carry
+their time. They MAY be kept for a minute per tenant binding and data scope; nothing of a log line may be kept.
+
+Test: `unit:cardinality`.
+
+**Known limits of the comparison (2026-12-29).** Its findings are hints from two samples, and a page MUST word them so. The standard errors
+assume lines that come one by one; a burst can pass them.
+
+- The largest findings are not checked again with exact counts. The page offers `field-values` for that.
+- The spread of numbers is not compared: that durations rose goes unreported, since hardly two lines have the same one.
+- An empty list therefore does not mean that nothing changed, and MUST NOT be worded so.
+- A finding has no path into the line; `fields` and `field-values` have it.
+
+**Budget of both.** The reads take at most a quarter of the tenant's interactive places together (at least one), each
+beside its ordinary place (T06 §4.10), and one run at most half of these (at least one). Reads of one run wait for each other until it ends; for the
+places of others a read waits 7 s, then the answer is `budget_exhausted`. Identical requests at the same
+time are one run, which ends when the last of them has gone. A run has 20 s.
+
 ## 5. Interfaces
 
 ### 5.1 Browser ⇄ planner messages (logical; T04 frames them)
@@ -1443,3 +1488,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.28-rc | 2026-12-25 | #849: §4.3 v1 note: bars over time of queries whose window grows with the step, and the log volume, ask for at most one step per 4 CSS px of plot; other queries for a line's steps |
 | 1.31-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T07-003 v1 note: a board panel's one step from its minimum and its queries' data intervals |
 | 1.30-rc | 2026-12-28 | #888 part A3c: Satisfies row SRF-080 (variables in titles) |
+| 1.32-rc | 2026-12-29 | §4.16, T07-033, T07-034: the fields of log lines, what differs between two stretches, and the number of series; Satisfies rows SRF-032 and SRF-035 |

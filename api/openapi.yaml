@@ -2012,6 +2012,71 @@ paths:
       responses:
         '200': { description: 'Patterns, statuses or the pipeline answer', content: { application/json: { schema: { $ref: '#/components/schemas/LogqlPatternsResponse' } } } }
         default: { description: 'Error (400, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/query/logql/fields:
+    post:
+      operationId: postLogqlFields
+      summary: 'The fields of log lines, with their most frequent values'
+      tags: [query]
+      description: "Counted over a sample of at most 1,000 lines, spread over the time range, or over all lines when there are no more (T07-033). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LogqlFieldsRequest' } } } }
+      responses:
+        '200': { description: 'The fields, the most useful to narrow by first', content: { application/json: { schema: { $ref: '#/components/schemas/LogqlFieldsResponse' } } } }
+        default: { description: 'Error (400, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/query/logql/field-values:
+    post:
+      operationId: postLogqlFieldValues
+      summary: 'More values of one field of log lines, counted exactly where that is cheap enough'
+      tags: [query]
+      description: "Exact counts by one metric query, or the sample's with the reason (T07-033). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LogqlFieldValuesRequest' } } } }
+      responses:
+        '200': { description: 'The values, most lines first', content: { application/json: { schema: { $ref: '#/components/schemas/LogqlFieldValuesResponse' } } } }
+        default: { description: 'Error (400, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/query/logql/compare:
+    post:
+      operationId: postLogqlCompare
+      summary: 'What differs in the log lines of one stretch of time from another'
+      tags: [query]
+      description: "The fields and values whose share of the lines differs most between two samples (T07-033). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LogqlCompareRequest' } } } }
+      responses:
+        '200': { description: 'The differences, the largest first', content: { application/json: { schema: { $ref: '#/components/schemas/LogqlCompareResponse' } } } }
+        default: { description: 'Error (400, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/prom/cardinality:
+    get:
+      operationId: getPromCardinality
+      summary: 'How many series there are, in total and per metric'
+      tags: [query]
+      description: "As of now, not of a time range; kept for a minute (T07-034). The source tells of its 10,000 largest metrics: with completeness.truncated there are more, total.metrics and matched are lower bounds, and a metric that is missing may be a small one. Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters:
+        - { $ref: '#/components/parameters/Tenant' }
+        - { name: prefix, in: query, required: false, description: only metrics whose name starts so, schema: { type: string, maxLength: 256 } }
+        - { name: name, in: query, required: false, description: only these metrics, style: form, explode: true, schema: { type: array, maxItems: 50, items: { type: string, maxLength: 256 } } }
+        - { name: match, in: query, required: false, description: 'only series of this selector, such as {job="api"}', schema: { type: string, maxLength: 65536 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 10000, default: 100 } }
+      responses:
+        '200': { description: 'The numbers, the metric with the most series first', content: { application/json: { schema: { $ref: '#/components/schemas/PromCardinalityResponse' } } } }
+        default: { description: 'Error (400, 404, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/prom/cardinality/{metric}:
+    get:
+      operationId: getPromMetricCardinality
+      summary: 'How many values each label of a metric has'
+      tags: [query]
+      description: "Of the series of the last 15 minutes, 50,000 at most; kept for a minute (T07-034). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters:
+        - { name: metric, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 256 } }
+        - { $ref: '#/components/parameters/Tenant' }
+      responses:
+        '200': { description: 'The labels, the one with the most values first', content: { application/json: { schema: { $ref: '#/components/schemas/PromMetricCardinalityResponse' } } } }
+        default: { description: 'Error (400, 404, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/logs/labels:
     get:
       operationId: getLogsLabels
@@ -2616,6 +2681,206 @@ components:
       discriminator: { propertyName: kind, mapping: { streams: '#/components/schemas/LogqlStreamsResponse', series: '#/components/schemas/LogqlSeriesResponse' } }
     LogqlPatternBaseline: { type: string, enum: [prev, 1d, 7d] }
     LogqlPatternStatus: { type: string, enum: [new, seen, unverified] }
+    LogqlFieldsRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }   # raw text of a query for lines; planned as on the range route
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }          # at most 31 days after from
+        values: { type: integer, minimum: 1, maximum: 10, default: 5 }   # values of each field
+    LogqlFieldValuesRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, field]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }   # raw text of a query for lines; planned as on the range route
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }          # at most 31 days after from
+        field: { type: string, minLength: 1, maxLength: 300 }
+        source: { $ref: '#/components/schemas/LogFieldSource' }   # absent: the one that most lines have
+        limit: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    LogqlCompareRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }   # raw text of a query for lines; planned as on the range route
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }          # at most 7 days after from
+        ref_from: { type: integer, format: int64, minimum: 0 }   # both or neither; absent: as long a time just before from
+        ref_to: { type: integer, format: int64, maximum: 9223372036854 }
+    LogFieldSource:
+      description: "Where a field is, so how a query names it. label: in the selector. metadata: a label filter without a parser. query: the query extracts it already. line: a label filter after one of its parsers."
+      type: string
+      enum: [label, metadata, query, line]
+    LogFieldParser: { type: string, enum: [json, logfmt] }
+    LogFieldType: { type: string, enum: [string, int, float, boolean, duration, bytes] }
+    LogSample:
+      description: "The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed."
+      type: object
+      additionalProperties: false
+      required: [lines, exact, reads, missed, partial]
+      properties:
+        lines: { type: integer }                       # read
+        total: { type: integer, format: int64 }        # in the range; absent when counting them took too long
+        exact: { type: boolean }                       # every line of the range was read, with all its fields
+        reads: { type: integer }                       # parts of the range that were read
+        missed: { type: integer }                      # of them, those that didn't answer in time and are left out
+        partial: { type: integer }                     # lines too long, or with too many fields, to read all fields in their text; those not read count nowhere
+    LogFieldValue:
+      type: object
+      additionalProperties: false
+      required: [value, lines]
+      properties:
+        value: { type: string }
+        lines: { type: integer, format: int64 }
+    LogField:
+      type: object
+      additionalProperties: false
+      required: [name, source, parsers, type, lines, distinct, values]
+      properties:
+        name: { type: string }
+        source: { $ref: '#/components/schemas/LogFieldSource' }
+        parsers: { type: array, items: { $ref: '#/components/schemas/LogFieldParser' } }   # empty unless source is line
+        path: { type: array, items: { type: string } }                          # where the parser finds it; absent without one, or with several
+        type: { $ref: '#/components/schemas/LogFieldType' }
+        lines: { type: integer }                       # of the sample that have it
+        distinct: { type: integer }                    # values in the sample
+        min: { type: number, format: double }          # of an int or float
+        max: { type: number, format: double }
+        values: { type: array, items: { $ref: '#/components/schemas/LogFieldValue' } }   # most lines first; none longer than 256 bytes
+    LogLevelField:
+      description: "The field that holds the level: of detected_level and level, from any source, the one with a known level in the most lines. Absent when there is none."
+      type: object
+      additionalProperties: false
+      required: [field, source, parsers, lines]
+      properties:
+        field: { type: string }
+        source: { $ref: '#/components/schemas/LogFieldSource' }
+        parsers: { type: array, items: { $ref: '#/components/schemas/LogFieldParser' } }
+        lines: { type: integer }                       # of the sample with a known level in it
+    LogqlFieldsResponse:
+      type: object
+      additionalProperties: false
+      required: [planned, sample, fields, more_fields, completeness]
+      properties:
+        planned: { $ref: '#/components/schemas/LogqlPlannedQuery' }
+        sample: { $ref: '#/components/schemas/LogSample' }
+        level: { $ref: '#/components/schemas/LogLevelField' }
+        fields: { type: array, items: { $ref: '#/components/schemas/LogField' } }   # at most 200
+        more_fields: { type: boolean }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    LogqlFieldValuesResponse:
+      type: object
+      additionalProperties: false
+      required: [planned, sample, exact, values, more, completeness]
+      properties:
+        planned: { $ref: '#/components/schemas/LogqlPlannedQuery' }
+        sample: { $ref: '#/components/schemas/LogSample' }
+        field: { $ref: '#/components/schemas/LogField' }   # as in the sample, its values left empty; absent when no line of it has the field
+        exact: { type: boolean }                       # values are counted over all lines of the range, not the sample
+        lines: { type: integer, format: int64 }        # that the counts are of: all, or the sample's; absent when all were counted but not how many they are
+        reason:   # why the counts aren't exact
+          type: string
+          enum: [not_in_sample, many_values, many_lines, many_places, not_countable, too_slow, too_large, busy, failed]
+        values: { type: array, items: { $ref: '#/components/schemas/LogFieldValue' } }
+        more: { type: boolean }                        # there are more values than these
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    LogStretch:
+      type: object
+      additionalProperties: false
+      required: [from, to, sample]
+      properties:
+        from: { type: integer, format: int64 }
+        to: { type: integer, format: int64 }
+        sample: { $ref: '#/components/schemas/LogSample' }
+    LogShare:
+      type: object
+      additionalProperties: false
+      required: [lines, share]
+      properties:
+        lines: { type: integer }                       # of the sample
+        share: { type: number, format: double }                        # 0 to 1; of a field of source line, of the lines that aren't partial
+    LogDifference:
+      type: object
+      additionalProperties: false
+      required: [field, source, parsers, type, selection, reference, change]
+      properties:
+        field: { type: string }
+        source: { $ref: '#/components/schemas/LogFieldSource' }
+        parsers: { type: array, items: { $ref: '#/components/schemas/LogFieldParser' } }
+        type: { $ref: '#/components/schemas/LogFieldType' }
+        value: { type: string }                        # absent: the field itself, whatever its value
+        selection: { $ref: '#/components/schemas/LogShare' }
+        reference: { $ref: '#/components/schemas/LogShare' }
+        change: { type: number, format: double }                       # share in the selection minus that in the reference
+    LogqlCompareResponse:
+      type: object
+      additionalProperties: false
+      required: [planned, selection, reference, enough, enough_in_text, differences, more_fields, completeness]
+      properties:
+        planned: { $ref: '#/components/schemas/LogqlPlannedQuery' }
+        selection: { $ref: '#/components/schemas/LogStretch' }
+        reference: { $ref: '#/components/schemas/LogStretch' }
+        enough: { type: boolean }                      # false: a side has under 30 lines, so nothing is said
+        enough_in_text: { type: boolean }              # false: a side has under 30 lines that aren't partial, so nothing is said about fields of source line
+        differences: { type: array, items: { $ref: '#/components/schemas/LogDifference' } }   # at most 20: hints from two samples, not proof; none doesn't mean that nothing changed
+        more_fields: { type: boolean }                   # a side has more fields than are counted; those it lacks are not compared
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    SeriesTotals:
+      type: object
+      additionalProperties: false
+      required: [metrics, series]
+      properties:
+        metrics: { type: integer }
+        series: { type: integer, format: int64 }
+    MetricSeries:
+      type: object
+      additionalProperties: false
+      required: [name, series]
+      properties: { name: { type: string }, series: { type: integer, format: int64 } }
+    LabelValueSeries:
+      type: object
+      additionalProperties: false
+      required: [value, series]
+      properties: { value: { type: string }, series: { type: integer, format: int64 } }
+    LabelCardinality:
+      type: object
+      additionalProperties: false
+      required: [name, distinct, top]
+      properties:
+        name: { type: string }
+        distinct: { type: integer }                    # values
+        top: { type: array, items: { $ref: '#/components/schemas/LabelValueSeries' } }   # the 5 with the most series; none longer than 256 bytes
+    PromCardinalityResponse:
+      type: object
+      additionalProperties: false
+      required: [total, matched, top, as_of, completeness]
+      properties:
+        total: { $ref: '#/components/schemas/SeriesTotals' }      # of the source, or of match
+        matched: { $ref: '#/components/schemas/SeriesTotals' }    # of them those of prefix and name
+        top: { type: array, items: { $ref: '#/components/schemas/MetricSeries' } }   # at most limit
+        as_of: { type: integer, format: int64 }        # ms since the epoch
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    PromMetricCardinalityResponse:
+      type: object
+      additionalProperties: false
+      required: [metric, series, complete, labels, as_of, completeness]
+      properties:
+        metric: { type: string }
+        series: { type: integer, format: int64 }
+        complete: { type: boolean }                    # false: there are more series than were read, so each number is "at least"
+        labels: { type: array, items: { $ref: '#/components/schemas/LabelCardinality' } }
+        as_of: { type: integer, format: int64 }
+        completeness: { $ref: '#/components/schemas/Completeness' }
     LogqlPatternsRequest:
       type: object
       additionalProperties: false

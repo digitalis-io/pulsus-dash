@@ -255,6 +255,7 @@ func readBoundedLabels(d *upstreamDecoder, lim Limits, bytes *int64) ([]Label, e
 // freed) or a matrix stream on g: streaming when resultType came first, else read from the
 // capture with the body already closed.
 func (c *Client) openLogs(ctx context.Context, resp *response, mode logMode, g Grid) (*ResultStream, *logResponse, error) {
+	defer onPanic(resp.close)
 	comp := newComp(resp.hdr, c.o.Limits)
 	src, err := newSource(resp, comp, c.o.Limits)
 	var o logOpen

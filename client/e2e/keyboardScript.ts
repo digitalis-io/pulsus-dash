@@ -219,6 +219,27 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
   }
 
   /**
+   * The arrow that goes to `target`, a control out of the tab order, from the focused one: the one that the
+   * focused control of the same row names in its description ("Left arrow: colour", #888), which is what a
+   * person gets to know. No description, no way there.
+   */
+  async function arrowFromRow(target: Locator): Promise<string | undefined> {
+    if ((await target.count()) === 0) return undefined;
+    const side = await target.evaluate((t) => {
+      const a = document.activeElement;
+      if (!(t instanceof HTMLElement) || t.tabIndex >= 0) return undefined;
+      if (a === null || a === t || t.parentElement?.contains(a) !== true) return undefined;
+      const hint = (a.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent ?? '')
+        .join(' ');
+      return /\b(left|right|up|down) arrow:/i.exec(hint)?.[1]?.toLowerCase();
+    });
+    if (side === undefined) return undefined;
+    return `Arrow${side.charAt(0).toUpperCase()}${side.slice(1)}`;
+  }
+
+  /**
    * Tabs to the control of `key` (by its element, one cheap check per key press). From the start of
    * a page it first takes the skip link (Tab, Enter: focus moves to `main`), so a drain of a page
    * body does not tab through the sidebar and the header each time.
@@ -263,6 +284,11 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
               if (await at()) return;
             }
           }
+        }
+        const arrow = await arrowFromRow(target);
+        if (arrow !== undefined) {
+          await press(arrow, { moves: true });
+          if (await at()) return;
         }
         await press(back ? 'Shift+Tab' : 'Tab');
       }
@@ -467,6 +493,7 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
     quickRange,
     menuItem,
     replaceText,
+    reach,
     drain,
     shellAfter,
     linkKeys,

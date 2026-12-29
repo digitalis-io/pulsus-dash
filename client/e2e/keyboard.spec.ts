@@ -98,8 +98,10 @@ test.describe('e2e:a11y-rooms keyboard', () => {
       await b.viewTools('b-1', { titles: B1_FIRST, view: false });
     },
   );
-  part('K6', 'b-1 view tools 2 (L24 b-1)', ['@kbd', '@kbd-b'], async (s) => {
-    await boardSteps(s).viewTools('b-1', { titles: B1_SECOND, shell: false });
+  part('K6', 'b-1 view tools 2, legend colours (L24 b-1, L27)', ['@kbd', '@kbd-b'], async (s) => {
+    const b = boardSteps(s);
+    await b.viewTools('b-1', { titles: B1_SECOND, shell: false });
+    await b.legendColours();
   });
   // K4 and K7 are the two halves of the `kbd-c` shard, split at the L24/L25 boundary (plan §3.5).
   part('K4', 'b-3 and b-2 view tools (L24 b-3 b-2)', ['@kbd', '@kbd-c'], async (s) => {
