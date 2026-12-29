@@ -13,6 +13,7 @@ import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
 import styles from './Board.module.css';
+import { columnMappingsLoader } from './ColumnFormatPopover';
 import { colourPickerLoader } from './LegendSwatch';
 import { dialogLoader, LazyDialog } from './lazyDialog';
 import { PanelBoundary, PanelBroken } from './PanelBoundary';
@@ -32,12 +33,13 @@ export const widgetEditorLoader = dialogLoader<WidgetEditorProps>(async () => {
   return m.WidgetEditor;
 });
 
-/** Starts the imports of both editors and of the legend's colours (a no-op once loaded); a failure shows when a slot renders. */
+/** Starts the imports of both editors, of the legend's colours and of a column's mappings (a no-op once loaded); a failure shows when a slot renders. */
 export function preloadBoardEditors(): Promise<unknown> {
   return Promise.allSettled([
     panelEditorLoader.load(),
     widgetEditorLoader.load(),
     colourPickerLoader.load(),
+    columnMappingsLoader.load(),
   ]);
 }
 

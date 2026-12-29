@@ -193,7 +193,7 @@ describe('unit:column-format-editor', () => {
     expect(within(card).getByRole('button', { name: /Columns with$/ })).toBeInTheDocument();
     await t.user.click(within(card).getByRole('button', { name: 'Add property' }));
     const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
-    expect(items).toEqual(['Unit', 'Decimals', 'No value', 'Display name']);
+    expect(items).toEqual(['Unit', 'Decimals', 'No value', 'Display name', 'Mappings']);
   });
 
   it('the preview’s menu has them when the editor was opened from the board as it is viewed', async () => {
@@ -272,5 +272,70 @@ describe('unit:column-format-editor', () => {
     await t.user.type(within(dialog).getByRole('textbox', { name: 'Name' }), '!');
     const vis = (await saved(1)) as Vis;
     expect(vis.fields?.overrides?.[0]?.set).toEqual({ displayName: 'Load!' });
+  });
+
+  it('Values… in the preview: the column’s own mappings, after those of all columns (#423)', async () => {
+    const on = { match: { kind: 'value' as const, value: 5 }, text: 'five' };
+    const { t, saved } = await open({
+      kind: 'table',
+      fields: { defaults: { mappings: [on] } },
+    });
+    const d = await editorInEdit(t, 'Hosts');
+    const preview = await waitFor(() => {
+      const el = d.querySelector<HTMLElement>('[data-panel-preview]');
+      if (el?.querySelector('[role="grid"]') == null) throw new Error('no grid yet');
+      return el;
+    });
+    const dialog = await fromMenu(t, preview, 'Last', 'Values…');
+    expect(dialog).toHaveTextContent('The first one you add replaces them all.');
+    const when = within(dialog).getByRole('textbox', { name: 'When' });
+    await waitFor(() => {
+      expect(when).toHaveFocus();
+    });
+    // Enter goes on in the form and doesn't close it.
+    await t.user.keyboard('>= 0{Enter}fine{Enter}');
+    expect(dialog).toBeInTheDocument();
+    await t.user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(await saved(1)).toEqual({
+      kind: 'table',
+      fields: {
+        defaults: { mappings: [on] },
+        overrides: [
+          {
+            match: by('Last'),
+            set: { mappings: [{ match: { kind: 'range', gte: 0 }, text: 'fine' }] },
+          },
+        ],
+      },
+    });
+    const again = await fromMenu(t, preview, 'Last', 'Values…');
+    await t.user.click(within(again).getByRole('button', { name: 'Reset' }));
+    expect(await saved(2)).toEqual({ kind: 'table', fields: { defaults: { mappings: [on] } } });
+  });
+
+  it('Values… with something half typed: Done and Escape ask once (#423)', async () => {
+    const { t } = await open();
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
+    const body = screen.getByRole('grid', { name: 'Hosts' });
+    const dialog = await fromMenu(t, body, 'Last', 'Values…');
+    const when = within(dialog).getByRole('textbox', { name: 'When' });
+    await waitFor(() => {
+      expect(when).toHaveFocus();
+    });
+    await t.user.keyboard('7');
+    await t.user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Give it a text or a colour. Close again to drop it.');
+    await waitFor(() => {
+      expect(within(dialog).getByRole('textbox', { name: 'Show' })).toHaveFocus();
+    });
+    // An edit asks anew, Escape too.
+    await t.user.click(when);
+    await t.user.keyboard('0{Escape}');
+    expect(dialog).toBeInTheDocument();
+    await t.user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /^Last/ })).toBeNull();
+    });
   });
 });

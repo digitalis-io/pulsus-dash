@@ -8,7 +8,7 @@ import { MAX_SUBJECT, normaliseName, portableRegexIssue } from '../fields';
 import { compileRegex, fullMatch, type Program } from '../regexVm';
 
 /** A text that is a number as people write one: no exponent, and no leading zero, which an id has. */
-const PLAIN_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+export const PLAIN_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 
 const programOf = ({ match: { kind, pattern } }: FieldMapping): Program | null =>
   kind !== 'regex' || pattern === undefined || portableRegexIssue(pattern)
