@@ -779,10 +779,10 @@ answer always draws. The canvas and the buttons over it both call it.
 
 - **Name mode** (`textMode` `name`) has one step before the wall: 18 px high, and room for the whole name or five letters and "…", with 8 px a side.
 - **Columns.** A step keeps the orientation's or ⌈√n⌉ columns if they have room. Else it takes those with the largest values. A frame under 90 px high is
-  one row if the values have room in it: eight series at 500 × 57 px are, or two rows if their values are long. `horizontal` and `vertical` go before the names, not before the values.
+  one row if the values have room in it, with a problem's glyph where the panel can have states: eight percentages at 500 × 57 px are, and eight durations with thresholds are two rows. `horizontal` and `vertical` go before the names, not before the values.
 - **Reserved widths** (`reservedTexts`). No value is asked, so a refresh moves nothing. A unit reserves its usual longest text: "88.8k", "88.8 ms", "88.8 MiB/s", "88.8 req" with
   its prefix, "88.8 %" and, alone in a tile, "100%". The panel's decimals count for the first step. Of value mappings the longest text counts, up to 40 px, as longer ones are cut. The rare longer value is
-  written shorter (`shorterValueTexts`): "-1.2k", "<1 ms". The button has it in full.
+  written shorter (`shorterValueTexts`): "-1.2k", "1.2k%". What isn't zero never reads as zero: it is "<0.01", then "<1" (">-0.01", ">-1"), unless the panel's own decimals say "0.00". The button has it in full.
 - **Problems keep their value.** Where the panel can have states (`StatSpec.states`: thresholds, or a mapping with a state), values alone first look for columns with 13 px more, a glyph's room.
   Otherwise a problem's value is shorter; where even that has no room, as may be in a wished row or column, its glyph stands alone.
 - **The wall.** The cells are as large as their smaller side can be, 2 px apart from 10 px on, 1 px from 3 px on, else side by side. A cell has its state's colour or its

@@ -116,6 +116,7 @@ function textWidth(text: string): number {
   return w * MIN_VALUE_PX;
 }
 
+const NONE: Unit = { kind: 'none' };
 const isPercent = (u: Unit): boolean => u.kind === 'percent' || u.kind === 'percentunit';
 
 /**
@@ -129,21 +130,43 @@ export function smallValueText(spec: StatSpec, key: string, v: number): string {
   if (!isPercent(f.unit)) return formatField(v, { ...f, decimals: null });
   const some = f.unit.kind === 'percentunit' ? v * 100 : v;
   // Some isn't none.
-  return some > 0 && some < 0.5 ? '<1 %' : formatField(v, { ...f, decimals: 0 });
+  if (some !== 0 && Math.abs(some) < 0.5) return some > 0 ? '<1 %' : '>-1 %';
+  return formatField(v, { ...f, decimals: 0 });
 }
 
-/** Ever shorter texts for the finite value `v` whose `smallValueText` has no room either: two digits, a prefix, "<1 ms". */
+/** `v` in two significant digits; none from 100 on, where they would be an exponent. */
+function twoDigits(v: number, unit: Unit): readonly string[] {
+  const two = formatValue(v, unit, 2);
+  return /\de[+-]/.test(two) ? [] : [two];
+}
+
+/** The nanoseconds of a time unit's base: nothing is written in a smaller unit. */
+const NANOS = { ns: 1, us: 1e3, ms: 1e6, s: 1e9 } as const;
+
+/**
+ * Ever shorter texts for the finite value `v` whose `smallValueText` has no room either: two digits, a prefix, a bound. A
+ * value that isn't zero is never written as zero: it is "<0.01" or "<1", or ">-0.01" and ">-1".
+ */
 export function shorterValueTexts(spec: StatSpec, key: string, v: number): readonly string[] {
-  const f = formatOf(spec.fieldFormat, key, spec.unit);
-  if (isPercent(f.unit)) return [smallValueText(spec, key, v).replace(' %', '%')];
+  const { unit } = formatOf(spec.fieldFormat, key, spec.unit);
+  if (isPercent(unit)) {
+    const some = unit.kind === 'percentunit' ? v * 100 : v;
+    const prefixed =
+      Math.abs(some) < 1000 ? [] : [formatValue(some, NONE), ...twoDigits(some, NONE)];
+    return [smallValueText(spec, key, v).replace(' %', '%'), ...prefixed.map((x) => `${x}%`)];
+  }
+  const under = (text: string): string => (v > 0 ? `<${text}` : `>-${text}`);
   const size = Math.abs(v);
-  if (size < 1 && v !== 0 && f.unit.kind !== 'time')
-    return [formatTick(v, f.unit, 2), ...(v > 0 && v < 0.5 ? [`<${formatValue(1, f.unit)}`] : [])];
-  const two = formatValue(v, f.unit, 2);
-  return [
-    ...(two.includes('e') ? [] : [two]),
-    ...(f.unit.kind === 'plain' ? [formatValue(v, { kind: 'none' })] : []),
-  ];
+  if (unit.kind === 'time') {
+    const one = 1 / NANOS[unit.base];
+    return size < one && v !== 0 ? [under(formatValue(one, unit))] : twoDigits(v, unit);
+  }
+  if (size < 1 && v !== 0) {
+    const two = size < 0.005 ? under(formatTick(0.01, unit, 2)) : formatTick(v, unit, 2);
+    return [two, under(formatValue(1, unit))];
+  }
+  const prefixed = unit.kind === 'plain' ? [formatValue(v, NONE), ...twoDigits(v, NONE)] : [];
+  return [...twoDigits(v, unit), ...prefixed];
 }
 
 /** The largest usual scale of a unit, after its figures. */
@@ -385,7 +408,7 @@ export function statLayout(
   // A wish for one row or column goes before the names, and before a problem's value in full.
   const wish = spec.orientation === 'horizontal' || spec.orientation === 'vertical';
   if (fits(usual, named) || (wish && fits(usual, low(need.short)))) return of(usual, named);
-  // A frame too low for two rows of names is one row, if that has room.
-  const row = h < 2 * NAMED_H + TILE_GAP && fits(n, low(need.short)) ? n : null;
+  // A frame too low for two rows of names is one row, if that has room for a problem's value too.
+  const row = h < 2 * NAMED_H + TILE_GAP && fits(n, low(need.marked)) ? n : null;
   return of(best(named) ?? row ?? best(low(need.marked)) ?? best(low(need.short)), named);
 }

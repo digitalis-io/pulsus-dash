@@ -17,10 +17,10 @@ notices took what height there was. The cap of 64 left out series that a cell a 
 
 1. **Three steps.** `statLayout(spec, tiles, w, h)` takes the first that has room: name over value, the value alone, a **wall** of
    cells, one for each series. For a step it keeps the panel's orientation or ⌈√n⌉ columns if they have room, else takes the columns
-   with the largest values; a frame under 90 px high is one row where the values have room. The wall fits any frame, so a stat with an answer always draws.
+   with the largest values; a frame under 90 px high is one row where the values and a problem's glyph have room. The wall fits any frame, so a stat with an answer always draws.
 2. **The size and the configuration decide.** The layout is a pure function of the frame, the number of tiles and what is configured: the units and
    decimals, which reserve a value's width; the longest mapped text; whether there can be states, which reserves a glyph's (`StatSpec.states`); in name mode, the names. It reads no value and no
-   state, so no refresh moves a tile, and nothing before it, so nothing flips. A value longer than its unit's usual is written shorter instead.
+   state, so no refresh moves a tile, and nothing before it, so nothing flips. A value longer than its unit's usual is written shorter instead, never as another number or as zero.
    The canvas and the buttons over it call the same function.
 3. **A cell is a tile.** Its button, readout, keys, selection and Inspector target are the tile's. A problem has its glyph, in a cell under
    11 px a mark after the glyph's form, under 6 px a dot. There, which problem it is, is an exception to VIZ-067 on the canvas: a form of 2 px can't be told; the header's tag and counts, the buttons' names and the table say the states in words.

@@ -474,25 +474,20 @@ function drawTile(
   if (mode !== 'name' && mapped === null) {
     // Beside its glyph, or with more digits than usual, a value can be too wide where the others fit: then a shorter
     // one, else the glyph alone. Under its name it first comes as near to the edges as a value alone does.
-    const f = formatOf(spec.fieldFormat, x.key, spec.unit);
     const forms = !Number.isFinite(x.value)
       ? [main]
-      : [
-          main,
-          smallValueText(spec, x.key, x.value),
-          ...(f.unit.kind.startsWith('percent')
-            ? [formatField(x.value, { ...plainFormat(f), decimals: 1 })]
-            : []),
-          ...shorterValueTexts(spec, x.key, x.value),
-        ];
+      : [main, smallValueText(spec, x.key, x.value), ...shorterValueTexts(spec, x.key, x.value)];
     const fitting = (across: number): string | undefined => {
       const before = glyph === null ? '' : `${glyph}${gap}`;
       return forms.find((v) => ctx.measureText(`${before}${v}`).width <= across);
     };
     let fit = fitting(room);
-    if (fit === undefined && near > LOW_PAD) {
-      [gap, near] = [LOW_GAP, LOW_PAD];
-      fit = fitting(r.width - 2 * near);
+    if (fit !== main && near > LOW_PAD) {
+      const usual = gap;
+      gap = LOW_GAP;
+      const closer = fitting(r.width - 2 * LOW_PAD);
+      if (closer === main || fit === undefined) [near, fit] = [LOW_PAD, closer];
+      else gap = usual;
     }
     // Alone in its tile a value has a name's distance from the edges too, where it has room for it.
     if (near === LOW_PAD && text !== 'stack' && fitting(r.width - 2 * PAD) === main) near = PAD;
