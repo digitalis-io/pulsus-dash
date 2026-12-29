@@ -54,7 +54,7 @@ test.describe('e2e:updated-hint', () => {
     await page.evaluate(() => {
       document.documentElement.dataset['old'] = '';
     });
-    await hint.getByRole('button', { name: 'Reload' }).click();
+    await page.getByRole('button', { name: 'Reload', exact: true }).click();
     await page.locator('html[data-shell-ready="true"]:not([data-old])').waitFor();
     await expect(hint).toHaveCount(0);
   });

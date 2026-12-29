@@ -83,15 +83,18 @@ function judgeNothing(vis: PanelSpec['vis']): void {
   if (kind === 'stat') vis.options = { ...vis.options, colourMode: 'none' };
 }
 
-/** What the states of `p`'s values come from, beside the values of its steps. */
+/**
+ * What the states of `p`'s values come from, beside the values of its steps. The panel's unit too: a tile of another one isn't
+ * judged by its thresholds, and without it every tile would be.
+ */
 function judgedBy(p: PanelSpec): string {
-  const { kind, options, thresholds, fields } = p.vis;
+  const { kind, options, thresholds, fields, unit } = p.vis;
   const units = fields?.overrides?.map((o) => (o.set as FieldSet | undefined)?.unit?.id ?? null);
   return JSON.stringify([
     thresholds?.steps.length,
     ...(isLine(kind)
       ? []
-      : [options?.reducer, options?.queryType, units?.filter((u) => u !== null)]),
+      : [options?.reducer, options?.queryType, unit?.id, units?.filter((u) => u !== null)]),
   ]);
 }
 
@@ -127,7 +130,9 @@ function drawnPanel(p: PanelSpec): PanelSpec {
       for (const s of states) s['state'] = 'unknown';
       // Another number, or a step fewer, under the same thresholds would be a judgement that nobody made.
       if (out.vis.thresholds !== undefined && judgedBy(p) !== judgedBy(out)) {
-        delete out.vis.thresholds;
+        // Without them a colour of a field would show that a state had hidden.
+        if (isLine(out.vis.kind)) delete out.vis.thresholds;
+        else judgeNothing(out.vis);
         states.length = 0;
         continue;
       }

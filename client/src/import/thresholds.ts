@@ -184,6 +184,10 @@ export function thresholdsOf(raw: readonly Band[], banded: boolean): ThresholdRe
   return { codes: ['thresholdsDropped'] };
 }
 
+/** `percent` of min to max, as a person writes the number: 99.9 % of 0 to 1 is 0.999, not a little over it. */
+const share = (percent: number, min: number, max: number): number =>
+  Number((min + (percent * (max - min)) / 100).toPrecision(15));
+
 /**
  * The thresholds of a field configuration's `defaults`. Percent steps need a span: min and max, or a percent
  * unit's own.
@@ -200,11 +204,10 @@ export function fieldThresholds(defaults: Rec, banded: boolean): ThresholdResult
     const max = number(defaults, 'max');
     const span = percentSpan(text(defaults, 'unit'));
     if (min !== null && max !== null && min < max) {
-      // Divided last: 55 % of 0 to 100 is 55, not a little over it.
-      scale = (v) => min + (v * (max - min)) / 100;
+      scale = (v) => share(v, min, max);
       codes.push('thresholdsPercent');
     } else if (span !== null) {
-      scale = (v) => (min ?? 0) + (v * ((max ?? span) - (min ?? 0))) / 100;
+      scale = (v) => share(v, min ?? 0, max ?? span);
       codes.push('thresholdsAssumed');
     } else if (steps.length > 1) return { codes: ['thresholdsDropped'] };
   }

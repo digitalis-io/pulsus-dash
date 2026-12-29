@@ -21,13 +21,16 @@ export function UpdatedHint({
   readonly of?: ServerVersion;
   readonly onReload?: () => void;
 }) {
-  if (!useSyncExternalStore(of.subscribe, of.isOther)) return null;
+  const other = useSyncExternalStore(of.subscribe, of.isOther);
+  // The status is there before its text, or a screen reader may not say it; what can be pressed is beside it.
   return (
-    <p className={cx(styles['banner'])} role="status">
-      {t('updated.text')}{' '}
-      <button type="button" className={cx(styles['retry'])} onClick={onReload}>
-        {t('updated.reload')}
-      </button>
-    </p>
+    <div className={other ? cx(styles['banner']) : undefined}>
+      <span role="status">{other && t('updated.text')}</span>{' '}
+      {other && (
+        <button type="button" className={cx(styles['retry'])} onClick={onReload}>
+          {t('updated.reload')}
+        </button>
+      )}
+    </div>
   );
 }

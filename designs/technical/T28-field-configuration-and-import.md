@@ -213,7 +213,7 @@ back when the kind returns; saving drops it.
 - Colours by their hue, in every shade: green ok, yellow watch, orange degraded, red failing. Blue, purple, grey and the rest count as ok, noted.
 - **One step only** (#423): on a stat such a colour is the panel's own, `defaults.colour` by its hue, or `colourMode: 'none'` without one, and nothing is noted. Not where an override or a
   mapping can give a value a state. A single green step says nothing; a red one is a state without an edge, noted.
-- Percent to a value: `min + (p × (max − min)) / 100`, divided last, so that a whole percent of a whole span is the value a person would write.
+- Percent to a value: `min + (p × (max − min)) / 100`, rounded to 15 significant digits, so that it is the value a person would write (99.9 % of 0 to 1 is 0.999).
 - States that only get worse with the value: `above`, the same steps. States that only get better: `below`, each at the largest
   double under its upper edge, labelled `< edge`; for an edge of 0, −1e-9, noted.
 - Neither: the steps of one direction if they give no healthy value a state, noted; else none.
@@ -427,4 +427,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.7-rc | 2026-12-28 | #565: §6 the kinds without fields, and why; §11 F-1b ends with part C, as F-1d has the table |
 | 1.8-rc | 2026-12-28 | #888 part D1: §4.3 the style of single series |
 | 1.9-rc | 2026-12-28 | #888 part D4: T28-004 `fixed` with the series tokens alone, a state wins; §4.2 the swatches, in the editor and in the legend; §4.3 colours by hue; §6 v42, the field-colour version; #422 keeps schemes, thresholds and percent |
-| 1.10-rc | 2026-12-28 | #423 part A: §4.3 a stat with one step, and percent steps divided last |
+| 1.10-rc | 2026-12-28 | #423 part A: §4.3 a stat with one step, and percent steps as a person writes them |
