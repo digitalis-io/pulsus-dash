@@ -183,6 +183,15 @@ export function tileSpec<S extends GaugeSpec | BulletSpec | BargaugeSpec>(spec: 
   return at;
 }
 
+/** Whether the thresholds of tile `key` are percents of limits that nobody knows: asked for, and not judged (T28-003). */
+export const lacksLimits = (
+  spec: Pick<GaugeSpec | BulletSpec, 'tileScale' | 'unjudged'>,
+  key: string,
+): boolean => {
+  const own = spec.tileScale?.[key];
+  return own === undefined ? spec.unjudged === true : own.noThresholds === true;
+};
+
 /** Why tile or row `key` has no state though thresholds or a target are set; null when it is judged, or none is. */
 export function unjudgedText(
   spec: Pick<GaugeSpec | BulletSpec | BargaugeSpec, 'tileScale' | 'thresholds' | 'unjudged'>,

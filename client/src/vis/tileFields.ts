@@ -218,7 +218,10 @@ export function ownScales(
         judged,
         ...steps,
         ...(panel.target === null || aimed ? {} : { noTarget: true }),
-        ...(asked && !judged ? { noThresholds: true } : {}),
+        // Percents that are about it, not the panel's in another unit: those are of no concern to it, as values are.
+        ...(asked && !judged && (applies || r.thresholds !== undefined)
+          ? { noThresholds: true }
+          : {}),
       };
     };
     later.push(add);

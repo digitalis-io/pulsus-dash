@@ -171,7 +171,7 @@ A list of nothing but mappings and colours changes no unit, axis or side (ADR-00
 **A panel's own verdict** goes by the states its tiles show. One tile: its state. Several: the worst of watch, degraded and failing; else Unknown, if a tile is; else ok,
 **only if at least one has a value and every one with a value is ok**; else none, or Unknown under thresholds. Where all that keeps it from ok is a tile whose mapped series colour took
 the place of its state, there MUST be none, neither ok nor Unknown: the value is known, and nobody judged it. Unknown stays for a grid without any value. A tile that the
-thresholds are not about doesn't count.
+thresholds are not about doesn't count; one whose percents have no limits (T28-003) keeps the panel from ok.
 
 A state timeline keeps `options.mappings` (T21-011) and takes no `vis.fields`, so the two never meet. It matches the same values, but
 its range is `from` ≤ v < `to`, and its `nan` names missing data, which here the no-value text does. Not taken over from other tools: groups of a

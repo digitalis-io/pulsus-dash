@@ -719,6 +719,7 @@ table view and the CSV. It counts in no issue chip and gives the header no state
 **Percents without limits** (#422, T28-003) are such thresholds: they are set and none is in force. Every mark that they are for MUST be unjudged in the same way, on the shared scale too; a target that
 applies stays. A **stat**'s tile then MUST NOT have a coloured ground, figure or trend, a colour of its own neither: the figure is in the text's colour and the trend `text-muted`, a cell of a wall is the neutral (T22-004), and "No thresholds" stands
 in the accessible name, the tooltip, the Inspector, the table view and the CSV. A colour or a state by a value mapping stays.
+Such a mark MUST keep its panel from being ok, whatever the others are.
 
 #### T22-033 — Bullet
 **MUST** — A bullet tile is a horizontal (default) or vertical bar on the scale:

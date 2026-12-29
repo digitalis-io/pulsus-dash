@@ -113,7 +113,7 @@ import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import { nextSort, problemRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
-import { unjudgedText } from '../../engine/canvas2d/gaugeTiles';
+import { lacksLimits, unjudgedText } from '../../engine/canvas2d/gaugeTiles';
 import { marksTime } from '../../engine/canvas2d/layout';
 import { themeColours } from '../../engine/canvas2d/palette';
 import { isUnjudged } from '../../vis/mappedLooks';
@@ -316,7 +316,8 @@ const isTileVis = (v: string): boolean => v === 'stat' || v === 'gauge' || v ===
  * mappings (T28-005), every tile before the cap. One tile: its state. Several: the worst of watch, degraded and
  * failing; else Unknown, when one is; else ok, only when at least one has a value and every one with a value is ok; else
  * there is no state, or Unknown under thresholds, which judge every value. But a tile whose state gave way to a mapped
- * series colour is known: for it alone there is no state. A tile that thresholds are not about (#565) doesn't count.
+ * series colour is known: for it alone there is no state. A tile that thresholds are not about (#565) doesn't count; one whose
+ * percents have no limits (#422) keeps the panel from ok.
  */
 export function panelHealth(view: PanelView): State | null {
   if (view.kind !== 'frame' || !isTileVis(view.vis)) return null;
@@ -346,7 +347,13 @@ export function panelHealth(view: PanelView): State | null {
   // Without any value: Unknown where thresholds judge one, the panel's or its own.
   const of = valued.length === 0 ? judged : valued;
   if (of.some((x) => x.state === 'unknown')) return 'unknown';
-  return valued.length > 0 && valued.every((x) => x.state === 'ok') ? 'ok' : null;
+  // Someone asked for a judgement of these that can't be made: the panel isn't ok for the others alone.
+  const open = stat.all.some(
+    (x) =>
+      x.state === null &&
+      (spec.kind === 'gauge' || spec.kind === 'bullet' ? lacksLimits(spec, x.key) : isUnjudged(x)),
+  );
+  return !open && valued.length > 0 && valued.every((x) => x.state === 'ok') ? 'ok' : null;
 }
 
 /**

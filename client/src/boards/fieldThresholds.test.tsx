@@ -347,9 +347,29 @@ describe('thresholds in percent', () => {
     expect(tileTarget(marks(v)[0] as StatTile, spec, WINDOW)).toMatchObject({
       target: { unjudged: NONE },
     });
-    // Those that nothing judges count for nothing in the header.
-    const two = { fields: { overrides: [own('b', { min: 0, max: 10 })] } };
-    expect(panelHealth(view(vis('stat', { thresholds: percent(50), ...two }), [9, 2]))).toBe('ok');
+  });
+
+  it.each(TILES)('%s: a tile whose percents have no limits keeps the panel from ok', (kind) => {
+    const of = (value: number) =>
+      view(
+        vis(kind, {
+          unit: { id: 'bytes' },
+          thresholds: percent(50),
+          fields: { overrides: [own('b', { min: 0, max: 10 })] },
+        }),
+        [9, value],
+      );
+    expect([panelHealth(of(2)), panelHealth(of(9))]).toEqual([null, 'failing']);
+    // One that they are not about, in another unit, doesn't count, as before.
+    const apart = view(
+      vis(kind, {
+        unit: { id: 'bytes' },
+        thresholds: steps(80),
+        fields: { overrides: [own('b', { unit: { id: 'seconds' } })] },
+      }),
+      [9, 9],
+    );
+    expect(panelHealth(apart)).toBe('ok');
   });
 
   it('a stat can have states by thresholds of a field, and by percents of limits of any', () => {

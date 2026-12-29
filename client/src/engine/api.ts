@@ -252,7 +252,7 @@ export interface TileScale {
   readonly direction?: 'above' | 'below';
   /** The panel's target isn't about it, whether thresholds judge it or not. */
   readonly noTarget?: true;
-  /** Not judged since thresholds are set and none is in force for it: of another unit, or percents without limits (T28-003). */
+  /** Not judged since the thresholds set for it are percents, and nobody knows its limits (T28-003). */
   readonly noThresholds?: true;
 }
 /** Own scales by tile or row key; a key that is absent is on the spec's `scale`. */
