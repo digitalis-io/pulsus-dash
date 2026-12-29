@@ -101,8 +101,17 @@ test.describe('e2e:log-page', () => {
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: /^status 4 values/ }).click();
       await expect(page.getByText('Counted in all 48,210 lines')).toBeVisible();
-      await page.getByRole('button', { name: 'Not status 200' }).focus();
+      // Not comes with the focus on its value, two steps to the right.
+      await page
+        .locator('[data-field="status"]')
+        .getByRole('button', { name: /200/ })
+        .first()
+        .focus();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await expect(page.getByRole('button', { name: 'Not status 200' })).toBeFocused();
       await page.keyboard.press('Enter');
+      await expect.poll(() => q(page)).toBe('{service_name="stub"} | json | status!="200"');
       await expect(rows(page)).toHaveCount(30);
       expect(await violations(page)).toEqual([]);
       await open(page, '/t/demo/query/logql');

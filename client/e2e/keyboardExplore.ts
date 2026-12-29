@@ -141,14 +141,15 @@ export async function exploreLoops(s: Script): Promise<void> {
     await s.on('slider "Crosshair: Log volume"', 'ArrowRight');
 
     // The order options: a toggle group whose arrow keys move the one tab stop and Space selects.
-    // A new order is a new run that remounts the list, so focus is found again by Tab.
+    // A new order is a new run; the lines before stay meanwhile, and the focus where it was.
     await s.on('radio "Newest first"', 'Space');
     await press('ArrowRight');
     await press('Space');
     await expect.poll(() => s.search()['dir']).toBe('forward');
     await expect(rows).toHaveCount(30);
-    // The remounted group's tab stop is its first option.
-    await s.on('radio "Newest first"', 'Space');
+    await expect(page.getByRole('radio', { name: 'Oldest first' })).toBeFocused();
+    await press('ArrowLeft');
+    await press('Space');
     await expect.poll(() => s.search()['dir']).toBeUndefined();
     await expect(rows).toHaveCount(30);
 
