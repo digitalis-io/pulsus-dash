@@ -37,9 +37,8 @@ test.describe('e2e:log-page', () => {
       e.textContent = name;
     }, long);
     const fits = () => place.evaluate((e) => e.scrollWidth <= e.clientWidth);
-    // Within the card: the focus may scroll the page.
-    const height = () =>
-      page.locator('[data-log-places]').evaluate((e) => [e.scrollHeight, e.clientHeight]);
+    // The card's own height: the focus may scroll the page, and the name lies over what is below.
+    const height = () => page.locator('[data-log-places]').evaluate((e) => e.clientHeight);
     const before = await height();
     expect(await fits()).toBe(false);
     await page.getByRole('combobox', { name: 'Search the logs' }).focus();
@@ -49,7 +48,7 @@ test.describe('e2e:log-page', () => {
     await page.keyboard.press('Tab');
     await expect(place).toBeFocused();
     expect(await fits()).toBe(true);
-    expect(await height()).toEqual(before);
+    expect(await height()).toBe(before);
   });
 
   test('a click changes the text, which lights up, and Back undoes it', async ({ page }) => {
