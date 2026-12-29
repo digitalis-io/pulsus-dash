@@ -1177,6 +1177,9 @@ The filter bar (**Board filters**) sits left of the toolbar, in both modes:
   several values needs a regex (`=~`). Anywhere else the panel says the value cannot be written
   where it is referenced, and nothing is sent. In the address the values are `var-<name>`, one per
   value; `var-node=$__all` is All.
+- **Text fields.** A board variable of the kind **Text** is a field in the bar: type, then press **Enter** or leave the field. Nothing is
+  asked for while you type, and **Escape** puts back what applies. The `×` in the field empties it. A field marked `.*` takes a
+  [regular expression](#text-variables). At most 200 characters. On a phone the field has a row of its own.
 - **One chip per other variable.** Each `$name` or `${name}` in the board's queries, and then in its
   Markdown Text panels, is a variable (one that stands in a title only has no chip; the `$__…` macros, such as `$__rate_interval`, are not). Its chip reads "Variable `name`: `value`", or
   "not set". Pressing it opens **Variable `name`** with a **Value** field: **Apply** sets the value
@@ -1814,7 +1817,7 @@ On the right is the selected variable's form. Only the fields its kind takes are
 |---|---|---|
 | **Name** | all | The `$name` the queries use: a letter or `_`, then letters, digits and `_`, at most 64 characters, not starting with `__`, used once on the board |
 | **Label** | all | The chip's text, at most 100 characters; empty shows the name |
-| **Kind** | all | **Query** (values from a query), **Custom** (values you type) or **Constant** (one fixed value; it has no chip) |
+| **Kind** | all | **Query** (values from a query), **Custom** (values you type), **Constant** (one fixed value; it has no chip) or **Text** ([a field to type in](#text-variables)) |
 | **Query language** and **Values query** | Query | PromQL or LogQL, and `label_values(label)` or `label_values(selector, label)`, such as `label_values(up{job="node"}, instance)`. The selector can use earlier variables |
 | **Values** | Custom | One value per line, each at most 200 characters, at most 200, each once |
 | **Value** | Constant | The one value |
@@ -1822,8 +1825,33 @@ On the right is the selected variable's form. Only the fields its kind takes are
 | **Include All** and **All value** | Query, Custom | Offer **All**, sent as the **All value** regex; empty sends `.*` |
 | **All means** | Query, Custom | With **Include All**: **Any value** (the **All value** pattern) or **The values in the list** ([below](#what-all-means)) |
 | **Default to All** and **Default** | Query, Custom | What the board shows with no choice in the address: All, or the values you type (one per line with **Several values**). Empty: the first listed value. For a Custom variable each default must be one of its values. Type values as they are: a value starting with `$` is stored escaped |
+| **Default** and **The text is a regular expression** | Text | What stands in the field with no text in the address, at most 200 characters; empty: nothing. And [how it is matched](#text-variables) |
 | **Sort** | Query, Custom | **As listed**, **A to Z**, **Z to A**, **0 to 9** or **9 to 0** (numbers first, then the other values A to Z) |
 | **Refresh** | Query | **On load** (the list is read once per visit) or **On time change** (read again when the time range changes; an auto-refresh tick or **Refresh now** keeps the list, and the values you see stay while a new list loads) |
+
+<a id="text-variables"></a>
+
+#### Text variables
+
+A variable of the kind **Text** is a field above the board, to search with: `{app="shop"} |= "$q"`. What you type goes into the queries as
+that text and nothing else. A quote, a bracket or a `|` in it never changes the query around it.
+
+| **The text is a regular expression** | What is found | Where a query can use it |
+|---|---|---|
+| off | exactly what is typed: `a.b` finds "a.b" and not "axb" | `=`, `!=`, `\|=`, and in a pattern, `=~`, `!~`, `\|~`; in PromQL also as a number or duration (`> $min`) |
+| on | what the expression matches: `time.*out`, `cart\|pay` | in a pattern alone, `=~`, `!~`, `\|~`. Elsewhere the panel says that the value cannot be written there |
+
+- **Upper and lower case** count for a text that is no expression, even after `(?i)` in the query. For a search that ignores case, tick the box and type
+  `(?i)error`.
+- **An expression stands for itself**: `web-$q` with `a|b` finds "web-a" and "web-b". One that isn't complete, such as `a(`, isn't applied: the field says what is
+  missing, and panels keep what they show. If it comes with a link, the panels say so and ask for nothing. `\Q`, lookarounds, the
+  flag `x` and a `[` inside `[…]` that isn't written `\[` aren't taken.
+- **The empty text** is a text too. `|= "$q"` and `|~ "$q"` then take every line, `!= "$q"` and `!~ "$q"` none, and `pod=~"$q"` finds only
+  series **without** the label. Write `pod=~".*$q.*"` for a field that may be empty.
+- **In backticks**, `` |= `$q` ``, a text with a backtick can't be written: use double quotes in the query.
+- **In the address** it is `var-q=…`; `var-q=` is the empty text, and without `var-q` the default applies. So a link keeps a field that you emptied. In titles an
+  empty text is "(empty)".
+- **Alerts** keep the text of the moment they are [made](alerting.md#making-an-alert-on-a-panel).
 
 <a id="what-all-means"></a>
 
@@ -1938,7 +1966,7 @@ If their version has settings of a newer version of the app, yours can't be save
 - At most 32 variables per board; a values query up to 4 096 bytes, an All value up to 4 096
   bytes.
 - Not yet: Clock panels drawn or added, undo and history, moving panels between sections, reordering sections, filters changing
-  the queries, variable kinds other than query, custom and constant, regex value filters, renaming
+  the queries, variable kinds other than query, custom, constant and text, regex value filters, renaming
   a variable in the queries that use it, several queries in a log panel, hiding one query of a
   panel, expressions over expressions, log patterns,
   repeated panels, threshold areas,

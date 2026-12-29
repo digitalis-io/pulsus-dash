@@ -63,6 +63,7 @@ import { BacktestChart, type BacktestEdit, type BacktestSpan } from './BacktestC
 import { failedText } from '../../alerts/useRuleBacktest';
 import { useLiveSim } from './backtestLive';
 import { ListedAllChoice } from './ListedAllChoice';
+import { TypedTexts } from './TypedTexts';
 import { openRulesList, SubmissionNotice } from './SubmissionNotice';
 
 export interface PromoteThresholdsDialogProps {
@@ -321,6 +322,7 @@ export function PromoteThresholdsDialog(props: PromoteThresholdsDialogProps): JS
             );
           })}
         </ul>
+        <TypedTexts texts={props.src.texts ?? []} />
         <ListedAllChoice
           listed={props.src.listed ?? []}
           isEvery={(l) => l.every && !only.includes(l.name)}

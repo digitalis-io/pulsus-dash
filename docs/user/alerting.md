@@ -237,7 +237,7 @@ panel never changes, pauses or deletes the rule, and evaluation never reads the 
 |---|---|---|
 | Links | 1 to 8 (`board`, `panel`, `refs`, `origin`, the board version and query hash it came from) | none |
 | Queries | copied from the panel, with the panel's step, so the rule plans the panel's text byte for byte | written by hand; the step is the rule's interval |
-| Board variables | stored as the board sends them: bound values, or All with its regex; an All of listed values as every value of the label where that is possible, else as the values of then | — |
+| Board variables | stored as the board sends them: bound values, or All with its regex; an All of listed values as every value of the label where that is possible, else as the values of then; a [text](boards.md#text-variables) as it was typed then | — |
 | Fan-out | one variable can be fanned out over its values: one query covers every value, and each value's series is its own instance | — |
 
 A fanned-out variable must be the whole value of a positive matcher, `{service="$service"}` or
@@ -2241,6 +2241,10 @@ and its list without marks; a stat shows neither.
 
   With more than 200 values in the list the first is the only way, and where it isn't possible **Add alert…** and **Promote** are
   refused: pick some values. They are refused too while the list has no value.
+- **A text field above the board.** The alert keeps [the text](boards.md#text-variables) that stands in it now, and the window says which: "Search: watches the text
+  “timeout”. What is typed later isn't watched." An empty field: "Search: watches with an empty text." The **Variables** of the
+  window list it too, `q = “timeout”`, or `q matches “a|b”` for a regular expression, also when you edit the rule later, and so
+  does the rule's own page, over its queries. **Promote** says the same.
 - **Create alert** in the Inspector of a board point opens the same window on the series you
   inspected: its query (B, say, when B drew it), a threshold over that series' values, its
   `entity_id` as an **Entity** chip and **Only this series**, which adds its labels to the filters

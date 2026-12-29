@@ -15,6 +15,7 @@ import {
   type PanelSource,
 } from '../../alerts/fromPanel';
 import { listedAll } from '../../alerts/listedAll';
+import { typedTexts } from '../../alerts/typedText';
 import { seedFromInspect, type AlertSeed } from '../../alerts/seed';
 import { ta } from '../../alerts/t';
 import { BoardFiltersContext } from '../../boards/boardFilters';
@@ -133,6 +134,7 @@ function Mounted(
     stepMs: p.run.stepMs,
     vars,
     listed: listedAll(p.saved ?? p.panel, vars, states, labels),
+    texts: typedTexts(p.saved ?? p.panel, states, labels),
     filters: (filters ?? []).map((f) => ({ label: f.key, value: f.value })),
     unlinked: p.unlinked,
   }));

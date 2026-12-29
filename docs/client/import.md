@@ -20,7 +20,7 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 |---|---|
 | `read.ts` | limits, then `JSON.parse`; every form of the format as one `SourceBoard`; the key and the hash |
 | `json.ts` | typed reads of own members; a member of another type is its default |
-| `variables.ts` | variables, and the questions about their values |
+| `variables.ts`, `texts.ts` | variables, and the questions about their values; what a text box is |
 | `refs.ts`, `queries.ts` | where a query text refers to variables; texts, macros, packing |
 | `promShape.ts` | the labels a PromQL result keeps, whether it is a scalar or one bare selector, by the editor's parser |
 | `legacy.ts` | the oldest panel kinds rewritten as the current ones, with their own defaults |
@@ -366,7 +366,33 @@ A filter of the values becomes a matcher in the variable's query. One that keeps
 the custom value or the filter; else the values that the variable lists, as in the source (`allMode: "listed"`,
 [boards](boards.md#all-as-the-listed-values-888)). The note `varAllWide` is left for a custom value that is too long to carry, for a list that is
 known to be too long to send, and for an All of `.*` in a log query (above, "A kind that draws the answer").
-Constants stay. Text boxes, and more than 32 variables, are written into the queries.
+Constants stay. More than 32 variables are written into the queries.
+
+**Text boxes** (`texts.ts`, converter 17). The source writes the text into a query as it is, so in a pattern it is a pattern and elsewhere itself. A box is a
+[text variable](boards.md#text-variables-888) by its uses in all queries of the board, those of other variables too (`TextUse`, gathered as the texts are converted;
+`textKind` decides, and the board is converted again when it isn't what was assumed):
+
+| Every use | Then |
+|---|---|
+| in a pattern (`=~`, `!~`, `\|~`) | `text` with `pattern`, if the saved text is an expression of its own |
+| in a pattern with the format `regex`, which escapes the text; other uses may be bare comparisons | `text`, which is sent escaped in a pattern |
+| in a comparison (`=`, `!=`, `\|=`), or outside strings in PromQL and as a minimum step while the saved text is a number or a duration | `text` |
+| both, or a place that takes no value (a function's argument, a stage, a class, a range of a log query), or a saved text over 200 characters or with a control | the saved text is written in, `varText`, approximated |
+| one where the text wouldn't mean the same here (`textPlace`, below) | the same |
+
+The saved text is the default. The formats `pipe`, `glob` and `raw` write one text as it is, so they change nothing; any other is said (`format`).
+
+The source puts the text into the query before anything is read. Ours is one unit of the pattern, `(?:text)`, whatever is around it. The two differ, and the text is written in, when
+
+- a quantifier follows, also behind flags: `$q+` with `ab` repeats the `b` there and `ab` here;
+- the text stands in something that isn't at its end: a class, a count (`x{$q}`), an escape (`\\$q`, `\x$q`, `\p$q`, `\0$q`), `\Q…\E`, the head of a group (`(?$q:a)`), or beside a brace, where the server takes no value;
+- in a longer pattern, the saved text has alternatives or flags in no group (`x$q` with `a|b` is `xa|b` there), starts with a count, or ends in an open escape, count or brace;
+- it is escaped (`regex`) after a flag `i`, which a plain text doesn't follow, or in a comparison;
+- the saved text has the string's own quote, or in double quotes an escape that the string would read (`\\d`), or the string has a backslash of its own before it.
+
+What a variable written in beside it brings counts too. Whether a text box can stay is decided with the saved text: alternatives or flags that somebody types later into `x$q` are one unit, as in
+every text variable. `npm run text-import-fixtures -- --write` writes random patterns and texts that stayed variables to `wire/fixtures/plan/text-import.json`, and `TestImportTextPlaces` checks on
+lines of both expressions that the planned query finds what the source's does.
 
 ## Adding a rule
 

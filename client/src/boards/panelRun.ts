@@ -295,6 +295,7 @@ export type PanelState =
   | 'variableTooMany'
   /** Only a newer version of the page knows a referenced variable (board spec v40 on): no query. */
   | 'variableNewer'
+  | 'variablePattern'
   /** All of a referenced variable is its listed values, and there are none (#888 A3f): shown as "No data". */
   | 'variableEmpty'
   | 'notMetric'
@@ -1356,6 +1357,11 @@ function viewOf(
       return message(
         'variableNewer',
         tp('panel.variableNewer', { label: run.newerVariable ?? '' }),
+      );
+    case 'variablePattern':
+      return message(
+        'variablePattern',
+        tp('panel.variablePattern', { label: run.badPattern ?? '' }),
       );
     case 'variableEmpty':
       // The panel's own text for no value would hide the reason.

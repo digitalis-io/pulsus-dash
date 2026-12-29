@@ -102,6 +102,33 @@ describe('unit:board-variables-editor', () => {
     expect(m.onChange.mock.lastCall?.[0]).toEqual([{ ...rest, allMode: 'listed' }]);
   });
 
+  it('a text variable: its default, and whether it is a regular expression (#888)', async () => {
+    const m = mount([{ name: 'q', label: 'Search', kind: 'constant', values: ['x'] }]);
+    await m.user.click(m.trigger());
+    await m.user.click(within(m.dialog()).getByRole('button', { name: /Kind/ }));
+    await m.user.click(await screen.findByRole('option', { name: 'Text' }));
+    for (const name of ['Value', 'Values', 'All value', 'Values query'])
+      expect(within(m.dialog()).queryByRole('textbox', { name })).toBeNull();
+    expect(within(m.dialog()).getByText('(empty)')).toBeVisible();
+    await m.user.type(m.field('Default'), '$a(');
+    expect(within(m.dialog()).getByText('$a(')).toBeVisible();
+    expect(m.field('Default')).toBeValid();
+    await m.user.click(
+      within(m.dialog()).getByRole('checkbox', { name: 'The text is a regular expression' }),
+    );
+    expect(m.field('Default')).toBeInvalid();
+    expect(errorOf(m.field('Default'))).toContain('A ( or [ is not closed');
+    await m.user.type(m.field('Default'), '|b)');
+    expect(m.field('Default')).toBeValid();
+    await m.user.click(within(m.dialog()).getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(m.onChange).toHaveBeenCalledTimes(1);
+    });
+    expect(m.onChange.mock.lastCall?.[0]).toEqual([
+      { name: 'q', label: 'Search', kind: 'text', default: ['$$a(|b)'], pattern: true },
+    ]);
+  });
+
   it('defines the node query variable; Done hands it over and focus returns', async () => {
     const m = mount([]);
     expect(m.trigger()).toHaveTextContent('Variables');

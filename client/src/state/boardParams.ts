@@ -59,9 +59,9 @@ function codePoints(v: string): number {
   return Array.from(v).length;
 }
 
-function validValue(v: string): boolean {
+function validValue(v: string, empty = false): boolean {
   const n = codePoints(v);
-  return n >= 1 && n <= MAX_PARAM_VALUE;
+  return n >= (empty ? 0 : 1) && n <= MAX_PARAM_VALUE;
 }
 
 /** Stable sort by key, UTF-16 code units (as `readContextSearch` sorts `rest`). */
@@ -80,11 +80,13 @@ const NO_NAMES: ReadonlySet<string> = new Set();
 /**
  * The board's parameters. `defined` names the board's defined variables (spec v9, plan #289
  * §4.1): their values are read with the `$` escape and kept canonically encoded; any other
- * variable's values are read raw, as before.
+ * variable's values are read raw, as before. `texts` names those of them that are text variables
+ * (spec v46): `var-q=` is then the empty text, not no value.
  */
 export function readBoardParams(
   rest: readonly SearchParamPair[],
   defined: ReadonlySet<string> = NO_NAMES,
+  texts: ReadonlySet<string> = NO_NAMES,
 ): BoardParams {
   const vars = new Map<string, string[]>();
   const filters: BoardFilter[] = [];
@@ -94,7 +96,7 @@ export function readBoardParams(
     if (k.startsWith(VAR_PREFIX)) {
       const name = k.slice(VAR_PREFIX.length);
       if (!VARIABLE_NAME.test(name)) continue;
-      const value = defined.has(name) ? canonical(v) : validValue(v) ? v : null;
+      const value = defined.has(name) ? canonical(v, texts.has(name)) : validValue(v) ? v : null;
       if (value === null) continue;
       const list = vars.get(name);
       if (list === undefined) vars.set(name, [value]);
@@ -144,11 +146,11 @@ export function encodeValue(literal: string): string {
   return literal.startsWith('$') ? '$' + literal : literal;
 }
 
-/** The canonical address form of a defined variable's raw value, or null when it is not valid. */
-function canonical(raw: string): string | null {
+/** The canonical address form of a defined variable's raw value, or null when it is not valid. `empty`: '' is one. */
+function canonical(raw: string, empty: boolean): string | null {
   const d = decodeValue(raw);
   if ('all' in d) return ALL_TOKEN;
-  return validValue(d.value) ? encodeValue(d.value) : null;
+  return validValue(d.value, empty) ? encodeValue(d.value) : null;
 }
 
 /** `rest` with `values` (encoded) as the `var-<name>` pairs, in order; null removes them. */

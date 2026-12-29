@@ -37,9 +37,10 @@ import { stepsInForce } from '../vis/thresholds';
 import { closure, queryHash } from './links/hash';
 import type { AlertSeed } from './seed';
 import type { AlertRuleSpec } from './spec';
+import type { TypedText } from './typedText';
 
 /** Why Add alert is refused (§3.6 `alerts.panel.block.*`). */
-export type AddAlertBlock = 'unsaved' | 'logs' | 'variables' | 'tooMany' | 'noValues';
+export type AddAlertBlock = 'unsaved' | 'logs' | 'variables' | 'tooMany' | 'noValues' | 'pattern';
 
 /** A variable of the panel's queries whose All is its listed values (`listedAll.ts`, #888 A3f). */
 export interface ListedAll {
@@ -62,6 +63,8 @@ export interface PanelSource {
   readonly vars: ReadonlyMap<string, VarValue>;
   /** The variables whose All is its listed values; absent: none. */
   readonly listed?: readonly ListedAll[];
+  /** The texts that its queries use (`typedText.ts`), which the rule keeps; absent: none. */
+  readonly texts?: readonly TypedText[];
   /** The board's label filters. */
   readonly filters: readonly { readonly label: string; readonly value: string }[];
   /** The board is in Personal (#879): the rule takes the panel's queries and stands alone. */
@@ -97,7 +100,7 @@ export const MIN_PLAN_STEP_MS = 1000;
  * Why Add alert is refused for `panel`, or null: the panel differs from the saved board (`saved`
  * null), it is a log list, a variable of its queries is not ready, or one that its title shows still loads
  * (`states`): the rule keeps the title it is made with. A listed All that is too long for a rule is refused
- * where a use doesn't allow every value of the label, as the panel itself is.
+ * where a use doesn't allow every value of the label, as the panel itself is; so is a text that isn't sent.
  */
 export function addAlertBlock(
   panel: DataPanelSpec,
@@ -112,6 +115,7 @@ export function addAlertBlock(
   // A listed All without a value or too long, also behind a variable that waits for it; else wait.
   const missing = names.filter((n) => !vars.has(n)).map((n) => listedCause(n, states)?.why);
   if (missing.includes(undefined) || missing.includes('newer')) return 'variables';
+  if (missing.includes('pattern')) return 'pattern';
   const inTitle = referencedVariables(panel.title).map((n) => states.get(n));
   if (inTitle.some((s) => s?.kind === 'loading' && s.selection === undefined)) return 'variables';
   const refs = refRuns(panel, savedRunTexts(panel));

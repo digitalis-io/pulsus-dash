@@ -315,8 +315,9 @@ describe('variables with values of their own', () => {
       true,
     ]);
     expect(one('dflt', null, { current: { value: '' } }, 'textbox')).toMatchObject({
-      def: null,
-      codes: ['varText'],
+      def: { kind: 'text', default: ['dflt'] },
+      codes: [],
+      eq: 'l="$v"',
     });
     expect(
       one(

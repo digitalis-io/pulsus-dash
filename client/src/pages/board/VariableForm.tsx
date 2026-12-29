@@ -2,7 +2,8 @@
  * One variable's form in the Variables dialog (#300; SRF-017, T08-007, T08-008): a field per key
  * of board spec v9's variables. The fields a kind does not take are not rendered: a query
  * variable has a language and a values query, a custom one its values (one per line), a constant
- * its one value and none of the choice keys; Refresh is a query variable's only. Every change
+ * its one value and none of the choice keys, a text its default and whether it is a regular
+ * expression; Refresh is a query variable's only. Every change
  * goes to the dialog's list at once, and each field shows the first problem the client mirror of
  * the spec rules finds at it. The default is typed as literal values; the `$` escape is applied
  * when it is stored.
@@ -22,6 +23,7 @@ import {
   type VariableField,
 } from '../../boards/variableEditor';
 import { tp } from '../../boards/t';
+import { cleanText, patternProblem } from '../../boards/textValue';
 import { t } from '../../i18n/t';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
@@ -34,6 +36,7 @@ const KINDS: readonly SelectOption<VariableKind>[] = [
   { id: 'query', label: t('editor.query') },
   { id: 'custom', label: t('varEditor.kind.custom') },
   { id: 'constant', label: t('varEditor.kind.constant') },
+  { id: 'text', label: tp('varEditor.kind.text') },
 ];
 const LANGS: readonly SelectOption<QueryLang>[] = [
   { id: 'promql', label: t('editor.lang.promql') },
@@ -91,6 +94,51 @@ function LinesField({
   );
 }
 
+/** A text variable's own fields (board spec v46). */
+function TextFields({
+  variable: v,
+  text,
+  error,
+  onChange,
+  onDefault,
+}: {
+  variable: BoardVariable;
+  text: string;
+  error: string | null;
+  onChange: (next: BoardVariable) => void;
+  onDefault: (text: string) => void;
+}): ReactElement {
+  const pattern = v.pattern === true;
+  // The board can be saved with it: the field above the board says the same.
+  const problem = pattern ? patternProblem(text) : null;
+  return (
+    <>
+      <TextField
+        label={t('varEditor.default')}
+        value={text}
+        mono={pattern}
+        autoComplete="off"
+        spellCheck="false"
+        error={error ?? (problem === null ? null : tp(`variables.pattern.${problem}`))}
+        onChange={(s) => {
+          onDefault(cleanText(s));
+        }}
+      />
+      <Checkbox
+        isSelected={pattern}
+        onChange={(on) => {
+          onChange(withKey(v, 'pattern', on ? true : undefined));
+        }}
+      >
+        {tp('varEditor.pattern')}
+      </Checkbox>
+      <p className={cx(styles['hint'])}>
+        {tp(pattern ? 'varEditor.text.pattern' : 'varEditor.text.plain')}
+      </p>
+    </>
+  );
+}
+
 export interface VariableFormProps {
   readonly variable: BoardVariable;
   /** The first problem key of each field. */
@@ -111,6 +159,7 @@ export function VariableForm({
     return key === undefined ? null : fieldMessage(key);
   };
   const constant = v.kind === 'constant';
+  const typed = v.kind === 'text';
   const dflt = decodeDefault(v);
   const setDefault = (values: readonly string[]): void => {
     onChange(withKey(v, 'default', encodeDefault({ all: false, values })));
@@ -197,7 +246,18 @@ export function VariableForm({
           }}
         />
       )}
-      {!constant && (
+      {typed && (
+        <TextFields
+          variable={v}
+          text={dflt.values[0] ?? ''}
+          error={err('default')}
+          onChange={onChange}
+          onDefault={(x) => {
+            setDefault(x === '' ? [] : [x]);
+          }}
+        />
+      )}
+      {!constant && !typed && (
         <>
           <div className={cx(styles['checks'])}>
             <Checkbox

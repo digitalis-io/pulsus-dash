@@ -281,3 +281,31 @@ describe('board params: multi-value variables', () => {
     );
   });
 });
+
+// unit:text-variable (#888; SRF-017): `var-q=` is the empty text of a text variable, and of nothing else.
+describe('board params: text variables', () => {
+  const defined = new Set(['q', 'n']);
+  const texts = new Set(['q']);
+  const read = (...pairs: [string, string][]) => readBoardParams(pairs, defined, texts).vars;
+
+  it('an empty text in the address', () => {
+    expect(read(['var-q', '']).get('q')).toEqual(['']);
+    expect(read(['var-n', '']).has('n')).toBe(false);
+    expect(read(['var-other', '']).has('other')).toBe(false);
+    expect(read().has('q')).toBe(false);
+  });
+
+  it('is written, and survives the address', () => {
+    const rest = withVarValues([], 'q', ['']);
+    expect(rest).toEqual([['var-q', '']]);
+    const search = contextSearchString(DEFAULT_CONTEXT, rest);
+    expect(search).toMatch(/[?&]var-q=(&|$)/);
+    const back = [...new URLSearchParams(search)].filter(([k]) => k.startsWith('var-'));
+    expect(read(...back).get('q')).toEqual(['']);
+  });
+
+  it('200 code points, counted without the $ that is doubled', () => {
+    expect(read(['var-q', encodeValue(`$${'x'.repeat(199)}`)]).get('q')).toHaveLength(1);
+    expect(read(['var-q', 'x'.repeat(201)]).has('q')).toBe(false);
+  });
+});

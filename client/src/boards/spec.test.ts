@@ -2739,3 +2739,35 @@ describe('unit:board-spec-colour-by-value (TS)', () => {
     }
   });
 });
+
+// unit:board-spec-text-variable (T11-016, SRF-017): board spec v46, the text version.
+describe('unit:board-spec-text-variable (TS)', () => {
+  it("the v46 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v46-text-variable.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (textvariable_test.go v46CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '919396f327cf971a1dcac0174bddefc7746194ca385fea7a2c3365149a0adb09',
+    );
+    expect(checkBoardSpec(fixture('v45-colour-by-value.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('text rows match the server', () => {
+    const rows = cases.filter((c) => c.name.startsWith('text-'));
+    expect(rows).toHaveLength(13);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+    }
+  });
+
+  it('200 code points are counted without the doubled $', () => {
+    for (const d of [`$$${'x'.repeat(199)}`, 'é'.repeat(200), '$$__all', ' ']) {
+      const v = { name: 'q', label: '', kind: 'text' as const, default: [d] };
+      expect(checkBoardSpec({ title: 'B', variables: [v], panels: [], sections: [] })).toEqual([]);
+    }
+  });
+});

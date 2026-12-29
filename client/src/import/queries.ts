@@ -19,6 +19,7 @@ import {
   type Ref,
 } from './refs';
 import { quoteRegex } from './regex';
+import { sourceText, textPlace, type TextUse } from './texts';
 
 /** What became of a source variable, as a query text needs to know it. */
 export interface VarPlan {
@@ -43,6 +44,10 @@ export interface VarPlan {
   readonly label?: string;
   /** Writing the value in loses nothing: a constant. */
   readonly fixed: boolean;
+  /** It was a text box, and is a text variable of this kind: how it is used decides (`texts.ts`). */
+  readonly typed?: 'plain' | 'pattern';
+  /** It is a text box whose text is written in. */
+  readonly box?: true;
   /** What a title says instead of `value`, which can be a pattern or the first of several. */
   readonly said?: string;
 }
@@ -56,35 +61,48 @@ export interface ConvertedText {
   readonly missing: string | null;
   /** The source variables it uses. */
   readonly uses: readonly string[];
+  /** Where it uses those that are text variables. */
+  readonly typed: readonly TextUse[];
 }
 
 const MACROS = new Set(['__interval', '__rate_interval', '__range', '__range_s', '__range_ms']);
-/** Formats that write a value as it stands in a matcher. */
+/** Formats that write a value as it stands in a matcher; `regex` does for a picked value, and escapes a text box. */
 const PLAIN_FORMATS = new Set(['', 'regex', 'pipe', 'raw', 'glob']);
-const LONG_FORM =
-  /\$\{([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z_][A-Za-z0-9_.]*))?(?::([a-z]+(?::[^{}]*)?))?\}/g;
-const SQUARE_FORM = /\[\[([A-Za-z_][A-Za-z0-9_]*)(?::([a-z]+))?\]\]/g;
+/** `[[name:format]]` and `${name.field:format}`. */
+const FORMS =
+  /\[\[([A-Za-z_][A-Za-z0-9_]*)(?::([a-z]+))?\]\]|\$\{([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z_][A-Za-z0-9_.]*))?(?::([a-z]+(?::[^{}]*)?))?\}/g;
 
 /** Every way to write a reference as `${name}`, and the formats that do more than write the value. */
 export function oneForm(
   text: string,
   known: (name: string) => boolean,
-): { text: string; formats: string[] } {
-  const formats: string[] = [];
-  const as = (whole: string, name: string, format: string | undefined): string => {
-    if (!PLAIN_FORMATS.has(format ?? '')) formats.push(`${name}:${format ?? ''}`);
-    return whole === `\${${name}}` ? whole : `\${${name}}`;
-  };
-  return {
-    text: text
-      .replace(SQUARE_FORM, (w, name: string, f?: string) => (known(name) ? as(w, name, f) : w))
-      .replace(LONG_FORM, (w, name: string, field?: string, f?: string) => {
-        // The text of a value is another one than the value.
-        if (field !== undefined && field !== 'value') formats.push(`${name}.${field}`);
-        return as(w, name, f);
-      }),
-    formats,
-  };
+): {
+  readonly text: string;
+  readonly formats: readonly string[];
+  /** Where in `text` the references are that the source escapes for a regular expression. */
+  readonly escaped: ReadonlySet<number>;
+} {
+  // Those in square brackets first, as they are noted.
+  const square: string[] = [];
+  const long: string[] = [];
+  const escaped = new Set<number>();
+  let out = '';
+  let from = 0;
+  for (const m of text.matchAll(FORMS)) {
+    const name = m[1] ?? m[3] ?? '';
+    // Brackets are only a reference where there is such a variable.
+    if (m[1] !== undefined && !known(name)) continue;
+    const formats = m[1] === undefined ? long : square;
+    const [field, format = ''] = [m[4], m[2] ?? m[5]];
+    // The text of a value is another one than the value.
+    if (field !== undefined && field !== 'value') formats.push(`${name}.${field}`);
+    if (!PLAIN_FORMATS.has(format)) formats.push(`${name}:${format}`);
+    out += text.slice(from, m.index);
+    if (format === 'regex') escaped.add(out.length);
+    out += `\${${name}}`;
+    from = m.index + m[0].length;
+  }
+  return { text: out + text.slice(from), formats: [...square, ...long], escaped };
 }
 
 /** A duration in ms, `1m30s`, or a number of seconds; null for anything else. */
@@ -196,14 +214,17 @@ class Writer {
   readonly edits: Edit[] = [];
   readonly notes: Note[] = [];
   readonly uses = new Set<string>();
+  readonly typed: TextUse[] = [];
   missing: string | null = null;
 
   private readonly s: string;
   private readonly plans: VarPlans;
   private readonly at: string;
+  private readonly escaped: ReadonlySet<number>;
 
-  constructor(s: string, plans: VarPlans, at: string) {
+  constructor(s: string, escaped: ReadonlySet<number>, plans: VarPlans, at: string) {
     this.s = s;
+    this.escaped = escaped;
     this.plans = plans;
     this.at = at;
   }
@@ -228,6 +249,8 @@ class Writer {
     }
     this.uses.add(r.name);
     const keep = v.as === 'variable' && v.bare && !v.several && lang === 'promql';
+    if (v.typed !== undefined)
+      this.typed.push({ name: r.name, place: lang === 'promql' ? 'top' : 'other' });
     const text = keep
       ? refText(this.s.slice(r.from), v.name, this.s.charAt(r.to))
       : this.value(r.name, v, false);
@@ -295,6 +318,8 @@ class Writer {
     const end = q.to - (this.s[q.to - 1] === q.quote && q.to - 1 > q.from ? 1 : 0);
     let from = q.from + 1;
     let before = '';
+    /** The text boxes that stay a reference, each with its piece and what is before it. */
+    const boxes: { name: string; value: string; regex: boolean; at: number; before: string }[] = [];
     const own = (to: number): boolean => {
       if (to === from) return true;
       const s = unquote(this.s.slice(from, to), q.quote);
@@ -321,17 +346,31 @@ class Writer {
         matcher &&
         !(regex && q.place === 're' && closedToValues(before))
       ) {
+        if (v.typed !== undefined) {
+          const regex = this.escaped.has(r.from);
+          boxes.push({ name: r.name, value: v.value ?? '', regex, at: out.length, before });
+        }
         out.push({ kind: 'ref', s: v.name });
         before += 'x';
       } else {
-        const value = this.value(r.name, v, true);
+        if (v.typed !== undefined) this.typed.push({ name: r.name, place: 'other' });
+        const value1 = this.value(r.name, v, true);
+        const value =
+          v.box === true ? sourceText(value1, q.quote, this.escaped.has(r.from)) : value1;
         // In a matcher's own regular expression the source writes a value as it is.
         const s = regex && q.place === 'eq' ? quoteRegex(value) : value;
         out.push({ kind: 'value', s });
         before += s;
       }
     }
-    return own(end) ? out : this.unreadable(known);
+    if (!own(end)) return this.unreadable(known);
+    for (const b of boxes) {
+      const rest = out.slice(b.at + 1).map((p) => (p.kind === 'ref' ? 'x' : p.s));
+      const place = q.place === 're' ? ('re' as const) : ('eq' as const);
+      const at = { quote: q.quote, place, before: b.before, after: rest.join(''), regex: b.regex };
+      this.typed.push({ name: b.name, place: textPlace(b.value, at) });
+    }
+    return out;
   }
 
   /** A string with an escape that isn't one: it stays, and the variables in it are said to be unsafe. */
@@ -341,24 +380,73 @@ class Writer {
   }
 }
 
+/** A log query without its comments, which the server refuses there (T09-002). */
+function withoutComments(one: ReturnType<typeof oneForm>, lang: QueryLang): typeof one {
+  const comments = lang === 'logql' ? scan(one.text, lang).comments : [];
+  if (comments.length === 0) return one;
+  const cut = (i: number): number =>
+    comments.reduce((n, [from, to]) => (to <= i ? n + to - from : n), 0);
+  return {
+    ...one,
+    text: apply(
+      one.text,
+      comments.map(([from, to]) => ({ from, to, text: '' })),
+    ),
+    escaped: new Set(
+      [...one.escaped]
+        .filter((i) => !comments.some(([from, to]) => from <= i && i < to))
+        .map((i) => i - cut(i)),
+    ),
+  };
+}
+
+/**
+ * The text boxes after a backslash of a string's own, `"\\$q"`: the source writes them in as anywhere, and here the string
+ * would have a `$` that is none.
+ */
+function slashedBoxes(
+  s: string,
+  lang: QueryLang,
+  plans: VarPlans,
+): { readonly name: string; readonly from: number; readonly to: number }[] {
+  const out: { name: string; from: number; to: number }[] = [];
+  for (const q of scan(s, lang).strings) {
+    if (q.quote === '`') continue;
+    for (let i = q.from + 1; i < q.to; i++) {
+      if (s[i] !== '\\') continue;
+      const r = s[++i] === '$' ? referenceAt(s, i) : null;
+      const v = r === null ? undefined : plans.get(r.name);
+      if (r !== null && (v?.typed !== undefined || v?.box === true))
+        out.push({ name: r.name, from: i, to: r.to });
+    }
+  }
+  return out;
+}
+
 /** `text` with its variables as the board has them; nothing else of it changes. */
 export function convertRefs(
   text: string,
   lang: QueryLang,
   plans: VarPlans,
   at: string,
+  /** What a text box held is in the text already, and isn't read for references to write in. */
+  filled = false,
 ): ConvertedText {
-  const one = oneForm(text, (n) => plans.has(n));
+  const one = withoutComments(
+    oneForm(text, (n) => plans.has(n)),
+    lang,
+  );
   const notes: Note[] = one.formats.map((f) => note('format', at, { format: f }));
-  if (lang === 'logql') {
-    // The server refuses a comment in a log query (T09-002).
-    one.text = apply(
-      one.text,
-      scan(one.text, lang).comments.map(([from, to]) => ({ from, to, text: '' })),
-    );
+  const slashed = filled ? [] : slashedBoxes(one.text, lang, plans);
+  if (slashed.length > 0 && slashed.every((r) => plans.get(r.name)?.box === true)) {
+    // The whole text again: what is written in can end the string, or be an escape of it.
+    const edits = slashed.map((r) => ({ ...r, text: plans.get(r.name)?.value ?? '' }));
+    const got = convertRefs(apply(one.text, edits), lang, plans, at, true);
+    const uses = [...new Set([...got.uses, ...slashed.map((r) => r.name)])];
+    return { ...got, notes: [...notes, ...got.notes], uses };
   }
   const s = scan(one.text, lang);
-  const w = new Writer(one.text, plans, at);
+  const w = new Writer(one.text, one.escaped, plans, at);
   for (const r of s.refs) {
     if (r.place === 'comment') w.comment(r);
     else if (r.name.startsWith('__') && !plans.has(r.name)) {
@@ -370,7 +458,8 @@ export function convertRefs(
     text: apply(one.text, w.edits),
     notes: [...notes, ...w.notes],
     missing: w.missing,
-    uses: [...w.uses],
+    uses: [...new Set([...w.uses, ...slashed.map((r) => r.name)])],
+    typed: [...w.typed, ...slashed.map((r) => ({ name: r.name, place: 'other' as const }))],
   };
 }
 

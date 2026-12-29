@@ -57,7 +57,11 @@ export async function variablesEditor(s: Script, url: string): Promise<void> {
   await end('textbox "Values"');
   await pick('button "Custom Kind"', 2);
   await end('textbox "Value"');
-  await pick('button "Constant Kind"', 0);
+  // A text variable's default, and whether it is a regular expression.
+  await pick('button "Constant Kind"', 3);
+  await end('textbox "Default"');
+  await s.on('checkbox "The text is a regular expression"', 'Space');
+  await pick('button "Text Kind"', 0);
   // A copy, its row, both moves, and Delete (the copy goes; var1 stays selected).
   await s.on('button "Duplicate"');
   await expect(dialog.getByRole('button', { name: 'var1_copy $var1_copy' })).toBeVisible();

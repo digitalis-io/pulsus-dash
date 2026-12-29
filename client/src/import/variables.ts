@@ -4,6 +4,7 @@
  * in as an argument. Variables chain, so the questions of one round can depend on the answers of the one before.
  */
 import type { BoardVariable, QueryLang, VariableSort, VarValue } from '../api/types';
+import { textValue } from '../boards/textValue';
 import { parseVariableQuery } from '../boards/variableQuery';
 import { VARIABLE_NAME } from '../boards/variableRefs';
 import { capture, compileCapture } from '../vis/regexVm';
@@ -16,6 +17,7 @@ import { scrubAll, scrubQuery } from './links';
 import { anchored, portable, quoteRegex, unwrap } from './regex';
 import { note, type Note, type NoteCode } from './report';
 import { runsHere, sourceLang, sourceType, typeName, type SourceTypes } from './sources';
+import { BARE, holdsText, type TextUse } from './texts';
 
 /** A question to the server: the values of `label_values(…)`, over the board's own time. */
 export interface VariableQuestion {
@@ -35,6 +37,8 @@ export interface PlannedVariable {
   readonly notes: readonly Note[];
   /** The source variables its query uses. */
   readonly uses: readonly string[];
+  /** Where it uses those that are text variables. */
+  readonly typed: readonly TextUse[];
 }
 
 export interface VariablePlan {
@@ -47,9 +51,10 @@ export interface VariablePlan {
 
 /**
  * What the board's conversion decided for a variable: written in as its value, given up, or, for a log query that
- * nothing else narrows, an All that needs the label.
+ * nothing else narrows, an All that needs the label; for a text box, what it is (`textKind`).
  */
-export type Forced = ReadonlyMap<string, 'text' | 'open' | 'label'>;
+export type Force = 'text' | 'open' | 'label' | 'plain' | 'pattern';
+export type Forced = ReadonlyMap<string, Force>;
 
 const ALL = '$__all';
 const MAX_VALUES = 200;
@@ -59,8 +64,6 @@ const MAX_RUNES = 200;
 const MAX_ALL_BYTES = 4096;
 /** What a request can hold of a listed All (`fitsSelection` of `boards/resolveVariables.ts`, which has texts of its own). */
 const MAX_LIST_BYTES = 65_536;
-/** Numbers and durations: what the server writes outside strings. */
-const BARE = /^(0[xX][0-9a-fA-F]+|(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|(\d+(ms|[smhdwy]))+)$/;
 /** Characters that make a text more than itself in a regular expression; a dot alone hardly does. */
 const REGEX_CHARS = /[\\*+?()|[\]{}^$]/;
 
@@ -211,9 +214,13 @@ class Planner {
   private readonly answers: Answers;
   private readonly forced: Forced;
 
-  constructor(answers: Answers, forced: Forced) {
+  /** The text boxes that another variable's query uses in a pattern. */
+  private readonly inPattern: ReadonlySet<string>;
+
+  constructor(answers: Answers, forced: Forced, inPattern: ReadonlySet<string>) {
     this.answers = answers;
     this.forced = forced;
+    this.inPattern = inPattern;
   }
 
   private name(source: string, notes: Note[], at: string): string {
@@ -245,10 +252,14 @@ class Planner {
       raw = { ...raw, query: asks?.text ?? '', definition: '', lang };
     }
     const type = text(raw, 'type');
-    const done = (def: BoardVariable | null, uses: readonly string[] = []): void => {
-      this.variables.push({ source: name, at, def, notes, uses });
+    const done = (
+      def: BoardVariable | null,
+      uses: readonly string[] = [],
+      typed: readonly TextUse[] = [],
+    ): void => {
+      this.variables.push({ source: name, at, def, notes, uses, typed });
     };
-    const asText = (value: string | null, fixed: boolean, said?: string): void => {
+    const asText = (value: string | null, fixed: boolean, said?: string, box?: true): void => {
       this.plans.set(name, {
         as: 'text',
         name,
@@ -257,6 +268,7 @@ class Planner {
         bare: false,
         empty: false,
         fixed,
+        ...(box === undefined ? {} : { box }),
         ...(said === undefined ? {} : { said }),
       });
       done(null);
@@ -298,8 +310,31 @@ class Planner {
         return;
       case 'textbox': {
         const value = cur.values[0] ?? text(raw, 'query');
-        say('varText', { value });
-        asText(value, false);
+        const force = this.forced.get(name) ?? (this.inPattern.has(name) ? 'pattern' : 'plain');
+        if ((force !== 'plain' && force !== 'pattern') || !holdsText(value)) {
+          say('varText', { value });
+          asText(value, false, undefined, true);
+          return;
+        }
+        const ours = this.name(name, notes, at);
+        if (number(raw, 'hide') === 2) say('varHidden');
+        this.plans.set(name, {
+          as: 'variable',
+          name: ours,
+          value,
+          several: false,
+          bare: BARE.test(value),
+          empty: false,
+          fixed: false,
+          typed: force,
+        });
+        done({
+          name: ours,
+          label: this.label(raw, name),
+          kind: 'text',
+          ...(value === '' ? {} : { default: [encoded(value)] }),
+          ...(force === 'pattern' ? { pattern: true } : {}),
+        });
         return;
       }
     }
@@ -529,6 +564,7 @@ class Planner {
           refresh: refreshOf(raw),
         },
         got.uses,
+        got.typed,
       );
       return;
     }
@@ -544,6 +580,7 @@ class Planner {
       taken === null ? null : firstOf(taken, raw),
       to,
       got.uses,
+      got.typed,
     );
   }
 
@@ -603,6 +640,7 @@ class Planner {
       filter: null,
       part: null,
       uses: [],
+      typed: [],
       notes,
     };
     const source = queryOf(raw, lang);
@@ -667,6 +705,7 @@ class Planner {
       filter: pattern,
       part,
       uses: got.uses,
+      typed: got.typed,
       notes,
     };
   }
@@ -696,6 +735,8 @@ class Planner {
     const p = this.variables.find((v) => v.source === source);
     const plan = this.plans.get(source);
     if (p?.def == null || plan?.as !== 'variable') return null;
+    if (plan.typed !== undefined)
+      return { value: textValue(plan.value ?? '', plan.typed === 'pattern') };
     const d = p.def.default ?? [];
     if (d.includes(ALL)) {
       if (p.def.allMode !== 'listed') return { value: { all: p.def.allValue ?? '.*' } };
@@ -721,6 +762,7 @@ class Planner {
     first: string | null,
     to: Ways,
     uses: readonly string[],
+    typed: readonly TextUse[] = [],
   ): void {
     const { cur, multi, all } = chosen;
     const ours = this.name(name, notes, at);
@@ -774,7 +816,7 @@ class Planner {
       ...(chosenAll || some.length > 0 ? { said: saidOf(chosenAll, some) } : {}),
       ...(chosenAll && EMPTY_TOO.test(allValue ?? '-') ? { wide: true } : {}),
     });
-    to.done(def, uses);
+    to.done(def, uses, typed);
   }
 }
 
@@ -790,6 +832,7 @@ interface Selector {
   readonly filter: string | null;
   readonly part: ((v: string) => string | null) | null;
   readonly uses: readonly string[];
+  readonly typed: readonly TextUse[];
   readonly notes: Note[];
 }
 type Body =
@@ -802,22 +845,32 @@ type Body =
 interface Ways {
   readonly asText: (value: string | null, fixed: boolean, said?: string) => void;
   readonly open: () => void;
-  readonly done: (def: BoardVariable | null, uses?: readonly string[]) => void;
+  readonly done: (
+    def: BoardVariable | null,
+    uses?: readonly string[],
+    typed?: readonly TextUse[],
+  ) => void;
   readonly say: (code: NoteCode, args?: Record<string, string | number>) => void;
 }
 
 const refreshOf = (raw: Rec): 'load' | 'timeChange' =>
   number(raw, 'refresh') === 2 ? 'timeChange' : 'load';
 
-/** The variables that a variable's own query names, of `names`. */
-function dependsOn(raw: Rec, names: ReadonlySet<string>): string[] {
+/** The references of a variable's own query to `names`, and whether one is a pattern there. */
+function ownRefs(
+  raw: Rec,
+  names: ReadonlySet<string>,
+): readonly { readonly name: string; readonly pattern: boolean }[] {
   if (text(raw, 'type') !== 'query') return [];
   const q = own(raw, 'query');
   const s =
     typeof q === 'string' ? q : [text(q, 'query'), text(q, 'stream'), text(q, 'label')].join(' ');
-  return scan(oneForm(s, (n) => names.has(n)).text, 'promql')
-    .refs.map((r) => r.name)
-    .filter((n) => names.has(n));
+  const one = oneForm(s, (n) => names.has(n));
+  return scan(one.text, 'promql').refs.flatMap((r) =>
+    names.has(r.name)
+      ? [{ name: r.name, pattern: r.place === 're' && !one.escaped.has(r.from) }]
+      : [],
+  );
 }
 
 interface Ordered {
@@ -838,7 +891,9 @@ function inOrder(vs: readonly SourceVariable[]): readonly Ordered[] {
     if (name !== '' && !named.has(name)) named.set(name, v);
   }
   const names = new Set(named.keys());
-  const left = new Map([...named].map(([name, v]) => [name, { v, uses: dependsOn(v.raw, names) }]));
+  const left = new Map(
+    [...named].map(([name, v]) => [name, { v, uses: ownRefs(v.raw, names).map((r) => r.name) }]),
+  );
   const out: Ordered[] = [];
   while (left.size > 0) {
     const free = [...left].find(([name, x]) => x.uses.every((d) => d === name || !left.has(d)));
@@ -858,7 +913,11 @@ export function planVariables(
   answers: Answers,
   forced: Forced,
 ): VariablePlan {
-  const p = new Planner(answers, forced);
+  const boxes = new Set(
+    vs.filter((v) => text(v.raw, 'type') === 'textbox').map((v) => text(v.raw, 'name')),
+  );
+  const inPattern = vs.flatMap((v) => ownRefs(v.raw, boxes)).filter((r) => r.pattern);
+  const p = new Planner(answers, forced, new Set(inPattern.map((r) => r.name)));
   for (const { v, name, cyclic } of inOrder(vs)) p.add(v, name, cyclic);
   return { plans: p.plans, variables: p.variables, questions: p.questions, sources: p.sources };
 }
