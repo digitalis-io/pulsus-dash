@@ -220,7 +220,7 @@ A series' usual colour depends only on its own labels and key:
 
 **In one chart** the series are told apart ([ADR-0095](../../designs/adr/0095-the-series-of-one-chart-are-told-apart.md)). `settleColours`
 (`vis/settleColours.ts`) gives each series of a chart its colour: chosen ones and levels stay; of the others, in key order, as many as the colours left can tell
-apart keep their usual one where it is free and else take the next free one; any beyond them have their usual one. It reads keys and labels alone, so a value, a state,
+apart keep their usual one where it is free and else take the next free one; any beyond them have their usual one. Two frames of one key are one series. It reads keys and labels alone, so a value, a state,
 the order of the answer, the legend and the view change nothing.
 
 | Where | How it gets there |

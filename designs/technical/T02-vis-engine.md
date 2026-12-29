@@ -270,7 +270,8 @@ gives a series ([T28](T28-field-configuration-and-import.md) T28-004) goes befor
 most eight. The chosen colours and the levels' never move, and two series may share those. Every other series keeps its usual colour where that is free, and else takes
 the next free one after it, asked in key order. The colours MUST depend only on which series the chart has: not on their values, states, rank or order in the
 answer, nor on the legend, an isolated or hovered series, the panel's size, or 2D and 3D. A comparison layer has its series' colour. Past eight, the first
-by key that the colours left can tell apart are, and the others have their usual colour.
+by key that the colours left can tell apart are, and the others have their usual colour. Two frames of one key are one series. When a refresh brings another set of
+series, their colours MUST NOT show before their data.
 
 #### T02-006 — Canvas text uses the DOM's fonts
 **MUST** — M8 MUST render from MSDF atlases built from the same self-hosted Inter (UI, tabular

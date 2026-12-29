@@ -22,9 +22,13 @@ parts apart already (T22-004); nothing else did.
 3. **The client settles, the seam carries it.** A line has it in `SeriesStyle.colour`, bars over time in `colours`, the other kinds on their marks. The
    engine doesn't change. Only what differs from the usual colour is written, by key in order.
 4. **The time shown decides for a store-backed line.** A series that only the span held around it has goes round the colours of those shown.
-5. **A stat settles within its five calm colours,** after its plan, since the title takes part. A level has no colour of its own there.
+5. **A stat settles within its five calm colours,** after its plan, since the title takes part, so up to five tiles are told apart. A level has no colour of its own there.
 6. **Never stored.** The picker reads the field configuration, so a settled colour is Automatic.
-7. **An import does the same for the colours of a file** that are one of ours (T28-009), but never lets a trouble read as less.
+7. **An import does the same for the colours of a file** that are one of ours (T28-009), but never lets a trouble read as less, nor a harmless
+   colour as trouble. The worst in the source keeps a colour of ours that reads as trouble, else the first in the file; so a yellow gives way to an orange, and it never becomes coral.
+   Where that leaves no colour free, they share one.
+8. **Colours go with their data.** While a refresh's answer waits for the board's others, a spec that differs only in what it says of single series waits with it. A
+   spec that only moves colours is no change of the layout, so the hover stays.
 
 ## Consequences
 

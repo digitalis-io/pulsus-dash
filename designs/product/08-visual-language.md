@@ -85,12 +85,12 @@ MUST be chosen by a stable hash of its identity, except that a series carrying a
 (`level`, then `detected_level`) whose value is in Table 8-1a takes that row's colour, so the levels
 of a log volume chart are always distinct and the same level has the same colour in every chart.
 Otherwise the same pod has the same colour on every chart, but where another series of that chart has it: no two series of one chart MUST look alike by accident while
-there are at most eight, and the one that clashes takes the next free colour. A person MAY give a series another of the eight in one panel; that goes
+there are at most eight (five tiles of a stat, which has the five calm colours alone), and the one that clashes takes the next free colour. A person MAY give a series another of the eight in one panel; that goes
 before its level and its hash there, and every other panel keeps the series' own.
 
 *Acceptance:* The palette validator reports all eight hues within ±3 L* of each other and pairwise
 distinguishable under deuteranopia, protanopia and tritanopia simulation; the same pod series has
-the same colour in two different charts and after reload, unless a person chose one of them in its panel or another series there has it; up to eight series of a chart have as many colours; an `error` series has `series-6` in a
+the same colour in two different charts and after reload, unless a person chose one of them in its panel or another series there has it; up to eight series of a chart, and up to five tiles of a stat, have as many colours; an `error` series has `series-6` in a
 stacked volume chart, in the same chart with the levels reordered or reduced, and in a line chart.
 
 **Table 8-1a — Series colours of log levels** (label value, case-insensitive).

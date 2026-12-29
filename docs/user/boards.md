@@ -1431,7 +1431,7 @@ The other visualisations have no Overrides section, and the server refuses a boa
 
 ### A colour of its own
 
-Every series gets one of eight colours by itself, mostly the same on every board. In one chart no two series look alike while there are at most eight: where two would
+Every series gets one of eight colours by itself, mostly the same on every board. In one chart no two series look alike while there are at most eight (five tiles on a **Stat**, which has fewer colours): where two would
 have the same colour, one of them takes the next free one. Which one depends only on the series that the chart has, so everybody sees the same colours, also after a
 refresh or a reload, and sorting the legend, showing one series alone or going to 3D changes none. A colour can change when a series that clashes with it comes or goes, for example as you
 zoom to a time when fewer series were there. Log levels keep their colours, and with more than eight series colours repeat.
