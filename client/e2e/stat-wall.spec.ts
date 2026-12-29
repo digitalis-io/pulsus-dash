@@ -23,7 +23,7 @@ const PANELS: readonly PanelInput[] = [
     id: 'p-1',
     title: 'Status',
     text: 'up',
-    grid: [0, 0, 2, 3],
+    grid: [0, 0, 2, 2],
     vis: {
       kind: 'stat',
       legendFormat: '{{service}}',
@@ -34,7 +34,7 @@ const PANELS: readonly PanelInput[] = [
     id: 'p-2',
     title: 'Expiry',
     text: 'days',
-    grid: [2, 0, 5, 3],
+    grid: [2, 0, 5, 2],
     vis: {
       kind: 'stat',
       legendFormat: '{{service}}',
@@ -45,7 +45,7 @@ const PANELS: readonly PanelInput[] = [
     id: 'p-3',
     title: 'Many',
     text: 'many',
-    grid: [7, 0, 2, 3],
+    grid: [7, 0, 2, 2],
     vis: {
       kind: 'stat',
       legendFormat: '{{service}}',

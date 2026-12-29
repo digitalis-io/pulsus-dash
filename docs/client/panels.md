@@ -777,8 +777,9 @@ answer always draws. The canvas and the buttons over it both call it.
 | Value alone | 18 px high; the widest value and 3 px a side, at least 36 px in all | the value; beside its name where both fit whole |
 | Wall | any | a cell of one size for each series, 8 px off the panel's sides and foot |
 
-- **Columns.** A step keeps the orientation's or ⌈√n⌉ columns if they have room. Else it takes those with the largest values: eight series
-  at 500 × 57 px are one row, or two if their values are long. `horizontal` and `vertical` go before the names, not before the values.
+- **Columns.** A step keeps the orientation's or ⌈√n⌉ columns if they have room. Else it takes those with the largest values. A frame under 90 px high is
+  one row if the values have room in it: eight series at 500 × 57 px are, or two rows if their values are long. `horizontal` and `vertical` go before the names, not before the values.
+- **Problems keep their value.** In a grid with states every tile first asks for 13 px more, a glyph's room, whether it is a problem or not.
 - **The wall.** The cells are as large as their smaller side can be, 2 px apart from 10 px on, 1 px from 3 px on, else side by side. A cell has
   its tile's colour under `background`, in `none` too for a problem. A problem has its glyph from 11 px on, and a dot from 4 px on. Forced colours ink the
   problems' cells and outline the others. Hovering, focusing and clicking a cell is as on a tile; its button takes half of the gaps around it.

@@ -88,6 +88,8 @@ const VALUE_H = MIN_VALUE_PX + 2 * LOW_PAD;
 /** The least widths: six letters of a name, and three digits after a glyph. */
 const NAME_W = 40;
 const VALUE_W = 36;
+/** A problem's glyph before its value, with a thin space. */
+const GLYPH_W = 13;
 /** The room between a wall and the frame's edges: at the sides and the foot, and under the panel's header. */
 const WALL_PAD = space['2'];
 const WALL_TOP = space['1'];
@@ -137,7 +139,8 @@ function needed(spec: StatSpec, tiles: readonly StatTile[]): number {
     const mapped = mappedText(x.value, formatOf(spec.fieldFormat, x.key, spec.unit)) !== null;
     const text = smallValueText(spec, x.key, x.value);
     const own = textWidth(mapped ? text : text.replace(/\d*\.\d+/, (f) => f.padEnd(4, '8')));
-    w = Math.max(w, mapped ? Math.min(NAME_W, own) : own);
+    // A mapping's text keeps a name's distance from the edges, in a low tile too.
+    w = Math.max(w, mapped ? Math.min(NAME_W, own) + 2 * (TILE_PAD - LOW_PAD) : own);
   }
   return w;
 }
@@ -149,22 +152,25 @@ function tileSize(n: number, cols: number, w: number, h: number): { w: number; h
   return { w: of(w, cols), h: of(h, Math.ceil(n / cols)) };
 }
 
-/** The columns with which the values are largest among those whose tiles are at least `minW` × `minH`; null: none. */
-function bestColumns(
-  n: number,
-  w: number,
-  h: number,
-  least: { readonly w: number; readonly h: number },
-  room: { readonly text: number; readonly padX: number; readonly padY: number },
-): number | null {
+/** The least size of a step's tiles, and what its value has of them: its width at `MIN_VALUE_PX`, and what is beside it. */
+interface Least {
+  readonly w: number;
+  readonly h: number;
+  readonly text: number;
+  readonly padX: number;
+  readonly padY: number;
+}
+
+/** The columns with which the values are largest among those whose tiles are at least `least`; null: none. */
+function bestColumns(n: number, w: number, h: number, least: Least): number | null {
   let best: number | null = null;
   let most = 0;
   for (let cols = 1; cols <= n; cols++) {
     const s = tileSize(n, cols, w, h);
     if (s.w < least.w || s.h < least.h) continue;
     const px = Math.min(
-      (s.h - room.padY) / font.lineHeight.tight,
-      (MIN_VALUE_PX * (s.w - room.padX)) / Math.max(1, room.text),
+      (s.h - least.padY) / font.lineHeight.tight,
+      (MIN_VALUE_PX * (s.w - least.padX)) / Math.max(1, least.text),
     );
     if (px > most) {
       most = px;
@@ -223,9 +229,11 @@ function wall(n: number, w: number, h: number): StatLayout {
 }
 
 /**
- * Where the tiles of a stat are drawn (T22-004, ADR-0097). The first that has room, each in the panel's orientation or
- * ⌈√n⌉ columns if they do, else in those that make the values largest: (1) name over value, (2) the value
- * alone, (3) the wall.
+ * Where the tiles of a stat are drawn (T22-004, ADR-0097): name over value, else the value alone, else the wall. A
+ * step keeps the panel's orientation or ⌈√n⌉ columns if they have room, else takes those that make the values largest.
+ *
+ * In a grid with states every tile first asks for a glyph's room too, so that a problem keeps its value; whether there is
+ * a problem isn't asked, so that a new one moves nothing.
  */
 export function statLayout(
   spec: StatSpec,
@@ -234,28 +242,42 @@ export function statLayout(
   h: number,
 ): StatLayout {
   const n = tiles.length;
+  const usual = columnsOf(n, spec.orientation);
   const of = (cols: number): StatLayout => {
     const rects = gridOf(n, cols, w, h);
     return { step: 'tiles', rects, hits: rects };
   };
   if (n <= 1) return of(1);
-  const text = needed(spec, tiles);
-  const usual = columnsOf(n, spec.orientation);
-  const named = { w: Math.max(NAME_W, Math.ceil(text)) + 2 * TILE_PAD, h: NAMED_H };
+  const own = needed(spec, tiles);
+  const marked = own + (tiles.some((x) => x.state !== null) ? GLYPH_W : 0);
+  const named = (text: number): Least => ({
+    w: Math.max(NAME_W, Math.ceil(text)) + 2 * TILE_PAD,
+    h: NAMED_H,
+    text,
+    padX: 2 * TILE_PAD,
+    padY: 2 * TILE_PAD + NAME_LINE,
+  });
   // In name mode the name is in the value's place, cut or not: never at a value's narrow distance.
-  const low = {
-    w: spec.textMode === 'name' ? named.w : Math.max(VALUE_W, Math.ceil(text) + 2 * LOW_PAD),
+  const low = (text: number): Least => ({
+    w: spec.textMode === 'name' ? named(text).w : Math.max(VALUE_W, Math.ceil(text) + 2 * LOW_PAD),
     h: VALUE_H,
-  };
-  const fits = (least: { w: number; h: number }): boolean => {
-    const s = tileSize(n, usual, w, h);
+    text,
+    padX: 2 * LOW_PAD,
+    padY: 2 * LOW_PAD,
+  });
+  const fits = (cols: number, least: Least): boolean => {
+    const s = tileSize(n, cols, w, h);
     return s.w >= least.w && s.h >= least.h;
   };
-  if (fits(named)) return of(usual);
+  const best = (least: Least): number | null =>
+    fits(usual, least) ? usual : bestColumns(n, w, h, least);
+  if (fits(usual, named(own))) return of(usual);
   // A wish for one row or column goes before the names.
-  if (spec.orientation !== undefined && spec.orientation !== 'auto' && fits(low)) return of(usual);
+  if (spec.orientation !== undefined && spec.orientation !== 'auto' && fits(usual, low(own)))
+    return of(usual);
+  // A frame too low for two rows of names is one row, if that has least.
+  const row = h < 2 * NAMED_H + TILE_GAP && fits(n, low(marked)) ? n : null;
   const cols =
-    bestColumns(n, w, h, named, { text, padX: 2 * TILE_PAD, padY: 2 * TILE_PAD + NAME_LINE }) ??
-    (fits(low) ? usual : bestColumns(n, w, h, low, { text, padX: 2 * LOW_PAD, padY: 2 * LOW_PAD }));
+    best(named(marked)) ?? row ?? best(low(marked)) ?? best(named(own)) ?? best(low(own));
   return cols === null ? wall(n, w, h) : of(cols);
 }

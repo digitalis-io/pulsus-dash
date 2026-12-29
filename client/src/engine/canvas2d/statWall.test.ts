@@ -187,6 +187,29 @@ describe('unit:stat-wall', () => {
     );
   });
 
+  it('where the others have their value, a problem has it beside its glyph', () => {
+    const all = tiles(102, (i) => ({
+      value: 10 + (i % 80),
+      ...(i < 9 ? { state: 'failing' } : {}),
+    }));
+    for (const [w, h] of [
+      [530, 330],
+      [760, 260],
+      [530, 420],
+    ] as const) {
+      const x = show(all, w, h, { unit: { kind: 'percent' } });
+      const texts = x
+        .layer()
+        .calls('fillText')
+        .map((o) => String(o.args[0]));
+      expect(texts.filter((t) => t === '■')).toHaveLength(9);
+      expect(
+        texts.filter((t) => /^\d+ ?%$/.test(t)),
+        String(w),
+      ).toHaveLength(102);
+    }
+  });
+
   it('cells with room have the glyph of a problem', () => {
     const x = show(
       tiles(24, (i) => (i === 6 ? { state: 'watch' } : {})),

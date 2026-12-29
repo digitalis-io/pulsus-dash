@@ -183,7 +183,7 @@ draw at any size, and a grid tile's text MUST NOT touch the tile's edge. The gri
 tiles at least 43 px high, with room for the value or six letters of a name, and 8 px a side. (2) The value alone (a percentage rounded, where its decimals have no
 room): 18 px high and at least 36 px wide, with 3 px a side. (3) A **wall**: a cell of one size for each series, 8 px off the panel's sides and foot, in its state's colour or its
 own, where a problem has its glyph from 11 px on and a dot under that (VIZ-067). A step keeps the panel's orientation or ⌈√n⌉ columns if they have room, else takes the columns with the
-largest values, so eight series in a wide, low panel are one row. The layout MUST follow from the size and the texts' lengths alone, never from the one before.
+largest values; a frame under 90 px high is one row where the values have room, so eight series in a wide, low panel are. In a grid with states each tile asks for a glyph's room before a step or a name goes, so that a problem keeps its value. The layout MUST follow from the size and the texts' lengths alone, never from the one before.
 A name cut to a stub isn't shown. All tiles of a grid decide alike, and each tile's or cell's button has name, value and state in full. What a panel says besides its tiles (coverage, a
 failed comparison) takes at most one line under them, and in a body under 120 px high or 240 px wide is a sign in its header.
 

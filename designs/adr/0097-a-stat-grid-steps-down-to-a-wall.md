@@ -17,7 +17,7 @@ notices took what height there was. The cap of 64 left out series that a cell a 
 
 1. **Three steps.** `statLayout(spec, tiles, w, h)` takes the first that has room: name over value, the value alone, a **wall** of
    cells, one for each series. For a step it keeps the panel's orientation or ⌈√n⌉ columns if they have room, else takes the columns
-   with the largest values. The wall fits any frame, so a stat with an answer always draws.
+   with the largest values; a frame under 90 px high is one row where the values have room. With states, every tile asks for a glyph's room first. The wall fits any frame, so a stat with an answer always draws.
 2. **The size decides, not the history.** The layout is a pure function of the frame, the number of tiles, and how wide their texts are by an
    estimate that a refresh of the same kind of values doesn't change. There is no hysteresis and nothing to flip.
    The canvas and the buttons over it call the same function.

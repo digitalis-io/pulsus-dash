@@ -559,6 +559,19 @@
   inset-inline-end: calc(var(--space-1) + var(--size-target-min));
 }
 
+/* The sign of a small stat's notes stands there too, before the description's button. */
+.panelHeader > .statNote:has(~ .about) {
+  inset-inline-end: calc(var(--space-1) + var(--size-target-min));
+}
+
+.panelHeader:has(> .statNote ~ .about) {
+  padding-inline-end: calc(var(--space-2) + var(--size-target-min) * 2);
+}
+
+.panelHeader:has(> .statNote ~ .about) > .tools {
+  inset-inline-end: calc(var(--space-1) + var(--size-target-min) * 2);
+}
+
 .aboutPopover {
   max-width: min(calc(var(--space-6) * 15), calc(100vw - var(--space-6)));
 }
@@ -1369,14 +1382,6 @@
 .statFooter > * {
   flex: 0 1 auto;
   min-width: 0;
-}
-
-/* Its place is the header's, as the title's other notes. */
-.statNote {
-  flex: none;
-  align-self: center;
-  margin-block: calc(0px - var(--space-1));
-  color: var(--text-muted);
 }
 
 .statNoteText {

@@ -136,7 +136,7 @@ export function StatNotes({
   );
 }
 
-/** The header's sign of a small panel's notes; nothing without any. */
+/** The header's sign of a small panel's notes, where the tools never cover it (`about`); nothing without any. */
 export function StatNote({
   store: s,
   title,
@@ -154,7 +154,7 @@ export function StatNote({
           icon="info"
           aria-label={label}
           aria-haspopup="dialog"
-          className={cx(styles['statNote'])}
+          className={cx(styles['about'], styles['statNote'])}
           data-stat-note=""
         />
       </Tooltip>

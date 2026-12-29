@@ -1374,9 +1374,9 @@ export const PanelPreview = memo(function PanelPreview({
           <PanelInstantNote shown={instantIgnored(panel.vis, primaryQuery(panel).lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
           <BarsNote store={barsNote} />
-          <StatNote store={statNote} title={title} />
           {ageNote(panel, view, run)}
         </PanelTitles>
+        <StatNote store={statNote} title={title} />
         <PanelAbout description={panel.description} title={title} />
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
@@ -1829,7 +1829,6 @@ const DataPanelFrame = forwardRef<
           <PanelInstantNote shown={instantIgnored(panel.vis, lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
           <BarsNote store={barsNote} />
-          <StatNote store={statNote} title={title} />
           {ageNote(panel, view, run)}
         </PanelTitles>
         {/* Always shown (#526): the tools appear on hover and focus only. */}
@@ -1989,6 +1988,7 @@ const DataPanelFrame = forwardRef<
           </RouterProvider>
           <PanelLayoutTool title={title} readOnly={readOnly} onKeyDown={onLayoutKey} />
         </div>
+        <StatNote store={statNote} title={title} />
         <PanelAbout description={panel.description} title={title} />
       </PanelHeader>
       <div ref={bodyRef} className={cx(styles['body'])} aria-busy={shimmer ? true : undefined}>
@@ -2047,6 +2047,7 @@ const DataPanelFrame = forwardRef<
         }
         note={
           <>
+            <StatNote store={statNote} title={title} />
             <PanelAbout description={panel.description} title={title} />
             <PanelWideNote all={wide} />
             {ageNote(panel, view, run)}

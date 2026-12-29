@@ -293,7 +293,11 @@ describe('unit:stat-grid-draw', () => {
     });
 
     it('the value stands on the line of its name', () => {
-      const h = show(stats(hosts.slice(0, 3)), w, 500, 80, { ...SPEC, graphMode: 'none' });
+      const h = show(stats(hosts.slice(0, 3)), w, 500, 130, {
+        ...SPEC,
+        graphMode: 'none',
+        orientation: 'vertical',
+      });
       const at = (text: string) =>
         h
           .layer()
@@ -680,21 +684,23 @@ describe('mapped stat tiles', () => {
 
   it('a short text that fits whole at 8 px stands there before it goes', () => {
     // 'UP' cannot be cut; the four letters of 'DOWN' take 28 px, beside no glyph.
-    const plain = (w: number) => drawn([at(0), at(0, {}, 2)], w, 80, { orientation: 'horizontal' });
-    for (const [w, shown] of [
-      // Tiles of 60, 46, 44 and 43 px.
-      [124, true],
-      [96, true],
-      [92, true],
-      [90, false],
+    for (const [w, height, shown] of [
+      // Two tiles of 60 and 52 px; without room for either a wall.
+      [124, 80, true],
+      [108, 80, true],
+      [90, 34, false],
     ] as const) {
-      const h = plain(w);
+      const two = [at(0), at(0, {}, 2)];
+      const h = drawn(two, w, height, { orientation: 'horizontal' });
+      const row = statOf(two, { orientation: 'horizontal' }) as StatSpec;
+      const { rects } = statLayout(row, two, w, height);
       expect(texts(h).includes('DOWN'), String(w)).toBe(shown);
       for (const c of h.layer().calls('fillText'))
         if (c.args[0] === 'DOWN') {
-          const from = Number(c.args[1]) % (w / 2 + 2);
-          expect(from, String(w)).toBeGreaterThanOrEqual(8);
-          expect(from + 28, String(w)).toBeLessThanOrEqual(w / 2 - 2 - 8);
+          const x = Number(c.args[1]);
+          const r = rects.find((q) => x >= q.x && x < q.x + q.width);
+          expect(x - (r?.x ?? Infinity), String(w)).toBeGreaterThanOrEqual(8);
+          expect(x - (r?.x ?? Infinity) + 28, String(w)).toBeLessThanOrEqual((r?.width ?? 0) - 8);
         }
     }
   });
