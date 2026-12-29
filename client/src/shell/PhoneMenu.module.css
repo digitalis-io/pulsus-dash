@@ -1,0 +1,58 @@
+/* The menu on a phone (#883): the sidebar as a sheet from the left edge, over the page, which is dimmed. */
+.button {
+  flex: none;
+  /* The icon, not the button's box, is in line with the page's edge. */
+  margin-left: calc((var(--size-control) - var(--size-icon)) / -2);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--backdrop);
+}
+
+.sheet {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  /* A strip of the page stays in sight, to press. */
+  width: min(calc(var(--size-sidebar-expanded) + var(--space-16)), calc(100vw - var(--space-12)));
+  overflow: hidden;
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+  box-shadow: var(--elevation-3);
+}
+
+.dialog {
+  height: 100%;
+  outline: none;
+}
+
+/* None under reduced motion, so React Aria mounts and unmounts on one frame. */
+:global(:where(:root[data-motion='full'])) .overlay[data-entering] {
+  animation: fade var(--motion-sidebar) var(--motion-easing-out);
+}
+
+:global(:where(:root[data-motion='full'])) .overlay[data-exiting] {
+  animation: fade var(--motion-fast) var(--motion-easing-in) reverse forwards;
+}
+
+:global(:where(:root[data-motion='full'])) .sheet[data-entering] {
+  animation: slide var(--motion-sidebar) var(--motion-easing-out);
+}
+
+:global(:where(:root[data-motion='full'])) .sheet[data-exiting] {
+  animation: slide var(--motion-fast) var(--motion-easing-in) reverse forwards;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+}

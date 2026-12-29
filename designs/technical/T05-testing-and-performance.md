@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.232-rc · 2026-12-29 |
+| **Version** | 1.233-rc · 2026-12-29 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1124,7 +1124,7 @@ the merge train), nightly (release blocker).
 | `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; a drop kept and one refused; link and star stay; a second browser sees it; a slow board's first query goes before the tree | PR | yes |
 | `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out in every frame of an unfold; a board in closed folders comes into view from a link, by Back and as Boards opens; a click on a row in view moves nothing | PR | yes |
 | `e2e:board-tree-layout` | #877: 30 and 300 boards at 1440×900 and 1280×640: Explore and Alerts in view; nothing below moves as the tree arrives (< 1 px) | PR | yes |
-| `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu; the header's time range is not over the refresh control | PR | yes |
+| `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu, in the phone's sheet | PR | yes |
 | `e2e:board-tree-drag` | #877: By the mouse: a drop and Undo, a folder that opens under the drag, Escape, a folder into itself, scrolling at the edges with nothing else moving, Personal's stand-in; a private board is shared by a press only | PR | yes |
 | `e2e:board-tree-filter` | #877: Finds in closed folders, opens a match, Escape brings the tree back, nothing below moves; a match is dragged; axe in both themes | PR | yes |
 | `itest:area-share` | #877: With sign-in on, a move from Personal to Shared without the number of boards everyone would see, or with another, is refused with that number and writes nothing, also beside a board made in the folder; nothing is asked inside an area, nor before sign-in | PR | yes |
@@ -1496,6 +1496,7 @@ the merge train), nightly (release blocker).
 | `e2e:client-routing` | Boards list → board → Explore → browser back: no document navigation; the board shows its previous data in the first frame with no new query (IA-014) |
 | `e2e:app-layout` | At 1440×900 on every page of the build: sidebar at the left edge, 212 px (56 px collapsed); page header 56 px high with the title on the left and the time range picker, refresh control and user menu at the right edge in that order, the user menu's right edge ≤ 1440 − 20; content padding `12px 20px 20px`; board panel gap 12 px (an 8-row panel 8·40 + 7·12 px); no other persistent chrome; the quick presets visible at 1280 px and hidden at 1279; on b-3 at 1280 px no horizontal overflow and the title, presets, trigger, refresh and user menu do not intersect, in that x order (IA-016, IA-020, VL-017) |
 | `e2e:board-chrome` | #282 Part 2a, b-1 in dark and light: panels have 8 px corners and an inset highlight in their shadow, 36 px headers; Error ratio is `data-stat-state="failing"` with the failing colour in its shadow, its tag 3 px corners; the status line reads "1 panel failing"; in Edit the toolbar tray has 8 px corners and the edited panel a 3 px outline; forced colours: Error ratio's border 2 px and the other panels' borders not transparent (VL-004, VL-017, T08-019) |
+| `e2e:phone-shell` | #883: At 390 and 360 px, in both themes: every page has the whole width, nothing reaches past the screen, no control of the header lies over another; the sheet's focus, Escape, a press beside it, its button, a page chosen in it, unsaved work, axe; nothing jumps on load and across 480 px, and the stored sidebar is unchanged; reduced motion (VL-017, IA-021) |
 | `e2e:rooms-reachable` | The sidebar lists the build's destinations for the user's role (Admin only for administrators) and marks the current page; the collapsed state persists across reload; each destination opens from the sidebar, from `⌘K` and by its `g` chord (IA-021) |
 | `e2e:chrome-every-surface` | Each surface of [04](../product/04-surfaces.md) Table 4-1 in the build shows the sidebar and page header, with the time range picker and refresh control on time-dependent surfaces and the Time Ribbon on the Atlas and Lens; Wall mode shows none of them (SRF-001) |
 | `e2e:chart-brush` | Interim charts: a drag over a line chart sets the absolute window snapped to the brush unit (e.g. 12:20–12:25 from drags 0.1–0.4 units inside it), pushed to the URL; a double-click zooms out (twice the window) and the header shows the new range (IA-020 subset) |
@@ -2143,6 +2144,7 @@ Meta-testing:
 | 1.228-rc | 2026-12-29 | §7.1 the tests of the ids that callers choose |
 | 1.229-rc | 2026-12-29 | §7.1 adds `unit:logql-reader`, `prop:logql-reader` and `bench:logql-reader` |
 | 1.232-rc | 2026-12-29 | #423 part C: §7.1 adds `e2e:mappings-editor` |
+| 1.233-rc | 2026-12-29 | #883: §7.1 adds `e2e:phone-shell`; `e2e:board-tree-narrow` is in the sheet |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.231-rc | 2026-12-29 | #423 part B2: §7.1 `unit:import-fields` has the value mappings of a file |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |

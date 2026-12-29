@@ -27,8 +27,17 @@
   min-width: 0;
 }
 
-/* The header's two lines on a phone; what sticks under it goes by the same height. */
+/* On a phone the page has the whole width; the menu is a sheet over it (`PhoneMenu`). */
 @media (width < 480px) {
+  .shell,
+  .shell[data-sidebar] {
+    --size-sidebar: 0px;
+
+    grid-template-columns: minmax(0, 1fr);
+    transition: none;
+  }
+
+  /* The header's two lines; what sticks under it goes by the same height. */
   .column {
     --size-header: calc(var(--space-16) + var(--space-6));
   }

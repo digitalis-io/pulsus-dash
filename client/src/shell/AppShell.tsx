@@ -8,6 +8,7 @@ import { Outlet } from 'react-router';
 import { useShellFocusRequest } from '../app/providers';
 import { engineMode, onEngineMode } from '../engine/mode';
 import { useAutoRefresh } from '../state/useAutoRefresh';
+import { usePhone } from '../state/usePhone';
 import { useTimeContext } from '../state/useTimeContext';
 import { useWindowKeys } from '../state/useWindowKeys';
 import { UrlTimeZone } from '../state/zoneParam';
@@ -37,6 +38,10 @@ function ShellBody() {
   const focusRequest = useShellFocusRequest();
   const mainRef = useRef<HTMLElement>(null);
   const [sidebar, setSidebar] = useState<SidebarState>(() => readSidebarState(safeStorage()));
+  const phone = usePhone();
+  // Once it was there it stays, hidden, in a window made narrow: with the dialogs opened from it.
+  const [wide, setWide] = useState(!phone);
+  if (!phone && !wide) setWide(true);
   // Plan #68 C2d2 §4.4: the ST engine's banner, once per page.
   const mode = useSyncExternalStore(onEngineMode, engineMode);
   useWindowKeys(time.dispatch);
@@ -58,7 +63,8 @@ function ShellBody() {
     <PageTitleProvider>
       <SkipLink />
       <div className={cx(styles['shell'])} data-sidebar={sidebar}>
-        <Sidebar state={sidebar} onToggle={toggle} />
+        {/* On a phone it is a sheet that the header opens (`PhoneMenu`). */}
+        {wide && <Sidebar state={sidebar} onToggle={toggle} hidden={phone} />}
         <div className={cx(styles['column'])}>
           <Header />
           <EngineModeBanner mode={mode} />
