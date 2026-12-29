@@ -313,6 +313,24 @@ describe('thresholds in percent', () => {
     },
   );
 
+  it.each(['gauge', 'bullet', 'bargauge'] as const)(
+    '%s: one in another unit says “No thresholds” too, whether the panel has limits or not',
+    (kind) => {
+      for (const limits of [{}, { min: 0, max: 500 }]) {
+        const v = view(
+          vis(kind, {
+            unit: { id: 'bytes' },
+            thresholds: percent(50),
+            options: { sort: 'none', ...limits },
+            fields: { overrides: [own('b', { unit: { id: 'seconds' } })] },
+          }),
+          [9, 9],
+        );
+        expect(unjudgedText(specOf(v), fkey(2))).toBe(NONE);
+      }
+    },
+  );
+
   it('a stat’s tile without limits: no colour of its own, and it says why', () => {
     const v = view(
       vis('stat', {

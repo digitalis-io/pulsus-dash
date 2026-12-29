@@ -200,7 +200,8 @@ export function unjudgedText(
   const own = spec.tileScale?.[key];
   if (own === undefined) return spec.unjudged === true ? t('gauge.noThresholds') : null;
   if (own.judged) return null;
-  const steps = own.noThresholds === true || spec.thresholds !== undefined;
+  const steps =
+    own.noThresholds === true || spec.unjudged === true || spec.thresholds !== undefined;
   return t(steps ? 'gauge.noThresholds' : 'gauge.noTarget');
 }
 
