@@ -1,6 +1,6 @@
 /**
  * The stat tiles' DOM layer (ADR-0051, T22 §4.3; #174; the gauge's and bullet's, ADR-0057, #431):
- * one button over each drawn tile, placed from the same `statGrid` (`gaugeTileRects`) the engine
+ * one button over each drawn tile, or cell of a wall, placed from the same `statLayout` (`gaugeTileRects`) the engine
  * draws, inside a `group` named by the panel. The tiles are one tab
  * stop: arrows, Home and End move the focus in reading order (T22-010), and Enter, Space or a click
  * inspects the tile (T22-007: the Inspector's `mark` target selects its key). A button's name is the tile's
@@ -14,6 +14,7 @@
 import {
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type JSX,
@@ -32,7 +33,7 @@ import type {
 } from '../engine/api';
 import type { Coverage } from '../data/frames';
 import { gaugeTileRects, tileSpec, unjudgedText } from '../engine/canvas2d/gaugeTiles';
-import { statGrid } from '../engine/canvas2d/statLayout';
+import { statLayout, type StatLayout } from '../engine/canvas2d/statLayout';
 import { formatRange } from '../i18n/format';
 import { useTimeZone } from '../state/timeZone';
 import { vsTarget } from '../vis/gauge';
@@ -46,16 +47,24 @@ import { statDelta } from '../vis/statDelta';
 import styles from './ChartFrame.module.css';
 import { useReadout } from './readout';
 
-const px = (v: number): string => `${String(Math.round(v))}px`;
+const px = (v: number): string => `${String(v)}px`;
+
+const NO_PLACES: Pick<StatLayout, 'step' | 'hits'> = { step: 'tiles', hits: [] };
 
 type MarkTarget = Extract<InspectorTarget, { type: 'mark' }>;
 
 /** A tile kind's spec: the stat's, the gauge's or the bullet's. */
 export type TileSpec = StatSpec | GaugeSpec | BulletSpec;
 
-/** The tiles' rectangles in a `w` × `h` frame: the stat grid, or the gauge's and bullet's. */
-export function tileRects(spec: TileSpec, n: number, w: number, h: number): PlotRect[] {
-  return spec.kind === 'stat' ? statGrid(n, w, h, spec.orientation) : gaugeTileRects(spec, n, w, h);
+/** Where the buttons are in a `w` × `h` frame: the stat's tiles or wall, or the gauge's and bullet's tiles. */
+function tilePlaces(
+  spec: TileSpec,
+  tiles: readonly StatTile[],
+  w: number,
+  h: number,
+): Pick<StatLayout, 'step' | 'hits'> {
+  if (spec.kind === 'stat') return statLayout(spec, tiles, w, h);
+  return { step: 'tiles', hits: gaugeTileRects(spec, tiles.length, w, h) };
 }
 
 /** A bullet tile's target, or null (a stat and a gauge have none, nor has a tile it does not judge). */
@@ -210,7 +219,11 @@ export function StatTiles({
   const [over, setOver] = useState<number | null>(null);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const tipRef = useRef<HTMLDivElement>(null);
-  const rects = size === null ? [] : tileRects(spec, tiles.length, size.width, size.height);
+  const [w, h] = [size?.width ?? null, size?.height ?? null];
+  const { step, hits: rects } = useMemo(
+    () => (w === null || h === null ? NO_PLACES : tilePlaces(spec, tiles, w, h)),
+    [spec, tiles, w, h],
+  );
   const at = Math.min(active, Math.max(0, tiles.length - 1));
   const one = tiles.length === 1 && single !== undefined;
   // CSSOM, not inline styles (CSP style-src, T01-010).
@@ -266,7 +279,7 @@ export function StatTiles({
         aria-label={t('stat.tiles', { title: spec.title, n: tiles.length })}
         aria-describedby={gauge ? describedBy : undefined}
         className={cx(styles['statTiles'])}
-        data-stat-tiles=""
+        data-stat-tiles={step}
         data-tile-kind={spec.kind}
       >
         {gauge && (

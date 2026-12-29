@@ -21,6 +21,38 @@ import styles from './CategoryChart.module.css';
 const warned = (c: Completeness | null): c is Completeness =>
   c !== null && (c.truncated || c.warnings.length > 0);
 
+/** The notices of the runs that were cut or warned: the query's (with Narrow, when given) and the baseline's. */
+export function CoverageNotices({
+  coverage,
+  onNarrow,
+}: {
+  readonly coverage: Pick<Coverage, 'query' | 'baseline'>;
+  readonly onNarrow?: () => void;
+}): JSX.Element {
+  return (
+    <>
+      {warned(coverage.query) && (
+        <section>
+          <h4 className={cx(styles['meterHeading'])}>{t('meter.query')}</h4>
+          <CompletenessNotice
+            completeness={coverage.query}
+            {...(onNarrow === undefined ? {} : { onNarrow })}
+          />
+        </section>
+      )}
+      {warned(coverage.baseline) && (
+        <section>
+          <h4 className={cx(styles['meterHeading'])}>{t('meter.baseline')}</h4>
+          <CompletenessNotice
+            completeness={coverage.baseline}
+            {...(onNarrow === undefined ? {} : { onNarrow })}
+          />
+        </section>
+      )}
+    </>
+  );
+}
+
 export function CoverageMeter({
   coverage,
   onNarrow,
@@ -34,9 +66,7 @@ export function CoverageMeter({
   focusable?: boolean;
 }): JSX.Element {
   const text = timeZone === undefined ? coverageText(coverage) : coverageText(coverage, timeZone);
-  const query = warned(coverage.query) ? coverage.query : null;
-  const baseline = warned(coverage.baseline) ? coverage.baseline : null;
-  if (query === null && baseline === null) {
+  if (!warned(coverage.query) && !warned(coverage.baseline)) {
     return (
       <div className={cx(styles['meter'])} data-coverage-meter="">
         <p
@@ -71,22 +101,7 @@ export function CoverageMeter({
                         close();
                       },
                     };
-              return (
-                <>
-                  {query !== null && (
-                    <section>
-                      <h4 className={cx(styles['meterHeading'])}>{t('meter.query')}</h4>
-                      <CompletenessNotice completeness={query} {...narrow} />
-                    </section>
-                  )}
-                  {baseline !== null && (
-                    <section>
-                      <h4 className={cx(styles['meterHeading'])}>{t('meter.baseline')}</h4>
-                      <CompletenessNotice completeness={baseline} {...narrow} />
-                    </section>
-                  )}
-                </>
-              );
+              return <CoverageNotices coverage={coverage} {...narrow} />;
             }}
           </Dialog>
         </Popover>

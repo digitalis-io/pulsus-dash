@@ -736,15 +736,15 @@ and the summary facts.
 |---|---|
 | Options | `statOptions` (`boards/options.ts`): `last`, no baseline, `valueDesc`, `auto` orientation, `single`, `value` colour, `auto` text, `sparkline`, `range` |
 | Tiles | `statTiles`: duplicates merged (T22-003), one tile per key with its reduced value, its name as the bar chart's (T22-004, the legend name template first), `stateOf`, the baseline run's value by key (null when unmatched) and, for a range answer, its merged series as `spark` |
-| Cap | `capTiles`: `capMarks` at 64, keeping the max, the min and the worst state (T22-006) |
-| Layout | more than one tile is a grid; a `single` stat of N series says `N series: shown as a grid`, or `… with names` when its text is `value` (the spec's text becomes `valueAndName`; the saved options are unchanged) |
+| Cap | `capTiles`: at most 400, keeping the max, the min and then every problem, the worst states first (T22-006) |
+| Layout | more than one tile is a grid, also of a `single` stat; where its text is `value` the spec's becomes `valueAndName` (the saved options are unchanged) |
 | Bounds | `min`/`max` resolve over the drawn tiles' sparkline samples (`resolveBounds`, ADR-0022); samples outside count in the meter (`K values outside the fixed range`) |
 | Spec | `colourMode`, `textMode` (effective), `graphMode` (`none` for an instant stat), `orientation`, `valueRange` when bounded, `baselineOffset` when the baseline run answered |
 
 **Drawing** (`engine/canvas2d/stat.ts`). One tile draws as the section above, with a non-OK glyph
 before the value and the delta and the name (`valueAndName`) on one line at its foot, `▲ 20 % · api`, or
 beside the value when the tile is too short. Several tiles sit in
-`statGrid` (`engine/canvas2d/statLayout.ts`): ⌈√n⌉ columns (`horizontal` one row, `vertical` one
+`statLayout` (`engine/canvas2d/statLayout.ts`; [below](#small-stat-panels-423)): ⌈√n⌉ columns where they have room (`horizontal` one row, `vertical` one
 column), whole-pixel edges and a 4 px gap. A grid tile is a `surface-2` card with 4 px corners and 8
 px padding, everything centred: the name (12 px; names too long are cut where they still differ), the value
 at `statValuePx` fitted to the tile (at least 12 px), the delta, and the sparkline in the lower 40 % when at least 16 px is left.
@@ -765,6 +765,31 @@ colour is its series'; a total (no labels) or a tile on its own takes a calm one
 from its panel's title, so it is the same on every load.
 
 Every non-OK tile draws its glyph before the value in every mode; forced colours draw no washes. A selection (T25-006) dims the tiles it does not hold to `dimmed` and rings the ones it does.
+
+### Small stat panels (#423)
+
+`statLayout(spec, tiles, w, h)` takes the first step that has room ([ADR-0097](../../designs/adr/0097-a-stat-grid-steps-down-to-a-wall.md)), so a stat with an
+answer always draws. The canvas and the buttons over it both call it.
+
+| Step | Room for each tile | What it shows |
+|---|---|---|
+| Name over value | 43 px high; the value's reserved width, at least 40 px, and 8 px a side | name, value, delta, sparkline |
+| Value alone | 18 px high; the reserved width without decimals and 3 px a side, at least 36 px in all | the value, 8 px from the sides where it has the room; beside its name where both fit whole |
+| Wall | any | a cell of one size for each series, 8 px off the panel's sides and foot |
+
+- **Name mode** (`textMode` `name`) has one step before the wall: 18 px high, and room for the whole name or five letters and "…", with 8 px a side.
+- **Columns.** A step keeps the orientation's or ⌈√n⌉ columns if they have room. Else it takes those with the largest values. A frame under 90 px high is
+  one row if the values have room in it, with a problem's glyph where the panel can have states: eight percentages at 500 × 57 px are, and eight durations with thresholds are two rows. `horizontal` and `vertical` go before the names, not before the values.
+- **Reserved widths** (`reservedTexts`). No value is asked, so a refresh moves nothing. A unit reserves its usual longest text: "88.8k", "88.8 ms", "88.8 MiB/s", "88.8 req" with
+  its prefix, "88.8 %" and, alone in a tile, "100%". The panel's decimals count for the first step. Of value mappings the longest text counts, up to 40 px, as longer ones are cut. The rare longer value is
+  written shorter (`shorterValueTexts`): "-1.2k", "1.2k%". What isn't zero never reads as zero: it is "<0.01", then "<1" (">-0.01", ">-1"), unless the panel's own decimals say "0.00". The button has it in full.
+- **Problems keep their value.** Where the panel can have states (`StatSpec.states`: thresholds, or a mapping with a state), values alone first look for columns with 13 px more, a glyph's room.
+  Otherwise a problem's value is shorter; where even that has no room, as may be in a wished row or column, its glyph stands alone.
+- **The wall.** The cells are as large as their smaller side can be, 2 px apart from 10 px on, 1 px from 3 px on, else side by side. A cell has its state's colour or its
+  tile's own; in `none` only problems have one, and the others are a neutral grey (`ThemeColours.neutral`). A series without a value is hollow. Forced colours ink the
+  problems' cells and leave the others neutral. Hovering, focusing and clicking a cell is as on a tile; its button takes half of the gaps around it.
+- **Marks.** From 11 px on a problem has its glyph. From 6 px on it has a mark of the same form: failing a square, degraded a ring, watch a half, unknown a bar. At 4 and 5 px every problem
+  has the same dot, and under that only its colour: there the tooltip, the header's tag and counts, and the table view say which problem it is.
 
 **The delta** (`vis/statDelta.ts`, T22-012): `statDelta(v, b, baselineRun)` gives `▲ 20 %`, `▼`
 or `= 0 %` (3 significant digits), qualified `(baseline limited)` or `(baseline truncated)` when the
@@ -792,8 +817,10 @@ reduced over. Hover or focus opens the readout card outside the panel (`data-sta
 name, the value, the state, then the delta and `<baseline> 1 d ago`, or the reason there is none.
 
 **The panel** (`pages/board/PanelFrame.tsx`). The threshold subline stays for one tile; a grid has
-none. Under the tiles, one line holds the notice, `Baseline unavailable: the shifted query failed.`
-and the coverage meter when it is not `100 %` (`data-stat-notice`, `[data-coverage-meter]`). The
+none. Under the tiles, one line (`statNotes.tsx`, `data-stat-footer`) holds `Baseline unavailable: the shifted query failed.`
+and the coverage meter when it is not `100 %` (`data-stat-notice`, `[data-coverage-meter]`). In a body under 120 px high or 240 px wide there is no such
+line: the header has a sign, "Notes on ‹title›" (`data-stat-note`), whose tooltip has the texts and whose popover has the warnings in full. A cut or warned query is left to the header's badge; the editor's preview has none, so there
+the sign says it. The
 header tag of a grid with thresholds is the worst tile's state (the one-tile tag), followed by the
 counts in `text-muted` when any tile is non-OK (`■ 1 failing · ◐ 1 watch`, worst first, zeros left
 out; `data-stat-issues`). The baseline
@@ -811,7 +838,7 @@ watch and failing thresholds (also in greyscale), and `stat-delta`, one rate aga
 day before (`▲ 20 %`).
 
 **Engine marks and 3D (D16).** The GPU engine draws `stats` frames once #69 adds M8 text, M1
-sparklines, M3 tile fills and M9 glyphs, with the same `statGrid`; until then stats draw on Canvas 2D
+sparklines, M3 tile fills and M9 glyphs, with the same `statLayout`; until then stats draw on Canvas 2D
 behind the `ChartFrame` seam in every engine mode. The 3D form is T29's **stat columns**: an M11 box
 per tile on the ⌈√n⌉ floor grid, height = value on the tiles' shared scale, the sparkline as a
 history ribbon behind it, and a translucent ghost box at the baseline with the `▲ 20 %` billboard
@@ -935,7 +962,7 @@ every engine mode until #69 adds an arc mark (M5) with the bar, text and glyph m
   layout, the threshold steps and `direction`, the baseline offset with a baseline run; a gauge's
   `bands`, a bullet's `orientation` and `target`), the bands, the `stats` frame data, each drawn
   tile with its band index and `vs target`, every pre-cap tile, the layout (`grid` with more than
-  one tile, and the stat's `N series: shown as a grid` notice when the panel asked for `single`),
+  one tile),
   the coverage (with the tiles outside a fixed range) and the baseline's completeness.
 - **Options (`gaugeOptions`, `bulletOptions` in `boards/options.ts`).** As the stat's: `last`, no
   baseline, `valueDesc`, auto bounds, `single`, a `range` query. A gauge adds `bands` (on); a bullet
