@@ -695,6 +695,32 @@ describe('value mappings of columns', () => {
     expect([any.mappings, any.overrides]).toEqual([undefined, undefined]);
   });
 
+  it('over a hundred lists: one that may be of any column still counts', () => {
+    const labels = Array.from({ length: 101 }, (_, i) => `l${String(i)}`);
+    const typed = {
+      matcher: { id: 'byType', options: 'number' },
+      properties: [{ id: 'mappings', value: [value({ 5: result('BAD', 'red') })] }],
+    };
+    const steps = { mode: 'absolute', steps: [{ color: 'green' }, { color: 'red', value: 80 }] };
+    const r = run(
+      table(
+        { custom: text1, thresholds: steps },
+        ...labels.map((l) => by(l, ['mappings', [value({ up: result('UP') })]])),
+        typed,
+      ),
+      [q('A', labels)],
+    );
+    expect(r.mappings?.some((m) => m.colour?.state === 'unknown' && m.match.kind === 'range')).toBe(
+      true,
+    );
+  });
+
+  it('an own text for no data under the table’s mapping of it is none', () => {
+    const none = special('null', result('no data'));
+    const r = run(table({ mappings: [none] }, by('Value', ['noValue', '-'])), [q('A', [])]);
+    expect([setOf(r, 'Value'), r.codes]).toEqual([undefined, []]);
+  });
+
   it('an old style: the texts of its type alone', () => {
     const style = (mappingType: number) => ({
       styles: [

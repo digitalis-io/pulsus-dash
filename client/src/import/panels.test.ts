@@ -954,3 +954,52 @@ describe('the legend of a time chart (board spec v41)', () => {
     expect(what(old1.report)).toContain('legend.sort max');
   });
 });
+
+describe('a table with more columns than overrides', () => {
+  const labels = Array.from({ length: 33 }, (_, i) => `l${String(i)}`);
+  const own = (name: string, value: string, result: object): object => ({
+    matcher: { id: 'byName', options: name },
+    properties: [{ id: 'mappings', value: [{ type: 'value', options: { [value]: result } }] }],
+  });
+  const wide = async (...overrides: object[]) => {
+    const { spec, report } = await convert(
+      panel(
+        'table',
+        [target('A', `sum by (${labels.join(', ')}) (x)`, { instant: true, format: 'table' })],
+        {
+          fieldConfig: {
+            defaults: {
+              custom: { cellOptions: { type: 'color-text' } },
+              thresholds: {
+                mode: 'absolute',
+                steps: [{ color: 'green' }, { color: 'red', value: 50 }],
+              },
+              mappings: [{ type: 'value', options: { 1: { text: 'UP', color: 'green' } } }],
+            },
+            overrides,
+          },
+        },
+      ),
+    );
+    return { vis: (spec.panels[0] as DataPanelSpec).vis, report };
+  };
+  const UP = labels.map((l) => own(l, 'up', { text: 'UP' }));
+
+  it('texts of labels cost no thresholds', async () => {
+    const { vis, report } = await wide(...UP);
+    expect(vis.thresholds?.steps).toHaveLength(1);
+    expect(vis.fields?.defaults?.mappings).toEqual([
+      { match: { kind: 'value', value: 1 }, text: 'UP', colour: { role: 'state', state: 'ok' } },
+    ]);
+    expect(codes(report)).toContain('mappings');
+  });
+
+  it('a red of the values is Unknown, never healthy', async () => {
+    const { vis, report } = await wide(...UP, own('Value', '5', { text: 'BAD', color: 'red' }));
+    expect(vis.thresholds?.steps).toHaveLength(1);
+    expect(vis.fields?.defaults?.mappings).toEqual([
+      { match: { kind: 'value', value: 5 }, colour: { role: 'state', state: 'unknown' } },
+    ]);
+    expect(JSON.stringify(report)).toContain('5 “BAD”');
+  });
+});

@@ -4,9 +4,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, FieldMapping } from '../api/types';
+import type { ValueMapping } from '../engine/api';
 import { checkBoardSpec } from '../boards/spec';
 import { lookOf } from '../vis/mappedLooks';
 import { mappingOf } from '../vis/mappings';
+import { matchMapping } from '../vis/valueMappings';
 import { textLooks } from '../vis/table/textMappings';
 import { stateOf } from '../vis/thresholds';
 import { convertBoard } from './convert';
@@ -28,10 +30,13 @@ interface Made {
 const shortest = (xs: readonly string[]): string | undefined =>
   [...xs].sort((a, b) => a.length - b.length)[0];
 
-async function madeAll(panels: readonly Json[], schemaVersion = 42): Promise<Made[]> {
+async function madeAll(
+  panels: readonly Json[],
+  schemaVersion: number | null = 42,
+): Promise<Made[]> {
   const board = {
     title: 'T',
-    schemaVersion,
+    ...(schemaVersion === null ? {} : { schemaVersion }),
     panels: panels.map((p, i) => ({
       id: i + 1,
       title: 'P',
@@ -53,7 +58,14 @@ async function madeAll(panels: readonly Json[], schemaVersion = 42): Promise<Mad
     verdict: r.verdict,
   }));
 }
-async function made(panel: Json, schemaVersion?: number): Promise<Made> {
+/** The state of `v` on a state timeline. */
+function timelineState(m: Made, v: number) {
+  const xs = (m.vis.options?.mappings ?? []) as readonly ValueMapping[];
+  const colour = xs[matchMapping(xs, v) ?? -1]?.colour;
+  return colour?.role === 'state' ? colour.state : undefined;
+}
+
+async function made(panel: Json, schemaVersion?: number | null): Promise<Made> {
   const [one] = await madeAll([panel], schemaVersion);
   if (one === undefined) throw new Error('no panel');
   return one;
@@ -359,6 +371,34 @@ describe('mappings of a file', () => {
     expect(many.codes).toContain('coloursShared');
   });
 
+  it('a state timeline: a range has both its ends, and equal ones are a value', async () => {
+    const of = (list: Json[], schema = 42) =>
+      made({ ...stat(list), type: 'state-timeline', options: {} }, schema);
+    const at1 = timelineState;
+    const RED = { text: 'x', color: 'red' };
+    const OK1 = { text: 'y', color: 'green' };
+    const edge = await of([range(0, 5, RED), range(5, 10, OK1)]);
+    expect([0, 5, justAbove(5), 10, justAbove(10)].map((v) => at1(edge, v))).toEqual([
+      'failing',
+      'failing',
+      'ok',
+      'ok',
+      undefined,
+    ]);
+    expect(edge.notes.filter((n) => n.args?.['what'] !== 'thresholds')).toEqual([]);
+    const zero = await of([range(0, 0, RED), range(-5, 0, RED), range(0, 100, OK1)]);
+    expect([-5, 0, 1e-12, 1].map((v) => at1(zero, v))).toEqual(['failing', 'failing', 'ok', 'ok']);
+    // Both readings of an open end, the worse one of each value.
+    const open = await of([range(0, null, RED), range(0, 100, OK1)], 40);
+    expect([at1(open, 0), at1(open, 9), open.codes.includes('mappedReleases')]).toEqual([
+      'failing',
+      'failing',
+      true,
+    ]);
+    const fine = await of([range(1, null, OK1), range(1, 100, RED)], 40);
+    expect(at1(fine, 9)).toBe('failing');
+  });
+
   it('a kind without fields says what it leaves out', async () => {
     const m = await made({ ...stat([value({ 0: { text: 'x' } })]), type: 'histogram' });
     expect([m.vis.fields, args(m, 'mappings')]).toEqual([undefined, { count: 1 }]);
@@ -398,6 +438,21 @@ describe('a value whose mapping is lost gets no other look', () => {
     ]);
     expect(m.vis.fields?.defaults?.mappings).toHaveLength(32);
     expect(m.verdict).toBe('approximated');
+  });
+
+  it('a range cut to more pieces than a list holds: the rest is Unknown, and named', async () => {
+    const holes = Array.from({ length: 40 }, (_, i) => value({ [i]: {} }));
+    const m = await made(
+      stat([...holes, range(0, 100, FULL)], steps([null, 'green'], [900, 'red'])),
+    );
+    expect([0.5, 38.5, 50].map((v) => look(m, v).state)).toEqual(['failing', 'unknown', 'unknown']);
+    expect(m.codes).toContain('mappings');
+  });
+
+  it('thousands of values: none of the last is healthy', async () => {
+    const all = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [2 * i, FULL]));
+    const m = await made(stat([value(all)], steps([null, 'green'], [9000, 'red'])));
+    for (const v of [0, 100, 4060, 5000, 5998]) expect(look(m, v).state, String(v)).not.toBe('ok');
   });
 
   it('that nobody can read: no later one counts', async () => {
@@ -496,24 +551,54 @@ describe('where releases of the source differ', () => {
   it('an open end: by the schema of the file, else what looks worse, with a note', async () => {
     const of = (schema: number, list = [OPEN], more = HOT) => made(stat(list, more), schema);
     expect(look(await of(42), 7).state).toBe('ok');
-    const old = await of(39);
-    expect([look(old, 7).state, old.vis.fields, old.codes]).toEqual(['failing', undefined, []]);
-    const both = await of(41);
-    expect([look(both, 7).state, both.verdict, both.codes]).toEqual([
-      'failing',
-      'approximated',
-      ['mappedReleases'],
-    ]);
+    // The schema is of the release that saved the file: any may show an older one.
+    for (const schema of [36, 39, 40, 41, null]) {
+      const both = await made(stat([OPEN], HOT), schema);
+      expect([look(both, 7).state, both.verdict, both.codes], String(schema)).toEqual([
+        'failing',
+        'approximated',
+        ['mappedReleases'],
+      ]);
+      // Red from 5 on, over green.
+      const red = await made(stat([range(5, null, { color: 'red' })]), schema);
+      expect([look(red, 9).state, red.verdict], String(schema)).toEqual([
+        'failing',
+        'approximated',
+      ]);
+    }
     // Of a trouble the wide reading; and a warning gives way to a step that is worse.
     const bad = await of(41, [range(1, null, { color: 'orange' })]);
     expect([look(bad, 2).state, look(bad, 7).state]).toEqual(['degraded', 'failing']);
-    // Zero to 5.
-    const low = await of(39, [range(null, 5, { text: 'low' })]);
-    expect(low.vis.fields?.defaults?.mappings?.[0]?.match).toEqual({
-      kind: 'range',
-      gte: 0,
-      lte: 5,
-    });
+  });
+
+  it('one that is split at the steps: a list still holds it', async () => {
+    const values = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i, { text: 'x' }]));
+    const many = (top: readonly (readonly [number | null, string])[], color: string) =>
+      made(stat([value(values), range(100, null, { color })], steps([null, 'green'], ...top)), 41);
+    // Red is the worst in each part, so they are one again.
+    const red = await many(
+      [
+        [200, 'orange'],
+        [300, 'red'],
+        [400, 'orange'],
+      ],
+      'red',
+    );
+    expect([red.vis.kind, red.codes.includes('refused')]).toEqual(['stat', false]);
+    expect(red.vis.fields?.defaults?.mappings).toHaveLength(31);
+    const parts = await many(
+      [
+        [200, 'yellow'],
+        [300, 'orange'],
+        [400, 'red'],
+        [500, 'dark-red'],
+      ],
+      'yellow',
+    );
+    expect(parts.vis.kind).toBe('stat');
+    expect(parts.vis.fields?.defaults?.mappings?.length).toBeLessThanOrEqual(32);
+    for (const v of [150, 250, 350, 450, 550]) expect(look(parts, v).state).not.toBe('ok');
+    expect(parts.codes).toContain('mappings');
   });
 
   it('old lists: values before ranges, and an empty end is 0', async () => {
@@ -562,6 +647,22 @@ it('the text for no data is of the list that has it', async () => {
   const mine = await of({ mappings: [NULL] }, { id: 'noValue', value: 'none' }, own1);
   expect([mine.verdict, mine.vis.fields?.overrides?.[0]?.set.noValue]).toEqual(['exact', 'none']);
   expect((await of({ mappings: [NULL] }, { id: 'decimals', value: 1 })).verdict).toBe('exact');
+  // The panel's mapping goes before a series' own text.
+  const over1 = await of({ mappings: [NULL] }, { id: 'noValue', value: 'none' });
+  expect([over1.verdict, over1.vis.fields]).toEqual([
+    'exact',
+    { defaults: { noValue: 'no data' } },
+  ]);
+  // An earlier override's text stays in force under a later list.
+  const two = await made({
+    type: 'stat',
+    fieldConfig: {
+      defaults: { ...GREEN, mappings: [NULL], noValue: '-' },
+      overrides: [over('a', { id: 'noValue', value: 'n/a' }), over('a', own1)],
+    },
+  });
+  expect(two.vis.fields?.overrides?.map((o) => o.set.noValue)).toEqual(['n/a', undefined]);
+  expect(two.codes).toEqual(['mappedNull']);
 });
 
 describe('mappings of overrides', () => {
@@ -735,11 +836,9 @@ describe('steps as ranges', () => {
   });
 
   /** How a release reads an open end of a range. */
-  const READINGS: Readonly<Record<number, readonly number[]>> = {
-    42: [Infinity],
-    41: [Infinity, 0],
-    39: [0],
-  };
+  const SCHEMAS = [42, 36, 37, 38, 39, 40, 41, null, 43] as const;
+  const readings = (schema: number | null): readonly number[] =>
+    schema !== null && schema >= 42 ? [Infinity] : [Infinity, 0];
   const COLOURS = ['green', 'yellow', 'orange', 'red', 'blue', 'purple', 'white'];
   const NUMBERS = [...Array.from({ length: 21 }, (_, i) => i - 10), -3e15, 2e15, 5e15];
   /** Mappings at random: few or more than a list holds, some that nobody can read. */
@@ -769,7 +868,17 @@ describe('steps as ranges', () => {
     const cases = Array.from({ length: 10_000 }, () => {
       const edges = Array.from({ length: rnd(5) }, () => rnd(21) - 10).sort((a, b) => a - b);
       const levels = [null, ...edges].map((v) => [v, pick()] as const);
-      return { edges, levels, mappings: listOf(rnd, 4), mode: rnd(8) === 0 ? fixed(pick()) : {} };
+      // Nearly as many as a list holds, and one that each step may split.
+      const full = [
+        value(
+          Object.fromEntries(
+            Array.from({ length: 29 + rnd(3) }, (_, i) => [100 + i, { text: 'x' }]),
+          ),
+        ),
+        range(rnd(10) - 12, null, { color: ['yellow', 'orange'][rnd(2)] }),
+      ];
+      const mappings = rnd(20) === 0 ? full : listOf(rnd, 4);
+      return { edges, levels, mappings, mode: rnd(8) === 0 ? fixed(pick()) : {} };
     });
     expect(new Set(cases.map((c) => JSON.stringify(c))).size).toBeGreaterThan(9000);
     let exact = 0;
@@ -777,7 +886,7 @@ describe('steps as ranges', () => {
     let ranged = 0;
     for (let i = 0; i < cases.length; i += 200) {
       const some = cases.slice(i, i + 200);
-      const schema = [42, 41, 39][(i / 200) % 3] ?? 42;
+      const schema = SCHEMAS[(i / 200) % SCHEMAS.length] ?? null;
       const got = await madeAll(
         some.map((c) => stat(c.mappings, { ...steps(...c.levels), ...c.mode })),
         schema,
@@ -785,11 +894,13 @@ describe('steps as ranges', () => {
       some.forEach((c, k) => {
         const m = got[k];
         if (m === undefined) throw new Error('no panel');
+        // However full its lists are, it stays a panel.
+        if (m.vis.kind !== 'stat') bad.push(`${JSON.stringify(c)}: a text`);
         if (m.verdict === 'exact') exact += 1;
         if (m.codes.includes('thresholdsMapped')) ranged += 1;
         const points = [...c.edges, ...c.mappings.flatMap(pointsOf), -99, 99, 1e15];
         for (const v of points.flatMap((e) => [e, justBelow(e), justAbove(e), e + 0.5])) {
-          const wants = (READINGS[schema] ?? []).map((open) =>
+          const wants = readings(schema).map((open) =>
             stateIn(sourceColour(c.mappings, c.levels, c.mode, v, open)),
           );
           const mine = look(m, v);
@@ -816,6 +927,45 @@ describe('steps as ranges', () => {
     // It says something only if many come out exact, by either way.
     expect(exact).toBeGreaterThan(3000);
     expect(ranged).toBeGreaterThan(1000);
+  }, 120_000);
+
+  it('3,000 random state timelines: no value looks healthier than there, and an exact one is the same', async () => {
+    const rnd = randomInts(31);
+    const cases = Array.from({ length: 3000 }, () => listOf(rnd, 5));
+    // Short lists of few numbers: some come twice.
+    expect(new Set(cases.map((c) => JSON.stringify(c))).size).toBeGreaterThan(2200);
+    const bad: string[] = [];
+    let exact = 0;
+    for (let i = 0; i < cases.length; i += 200) {
+      const some = cases.slice(i, i + 200);
+      const schema = SCHEMAS[(i / 200) % SCHEMAS.length] ?? null;
+      const got = await madeAll(
+        some.map((c) => ({ ...stat(c, {}), type: 'state-timeline', options: {} })),
+        schema,
+      );
+      some.forEach((c, k) => {
+        const m = got[k];
+        if (m === undefined) throw new Error('no panel');
+        // With no list at all its colours by thresholds are said.
+        const same = !m.notes.some((n) => /^mapp/.test(n.code));
+        if (same) exact += 1;
+        for (const v of c
+          .flatMap(pointsOf)
+          .flatMap((e) => [e, justBelow(e), justAbove(e), e + 0.5])) {
+          const wants = readings(schema).map((open) =>
+            stateIn(sourceColour(c, [[null, '']], {}, v, open)),
+          );
+          const mine = timelineState(m, v) ?? null;
+          const wrong = mine === 'ok' ? wants.some(trouble) : same && wants.some((w) => w !== mine);
+          if (wrong)
+            bad.push(
+              `${String(schema)} ${JSON.stringify(c)} at ${String(v)}: ${String(mine)}, not ${wants.join('/')}`,
+            );
+        }
+      });
+    }
+    expect(shortest(bad)).toBeUndefined();
+    expect(exact).toBeGreaterThan(500);
   }, 120_000);
 
   it('4,000 random overrides: no value of a series looks healthier than there, whatever is said', async () => {
@@ -850,7 +1000,9 @@ describe('steps as ranges', () => {
           options: type === 'stat' ? { colorMode: 'value' } : {},
           fieldConfig,
         })),
+        SCHEMAS[(i / 200) % SCHEMAS.length],
       );
+      const opens = readings(SCHEMAS[(i / 200) % SCHEMAS.length] ?? null);
       some.forEach((c, k) => {
         const vis = got[k]?.vis;
         if (vis === undefined) throw new Error('no panel');
@@ -883,7 +1035,9 @@ describe('steps as ranges', () => {
           const by = stateOf(vis.thresholds ?? null, v);
           const mine = lookOf(mappingOf(v, list), by) ?? { state: by, colourIndex: green ? 2 : 0 };
           const healthy = mine.state === 'ok' || (mine.state === null && mine.colourIndex === 2);
-          const wants = ways.map((w) => stateIn(sourceColour(w.list, levels, w.mode, v, Infinity)));
+          const wants = ways.flatMap((w) =>
+            opens.map((open) => stateIn(sourceColour(w.list, levels, w.mode, v, open))),
+          );
           if (healthy && wants.some(trouble))
             bad.push(
               `${JSON.stringify(c)} at ${String(v)}: healthy, not ${wants.join('/')}\n${JSON.stringify(vis)}`,
