@@ -1,4 +1,7 @@
-/** Whether the window is a phone's: the breakpoint of the shell's style sheets, for what a style sheet cannot do (#883). */
+/**
+ * Whether the window is a phone's: the breakpoint of the shell's style sheets, for what a style sheet
+ * cannot do (#883).
+ */
 import { useSyncExternalStore } from 'react';
 
 const PHONE = '(width < 480px)';

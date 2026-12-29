@@ -15,6 +15,10 @@
   box-shadow: inset calc(var(--border-hairline) * -1) 0 0 var(--sidebar-edge);
 }
 
+.sidebar[hidden] {
+  display: none;
+}
+
 /* In a phone's sheet: as high as the sheet, which ends at its own edge. */
 .sidebar[data-sheet] {
   position: static;

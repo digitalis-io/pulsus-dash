@@ -150,4 +150,28 @@ describe('the menu on a phone', () => {
     expect(await openButton()).toBeInTheDocument();
     expect(dialog()).toBeNull();
   });
+
+  it('keeps a dialog opened from the menu when the phone is turned', async () => {
+    const win = fakeWindow(true);
+    const { user, sheet } = await opened();
+    await user.click(await within(sheet).findByRole('button', { name: 'New board or folder' }));
+    await user.click(await screen.findByRole('menuitem', { name: /^New folder/ }));
+    const name = await screen.findByRole('textbox', { name: /Name/ });
+    await user.type(name, 'Kafka');
+    win.set(false);
+    expect(screen.getByRole('textbox', { name: /Name/ })).toHaveValue('Kafka');
+  });
+
+  it('keeps a dialog opened from the sidebar when the window gets narrow', async () => {
+    const win = fakeWindow(false);
+    const { user } = renderApp('/t/demo/boards');
+    await user.click(await screen.findByRole('button', { name: 'New board or folder' }));
+    await user.click(await screen.findByRole('menuitem', { name: /^New folder/ }));
+    await user.type(await screen.findByRole('textbox', { name: /Name/ }), 'Kafka');
+    win.set(true);
+    expect(screen.getByRole('textbox', { name: /Name/ })).toHaveValue('Kafka');
+    await user.keyboard('{Escape}');
+    await screen.findByRole('button', { name: 'Open menu' });
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
+  });
 });

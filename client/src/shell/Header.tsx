@@ -5,7 +5,6 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../app/providers';
-import { usePhone } from '../state/usePhone';
 import { Breadcrumb } from './Breadcrumb';
 import { usePageTitleValue } from './PageTitle';
 import { PhoneMenu } from './PhoneMenu';
@@ -29,11 +28,10 @@ function BoardStar({ tenant, uid }: { tenant: string; uid: string }) {
 export function Header() {
   const title = usePageTitleValue();
   const { routeId, tenant, uid } = useShellRoute();
-  const phone = usePhone();
   return (
     <header className={cx(styles['header'])}>
       <div className={cx(styles['left'])}>
-        {phone && <PhoneMenu />}
+        <PhoneMenu />
         <Breadcrumb routeId={routeId} tenant={tenant} />
         <h1 className={cx(styles['title'])} title={title}>
           {title}

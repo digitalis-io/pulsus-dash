@@ -39,6 +39,9 @@ function ShellBody() {
   const mainRef = useRef<HTMLElement>(null);
   const [sidebar, setSidebar] = useState<SidebarState>(() => readSidebarState(safeStorage()));
   const phone = usePhone();
+  // Once it was there it stays, hidden, in a window made narrow: with the dialogs opened from it.
+  const [wide, setWide] = useState(!phone);
+  if (!phone && !wide) setWide(true);
   // Plan #68 C2d2 §4.4: the ST engine's banner, once per page.
   const mode = useSyncExternalStore(onEngineMode, engineMode);
   useWindowKeys(time.dispatch);
@@ -61,7 +64,7 @@ function ShellBody() {
       <SkipLink />
       <div className={cx(styles['shell'])} data-sidebar={sidebar}>
         {/* On a phone it is a sheet that the header opens (`PhoneMenu`). */}
-        {!phone && <Sidebar state={sidebar} onToggle={toggle} />}
+        {wide && <Sidebar state={sidebar} onToggle={toggle} hidden={phone} />}
         <div className={cx(styles['column'])}>
           <Header />
           <EngineModeBanner mode={mode} />

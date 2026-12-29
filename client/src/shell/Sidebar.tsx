@@ -230,9 +230,10 @@ export interface SidebarProps {
   onToggle: () => void;
   /** On a phone, in a sheet: whole, as wide as the sheet, with a button that closes it (`onToggle`). */
   sheet?: boolean;
+  hidden?: boolean;
 }
 
-export function Sidebar({ state, onToggle, sheet = false }: SidebarProps) {
+export function Sidebar({ state, onToggle, sheet = false, hidden = false }: SidebarProps) {
   const session = useSession();
   const { routeId, tenant } = useShellRoute();
   const { search } = useTimeContext();
@@ -250,6 +251,7 @@ export function Sidebar({ state, onToggle, sheet = false }: SidebarProps) {
   return (
     <aside
       className={cx(styles['sidebar'])}
+      hidden={hidden}
       data-state={state}
       data-sheet={sheet ? '' : undefined}
       data-leaving={collapsed && showLabel ? '' : undefined}

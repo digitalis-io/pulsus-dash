@@ -139,3 +139,10 @@ td.name {
   padding: 0 var(--space-1);
   color: var(--accent);
 }
+
+/* A phone has room for the name and the day of the last change, not for who made it. */
+@media (width < 480px) {
+  .table :is(th, td):nth-child(3) {
+    display: none;
+  }
+}

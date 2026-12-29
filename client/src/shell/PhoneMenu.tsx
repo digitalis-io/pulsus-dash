@@ -10,10 +10,13 @@ import { NavigationType, useLocation, useNavigationType } from 'react-router';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { IconButton } from '../kit/IconButton';
+import { usePhone } from '../state/usePhone';
 import { Sidebar } from './Sidebar';
 import styles from './PhoneMenu.module.css';
 
 export function PhoneMenu() {
+  const phone = usePhone();
+  const [was, setWas] = useState(phone);
   const [open, setOpen] = useState(false);
   const { key, pathname } = useLocation();
   const type = useNavigationType();
@@ -26,6 +29,12 @@ export function PhoneMenu() {
   const close = (): void => {
     setOpen(false);
   };
+  if (was !== phone) {
+    setWas(phone);
+    // A phone that is turned: what is being typed in a dialog opened from the menu stays, and so the menu.
+    if (!phone && document.querySelectorAll('[role$="dialog"]').length < 2) setOpen(false);
+  }
+  if (!phone && !open) return null;
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
       <IconButton

@@ -56,9 +56,6 @@ test.describe('e2e:alert-share (stub)', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.addInitScript(() => {
-      localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
-    });
     await open(page, LIST);
     await expect(row(page, 0)).toBeVisible();
     const fits = () =>

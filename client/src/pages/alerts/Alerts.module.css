@@ -1231,3 +1231,20 @@
   color: var(--text-muted);
   font-family: var(--font-mono);
 }
+
+/* A phone has room for a rule's title, state and severity; the rest is on its own page. The rule
+   editor's status is a line of its own, above the buttons. */
+@media (width < 480px) {
+  .ruleTable :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(n + 6)) {
+    display: none;
+  }
+
+  .footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .footerMessage {
+    flex: 1 0 100%;
+  }
+}
