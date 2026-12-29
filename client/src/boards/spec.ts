@@ -29,7 +29,8 @@
  * and pie; v40, the description version, by #888: a panel's `description`; v41, the
  * legend-table version, by #888: a legend table's `placement` and `columns`, and the `sort` of a table or a list;
  * v42, the field-colour version, by #888: a field's own `colour`;
- * v43, the field-mappings version, by #423: a field's value `mappings`): the server's validator
+ * v43, the field-mappings version, by #423: a field's value `mappings`; v44, the field-thresholds version, by #422: a
+ * field's own `thresholds`, and their `mode` percent): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -65,9 +66,9 @@ import {
 } from '../vis/valueMappings';
 import { FILTER_LABEL } from '../state/boardParams';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
-import { MAX_THRESHOLD_STEPS } from '../vis/thresholds';
+import type { Thresholds } from '../vis/thresholds';
 import { AXIS_LABEL_MAX, AXIS_LIMIT, AXIS_MEMBERS, AXIS_PLACEMENTS, axisScaleValid } from './axes';
-import { checkFields } from './fields';
+import { checkFields, MAX_THRESHOLD_STEPS, PERCENT_KINDS } from './fields';
 import { isLegendFormat } from '../vis/legendFormat';
 import { COLUMN_UNIT_IDS, isUnitSuffix, UNIT_IDS } from '../vis/units';
 import { fits, overlaps } from './layout';
@@ -191,6 +192,7 @@ const TIME_PATTERN =
   /^(now|now\/d|now-[1-9][0-9]{0,4}[smhdw]|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2}))$/;
 const ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 const DIRECTIONS: readonly string[] = ['above', 'below'];
+const MODES: readonly string[] = ['percent'];
 const STEP_STATES: readonly string[] = ['watch', 'degraded', 'failing'];
 const LEGEND_MODES: readonly string[] = ['table', 'list', 'hidden'];
 /** A list legend's placements and values (board spec v11, #295; the Go `legendPlacements`, `legendValues`). */
@@ -275,12 +277,15 @@ export function mappingMembers(): Record<string, [string, 'required' | 'optional
   return out;
 }
 const stepShape = [req('value', tNumber), req('state', tString), req('label', tString)];
+/** Thresholds (`shape.go` `thresholdsShape`); the mode by board spec v44 (#422, T28-003). */
+const tThresholds = obj([
+  req('direction', tString),
+  opt('mode', tString),
+  req('steps', { kind: 'array', elem: obj(stepShape) }),
+]);
 const visShape = [
   req('kind', tString),
-  opt(
-    'thresholds',
-    obj([req('direction', tString), req('steps', { kind: 'array', elem: obj(stepShape) })]),
-  ),
+  opt('thresholds', tThresholds),
   // Board spec v11 (#295): a list legend's placement and value; v41 (#888) the columns and the sort.
   opt(
     'legend',
@@ -342,6 +347,7 @@ const visShape = [
               opt('style', tLineStyle),
               opt('colour', fieldColour()),
               opt('mappings', { kind: 'array', elem: obj(FIELD_MAPPING_SHAPE) }),
+              opt('thresholds', tThresholds),
             ]),
           ),
         ]),
@@ -978,7 +984,32 @@ function checkRules(c: Collector, b: BoardSpec): void {
       c.add(qp, 'board.queries.expression.only');
     }
   };
-  // Thresholds and legend (`validate.go` `vis`), after vis.kind; every step is checked, even past 8.
+  // Thresholds of a panel or of one of its fields (`validate.go` `thresholds`): direction, mode, then every step, even
+  // past 8. Only `PERCENT_KINDS` take a mode; there a step is a percent, 0 to 100.
+  const thresholds = (tp: string, kind: PanelVisKind, th: Thresholds): void => {
+    str(`${tp}/direction`, th.direction, oneOf(DIRECTIONS, 'board.thresholds.direction.invalid'));
+    const takes = PERCENT_KINDS.includes(kind);
+    if (th.mode !== undefined) {
+      if (takes) str(`${tp}/mode`, th.mode, oneOf(MODES, 'board.thresholds.mode.invalid'));
+      else c.add(`${tp}/mode`, 'board.json.unknownKey');
+    }
+    if (th.steps.length === 0 || th.steps.length > MAX_THRESHOLD_STEPS) {
+      c.add(`${tp}/steps`, 'board.thresholds.steps.count');
+    }
+    const percent = takes && th.mode === 'percent';
+    th.steps.forEach((s, k) => {
+      const sp = `${tp}/steps/${String(k)}`;
+      if (percent && !(s.value >= 0 && s.value <= 100))
+        c.add(`${sp}/value`, 'board.thresholds.value.invalid');
+      else if (!inThresholdRange(s.value)) c.add(`${sp}/value`, 'board.thresholds.value.range');
+      else if (th.steps.slice(0, k).some((e) => e.value === s.value)) {
+        c.add(`${sp}/value`, 'board.thresholds.value.duplicate');
+      }
+      str(`${sp}/state`, s.state, oneOf(STEP_STATES, 'board.thresholds.state.invalid'));
+      str(`${sp}/label`, s.label, maxRunes('board.thresholds.label.tooLong'));
+    });
+  };
+  // Thresholds and legend (`validate.go` `vis`), after vis.kind.
   // A widget has neither: each is an unknown key (the shape pass cannot know a later kind).
   const vis = (pointer: string, v: PanelSpec['vis']): void => {
     const widget = isWidgetKind(v.kind);
@@ -988,23 +1019,8 @@ function checkRules(c: Collector, b: BoardSpec): void {
     if (v.thresholds !== undefined && noThresholds)
       c.add(`${pointer}/thresholds`, 'board.json.unknownKey');
     if (v.legend !== undefined && widget) c.add(`${pointer}/legend`, 'board.json.unknownKey');
-    const th = noThresholds ? undefined : v.thresholds;
-    if (th !== undefined) {
-      const tp = `${pointer}/thresholds`;
-      str(`${tp}/direction`, th.direction, oneOf(DIRECTIONS, 'board.thresholds.direction.invalid'));
-      if (th.steps.length === 0 || th.steps.length > MAX_THRESHOLD_STEPS) {
-        c.add(`${tp}/steps`, 'board.thresholds.steps.count');
-      }
-      th.steps.forEach((s, k) => {
-        const sp = `${tp}/steps/${String(k)}`;
-        if (!inThresholdRange(s.value)) c.add(`${sp}/value`, 'board.thresholds.value.range');
-        else if (th.steps.slice(0, k).some((e) => e.value === s.value)) {
-          c.add(`${sp}/value`, 'board.thresholds.value.duplicate');
-        }
-        str(`${sp}/state`, s.state, oneOf(STEP_STATES, 'board.thresholds.state.invalid'));
-        str(`${sp}/label`, s.label, maxRunes('board.thresholds.label.tooLong'));
-      });
-    }
+    if (v.thresholds !== undefined && !noThresholds)
+      thresholds(`${pointer}/thresholds`, v.kind, v.thresholds);
     if (v.legend !== undefined && !widget) legend(`${pointer}/legend`, v.legend);
     if (v.unit !== undefined) unit(`${pointer}/unit`, v.unit, widget);
     // The legend name template (`validate.go` `legendFormat`, #204), after the unit: a widget has
@@ -1020,7 +1036,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
     if (v.options !== undefined && VIS_KINDS.includes(v.kind)) {
       options(`${pointer}/options`, v.kind, v.options);
       if (v.kind === 'geomap') {
-        geomapOptions(`${pointer}/options`, v.options, (th?.steps.length ?? 0) > 0);
+        geomapOptions(`${pointer}/options`, v.options, (v.thresholds?.steps.length ?? 0) > 0);
       }
       if (v.kind === 'histogram') histogramRules(`${pointer}/options`, v.options);
       if (v.kind === 'barchart') barchartRules(`${pointer}/options`, v.options);
@@ -1037,6 +1053,9 @@ function checkRules(c: Collector, b: BoardSpec): void {
           unit(p, u, false, dates ? COLUMN_UNIT_IDS : UNIT_IDS);
         },
         style: lineStyleRules,
+        thresholds: (p, t) => {
+          thresholds(p, v.kind, t);
+        },
       },
       `${pointer}/fields`,
       v,

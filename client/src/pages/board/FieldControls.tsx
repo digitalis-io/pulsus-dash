@@ -21,7 +21,14 @@ import { columnUnitChoices, unitChoices, unitName } from './UnitField';
 const SIDES = ['left', 'right', 'hidden'] as const;
 
 export const propName = (id: FieldPropId): string =>
-  id === 'colour' || id === 'mappings' ? tp(`editor.fields.${id}`) : t(`editor.fields.${id}`);
+  id === 'colour' || id === 'mappings' || id === 'thresholds'
+    ? tp(`editor.fields.${id}`)
+    : t(`editor.fields.${id}`);
+
+/** The properties with a control of their own. */
+export type OwnControl = 'style' | 'mappings' | 'thresholds';
+export const hasOwnControl = (id: FieldPropId): id is OwnControl =>
+  id === 'style' || id === 'mappings' || id === 'thresholds';
 
 /** The choice of no unit of its own. */
 const NONE = 'none-of-its-own';
@@ -164,9 +171,9 @@ export function usePropEdits(p: {
   };
 }
 
-/** One property's control; the style and the mappings have their own (`OwnStyle`, `MappingsField`). */
+/** One property's control; the style, the mappings and the thresholds have their own (`OwnStyle`, `MappingsField`, `ThresholdsField`). */
 export function PropControl(p: {
-  readonly id: Exclude<FieldPropId, 'style' | 'mappings'>;
+  readonly id: Exclude<FieldPropId, OwnControl>;
   readonly set: FieldProps;
   readonly error: string | null;
   readonly readOnly: boolean;

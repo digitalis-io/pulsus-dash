@@ -370,6 +370,8 @@ describe('unit:import-colours', () => {
 
   it('an override back on thresholds: no colour for its field, and its states are said', async () => {
     for (const type of ['stat', 'bargauge', 'gauge', 'barchart', 'piechart', 'timeseries']) {
+      // These have the panel's thresholds as the field's own (T28-003).
+      const takes = ['stat', 'bargauge', 'gauge'].includes(type);
       const panel = (...overrides: object[]) =>
         made({
           type,
@@ -379,9 +381,16 @@ describe('unit:import-colours', () => {
           },
         });
       const { vis, notes } = await panel(byName('a', back));
-      expect(vis.fields, type).toBeUndefined();
-      expect(args(notes, 'overrideValues'), type).toEqual({ count: 1, what: 'color thresholds' });
-      expect(args(notes, 'lineOption'), type).toEqual({ what: 'color fixed green' });
+      if (takes) {
+        expect(vis.fields?.overrides?.at(-1)?.set, type).toEqual({
+          thresholds: { direction: 'above', steps: [{ value: 80, state: 'failing', label: '' }] },
+        });
+        expect(args(notes, 'overrideValues'), type).toBeUndefined();
+      } else {
+        expect(vis.fields, type).toBeUndefined();
+        expect(args(notes, 'overrideValues'), type).toEqual({ count: 1, what: 'color thresholds' });
+        expect(args(notes, 'lineOption'), type).toEqual({ what: 'color fixed green' });
+      }
       // A field that gets a fixed colour after all has no states to lose.
       const again = await panel(byName('a', back), byName('a', fixed('blue')));
       expect(args(again.notes, 'overrideValues'), type).toBeUndefined();
@@ -680,8 +689,6 @@ describe('unit:import-colours', () => {
           'a mapped red of one, lost',
           { overrides: [byName('a', { id: 'mappings', value: [LOST] })] },
         ],
-        ['steps of its own', { overrides: [byName('a', red)] }],
-        ['back on thresholds', { overrides: [byName('a', back, red)] }],
         [
           'the same, by an unknown matcher',
           { overrides: [{ matcher: { id: 'byValue' }, properties: [back, red] }] },
@@ -699,6 +706,15 @@ describe('unit:import-colours', () => {
           expect(x.vis.options?.colourMode, `${color}, ${name}`).not.toBe('none');
           expect(codes(x), `${color}, ${name}`).toContain('fixedColour');
         }
+      // Steps of its own stand beside the panel's colour, since a state goes before it (T28-003).
+      for (const own2 of [[red], [back, red]]) {
+        const x = await stat('blue', { overrides: [byName('a', ...own2)] });
+        expect(colour(x)).toBe('series-1');
+        expect(x.vis.fields?.overrides?.[0]?.set.thresholds?.steps).toHaveLength(1);
+        expect(codes(x)).toEqual([]);
+        const white = await stat('white', { overrides: [byName('a', ...own2)] });
+        expect(white.vis.options?.colourMode).not.toBe('none');
+      }
       // One that has a place shows over it, and over figures in the text's colour.
       const mapped = await stat('blue', { mappings: [DOWN('0', 'red')] });
       expect(colour(mapped)).toBe('series-1');

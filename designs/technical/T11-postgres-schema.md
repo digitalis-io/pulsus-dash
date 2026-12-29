@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.69-rc · 2026-12-29 |
+| **Version** | 1.70-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1641,7 +1641,7 @@ of its limits or a text too long is none. The rules themselves say which lists t
 For such a board the client writes nothing and draws what its own rules allow of each panel: without the setting, and with a note; a threshold's
 state that it doesn't know, or a value mapping's, is Unknown, and nothing that is left out makes a bad value a good one. A list of value mappings ends at a match that it doesn't know; in a field's
 (T28-005) nothing is judged then, and a line loses its mappings when anything of its fields is taken out. **A cut panel MUST judge nothing** (#423): where a key that it doesn't know was
-taken out anywhere in a panel, or anything of its fields or thresholds, or where the panel's unit is one that it doesn't know, the panel has no thresholds, no mappings and no colour of a field; the figures stay. Lines and bars over time keep
+taken out anywhere in a panel, or anything of its fields or thresholds, or where the panel's unit is one that it doesn't know, the panel has no thresholds, its fields have none of their own, no mappings and no colour, and the figures stay. Lines and bars over time keep
 theirs. A setting that gives values a state is released only after the clients that do this. A panel of an unknown kind, language or query, and what uses a variable that it doesn't
 understand, says so instead (`unit:board-newer-values`). On any board, a panel that throws while it is drawn MUST NOT take the board with it: it
 says so in its place, and is tried again with its next data (`unit:panel-boundary`).
@@ -2622,4 +2622,5 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.41-rc | 2026-12-14 | #695 part 1 (migration 34): §4.5 `incidents.acked_at`, `acked_by`, `unacked_at`, `resolved_by`; the resolve guard on `incidents` and `incident_alerts`; the incident feed's NOTIFY triggers; the grouper's reopen clears the ack; the follow-up index `incident_alerts_member_active` |
 | 1.67-rc | 2026-12-28 | #888: T11-016 an unknown value of a known member is a newer board's too, from board spec v40 on |
 | 1.69-rc | 2026-12-29 | #423 part B1: T11-016 the value mappings of fields on a newer board |
+| 1.70-rc | 2026-12-29 | #422 part D: T11-016 a cut panel loses the thresholds of its fields too |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |

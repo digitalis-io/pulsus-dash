@@ -73,6 +73,8 @@ type FieldProps struct {
 	// Mappings replace the ones before them whole (board spec v43, T28-005); an empty list is stored, and
 	// means none.
 	Mappings []FieldMapping `json:"mappings,omitzero"`
+	// Thresholds judge the field in place of the panel's, whole, in its own unit (board spec v44, #422, T28-003).
+	Thresholds *Thresholds `json:"thresholds,omitempty"`
 }
 
 // FieldMapping says what one of a field's values shows (board spec v43, the field-mappings version, #423,
@@ -125,7 +127,7 @@ var (
 	// calmIndices are calmTokens as a mapping's colour names them.
 	calmIndices = []float64{0, 2, 3, 4, 6}
 	tileProps   = kindProps{defaults: []string{"decimals", "noValue", "mappings"},
-		set: []string{"unit", "decimals", "min", "max", "noValue", "displayName", "mappings"}}
+		set: []string{"unit", "decimals", "min", "max", "noValue", "displayName", "mappings", "thresholds"}}
 	categoryProps = kindProps{defaults: []string{"decimals", "noValue", "mappings"},
 		set: []string{"decimals", "noValue", "displayName", "colour", "mappings"}}
 	// fieldKindProps are the kinds that take vis.fields, and the properties each takes in its
@@ -134,7 +136,9 @@ var (
 	// a table's fields are its columns (v36); the bars of a bar chart and the slices of a pie share
 	// one unit and one scale (v39). A colour of its own (v42) is for a line's series, a stat's tiles, all of
 	// them too, and bars and slices; a gauge, a bullet and a table are coloured by state. Every one of them takes
-	// value mappings (v43), as it does decimals and a no-value text. Any other property is an unknown key at its place,
+	// value mappings (v43), as it does decimals and a no-value text. Thresholds of its own (v44) are for a tile, a bar
+	// of a bar gauge and a table's column: a line's are lines across one axis, and bars and slices share one unit;
+	// those of every field are the panel's. Any other property is an unknown key at its place,
 	// as vis.fields is on any other kind (T28 §6 says why).
 	fieldKindProps = map[string]kindProps{
 		"line": {defaults: []string{"decimals", "min", "max", "noValue", "mappings"},
@@ -147,7 +151,7 @@ var (
 		"barchart": categoryProps,
 		"pie":      categoryProps,
 		"table": {defaults: []string{"decimals", "noValue", "mappings"},
-			set: []string{"unit", "decimals", "noValue", "displayName", "mappings"}},
+			set: []string{"unit", "decimals", "noValue", "displayName", "mappings", "thresholds"}},
 	}
 	// dateUnitIDs are the units of a number that is a time (board spec v36): milliseconds and
 	// seconds since 1970. Only a table's override takes one; elsewhere they are unknown units.
@@ -529,11 +533,12 @@ func (v *validator) fieldMatcher(mp string, m FieldMatcher) {
 // of them; the unit, where the kind takes one, by vis.unit's rules (a table's may be a date,
 // dateUnitIDs); decimals, min and max; the no-value text; the display name; the axis placement and the style (a line's only), which sets at least one key, each by its
 // vis.options rule: a key that needs another needs it in the same style; then the colour (fieldColour)
-// and the value mappings (fieldMappings).
+// the value mappings (fieldMappings) and the thresholds, by a panel's rules (thresholds).
 func (v *validator) fieldProps(sp string, s FieldProps, kind string, takes []string) {
 	n := 0
 	for _, set := range []bool{s.Unit != nil, s.Decimals != nil, s.Min != nil, s.Max != nil, s.NoValue != nil,
-		s.DisplayName != nil, s.AxisPlacement != nil, s.Style != nil, s.Colour != nil, s.Mappings != nil} {
+		s.DisplayName != nil, s.AxisPlacement != nil, s.Style != nil, s.Colour != nil, s.Mappings != nil,
+		s.Thresholds != nil} {
 		if set {
 			n++
 		}
@@ -580,6 +585,13 @@ func (v *validator) fieldProps(sp string, s FieldProps, kind string, takes []str
 	}
 	v.fieldColour(sp+"/colour", kind, takes, s.Colour)
 	v.fieldMappings(sp+"/mappings", s.Mappings)
+	switch {
+	case s.Thresholds == nil:
+	case !slices.Contains(takes, "thresholds"):
+		v.add(sp+"/thresholds", keyUnknownKey)
+	default:
+		v.thresholds(sp+"/thresholds", kind, *s.Thresholds)
+	}
 }
 
 // hasNUL reports U+0000 in s, which jsonb rejects.

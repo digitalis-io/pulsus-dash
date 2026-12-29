@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { BoardSpec, PanelSpec, VisOptions } from '../api/types';
+import type { BoardSpec, DataVisKind, PanelSpec, VisOptions } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
 import { panelMessages } from '../i18n/messages.panels';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
@@ -2632,6 +2632,61 @@ describe('unit:board-spec-mappings (TS)', () => {
         checkBoardSpec(spec).map((f) => f.messageKey),
         kind,
       ).toEqual(['board.fields.mappings.invalid']);
+    }
+  });
+});
+
+// unit:board-spec-field-thresholds (VIZ-140, T28-003, T27-003, T11-016): board spec v44, the field-thresholds version.
+describe('unit:board-spec-field-thresholds (TS)', () => {
+  it("the v44 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v44-field-thresholds.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (fieldthresholds_test.go v44CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '5eca73682ec7789bfd671a39e6a804c9bf3023b99f227018afd34f03fbdac953',
+    );
+  });
+
+  it('every refusal is the server’s, and has its text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('thresholds-v44-'));
+    expect(rows).toHaveLength(29);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+    }
+    expect(fieldMessage('board.thresholds.mode.invalid')).toBe('Choose Values or Percent');
+    expect(fieldMessage('board.thresholds.value.invalid')).toBe('Use a percent from 0 to 100');
+  });
+
+  it('percent is of the kinds that have limits, and its own of those with fields to judge', () => {
+    const at = (kind: DataVisKind, vis: object): string[] =>
+      checkBoardSpec({
+        ...(fixture('v44-field-thresholds.json') as BoardSpec),
+        panels: [
+          {
+            id: 'p-1',
+            title: 'A',
+            grid: { x: 0, y: 0, w: 6, h: 8 },
+            query: { lang: 'promql', text: 'up' },
+            vis: { kind, ...vis } as BoardSpec['panels'][number]['vis'],
+          },
+        ],
+      }).map((f) => f.messageKey);
+    const t = { direction: 'above', steps: [{ value: 80, state: 'failing', label: '' }] };
+    const own = (x: object) => ({
+      fields: { overrides: [{ match: { by: 'name', name: 'a' }, set: { thresholds: x } }] },
+    });
+    for (const kind of FIELD_KINDS as readonly DataVisKind[]) {
+      const judged = ['stat', 'gauge', 'bullet', 'bargauge'].includes(kind);
+      const p = { ...t, mode: 'percent' };
+      const no = ['board.json.unknownKey'];
+      expect(at(kind, { thresholds: t }), kind).toEqual([]);
+      expect(at(kind, { thresholds: p }), kind).toEqual(judged ? [] : no);
+      expect(at(kind, own(t)), kind).toEqual(judged || kind === 'table' ? [] : no);
+      expect(at(kind, own(p)), kind).toEqual(judged ? [] : no);
     }
   });
 });

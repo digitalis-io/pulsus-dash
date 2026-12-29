@@ -84,4 +84,24 @@ describe('Add alert (ALR-089)', () => {
       await screen.findByRole('dialog', { name: 'Promote thresholds to alerts' }),
     ).toBeTruthy();
   });
+
+  it('Promote thresholds is off for percents of unknown limits, and says why', async () => {
+    const p: DataPanelSpec = {
+      ...panel('p-2', 'Disk', 'disk', 'gauge'),
+      vis: {
+        kind: 'gauge',
+        thresholds: {
+          direction: 'above',
+          mode: 'percent',
+          steps: [{ value: 95, state: 'failing', label: '' }],
+        },
+      },
+    };
+    const t = openBoard([p]);
+    await ready('Disk');
+    await openMenu(t, 'Disk');
+    const item = screen.getByRole('menuitem', { name: /^Promote thresholds to alerts…/ });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveTextContent('in percent, which needs Min below Max');
+  });
 });

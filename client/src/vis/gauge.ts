@@ -43,7 +43,7 @@ import { formatField, formatMark, formatOf } from './fieldFormat';
 import { plainFormat } from './mappedLooks';
 import { knowsStates, stateOf, thresholdLines, type Thresholds } from './thresholds';
 import {
-  judgedOnly,
+  judgedMarks,
   mappedMarks,
   markFields,
   outsideOwn,
@@ -101,6 +101,8 @@ export interface GaugePlanOf<S> {
   readonly rows: PanelRows;
   /** The summary facts (T22-014), with the target in the current value's text. */
   readonly facts: SummaryFacts;
+  /** The thresholds that judge its one tile (T28-003); of several, the panel's. */
+  readonly thresholds: Thresholds | null;
 }
 
 export type GaugePlan = GaugePlanOf<GaugeSpec>;
@@ -198,6 +200,8 @@ interface PlanInput {
   readonly unit: Unit;
   readonly options: VisOptions | undefined;
   readonly thresholds: Thresholds | null;
+  /** The panel has thresholds, and none is in force. */
+  readonly unjudged?: boolean;
   readonly legendFormat: string | null;
   readonly base: NonString | null;
   /** Without `base`: the baseline run is still out, or failed (#828). */
@@ -230,25 +234,22 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     thresholds: th,
     legendFormat: o.legendFormat,
   });
-  // The tiles on a scale of their own leave the shared one (#565).
+  // The tiles on a scale of their own leave the shared one (#565); each is judged by its field's thresholds.
   const f = markFields(set.tiles, o.fields, o.unit);
   const panel = { min: c.min, max: c.max, target: c.target, thresholds: th };
-  const scales = ownScales(
+  const { shared: scale, scales } = ownScales(
     set.tiles,
     f,
     o.fields,
     panel,
     (i: ScaleInput) => gaugeScale(i.values, i),
     gaugeBands,
+    (values) => gaugeScale(values, { unit: o.unit, ...panel }),
   );
-  const own = f === null ? set.tiles : judgedOnly(set.tiles, scales).map(f.shown);
+  const own = f === null ? set.tiles : judgedMarks(set.tiles, f).map(f.shown);
   const all = mappedMarks(withDistinct(own), f);
   const capped = capTiles(all, MAX_GAUGE_TILES);
   const drawn = capped.drawn;
-  const scale = gaugeScale(
-    all.filter((x) => scales?.[x.key] === undefined).map((x) => x.value),
-    { unit: o.unit, ...panel },
-  );
   const bands = gaugeBands(th, scale);
   const several = all.length > 1;
   const baseline = o.base?.completeness ?? null;
@@ -271,6 +272,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     ...(steps === null
       ? {}
       : { thresholds: thresholdLines(steps, o.unit), direction: steps.direction }),
+    ...(o.unjudged === true ? { unjudged: true } : {}),
     ...baselineSpec(c.baselineOffset, o.base !== null, o.comparison),
     ...(f?.formats === undefined ? {} : { fieldFormat: f.formats }),
     ...(scales === undefined ? {} : { tileScale: scales }),
@@ -281,11 +283,12 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     data: { kind: 'stats', tiles: drawn, coverage },
     tiles: drawn.map((tile) => {
       const own = scales?.[tile.key];
-      const judged = own?.judged !== false;
+      const aimed = own?.noTarget !== true;
+      const steps = f === null ? th : f.steps(tile.key);
       return {
         tile,
         band: bandAt(own?.ranges ?? bands, tile.value),
-        vsTarget: judged ? vsTarget(tile.value, c.target, th, tile.state) : null,
+        vsTarget: aimed ? vsTarget(tile.value, c.target, steps, tile.state) : null,
       };
     }),
     all,
@@ -294,6 +297,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     baseline,
     rows: gaugeRows(all, drawn, spec, c.target),
     facts: gaugeFacts(r, o, all, spec, c.target, baseline),
+    thresholds: f === null || several ? th : f.steps(all[0]?.key ?? ''),
   };
 }
 
@@ -315,8 +319,8 @@ export function gaugeRows(
     columns: TABLE_COLUMNS.gauge,
     rows: all.map((mark) => {
       const on = shown.has(mark.key);
-      const { scale, unit } = tileSpec(spec, mark.key);
-      const why = unjudgedText(spec, mark.key);
+      const at = tileSpec(spec, mark.key);
+      const { scale, unit } = at;
       const format = formatOf(spec.fieldFormat, mark.key, spec.unit);
       return {
         key: mark.key,
@@ -327,10 +331,10 @@ export function gaugeRows(
           [
             mark.name,
             mark.value,
-            why === null ? target : null,
+            at.kind === 'bullet' ? at.target : target,
             scale.min,
             scale.max,
-            mark.state ?? why ?? '',
+            mark.state ?? unjudgedText(spec, mark.key) ?? '',
             mark.baseline,
             deltaText(mark.value, mark.baseline, format) ?? '',
             on ? 'yes' : 'no',
@@ -358,7 +362,8 @@ function gaugeFacts(
   const f = summaryFacts('stat', o.title, r, all, o.unit, baseline, spec.fieldFormat);
   const focus = focusOf(all);
   if (target === null || f.current === null || focus === null) return f;
-  if (unjudgedText(spec, focus.key) !== null) return f;
+  const at = tileSpec(spec, focus.key);
+  if (at.kind === 'bullet' && at.target === null) return f;
   const text = t('gauge.currentTarget', {
     value: f.current.text,
     target: formatField(target, plainFormat(formatOf(spec.fieldFormat, focus.key, o.unit))),

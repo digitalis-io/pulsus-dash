@@ -20,7 +20,7 @@ import { t } from '../i18n/t';
 import { fieldsKindOf, normaliseName, resolveFields, type FieldInfo } from '../vis/fields';
 import { overStyle } from '../vis/overStyle';
 import { plainOptions } from '../vis/style';
-import { panelApplies } from '../vis/tileFields';
+import { panelApplies } from '../vis/units';
 import { fieldMessage } from './fieldMessages';
 import { FIELD_KIND_PROPS } from './fields';
 import { refusedValues } from './kindChange';
@@ -42,6 +42,7 @@ export const FIELD_PROPS: readonly FieldPropId[] = [
   'displayName',
   'axisPlacement',
   'colour',
+  'thresholds',
   'mappings',
   'style',
 ];
@@ -129,7 +130,10 @@ export function fitCard(c: FieldCard, kind: PanelVisKind): FieldCard {
   const kept = Object.entries(c.set).filter(
     ([k]) => !isKnown(k) || (taken.includes(k as FieldPropId) && !refused.includes(k)),
   );
-  return kept.length === Object.keys(c.set).length ? c : { ...c, set: Object.fromEntries(kept) };
+  if (kept.length === Object.keys(c.set).length) return c;
+  // Without its value a property is offered again.
+  const rows = c.rows.filter((id) => c.set[id] === undefined || kept.some(([k]) => k === id));
+  return { ...c, set: Object.fromEntries(kept), rows };
 }
 
 /** Whether two lists store the same overrides (whatever the order of their members). */
@@ -270,7 +274,12 @@ export function apartFrom(vis: Vis, set: FieldProps, rate: boolean): readonly Pa
     (k) => o?.[k] !== undefined && set[k] === undefined,
   );
   return [
-    ...((vis.thresholds?.steps.length ?? 0) > 0 ? (['thresholds'] as const) : []),
+    // Those in percent are of any limits, and its own go before the panel's.
+    ...((vis.thresholds?.steps.length ?? 0) > 0 &&
+    vis.thresholds?.mode === undefined &&
+    set.thresholds === undefined
+      ? (['thresholds'] as const)
+      : []),
     ...(vis.kind === 'bullet' && typeof o?.target === 'number' ? (['target'] as const) : []),
     ...(limits ? (['limits'] as const) : []),
   ];

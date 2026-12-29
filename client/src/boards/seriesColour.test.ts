@@ -277,9 +277,10 @@ describe('unit:series-colour, tiles, bars and slices', () => {
     // Without a trend it shows nowhere.
     for (const o of [{ graphMode: 'none' }, { queryType: 'instant' }])
       expect(none(o)).toBe('This panel’s colour is None: this colour doesn’t show.');
-    // A bar whose unit isn't the panel's isn't judged by the panel's thresholds.
+    // A bar whose unit isn't the panel's isn't judged by the panel's thresholds, one with its own is.
     const bar = { kind: 'bargauge', unit: { id: 'percent' }, thresholds } as const;
-    expect(colourNote(bar, true)).toBeNull();
+    expect(colourNote(bar, false)).toBeNull();
+    expect(colourNote({ kind: 'bargauge' }, true)).toBe(states);
     expect(colourNote(bar)).toBe(states);
   });
 });

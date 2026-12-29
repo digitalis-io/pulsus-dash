@@ -47,7 +47,7 @@ import { withDistinctTiles, withSeriesColours } from '../vis/distinctColours';
 import { resolveColourBy } from '../vis/colourBy';
 import { resolveTooltip } from '../vis/tooltip';
 import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
-import { thresholdLines, type Thresholds } from '../vis/thresholds';
+import { hasThresholds, stepsInForce, thresholdLines, type Thresholds } from '../vis/thresholds';
 import { panelUnits, type PanelUnits } from '../vis/units';
 import { stateOptions } from '../vis/valueMappings';
 import type { DedupeMode } from '../logs/dedupe';
@@ -200,7 +200,7 @@ export type PanelView =
       readonly result: ExploreResult;
       /** The resolved units (`panelUnits` on `vis`, T22-015): isolation re-plans with them. */
       readonly units: PanelUnits;
-      /** `panel.vis.thresholds ?? null`. */
+      /** The thresholds in force of the panel, or of a stat's, gauge's or bullet's one tile (`stepsInForce`). */
       readonly thresholds: Thresholds | null;
       /** `panelLegend(panel.vis)`: table, hidden, or a list with its placement and value (#295). */
       readonly legend: PanelLegend;
@@ -497,14 +497,10 @@ export function withStyle(
   if (spec.kind !== 'line') return spec;
   // A LogQL count of log lines: a step with no sample is 0 unless the panel sets `nulls` (T27-002).
   const style = resolveStyle(panelVis.options, implicitNulls(r) === 'zero' ? ZERO_NULLS : null);
-  const below = panelVis.thresholds?.direction === 'below';
+  const steps = stepsInForce(panelVis);
+  const below = steps?.direction === 'below';
   // T30-001: the colour source of each view (forced colours are the frame's, `ChartFrame`).
-  const colourBy = resolveColourBy(
-    panelVis.options,
-    panelVis.thresholds ?? null,
-    spec.axes ?? [],
-    false,
-  );
+  const colourBy = resolveColourBy(panelVis.options, steps, spec.axes ?? [], false);
   // T27-016 (#583): the stored tooltip over its default; absent when nothing is stored.
   const tooltip = resolveTooltip(panelVis.options);
   return {
@@ -776,7 +772,7 @@ function frameView(
   if (plan.notice === 'string') return message('string', t('explore.result.string', { value: '' }));
   // `chosen` is never a geomap here: a geomap panel is routed to its host above.
   if (plan.notice === 'geomap') return message('kindUnavailable', t('panel.kindUnavailable'));
-  const thresholds = panelVis.thresholds ?? null;
+  const thresholds = stepsInForce(panelVis);
   const v = withFields(
     {
       kind: 'frame',
@@ -816,7 +812,14 @@ function planFields(
   if (!fieldsActive(panelVis.fields)) return { fields: undefined, key: null };
   return {
     fields: { vis: panelVis, sources },
-    key: [panelVis.fields, panelVis.unit ?? null, sources.all, [...(sources.byKey ?? [])]],
+    // The thresholds as they are stored: a field's percents are of its own limits.
+    key: [
+      panelVis.fields,
+      panelVis.unit ?? null,
+      panelVis.thresholds ?? null,
+      sources.all,
+      [...(sources.byKey ?? [])],
+    ],
   };
 }
 
@@ -859,11 +862,19 @@ function statView(
       of.byBase.set(b, byInput);
     }
   }
-  const thresholds = panelVis.thresholds ?? null;
+  const thresholds = stepsInForce(panelVis);
+  const unjudged = thresholds === null && hasThresholds(panelVis);
   const legendFormat = panelVis.legendFormat ?? null;
   // A stat's fields (#421): resolved in the plan, keyed by the configuration and the sources.
   const { fields, key } = planFields(panelVis, sources);
-  const k = JSON.stringify([units.value, panelVis.options ?? null, thresholds, legendFormat, key]);
+  const k = JSON.stringify([
+    units.value,
+    panelVis.options ?? null,
+    thresholds,
+    unjudged,
+    legendFormat,
+    key,
+  ]);
   let plan = byInput.get(k);
   if (plan === undefined) {
     plan = statPlan(r, {
@@ -871,6 +882,7 @@ function statView(
       unit: units.value,
       options: panelVis.options,
       thresholds,
+      unjudged,
       legendFormat,
       base: baselineResult(b),
       ...comparisonOf(b),
@@ -885,7 +897,7 @@ function statView(
     vis: 'stat',
     result: r,
     units,
-    thresholds,
+    thresholds: plan.thresholds,
     legend: panelLegend(panelVis),
     legendFormat,
     stat: {
@@ -961,7 +973,8 @@ function gaugeView(
       of.set(base, byInput);
     }
   }
-  const thresholds = panelVis.thresholds ?? null;
+  const thresholds = stepsInForce(panelVis);
+  const unjudged = thresholds === null && hasThresholds(panelVis);
   const legendFormat = panelVis.legendFormat ?? null;
   const { fields, key } = planFields(panelVis, sources);
   const k = JSON.stringify([
@@ -970,6 +983,7 @@ function gaugeView(
     units.value,
     panelVis.options ?? null,
     thresholds,
+    unjudged,
     legendFormat,
     key,
   ]);
@@ -980,6 +994,7 @@ function gaugeView(
       unit: units.value,
       options: panelVis.options,
       thresholds,
+      unjudged,
       legendFormat,
       base,
       ...comparisonOf(b),
@@ -995,7 +1010,7 @@ function gaugeView(
     vis: kind,
     result: r,
     units,
-    thresholds,
+    thresholds: plan.thresholds,
     legend: panelLegend(panelVis),
     legendFormat,
     stat: {
@@ -1106,7 +1121,7 @@ export function categoryView(
       of.byBase.set(b, byInput);
     }
   }
-  const thresholds = o.panelVis.thresholds ?? null;
+  const thresholds = stepsInForce(o.panelVis);
   const unit = panelUnits(o.panelVis, 'barchart', o.rateApplied).value;
   const legendFormat = o.panelVis.legendFormat ?? null;
   const { fields, key } = planFields(o.panelVis, o.sources ?? defaultSources(o.rateApplied));
@@ -1157,7 +1172,7 @@ export function pieView(
     byInput = new Map();
     piePlans.set(r, byInput);
   }
-  const thresholds = o.panelVis.thresholds ?? null;
+  const thresholds = stepsInForce(o.panelVis);
   const unit = panelUnits(o.panelVis, 'pie', o.rateApplied).value;
   const legendFormat = o.panelVis.legendFormat ?? null;
   const { fields, key } = planFields(o.panelVis, o.sources ?? defaultSources(o.rateApplied));
@@ -1214,7 +1229,8 @@ export function bargaugeView(
     byInput = new Map();
     gaugeModels.set(r, byInput);
   }
-  const thresholds = o.panelVis.thresholds ?? null;
+  const thresholds = stepsInForce(o.panelVis);
+  const unjudged = thresholds === null && hasThresholds(o.panelVis);
   const unit = panelUnits(o.panelVis, 'bargauge', o.rateApplied).value;
   const legendFormat = o.panelVis.legendFormat ?? null;
   const { fields, key } = planFields(o.panelVis, o.sources ?? defaultSources(o.rateApplied));
@@ -1223,6 +1239,7 @@ export function bargaugeView(
     unit,
     o.panelVis.options ?? null,
     thresholds,
+    unjudged,
     legendFormat,
     key,
   ]);
@@ -1233,6 +1250,7 @@ export function bargaugeView(
       unit,
       options: o.panelVis.options,
       thresholds,
+      unjudged,
       legendFormat,
       fields,
     });
@@ -1395,7 +1413,7 @@ function viewOf(
       plan = volumePlan(o.volume);
       volumePlans.set(o.volume, plan);
     }
-    const thresholds = panelVis.thresholds ?? null;
+    const thresholds = stepsInForce(panelVis);
     return {
       kind: 'frame',
       spec: withThresholds(plan.spec, thresholds),
@@ -1460,7 +1478,7 @@ function viewOf(
   // A board `auto` panel chooses from the default set (T22 §4.5, owner): never a bar chart; the
   // editor's draft preview passes the set with the bullet (T22-031), so a value against a
   // threshold or target previews as one there while the stored panel stays a stat.
-  const steps = (panelVis.thresholds?.steps.length ?? 0) > 0;
+  const steps = (stepsInForce(panelVis)?.steps.length ?? 0) > 0;
   const auto = autoVis({
     histogram: o.planned.histogram,
     rateApplied: o.planned.rateApplied,

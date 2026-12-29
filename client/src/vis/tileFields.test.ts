@@ -47,6 +47,8 @@ function input(kind: Kind, s: Setup) {
   const vis: PanelVis = {
     kind,
     ...(s.unit === undefined ? {} : { unit: s.unit }),
+    ...(s.options === undefined ? {} : { options: s.options }),
+    ...(s.thresholds == null ? {} : { thresholds: s.thresholds }),
     ...(s.fields === undefined ? {} : { fields: s.fields }),
   };
   const sources = s.sources ?? { all: A };

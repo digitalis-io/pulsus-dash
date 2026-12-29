@@ -163,3 +163,38 @@ export function panelUnits(
   const u = unitOf(stored);
   return { value: rateApplied && kind !== 'heatmap' ? rated(u) : u, count };
 }
+
+/**
+ * The dimension of a unit (T27-006 auto-configuration): what a raw value means. Bytes and bits
+ * (any prefix) each split by per second; time by base; percent; percentunit; none and plain
+ * together; a suffix by its text. Units of one dimension share an axis.
+ */
+export function unitDimension(u: Unit): string {
+  switch (u.kind) {
+    case 'bytes':
+    case 'bits':
+      return `${u.kind}${u.perSecond === true ? '/s' : ''}`;
+    case 'time':
+      return `time:${u.base}`;
+    case 'none':
+    case 'plain':
+      return 'number';
+    case 'suffix':
+      return `suffix:${u.suffix}`;
+    default:
+      return u.kind;
+  }
+}
+
+/** Whether a panel has a unit of its own: none, `none` and `count` are plain numbers. */
+const hasUnit = (panel: PanelUnit | undefined): panel is PanelUnit =>
+  panel !== undefined && unitDimension(unitOf(panel)) !== 'number';
+
+/** Whether what a panel of unit `panel` sets for its values is about a value in `own`, of a query that was rated or not. */
+export const appliesTo = (panel: PanelUnit | undefined, own: Unit, rate: boolean): boolean =>
+  !hasUnit(panel) ||
+  unitDimension(rate ? rated(unitOf(panel)) : unitOf(panel)) === unitDimension(own);
+
+/** `appliesTo` for a value in the stored unit `own` (`rate`, T22-017). */
+export const panelApplies = (panel: PanelUnit | undefined, own: PanelUnit, rate = false): boolean =>
+  appliesTo(panel, rate ? rated(unitOf(own)) : unitOf(own), rate);

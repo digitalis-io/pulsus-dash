@@ -24,6 +24,7 @@ import { formatValue } from '../../i18n/format';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Popover } from '../../kit/Popover';
+import { stepsInForce } from '../../vis/thresholds';
 import { unitOf } from '../../vis/units';
 import styles from './ThresholdDragLayer.module.css';
 
@@ -44,7 +45,7 @@ export function ThresholdDragLayer(p: ThresholdDragLayerProps): JSX.Element | nu
   const anchor = useRef<HTMLDivElement>(null);
   const [ask, setAsk] = useState<{ readonly step: number; readonly value: number } | null>(null);
   const [reset, setReset] = useState(0);
-  const t = panel.vis.thresholds;
+  const t = stepsInForce(panel.vis);
   const unit = panel.vis.unit;
   const fmt = (v: number): string =>
     formatValue(v, unit === undefined ? { kind: 'none' } : unitOf(unit));
@@ -61,7 +62,7 @@ export function ThresholdDragLayer(p: ThresholdDragLayerProps): JSX.Element | nu
     !mayWrite ||
     !CAPABILITIES.alerting ||
     p.editing ||
-    t === undefined ||
+    t === null ||
     t.steps.length === 0 ||
     summary.valueAxis === null
   ) {

@@ -18,7 +18,13 @@ import type {
   FieldOverride,
   FieldProps,
 } from '../api/types';
-import { splitFields, withKind, type HeldFields, type HeldOverride } from './kindChange';
+import {
+  refusesPercent,
+  splitFields,
+  withKind,
+  type HeldFields,
+  type HeldOverride,
+} from './kindChange';
 
 export type { HeldFields, HeldOverride } from './kindChange';
 
@@ -52,19 +58,50 @@ export function joinFields(
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
-/** The change of `vis` to `kind`: its configuration with `held` back in, split for the new kind. */
+/**
+ * The change of `vis` to `kind`: its configuration with `held` back in, split for the new kind. Thresholds in percent
+ * wait beside it as well, until a kind takes them or the panel has others.
+ */
 export function changeKind(
   vis: Vis,
   held: HeldFields | null,
   kind: DataVisKind,
 ): { readonly vis: Vis; readonly held: HeldFields | null } {
-  const { fields, ...rest } = vis;
+  const { fields, ...other } = vis;
+  const thresholds = vis.thresholds ?? held?.thresholds;
+  // The limits come back with the percents that are of them, the panel's or a field's, where the panel has none since.
+  const ofPanel = vis.thresholds === undefined && held?.thresholds !== undefined;
+  const back = ofPanel || held?.overrides.some(inPercent) === true ? held.limits : undefined;
+  const { min, max } = { ...back, ...vis.options };
+  const limits = {
+    ...(min === undefined ? {} : { min }),
+    ...(max === undefined ? {} : { max }),
+  };
+  const rest = {
+    ...other,
+    ...(thresholds === undefined ? {} : { thresholds }),
+    ...(back === undefined ? {} : { options: { ...vis.options, ...limits } }),
+  };
   const all = joinFields(fields, held);
+  const split = splitFields(kind, all).held;
+  const waits = refusesPercent(kind, thresholds) ? thresholds : undefined;
+  const some = waits !== undefined || split?.overrides.some(inPercent) === true;
   return {
     vis: withKind(all === undefined ? rest : { ...rest, fields: all }, kind),
-    held: splitFields(kind, all).held,
+    held: some
+      ? {
+          overrides: [],
+          ...split,
+          ...(waits === undefined ? {} : { thresholds: waits }),
+          ...(Object.keys(limits).length === 0 ? {} : { limits }),
+        }
+      : split,
   };
 }
+
+/** Whether a part has thresholds in percent, which are of the panel's limits too. */
+const inPercent = ({ override }: HeldOverride): boolean =>
+  override.set.thresholds?.mode !== undefined;
 
 /** `held` without the part of the override at `at` (null: it stores nothing) on `card`, and that part. */
 export function takeHeld(
@@ -121,7 +158,7 @@ export function moveHeld(
 }
 
 const filled = (h: HeldFields): HeldFields | null =>
-  h.overrides.length === 0 && h.defaults === undefined ? null : h;
+  h.overrides.length === 0 && h.defaults === undefined && h.thresholds === undefined ? null : h;
 
 /** The properties `held` holds, each once, in the order of the editor's menu (`order`). */
 export function heldProps(
@@ -130,6 +167,7 @@ export function heldProps(
 ): readonly (keyof FieldProps)[] {
   const some = new Set([
     ...Object.keys(held.defaults ?? {}),
+    ...(held.thresholds === undefined ? [] : ['thresholds']),
     ...held.overrides.flatMap((h) => Object.keys(h.override.set)),
   ]);
   return order.filter((id) => some.has(id));

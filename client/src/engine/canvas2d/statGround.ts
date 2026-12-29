@@ -4,6 +4,7 @@
  * and orange bright under dark text. Otherwise it is a plain card whose figures and trend shine in that
  * hue. Every text keeps at least 4.5:1 (VL-009).
  */
+import { isUnjudged } from '../../vis/mappedLooks';
 import { statValue, type FrameData, type StatTile } from '../../data/frames';
 import { colour } from '../../styles/tokens';
 import type { StatSpec } from '../api';
@@ -80,7 +81,7 @@ function solid(hex: string, turn = 0): string {
  * tile on its own, which has nothing beside it to be told apart from.
  */
 function ownColour(c: ThemeColours, title: string, x: StatTile, single: boolean): string {
-  if (!Number.isFinite(x.value)) return '';
+  if (!Number.isFinite(x.value) || isUnjudged(x)) return '';
   const given = x.mappedColour ?? x.colourIndex;
   if (given !== undefined) return c.series[given] ?? '';
   return c.series[calmIndex(title, x, single)] ?? '';

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.30-rc · 2026-12-29 |
+| **Version** | 1.31-rc · 2026-12-29 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -1374,7 +1374,8 @@ Every data panel whose marks are fields (a line's series, the tiles, bars and sl
 table's columns) MUST offer field defaults and ordered overrides that set the field properties its kind takes (of unit,
 decimals, min/max, display name, colour, thresholds, mappings, links, style, axis, hide) on the fields
 a matcher selects, by name, regex, type, query or reduced value, with one precedence: panel properties,
-then defaults, then each matching override in order, the later winning per property. A kind MUST refuse a
+then defaults, then each matching override in order, the later winning per property. Thresholds in percent MUST be of known limits,
+never of the range of the data, and a field without limits then has no state. A kind MUST refuse a
 property that it does not take, never ignore it (only the colour of a value mapping is kept where a kind can't show it, T28-005); [T28](../technical/T28-field-configuration-and-import.md) §6 lists the
 kinds, what each takes, and why the others take none.
 
@@ -1834,6 +1835,7 @@ board.
 | 1.28-rc | 2026-12-28 | #888: VIZ-152 a panel says what it shows |
 | 1.29-rc | 2026-12-28 | #888: Table 5-10 legends: a table's placement and columns, the first sort |
 | 1.30-rc | 2026-12-29 | #423: VIZ-141 the kinds of match, no data by the no-value text alone, a mapped state counts; no icon, true or false; VIZ-140 a mapping's colour is kept where a kind can't show it |
+| 1.31-rc | 2026-12-29 | #422: VIZ-140 thresholds in percent are of known limits |
 
 ## Resolved during formalisation
 

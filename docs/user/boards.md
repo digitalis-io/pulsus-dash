@@ -673,7 +673,7 @@ replaced by that series' value of the label.
 
 ### Thresholds
 
-A panel can have up to 8 **thresholds**: absolute values that mark a state, set in the panel editor.
+A panel can have up to 8 **thresholds**: values that mark a state, set in the panel editor.
 
 - **Direction.** **Worse when: Above the value** means a value at or above a threshold is in its
   state; **Below the value**, at or below it.
@@ -681,6 +681,13 @@ A panel can have up to 8 **thresholds**: absolute values that mark a state, set 
   optional label. A value is 0, or a number between 1e-9 and 1e15 in size (for example `1.5e9` or
   `-0.25`); two thresholds cannot have the same value. A value beyond several thresholds takes the
   most severe state it crosses.
+- **Values or percent.** On a **Stat**, **Gauge**, **Bullet** or **Bar gauge**, **Steps in** chooses **Values** or **Percent**. A
+  percent is of the range from **Min** to **Max**: with 0 and 500 GB, 80 % is 400 GB. A tile with a Min or Max [of its
+  own](#a-unit-or-a-range-per-tile) is judged by its own range, so one rule fits disks of every size. A unit in percent has its
+  range already, 0 to 100. Otherwise set both; until then nothing is judged: a gauge or a bar is grey and says **No thresholds**, a stat has no colour, and the editor says **Percent needs Min and Max**. The
+  range is never taken from the data, or a tile would change its state because its neighbour did. Switching converts the numbers.
+- **Its own for some.** Under [Overrides](#overrides-per-series), the property **Thresholds** gives chosen tiles, bars of a bar gauge or columns of a table
+  thresholds of their own, in their own unit, in place of the panel's. It starts with a copy of the panel's. A column's are values.
 - **On line and bars charts**, each threshold is a dashed line in its state's colour across the
   plot, with its label (or `≥ value` / `≤ value` when it has none) after the state glyph. Labels
   that would overlap are stacked, a long label is cut with "…", and labels that do not fit are
@@ -871,7 +878,7 @@ In the panel editor, the Table card has **Rows**, **Labels** (a column per label
 name), **Reducers**, **Join by** (with two or more queries), **Frozen columns** and **Columns**.
 Columns sets each column's visibility, order (Alt+↑/↓ on its handle), **Cell** (Auto, Coloured
 text, State, or Link with a URL template such as `/t/demo/query/promql?q=${instance}`) and **Width**. Coloured
-text and State need thresholds, and say so otherwise. **Name and format…** under a column goes to its card under
+text and State need thresholds, the panel's or the column's own, and say so otherwise. **Name and format…** under a column goes to its card under
 [Overrides](#overrides-per-series), where a rule can also cover several columns at once: **Columns with** a name, a
 pattern such as `^Last.*`, a type or a query.
 
@@ -1335,7 +1342,7 @@ The fields:
 | **Data interval** | how often the query's data arrives, the same times; one field per query |
 | **Visualisation** | **Auto (`<vis>`)**, naming what auto-vis picked for the current result (see [PromQL panels](#promql-panels); a LogQL panel's reads **Auto (Logs)** for log lines and **Auto (Line)** for a metric query), Line, Bars, Heatmap, Stat or Logs |
 | **Unit** | **Auto** or a unit of the catalogue, and **Suffix** for **Custom** (see [Choosing a unit](#choosing-a-unit)); not on a Logs panel |
-| **Thresholds** | **Add threshold** (up to 8; "Up to 8 thresholds" when full), then per threshold **Value**, **State** and **Label**, and **Remove threshold n**; **Worse when** sets the direction (see [Thresholds](#thresholds)) |
+| **Thresholds** | **Add threshold** (up to 8; "Up to 8 thresholds" when full), then per threshold **Value**, **State** and **Label**, and **Remove threshold n**; **Worse when** sets the direction, and **Steps in** whether they are values or percent, on a panel with a Min and a Max (see [Thresholds](#thresholds)) |
 | **Legend** | **Table** (the default), **List** with its **Legend placement** (Bottom or Right) and **Last value**, or **Hidden** (see [Legends](#legends)) |
 | **Legend name** | a template such as `{{instance}} select` that names each series (see [Legend names](#legend-names)); not on a Heatmap or Logs panel |
 
@@ -1365,7 +1372,8 @@ loads its first page again.
 
 Every other change applies to the draft at once, and the preview follows it: a title shows at
 once, and a visualisation, threshold or legend change redraws the result without a new request. Only a change to or from **Bars** can run the query again, when its bars have [longer time steps](#bars-over-time).
-Changing the visualisation keeps the thresholds and the legend setting. A threshold **Value** that
+Changing the visualisation keeps the thresholds and the legend setting. Thresholds in percent have no meaning on a line, a table or a bar chart: they wait, as
+other settings do, and come back with a visualisation that has a range. A threshold **Value** that
 is not a number shows "Enter a number", and one outside the range shows "Use 0 or a value between
 1e-9 and 1e15 in size."; either stops the save until it is fixed. The panel on the board
 behind shows the same chart or message.
@@ -1538,7 +1546,8 @@ before.
 
 The panel's thresholds, target, Min and Max are numbers in the panel's unit. A threshold of 80 % says nothing about 2 GiB, so
 they do not apply to a tile of another kind of unit: it is grey, says **No thresholds** (or **No target**), and its card in the editor
-says why. When the panel has no unit of its own (**Auto**, **None** or **Count (SI)**), they apply to every tile, whatever its unit. Alert
+says why. Give it [thresholds of its own](#thresholds) there; it then stays as long as before on the shared scale, if it is on it. Thresholds in percent do apply to
+such a tile, once it has a Min and a Max. When the panel has no unit of its own (**Auto**, **None** or **Count (SI)**), they apply to every tile, whatever its unit. Alert
 rules are not touched by any of this.
 
 The bars of a **Bar chart** share one axis and the slices of a **Pie** one whole, so they have one unit, the panel's; each can still have
@@ -1929,7 +1938,7 @@ If their version has settings of a newer version of the app, yours can't be save
   the queries, variable kinds other than query, custom and constant, regex value filters, renaming
   a variable in the queries that use it, several queries in a log panel, hiding one query of a
   panel, expressions over expressions, log patterns,
-  repeated panels, percentage thresholds, threshold areas,
+  repeated panels, threshold areas,
   legend values other than the last in a list, adding or editing notes on the board, clicking a marker to
   compare before and after (INT-030), event markers on the pages under Query, the anomaly strip of a
   collapsed section, folders, tag suggestions, viewing or restoring old versions, and permissions (everyone

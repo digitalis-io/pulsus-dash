@@ -1,0 +1,329 @@
+{
+  "title": "Field thresholds",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Use of the disks",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "stat",
+        "thresholds": {
+          "direction": "above",
+          "mode": "percent",
+          "steps": [
+            {
+              "value": 80,
+              "state": "degraded",
+              "label": ""
+            },
+            {
+              "value": 95.5,
+              "state": "failing",
+              "label": "nearly full"
+            }
+          ]
+        },
+        "unit": {
+          "id": "bytes"
+        },
+        "options": {
+          "min": 0,
+          "max": 500,
+          "layout": "grid"
+        },
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "archive"
+              },
+              "set": {
+                "max": 1000
+              }
+            },
+            {
+              "match": {
+                "by": "name",
+                "name": "spool"
+              },
+              "set": {
+                "thresholds": {
+                  "direction": "above",
+                  "steps": [
+                    {
+                      "value": 10,
+                      "state": "failing",
+                      "label": ""
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "match": {
+                "by": "regex",
+                "pattern": "tmp.*"
+              },
+              "set": {
+                "min": 0,
+                "max": 100,
+                "thresholds": {
+                  "direction": "below",
+                  "mode": "percent",
+                  "steps": [
+                    {
+                      "value": 0,
+                      "state": "failing",
+                      "label": ""
+                    },
+                    {
+                      "value": 12.5,
+                      "state": "watch",
+                      "label": "low"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Load",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "gauge",
+        "thresholds": {
+          "direction": "above",
+          "mode": "percent",
+          "steps": [
+            {
+              "value": 90,
+              "state": "failing",
+              "label": ""
+            }
+          ]
+        },
+        "unit": {
+          "id": "percentUnit"
+        },
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "queue"
+              },
+              "set": {
+                "unit": {
+                  "id": "seconds"
+                },
+                "thresholds": {
+                  "direction": "above",
+                  "steps": [
+                    {
+                      "value": 2.5,
+                      "state": "watch",
+                      "label": ""
+                    },
+                    {
+                      "value": 10,
+                      "state": "failing",
+                      "label": ""
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "Latency",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "bullet",
+        "thresholds": {
+          "direction": "above",
+          "steps": [
+            {
+              "value": 0.2,
+              "state": "degraded",
+              "label": ""
+            },
+            {
+              "value": 0.5,
+              "state": "failing",
+              "label": ""
+            }
+          ]
+        },
+        "unit": {
+          "id": "seconds"
+        },
+        "options": {
+          "target": 0.1
+        },
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "query",
+                "ref": "A"
+              },
+              "set": {
+                "thresholds": {
+                  "direction": "above",
+                  "mode": "percent",
+                  "steps": [
+                    {
+                      "value": 100,
+                      "state": "failing",
+                      "label": ""
+                    }
+                  ]
+                },
+                "min": 0,
+                "max": 2
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Hosts",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "bargauge",
+        "unit": {
+          "id": "percent"
+        },
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "db-1"
+              },
+              "set": {
+                "thresholds": {
+                  "direction": "above",
+                  "steps": [
+                    {
+                      "value": -0.5,
+                      "state": "watch",
+                      "label": "below nothing"
+                    },
+                    {
+                      "value": 75,
+                      "state": "failing",
+                      "label": ""
+                    }
+                  ]
+                },
+                "mappings": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-5",
+      "title": "Services",
+      "grid": {
+        "x": 0,
+        "y": 16,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "table",
+        "thresholds": {
+          "direction": "above",
+          "steps": [
+            {
+              "value": 1,
+              "state": "failing",
+              "label": ""
+            }
+          ]
+        },
+        "options": {
+          "queryType": "instant"
+        },
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "Value"
+              },
+              "set": {
+                "thresholds": {
+                  "direction": "below",
+                  "steps": [
+                    {
+                      "value": 0,
+                      "state": "failing",
+                      "label": "down"
+                    }
+                  ]
+                },
+                "displayName": "Up"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "sections": []
+}

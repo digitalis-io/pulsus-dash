@@ -667,7 +667,7 @@ describe('settings of single tiles and bars', () => {
   });
 
   it.each(['gauge', 'bargauge', 'stat'])(
-    'thresholds in percent of a series’ own limits on a %s are said (code review C1, 1)',
+    'thresholds in percent are of a series’ own limits on a %s too (code review C1, 1; T28-003)',
     async (type) => {
       const of = async (mode: string, ...properties: object[]) =>
         (
@@ -681,9 +681,13 @@ describe('settings of single tiles and bars', () => {
           )
         ).report;
       const report = await of('percentage', { id: 'max', value: 1000 });
-      expect(said(report)).toEqual([['overrideValues', 'thresholds in percent of its own limits']]);
-      expect(report.panels[0]?.verdict).toBe('approximated');
-      expect(said(await of('percentage', { id: 'min', value: 10 }))).toHaveLength(1);
+      expect(said(report)).toEqual([]);
+      expect(report.panels[0]?.verdict).toBe('exact');
+      expect(said(await of('percentage', { id: 'min', value: 10 }))).toEqual([]);
+      // Of 200 to 100 there is no percent.
+      expect(said(await of('percentage', { id: 'min', value: 200 }))).toEqual([
+        ['overrideValues', 'thresholds in percent of its own limits'],
+      ]);
       // Steps that are values, and a series without limits of its own, are kept as they are.
       expect(said(await of('absolute', { id: 'max', value: 1000 }))).toEqual([]);
       expect(said(await of('percentage', { id: 'decimals', value: 1 }))).toEqual([]);

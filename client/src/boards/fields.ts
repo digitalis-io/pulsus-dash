@@ -17,6 +17,7 @@ import type {
 } from '../api/types';
 import { CALM_SERIES } from '../engine/canvas2d/seriesColour';
 import { portableRegexIssue } from '../vis/portableRegex';
+import type { Thresholds } from '../vis/thresholds';
 import type { PanelUnit } from '../vis/units';
 import { BLANK, HEALTH_STATES, MAX_MAPPING_TEXT, MAX_MAPPINGS } from '../vis/valueMappings';
 
@@ -41,6 +42,8 @@ export const COLOUR_TOKENS = Array.from(
   { length: 8 },
   (_, i) => `series-${String(i + 1)}` as ColourToken,
 ) as readonly ColourToken[];
+/** At most this many thresholds. */
+export const MAX_THRESHOLD_STEPS = 8;
 /** A stat's tile takes these: the ground of the others would read as a warning or a failure (T22-023). */
 const CALM_TOKENS = COLOUR_TOKENS.filter((_, i) => CALM_SERIES.includes(i));
 /** The colours that `kind` takes. */
@@ -56,7 +59,9 @@ const EVERY: KindProps = {
   defaults: ['decimals', 'noValue', 'mappings'],
   set: ['unit', 'decimals', 'noValue', 'displayName', 'mappings'],
 };
-const TILE_PROPS: KindProps = { ...EVERY, set: [...EVERY.set, 'min', 'max'] };
+/** A table's: thresholds of its own (v44), but no limits, so none in percent. */
+const COLUMN_PROPS: KindProps = { ...EVERY, set: [...EVERY.set, 'thresholds'] };
+const TILE_PROPS: KindProps = { ...EVERY, set: [...COLUMN_PROPS.set, 'min', 'max'] };
 const BAR_PROPS: KindProps = { ...TILE_PROPS, set: [...TILE_PROPS.set, 'colour'] };
 const STAT_PROPS: KindProps = { ...BAR_PROPS, defaults: [...EVERY.defaults, 'colour'] };
 const CATEGORY_PROPS: KindProps = {
@@ -65,14 +70,16 @@ const CATEGORY_PROPS: KindProps = {
 };
 const LINE_PROPS: KindProps = {
   defaults: [...EVERY.defaults, 'min', 'max'],
-  set: [...BAR_PROPS.set, 'axisPlacement', 'style'],
+  set: [...EVERY.set, 'min', 'max', 'colour', 'axisPlacement', 'style'],
 };
 /**
  * The kinds that take `vis.fields`, and what each takes of it (Go `fieldKindProps`). A stat's min and
  * max live in its options (T28-003), as a gauge's, a bullet's and a bar gauge's do (v39); a table's
  * fields are its columns (v36); the bars of a bar chart and the slices of a pie share one unit (v39).
  * A colour of its own (v42) is for what has no state as its colour: not a gauge, a bullet or a table.
- * Every one of them takes value mappings (v43), as it does decimals and a no-value text.
+ * Every one of them takes value mappings (v43), as it does decimals and a no-value text. Thresholds of its own (v44) are
+ * for a tile, a bar of a bar gauge and a table's column: a line's are lines across one axis, and bars and slices share
+ * one unit; those of every field are the panel's.
  * Any other property is an unknown key at its place, as `vis.fields` is on any other kind (T28 §6 says why).
  */
 export const FIELD_KIND_PROPS: Readonly<Partial<Record<PanelVisKind, KindProps>>> = {
@@ -83,8 +90,10 @@ export const FIELD_KIND_PROPS: Readonly<Partial<Record<PanelVisKind, KindProps>>
   bargauge: BAR_PROPS,
   barchart: CATEGORY_PROPS,
   pie: CATEGORY_PROPS,
-  table: EVERY,
+  table: COLUMN_PROPS,
 };
+/** The kinds whose thresholds can be in percent (v44, Go `percentKinds`): their values have limits. */
+export const PERCENT_KINDS: readonly PanelVisKind[] = ['stat', 'gauge', 'bullet', 'bargauge'];
 export const FIELD_KINDS = Object.keys(FIELD_KIND_PROPS) as readonly PanelVisKind[];
 
 /** What `checkFields` reports through (the validator's collector and rules, `spec.ts`). */
@@ -95,6 +104,8 @@ export interface FieldRules {
   readonly unit: (pointer: string, u: PanelUnit, dates: boolean) => void;
   /** A line's style rules (board spec v34, #565) at `pointer`. */
   readonly style: (pointer: string, s: LineStyleOptions) => void;
+  /** The rules of a panel's thresholds at `pointer` (board spec v44, T28-003). */
+  readonly thresholds: (pointer: string, t: Thresholds) => void;
 }
 
 const runes = (s: string): number => Array.from(s).length;
@@ -263,7 +274,7 @@ function props(
 ): void {
   const { unit, decimals, min, max, noValue, displayName, axisPlacement, style, colour: own } = s;
   const all = [unit, decimals, min, max, noValue, displayName, axisPlacement, style, own];
-  const n = [...all, s.mappings].filter((x) => x !== undefined).length;
+  const n = [...all, s.mappings, s.thresholds].filter((x) => x !== undefined).length;
   if (n === 0 || n > MAX_FIELD_PROPS) r.add(sp, 'board.fields.set.count');
   if (s.unit !== undefined) {
     if (takes.includes('unit')) r.unit(`${sp}/unit`, s.unit, kind === 'table');
@@ -299,6 +310,9 @@ function props(
   }
   colour(r, `${sp}/colour`, takes, kind, own);
   mappings(r, `${sp}/mappings`, s.mappings);
+  if (s.thresholds === undefined) return;
+  if (takes.includes('thresholds')) r.thresholds(`${sp}/thresholds`, s.thresholds);
+  else r.add(`${sp}/thresholds`, 'board.json.unknownKey');
 }
 
 /**

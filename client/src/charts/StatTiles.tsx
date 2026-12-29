@@ -38,7 +38,7 @@ import { formatRange } from '../i18n/format';
 import { useTimeZone } from '../state/timeZone';
 import { vsTarget } from '../vis/gauge';
 import { formatField, formatMark, formatOf } from '../vis/fieldFormat';
-import { formatBoth, plainFormat } from '../vis/mappedLooks';
+import { formatBoth, isUnjudged, plainFormat } from '../vis/mappedLooks';
 import { tp } from '../boards/t';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
@@ -75,9 +75,13 @@ const targetOf = (spec: TileSpec, x: StatTile): number | null =>
 const tileFormat = (spec: TileSpec, x: StatTile): FieldFormat =>
   formatOf(spec.fieldFormat, x.key, spec.unit);
 
+/** Why nothing judges a tile though thresholds or a target are set; null when something does, or none is. */
+const whyNot = (spec: TileSpec, x: StatTile): string | null =>
+  spec.kind !== 'stat' ? unjudgedText(spec, x.key) : isUnjudged(x) ? t('gauge.noThresholds') : null;
+
 /** A tile's state as text, or why the panel's thresholds or target do not judge it; null for neither. */
 function stateText(spec: TileSpec, x: StatTile, glyph: boolean): string | null {
-  if (x.state === null) return spec.kind === 'stat' ? null : unjudgedText(spec, x.key);
+  if (x.state === null) return whyNot(spec, x);
   const label = t(StateEncoding[x.state].label);
   return glyph ? `${StateEncoding[x.state].glyph} ${label}` : label;
 }
@@ -125,11 +129,13 @@ export function tileTarget(x: StatTile, spec: TileSpec, window: TimeWindow): Mar
       query: null,
       // A gauge's and bullet's target and scale (T22-034).
       ...(spec.kind === 'stat'
-        ? {}
+        ? isUnjudged(x)
+          ? { unjudged: whyNot(spec, x) }
+          : {}
         : {
             target: targetOf(spec, x),
             scale: tileSpec(spec, x.key).scale,
-            unjudged: unjudgedText(spec, x.key),
+            unjudged: whyNot(spec, x),
           }),
     },
   };

@@ -159,8 +159,8 @@ export function bandAlpha(kind: 'gauge' | 'bullet', b: GaugeRange, current: bool
 }
 
 /**
- * `spec` as tile or row `key` draws it (#565): its unit and, where it has one, its own scale and bands. One
- * that the panel does not judge has no steps and no target. `spec` itself where nothing is its own.
+ * `spec` as tile or row `key` draws it (#565): its unit and, where it has one, its own scale, bands and steps (T28-003).
+ * One that nothing judges has no steps. `spec` itself where nothing is its own.
  */
 export function tileSpec<S extends GaugeSpec | BulletSpec | BargaugeSpec>(spec: S, key: string): S {
   const own = spec.tileScale?.[key];
@@ -171,7 +171,10 @@ export function tileSpec<S extends GaugeSpec | BulletSpec | BargaugeSpec>(spec: 
     unit,
     scale: own.scale,
     ...(spec.kind === 'bargauge' ? {} : { ranges: own.ranges }),
-    ...(spec.kind === 'bullet' && !own.judged ? { target: null } : {}),
+    ...(spec.kind === 'bullet' && own.noTarget ? { target: null } : {}),
+    ...(own.thresholds === undefined
+      ? {}
+      : { thresholds: own.thresholds, direction: own.direction ?? 'above' }),
   };
   if (!own.judged) {
     delete at.thresholds;
@@ -180,13 +183,26 @@ export function tileSpec<S extends GaugeSpec | BulletSpec | BargaugeSpec>(spec: 
   return at;
 }
 
-/** Why tile or row `key` has no state though the panel judges its values; null when it is judged. */
+/** Whether the thresholds of tile `key` are percents of limits that nobody knows: asked for, and not judged (T28-003). */
+export const lacksLimits = (
+  spec: Pick<GaugeSpec | BulletSpec, 'tileScale' | 'unjudged'>,
+  key: string,
+): boolean => {
+  const own = spec.tileScale?.[key];
+  return own === undefined ? spec.unjudged === true : own.noThresholds === true;
+};
+
+/** Why tile or row `key` has no state though thresholds or a target are set; null when it is judged, or none is. */
 export function unjudgedText(
-  spec: Pick<GaugeSpec | BulletSpec | BargaugeSpec, 'tileScale' | 'thresholds'>,
+  spec: Pick<GaugeSpec | BulletSpec | BargaugeSpec, 'tileScale' | 'thresholds' | 'unjudged'>,
   key: string,
 ): string | null {
-  if (spec.tileScale?.[key]?.judged !== false) return null;
-  return t(spec.thresholds === undefined ? 'gauge.noTarget' : 'gauge.noThresholds');
+  const own = spec.tileScale?.[key];
+  if (own === undefined) return spec.unjudged === true ? t('gauge.noThresholds') : null;
+  if (own.judged) return null;
+  const steps =
+    own.noThresholds === true || spec.unjudged === true || spec.thresholds !== undefined;
+  return t(steps ? 'gauge.noThresholds' : 'gauge.noTarget');
 }
 
 /** Whether any of a gauge's tiles `rects` is too small for an arc (`Arc hidden: tile too small`). */

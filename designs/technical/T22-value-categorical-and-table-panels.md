@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.45-rc · 2026-12-29 |
+| **Version** | 1.46-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -188,9 +188,9 @@ else takes the columns with the largest values; a frame under 90 px high is one 
 **What a layout reads.** The size, the number of tiles and the panel's configuration, and in name mode the names. It MUST NOT read a value, a state of the
 moment or the layout before, so that no refresh moves a tile. A value's room is its unit's ("88.8 ms", "88.8 MiB/s", "100%"), with the panel's decimals where its name stands over it; of the mappings the longest
 text counts, up to 40 px, with a glyph where its state is a problem's. A value longer than that is written shorter (two digits, "1.2k%"), never as another number: one that isn't zero is "<0.01", "<1", ">-0.01" or ">-1", never "0.00", unless the panel's own decimals write it so. The tile's button has it in full. The second step first takes columns with room for a
-glyph beside the value where the panel can have states (thresholds, or a mapping with a state), then columns without. A wished orientation goes before that room: a problem's value is then shorter, or its glyph stands alone.
+glyph beside the value where the panel can have states (thresholds, in percent or of a field's own too, or a mapping with a state), then columns without. A wished orientation goes before that room: a problem's value is then shorter, or its glyph stands alone.
 
-**Cells.** A cell is in its state's colour or its own, and under `none` in a neutral of at least 3:1 (VL-009). One without a value is hollow, an edge in that neutral. A problem has its glyph from 11 px on; from 6 px on a
+**Cells.** A cell is in its state's colour or its own, and under `none`, or where its thresholds can't judge it (T22-032), in a neutral of at least 3:1 (VL-009). One without a value is hollow, an edge in that neutral. A problem has its glyph from 11 px on; from 6 px on a
 mark after the glyph's form (failing a square, degraded a ring, watch a half, unknown a bar). In cells of 4 and 5 px a dot tells a problem from none, and under 4 px the colour alone: **which** problem it is, VIZ-067 is then met by the
 cell's tooltip and name, the header's tag and counts, and the table.
 A name cut to a stub isn't shown. All tiles of a grid decide alike, and each tile's or cell's button has name, value and state in full. What a panel says besides its tiles (coverage, a
@@ -335,7 +335,7 @@ watch` (worst first, zero counts left out), a button that focuses the first wors
 and scrolls to it; a table or bar gauge adds `Show issues only`, a session filter keeping non-OK
 rows; (c) in 3D keep non-OK marks fully lit with a glyph billboard (VIZ-076) and fog OK marks to 60 %
 (VL-024), as VIZ-085's outlier lanes; (d) use state colours only for states (T02-004). A state that a value
-mapping gives is one of them (T28-005), before the order by the worst and the cap; a panel of tiles is ok only when a tile has a value and every one with a value is ok (T28-005 has the other cases). Without
+mapping gives is one of them (T28-005), and one by thresholds of a field's own (T28-003), before the order by the worst and the cap; a panel of tiles is ok only when a tile has a value and every one with a value is ok (T28-005 has the other cases). Without
 any state there is no chip. In forced colours the chip (`CanvasText`) and marks keep their glyphs.
 
 #### 4.7.2 The table model (`client/src/vis/table/model.ts`)
@@ -716,6 +716,10 @@ the count of values outside go by it. Where the panel has thresholds or a target
 halo, wash or bead, and "No thresholds" ("No target" where the panel has only that) stands in the place of the state: over a single
 gauge's value, after the name in a grid and on a bar, under a bullet's value, and in the accessible name, the tooltip, the Inspector, the
 table view and the CSV. It counts in no issue chip and gives the header no state.
+**Percents without limits** (#422, T28-003) are such thresholds: they are set and none is in force. Every mark that they are for MUST be unjudged in the same way, on the shared scale too; a target that
+applies stays. A **stat**'s tile then MUST NOT have a coloured ground, figure or trend, a colour of its own neither: the figure is in the text's colour and the trend `text-muted`, a cell of a wall is the neutral (T22-004), and "No thresholds" stands
+in the accessible name, the tooltip, the Inspector, the table view and the CSV. A colour or a state by a value mapping stays.
+Such a mark MUST keep its panel from being ok, whatever the others are.
 
 #### T22-033 — Bullet
 **MUST** — A bullet tile is a horizontal (default) or vertical bar on the scale:
@@ -1376,3 +1380,4 @@ None.
 | 1.44-rc | 2026-12-29 | #423 part B1: T22-013 a column `text`; T22-023 states from value mappings, and when a panel of tiles is ok; T22-025 cells with mappings (T28-005); §4.2 what joins `other (n)` goes by the cell |
 | 1.43-rc | 2026-12-28 | #888: T22-004 the marks of every kind are told apart, as the parts of a pie were; one in a state colour keeps its place (ADR-0095) |
 | 1.45-rc | 2026-12-29 | #423: T22-004 the steps of a stat grid down to a wall of cells, and where its notes go; T22-006 up to 400 stat tiles, every problem before the rest (ADR-0097) |
+| 1.46-rc | 2026-12-29 | #422 part D: T22-023 states by thresholds of a field's own; T22-032 marks under percents without limits are unjudged, a stat's tile without any colour; T22-004 such a cell is the neutral, and what counts as "can have states" |

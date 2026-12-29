@@ -3291,6 +3291,7 @@ export interface components {
             style?: components["schemas"]["LineStyleOptions"];
             colour?: components["schemas"]["FieldColour"];
             mappings?: components["schemas"]["FieldMapping"][];
+            thresholds?: components["schemas"]["Thresholds"];
         };
         LineStyleOptions: {
             fillOpacity?: number;
@@ -3583,6 +3584,8 @@ export interface components {
         Thresholds: {
             /** @enum {string} */
             direction: "above" | "below";
+            /** @enum {string} */
+            mode?: "percent";
             steps: components["schemas"]["ThresholdStep"][];
         };
         ThresholdStep: {

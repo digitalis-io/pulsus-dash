@@ -113,9 +113,10 @@ import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import { nextSort, problemRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
-import { unjudgedText } from '../../engine/canvas2d/gaugeTiles';
+import { lacksLimits, unjudgedText } from '../../engine/canvas2d/gaugeTiles';
 import { marksTime } from '../../engine/canvas2d/layout';
 import { themeColours } from '../../engine/canvas2d/palette';
+import { isUnjudged } from '../../vis/mappedLooks';
 import { panelGround } from '../../engine/canvas2d/statGround';
 import { drawnColours } from '../../vis/distinctColours';
 import { statHasTrend } from '../../engine/canvas2d/statLayout';
@@ -147,6 +148,7 @@ import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import { useResolvedTheme } from '../../theme/useResolvedTheme';
 import { barAction, type BarAction, type BarContext } from '../../vis/barAction';
+import { formatOf } from '../../vis/fieldFormat';
 import {
   crossed,
   displayText,
@@ -154,6 +156,7 @@ import {
   SEVERITY,
   stateOf as thresholdState,
   type Thresholds,
+  stepsInForce,
 } from '../../vis/thresholds';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
@@ -256,7 +259,7 @@ export function panelGeo(panel: DataPanelSpec, run: PanelRun, inspectorSource = 
   return {
     panelId: panel.id,
     options: geomapOptions(panel.vis.options),
-    thresholds: panel.vis.thresholds ?? null,
+    thresholds: stepsInForce(panel.vis),
     run,
     // The panel's unit (T22-015): its stored unit, rated after the rewrite; else `/s` or none.
     unit: panelUnits(panel.vis, 'geomap', run.outcome?.planned.rateApplied === true).value,
@@ -292,6 +295,11 @@ function useStatGround(view: PanelView) {
       };
 }
 
+/** The unit of a stat's one tile, which its thresholds are in: its own, else the panel's (T28-003). */
+const tileUnit = ({ spec, stat }: FrameView): Unit =>
+  formatOf(spec.kind === 'stat' ? spec.fieldFormat : undefined, stat?.all[0]?.key ?? '', spec.unit)
+    .unit;
+
 /** The step that a stat tile's threshold text shows, and whether its value has crossed it (§4.4). */
 function statStep(t: Thresholds, view: FrameView) {
   const raw = statValue(view.data);
@@ -308,25 +316,26 @@ const isTileVis = (v: string): boolean => v === 'stat' || v === 'gauge' || v ===
  * mappings (T28-005), every tile before the cap. One tile: its state. Several: the worst of watch, degraded and
  * failing; else Unknown, when one is; else ok, only when at least one has a value and every one with a value is ok; else
  * there is no state, or Unknown under thresholds, which judge every value. But a tile whose state gave way to a mapped
- * series colour is known: for it alone there is no state. A tile that thresholds are not about (#565) doesn't count.
+ * series colour is known: for it alone there is no state. A tile that thresholds are not about (#565) doesn't count; one whose
+ * percents have no limits (#422) keeps the panel from ok.
  */
 export function panelHealth(view: PanelView): State | null {
   if (view.kind !== 'frame' || !isTileVis(view.vis)) return null;
   const { spec, stat, thresholds } = view;
-  const none = thresholds === null ? null : 'unknown';
   if (stat === undefined) {
     const v = statValue(view.data);
-    return Number.isFinite(v) ? thresholdState(thresholds, v) : none;
+    return thresholdState(thresholds, Number.isFinite(v) ? v : null);
   }
   const judged = stat.all.filter(
     (x) =>
       x.state !== null ||
-      (spec.kind !== 'gauge' && spec.kind !== 'bullet') ||
-      unjudgedText(spec, x.key) === null,
+      (spec.kind === 'gauge' || spec.kind === 'bullet'
+        ? unjudgedText(spec, x.key) === null
+        : !isUnjudged(x)),
   );
   const valued = judged.filter((x) => Number.isFinite(x.value));
   if (judged.length === 0) return null;
-  if (stat.all.length === 1) return valued[0] === undefined ? none : valued[0].state;
+  if (stat.all.length === 1) return judged[0]?.state ?? null;
   let worst: ThresholdState | null = null;
   for (const { state: s } of judged)
     if (
@@ -335,11 +344,16 @@ export function panelHealth(view: PanelView): State | null {
     )
       worst = s;
   if (worst !== null) return worst;
-  if (valued.length === 0) return none;
-  if (valued.some((x) => x.state === 'unknown')) return 'unknown';
-  const rest = valued.filter((x) => x.state !== 'ok');
-  if (rest.length === 0) return 'ok';
-  return rest.every((x) => x.mapped === true) ? null : none;
+  // Without any value: Unknown where thresholds judge one, the panel's or its own.
+  const of = valued.length === 0 ? judged : valued;
+  if (of.some((x) => x.state === 'unknown')) return 'unknown';
+  // Someone asked for a judgement of these that can't be made: the panel isn't ok for the others alone.
+  const open = stat.all.some(
+    (x) =>
+      x.state === null &&
+      (spec.kind === 'gauge' || spec.kind === 'bullet' ? lacksLimits(spec, x.key) : isUnjudged(x)),
+  );
+  return !open && valued.length > 0 && valued.every((x) => x.state === 'ok') ? 'ok' : null;
 }
 
 /**
@@ -479,7 +493,7 @@ function StatStack({
           }
         >
           <span aria-hidden="true">{StateEncoding[s.step.state].glyph}</span>{' '}
-          {displayText(th, s.step, view.spec.unit)}
+          {displayText(th, s.step, tileUnit(view))}
         </p>
       )}
     </div>
@@ -686,7 +700,7 @@ const PanelChart = memo(function PanelChart({
     const drag =
       (kind === 'line' || kind === 'bars') &&
       thresholdPanel !== undefined &&
-      (thresholdPanel.vis.thresholds?.steps.length ?? 0) > 0
+      (stepsInForce(thresholdPanel.vis)?.steps.length ?? 0) > 0
         ? thresholdPanel
         : undefined;
     if (drag === undefined && alerted === undefined) return undefined;

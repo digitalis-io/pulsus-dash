@@ -29,6 +29,7 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 | `links.ts` | links without users, passwords and tokens |
 | `lineStyle.ts` | the style of a time chart, of the panel and of one series, by one mapping |
 | `options.ts`, `fieldConfig.ts`, `thresholds.ts`, `units.ts`, `tables.ts` | the parts of a panel |
+| `ownSteps.ts` | thresholds of single series: which are ours, and what of them is lost |
 | `mappings.ts` | value mappings, and the steps of thresholds as ranges of them |
 | `names.ts` | the names that a panel's queries can give to its series |
 | `layout.ts` | 24 columns and rows of 38 px as 12 columns and rows of 52 px |
@@ -142,8 +143,8 @@ link), `linkCredentials`, and `descriptionCut` over 2,000 characters. Without on
 **Settings of single series.** Decimals, no-value text, names, units and limits of a series become overrides of `vis.fields` on every kind that
 takes them (`FIELD_KIND_PROPS`); a bar chart and a pie have one unit and one scale, so a unit of a series is said there (`overrideValues`) and its
 limits too (`overrideDropped`). In the source the thresholds judge a value in any unit; here they do not reach a gauge's tile of another unit
-than the panel's, which `overrideValues` says ("thresholds of another unit"). Thresholds in percent are a share of each series' own limits in the source and
-values of the panel's here: a series with a `min` or `max` of its own has them said too ("thresholds in percent of its own limits"). The fields of a bar chart over a table's rows are its columns, not
+than the panel's, which `overrideValues` says ("thresholds of another unit"). Percents stay such a tile's where it has both limits of its own; else it has them as values of the source's limits, the panel's (`sameLimits`). Thresholds in percent are a share of each series' own limits
+in both ([below](#thresholds)); on a line they are values of the panel's, so a series with a `min` or `max` of its own has them said ("thresholds in percent of its own limits"), and so has one on a stat whose unit takes the limits away. The fields of a bar chart over a table's rows are its columns, not
 its bars: only the decimals and the no-value text of all of them are carried. A heatmap, a histogram and a state timeline take no
 settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-value text and overrides are each said (`decimals`,
 `noValue`, `overrideDropped`, `overrideValues`).
@@ -278,7 +279,18 @@ get better become `below`, which here fires at `v ≤ value`. So each gets the l
 green from 1" the value 1 is healthy. An edge of 0 becomes −1e-9, approximated. If they do neither, they are kept only
 where no healthy value would get a state. A stat has ranges in these cases (above). A step at the same value as the next one is nowhere, so its colour isn't said. An old graph's `gt` and `lt` are both strict.
 
-Steps in percent become values: `min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit (`share`), so that 55 % of 0 to 100 is 55, and 99.9 % of 0 to 1 is 0.999 and not a little over it.
+**Steps in percent** (converter 15) stay percents on a stat, a gauge and a bar gauge when the limits or a unit in percent give a span (`thresholdsAssumed` where it is the unit's), so each series is judged by its own. They become values
+(`thresholdsPercent`) on another kind, outside 0 to 100, and where the state is below an edge: such a step is the largest double under it, which a percent can't be sure to be. The value is
+`min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit (`percentAt`), so that 55 % of 0 to 100 is 55, and 99.9 % of 0 to 1 is 0.999 and not a little over it. A series with limits of its own then
+has its own values.
+
+**Thresholds of a series' own** (`overrideSteps`, converter 15) become `set.thresholds` on the same kinds. In the source a series is coloured by thresholds only where the last override that says something of its colour says so, or the
+panel, and its steps are the last override's that has some. So an override that puts a series back on thresholds has the panel's as its own. They are ours only when that is sure for every field of the
+override, and no later one may give one of them a colour, since a state goes before a colour here. Else they are lost (`overrideValues`), and so are steps that ours can't say, such as red whatever the value.
+**No value may look healthier for it:** what lost steps call bad is Unknown in that override's list of mappings, wherever a set of thresholds that may be in force would call it healthy (`troubleIn`, `judgesOfLists`), under a mapping without a colour too.
+The part of steps that ours leave out (`thresholdsMixed`) is lost in this sense (`leftOut`), a column's of a table too. What a percent is of goes by the unit, min and max of all overrides together (`limitsOf`), whichever of them sets the steps. `together` looks at every combination
+of up to five other overrides that say what judges a field; past that there may be thresholds that nobody looked at (`Judges.others`), and everything that is lost is Unknown, whatever the known ones say.
+`fieldThresholds.test.ts` compares 6,000 random panels with the source's rules, series by series and value by value.
 
 ### Queries
 
@@ -325,8 +337,8 @@ here (`Value #A`, `Last #A`, a label); a name set on the column goes before one 
 share is the panel's. A date is one of `dateTime`, since the source counts milliseconds; one written in another form there is
 named, and an age ("3 hours ago") stays a number, approximated. Rows of several queries one after another share one column: names
 and differing units are named and not carried there, and only what all queries say of a column is kept. An old style's date is a
-date here too; a name made of its pattern's groups (`$1`) is named and left out. One thing a table has only once: its thresholds (kept only when every value
-column is coloured by them). A column is found by the name that the source shows: that of
+date here too; a name made of its pattern's groups (`$1`) is named and left out. The table's thresholds are kept when every value
+column is coloured by them; else, and where the table's are percents that a column's own Min, Max or unit makes other values, each coloured column has its own, or the table's as its own (converter 15), as values. Those of a label, of an old style, and of queries that share one column and differ are said (`columnThresholds`). A column is found by the name that the source shows: that of
 its calculation in an old table ("Current"). Of old styles the first that matches counts, of overrides each. One that matches no column is
 named. A range query without a calculation is a table with a row for each moment and a column for each series; hidden columns and joins
 are approximated there, order, widths, footers, sorting and the names of values named; the units and decimals go to the columns of each

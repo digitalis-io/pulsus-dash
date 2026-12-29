@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-29 |
+| **Version** | 1.16-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md), [ADR-0096](../adr/0096-mapped-texts-in-the-format-looks-on-the-marks.md) |
 | **Source draft** | plans (not tracked) |
@@ -94,13 +94,20 @@ the digits after the point of the scaled value (`1.20k` with 2; a zero time `0.0
 every surface but compact axis labels (T02-011); absent keeps the three significant digits of T22-016.
 On a table's override (v36) the unit may also be a date, `dateTime` (ms since 1970) or `dateTimeSeconds`: the cell
 reads as a time in the board's zone (T22-025), is never per second, and no renderer or engine gets such a unit.
-`min`/`max` bound the field: a stat's or gauge's range, the 100 % of percent thresholds, the span of a
+`min`/`max` bound the field: a stat's or gauge's range, what percent thresholds are of, the span of a
 `scheme` colour; on time kinds they are the hard limits of the field's axis when `vis.axes` sets none
 (the axis takes the least min and the greatest max of its fields). Marks that share one axis (a bar chart's bars) or one whole (a pie's slices)
 have one unit and one range, the panel's; the editor MUST show Unit there as not available, with the reason.
 A gauge's or bullet's tile or a bar gauge's bar with a unit of another dimension (T27-006), or a `min` or `max` of its own, has a scale of its
 own (T22-028, T22-032). The panel's thresholds, target, `min` and `max` are in the panel's unit: they MUST apply to such a
 tile when the panel has no unit (none, `none` or `count`) or the dimensions are the same, and MUST NOT otherwise.
+
+**Thresholds of a field's own** (#422, v44), on the tile kinds, a bar gauge's bars and a table's columns: they replace the panel's whole and are in the field's unit, so they always judge it. A mark
+with thresholds of its own alone MUST stay on the shared scale, which doesn't take them in. A line has none: its thresholds are lines across one axis (T27-003); nor have a bar chart and a pie: one axis, one whole.
+**Percent** (`mode: 'percent'`, the panel's or a field's own), where values have limits (stat, gauge, bullet, bar gauge): of the field's own `min` and `max`, else of the panel's where they apply to it, a missing one from its
+unit (percent 0 to 100, percentUnit 0 to 1). Where one isn't known, or min is not below max, **no thresholds are in force**: the mark MUST be unjudged (T22-032), never drawn as if nobody had asked, and the editor says so. It MUST NOT be of the range of the data: a state would change with
+its neighbours. Its value is that of §4.3's formula. Everything that shows, counts, warns of or promotes a state reads the thresholds in force, as values, through one function.
+
 `noValue` (≤ 64 chars) replaces the
 "no value" text where a reduction has no finite sample. `defaults.min`/`max` are refused on kinds with
 `options.min`/`max` (stat, bar chart, T22 §6.1). Formatting stays in `i18n/format.ts` and its Rust
@@ -164,7 +171,7 @@ A list of nothing but mappings and colours changes no unit, axis or side (ADR-00
 **A panel's own verdict** goes by the states its tiles show. One tile: its state. Several: the worst of watch, degraded and failing; else Unknown, if a tile is; else ok,
 **only if at least one has a value and every one with a value is ok**; else none, or Unknown under thresholds. Where all that keeps it from ok is a tile whose mapped series colour took
 the place of its state, there MUST be none, neither ok nor Unknown: the value is known, and nobody judged it. Unknown stays for a grid without any value. A tile that the
-thresholds are not about doesn't count.
+thresholds are not about doesn't count; one whose percents have no limits (T28-003) keeps the panel from ok.
 
 A state timeline keeps `options.mappings` (T21-011) and takes no `vis.fields`, so the two never meet. It matches the same values, but
 its range is `from` ≤ v < `to`, and its `nan` names missing data, which here the no-value text does. Not taken over from other tools: groups of a
@@ -231,6 +238,9 @@ waits, but at 32. What is typed and not stored is a draft: closing the window wi
 numbers** where their text is rounded. The section says which row is never reached, where a row calls healthy what a threshold calls bad and no row before takes, which numbers a mean can have between two
 mapped ones, a hole between two ranges, that a line shows no colour and a gauge no series colour, and on a table which mappings go for which columns.
 
+**Thresholds (#422)**: beside Worse when, **Steps in** Values or Percent on a kind with limits; switching converts the numbers where the limits are known. In percent it says what 0 and 100 % are, or which limit is
+missing, and a step without a label shows the value it stands for. The property **Thresholds** of a card is the same field and starts with a copy of the panel's. A card MUST say where the panel's percents have no limits for its fields.
+
 **A style per series (#565 part B)**, on `line`: the property **Style** holds T27 §4.4's groups Graph to
 Missing data behind one strip of names, one group open at a time, a dot on each that sets something. Each
 field shows what the matched series have without the card, outlined or as the placeholder ("Mixed" where
@@ -246,7 +256,7 @@ back when the kind returns; saving drops it.
 | decimals, min, max, noValue, displayName | same keys (displayName's field variables → `{{label}}`) | unsupported variables |
 | colour fixed / named / hex | the series token nearest in hue (OKLab, either theme), for one that is surely healthy in the source among those that don't read as trouble; the names of one token in one anchored pattern; white, grey and black: none. Several colours of a panel's file that are one of ours: the first keeps it, or of a token that reads as trouble the worst in the source, and each other takes the nearest one free, while there is one. One that means trouble in the source takes only one that reads as at least as bad and at most one step worse (a yellow: olive or ochre, never coral), any other none that reads as trouble; else, and where more overrides than fit would come of it, they share. A colour for a name that surely no series of the panel can have (every shown query's legend text is plain or has fixed parts, and nothing can rename a series) takes no token and is neither written nor said; where that isn't sure, it counts as any other | how many colours of the source share one of ours; one without a hue; on tiles under thresholds; red, orange and yellow on a stat; an override back on thresholds, or mappings with a colour: no colour for their fields, the states lost (approximated); colours cut over 32 (approximated) |
 | colour palette-classic, thresholds, scheme gradients | `palette`, `thresholds`, nearest `scheme` | the scheme used |
-| thresholds absolute / percentage | `vis.thresholds`, by the rules below; percentage → values when min and max are known or the unit is a percent, until `mode` percent (F-2) | a colour without a state; an edge of 0; steps left out |
+| thresholds absolute / percentage | `vis.thresholds`, by the rules below; percentage → `mode: 'percent'` on a stat, gauge or bar gauge when min and max are known or the unit is a percent, else values; an override's and a column's → `set.thresholds` | a colour without a state; an edge of 0; steps left out |
 | mappings value / range / regex / special | T28-005 kinds, by the rules below; null the no-value text; `empty`, `true` and `false` as texts of a label column | icons; groups of a pattern; NaN alone; a colour without a hue; labels that read like a number |
 | links | `links` (unsafe scheme dropped) | "link removed: scheme" |
 | custom.* (time series style) | T27 keys (T27 §4.5) | — |
@@ -259,6 +269,12 @@ back when the kind returns; saving drops it.
 - **One step only** (#423): on a stat such a colour is the panel's own, `defaults.colour` by its hue, or `colourMode: 'none'` without one, and nothing is noted. Not where an override or a
   mapping can give a value a state. A single green step says nothing; a red one is a state without an edge, noted.
 - Percent to a value: `min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit, so that it is the value a person would write (99.9 % of 0 to 1 is 0.999).
+- Percents stay percents (#422) where the state is from a step on and every step is 0 to 100. A state below an edge ends at the largest double under it, which a percent can't be sure to be: those become values, each field's of its own limits.
+- **An override's thresholds** (#422) are its own only where all its fields are surely coloured by thresholds in the source, and no later override gives one of them a colour; one that brings a field back to thresholds has the panel's. Else, and
+  where ours can't say its steps, they are lost, noted (approximated), and what they call bad MUST be Unknown wherever thresholds in force would call it healthy. A table's column has its own, as values, also where the table's are percents and the column's own Min, Max or unit makes them others; those of labels are noted.
+  Of steps that ours say in part (they rise and fall again) the rest counts as lost.
+- **What a percent is of** goes by the unit and the limits that a field has by all overrides together. In the source the panel's limits are of a field in any unit; here they aren't about a dial or a bar in another one (T28-003): it MUST have the thresholds as values of its own, or, where its fields may have different limits, count them as lost.
+- Which thresholds are in force beside a lost one is looked at for every combination of the overrides that may be of one field, up to five others. Past that every value that a lost one may call bad MUST be Unknown.
 - States that only get worse with the value: `above`, the same steps. States that only get better: `below`, each at the largest
   double under its upper edge, labelled `< edge`; for an edge of 0, −1e-9, noted.
 - Neither: the steps of one direction if they give no healthy value a state, noted; else none.
@@ -328,7 +344,7 @@ export interface FieldProps extends FieldDefaults { unit?: PanelUnit; displayNam
 export interface FieldOverride { match: FieldMatcher; set: FieldProps }
 export interface FieldConfig { defaults?: FieldDefaults; overrides?: FieldOverride[] }
 export interface HideFrom { legend?: boolean; tooltip?: boolean; chart?: boolean }
-// Thresholds gains mode?: 'absolute' | 'percent' (absent = absolute; percent steps are 0..100).
+// Thresholds has mode?: 'percent' (absent: values; percent steps are 0..100).
 ```
 
 ```ts
@@ -337,8 +353,9 @@ export interface FieldInfo { key: string; shownName: string; labels: Readonly<Re
   type: 'number' | 'string' | 'time' | 'boolean'; ref: string | null; reduced: Readonly<Record<Reducer, number>> }
 export interface ResolvedField { unit: Unit; decimals: number | null; min: number | null; max: number | null;
   colour: FieldColour; noValue: string; mappings: readonly FieldMapping[]; links: readonly DataLink[];
-  thresholds: Thresholds | null; displayName: string; hideFrom: Required<HideFrom>;
+  thresholds?: Thresholds /* its own, as stored */; displayName: string; hideFrom: Required<HideFrom>;
   style: Partial<StyleOptions>; axisPlacement: 'left' | 'right' | 'hidden'; matchedBy: readonly number[] }
+export function stepsInForce(vis: PanelVis, field?: ResolvedField, rate?: boolean): Thresholds | null;       // vis/thresholds.ts: values
 export function resolveFields(vis: PanelVis, kind: DataVisKind, fields: readonly FieldInfo[], rateApplied: boolean): readonly ResolvedField[];
 export function mappingOf(v: number | null, m: readonly FieldMapping[] | undefined): FieldMapping | null;   // vis/mappings.ts
 export function lookOf(m: FieldMapping | null, byThresholds: State | null): Look | null;                     // vis/mappedLooks.ts
@@ -364,7 +381,7 @@ columns the date units (T28-003). **v39** (#565 part C) gives
 `{ decimals, noValue, displayName }`. Which kind takes which property is one table on each side, `FIELD_KIND_PROPS`
 and Go `fieldKindProps`. **v42** (#888 part D4) gives the `set` of a `line`, `stat`, `bargauge`, `barchart` and `pie`, and a stat's `defaults`, `colour` `{ mode: 'fixed', token }`
 (T28-004; rule `board.fields.colour.invalid`). **v43** (#423) gives `defaults` and `set` of every kind that takes fields
-`mappings` (T28-005). Later parts add their keys (F-2 `Thresholds.mode`), each a version.
+`mappings` (T28-005). **v44** (#422) gives the `set` of a `stat`, `gauge`, `bullet`, `bargauge` and `table` `thresholds`, and the thresholds of the first four `mode` (T28-003). Later parts add their keys, each a version.
 
 **Kinds without fields.** The other data kinds take no `vis.fields`. They MUST refuse it, as the widgets do
 (`board.json.unknownKey`), and MUST NOT ignore it: the editor offers no Overrides section there, and a change of kind to one
@@ -410,6 +427,8 @@ Rules, after `vis.options`:
 | a colour's role, state or index unlisted, or a member of the other role; neither text nor colour | `…/mappings/<i>/colour` | the same |
 | > 8 links; a url > 2 048 or with a refused scheme after removing templates | `…/links/<i>` | `board.fields.links.invalid` |
 | percent thresholds with a step outside 0–100 | `…/thresholds/steps/<i>/value` | `board.thresholds.value.invalid` |
+| a `mode` other than `percent`; one on a kind without limits | `…/thresholds/mode` | `board.thresholds.mode.invalid`; `board.json.unknownKey` |
+| the rest of a field's `thresholds` | under `…/set/thresholds` | `vis.thresholds`' rules and keys |
 
 ## 7. Performance budget
 
@@ -439,6 +458,7 @@ draw is a defect (T27-010).
 | F2 | same | Decimals 2: 1 234 → `1.23k`, 0.5 → `0.50`, a zero time `0.00 s`; noValue "n/a" on an all-NaN stat; min/max of two fields on one axis → least and greatest (a hidden field's included) |
 | F3 | `vis/mappings.test.ts` (`unit:value-mappings`) | First match wins, whole; `gte 0, lt 10` excludes 10, `lte` includes it; open ranges; null, NaN and ±∞ match nothing; 0.5 is neither 0 nor 1; every state and a series colour over every state by thresholds; texts by value, text, pattern and empty, once each (`vis/table/textMappings.test.ts`); on panels one text on every surface, states that count, the verdict (`boards/mappedPanels.test.tsx`) |
 | F4 | `golden:field-mappings`, `golden:greyscale` | A stat grid, a gauge, a bar gauge and a table with mappings in both themes; a mapped state keeps its glyph; `e2e:field-mappings` |
+| F4b | `vis/thresholds.test.ts` (`unit:steps-in-force`), `boards/fieldThresholds.test.tsx` (`unit:field-thresholds`), `boards/fieldJudges.test.ts` (`unit:field-judges`) | Every whole percent of 0..1, 0..100, 0..200, 0..500 and −50..50 at its own value, above and below; own limits, the unit's, none known, min over max; a field's own over the panel's on every kind, the same length as without; a panel in percent equals the one with values |
 | F5 | `fields.parity` (`unit:field-format-parity`) | `api/fixtures/field-config/*.json`: TS `formatField`, `resolveFields` and `textLooks` (`mappings.json`) = Rust `dash-fieldcfg` byte for byte |
 | F6 | `boards/spec.test.ts` + Go (`unit:board-spec-fields`) | `vN-fields.json` round-trips with one hash; every §6 row; the previous version upcasts unchanged |
 | F7 | `import/fieldConfig.test.ts` (`unit:import-fields`) | The import corpus fixture: every §4.3 row converts and its note is listed in order; `#73BF69` → `ok` with a note; a `javascript:` link removed with a note; T21's `import-null-mapping.json` keeps its text and Unknown |
@@ -456,7 +476,7 @@ Filed with this design, in build order:
 | F-1c (#565) | Panel editor Overrides section for F-1's properties on `line` and `stat`; Canvas 2D stacks per axis | F-1 | VIZ-140, VIZ-144 (first part) | F9 |
 | F-1b (#565) | Part B: a line's override `style` drawn per series by every renderer, board spec v34 (ADR-0090). Part C: gauge, bullet, bar gauge, bar chart and pie, v39. Part D was the table's columns, F-1d; the remaining kinds take no fields (§6) | F-1 | VIZ-140, VIZ-057 | F1, F6 |
 | F-1d (#888) | A table's columns: name, unit, dates, decimals, no-value text, board spec v36; set from the column's header, the Columns list and the Overrides section (it was part D of F-1b) | F-1c | VIZ-140, VIZ-144, VIZ-057, VIZ-060 | F1, F6, F7, `e2e:table-columns` |
-| F-2 (#422) | Colour modes and schemes; percent and per-field thresholds | F-1 | VIZ-057, VIZ-067 | F1, F4 |
+| F-2 (#422) | Thresholds per field and in percent, board spec v44; a bar gauge coloured by value | F-1 | VIZ-057, VIZ-067 | F1, F4 |
 | F-3 (#423) | Value, range, text and regex mappings with text and colour, board spec v43 (ADR-0096); then their editor, then the import | F-1 | VIZ-141 | F3, F4, F5, F6 |
 | F-4 (#425) | Value matcher and hide-from | F-1 | VIZ-140 | F1 |
 | F-5 (#426) | Data links | F-1 | VIZ-143 | F8 |
@@ -494,3 +514,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.13-rc | 2026-12-29 | #423 part B1: T28-005 rewritten: kinds of match, what is never matched, what wins over what, the panel's verdict, the exception to "refuse, never ignore"; no icon, pattern groups, true or false; the conflict row goes; §6 v43 and its rules; §10 F3, F4; ADR-0096; no pattern takes an empty text, and the defaults' mappings about numbers leave text columns alone |
 | 1.14-rc | 2026-12-29 | #423 part B2: §4.3 value mappings of a file, what is lost never leaves its values to a later one; a stat's steps that thresholds can't say as ranges |
 | 1.15-rc | 2026-12-29 | #423 part C: §4.2 the editor of value mappings: one field for what matches, the states worst first, the values of now, what it warns about |
+| 1.16-rc | 2026-12-29 | #422 part D: T28-003 thresholds of a field's own and in percent, what a percent is of, nothing in force without limits; §4.2 Steps in, the property Thresholds; §4.3 percents stay, an override's and a column's thresholds, what is lost of them, units and limits by all overrides together; §6 v44 and its rules; §10 F4b |

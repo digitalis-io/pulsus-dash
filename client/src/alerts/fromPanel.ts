@@ -33,6 +33,7 @@ import {
   type RuleDraft,
   type Severity,
 } from './draft';
+import { stepsInForce } from '../vis/thresholds';
 import { closure, queryHash } from './links/hash';
 import type { AlertSeed } from './seed';
 import type { AlertRuleSpec } from './spec';
@@ -292,10 +293,13 @@ export function linkedSpec(d: RuleDraft, src: PanelSource): AlertRuleSpec {
   };
 }
 
-/** The panel's display threshold steps; every step but Watch is checked. */
+/**
+ * The panel's display threshold steps, as values, since a rule compares values; every step but Watch is checked. None in
+ * percent of limits that nobody knows (T28-003). Thresholds of a field's own aren't offered: a rule is about the query.
+ */
 export function promoteRows(panel: DataPanelSpec): PromoteRow[] {
-  const t = panel.vis.thresholds;
-  if (t === undefined) return [];
+  const t = stepsInForce(panel.vis);
+  if (t === null) return [];
   return t.steps.map((s) => ({
     value: s.value,
     state: s.state,

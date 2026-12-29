@@ -6,7 +6,7 @@
  * main thread; the engine draws the `stats` frame it gives.
  */
 import type { VisOptions } from '../api/types';
-import { resolveFields, tileFieldInfos, type ResolvedField } from './fields';
+import { resolveFields, sourceOf, tileFieldInfos, type ResolvedField } from './fields';
 import { statOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import { MAX_STAT_TILES, type Coverage, type Reducer, type StatTile } from '../data/frames';
@@ -34,8 +34,8 @@ import {
   type PanelRows,
   type Sort,
 } from './reduce';
-import { stateOf, type Thresholds } from './thresholds';
-import { formatter, mappedMarks, shownAs, type PlanFields } from './tileFields';
+import { hasThresholds, stateOf, stepsInForce, type Thresholds } from './thresholds';
+import { formatter, judgedMarks, mappedMarks, shownAs, type PlanFields } from './tileFields';
 import { hasStates } from './mappedLooks';
 import { baselineSpec } from './statDelta';
 
@@ -65,6 +65,8 @@ export interface StatPlan {
   readonly facts: SummaryFacts;
   /** The baseline run's completeness; null without a baseline run. */
   readonly baseline: Completeness | null;
+  /** The thresholds that judge its one tile (T28-003); of several, the panel's. */
+  readonly thresholds: Thresholds | null;
 }
 
 /** The tiles with the T22-003 merge counts (`tilesOf`; the gauge and bullet plans read them). */
@@ -163,7 +165,7 @@ function autoRange(vs: readonly number[]): ValueRange {
 
 /**
  * A stat's fields (#421; T28-002, T28-003, T28-006): its tiles resolved (`tileFieldInfos`, then
- * `resolveFields`), each renamed to its display name, in its own colour (T28-004) and as its value mappings say (T28-005); the formats that differ from the panel's
+ * `resolveFields`), each judged by the thresholds in force for it (T28-003), renamed to its display name, in its own colour (T28-004) and as its value mappings say (T28-005); the formats that differ from the panel's
  * (`unit`, three digits, no text); and the range of each tile whose override set min or max
  * (`resolveBounds` over its own samples). Null formats or ranges: none.
  */
@@ -175,6 +177,7 @@ function statFields(
   readonly tiles: StatTile[];
   readonly formats: FieldFormats | null;
   readonly ranges: Readonly<Record<string, ValueRange>> | null;
+  readonly steps: (key: string) => Thresholds | null;
 } {
   const resolved = resolveFields(fields.vis, 'stat', tileFieldInfos(tiles, fields.sources));
   const overrides = fields.vis.fields?.overrides ?? [];
@@ -201,18 +204,32 @@ function statFields(
     }
     return shownAs(x, r);
   });
+  const steps = (key: string): Thresholds | null =>
+    stepsInForce(fields.vis, byKey.get(key), sourceOf(fields.sources, key).rateApplied);
   return {
-    tiles: mappedMarks(out, { byKey, kind: 'stat' }),
+    tiles: mappedMarks(
+      judgedMarks(out, { steps }).map((x) =>
+        steps(x.key) === null && hasThresholds(fields.vis, byKey.get(x.key))
+          ? { ...x, unjudged: true }
+          : x,
+      ),
+      { byKey, kind: 'stat' },
+    ),
+    steps,
     formats: Object.keys(formats).length === 0 ? null : formats,
     ranges: Object.keys(ranges).length === 0 ? null : ranges,
   };
 }
 
-/** Whether a tile can have a state (T22-004): by the thresholds, or by a mapping of any field. */
+/** Whether a tile can have a state (T22-004): by thresholds, the panel's or a field's, or by a mapping of any field. */
 const canHaveStates = (o: {
   readonly thresholds: Thresholds | null;
+  readonly unjudged?: boolean;
   readonly fields?: PlanFields;
-}): boolean => o.thresholds !== null || hasStates({ fields: o.fields?.vis.fields });
+}): boolean =>
+  o.unjudged === true ||
+  o.thresholds !== null ||
+  (o.fields !== undefined && hasStates(o.fields.vis));
 
 /**
  * The stat plan of `r` (T22 §4.1): `statOptions`, the tiles with `base`'s values, the cap, the
@@ -228,6 +245,8 @@ export function statPlan(
     readonly unit: Unit;
     readonly options: VisOptions | undefined;
     readonly thresholds: Thresholds | null;
+    /** The panel has thresholds, and none is in force. */
+    readonly unjudged?: boolean;
     readonly legendFormat: string | null;
     readonly base: NonString | null;
     /** Without `base`: the baseline run is still out, or failed (#828). */
@@ -245,7 +264,9 @@ export function statPlan(
   });
   const f = o.fields === undefined ? null : statFields(t3.tiles, o.fields, o.unit);
   const formats = f?.formats ?? undefined;
-  const all = f?.tiles ?? t3.tiles;
+  const all =
+    f?.tiles ??
+    (o.unjudged === true ? t3.tiles.map((x) => ({ ...x, unjudged: true as const })) : t3.tiles);
   const capped = capTiles(all);
   const drawn = capped.drawn;
   const several = all.length > 1;
@@ -302,5 +323,6 @@ export function statPlan(
     rows: panelRows('stat', all, drawn, o.unit, formats),
     facts: summaryFacts('stat', o.title, r, all, o.unit, baseline, formats),
     baseline,
+    thresholds: f === null || several ? o.thresholds : f.steps(all[0]?.key ?? ''),
   };
 }

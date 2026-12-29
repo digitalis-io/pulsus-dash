@@ -99,7 +99,11 @@ var (
 	widgetKinds = []string{"text", "clock", "boardList"}
 	directions  = []string{"above", "below"}
 	stepStates  = []string{"watch", "degraded", "failing"}
-	legendModes = []string{"table", "list", "hidden"}
+	// thresholdModes are the modes of thresholds; without one the steps are values. percentKinds are the kinds
+	// whose values have limits to be a percent of (the client's PERCENT_KINDS).
+	thresholdModes = []string{"percent"}
+	percentKinds   = []string{"stat", "gauge", "bullet", "bargauge"}
+	legendModes    = []string{"table", "list", "hidden"}
 	// legendPlacements and legendValues are a list legend's (board spec v11, #295); a table's
 	// placement, its legendColumns and the legendSorts and legendOrders came with v41 (T22-019).
 	legendPlacements = []string{"bottom", "right"}
@@ -598,9 +602,38 @@ func inThresholdRange(x float64) bool {
 	return x == 0 || (a >= minThresholdAbs && a <= maxThresholdAbs)
 }
 
+// thresholds checks the thresholds of a panel of kind, or of one of its fields (board spec v44): direction, mode,
+// then every step, even past 8. Only percentKinds take a mode; there a step is a percent, 0 to 100.
+func (v *validator) thresholds(tp, kind string, t Thresholds) {
+	v.str(tp+"/direction", t.Direction, oneOf(directions, "board.thresholds.direction.invalid"))
+	switch {
+	case t.Mode == nil:
+	case !slices.Contains(percentKinds, kind):
+		v.add(tp+"/mode", keyUnknownKey)
+	default:
+		v.str(tp+"/mode", *t.Mode, oneOf(thresholdModes, "board.thresholds.mode.invalid"))
+	}
+	if len(t.Steps) == 0 || len(t.Steps) > maxThresholdSteps {
+		v.add(tp+"/steps", "board.thresholds.steps.count")
+	}
+	percent := t.Mode != nil && *t.Mode == "percent" && slices.Contains(percentKinds, kind)
+	for k, s := range t.Steps {
+		sp := tp + "/steps/" + strconv.Itoa(k)
+		switch {
+		case percent && (s.Value < 0 || s.Value > 100):
+			v.add(sp+"/value", "board.thresholds.value.invalid")
+		case !inThresholdRange(s.Value):
+			v.add(sp+"/value", "board.thresholds.value.range")
+		case slices.ContainsFunc(t.Steps[:k], func(e ThresholdStep) bool { return e.Value == s.Value }):
+			v.add(sp+"/value", "board.thresholds.value.duplicate")
+		}
+		v.str(sp+"/state", s.State, oneOf(stepStates, "board.thresholds.state.invalid"))
+		v.str(sp+"/label", s.Label, maxRunes("board.thresholds.label.tooLong"))
+	}
+}
+
 // vis checks a panel's thresholds and legend (plan #64 Part B §3.1), after vis.kind, then its
-// options (board spec v3) when the kind is valid. Thresholds are valid on every data kind; every step
-// is checked, even past 8. A widget has neither thresholds nor legend (board spec v5): each is an
+// options (board spec v3) when the kind is valid. Thresholds are valid on every data kind (thresholds). A widget has neither thresholds nor legend (board spec v5): each is an
 // unknown key, reported here because the shape pass cannot know a kind that comes later.
 func (v *validator) vis(pointer string, vis Vis) {
 	widget := slices.Contains(widgetKinds, vis.Kind)
@@ -614,22 +647,7 @@ func (v *validator) vis(pointer string, vis Vis) {
 		v.add(pointer+"/legend", keyUnknownKey)
 	}
 	if t := vis.Thresholds; t != nil && !noThresholds {
-		tp := pointer + "/thresholds"
-		v.str(tp+"/direction", t.Direction, oneOf(directions, "board.thresholds.direction.invalid"))
-		if len(t.Steps) == 0 || len(t.Steps) > maxThresholdSteps {
-			v.add(tp+"/steps", "board.thresholds.steps.count")
-		}
-		for k, s := range t.Steps {
-			sp := tp + "/steps/" + strconv.Itoa(k)
-			switch {
-			case !inThresholdRange(s.Value):
-				v.add(sp+"/value", "board.thresholds.value.range")
-			case slices.ContainsFunc(t.Steps[:k], func(e ThresholdStep) bool { return e.Value == s.Value }):
-				v.add(sp+"/value", "board.thresholds.value.duplicate")
-			}
-			v.str(sp+"/state", s.State, oneOf(stepStates, "board.thresholds.state.invalid"))
-			v.str(sp+"/label", s.Label, maxRunes("board.thresholds.label.tooLong"))
-		}
+		v.thresholds(pointer+"/thresholds", vis.Kind, *t)
 	}
 	if l := vis.Legend; l != nil && !widget {
 		v.legend(pointer+"/legend", *l)

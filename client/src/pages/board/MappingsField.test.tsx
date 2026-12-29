@@ -2,10 +2,10 @@
  * unit:mappings-editor (#423; VIZ-141, VIZ-144, VIZ-067, T28-005, T28 §4.2): the editor of value mappings, by its
  * keys: one field says what matches, the row that waits becomes a mapping, and a list says where it would mislead.
  */
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FieldMapping } from '../../api/types';
 import { MappingsField, type MappingsFieldProps } from './MappingsField';
 
@@ -37,7 +37,7 @@ function mount(list: readonly FieldMapping[] | undefined, o: Partial<MappingsFie
         holds="numbers"
         inherited={false}
         reads={null}
-        thresholds={null}
+        thresholds={[]}
         mean={false}
         now={[]}
         counted
@@ -154,29 +154,61 @@ describe('mappings by hand', () => {
 
   it('the menu duplicates and removes; Undo stands in the place of what is gone', async () => {
     const m = mount([DOWN, UP]);
-    const menu = async (n: number, item: string): Promise<void> => {
-      await m.user.click(screen.getByRole('button', { name: `Mapping ${String(n)} menu` }));
+    const undo = (): HTMLElement => screen.getByRole('button', { name: 'Undo' });
+    const button = (n: number): HTMLElement =>
+      screen.getByRole('button', { name: `Mapping ${String(n)} menu` });
+    /** The focus comes a frame after the menu has gone, to `to`, and would close one that is opened before. */
+    const menu = async (n: number, item: string, to: () => HTMLElement): Promise<void> => {
+      await m.user.click(button(n));
       await m.user.click(await screen.findByRole('menuitem', { name: item }));
       await waitFor(() => {
         expect(screen.queryByRole('menu')).toBeNull();
+        expect(to()).toHaveFocus();
       });
     };
-    await menu(1, 'Duplicate');
+    await menu(1, 'Duplicate', () => m.when(2));
     expect(m.last()).toEqual([DOWN, DOWN, UP]);
-    await focused(m.when(2));
     expect(m.row(2)).toHaveTextContent('Row 1 already takes this.');
-    await menu(2, 'Remove');
+    await menu(2, 'Remove', undo);
     expect(m.last()).toEqual([DOWN, UP]);
     expect(screen.getByText('Removed the mapping of 0')).toBeInTheDocument();
-    const undo = screen.getByRole('button', { name: 'Undo' });
-    await focused(undo);
     await m.user.keyboard('{Enter}');
     expect(m.last()).toEqual([DOWN, DOWN, UP]);
-    await focused(within(m.row(2)).getByRole('button', { name: 'Mapping 2 menu' }));
-    await menu(2, 'Move down');
+    await focused(button(2));
+    await menu(2, 'Move down', () => button(3));
     expect(m.last()).toEqual([DOWN, UP, DOWN]);
-    for (const n of [3, 2, 1]) await menu(n, 'Remove');
+    for (const n of [3, 2, 1]) await menu(n, 'Remove', undo);
     expect(m.last()).toBeUndefined();
+  });
+
+  it('a menu that is opened before the focus comes stays open', async () => {
+    const m = mount([DOWN, UP]);
+    const waiting: FrameRequestCallback[] = [];
+    await m.user.click(screen.getByRole('button', { name: 'Mapping 1 menu' }));
+    const item = await screen.findByRole('menuitem', { name: 'Duplicate' });
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((f) => {
+      waiting.push(f);
+      return waiting.length;
+    });
+    try {
+      await m.user.click(item);
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBeNull();
+      });
+      frame.mockRestore();
+      await m.user.click(screen.getByRole('button', { name: 'Mapping 3 menu' }));
+      const opened = await screen.findByRole('menu');
+      act(() => {
+        for (const f of waiting) f(0);
+      });
+      await act(async () => {
+        await new Promise((done) => setTimeout(done, 30));
+      });
+      expect(opened).toBeInTheDocument();
+      expect(opened.contains(document.activeElement)).toBe(true);
+    } finally {
+      frame.mockRestore();
+    }
   });
 
   it('Up / down: both at once, on an empty list only', async () => {
@@ -239,14 +271,18 @@ describe('what it says', () => {
   };
 
   it('healthy over thresholds, a mean between two values, a hole between ranges', () => {
-    const thresholds = {
+    const at = (value: number) => ({
       direction: 'below' as const,
-      steps: [{ value: 0, state: 'failing' as const, label: '' }],
-    };
+      steps: [{ value, state: 'failing' as const, label: '' }],
+    });
+    const thresholds = [at(0)];
     const healthy = 'Thresholds call 0 failing. This row shows it as healthy.';
     const ok = { ...DOWN, colour: state('ok') };
     expect(says([ok], { thresholds })).toContain(healthy);
     expect(says([DOWN], { thresholds })).not.toContain('Thresholds call');
+    // One field's own thresholds are enough (T28-003).
+    expect(says([ok], { thresholds: [at(-5), at(0)] })).toContain(healthy);
+    expect(says([ok], { thresholds: [at(-5)] })).not.toContain('Thresholds call');
     const mean =
       'The panel shows the mean. A value between 0 and 1 is in no row and shows as a number.';
     expect(says([UP, DOWN], { mean: true })).toContain(mean);

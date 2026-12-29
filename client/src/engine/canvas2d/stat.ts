@@ -21,7 +21,7 @@
 import { font, radius, size, space } from '../../styles/tokens';
 import { type FrameData, type SeriesFrame, type StatTile } from '../../data/frames';
 import { formatField, formatOf, mappedText } from '../../vis/fieldFormat';
-import { plainFormat } from '../../vis/mappedLooks';
+import { isUnjudged, plainFormat } from '../../vis/mappedLooks';
 import { glyphState, StateColours, type State } from '../../theme/stateColours';
 import { statDelta } from '../../vis/statDelta';
 import type { FieldFormat, PlotRect, StatSpec, ValueRange } from '../api';
@@ -153,6 +153,7 @@ function drawGround(ctx: Ctx2D, r: PlotRect, ground: Ground): void {
 function coloursOf(i: LayerInput, spec: StatSpec, x: StatTile, single: boolean) {
   const ground = i.plain === true ? null : groundOf(i.colours, spec, x, single);
   if (ground !== null) return { ground, text: ground.text, line: ground.text };
+  if (isUnjudged(x)) return { ground, text: i.colours.text, line: i.colours.axisText };
   const light = lightOf(i.colours, spec, x, single);
   const lit = i.plain !== true && spec.colourMode !== 'none' && light !== '';
   return { ground, text: lit ? light : i.colours.text, line: light };

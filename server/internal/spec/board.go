@@ -54,8 +54,9 @@ import (
 // 41, the legend-table version, adds a legend table's placement and columns and the first sort of a
 // table or a list (#888, T22-019); 42, the field-colour version, adds the colour of its own of a series,
 // tile, bar or slice (#888, T28-004); 43, the field-mappings version, adds vis.fields' value mappings
-// (#423, T28-005). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 43 // adds vis.fields' mappings, the field-mappings version (T28-005)
+// (#423, T28-005); 44, the field-thresholds version, adds a field's own thresholds and thresholds in percent
+// (#422, T28-003). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 44 // adds vis.fields' thresholds and their mode, the field-thresholds version (T28-003)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -511,10 +512,12 @@ type Countdown struct {
 	After string `json:"after"`
 }
 
-// Thresholds are a panel's absolute threshold steps (1 to 8, distinct values); Direction is above
-// (worse when the value is at or above a step) or below.
+// Thresholds are a panel's threshold steps (1 to 8, distinct values), or those of one of its fields; Direction
+// is above (worse when the value is at or above a step) or below. The steps are values, or with Mode percent
+// (board spec v44, the field-thresholds version, #422) percents, 0 to 100, of a field's own limits (T28-003).
 type Thresholds struct {
 	Direction string          `json:"direction"`
+	Mode      *string         `json:"mode,omitempty"`
 	Steps     []ThresholdStep `json:"steps"`
 }
 

@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, type JSX } from 'react';
 import type { DataPanelSpec, FieldProps } from '../../api/types';
 import { othersOf } from '../../boards/columnFormat';
+import { judgesOf } from '../../boards/fieldJudges';
 import type { FieldPropId } from '../../boards/fieldsEditor';
 import { valuesNow, valuesOfTable } from '../../boards/fieldValues';
 import { mapsElsewhere, readsOf, showsMean } from '../../boards/mappingNotes';
@@ -32,6 +33,7 @@ export function ColumnMappings(p: ColumnMappingsProps): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const number = column.type === 'number';
   const reads = useMemo(() => (number ? readsOf(vis, column) : null), [number, vis, column]);
+  const judges = useMemo(() => judgesOf(vis, [column]), [vis, column]);
   const inherited = useMemo(
     () => mapsElsewhere(vis, othersOf(vis.fields, column), [column]),
     [vis, column],
@@ -59,7 +61,7 @@ export function ColumnMappings(p: ColumnMappingsProps): JSX.Element {
         holds={number ? 'numbers' : 'texts'}
         inherited={inherited}
         reads={reads}
-        thresholds={number ? (vis.thresholds ?? null) : null}
+        thresholds={judges}
         mean={showsMean(vis, column.key)}
         now={now}
         counted

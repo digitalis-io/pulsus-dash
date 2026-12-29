@@ -6,6 +6,7 @@ import { FIELD_KIND_PROPS } from './fields';
 import { listed, unlistedIn } from './listed';
 import { drawnBoard, drawnRefresh, isCutPanel, isNewerBoard, isNewerPanel } from './newer';
 import { OPTION_VALUES } from './options';
+import { stateOf } from '../vis/thresholds';
 import { checkBoardSpec } from './spec';
 
 const CASES = newerCases();
@@ -179,14 +180,11 @@ describe('unit:board-newer-values: what is drawn', () => {
           return;
         }
         if (isCutPanel(p)) cut++;
-        const steps = p.vis.thresholds?.steps.map((s) =>
-          (s.state as string) === 'unknown' ? { ...s, state: 'watch' as const } : s,
-        );
-        const th = p.vis.thresholds;
-        const known =
-          steps === undefined || th === undefined
-            ? p
-            : { ...p, vis: { ...p.vis, thresholds: { ...th, steps } } };
+        // Unknown is the state of a step that has a later version's.
+        const known = structuredClone(p);
+        const sets = (known.vis.fields?.overrides ?? []).map((o) => o.set.thresholds);
+        for (const t of [known.vis.thresholds, ...sets])
+          for (const s of t?.steps ?? []) if ((s.state as string) === 'unknown') s.state = 'watch';
         const alone = { title: 'B', panels: [known], sections: [] };
         expect(checkBoardSpec(alone), c.name).toEqual([]);
       });
@@ -519,6 +517,88 @@ describe('unit:board-newer-values: what is drawn', () => {
       const drawn = drawnVis(line({ thresholds: { ...thresholds, steps } }, { later: 1 }));
       expect(drawn?.fields).toEqual({ defaults: {}, overrides: [] });
       expect(drawn?.thresholds?.steps[0]?.state).toBe('unknown');
+    });
+  });
+
+  // Plan #422 §1: thresholds of a field's own, and their mode, on a board of a later version.
+  describe('thresholds of a later version', () => {
+    const drawnVis = (vis: object) => drawnBoard(one({ vis })).panels[0]?.vis;
+    const steps = (value: number, more: object = {}) => ({
+      direction: 'above',
+      steps: [{ value, state: 'failing', label: '' }],
+      ...more,
+    });
+    const own = (thresholds: object, more: object = {}, defaults: object = {}) => ({
+      kind: 'stat',
+      thresholds: steps(80),
+      fields: {
+        defaults,
+        overrides: [{ match: { by: 'name', name: 'a' }, set: { decimals: 1, thresholds } }],
+      },
+      ...more,
+    });
+    const NOTHING = {
+      kind: 'stat',
+      options: { colourMode: 'none' },
+      fields: {
+        defaults: {},
+        overrides: [{ match: { by: 'name', name: 'a' }, set: { decimals: 1 } }],
+      },
+    };
+
+    it('an unknown state of its own steps is Unknown, and the rest stays', () => {
+      const two = (state: string) =>
+        steps(0, {
+          steps: [
+            { value: 80, state, label: '' },
+            { value: 90, state: 'failing', label: '' },
+          ],
+        });
+      const spec = one({ vis: own(two(LATER)) });
+      expect(isNewerBoard(spec)).toBe(true);
+      const vis = drawnBoard(spec).panels[0]?.vis;
+      expect(vis).toEqual(own(two('unknown')));
+      const t = vis?.fields?.overrides?.[0]?.set.thresholds ?? null;
+      expect([stateOf(t, 85), stateOf(t, 95), stateOf(t, 10)]).toEqual([
+        'unknown',
+        'failing',
+        'ok',
+      ]);
+    });
+
+    it('an unknown mode, or a key beside its steps: neither they nor the panel’s', () => {
+      const cuts = [
+        steps(10, { mode: LATER }),
+        steps(10, { scale: 'log' }),
+        steps(10, { steps: [{ value: 1, state: 'failing', label: '', later: 1 }] }),
+      ];
+      for (const t of cuts) {
+        expect(drawnVis(own(t)), JSON.stringify(t)).toEqual(NOTHING);
+        // The panel's own, and then those of the field go as well.
+        expect(drawnVis(own(steps(10), { thresholds: t })), JSON.stringify(t)).toEqual(NOTHING);
+      }
+      expect(isNewerBoard(one({ vis: own(steps(10, { mode: LATER })) }))).toBe(true);
+    });
+
+    it('percents of a limit that this version doesn’t take judge nothing', () => {
+      const vis = (mode: object) => ({
+        kind: 'stat',
+        unit: { id: 'percent' },
+        thresholds: steps(80, mode),
+        options: { max: 1e16 },
+      });
+      const gone = { kind: 'stat', unit: { id: 'percent' }, options: { colourMode: 'none' } };
+      expect(drawnVis(vis({ mode: 'percent' }))).toEqual(gone);
+      expect(drawnVis(vis({}))).toEqual({ ...vis({}), options: {} });
+    });
+
+    it('another reducer, or a key anywhere, leaves no thresholds of a field’s own', () => {
+      const alone = own(steps(10));
+      Reflect.deleteProperty(alone, 'thresholds');
+      expect(drawnVis({ ...alone, options: { reducer: LATER } })).toEqual(NOTHING);
+      expect(drawnVis({ ...alone, later: 1 })).toEqual(NOTHING);
+      const look = drawnVis({ ...alone, options: { graphMode: LATER } });
+      expect(look).toEqual({ ...alone, options: {} });
     });
   });
 

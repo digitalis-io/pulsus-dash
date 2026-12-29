@@ -723,6 +723,46 @@ describe('mapped stat tiles', () => {
     expect(h.layer().ops.some((o) => o.fillStyle === themeColours('dark').state.ok)).toBe(false);
   });
 
+  it('a tile that thresholds can’t judge: figures in the text’s colour, a muted line, no ground', () => {
+    const c = themeColours('dark');
+    const spec = { kind: 'stat', title: 'T', unit: { kind: 'none' } } as const;
+    const x = at(2, { colourIndex: 2, unjudged: true });
+    expect(groundOf(c, spec, x, true)).toBeNull();
+    expect(groundOf(c, spec, { ...x, mappedColour: 0 }, true)).not.toBeNull();
+    for (const colourMode of ['background', 'value'] as const) {
+      const h = show(
+        {
+          kind: 'stats',
+          tiles: [
+            { ...x, spark: { timestamps: Float64Array.of(0, 1), values: Float64Array.of(1, 2) } },
+          ],
+          coverage: { ...EMPTY_COVERAGE, total: 1, drawn: 1 },
+        },
+        { fromMs: 0, toMs: 1 },
+        300,
+        160,
+        { ...spec, colourMode },
+      );
+      const ops = h.layer().ops;
+      expect(ops.find((o) => o.op === 'fillText')?.fillStyle).toBe(c.text);
+      const inks = [
+        ...h
+          .layer()
+          .calls('addColorStop')
+          .map((o) => String(o.args[1])),
+        ...h
+          .layer()
+          .calls('stroke')
+          .map((o) => o.strokeStyle)
+          .filter((o) => o.startsWith('#')),
+      ];
+      expect(inks.length).toBeGreaterThan(2);
+      expect(inks.some((o) => o.startsWith(c.axisText))).toBe(true);
+      const own = lightOf(c, spec, at(2, { colourIndex: 2 }), true);
+      expect(inks.some((o) => o.startsWith(own))).toBe(false);
+    }
+  });
+
   it('a mapped colour is the ground of its tile alone', () => {
     const c = themeColours('dark');
     const spec = { kind: 'stat', title: 'T', unit: { kind: 'none' } } as const;

@@ -305,6 +305,12 @@ describe('unit:stat-wall', () => {
       const t = themeColours(theme);
       expect(contrast(t.neutral, colour[theme]['surface-1']), theme).toBeGreaterThanOrEqual(3);
     }
+    // Nor does one that thresholds can't judge show another colour (T22-032).
+    const unjudged = tiles(102, () => ({ state: null, unjudged: true, colourIndex: 2 }));
+    for (const colourMode of ['background', 'value', 'none'] as const)
+      expect(new Set(cells(show(unjudged, 195, 57, { colourMode }))), colourMode).toEqual(
+        new Set([c.neutral]),
+      );
     const all = tiles(102, (i) => ({ state: null, value: i === 3 ? NaN : 1 }));
     const none = show(all, 195, 57, { colourMode: 'none' });
     expect(cells(none)[4]).toBe(c.neutral);
