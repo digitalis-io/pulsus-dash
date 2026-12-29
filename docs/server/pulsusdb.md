@@ -34,6 +34,7 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `POST /api/dash/v1/query/logql/fields?tenant=<slug>` | `{"query", "from", "to", "values"?, "vars"?, "filters"?}` | `LogqlFieldsResponse` ([Log fields](#log-fields-t07-033)) | 20 s |
 | `POST /api/dash/v1/query/logql/field-values?tenant=<slug>` | as above without `values`; `"field"`, `"source"?`, `"limit"?` | `LogqlFieldValuesResponse` | 20 s |
 | `POST /api/dash/v1/query/logql/compare?tenant=<slug>` | `{"query", "from", "to", "ref_from"?, "ref_to"?, "vars"?, "filters"?}` | `LogqlCompareResponse` | 20 s |
+| `POST /api/dash/v1/query/logql/places?tenant=<slug>` | `{"label", "from", "to", "filters"?}` | `LogqlPlacesResponse` ([Places](#places-t07-035)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality` | `tenant`, `prefix`, `name` (at most 50), `match`, `limit` (1 to 10 000, default 100) | `PromCardinalityResponse` ([Cardinality](#cardinality-t07-034)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality/{metric}` | `metric` (1 to 256 bytes), `tenant` | `PromMetricCardinalityResponse` | 20 s |
 | `GET /api/dash/v1/logs/labels` | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit` | `PromValuesResponse` | 10 s |
@@ -1640,7 +1641,7 @@ What it doesn't do is listed in [T07 §4.16](../../designs/technical/T07-scene-q
 stages; 400 `/from` `range.too_long` over 31 days, or 7 for each stretch of `compare`; 400 `/ref_to` `compare.overlap`; 422 `too_broad` with `hint.reason`
 `too_many_streams` or `lines_too_large`. The text of an error to a query the server made itself is never passed on: PulsusDB quotes labels in it.
 
-**Budget** (`internal/gateway/analysis.go`, these routes and the next two). The reads of a tenant take at most a quarter of its
+**Budget** (`internal/gateway/analysis.go`, these routes and the next three). The reads of a tenant take at most a quarter of its
 [places](#tenant-concurrency) together, 4 of 16, each beside an ordinary one, so that they can't
 keep boards waiting. One run uses at most half of those (at least one) and its own reads wait for each other as long as it lasts, so it never refuses
 itself and leaves room for a second person. For places that others hold a read waits 7 s, then the answer is 429. When the run's 20 s end, the parts not read are `missed`. Requests with the same planned text, times, tenant binding and data
@@ -1660,6 +1661,36 @@ values of each label as they arrive, without keeping the series. An answer Pulsu
 `false`, and since PulsusDB sends series in order, the numbers are lower bounds and no estimate.
 
 Both answers are kept for a minute, 32 of them at most, in the memory of the process; an error isn't.
+
+### Places (T07-035)
+
+`POST …/query/logql/places` counts the lines and errors of every value of a label, for the start of the log page
+(`internal/gateway/places.go`). How to use it is in [the API guide](../api/queries.md#lines-and-errors-of-each-service).
+
+**A run** reads the names (`LogLabelValues`, at most 1,000; an empty one is left out, as it would ask for the streams without the label), then counts by one instant query
+(`logs.CountPlaces`, at most 10 s): `sum by (<label>, level, detected_level) (count_over_time({<label>=~"a|b"} [<range>]))`. Names are escaped for the
+pattern and the string, and no variable is replaced in them. Levels are those of the volume (`LevelOf`), and errors are its error and critical.
+
+**What is too big.** PulsusDB refuses a selector over too many streams at once, whatever the time range. Then `placeSearch` halves the names:
+
+1. A refused half is followed at once. After a half that was counted the culprit is in the other, so that isn't asked for as a whole.
+2. A name refused alone is too big. Everything that is left is then asked for at once again.
+3. When no single name was to blame, there were only too many together: from then on no read asks for more than half as many. An answer that PulsusDB cut counts as refused.
+
+A run makes 8 counts at most, one after the other. With one too big name among 61 that is enough for all; with more the next run goes on.
+
+| Known | Of | For | At most |
+|---|---|---|---|
+| Names too big, where the search stands, how many names fit a read | tenant binding, data scope, label, filters | 6 h; then a too big name is tried again by itself | 64 of these; the one not used for longest goes |
+| Counts | the same, and a time range | 1 min from the start of the count | 4 time ranges each |
+
+- **An answer serves requests whose ends are less than a minute off** (a quarter of the range, if that is less), so people who open the page at about the same time cause one run,
+  and a reload none. An unfinished one is gone on with, within its minute with its counts, later with what was learned.
+- **Whose:** the key is that of the other routes here (binding, scope, whether by access token), and permission and scope are checked before anything kept is looked at.
+- **A read that fails** ends the run. What was counted by then is answered, with `not_counted` for the rest; the error only when there is nothing.
+- **Kept in the memory of the process:** names and numbers. Each server learns for itself, again after a restart.
+
+Refusals: 400 `/label` `field.pattern`; 400 `/from` `range.too_long` over a day. The debug record is `logql_places`, with numbers only and `kept` for an answer without a run.
 
 ### Completion
 

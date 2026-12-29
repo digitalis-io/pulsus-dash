@@ -20,7 +20,7 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | `explore/logs/choices.ts` | Places to look in, the filter in the way, a longer range, a missing bracket |
 | `explore/logs/useLogFields.ts` | The reads of fields, values and labels |
 | `explore/logs/readGate.ts` | At most four reads at once |
-| `explore/logs/placeCounts.ts` | Lines and errors of the places at the start |
+| `explore/logs/placeCounts.ts` | Lines and errors of the places at the start, as the server counts them |
 | `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
 | `logs/useKeptPager.ts` | The lines before, until the new ones are there |
 | `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LogFieldsRail`, `FieldsSheet`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
@@ -41,6 +41,10 @@ A refusal changes nothing and is said under the text (`no.*` in the messages).
 **Undo** outside a text field, or in the empty box: a text that was typed and never run goes first. Then it goes through the page's own list of queries (`Steps`), and changes the query
 alone: the time, the order and Wrap lines stay, and it never leaves the page. The list knows at once where it is, so keys pressed in one go are steps too. Each step is an entry of the
 history as well. The browser's Back and Forward are the browser's; where they lead to the query before or after, the list follows.
+
+The list belongs to the tenant: another one begins with the query it comes with.
+
+**The running query, put into the box while other text is typed,** takes the place of that text (`run`), though the address doesn't change.
 
 **What is typed after Run stays,** also before the address has the text that ran: `QueryEditorHost` and `QueryFallback` don't put a text in place that was run there, here, on
 Query › PromQL and in the panel editor. The draft follows the address only when that changed from outside the page.
@@ -85,7 +89,7 @@ Query › PromQL and in the panel editor. The draft follows the address only whe
 | Fields | Once the lines are there | 1 |
 | Values of the level, of an opened or typed field | With the fields; on opening; on typing `field:` | 2 |
 | Names and values of labels | Once a visit and range; for the places and the box | 2 |
-| Lines and errors of the places (`logql/range`, one query) | At the start, up to a day, kept a minute. Refused for too many streams, the names are halved until those too big on their own are found, 16 reads at most, one at a time | 0 |
+| Lines and errors of the places (`logql/places`, one read) | At the start, up to a day; again when an auto-refresh has moved the range by a minute, and on the next visit when the count wasn't finished. Cancelled when a place is chosen | 2 |
 | Lines without one of the filters (`fields`) | When nothing was found: one after the other from the last, four at most, until there are lines | 1 |
 
 - **`ReadGate` lets four run at once.** The others wait by rank. A read that is cancelled gives its place back at once, and never starts if it was still waiting. Reads of alerts
@@ -105,7 +109,7 @@ Query › PromQL and in the panel editor. The draft follows the address only whe
 | Too much for other reasons, or too late | A shorter time, errors only, or again |
 | No lines | `inTheWay` looks for the filter that leaves none: how many lines there are without it, and a button for that. When none alone does, a longer range is the main button. The buttons come with the answer, so none changes under the pointer |
 | An error in the text | Underlined and said below; "Add the closing bracket" when that is it. Lines from before stay |
-| No query | The same places as above, with their errors and lines |
+| No query | The same places as above, with their errors and lines. A place without says why: none in this time, too many streams, or not counted yet. In short beside the name, in words for screen readers and as a hint on hover and focus. A count that failed, or a range over a day, is said above the list |
 | Too many streams, in a query that a click can't change | What to change in its text, and no places (`takesPlace`) |
 | Stopped or failed on the first read | No grey rows, and nothing says that it is read |
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.32-rc · 2026-12-29 |
+| **Version** | 1.33-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -147,6 +147,7 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [SRF-041](../product/04-surfaces.md#srf-041--selection-vs-baseline-compare) | §4.12 (R6; TraceQL `compare()` native) | `itest:compare-native-and-r6` |
 | [SRF-034](../product/04-surfaces.md#srf-034--patterns-as-the-default-for-large-results) | §4.12 (R9 pattern diff, NEW verification) | `itest:pattern-diff-verify` |
 | [SRF-035](../product/04-surfaces.md#srf-035--detected-fields) | §4.16, T07-033 (the server part) | `unit:log-fields`: made-up lines give each field its source, parser, type and values, with the sample they are of |
+| [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) (the places to begin with) | §4.16, T07-035 | `unit:log-places`: each service has its lines and errors, or is said to be too big or not counted; whatever is too big, one read is enough in the end |
 | [SRF-032](../product/04-surfaces.md#srf-032--cardinality-explorer) | §4.16, T07-034 (the server part) | `unit:cardinality`: a metric's labels come with their number of values and of series, the largest first |
 | [ALR-085](../product/07-alerting.md#alr-085--history-queryable-as-telemetry) | §4.11, T07-020, T07-021, T07-022 | `itest:vsrc-alerts-per-team`: `sum by (team) (count_over_time(ALERTS{alertstate="firing"}[1w]))` over a seeded week matches the transition table; `{source="pulsus-dash", kind="alert_transition"}` rows match; the PulsusDB query log shows neither |
 | [ALR-086](../product/07-alerting.md#alr-086--prometheus-compatible-read-api-for-history) | §4.11 (pure-virtual evaluation reused by T06 §4.13) | `itest:prom-read-alerts` (T06 co-owns) |
@@ -1191,7 +1192,7 @@ samples only.
 
 PulsusDB's own list of detected fields comes from a sample it doesn't describe and has no counts of
 values, and its number of series per metric knows no selector. The BFF therefore counts log fields itself, over lines it
-read, and reads the number of series as the database keeps it.
+read, and reads the number of series as the database keeps it. It also knows which services are too big to be counted, which every browser would have to find out for itself.
 
 #### T07-033 — Log fields are counted over one bounded, described sample
 **MUST** — The fields of log lines, their most frequent values and what differs between two stretches
@@ -1216,6 +1217,16 @@ counted as they arrive, and an answer that was cut MUST say so. These answers ar
 their time. They MAY be kept for a minute per tenant binding and data scope; nothing of a log line may be kept.
 
 Test: `unit:cardinality`.
+
+#### T07-035 — The lines of each service are counted once for everybody
+**MUST** — The lines and errors of every value of a label MUST be counted by the server, with one query where the
+database takes it, over a day at most. Values that the database refuses for their number of streams MUST be found by halving, following a refused
+half first, with at most 8 counts in a run, one at a time. What was learned MUST be kept for hours, so that
+the next run goes on from there, and once all are found a count takes one query whatever their number. The counts MUST be kept for a minute. Both MUST be kept per tenant
+binding, data scope and filters, bounded in number, and answered only after the permission and the scope of the asker were checked. Errors MUST be
+those of the log volume. An answer MUST tell apart a value without lines, one that is too big and one that wasn't looked at.
+
+Test: `unit:log-places`.
 
 **Known limits of the comparison (2026-12-29).** Its findings are hints from two samples, and a page MUST word them so. The standard errors
 assume lines that come one by one; a burst can pass them.
@@ -1488,4 +1499,5 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.28-rc | 2026-12-25 | #849: §4.3 v1 note: bars over time of queries whose window grows with the step, and the log volume, ask for at most one step per 4 CSS px of plot; other queries for a line's steps |
 | 1.31-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T07-003 v1 note: a board panel's one step from its minimum and its queries' data intervals |
 | 1.30-rc | 2026-12-28 | #888 part A3c: Satisfies row SRF-080 (variables in titles) |
+| 1.33-rc | 2026-12-29 | §4.16, T07-035: the lines and errors of each service, counted once for everybody; Satisfies row SRF-081 |
 | 1.32-rc | 2026-12-29 | §4.16, T07-033, T07-034: the fields of log lines, what differs between two stretches, and the number of series; Satisfies rows SRF-032 and SRF-035 |

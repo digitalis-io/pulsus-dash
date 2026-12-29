@@ -252,7 +252,7 @@ whose menu holds checkbox items **Minimap** and **Prettify JSON**. Both are cont
 as for wrap (#298); the panel editor's log display gains **Show minimap** and **Prettify JSON**,
 writing only values that differ from the defaults. On Query › LogQL narrower than 700 px the toolbar is two rows, Show and
 Display over Filter lines, and the order and Wrap lines are the menu's first items. A row there is the level and the time over two
-rows of its text, measured; a pattern has its numbers over two rows of its text.
+rows of its text, measured; a pattern has its numbers over two rows of its text. Patterns has one row of tools: Show, and Display with Baseline and Sort.
 
 #### T26-011 — Budget
 **MUST** — The error prefix array and the pretty-line count are made in the buffer's existing accept

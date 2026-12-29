@@ -8,8 +8,16 @@ The tenant in the address chooses the data source. The time range, the auto-refr
 ## Start: where to look
 
 Without a query the page asks **Where do you want to look?** and lists the services that have logs in the time range. Click one. Or type its name into **Find a
-service** and press Enter. A moment after the names come the errors (with a red mark) and the lines of each. A service without numbers has too many log streams to
-count, or the time range is longer than a day.
+service** and press Enter. A moment after the names come the errors (with a red mark) and the lines of each. Rest the mouse on a service, or go to it with **Tab**, to
+read its numbers in full. Where there are none it says why:
+
+| Beside the name | It means |
+|---|---|
+| **0** | No lines in this time range |
+| **too many** | The service has too many log streams to be counted. You can open it all the same |
+| **–** | Not counted yet: it is when you come back or press **Refresh now**. In a list of over 1,000 services the last ones aren't counted |
+
+The numbers may be a minute old, and follow the auto-refresh once a minute. Over more than a day nothing is counted.
 
 ## The search box
 
@@ -149,7 +157,7 @@ while you zoom out, steps can be too narrow to draw: each bar then adds up sever
 The **Log lines** card lists the lines, **newest first** by default.
 
 - **On a phone** the order and **Wrap lines** are in **Display**, the sliders button. A line shows its level and time (with the day when the range is longer than one), and two
-  rows of its text; with **Wrap lines** all of it. A pattern has two rows of its own under its numbers.
+  rows of its text; with **Wrap lines** all of it. A pattern has two rows of its own under its numbers, and **Baseline** and **Sort** are in **Display** too.
 - **Order**: **Newest first** or **Oldest first**. Changing it runs the query again in that order.
 - **Wrap lines** wraps long lines onto several rows. It changes nothing that is loaded.
 - **Filter lines** narrows the list, as you type, to the loaded lines that contain the text. Case is

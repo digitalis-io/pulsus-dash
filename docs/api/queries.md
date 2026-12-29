@@ -193,6 +193,41 @@ With `exact` `false` the counts are of the sample, and `reason` says why:
 | `many_places`, `not_countable` | Different parsers or places have the field, or its name can't be written in a query |
 | `too_slow`, `too_large`, `busy`, `failed` | The source of data took too long, refused, has too much to do, or failed |
 
+## Lines and errors of each service
+
+Which services have logs, and which of them have errors? `label` names what tells them apart, such as `service_name` or `app`:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{label: "app", from: $from, to: $to}' |
+  api "$PULSUSIX/api/dash/v1/query/logql/places?tenant=default" \
+    -H 'Content-Type: application/json' --data-binary @- | jq '{complete, more, places}'
+```
+
+```json
+{
+  "complete": true, "more": false,
+  "places": [
+    {"name": "cart", "state": "counted", "lines": 0, "errors": 0},
+    {"name": "checkout", "state": "counted", "lines": 3600, "errors": 72},
+    {"name": "gateway", "state": "too_big"}
+  ]
+}
+```
+
+- **`state` says whether there are numbers:**
+
+  | `state` | |
+  |---|---|
+  | `counted` | `lines` in the time range, and how many of them are `errors`, which are those of the levels error and critical. 0 means that there are none |
+  | `too_big` | It has too many log streams to be counted, whatever the time range. Its lines can be read all the same |
+  | `not_counted` | Nobody has looked yet |
+
+- **With `complete` `false` ask again, and the count goes on.** That happens at first when many services are too big: which ones they are has to be
+  found out, in up to 8 counts for each request. It is remembered for 6 hours, for everybody, and then one count is enough.
+- **The numbers may be a minute old.** They are kept so long, and `from`, `to` and `as_of` say what was counted and when.
+- The time range may be a day long. `filters`, such as `[{"name": "env", "value": "prod"}]`, counts only lines with these labels.
+- At most 1,000 services are counted, and none whose name is longer than 256 bytes. When there are others, `more` is `true` and `complete` is `false`.
+
 ## What changed
 
 What is different in the lines of the last 15 minutes from those before?
