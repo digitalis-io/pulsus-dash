@@ -14,7 +14,7 @@ import { shown } from './json';
 import { scrub } from './links';
 
 /** Raised when the output of the converter changes; stored with each import. */
-export const CONVERTER = 13;
+export const CONVERTER = 14;
 
 export type NoteLevel = 'info' | 'look' | 'approximated' | 'missing';
 export type Verdict = 'exact' | 'approximated' | 'missing';
@@ -76,6 +76,12 @@ export const NOTES = {
   decimals: 'look',
   noValue: 'look',
   mappings: 'approximated',
+  mappedState: 'approximated',
+  mappedLabels: 'approximated',
+  mappedLook: 'look',
+  mappedReleases: 'approximated',
+  mappedNull: 'approximated',
+  mappedInfinite: 'info',
   fixedColour: 'look',
   colourByValue: 'look',
   thresholdColours: 'approximated',
@@ -88,6 +94,7 @@ export const NOTES = {
   thresholdsRange: 'approximated',
   thresholdZero: 'approximated',
   thresholdBand: 'approximated',
+  thresholdsMapped: 'info',
   lineOption: 'look',
   coloursShared: 'look',
   rightPlain: 'look',

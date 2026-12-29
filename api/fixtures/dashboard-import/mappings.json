@@ -1,0 +1,1024 @@
+{
+  "about": "Value mappings, and thresholds that become ranges of them: numbers, texts, colours with and without a state, and what is lost",
+  "source": {
+    "uid": "mappings",
+    "title": "Mappings",
+    "schemaVersion": 42,
+    "panels": [
+      {
+        "id": 1,
+        "title": "Up or down",
+        "type": "stat",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "m"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (job) (up)",
+            "legendFormat": "{{job}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "fixed",
+              "fixedColor": "green"
+            },
+            "mappings": [
+              {
+                "type": "value",
+                "options": {
+                  "0": {
+                    "text": "DOWN",
+                    "color": "red",
+                    "index": 0
+                  },
+                  "1": {
+                    "text": "UP",
+                    "color": "green",
+                    "index": 1
+                  }
+                }
+              },
+              {
+                "type": "special",
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "text": "no data"
+                  }
+                }
+              }
+            ]
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "batch"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "type": "value",
+                      "options": {
+                        "0": {
+                          "text": "IDLE",
+                          "color": "blue"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ]
+          },
+          "colorMode": "value"
+        }
+      },
+      {
+        "id": 2,
+        "title": "Steps as ranges",
+        "type": "stat",
+        "gridPos": {
+          "x": 12,
+          "y": 0,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "m"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (job) (up)",
+            "legendFormat": "{{job}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "value": null,
+                  "color": "red"
+                },
+                {
+                  "value": 0,
+                  "color": "blue"
+                },
+                {
+                  "value": 5,
+                  "color": "green"
+                }
+              ]
+            },
+            "mappings": [
+              {
+                "type": "value",
+                "options": {
+                  "0": {
+                    "text": "none"
+                  }
+                }
+              }
+            ]
+          },
+          "overrides": []
+        },
+        "options": {
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ]
+          },
+          "colorMode": "value"
+        }
+      },
+      {
+        "id": 3,
+        "title": "Hidden states",
+        "type": "gauge",
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "m"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (job) (up)",
+            "legendFormat": "{{job}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "min": -10,
+            "max": 10,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "value": null,
+                  "color": "red"
+                },
+                {
+                  "value": 0,
+                  "color": "green"
+                }
+              ]
+            },
+            "mappings": [
+              {
+                "type": "value",
+                "options": {
+                  "-1": {
+                    "text": "paused",
+                    "color": "purple",
+                    "icon": "pause"
+                  }
+                }
+              },
+              {
+                "type": "special",
+                "options": {
+                  "match": "nan",
+                  "result": {
+                    "text": "odd",
+                    "color": "red"
+                  }
+                }
+              }
+            ]
+          },
+          "overrides": []
+        }
+      },
+      {
+        "id": 4,
+        "title": "Codes",
+        "type": "table",
+        "gridPos": {
+          "x": 12,
+          "y": 8,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "m"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (code, job) (requests)",
+            "legendFormat": "{{job}}",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "cellOptions": {
+                "type": "color-text"
+              }
+            },
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "value": null,
+                  "color": "green"
+                },
+                {
+                  "value": 9,
+                  "color": "red"
+                }
+              ]
+            },
+            "mappings": [
+              {
+                "type": "range",
+                "options": {
+                  "from": 0,
+                  "to": 3,
+                  "result": {
+                    "text": "few",
+                    "color": "orange"
+                  }
+                }
+              }
+            ]
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "code"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "type": "value",
+                      "options": {
+                        "200": {
+                          "text": "fine"
+                        }
+                      }
+                    },
+                    {
+                      "type": "regex",
+                      "options": {
+                        "pattern": "/^5/",
+                        "result": {
+                          "text": "error"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": 5,
+        "title": "A hill",
+        "type": "gauge",
+        "gridPos": {
+          "x": 0,
+          "y": 16,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "m"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (job) (up)",
+            "legendFormat": "{{job}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "min": 0,
+            "max": 9,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "value": null,
+                  "color": "green"
+                },
+                {
+                  "value": 3,
+                  "color": "red"
+                },
+                {
+                  "value": 6,
+                  "color": "blue"
+                }
+              ]
+            }
+          },
+          "overrides": []
+        }
+      },
+      {
+        "id": 6,
+        "title": "Two readings",
+        "type": "stat",
+        "gridPos": {
+          "x": 12,
+          "y": 16,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "m"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (job) (up)",
+            "legendFormat": "{{job}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "value": null,
+                  "color": "green"
+                }
+              ]
+            },
+            "mappings": [
+              {
+                "type": "value",
+                "options": {
+                  "7": {
+                    "text": "seven"
+                  }
+                }
+              },
+              {
+                "type": "range",
+                "options": {
+                  "from": 9,
+                  "to": null,
+                  "result": {
+                    "text": "too many",
+                    "color": "red"
+                  }
+                }
+              }
+            ]
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "old"
+              },
+              "properties": [
+                {
+                  "id": "mappings",
+                  "value": [
+                    {
+                      "id": 1,
+                      "type": 2,
+                      "from": "0",
+                      "to": "9",
+                      "text": "low"
+                    },
+                    {
+                      "id": 2,
+                      "type": 1,
+                      "value": "5",
+                      "text": "five"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ]
+          },
+          "colorMode": "value"
+        }
+      }
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Mappings",
+        "panels": [
+          {
+            "title": "Up or down",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (job) (up)"
+            },
+            "vis": {
+              "kind": "stat",
+              "fields": {
+                "defaults": {
+                  "noValue": "no data",
+                  "colour": {
+                    "mode": "fixed",
+                    "token": "series-3"
+                  },
+                  "mappings": [
+                    {
+                      "match": {
+                        "kind": "value",
+                        "value": 0
+                      },
+                      "text": "DOWN",
+                      "colour": {
+                        "role": "state",
+                        "state": "failing"
+                      }
+                    },
+                    {
+                      "match": {
+                        "kind": "value",
+                        "value": 1
+                      },
+                      "text": "UP",
+                      "colour": {
+                        "role": "state",
+                        "state": "ok"
+                      }
+                    }
+                  ]
+                },
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "batch"
+                    },
+                    "set": {
+                      "mappings": [
+                        {
+                          "match": {
+                            "kind": "value",
+                            "value": 0
+                          },
+                          "text": "IDLE",
+                          "colour": {
+                            "role": "series",
+                            "index": 0
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "legendFormat": "{{job}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "grid",
+                "colourMode": "value",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Steps as ranges",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (job) (up)"
+            },
+            "vis": {
+              "kind": "stat",
+              "fields": {
+                "defaults": {
+                  "mappings": [
+                    {
+                      "match": {
+                        "kind": "value",
+                        "value": 0
+                      },
+                      "text": "none",
+                      "colour": {
+                        "role": "series",
+                        "index": 0
+                      }
+                    },
+                    {
+                      "match": {
+                        "kind": "range",
+                        "lt": 0
+                      },
+                      "colour": {
+                        "role": "state",
+                        "state": "failing"
+                      }
+                    },
+                    {
+                      "match": {
+                        "kind": "range",
+                        "gte": 0,
+                        "lt": 5
+                      },
+                      "colour": {
+                        "role": "series",
+                        "index": 0
+                      }
+                    },
+                    {
+                      "match": {
+                        "kind": "range",
+                        "gte": 5
+                      },
+                      "colour": {
+                        "role": "state",
+                        "state": "ok"
+                      }
+                    }
+                  ]
+                }
+              },
+              "legendFormat": "{{job}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "grid",
+                "colourMode": "value",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Hidden states",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (job) (up)"
+            },
+            "vis": {
+              "kind": "gauge",
+              "fields": {
+                "defaults": {
+                  "mappings": [
+                    {
+                      "match": {
+                        "kind": "value",
+                        "value": -1
+                      },
+                      "text": "paused",
+                      "colour": {
+                        "role": "series",
+                        "index": 3
+                      }
+                    }
+                  ]
+                }
+              },
+              "thresholds": {
+                "direction": "below",
+                "steps": [
+                  {
+                    "value": -1e-9,
+                    "state": "failing",
+                    "label": "< 0"
+                  }
+                ]
+              },
+              "legendFormat": "{{job}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "min": -10,
+                "max": 10,
+                "layout": "grid"
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 0,
+              "y": 6,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Codes",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (code, job) (requests)"
+            },
+            "vis": {
+              "kind": "table",
+              "thresholds": {
+                "direction": "above",
+                "steps": [
+                  {
+                    "value": 9,
+                    "state": "failing",
+                    "label": ""
+                  }
+                ]
+              },
+              "legendFormat": "{{job}}",
+              "fields": {
+                "defaults": {
+                  "mappings": [
+                    {
+                      "match": {
+                        "kind": "range",
+                        "gte": 0,
+                        "lte": 3
+                      },
+                      "text": "few",
+                      "colour": {
+                        "role": "state",
+                        "state": "degraded"
+                      }
+                    }
+                  ]
+                },
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "code"
+                    },
+                    "set": {
+                      "mappings": [
+                        {
+                          "match": {
+                            "kind": "text",
+                            "text": "200"
+                          },
+                          "text": "fine"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "options": {
+                "queryType": "instant",
+                "columns": [
+                  {
+                    "field": "Value",
+                    "cell": {
+                      "type": "colorText"
+                    }
+                  }
+                ]
+              }
+            },
+            "id": "p4",
+            "grid": {
+              "x": 6,
+              "y": 6,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "A hill",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (job) (up)"
+            },
+            "vis": {
+              "kind": "gauge",
+              "legendFormat": "{{job}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "min": 0,
+                "max": 9,
+                "layout": "grid"
+              }
+            },
+            "id": "p5",
+            "grid": {
+              "x": 0,
+              "y": 12,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Two readings",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (job) (up)"
+            },
+            "vis": {
+              "kind": "stat",
+              "fields": {
+                "defaults": {
+                  "mappings": [
+                    {
+                      "match": {
+                        "kind": "value",
+                        "value": 7
+                      },
+                      "text": "seven"
+                    },
+                    {
+                      "match": {
+                        "kind": "range",
+                        "gte": 9
+                      },
+                      "text": "too many",
+                      "colour": {
+                        "role": "state",
+                        "state": "failing"
+                      }
+                    }
+                  ]
+                },
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "old"
+                    },
+                    "set": {
+                      "mappings": [
+                        {
+                          "match": {
+                            "kind": "range",
+                            "gte": 0,
+                            "lt": 5
+                          },
+                          "text": "low"
+                        },
+                        {
+                          "match": {
+                            "kind": "value",
+                            "value": 5
+                          },
+                          "text": "five"
+                        },
+                        {
+                          "match": {
+                            "kind": "range",
+                            "gt": 5,
+                            "lte": 9
+                          },
+                          "text": "low"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "legendFormat": "{{job}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "grid",
+                "colourMode": "value",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p6",
+            "grid": {
+              "x": 6,
+              "y": 12,
+              "w": 6,
+              "h": 6
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 1,
+          "approximated": 5,
+          "missing": 0
+        },
+        "look": 0,
+        "board": [],
+        "variables": [],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Up or down",
+            "kind": "stat",
+            "target": [
+              "p1"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "mappedNull",
+                "level": "approximated",
+                "at": "/panels/0",
+                "args": {
+                  "text": "no data"
+                }
+              }
+            ]
+          },
+          {
+            "source": "2",
+            "title": "Steps as ranges",
+            "kind": "stat",
+            "target": [
+              "p2"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "thresholdsMapped",
+                "level": "info",
+                "at": "/panels/1"
+              }
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Hidden states",
+            "kind": "gauge",
+            "target": [
+              "p3"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "mappedState",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "what": "-1"
+                }
+              },
+              {
+                "code": "mappings",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "count": 1,
+                  "what": "nan “odd” red"
+                }
+              },
+              {
+                "code": "thresholdZero",
+                "level": "approximated",
+                "at": "/panels/2"
+              },
+              {
+                "code": "mappedLook",
+                "level": "look",
+                "at": "/panels/2",
+                "args": {
+                  "what": "icon"
+                }
+              }
+            ]
+          },
+          {
+            "source": "4",
+            "title": "Codes",
+            "kind": "table",
+            "target": [
+              "p4"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "mappings",
+                "level": "approximated",
+                "at": "/panels/3",
+                "args": {
+                  "count": 1,
+                  "what": "/^5/ “error”"
+                }
+              },
+              {
+                "code": "mappedLabels",
+                "level": "approximated",
+                "at": "/panels/3/fieldConfig/defaults/mappings",
+                "args": {
+                  "what": "0–3"
+                }
+              },
+              {
+                "code": "columnOption",
+                "level": "look",
+                "at": "/panels/3",
+                "args": {
+                  "what": "column Time"
+                }
+              }
+            ]
+          },
+          {
+            "source": "5",
+            "title": "A hill",
+            "kind": "gauge",
+            "target": [
+              "p5"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "thresholdsDropped",
+                "level": "approximated",
+                "at": "/panels/4"
+              }
+            ]
+          },
+          {
+            "source": "6",
+            "title": "Two readings",
+            "kind": "stat",
+            "target": [
+              "p6"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "mappedReleases",
+                "level": "approximated",
+                "at": "/panels/5",
+                "args": {
+                  "what": "5 “five”, 0–9 “low”"
+                }
+              },
+              {
+                "code": "mappedInfinite",
+                "level": "info",
+                "at": "/panels/5",
+                "args": {
+                  "what": "9–"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -201,9 +201,15 @@ it('4: overrides of label columns are not lost', async () => {
         field({}, [{ matcher, properties: [{ id, value }] }]),
       ),
     );
-  expect(
-    (await on('mappings', [{ type: 'value', options: { x: { text: 'X' } } }])).codes,
-  ).toContain('mappings');
+  const mapped = await on('mappings', [{ type: 'value', options: { x: { text: 'X' } } }]);
+  expect(mapped.vis.fields?.overrides).toEqual([
+    {
+      match: { by: 'name', name: 'a' },
+      set: { mappings: [{ match: { kind: 'text', text: 'x' }, text: 'X' }] },
+    },
+  ]);
+  const lost = { type: 'range', options: { from: 1, to: 2, result: { text: 'X' } } };
+  expect((await on('mappings', [lost])).codes).toContain('mappings');
   expect((await on('custom.cellOptions', { type: 'color-background' })).verdict).toBe(
     'approximated',
   );
@@ -796,9 +802,10 @@ it('17: the texts of the first gauges and stats', async () => {
     mappings: [{ id: 1, type: 1, value: '1', text: 'Up' }],
     thresholds: STEPS.steps,
   };
-  expect(
-    (await convert(panel('stat', [target('A', 'sum(x)')], { options: { fieldOptions } }))).codes,
-  ).toContain('mappings');
+  const r = await convert(panel('stat', [target('A', 'sum(x)')], { options: { fieldOptions } }));
+  expect(r.vis.fields?.defaults?.mappings).toEqual([
+    { match: { kind: 'value', value: 1 }, text: 'Up' },
+  ]);
 });
 
 describe('20: what a query itself says', () => {

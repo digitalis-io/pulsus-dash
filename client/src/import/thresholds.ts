@@ -192,6 +192,67 @@ function share(percent: number, min: number, max: number): number {
   return Number(v.toFixed(Math.min(Math.max(places, 0), 100)));
 }
 
+/** A colour of the source from `from` on, up to the next one. */
+export interface ColourStep {
+  readonly from: number;
+  readonly colour: string;
+}
+
+/** Steps in order, of equal edges the last, without neighbours of one colour. */
+function inOrder(steps: readonly ColourStep[]): ColourStep[] {
+  const out: ColourStep[] = [];
+  for (const s of [...steps].sort((a, b) => (a.from === b.from ? 0 : a.from - b.from))) {
+    if (out.at(-1)?.from === s.from) out.pop();
+    if (out.at(-1)?.colour.toLowerCase() !== s.colour.toLowerCase()) out.push(s);
+  }
+  return out;
+}
+
+/** How a step's number is a value, and what is said of it; null for percent of a span that isn't known. */
+function scaleOf(
+  defaults: Rec,
+): { readonly scale: (v: number) => number; readonly codes: readonly NoteCode[] } | null {
+  if (text(defaults, 'thresholds', 'mode') !== 'percentage') return { scale: (v) => v, codes: [] };
+  const min = number(defaults, 'min');
+  const max = number(defaults, 'max');
+  const span = percentSpan(text(defaults, 'unit'));
+  if (min !== null && max !== null && min < max)
+    return { scale: (v) => share(v, min, max), codes: ['thresholdsPercent'] };
+  if (span === null) return null;
+  return { scale: (v) => share(v, min ?? 0, max ?? span), codes: ['thresholdsAssumed'] };
+}
+
+/** The colours of a field configuration's `defaults` by its thresholds; none without a scale. */
+export function colourSteps(defaults: Rec): readonly ColourStep[] {
+  const by = scaleOf(defaults);
+  if (by === null) return [];
+  return inOrder(
+    list(defaults, 'thresholds', 'steps').map((s, i) => {
+      const v = number(s, 'value');
+      return { from: i === 0 || v === null ? -Infinity : by.scale(v), colour: text(s, 'color') };
+    }),
+  );
+}
+
+/** Without colours of its own: green, orange, red. */
+const DEFAULTS = Object.keys(NAMED).filter((c) => NAMED[c] !== WATCH);
+
+/** The same of the oldest form (`listThresholds`). */
+export function listSteps(edges: string, colours: readonly unknown[]): readonly ColourStep[] {
+  const values = edges
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => x !== '')
+    .map(Number);
+  if (values.some((v) => !Number.isFinite(v))) return [];
+  return inOrder(
+    [-Infinity, ...values].map((from, i) => {
+      const c = colours[i];
+      return { from, colour: typeof c === 'string' ? c : (DEFAULTS[i] ?? '') };
+    }),
+  );
+}
+
 /**
  * The thresholds of a field configuration's `defaults`. Percent steps need a span: min and max, or a percent
  * unit's own.
@@ -202,21 +263,16 @@ export function fieldThresholds(defaults: Rec, banded: boolean): ThresholdResult
   // The source has thresholds of its own then, red from 80; whether they apply depends on its release.
   if (steps.length === 0) return { codes: ['thresholdDefault'] };
   const codes: NoteCode[] = [];
-  let scale = (v: number): number => v;
-  if (text(th, 'mode') === 'percentage') {
-    const min = number(defaults, 'min');
-    const max = number(defaults, 'max');
-    const span = percentSpan(text(defaults, 'unit'));
-    if (min !== null && max !== null && min < max) {
-      scale = (v) => share(v, min, max);
-      codes.push('thresholdsPercent');
-    } else if (span !== null) {
-      scale = (v) => share(v, min ?? 0, max ?? span);
-      codes.push('thresholdsAssumed');
-    } else if (steps.length > 1) return { codes: ['thresholdsDropped'] };
-  }
+  const by = scaleOf(defaults);
+  if (by === null && steps.length > 1) return { codes: ['thresholdsDropped'] };
+  const scale = by?.scale ?? ((v: number): number => v);
+  codes.push(...(by?.codes ?? []));
   const shown = steps.map((s) => colourState(text(s, 'color')));
-  const sure = shown.every((c) => c.sure);
+  // One that a step at the same value covers is nowhere in the source.
+  const sure =
+    by === null
+      ? shown.every((c) => c.sure)
+      : colourSteps(defaults).every((x) => colourState(x.colour).sure);
   const bands = steps.map((s, i): Band => {
     const v = number(s, 'value');
     return { from: i === 0 || v === null ? -Infinity : scale(v), state: shown[i]?.state ?? 'ok' };
@@ -254,7 +310,7 @@ export function listThresholds(edges: string, colours: readonly unknown[]): Thre
     state: states[i]?.state ?? 'ok',
   }));
   const got = thresholdsOf(bands, false);
-  const unsure = states.some((s) => !s.sure);
+  const unsure = listSteps(edges, colours).some((x) => !colourState(x.colour).sure);
   if (bands.every((b) => b.state === 'ok')) return { codes: unsure ? ['fixedColour'] : [] };
   return { ...got, codes: [...(unsure ? (['thresholdColours'] as const) : []), ...got.codes] };
 }

@@ -4,19 +4,37 @@
  * and `Last #A` of a range query (`vis/table/model.ts`). What a column has of its own (its name, unit,
  * decimals, no-value text) is an override of the table's `vis.fields`, by that id (board spec v36).
  */
-import type { FieldOverride, FieldProps, PanelVis, VisOptions } from '../api/types';
+import type { FieldMapping, FieldOverride, FieldProps, PanelVis, VisOptions } from '../api/types';
 import { MAX_FIELD_NAME, MAX_NO_VALUE } from '../boards/fields';
 import { TABLE_LIMITS, OPTION_VALUES } from '../boards/options';
 import type { QueryRef } from '../boards/panelQueries';
 import { FILTER_LABEL } from '../state/boardParams';
 import { compileRegex, fullMatch } from '../vis/regexVm';
 import { dateOf } from '../vis/units';
-import { cps, decimalsOf, displayTemplate, mappingsOf } from './fieldConfig';
+import { cps, decimalsOf, displayTemplate } from './fieldConfig';
+import {
+  ANY_GAP,
+  entryName,
+  fit,
+  gapsOf,
+  lostArgs,
+  mapsColour,
+  mappingsOf,
+  NO_MAPPINGS,
+  numberMappings,
+  paintMappings,
+  real,
+  textMappings,
+  type Ends,
+  type Entry,
+  type MappingList,
+} from './mappings';
 import { flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { sameLabels } from './promShape';
 import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
-import { fieldThresholds } from './thresholds';
+import { colourSteps, fieldThresholds } from './thresholds';
+import { nearColour, sharedColours } from './colours';
 import { importColumnUnit } from './units';
 
 type Column = NonNullable<VisOptions['columns']>[number];
@@ -36,6 +54,8 @@ export interface TablePart {
 export interface TablePlan {
   readonly unit?: PanelVis['unit'];
   readonly thresholds?: PanelVis['thresholds'];
+  /** The mappings of all columns. */
+  readonly mappings?: readonly FieldMapping[];
   /** The options of a part of the table that has these queries, by the source's ref. */
   readonly part: (refs: ReadonlyMap<string, QueryRef>) => VisOptions;
   /** The settings of the columns of such a part. */
@@ -261,6 +281,8 @@ interface Own {
   name: { readonly text: string; readonly template: string | null } | null;
   decimals: number | null;
   noValue: string | null;
+  /** The mappings of its own; null for the table's. */
+  maps: readonly unknown[] | null;
 }
 /** Properties of a column that change what it says, so that losing them is no matter of looks. */
 const TELLING = new Set([
@@ -292,6 +314,7 @@ const nothing = (): Own => ({
   name: null,
   decimals: null,
   noValue: null,
+  maps: null,
 });
 
 function width(v: unknown): number | null {
@@ -342,7 +365,12 @@ function oldStyles(raw: Rec): Override[] {
       if (text(s, 'alias') !== '' && text(s, 'alias') !== pattern)
         add('displayName', own(s, 'alias'));
       if (type === 'string') {
-        const maps = [...list(s, 'valueMaps'), ...list(s, 'rangeMaps')];
+        // Its editor keeps the list of the other type.
+        // Without a type it shows neither.
+        const maps = list(
+          s,
+          { 1: 'valueMaps', 2: 'rangeMaps' }[number(s, 'mappingType') ?? 0] ?? '',
+        );
         const named = maps.filter((m) => text(m, 'text') !== '');
         if (named.length > 0) add('mappings', named);
         if (typeof own(s, 'colorMode') === 'string') add('thresholds', {});
@@ -355,6 +383,8 @@ function oldStyles(raw: Rec): Override[] {
 
 /** The most overrides of a table that are read. */
 const MAX_OVERRIDES = 500;
+/** The most lists of mappings that are looked through for what they colour. */
+const MAX_LISTS = 100;
 
 /** Which overrides are for a column of these names, by their place; each pattern is compiled once. */
 class Matcher {
@@ -398,6 +428,7 @@ export function tablePlan(
   queries: readonly TableQuery[],
   overTime: boolean,
   at: string,
+  ends: Ends = 'unsure',
 ): TablePlan {
   const s = new Shape(at);
   for (const t of list(raw, 'transformations')) if (!flag(t, 'disabled')) s.read(t);
@@ -457,8 +488,15 @@ export function tablePlan(
   if (given.length > overrides.length)
     s.say('overridesCut', { count: given.length - overrides.length });
   const matcher = new Matcher(overrides);
+  const custom = rec(defaults, 'custom');
+  const common = cellOf(custom);
+  const isAuto = (v: unknown): boolean => (typeof v === 'string' ? v : text(v, 'type')) === 'auto';
+  /** The table's text for no data, where a mapping says it: not of a column with a list of its own. */
+  const nullText = mappingsOf(list(defaults, 'mappings')).noValue;
   const settings = (...names: string[]): Own => {
     const out = nothing();
+    let said: string | null = null;
+    let nulls: string | null = null;
     const shown = [...names];
     for (const [to, from] of s.renamed) if (names.includes(from)) shown.push(to);
     for (const o of matcher.of(shown)) {
@@ -484,6 +522,8 @@ export function tablePlan(
               id === 'custom.cellOptions' ? { cellOptions: v } : { displayMode: v },
             );
             if (out.cell === null) unknownCell(v);
+            // One without a colour among those that have one.
+            if (isAuto(v) && common !== null) out.cell = { type: 'auto' };
             break;
           case 'thresholds':
             out.steps = true;
@@ -500,17 +540,23 @@ export function tablePlan(
             out.decimals = decimalsOf({ decimals: v });
             break;
           case 'noValue':
-            if (typeof v === 'string' && v !== '') out.noValue = cps(v, MAX_NO_VALUE);
+            if (typeof v === 'string' && v !== '') said = v;
             break;
           case 'mappings': {
-            const m = mappingsOf(Array.isArray(v) ? (v as unknown[]) : []);
-            if (m.noValue !== null) out.noValue = cps(m.noValue, MAX_NO_VALUE);
-            if (m.others > 0) s.say('mappings', { count: m.others });
+            out.maps = Array.isArray(v) ? (v as unknown[]) : [];
+            nulls = mappingsOf(out.maps).noValue;
             break;
           }
         }
       }
     }
+    // The table's mapping goes before a text of the column's own, as long as it has no list.
+    let none = nulls ?? (out.maps === null && nullText !== null ? null : said);
+    if (none === null && out.maps !== null && nullText !== null) {
+      none = text(defaults, 'noValue') || null;
+      if (none === null) s.say('mappedNull', { text: nullText });
+    }
+    if (none !== null) out.noValue = cps(none, MAX_NO_VALUE);
     return out;
   };
   const unknownCell = (v: unknown): void => {
@@ -567,15 +613,39 @@ export function tablePlan(
   }
   const labelOwn = new Map(calculated ? [] : [...labels].map((l) => [l, settings(l)]));
   // Those of a query that a join leaves out are lost as whole columns, which is said above.
-  for (const l of new Set((all ?? []).flat())) if (!labels.has(l)) matcher.of([l, `${l} 1`]);
+  // In rows one after another they are columns, whose settings count.
+  const stacked = several && joinBy.length === 0;
+  for (const l of new Set((all ?? []).flat())) {
+    if (labels.has(l)) continue;
+    if (stacked) labelOwn.set(l, settings(l, `${l} 1`));
+    else matcher.of([l, `${l} 1`]);
+  }
   const timeOwn = settings('Time');
   const nameOwn = calculated ? settings('Metric', 'Field') : nothing();
   const texts = [...labelOwn, ['Time', timeOwn] as const, ['Metric', nameOwn] as const];
-  const painted = texts.filter(([, o]) => o.steps || COLOURED.has(o.cell?.type ?? ''));
+  /** What a text that no mapping takes has as its colour in the source: that of the first step. */
+  const base1 = text(list(raw, 'fieldConfig', 'defaults', 'thresholds', 'steps')[0], 'color');
+  const pale =
+    nearColour(base1) === 'none' &&
+    ['', 'thresholds'].includes(text(raw, 'fieldConfig', 'defaults', 'color', 'mode'));
+  const painted = texts.filter(
+    ([name, o]) =>
+      o.steps ||
+      (COLOURED.has(o.cell?.type ?? '') &&
+        !(pale && name !== 'Time' && mapsColour(o.maps ?? list(defaults, 'mappings')))),
+  );
   if (painted.length > 0)
     s.say('columnThresholds', { columns: painted.map(([name]) => name).join(', ') });
+  /** Whether an override with mappings is of a column that nobody knows here. */
+  let unplaced = false;
+  /** And whether it may be of any column, one of values too. */
+  let anywhere = false;
   for (const o of overrides) {
     if (matcher.used.has(o) || o.properties.length === 0) continue;
+    if (o.properties.some((p) => p.id === 'mappings')) {
+      unplaced = true;
+      anywhere ||= o.id !== 'byName' && (o.id !== 'byRegexp' || portable(o.options) === null);
+    }
     const ids = o.properties.map((p) => p.id);
     const what = `${o.options}: ${ids.join(', ')}`;
     if (ids.some((id) => TELLING.has(id))) s.say('overrideMatcher', { matcher: what });
@@ -616,8 +686,6 @@ export function tablePlan(
     return unit ?? { id: 'count' };
   };
 
-  const custom = rec(defaults, 'custom');
-  const common = cellOf(custom);
   if (common === null)
     unknownCell(text(custom, 'cellOptions', 'type') || text(custom, 'displayMode'));
   const coloured = shownValues.filter((v) => COLOURED.has((v.own.cell ?? common)?.type ?? ''));
@@ -644,6 +712,80 @@ export function tablePlan(
     });
   }
 
+  /** The mappings of each column. The table's own are of all; one of numbers leaves labels alone here (T28-005). */
+  const ours = list(defaults, 'mappings');
+  const paints = (cell: Column['cell'] | null): boolean => COLOURED.has(cell?.type ?? '');
+  const read = (xs: readonly unknown[], coloured: boolean, of: 'numbers' | 'texts'): MappingList =>
+    of === 'numbers'
+      ? numberMappings(xs, { coloured, ends })
+      : textMappings(xs, { coloured, ends, all: xs === ours });
+  const isShown = (l: string): boolean => (several ? s.shownLabel(l) : s.shown(l));
+  // Columns of labels that show what the table says of all.
+  const noLabels =
+    all !== null &&
+    !s.names &&
+    all.flat().every((l) => {
+      const o = labelOwn.get(l);
+      return !isShown(l) || o?.hidden === true || (o?.maps ?? null) !== null;
+    });
+  let numbers = read(ours, paints(common), 'numbers');
+  let texts1 = noLabels ? NO_MAPPINGS : read(ours, paints(common), 'texts');
+  const lostMaps = [...numbers.lost, ...texts1.lost];
+  const lookMaps = [...new Set([...numbers.look, ...texts1.look])];
+  const keptLabels = [...texts1.labels];
+  if (texts1.entries.length > 0 && (unplaced || time)) {
+    // Over time a label has no column here; and a column that nobody knows may have mappings of its own in the source.
+    lostMaps.push(...texts1.entries.map(entryName));
+    texts1 = NO_MAPPINGS;
+  }
+  const unsureMaps = [...numbers.unsure];
+  if (anywhere) {
+    // The values that some list gives a colour are never healthy by the thresholds then.
+    const [placed, others1] = [true, false].map((x) =>
+      overrides
+        .filter((o) => matcher.used.has(o) === x)
+        .flatMap((o) => o.properties)
+        .filter((p) => p.id === 'mappings' && Array.isArray(p.value)),
+    );
+    const every = [...(others1 ?? []), ...(placed ?? [])];
+    const lists = every
+      .slice(0, MAX_LISTS)
+      .map((x) => read(x.value as unknown[], true, 'numbers').entries);
+    if (every.length > MAX_LISTS) lists.push([ANY_GAP]);
+    lostMaps.push(...real(numbers.entries).map(entryName));
+    numbers = { ...numbers, entries: gapsOf([...numbers.entries, ...lists.flat()]) };
+  }
+  const fitted = fit([...numbers.entries, ...texts1.entries]);
+  const commonMaps = fitted.entries;
+  lostMaps.push(...fitted.cut.map(entryName));
+  /** The lists of columns that have others than the table's: an empty one stands in `set`, and here is what it holds. */
+  const held = new Map<readonly FieldMapping[], readonly Entry[]>();
+  const hold = (entries: readonly Entry[]): FieldMapping[] => {
+    const mappings: FieldMapping[] = [];
+    held.set(mappings, entries);
+    return mappings;
+  };
+  const mapsOf = (own1: Own, of: 'numbers' | 'texts'): FieldProps => {
+    const coloured = paints(own1.cell ?? common);
+    const mine = own1.maps !== null;
+    if (!mine && (coloured === paints(common) || !mapsColour(ours) || (of === 'texts' && unplaced)))
+      return {};
+    const got = read(own1.maps ?? ours, coloured, of);
+    if (anywhere) {
+      if (mine) lostMaps.push(...got.lost, ...real(got.entries).map(entryName));
+      return {};
+    }
+    if (mine) {
+      unsureMaps.push(...got.unsure);
+      lostMaps.push(...got.lost);
+      lookMaps.push(...got.look);
+      keptLabels.push(...got.labels);
+    }
+    const before = of === 'numbers' ? numbers : texts1;
+    if (got.entries.length === 0 && before.entries.length === 0) return {};
+    return { mappings: hold(got.entries) };
+  };
+
   /** What a column shows as its name: an override's, else a transformation's; null for its own. */
   const lostNames: string[] = [];
   const lose = (from: string, to: string): void => {
@@ -663,19 +805,26 @@ export function tablePlan(
       s.say('columnOption', { what: `variables in the name ${name.text}` });
     return cps(name.template, MAX_FIELD_NAME);
   };
-  const setOf = (name: string | null, own: Own, unit: PanelVis['unit']): FieldProps => ({
+  const setOf = (
+    name: string | null,
+    own: Own,
+    unit: PanelVis['unit'],
+    of: 'numbers' | 'texts' | null,
+  ): FieldProps => ({
     ...(name === null ? {} : { displayName: name }),
     ...(unit === undefined ? {} : { unit }),
     ...(own.decimals === null ? {} : { decimals: own.decimals }),
     ...(own.noValue === null ? {} : { noValue: own.noValue }),
+    ...(of === null ? {} : mapsOf(own, of)),
   });
   /** The settings of the columns that are no value's, by their id here. */
   const others = new Map<string, FieldProps>();
   const other = (id: string, from: readonly string[], own: Own): void => {
-    others.set(id, setOf(nameOf(from, own), { ...own, decimals: null }, undefined));
+    others.set(id, setOf(nameOf(from, own), { ...own, decimals: null }, undefined, 'texts'));
   };
   const labelled = new Set([
     ...labels,
+    ...(stacked ? labelOwn.keys() : []),
     // Rows one after another show every label.
     ...(shared
       ? [...s.renamed.values()].filter((l) => !VALUE.test(l) && FILTER_LABEL.test(l))
@@ -683,14 +832,21 @@ export function tablePlan(
   ]);
   for (const l of labelled) {
     const mine = labelOwn.get(l) ?? nothing();
-    if (l === 'Time' || mine.hidden || !(several ? s.shownLabel(l) : s.shown(l))) continue;
+    if (l === 'Time' || (mine.hidden && !stacked) || !(several ? s.shownLabel(l) : s.shown(l)))
+      continue;
     if (!time && !s.names) other(l, [l, `${l} 1`], mine);
     else {
       const name = nameOf([l, `${l} 1`], mine);
       if (name !== null) lose(l, name);
+      const its = textMappings(mine.maps ?? [], { ends });
+      lostMaps.push(...its.entries.map(entryName), ...its.lost);
     }
   }
-  if (time) other('Time', ['Time'], timeOwn);
+  if (time)
+    others.set(
+      'Time',
+      setOf(nameOf(['Time'], timeOwn), { ...timeOwn, decimals: null }, undefined, null),
+    );
   if (s.names && !instant) other('Series', ['Metric', 'Field'], nameOwn);
   const valueSets = values.map((v) => {
     const from = calculated ? (s.named.get(v.reducer ?? 'last') ?? [v.name]) : [v.name];
@@ -700,7 +856,7 @@ export function tablePlan(
         : nameOf(from, v.own, v.reducer === null ? undefined : s.given.get(v.reducer));
     // Over time a query has a column for each series, and several queries can share one column.
     if (name !== null && (time || shared)) lose(v.name, name);
-    return setOf(time || shared ? null : name, v.own, ownUnit(v.own));
+    return setOf(time || shared ? null : name, v.own, ownUnit(v.own), 'numbers');
   });
   /** What the queries that share one column all say of it; the rest is named. */
   const agreed: FieldProps = Object.fromEntries(
@@ -713,7 +869,48 @@ export function tablePlan(
       (k) => agreed[k] === undefined && valueSets.some((x) => x[k] !== undefined),
     );
     if (what.length > 0) s.say('columnOption', { what: what.join(', ') });
+    delete agreed.mappings;
+    const sets = valueSets.map((x) => (x.mappings === undefined ? null : held.get(x.mappings)));
+    if (new Set(sets.map((x) => JSON.stringify(x))).size > 1) {
+      lostMaps.push(...sets.flatMap((x) => real(x ?? numbers.entries).map(entryName)));
+      const gaps = gapsOf(sets.flatMap((x) => x ?? numbers.entries));
+      if (numbers.entries.length > 0 || gaps.length > 0) agreed.mappings = hold(gaps);
+    } else if (valueSets[0]?.mappings !== undefined) agreed.mappings = valueSets[0].mappings;
   }
+  /** What of a column's mappings gives it a colour. */
+  const coloursOf = ({ mappings }: FieldProps, before: readonly Entry[]): boolean =>
+    ((mappings === undefined ? undefined : held.get(mappings)) ?? before).some(
+      (e) => e.colour !== '',
+    );
+  const painted1 = paintMappings({
+    lists: [commonMaps, ...held.values()],
+    kind: 'table',
+    thresholds,
+    steps: colourSteps(defaults),
+  });
+  const [tableMaps = [], ...columnMaps] = painted1?.lists ?? [];
+  const finals = new Map([...held.keys()].map((k, i) => [k, columnMaps[i] ?? []]));
+  const finished = (set: FieldProps): FieldProps => {
+    if (set.mappings === undefined) return set;
+    const mappings = [...(finals.get(set.mappings) ?? [])];
+    const rest = { ...set };
+    delete rest.mappings;
+    // An empty list takes the table's away, if it has any.
+    return mappings.length > 0 || tableMaps.length > 0 ? { ...set, mappings } : rest;
+  };
+  for (const n of painted1?.notes ?? []) s.say(n.code, n.args);
+  lostMaps.push(...(painted1?.cut ?? []));
+  if (lostMaps.length > 0) s.say('mappings', lostArgs(lostMaps));
+  if (unsureMaps.length > 0) s.say('mappedReleases', { what: unsureMaps.join(', ') });
+  if (lookMaps.length > 0) s.say('mappedLook', { what: [...new Set(lookMaps)].join(', ') });
+  if (keptLabels.length > 0)
+    s.notes.push(
+      note('mappedLabels', `${at}/fieldConfig/defaults/mappings`, {
+        what: [...new Set(keptLabels)].join(', '),
+      }),
+    );
+  const alike = sharedColours(painted1?.colours ?? []);
+  if (alike !== null) s.say('coloursShared', alike);
   if (time && (timeOwn.unit ?? '').startsWith('time:'))
     s.say('columnOption', { what: `date as ${timeOwn.unit ?? ''}` });
   // A name for something that isn't a column here.
@@ -835,12 +1032,14 @@ export function tablePlan(
       else add(id, set);
     });
     const seen = new Set<string>();
-    return out.filter((o) => {
-      const key = JSON.stringify(o.match);
-      if (Object.keys(o.set).length === 0 || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    return out
+      .map((o) => ({ ...o, set: finished(o.set) }))
+      .filter((o) => {
+        const key = JSON.stringify(o.match);
+        if (Object.keys(o.set).length === 0 || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
   };
 
   const part = (refs: ReadonlyMap<string, QueryRef>): VisOptions => {
@@ -859,20 +1058,28 @@ export function tablePlan(
       for (const l of labels) {
         const shown = several ? s.shownLabel(l) : s.shown(l);
         const mine = labelOwn.get(l) ?? nothing();
+        // A text in colour needs no setting: a cell of type Auto has it.
+        const cell = mine.cell ?? common;
+        const ground =
+          cell?.type === 'colorBackground' && coloursOf(others.get(l) ?? {}, texts1.entries);
         const c =
-          shown && mine.width === null && mine.align === null && !mine.hidden ? null : place(l);
+          shown && mine.width === null && mine.align === null && !mine.hidden && !ground
+            ? null
+            : place(l);
         if (c === null) continue;
         if (!shown || mine.hidden) c.hidden = true;
         if (mine.width !== null) c.width = mine.width;
         if (mine.align != null) c.align = mine.align;
+        if (ground && c.hidden !== true) c.cell = { ...cell };
       }
-      for (const v of values) {
+      for (const [i, v] of values.entries()) {
         if (!v.of(refs)) continue;
+        const maps = coloursOf(shared ? agreed : (valueSets[i] ?? {}), numbers.entries);
         const shown = s.shown(v.name) && !v.own.hidden;
         const cell = v.own.cell ?? common;
         const useful =
           cell != null &&
-          (!COLOURED.has(cell.type) || thresholds !== undefined || cell.type === 'gauge');
+          (!COLOURED.has(cell.type) || thresholds !== undefined || maps || cell.type === 'gauge');
         if (shown && !useful && v.own.width === null && v.own.align === null && foot === undefined)
           continue;
         const c = place(v.name);
@@ -922,6 +1129,7 @@ export function tablePlan(
   return {
     ...(panelUnit === undefined ? {} : { unit: panelUnit }),
     ...(thresholds === undefined ? {} : { thresholds }),
+    ...(tableMaps.length === 0 ? {} : { mappings: tableMaps }),
     part,
     overrides: ownOverrides,
     notes: s.notes,

@@ -3,17 +3,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { checkBoardSpec } from '../boards/spec';
+import { randomInts } from '../test/randomInts';
 import { convertBoard, variableQuestions } from './convert';
 import { readSource } from './read';
 import { MAX_REPORT_BYTES } from './report';
 
 const DIR = join(import.meta.dirname, '../../../api/fixtures/dashboard-import');
 
-let seed = 888;
-const rnd = (n: number): number => {
-  seed = (seed * 1103515245 + 12345) % 2147483648;
-  return (seed >> 8) % n;
-};
+const rnd = randomInts(888);
 
 const ODD: readonly unknown[] = [
   null,
@@ -103,11 +100,13 @@ it('random files never throw', { timeout: 120_000 }, async () => {
   );
   const parts = sources.map((s) => partsOf(s, []));
   let read = 0;
+  const seen = new Set<string>();
   for (let n = 0; n < 5000; n++) {
     const i = n % sources.length;
     const source = structuredClone(sources[i]);
     for (let k = rnd(8); k >= 0; k--) mutate(source, parts[i] ?? []);
     const text = JSON.stringify(source);
+    seen.add(text);
     const r = await readSource(text);
     if (!r.ok) continue;
     read += 1;
@@ -141,5 +140,6 @@ it('random files never throw', { timeout: 120_000 }, async () => {
     expect(reported, context()).toBe(panels);
   }
   expect(read).toBeGreaterThan(4000);
+  expect(seen.size).toBeGreaterThan(4500);
   expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
 });

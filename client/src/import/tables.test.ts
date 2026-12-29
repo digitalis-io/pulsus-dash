@@ -22,6 +22,7 @@ function run(raw: object, queries: readonly TableQuery[], refs?: Record<string, 
     ...(overrides.length === 0 ? {} : { overrides }),
     unit: p.unit,
     thresholds: p.thresholds,
+    ...(p.mappings === undefined ? {} : { mappings: p.mappings }),
     // That the source's column of times isn't there is said of most tables.
     codes: p.notes.filter((n) => n.args?.['what'] !== 'column Time').map((n) => n.code),
   };
@@ -449,5 +450,293 @@ describe('the columns’ own settings', () => {
     const r = run(raw, [q('A', ['pod'])]);
     expect(r.overrides).toEqual([{ match: name('Value'), set: { displayName: 'Load of $host' } }]);
     expect(r.codes).toEqual(['columnOption']);
+  });
+});
+
+describe('value mappings of columns', () => {
+  const result = (text: string | undefined, color?: string) => ({
+    ...(text === undefined ? {} : { text }),
+    ...(color === undefined ? {} : { color }),
+  });
+  const value = (options: object) => ({ type: 'value', options });
+  const regex = (pattern: string, r: object) => ({
+    type: 'regex',
+    options: { pattern, result: r },
+  });
+  const special = (match: string, r: object) => ({
+    type: 'special',
+    options: { match, result: r },
+  });
+  const DOWN = value({ 0: result('DOWN', 'red') });
+  const text1 = { cellOptions: { type: 'color-text' } };
+  const by = (options: string, ...properties: (readonly [string, unknown])[]) => ({
+    matcher: { id: 'byName', options },
+    properties: properties.map(([id, v]) => ({ id, value: v })),
+  });
+  const table = (defaults: object, ...overrides: object[]) => ({
+    fieldConfig: { defaults, overrides },
+  });
+  const failing = { role: 'state', state: 'failing' };
+  const down = { match: { kind: 'value', value: 0 }, text: 'DOWN', colour: failing };
+  const setOf = (r: ReturnType<typeof run>, name: string) =>
+    r.overrides?.find((o) => o.match.name === name)?.set;
+
+  it('the table’s own are for its numbers; a label column keeps its text, which is said once', () => {
+    const r = run(table({ mappings: [DOWN], custom: text1 }), [q('A', ['shard'])]);
+    expect(r.mappings).toEqual([down]);
+    expect(r.codes.filter((c) => c.startsWith('mapp'))).toEqual(['mappedLabels']);
+    const p = tablePlan(table({ mappings: [DOWN] }), [q('A', null)], true, '/p');
+    expect(p.notes.find((n) => n.code === 'mappedLabels')).toMatchObject({
+      level: 'approximated',
+      at: '/p/fieldConfig/defaults/mappings',
+      args: { what: '0' },
+    });
+    // The same in an override, of a value or of the label itself, and in a table that has no label shown.
+    for (const [raw, qs] of [
+      [table({ custom: text1 }, by('Value', ['mappings', [DOWN]])), [q('A', ['shard'])]],
+      [table({ custom: text1 }, by('shard', ['mappings', [DOWN]])), [q('A', ['shard'])]],
+      [table({ mappings: [DOWN], custom: text1 }), [q('A', [])]],
+      [
+        table({ mappings: [DOWN], custom: text1 }, by('shard', ['mappings', []])),
+        [q('A', ['shard'])],
+      ],
+    ] as const)
+      expect(run(raw, qs).codes.filter((c) => c.startsWith('mapp'))).toEqual([]);
+  });
+
+  it('a label column: texts, patterns, booleans, the empty one', () => {
+    const list = [
+      value({ 200: result('fine', 'green'), 'a b': result(undefined, 'red') }),
+      regex('/^5\\d\\d$/', result('error', 'red')),
+      regex('4..', result('client', 'orange')),
+      regex('/x/', result(undefined, 'blue')),
+      special('empty', result('(none)')),
+      special('true', result('yes')),
+      special('nan', result('never')),
+    ];
+    const r = run(
+      table({}, by('code', ['mappings', list], ['custom.cellOptions', { type: 'color-text' }])),
+      [q('A', ['code'])],
+    );
+    expect(setOf(r, 'code')?.mappings).toEqual([
+      {
+        match: { kind: 'text', text: '200' },
+        text: 'fine',
+        colour: { role: 'state', state: 'ok' },
+      },
+      { match: { kind: 'text', text: 'a b' }, colour: failing },
+      { match: { kind: 'regex', pattern: '5\\d\\d' }, text: 'error', colour: failing },
+      {
+        match: { kind: 'regex', pattern: '4..' },
+        text: 'client',
+        colour: { role: 'state', state: 'degraded' },
+      },
+      { match: { kind: 'regex', pattern: '.*x.*' }, colour: { role: 'series', index: 0 } },
+      { match: { kind: 'text', text: '' }, text: '(none)' },
+      { match: { kind: 'text', text: 'true' }, text: 'yes' },
+    ]);
+    expect(r.codes.filter((c) => c.startsWith('mapp'))).toEqual([]);
+  });
+
+  it('a pattern that is lost, or writes a part of the text: no later one is green in its place', () => {
+    const rest = regex('.*', result('ok', 'green'));
+    const of = (...list: object[]) => {
+      const r = run(
+        table({}, by('a', ['mappings', list], ['custom.cellOptions', { type: 'color-text' }])),
+        [q('A', ['a'])],
+      );
+      return {
+        list: setOf(r, 'a')?.mappings ?? [],
+        codes: r.codes.filter((c) => c.startsWith('mapp')),
+      };
+    };
+    // Outside the portable subset.
+    expect(of(regex('(?!a)b', result('x', 'red')), rest)).toEqual({
+      list: [],
+      codes: ['mappings'],
+    });
+    // In a label a range reads the number that the text begins with.
+    const range = { type: 'range', options: { from: 0, to: 9, result: result('low', 'red') } };
+    expect(of(range, value({ 10: result('ten'), 5: result('five', 'green') }), rest)).toEqual({
+      list: [{ match: { kind: 'text', text: '10' }, text: 'ten' }],
+      codes: ['mappings'],
+    });
+    // What it finds inside a name is all that it writes over there; its colour is of the whole.
+    for (const r of [regex('/up/', result('x', 'red')), regex('(.*)', result('is $1', 'red'))])
+      expect(of(r).list).toMatchObject([{ match: { kind: 'regex' }, colour: failing }]);
+    expect(of(regex('/up/', result('x', 'red'))).list[0]?.text).toBeUndefined();
+    expect(of(regex('/up/', result('x')), rest)).toEqual({ list: [], codes: ['mappings'] });
+    // It takes a label that is empty there, and none that is missing here.
+    expect(of(rest).codes).toEqual(['mappedLabels']);
+    // One that shows nothing keeps its text.
+    expect(of(value({ a: {} }), rest).list[0]).toEqual({
+      match: { kind: 'text', text: 'a' },
+      text: 'a',
+    });
+  });
+
+  it('a part of a text that goes is said, blank or not', () => {
+    for (const r of [result(''), result('', 'red')]) {
+      const strip = regex('/:9100$/', r);
+      for (const raw of [
+        table({ mappings: [strip], custom: text1 }),
+        table({ custom: text1 }, by('a', ['mappings', [strip]])),
+      ])
+        expect(run(raw, [q('A', ['a'])]).codes).toContain('mappings');
+    }
+  });
+
+  it('an empty label that a pattern took is no later mapping’s', () => {
+    const none = (color: string) => special('empty', result('none', color));
+    const of = (...list: object[]) => {
+      const r = run(table({ custom: text1 }, by('a', ['mappings', list])), [q('A', ['a'])]);
+      return JSON.stringify(setOf(r, 'a')?.mappings ?? []);
+    };
+    for (const p of ['.*', '/$/', '/x*/', '/(?=x)?$/'])
+      for (const [first, then] of [
+        ['red', 'green'],
+        ['green', 'red'],
+      ] as const)
+        expect(of(regex(p, result('BAD', first)), none(then)), p).not.toContain('"text":""');
+    expect(of(none('green'), regex('.*', result('BAD', 'red')))).toContain('"text":""');
+  });
+
+  it('rows of several queries one after another: a label column has its own list', () => {
+    const r = run(
+      table(
+        { mappings: [regex('.*', result('OK', 'green'))], custom: text1 },
+        by('state', ['mappings', [value({ down: result('DOWN', 'red') })]]),
+      ),
+      [q('A', ['state']), q('B', ['state', 'job'])],
+    );
+    expect(setOf(r, 'state')?.mappings).toEqual([
+      { match: { kind: 'text', text: 'down' }, text: 'DOWN', colour: failing },
+    ]);
+    expect(r.mappings).toHaveLength(1);
+  });
+
+  it('the text for no data of the table isn’t that of a column with a list', () => {
+    const none = special('null', result('no data'));
+    const list = by('Value', ['mappings', [DOWN]]);
+    expect(run(table({ mappings: [none] }, list), [q('A', [])]).codes).toContain('mappedNull');
+    const again = run(table({ mappings: [none], noValue: '-' }, list), [q('A', [])]);
+    expect([again.codes, setOf(again, 'Value')?.noValue]).toEqual([[], '-']);
+  });
+
+  it('of the table’s own, a number as a text goes before a pattern', () => {
+    const r = run(
+      table({ mappings: [DOWN, regex('.+', result(undefined, 'green'))], custom: text1 }),
+      [q('A', ['shard'])],
+    );
+    expect(r.mappings).toEqual([
+      down,
+      { match: { kind: 'text', text: '0' }, text: '0' },
+      { match: { kind: 'regex', pattern: '.+' }, colour: { role: 'state', state: 'ok' } },
+    ]);
+  });
+
+  it('colours only in cells that have them', () => {
+    const plain = { match: { kind: 'value', value: 0 }, text: 'DOWN' };
+    // An Auto cell shows the text alone there.
+    expect(run(table({ mappings: [DOWN] }), [q('A', [])]).mappings).toEqual([plain]);
+    const one = run(
+      table(
+        { mappings: [DOWN] },
+        by('Value', ['custom.cellOptions', { type: 'color-background' }]),
+      ),
+      [q('A', [])],
+    );
+    expect([one.mappings, setOf(one, 'Value')?.mappings]).toEqual([[plain], [down]]);
+    expect(one.options.columns).toEqual([
+      { field: 'Value', cell: { type: 'colorBackground', mode: 'gradient' } },
+    ]);
+    const none = run(
+      table(
+        { mappings: [DOWN], custom: text1 },
+        by('Value', ['custom.cellOptions', { type: 'auto' }]),
+      ),
+      [q('A', [])],
+    );
+    expect([none.mappings, setOf(none, 'Value')?.mappings]).toEqual([[down], [plain]]);
+  });
+
+  it('queries that share one column: only a list that all of them have', () => {
+    const two = [q('A', ['a']), q('B', ['b'])];
+    const own1 = by('Value #A', ['mappings', [value({ 0: result('no') })]]);
+    const r = run(table({ mappings: [DOWN] }, own1), two);
+    expect(setOf(r, 'Value')).toEqual({ mappings: [] });
+    expect(r.codes).toContain('mappings');
+    const same = run(
+      table({}, own1, { ...own1, matcher: { id: 'byName', options: 'Value #B' } }),
+      two,
+    );
+    expect(setOf(same, 'Value')?.mappings).toHaveLength(1);
+    expect(same.codes).not.toContain('mappings');
+  });
+
+  it('a column that nobody knows may have its own: the table’s are for no label then', () => {
+    const r = run(
+      table(
+        { mappings: [DOWN, regex('up', result('UP', 'green'))], custom: text1 },
+        by('gone', ['mappings', [value({ up: result('BAD', 'red') })]]),
+      ),
+      [q('A', ['a'])],
+    );
+    expect(r.mappings).toEqual([down]);
+    expect(r.codes).toEqual(expect.arrayContaining(['overrideMatcher', 'mappings']));
+    // By its type it may be of the values too.
+    const typed = {
+      matcher: { id: 'byType', options: 'number' },
+      properties: [{ id: 'mappings', value: [value({ 0: result('fine', 'red') })] }],
+    };
+    const any = run(table({ mappings: [DOWN] }, by('Value', ['mappings', [DOWN]]), typed), [
+      q('A', ['a']),
+    ]);
+    expect([any.mappings, any.overrides]).toEqual([undefined, undefined]);
+  });
+
+  it('over a hundred lists: one that may be of any column still counts', () => {
+    const labels = Array.from({ length: 101 }, (_, i) => `l${String(i)}`);
+    const typed = {
+      matcher: { id: 'byType', options: 'number' },
+      properties: [{ id: 'mappings', value: [value({ 5: result('BAD', 'red') })] }],
+    };
+    const steps = { mode: 'absolute', steps: [{ color: 'green' }, { color: 'red', value: 80 }] };
+    const r = run(
+      table(
+        { custom: text1, thresholds: steps },
+        ...labels.map((l) => by(l, ['mappings', [value({ up: result('UP') })]])),
+        typed,
+      ),
+      [q('A', labels)],
+    );
+    expect(r.mappings?.some((m) => m.colour?.state === 'unknown' && m.match.kind === 'range')).toBe(
+      true,
+    );
+  });
+
+  it('an own text for no data under the table’s mapping of it is none', () => {
+    const none = special('null', result('no data'));
+    const r = run(table({ mappings: [none] }, by('Value', ['noValue', '-'])), [q('A', [])]);
+    expect([setOf(r, 'Value'), r.codes]).toEqual([undefined, []]);
+  });
+
+  it('an old style: the texts of its type alone', () => {
+    const style = (mappingType: number) => ({
+      styles: [
+        {
+          pattern: 'Value',
+          type: 'string',
+          mappingType,
+          valueMaps: [{ value: '1', text: 'up' }],
+          rangeMaps: [{ from: '2', to: '3', text: 'some' }],
+        },
+      ],
+    });
+    const of = (n: number) => setOf(run(style(n), [q('A', ['a'])]), 'Value')?.mappings;
+    expect(of(1)).toEqual([{ match: { kind: 'value', value: 1 }, text: 'up' }]);
+    expect(of(2)).toEqual([{ match: { kind: 'range', gte: 2, lte: 3 }, text: 'some' }]);
+    // Without a type it shows neither.
+    expect(of(0)).toBeUndefined();
   });
 });

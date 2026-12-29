@@ -29,6 +29,7 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 | `links.ts` | links without users, passwords and tokens |
 | `lineStyle.ts` | the style of a time chart, of the panel and of one series, by one mapping |
 | `options.ts`, `fieldConfig.ts`, `thresholds.ts`, `units.ts`, `tables.ts` | the parts of a panel |
+| `mappings.ts` | value mappings, and the steps of thresholds as ranges of them |
 | `names.ts` | the names that a panel's queries can give to its series |
 | `layout.ts` | 24 columns and rows of 38 px as 12 columns and rows of 52 px |
 | `convert.ts` | the board; its check and repair |
@@ -156,7 +157,7 @@ figures are in the text's colour has `colourMode: 'none'`. **One step** (convert
 state, has that colour as a fixed one (`oneColour`), under all the rules here; one without a hue only where no override or mapping brings a colour or steps (`coloursSome`). An
 override with steps of its own takes the panel's one away. Where it isn't kept, `fixedColour` says so. Said and not written: a colour without a hue, a scheme, a red, orange or yellow on a stat, and
 every colour where thresholds are in force on tiles, bars or slices, since a state wins here. **What the source can paint in a state's colour never gets a
-colour here:** a field that an override puts back on thresholds or on a scale by value, one whose value mappings have a colour, in any order, and a red, orange or yellow
+colour here:** a field that an override puts back on thresholds or on a scale by value, one of whose value mappings a coloured one is lost, in any order, and a red, orange or yellow
 that has no place here. Whatever may be such a field counts (`mayMeet`), the panel's one colour included, since no override here can take it back. Lost states are
 `overrideValues` (`color thresholds`, `color` for a matcher by value) or `mappings`, so the panel isn't exact. Another colour without a place here, or a scheme, takes away only what it surely covers
 (`surelyCovers`). Names are joined only where ours are the source's: on a line, or with a legend name, and never a
@@ -219,6 +220,54 @@ board, or each part of a split one, has.
 A member that the file leaves out has **the source's** default: `fillOpacity: 0` and `lineWidth: 1` are written, since ours differ.
 Old kinds have their own: a single stat shows the average.
 
+### Value mappings
+
+`mappings.ts` (converter 14). In the source as here the first mapping that takes a value counts, whole.
+
+| Source | Here |
+|---|---|
+| value, a number | `value`; only one written as the source writes numbers (`007` takes none there) |
+| value, a text; pattern; `empty`; `true`, `false` | in a table's label column `text`, `regex`, `text: ''`, `text`. On numbers nothing: they take none there either |
+| range, ends included | `gte`, `lte`; equal ends a `value`; the wrong way round nothing. An end without a number: below |
+| `null`, `null+nan` | the no-value text, before `noValue`. A series with a list of its own that has none gets the panel's `noValue`, and a series' own `noValue` under the panel's mapping goes. Where another override may meet it, or there is no text, `mappedNull` (approximated) says so |
+| `nan`; what lies beyond ±1e15; the 33rd; one that nobody can read | lost. A trouble's range that ends beyond 1e15 is open |
+| green, yellow, orange, red in any shade | the state |
+| another hue | one of blue, magenta, teal and violet (`mappedTokens`), told apart from each other and from the panel's own colours. Never our green, which reads as healthy |
+| white, grey, black | no colour; without a text lost |
+| a text | one line of 64 characters |
+
+- **Lost** is `mappings`, approximated, with what it took and showed. If it had a colour, its fields get no colour of their own (above). If all coloured ones have a place, the panel's colour stays.
+- **A lost mapping never gives its values to a later one**, which could be green where the source is red. For numbers the later ranges are cut round it; after one that nobody can read none counts. Of texts a later pattern goes too, unless
+  the lost ones are texts that can stand for themselves (`"0"` as "0"). A label that is empty is of the first pattern that takes it, so no later mapping of the empty text has it.
+- **Nor to thresholds that call them healthy.** For the values of a lost mapping that had another colour than green a list ends in a mapping to Unknown, only where the thresholds are fine (`gap` in an entry). The
+  same goes for lists that are left out as a whole; and their fields lose their own colour.
+- **A list is read up to 2,000 mappings, and until ours is full.** The rest is lost as it is, so a hostile file takes no time.
+- **Releases of the source differ.** An open end is open from release 12 on and was 0 before. A schema tells which release saved the file last, not which one shows it, and a new one reads an old file as open. So only schema 42 and later,
+  and the nested form, are surely open. For every other file, and for old lists (their order, an empty end, `1.0` as a number), both readings are made, and each value has the one that looks worse, else the newest (`worstOf`);
+  `mappedReleases`, approximated, says where they differ. A warning of one reading gives way to a worse step by thresholds, so it is split at the steps; its neighbours of one look are one again, and the list is cut to 32 once more.
+- **A table over 32 columns' settings**: where a column loses its list, the table's own mappings of that kind (numbers, texts) go too, the thresholds stay, and the values that lost a colour are Unknown (`withoutLists`).
+- **An infinite value** takes no mapping here. Where a range without an end gives it a colour in the source, `mappedInfinite` (info) says so, or `mappedState` if the thresholds call it something else.
+- **`mappedState`**, approximated: the source hides a state by a colour, and here it shows. White or grey where the thresholds give any state; another hue where they give one that isn't OK, or on a gauge; a state's colour on
+  a line, which has the texts alone. **`mappedLook`**: icons, cut texts, white and grey.
+- **An override's list** is in place of the panel's, an empty one too. Where an override with mappings can't be placed, or more than 32 are cut, the lists it may replace go as well: "1 is Healthy" of
+  the panel would be wrong for its series. In a table, one that matches no known name takes the texts for labels; one by type or by an unsupported pattern takes all.
+- **A pattern** writes over the part of a text that it finds. So one that doesn't take the whole text, or a text with `$1`, keeps its colour alone.
+- **Old texts** (`value`, `from`, `to`) have no colour. Where one begins with a number whose step has another state than the value, releases of the source differ: the worse of the two, and `mappedState`.
+- **A figure in the text's colour** (`colorMode: none`) and a table's cell without a coloured type show the text alone in the source, so the mapping has no colour here.
+
+**Not told:** steps that aren't in order in a file. The source stops at the first one above the value, here they are sorted, for thresholds as well. Its editor sorts them, so only a file that was written by hand has it.
+
+**In a table** the mappings of all columns are read twice, for numbers and for labels. The source reads a label such as `shard="0"` as a number, ours never does (T28-005): `mappedLabels`, once, at `mappings`,
+unless surely no label column shows them. It also says a pattern that takes an empty label (`.*`). A column whose cells have a colour where the others have none, or the other way round, gets a list of its own.
+
+**Steps that thresholds can't say** (`needsRanges`), on a stat only, become ranges after each list of the panel: a hue that is no state, an edge at 0, or neither rising nor falling. There are no `vis.thresholds` then, and the note is
+`thresholdsMapped` (info). A mapping without a colour gets that of its step. Thresholds stay, with their notes, if a mapping without a colour spans two steps, over 32 would come of it, or an override has a colour or steps of
+its own. An infinite value takes no mapping, so it has no state there.
+
+**A state timeline** has mappings of its own (`options.ts`), with the same colours: a hue that is no state is never one that reads as trouble. One without a colour takes one that is free; when none is, `coloursShared` says it. Its ranges end below their upper edge, so an end that is included is the next double above it (`stateMatches`); up to 0, whose next one is 1e-9 here, 0 has a mapping of its own.
+
+`mappings.test.ts` compares 10,000 random panels, 4,000 with overrides and 5,000 lists of labels with the source's rules, written down apart (`test/randomInts.ts`; a test says how many differ).
+
 ### Thresholds
 
 Green is ok, yellow watch, orange degraded, red failing, in every shade, by the colour's hue. Any other colour counts as ok,
@@ -227,7 +276,7 @@ approximated when it stands beside a state.
 The source has a state from `v ≥ step` on. States that get worse with the value become `above` with the same steps. States that
 get better become `below`, which here fires at `v ≤ value`. So each gets the largest double under its edge, and the label `< edge`: with "red,
 green from 1" the value 1 is healthy. An edge of 0 becomes −1e-9, approximated. If they do neither, they are kept only
-where no healthy value would get a state. An old graph's `gt` and `lt` are both strict.
+where no healthy value would get a state. A stat has ranges in these cases (above). A step at the same value as the next one is nowhere, so its colour isn't said. An old graph's `gt` and `lt` are both strict.
 
 Steps in percent become values: `min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit (`share`), so that 55 % of 0 to 100 is 55, and 99.9 % of 0 to 1 is 0.999 and not a little over it.
 
