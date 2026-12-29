@@ -69,36 +69,4 @@ test.describe('e2e:deep-link', () => {
     await expect(page.getByRole('checkbox', { name: 'Wrap lines' })).toBeChecked();
     await expect(timeTrigger(page)).toContainText('12:00');
   });
-
-  const RANGE = 'from=2026-11-19T12%3A00%3A00.000Z&to=2026-11-19T13%3A00%3A00.000Z&refresh=off';
-  for (const [old, now, box, text] of [
-    [
-      `explore/metrics?${RANGE}&f=env%3Dprod&q=stub_metric&vis=bars#here`,
-      `query/promql?${RANGE}&f=env%3Dprod&q=stub_metric&vis=bars#here`,
-      'PromQL query',
-      'stub_metric',
-    ],
-    [
-      `explore/logs?${RANGE}&dir=forward&f=env%3Dprod&q=%7Bservice_name%3D%22stub%22%7D&wrap=on#here`,
-      `query/logql?${RANGE}&dir=forward&f=env%3Dprod&q=%7Bservice_name%3D%22stub%22%7D&wrap=on#here`,
-      'LogQL query',
-      '{service_name="stub"}',
-    ],
-  ] as const) {
-    test(`the old address ${old.split('?')[0] ?? ''} opens the page with its state, and Back leaves it`, async ({
-      page,
-    }) => {
-      await open(page, '/t/demo/boards');
-      const boards = page.url();
-      const steps = await page.evaluate(() => history.length);
-      await page.goto(`/t/demo/${old}`);
-      await expect.poll(() => page.url().split('/t/demo/')[1]).toBe(now);
-      await expect(page.getByRole('textbox', { name: box })).toHaveText(text);
-      await expect(page.getByRole('button', { name: 'Remove filter env=prod' })).toBeVisible();
-      expect(await page.evaluate(() => history.length)).toBe(steps + 1);
-      await page.goBack();
-      await waitReady(page, '/t/demo/boards');
-      expect(page.url()).toBe(boards);
-    });
-  }
 });

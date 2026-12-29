@@ -12,9 +12,7 @@ of issue #66 Part A shares the editor chunk's host, guard, cache and diagnostics
 **Names.** The section is **Query** and its pages are **PromQL** and **LogQL**, at
 `/t/:tenant/query/promql` and `/t/:tenant/query/logql`. The code, message ids, API names, gate names
 and these pages' file names keep the first name, `explore`, so "Explore" in the technical text is
-this section. The first addresses, `/t/:tenant/explore/metrics` and `/t/:tenant/explore/logs`, stay
-for good: the route's `Moved` (`src/app/router.tsx`) replaces them, in the same history entry, with
-the new ones, search and hash kept.
+this section.
 
 Requirements: [SRF-030](../../designs/product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries)
 (auto-vis subset), [SRF-031](../../designs/product/04-surfaces.md#srf-031--metric-browser-and-series-table)
