@@ -228,6 +228,67 @@ test.describe('e2e:series-colour (fake)', () => {
     ).toBe(violet);
   });
 
+  test('by keys alone, in every form of the legend: Tab to a row, its arrow, the colours and back', async ({
+    page,
+  }) => {
+    const key = (k: string): Promise<void> => page.keyboard.press(k);
+    /** From the top of `p`: Tab until `to` has the focus, never through a swatch's button. */
+    const tabTo = async (to: Locator): Promise<void> => {
+      for (let i = 0; i < 120; i++) {
+        if (await to.evaluate((el) => el === document.activeElement)) return;
+        await key('Tab');
+        const on = await page.evaluate(() => document.activeElement?.matches('[data-colour-of]'));
+        expect(on, 'a series is one tab stop').toBe(false);
+      }
+      throw new Error('Tab does not reach the row');
+    };
+    const row = (p: Locator): Locator => p.locator('[data-row-button]').filter({ hasText: 'cart' });
+    const there = async (p: Locator, title: string): Promise<void> => {
+      await tabTo(row(p));
+      await expect(row(p)).toHaveAccessibleDescription('Left arrow: colour');
+      await key('ArrowLeft');
+      await expect(swatch(p, 'cart')).toBeFocused();
+      const ring = await swatch(p, 'cart').evaluate((el) => {
+        const s = getComputedStyle(el, '::before');
+        return [s.outlineStyle, Number.parseFloat(s.outlineWidth) >= 2];
+      });
+      expect(ring, `${title}: the focus shows`).toEqual(['solid', true]);
+      await key('Enter');
+      const d = picker(page, 'cart');
+      await expect(d.getByRole('radio').first()).toBeVisible();
+      await key('ArrowRight');
+      await expect(d.getByRole('radio', { checked: true })).toBeFocused();
+      await key('Escape');
+      await expect(d).toHaveCount(0);
+      await expect(swatch(p, 'cart')).toBeFocused();
+      await key('ArrowRight');
+      await expect(row(p)).toBeFocused();
+    };
+    await tabTo(page.getByRole('button', { name: 'Edit board' }));
+    await key('Enter');
+    for (const title of TITLES) {
+      const p = panel(page, title);
+      await expect(p.getByRole('button', { name: /^Colour of / })).toHaveCount(3);
+      await there(p, title);
+    }
+    // The preview of the panel editor.
+    await panel(page, 'Below').scrollIntoViewIfNeeded();
+    for (let i = 0; i < 200; i++) {
+      await key('Shift+Tab');
+      const name = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+      if (name === 'Panel menu: Below') break;
+    }
+    await key('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Edit panel' })).toBeVisible();
+    await key('Home');
+    await key('Enter');
+    const preview = page
+      .getByRole('dialog', { name: 'Edit panel' })
+      .locator('[data-panel-preview]');
+    await expect(swatch(preview, 'cart')).toHaveCount(1);
+    await there(preview, 'Preview');
+  });
+
   test('by keyboard: from the row and back; Undo; Automatic', async ({ page, request }) => {
     await page.getByRole('button', { name: 'Edit board' }).click();
     const p = panel(page, 'List');
