@@ -243,6 +243,7 @@ type (
 		LastEvalAt     *int64            `json:"lastEvalAt,omitempty"`
 		LastEvalStatus *string           `json:"lastEvalStatus,omitempty"`
 		ManagedBy      string            `json:"managedBy,omitempty"`
+		ETag           string            `json:"etag"`
 	}
 	ruleListJSON struct {
 		Items      []ruleListItemJSON `json:"items"`
@@ -315,7 +316,8 @@ func toRuleListItemJSON(s core.RuleListItem) ruleListItemJSON {
 			Unlinked: s.LinkSummary.Unlinked, Reason: s.LinkSummary.Reason},
 		Counts: ruleCountsJSON{Pending: c[core.StatePending], Firing: c[core.StateFiring], Resolved: c[core.StateResolved],
 			NoData: c[core.StateNoData], Error: c[core.StateError], Paused: c[core.StatePaused]},
-		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus), ManagedBy: s.ManagedBy}
+		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus), ManagedBy: s.ManagedBy,
+		ETag: strconv.FormatInt(s.ETag, 10)}
 }
 
 func toLinkStatusJSON(l core.RuleLinkStatus) ruleLinkStatusJSON {

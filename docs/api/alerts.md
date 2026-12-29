@@ -15,12 +15,13 @@ form an **incident**. The words in full: [Alerting](../user/alerting.md#concepts
 
 ```sh
 api "$PULSUSIX/api/dash/v1/alerting/instances?state=firing,nodata,error" > firing.json
-jq '.items[] | {rule, instance, state, severity, since, labels}' firing.json
+jq '.items[] | {rule, ruleTitle, instance, state, severity, since, labels}' firing.json
 ```
 
 ```json
 {
   "rule": "k3v9x2m7q1p4z8",
+  "ruleTitle": "Checkout errors",
   "instance": "c6c11105aa064d5b8076de13d2f19e8d",
   "state": "firing",
   "severity": "SEV2",
@@ -29,7 +30,7 @@ jq '.items[] | {rule, instance, state, severity, since, labels}' firing.json
 }
 ```
 
-`rule` is the uid of the rule. An alert doesn't have the rule's title; the list of rules has it:
+`rule` is the uid of the rule and `ruleTitle` its title. To see the rules with their numbers of alerts instead, ask for the list of rules:
 
 ```sh
 api "$PULSUSIX/api/dash/v1/alerting/rules?state=firing" | jq '.items[] | {uid, title, severity, firing: .counts.firing}'
@@ -39,7 +40,7 @@ api "$PULSUSIX/api/dash/v1/alerting/rules?state=firing" | jq '.items[] | {uid, t
 {"uid": "k3v9x2m7q1p4z8", "title": "Checkout errors", "severity": "SEV2", "firing": 1}
 ```
 
-- Values in `labels` that look like secrets or personal data are masked.
+- Values in `labels` and in the title that look like secrets or personal data are masked.
 - `state` can also be `pending` (true, but not for long enough yet), `resolved`, `paused` and `normal`. `nodata` and
   `error` mean that the rule could not be judged: don't leave them out of a check.
 - Narrow it with `labels=job=api`, `labels=env!=test` or `rule=…`, each several times if you like.
@@ -110,11 +111,11 @@ Pause before the work, and keep a list of what you have paused:
 
 ```sh
 RULES="$PULSUSIX/api/dash/v1/alerting/rules"
-switch() {   # switch <uid> pause|resume
-  api -X POST "$RULES/$1/$2" -H "If-Match: $(api "$RULES/$1" | jq .etag)" | jq -c '{title: .rule.title, paused: .rule.paused}'
+switch() {   # switch <uid> pause|resume <etag>
+  api -X POST "$RULES/$1/$2" -H "If-Match: \"$3\"" | jq -c '{title: .rule.title, paused: .rule.paused}'
 }
-api "$RULES?team=shop&limit=200" | jq -r '.items[] | select(.paused | not) | .uid' > paused.txt
-while read -r uid; do switch "$uid" pause; done < paused.txt
+api "$RULES?team=shop&limit=200" | jq -r '.items[] | select(.paused | not) | "\(.uid) \(.etag)"' > paused.txt
+while read -r uid etag; do switch "$uid" pause "$etag"; done < paused.txt
 ```
 
 ```json
@@ -124,13 +125,14 @@ while read -r uid; do switch "$uid" pause; done < paused.txt
 And after it:
 
 ```sh
-while read -r uid; do switch "$uid" resume; done < paused.txt
+while read -r uid _; do switch "$uid" resume "$(api "$RULES/$uid" | jq -r .etag)"; done < paused.txt
 ```
 
 ```json
 {"title": "Checkout errors", "paused": false}
 ```
 
+- Each rule in the list has its `etag`, so you needn't read it before you pause it. The pause moves the `etag`: read it again to resume.
 - The list is in a file, so that you can still resume when the script stops halfway. Rules that somebody else had paused stay paused.
 - **A forgotten pause is silent.** `rules?state=paused` lists the paused ones. Let a second job look for them.
 - After resuming, an alert starts again from normal. One that is still firing then isn't sent again.

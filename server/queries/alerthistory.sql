@@ -57,15 +57,15 @@ JOIN ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashe
   ON i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
 WHERE i.org_id = sqlc.arg(org_id);
 
--- RuleDisplay is the head severity and annotations of the given rules, read once per rule.
+-- RuleDisplay is the title, head severity and annotations of the given rules, read once per rule.
 -- name: RuleDisplay :many
-SELECT r.id, r.uid, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations,
+SELECT r.id, r.uid, r.title, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations,
        coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, (r.deleted_at IS NOT NULL)::boolean AS deleted
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = sqlc.arg(org_id) AND r.id = ANY(sqlc.arg(rule_ids)::uuid[]);
 
 -- name: GetInstance :one
-SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
+SELECT r.uid, r.title, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
        i.acked_by, i.acked_at, coalesce(v.spec->>'severity', '')::text AS severity,
        coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations, i.episode, i.acked_episode

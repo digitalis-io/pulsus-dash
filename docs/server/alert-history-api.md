@@ -31,7 +31,7 @@ use the same scope. Times are ms since the Unix epoch.
 
 | Route | Query | 200 body |
 |---|---|---|
-| `GET /api/dash/v1/alerting/instances` | `rule` (uid, repeatable, ≤ 50), `state` (comma-separated instance states; default every state but `normal`), `labels` (repeatable `name=value` or `name!=value`, ≤ 20), `limit` 1–500 (100), `cursor` | `AlertInstancePage`: `{items, nextCursor?}` |
+| `GET /api/dash/v1/alerting/instances` | `rule` (uid, repeatable, ≤ 50), `state` (comma-separated instance states; default every state but `normal`), `labels` (repeatable `name=value` or `name!=value`, ≤ 20), `limit` 1–500 (100), `cursor` | `AlertInstancePage`: `{items, nextCursor?}`; each names its rule by uid (`rule`) and by the title it has now, redacted (`ruleTitle`, #883) |
 | `GET …/alerting/rules/{uid}/instances/{instance}` | — | `AlertInstance` with `lastNotification?` |
 | `GET …/alerting/rules/{uid}/history` | `from`, `to` (default the last 24 h; at most 400 days), `instance?`, `kind` = `state`, `flag` or `all`, `limit` 1–1000 (200), `cursor` | `AlertHistoryPage`: `{rule, items, summary?, nextCursor?}`; `summary` on the first page only |
 | `GET …/alerting/rules/{uid}/notifications` | `from`, `to`, `instance?`, `limit` 1–200 (50), `cursor`; or `instance` and `event` ([one event's messages](#one-event)) | `AlertNotificationPage`: `{rule, items, nextCursor?, toldBefore?}` |
@@ -43,7 +43,7 @@ use the same scope. Times are ms since the Unix epoch.
 | `GET …/alerting/events/{rule}/{instance}/{at}/series` | `from`, `to` (required) | as [the rule preview](alert-rules-api.md) |
 | `GET …/alerting/state-at` | `t` (required), `rule` (uid, repeatable, ≤ 50) | `AlertStateAt`: `{t, rows}` ([State at a past time](#state-at-a-past-time)) |
 
-The schemas are in `api/openapi.yaml`. An instance is `{rule, instance, isPlaceholder, state, since,
+The schemas are in `api/openapi.yaml`. An instance is `{rule, ruleTitle, instance, isPlaceholder, state, since,
 activeAt?, firedAt?, resolvedAt?, lastEvalAt?, value?, flags, dataStatus, severity, entityId?,
 ackedBy?, ackedByName?, ackedAt?, labels, annotations}`: `value` is the last sample as its shortest decimal text
 (`"0.125"`), absent when the sample was not a finite number (the evaluator stores NaN and ±Inf as

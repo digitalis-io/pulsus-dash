@@ -156,7 +156,7 @@ func (q *Queries) FreezeMembers(ctx context.Context, arg FreezeMembersParams) (i
 }
 
 const getInstance = `-- name: GetInstance :one
-SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
+SELECT r.uid, r.title, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
        i.acked_by, i.acked_at, coalesce(v.spec->>'severity', '')::text AS severity,
        coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations, i.episode, i.acked_episode
@@ -174,6 +174,7 @@ type GetInstanceParams struct {
 
 type GetInstanceRow struct {
 	Uid           string
+	Title         string
 	RuleID        pgtype.UUID
 	LabelsHash    []byte
 	Labels        string
@@ -201,6 +202,7 @@ func (q *Queries) GetInstance(ctx context.Context, arg GetInstanceParams) (GetIn
 	var i GetInstanceRow
 	err := row.Scan(
 		&i.Uid,
+		&i.Title,
 		&i.RuleID,
 		&i.LabelsHash,
 		&i.Labels,
@@ -884,7 +886,7 @@ func (q *Queries) RuleAnyByUID(ctx context.Context, arg RuleAnyByUIDParams) (Rul
 }
 
 const ruleDisplay = `-- name: RuleDisplay :many
-SELECT r.id, r.uid, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations,
+SELECT r.id, r.uid, r.title, coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations,
        coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, (r.deleted_at IS NOT NULL)::boolean AS deleted
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.id = ANY($2::uuid[])
@@ -898,13 +900,14 @@ type RuleDisplayParams struct {
 type RuleDisplayRow struct {
 	ID          pgtype.UUID
 	Uid         string
+	Title       string
 	Severity    string
 	Annotations string
 	OwnerTeam   string
 	Deleted     bool
 }
 
-// RuleDisplay is the head severity and annotations of the given rules, read once per rule.
+// RuleDisplay is the title, head severity and annotations of the given rules, read once per rule.
 func (q *Queries) RuleDisplay(ctx context.Context, arg RuleDisplayParams) ([]RuleDisplayRow, error) {
 	rows, err := q.db.Query(ctx, ruleDisplay, arg.OrgID, arg.RuleIds)
 	if err != nil {
@@ -917,6 +920,7 @@ func (q *Queries) RuleDisplay(ctx context.Context, arg RuleDisplayParams) ([]Rul
 		if err := rows.Scan(
 			&i.ID,
 			&i.Uid,
+			&i.Title,
 			&i.Severity,
 			&i.Annotations,
 			&i.OwnerTeam,

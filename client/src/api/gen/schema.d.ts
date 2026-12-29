@@ -4189,6 +4189,8 @@ export interface components {
             lastEvalStatus?: "ok" | "error" | "noData";
             /** @description The source that manages the rule (#672): git:<repo> or terraform; absent when none */
             managedBy?: string;
+            /** @description The mark that a write of the rule takes as If-Match, as the rule's own read answers it. It isn't the version: a pause moves it too */
+            etag: string;
         };
         /** @description An import's report (#682): the items in document order, their counts, and the digest a commit sends back; committable when no item is refused */
         AlertRuleImportReport: {
@@ -4455,6 +4457,8 @@ export interface components {
         AlertInstance: {
             /** @description The rule uid */
             rule: string;
+            /** @description The rule's title as it is now, redacted as the labels are */
+            ruleTitle: string;
             instance: string;
             /** @description The rule-level instance of an error or no-series answer */
             isPlaceholder: boolean;
@@ -4485,7 +4489,7 @@ export interface components {
             };
             lastNotification?: components["schemas"]["AlertNotification"];
         };
-        /** @description A feed row (#640): AlertInstance without annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode). */
+        /** @description A feed row (#640): AlertInstance without ruleTitle, annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode). */
         AlertFeedRow: {
             rule: string;
             instance: string;
@@ -6727,6 +6731,8 @@ export interface components {
             isHeartbeat: boolean;
             /** Format: int64 */
             version: number;
+            /** @description The mark that a write of the contact point takes as If-Match, as its own read answers it */
+            etag: string;
             /** Format: date-time */
             updatedAt: string;
             integrations: components["schemas"]["IntegrationSummary"][];

@@ -91,10 +91,11 @@ type RuleRef struct {
 }
 
 // AlertInstance is one alert instance as the API shows it. Instance is the opaque id; Value is
-// nil when the last sample was not a finite number. Labels and Annotations (the head's) are
-// redacted.
+// nil when the last sample was not a finite number. RuleTitle, Labels and Annotations (the head's)
+// are redacted.
 type AlertInstance struct {
 	Rule, Instance         string
+	RuleTitle              string // "" in a feed row
 	IsPlaceholder          bool
 	State                  string
 	Since                  time.Time
@@ -376,4 +377,6 @@ type RuleListItem struct {
 	LastEvalStatus string
 	// ManagedBy is the rule's managing source, "" when none (#672, T11-019).
 	ManagedBy string
+	// ETag is the rule's, as its read answers it (#883).
+	ETag int64
 }

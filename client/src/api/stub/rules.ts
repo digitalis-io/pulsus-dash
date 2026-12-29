@@ -334,6 +334,7 @@ export class StubRules {
     const reason = evs.find((x) => x.ev.state === 'unlinked')?.ev.reason;
     return {
       ...this.summary(r),
+      etag: String(r.etag),
       ownerTeam: r.spec.ownerTeam,
       links: {
         count: links.length,

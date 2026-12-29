@@ -5754,7 +5754,7 @@ type AlertFeedClient3 struct {
 // AlertFeedClient3Type defines model for AlertFeedClient.3.Type.
 type AlertFeedClient3Type string
 
-// AlertFeedRow A feed row (#640): AlertInstance without annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode).
+// AlertFeedRow A feed row (#640): AlertInstance without ruleTitle, annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode).
 type AlertFeedRow struct {
 	// AckedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
@@ -5980,8 +5980,11 @@ type AlertInstance struct {
 	ResolvedAt *EpochMs `json:"resolvedAt,omitempty"`
 
 	// Rule The rule uid
-	Rule     string `json:"rule"`
-	Severity string `json:"severity"`
+	Rule string `json:"rule"`
+
+	// RuleTitle The rule's title as it is now, redacted as the labels are
+	RuleTitle string `json:"ruleTitle"`
+	Severity  string `json:"severity"`
 
 	// Since ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	Since EpochMs `json:"since"`
@@ -6408,7 +6411,10 @@ type AlertRuleListAppliedLink string
 type AlertRuleListItem struct {
 	// Counts The rule's instances per non-normal state
 	Counts InstanceCounts `json:"counts"`
-	Kind   string         `json:"kind"`
+
+	// Etag The mark that a write of the rule takes as If-Match, as the rule's own read answers it. It isn't the version: a pause moves it too
+	Etag string `json:"etag"`
+	Kind string `json:"kind"`
 
 	// LastEvalAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastEvalAt     *EpochMs                         `json:"lastEvalAt,omitempty"`
@@ -7493,6 +7499,8 @@ type ContactPointSaveResult struct {
 
 // ContactPointSummary defines model for ContactPointSummary.
 type ContactPointSummary struct {
+	// Etag The mark that a write of the contact point takes as If-Match, as its own read answers it
+	Etag         string               `json:"etag"`
 	Integrations []IntegrationSummary `json:"integrations"`
 	IsDefault    bool                 `json:"isDefault"`
 	IsFallback   bool                 `json:"isFallback"`

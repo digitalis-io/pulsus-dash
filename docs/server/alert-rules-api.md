@@ -200,7 +200,8 @@ A rule reads:
 
 `folder` is the uid of the rule's folder (#672; optional, since an `Idempotency-Key` replay stored
 by an earlier release lacks it). `managedBy` is present only for a rule managed from its source:
-`git:<repo>` or `terraform` (T11 §4.9). List items carry `managedBy` the same way.
+`git:<repo>` or `terraform` (T11 §4.9). List items carry `managedBy` the same way,
+and `etag`, the mark that a write of the rule takes as `If-Match` (#883), so that a program needn't read each rule first.
 
 **Reading a rule.** `GET …/rules/{uid}`, its versions and one version ask `alert.rule.read` on the
 rule as their own `READ ONLY` snapshot saw it, its head's owner team included (T16-036, #530), so a

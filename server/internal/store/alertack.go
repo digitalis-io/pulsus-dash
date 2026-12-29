@@ -102,7 +102,7 @@ func (t *OrgTx) LockInstanceForAck(ctx context.Context, rule uuid.UUID, lh [8]by
 	if err != nil {
 		return AckInstance{}, notFound("lock instance", err)
 	}
-	out := AckInstance{RuleVersion: r.HeadVersion, InstanceRecord: InstanceRecord{RuleUID: r.Uid, Rule: uuid.UUID(r.RuleID.Bytes),
+	out := AckInstance{RuleVersion: r.HeadVersion, InstanceRecord: InstanceRecord{RuleUID: r.Uid, RuleTitle: r.Title, Rule: uuid.UUID(r.RuleID.Bytes),
 		LabelsHash: hash8(r.LabelsHash), Labels: []byte(r.Labels), Placeholder: r.IsPlaceholder, State: r.State,
 		StateSince: r.StateSince.Time.UTC(), ActiveAt: tsPtr(r.ActiveAt), FiredAt: tsPtr(r.FiredAt), ResolvedAt: tsPtr(r.ResolvedAt),
 		LastEvalAt: tsPtr(r.LastEvalAt), LastValue: f8Ptr(r.LastValue), Flags: r.Flags, Data: r.Data, EntityID: uuidPtr(r.EntityID),
