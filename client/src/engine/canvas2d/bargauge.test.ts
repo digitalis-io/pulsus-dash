@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BargaugeSpec, CategoryRow, FrameData, FrameSummary } from '../api';
 import { EMPTY_COVERAGE, validateFrameData } from '../../data/frames';
-import { seriesPalette } from '../../styles/tokens';
+import { motion, seriesPalette } from '../../styles/tokens';
 import { fkey } from '../../test/categoryFixtures';
 import { harness, key, pointer, wheel, type Harness } from '../../test/engineHarness';
 import { categoryCoverage, capMarks } from '../../vis/reduce';
@@ -435,6 +435,16 @@ describe('unit:bargauge-canvas by value', () => {
     const s = bare({ scale: { min: -100, max: 100 } });
     show(h, s, cats([by(1, -99), by(2, 0), by(3, 100), by(4, 900)]));
     expect(flat(h)).toEqual([ramp(0.005), ramp(0.5), ramp(1), ramp(1)]);
+  });
+
+  it('while a bar grows in it has the colour of its value already', () => {
+    const media = (q: string): boolean => q === '(prefers-color-scheme: dark)';
+    const h = harness(Canvas2DEngine, { clockNow: true, media });
+    show(h, bare(), cats([by(1, 80)]));
+    h.layer().clearOps();
+    h.advance(motion['zoom-open'] / 2);
+    h.flush();
+    expect(flat(h).at(-1)).toBe(ramp(0.8));
   });
 
   it('on a scale of its own by that scale', () => {

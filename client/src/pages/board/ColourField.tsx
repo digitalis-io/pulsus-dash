@@ -28,7 +28,8 @@ export function ColourField(p: {
   readonly onChange: (c: FieldColour) => void;
 }): JSX.Element {
   const { value, note = null } = p;
-  const name = value === 'value' ? tp('colour.scale') : value === null ? null : colourName(value);
+  // By value has its name on it.
+  const name = value === null || value === 'value' ? null : colourName(value);
   return (
     <div className={cx(styles['root'])}>
       {p.labelDisplay !== 'hidden' && (

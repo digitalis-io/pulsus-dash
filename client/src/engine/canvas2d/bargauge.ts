@@ -221,8 +221,8 @@ function drawFill(
   th: Thresholds | null,
   /** The colour of a row without a state's: its series', or muted when it is not judged. */
   own: string,
-  /** By its value (T28-004), in place of `own`. */
-  byValue: boolean,
+  /** The share of its scale that its value is at, where its colour goes by it (T28-004) in place of `own`; else null. */
+  by: number | null,
   r: CategoryRow,
   g: Track,
   horizontal: boolean,
@@ -236,7 +236,7 @@ function drawFill(
     : { x: g.x, y: g.y + g.h - along, w: g.w, h: along };
   const finite = Number.isFinite(r.value);
   const ramp = (at: number): string => lutColour(colours.valueRamp, at);
-  const solid = r.state !== null ? colours.state[r.state] : byValue ? ramp(fill) : own;
+  const solid = r.state !== null ? colours.state[r.state] : by === null ? own : ramp(by);
   // What a value mapping says is about this value, not about its places on the scale (T28-005): one colour.
   const steps = r.mapped === true ? null : th;
   if (spec.mode === 'lcd') {
@@ -249,9 +249,9 @@ function drawFill(
       ctx.fillStyle = !lit
         ? colours.chip
         : steps === null
-          ? byValue
-            ? ramp((at - spec.scale.min) / (spec.scale.max - spec.scale.min))
-            : solid
+          ? by === null
+            ? solid
+            : ramp((at - spec.scale.min) / (spec.scale.max - spec.scale.min))
           : colours.state[stateOf(steps, at) ?? 'ok'];
       const off = k * (LCD_SEGMENT + LCD_GAP);
       if (horizontal) ctx.fillRect(g.x + off, g.y, LCD_SEGMENT, g.h);
@@ -262,7 +262,7 @@ function drawFill(
   if (!(along > 0) || !finite) return null;
   if (spec.mode === 'basic' || i.plain === true) {
     ctx.fillStyle = solid;
-  } else if (steps !== null || byValue) {
+  } else if (steps !== null || by !== null) {
     // The ramp spans the whole track: a colour stands for the same value on every row.
     const grad = horizontal
       ? ctx.createLinearGradient(g.x, 0, g.x + g.w, 0)
@@ -444,9 +444,9 @@ export function drawBargauge(
       }
     }
     const v = Number.isFinite(r.value) ? Math.min(max, Math.max(min, r.value)) : min;
-    const byValue = !plain && why === null && rampedBar(r);
-    const fill = ((v - min) / (max - min)) * grow;
-    const box = drawFill(i, at, th, own, byValue, r, g, horizontal, fill);
+    const share = (v - min) / (max - min);
+    const by = !plain && why === null && rampedBar(r) ? share : null;
+    const box = drawFill(i, at, th, own, by, r, g, horizontal, share * grow);
     if (plain) {
       ctx.strokeStyle = FORCED_OUTLINE;
       ctx.lineWidth = 1;

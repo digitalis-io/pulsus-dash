@@ -19,6 +19,8 @@ async function openEditor(page: Page, title: string): Promise<Locator> {
   await expect(editor.locator('[data-overrides-section=""]')).toBeVisible();
   return editor;
 }
+/** The swatch lies over its radio button. */
+const choose = (radio: Locator): Promise<void> => radio.locator('xpath=ancestor::label').click();
 async function openOverrides(editor: Locator): Promise<Locator> {
   const toggle = editor.getByRole('button', { name: 'Overrides', exact: true });
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
@@ -48,7 +50,7 @@ test.describe('e2e:colour-by-value (fake)', () => {
     const editor = await openEditor(page, 'Queues');
     const all = await openOverrides(editor);
     const byValue = all.getByRole('radio', { name: 'By value' });
-    await byValue.click();
+    await choose(byValue);
     await expect(byValue).toBeChecked();
     for (const theme of ['light', 'dark']) {
       await page.evaluate((x) => {
@@ -66,7 +68,7 @@ test.describe('e2e:colour-by-value (fake)', () => {
     await page.keyboard.press('Escape');
     await card.getByRole('button', { name: 'Add property' }).click();
     await page.getByRole('menuitem', { name: 'Colour' }).click();
-    await card.getByRole('radio', { name: 'Coral' }).click();
+    await choose(card.getByRole('radio', { name: 'Coral' }));
 
     // A line has no colour by value: it is held, and comes back.
     const kind = editor.getByRole('button', { name: /Visualisation$/ });
