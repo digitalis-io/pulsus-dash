@@ -54,6 +54,8 @@ import {
   withoutProp,
   type FieldCard,
 } from '../../boards/fieldsEditor';
+import { valuesNow, type FieldValues } from '../../boards/fieldValues';
+import { mapsElsewhere, readsOf, showsMean } from '../../boards/mappingNotes';
 import { seriesColourIndex } from '../../engine/canvas2d/seriesColour';
 import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
@@ -77,6 +79,7 @@ import styles from './FieldsSection.module.css';
 import { hasStates } from '../../vis/mappedLooks';
 import { colourNote } from './colourNote';
 import { PropControl, propName, usePropEdits } from './FieldControls';
+import { MappingsField } from './MappingsField';
 import { TextControl } from './StyleFields';
 import { OwnStyle } from './OwnStyle';
 import section from './StyleSection.module.css';
@@ -95,6 +98,8 @@ export interface FieldsSectionProps {
   readonly onCards: (next: readonly FieldCard[], kind: Vis['kind']) => void;
   /** The preview's fields, as the matchers read them (`fieldInfosOf`); null before a result. */
   readonly fields: readonly FieldInfo[] | null;
+  /** Their values, which the mappings offer; null before a result. */
+  readonly values?: FieldValues | null;
   /** The refs in use. */
   readonly refs: readonly string[];
   /** Save errors under the panel's `/vis/fields`, mapped. */
@@ -293,6 +298,9 @@ function Card(p: {
   readonly inherited: readonly VisOptions[];
   readonly implicitNulls: 'gap' | 'zero' | null;
   readonly scales: FieldsSectionProps['scales'];
+  readonly values: FieldValues | null;
+  /** Mappings of the defaults or of a card before it apply to its fields. */
+  readonly mappedBefore: boolean;
   readonly names: readonly string[];
   readonly refs: readonly string[];
   readonly errorAt: (suffix: string) => string | null;
@@ -325,9 +333,8 @@ function Card(p: {
   const invalid = card.valid !== card.match;
   const offered = propsOf(vis.kind, 'override');
   const shown = offered.filter((id) => card.set[id] !== undefined || card.rows.includes(id));
-  const fields = shown.filter((id) => id !== 'style');
-  // Mappings are set elsewhere: a card names the ones it has.
-  const addable = offered.filter((id) => !shown.includes(id) && id !== 'mappings');
+  const fields = shown.filter((id) => id !== 'style' && id !== 'mappings');
+  const addable = offered.filter((id) => !shown.includes(id));
   const newer = newerIn(card);
   const apart = apartText(vis, card.set, matched);
   // The range that the card's one tile has now: several have several.
@@ -338,6 +345,11 @@ function Card(p: {
       : only === undefined
         ? null
         : (p.scales.own?.[only.key]?.scale ?? p.scales.all);
+  const { values } = p;
+  const now = useMemo(
+    () => (matched === null ? [] : valuesNow(values, new Set(matched.map((f) => f.key)))),
+    [values, matched],
+  );
   const hues = matched === null || !p.bySeries ? [] : huesOf(matched, p.given);
   const onMatch = (match: FieldMatcher, typing: boolean): void => {
     const ok = matchError(vis, match) === null;
@@ -502,6 +514,46 @@ function Card(p: {
               />
             </div>
           ))}
+        </div>
+      )}
+      {shown.includes('mappings') && (
+        <div className={cx(styles['mapped'])}>
+          <div className={cx(styles['styleHead'])}>
+            <span className={cx(styles['styleName'])}>{propName('mappings')}</span>
+            <IconButton
+              icon="x"
+              aria-label={t('editor.fields.removeProperty', { name: propName('mappings') })}
+              className={cx(styles['styleDrop'])}
+              isDisabled={readOnly}
+              onPress={() => {
+                edits.remove('mappings');
+                p.onFocus(card.id, 'add');
+              }}
+            />
+          </div>
+          <MappingsField
+            kind={vis.kind}
+            at="card"
+            value={card.set.mappings}
+            texts={
+              kind === 'table' &&
+              (matched === null || matched.length === 0 || matched.some((f) => f.type === 'string'))
+            }
+            inherited={p.mappedBefore}
+            reads={readsOf(vis, card.set, matched?.[0])}
+            thresholds={kind === 'line' || apart !== null ? null : (vis.thresholds ?? null)}
+            mean={showsMean(vis, only?.key)}
+            now={now}
+            counted={values?.counted === true}
+            errorAt={(suffix) =>
+              (suffix === '' ? edits.errorOf('mappings') : null) ??
+              p.errorAt(`/set/mappings${suffix}`)
+            }
+            readOnly={readOnly}
+            onChange={(next, typing) => {
+              edits.commit('mappings', next ?? null, typing);
+            }}
+          />
         </div>
       )}
       {shown.includes('style') && (
@@ -715,6 +767,16 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     // A state colours these.
     !(kind !== 'line' && hasStates(vis));
   const full = cards.length >= MAX_FIELD_OVERRIDES;
+  // Which cards' fields have mappings without the card: only where one shows its own.
+  const mappedBefore = useMemo(
+    () =>
+      cards.map(
+        (c, i) =>
+          (c.set.mappings !== undefined || c.rows.includes('mappings')) &&
+          mapsElsewhere(vis, overridesOf(cards.slice(0, i)), matched?.[i] ?? []),
+      ),
+    [vis, cards, matched],
+  );
 
   const add = (): void => {
     const taken = new Set(cards.map((c) => c.match.name));
@@ -805,6 +867,8 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
         inherited={inherited[i] ?? []}
         implicitNulls={p.implicitNulls}
         scales={p.scales}
+        values={p.values ?? null}
+        mappedBefore={mappedBefore[i] === true}
         names={names}
         refs={p.refs}
         errorAt={(suffix) => (draft ? null : p.errorAt(`${at}${suffix}`))}
@@ -899,8 +963,9 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
             <div className={cx(styles['props'])}>
               {propsOf(vis.kind, 'defaults').map(
                 (id) =>
+                  // The mappings have a section of their own.
                   id !== 'style' &&
-                  (id !== 'mappings' || defaults.mappings !== undefined) && (
+                  id !== 'mappings' && (
                     <div
                       key={id}
                       className={cx(styles['prop'], id === 'colour' && styles['wide'])}
@@ -919,7 +984,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
                         readOnly={readOnly}
                         onCommit={allEdits.commit}
                       />
-                      {(id === 'colour' || id === 'mappings') && defaults[id] !== undefined && (
+                      {id === 'colour' && defaults[id] !== undefined && (
                         <IconButton
                           icon="x"
                           aria-label={t('editor.fields.removeProperty', { name: propName(id) })}
@@ -928,9 +993,8 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
                           onPress={() => {
                             allEdits.commit(id, null, false);
                             // Its button goes with what it removes.
-                            const next = id === 'colour' ? id : 'noValue';
                             root.current
-                              ?.querySelector<HTMLElement>(`[data-part="${next}"] input`)
+                              ?.querySelector<HTMLElement>(`[data-part="${id}"] input`)
                               ?.focus();
                           }}
                         />

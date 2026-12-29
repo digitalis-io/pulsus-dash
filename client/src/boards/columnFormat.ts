@@ -9,6 +9,7 @@ import type {
   DataPanelSpec,
   FieldColour,
   FieldConfig,
+  FieldMapping,
   FieldMatcher,
   FieldProps,
 } from '../api/types';
@@ -27,6 +28,7 @@ import {
 } from './fieldsEditor';
 import { MAX_FIELD_OVERRIDES } from './fields';
 import { moveHeld, type HeldFields } from './heldFields';
+import { mapsElsewhere } from './mappingNotes';
 
 type Vis = DataPanelSpec['vis'];
 
@@ -36,6 +38,8 @@ export interface ColumnPatch {
   readonly unit?: PanelUnit | null;
   readonly decimals?: number | null;
   readonly noValue?: string | null;
+  /** What its values show (T28-005): in place of the table's, whole. */
+  readonly mappings?: readonly FieldMapping[] | null;
   /** A series' own colour, set from its swatch in the legend (T28-004); a table's column has none. */
   readonly colour?: FieldColour | null;
 }
@@ -66,6 +70,14 @@ export const ownFormat = (
     {},
     ...(fields?.overrides ?? []).filter((o) => names(o.match, to)).map((o) => o.set),
   ) as FieldProps;
+
+/** Whether the table's mappings, or another override's, apply to column `c` while it has none of its own. */
+export const mappedElsewhere = (vis: Vis, c: FieldInfo): boolean =>
+  mapsElsewhere(
+    vis,
+    (vis.fields?.overrides ?? []).filter((o) => !names(o.match, columnTarget(c))),
+    [c],
+  );
 
 /** The last card of `c` alone, the one its settings go to. */
 export const cardOf = (cards: readonly FieldCard[], c: FieldInfo): FieldCard | undefined =>

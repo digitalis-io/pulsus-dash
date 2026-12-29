@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, FieldOverride } from '../api/types';
 import type { FieldInfo } from '../vis/fields';
-import { formatColumn, ownFormat } from './columnFormat';
+import { formatColumn, mappedElsewhere, ownFormat } from './columnFormat';
 import { MAX_FIELD_OVERRIDES } from './fields';
 import { changeKind, joinFields } from './heldFields';
 import { checkBoardSpec } from './spec';
@@ -64,6 +64,43 @@ describe('unit:column-format', () => {
     const vis = table(own({ displayName: 'Memory' }));
     expect(formatColumn(vis, null, B, { displayName: null })?.vis).toEqual(table());
     expect(formatColumn(table(REGEX), null, B, { unit: null })?.vis).toEqual(table(REGEX));
+  });
+
+  it('its mappings go after a pattern that sets some, whole; an empty list is one too (#423)', () => {
+    const on = (value: number, text: string) => ({
+      match: { kind: 'value' as const, value },
+      text,
+    });
+    const all: FieldOverride = {
+      match: { by: 'regex', pattern: '^Value.*' },
+      set: { mappings: [on(0, 'NO')] },
+    };
+    const vis = table(own({ displayName: 'Memory' }), all);
+    expect(mappedElsewhere(vis, B)).toBe(true);
+    const next = formatColumn(vis, null, B, { mappings: [on(1, 'YES')] })?.vis ?? table();
+    expect(next.fields?.overrides).toEqual([
+      own({ displayName: 'Memory' }),
+      all,
+      own({ mappings: [on(1, 'YES')] }),
+    ]);
+    expect(ownFormat(next.fields, B)).toEqual({
+      displayName: 'Memory',
+      mappings: [on(1, 'YES')],
+    });
+    const none = formatColumn(next, null, B, { mappings: [] })?.vis ?? table();
+    expect(ownFormat(none.fields, B).mappings).toEqual([]);
+    expect(formatColumn(none, null, B, { mappings: null })?.vis).toEqual(vis);
+  });
+
+  it('which mappings a column has from elsewhere: a label none of those about numbers (#423)', () => {
+    const vis: Vis = {
+      kind: 'table',
+      fields: { defaults: { mappings: [{ match: { kind: 'value', value: 0 }, text: 'DOWN' }] } },
+    };
+    expect(mappedElsewhere(vis, B)).toBe(true);
+    expect(mappedElsewhere(vis, { ...col('code'), type: 'string' })).toBe(false);
+    const its = own({ mappings: [{ match: { kind: 'value', value: 1 }, text: 'x' }] });
+    expect(mappedElsewhere(table(its), B)).toBe(false);
   });
 
   it('wins over a pattern after it', () => {

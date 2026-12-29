@@ -1,14 +1,16 @@
 /**
  * A table column's name, unit, decimals and no-value text, set where the column is (#888 A3b; T22-026, T28
  * §4.2, VIZ-140): opened from its header's menu (Rename…, Unit…, Decimals…) on the control that was asked
- * for. Every valid edit shows in the table at once and is stored as an override of this column
+ * for; Values… opens it on the column's value mappings alone (#423). Every valid edit shows in the table at once and is stored as an override of this column
  * (`boards/columnFormat.ts`), so nothing here needs a word about overrides. A text column has a name and a
  * no-value text only.
  */
-import { useEffect, useId, useRef, useState, type JSX, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type JSX, type RefObject } from 'react';
 import type { DataPanelSpec, FieldProps } from '../../api/types';
-import { ownFormat, type ColumnPatch } from '../../boards/columnFormat';
-import { propError } from '../../boards/fieldsEditor';
+import { mappedElsewhere, ownFormat, type ColumnPatch } from '../../boards/columnFormat';
+import { propError, withoutProp } from '../../boards/fieldsEditor';
+import type { ValueNow } from '../../boards/fieldValues';
+import { readsOf, showsMean } from '../../boards/mappingNotes';
 import { tp } from '../../boards/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -18,19 +20,24 @@ import { StateEncoding } from '../../theme/stateEncoding';
 import type { FieldInfo } from '../../vis/fields';
 import { PropControl, usePropEdits } from './FieldControls';
 import styles from './ColumnFormatPopover.module.css';
+import { MappingsField, NoValueField } from './MappingsField';
 import { noRoom } from './useColumnFormat';
 
 /** What of a column can be asked for. */
-export type ColumnPart = 'displayName' | 'unit' | 'decimals';
+export type ColumnPart = 'displayName' | 'unit' | 'decimals' | 'mappings';
 
-type Prop = ColumnPart | 'noValue';
+type Prop = Exclude<ColumnPart, 'mappings'> | 'noValue';
 const NUMBER: readonly Prop[] = ['displayName', 'unit', 'decimals', 'noValue'];
 const TEXT: readonly Prop[] = ['displayName', 'noValue'];
+/** Everything a patch can have. */
+const EVERY = [...NUMBER, 'mappings'] as const;
 
 export function ColumnFormatPopover(p: {
   readonly vis: DataPanelSpec['vis'];
   readonly column: FieldInfo;
   readonly part: ColumnPart;
+  /** The values it has now, which its mappings offer. */
+  readonly now: readonly ValueNow[];
   readonly triggerRef: RefObject<HTMLElement | null>;
   /** False when there is no room for it; `check` only asks, `typing` is a keystroke in a text field. */
   readonly onPatch: (patch: ColumnPatch, how: 'set' | 'typing' | 'check') => boolean;
@@ -47,7 +54,7 @@ export function ColumnFormatPopover(p: {
   );
   const patchOf = (next: FieldProps): ColumnPatch =>
     Object.fromEntries(
-      NUMBER.filter((id) => next[id] !== own[id]).map((id) => [id, next[id] ?? null]),
+      EVERY.filter((id) => next[id] !== own[id]).map((id) => [id, next[id] ?? null]),
     );
   const edits = usePropEdits({
     set: own,
@@ -74,8 +81,12 @@ export function ColumnFormatPopover(p: {
       cancelAnimationFrame(id);
     };
   }, [part]);
-  const props = column.type === 'number' ? NUMBER : TEXT;
-  const set = Object.keys(own).length > 0;
+  const mapping = part === 'mappings';
+  const props = mapping ? [] : column.type === 'number' ? NUMBER : TEXT;
+  const inherited = useMemo(() => mappedElsewhere(vis, column), [vis, column]);
+  // What the form shows is what Reset takes back.
+  const mine = mapping ? (['mappings', 'noValue'] as const) : NUMBER;
+  const set = mine.some((id) => own[id] !== undefined);
   return (
     <Popover
       triggerRef={p.triggerRef}
@@ -88,7 +99,11 @@ export function ColumnFormatPopover(p: {
       <Dialog
         aria-labelledby={titleId}
         // The failing colours of a refused field's edge and message.
-        className={cx(styles['root'], StateEncoding.failing.className)}
+        className={cx(
+          styles['root'],
+          mapping && styles['mapping'],
+          StateEncoding.failing.className,
+        )}
       >
         <form
           ref={form}
@@ -111,6 +126,35 @@ export function ColumnFormatPopover(p: {
             <p role="alert" className={cx(styles['note'])}>
               {noRoom(column)}
             </p>
+          )}
+          {mapping && (
+            <>
+              <MappingsField
+                kind="table"
+                at="column"
+                value={own.mappings}
+                texts={column.type !== 'number'}
+                inherited={inherited}
+                reads={column.type === 'number' ? readsOf(vis, own, column) : null}
+                thresholds={column.type === 'number' ? (vis.thresholds ?? null) : null}
+                mean={showsMean(vis, column.key)}
+                now={p.now}
+                counted
+                errorAt={(suffix) => (suffix === '' ? edits.errorOf('mappings') : null)}
+                readOnly={!room}
+                onChange={(next, typing) => {
+                  edits.commit('mappings', next ?? null, typing);
+                }}
+              />
+              <NoValueField
+                value={own.noValue}
+                error={edits.errorOf('noValue')}
+                readOnly={!room}
+                onChange={(next) => {
+                  edits.commit('noValue', next ?? null, true);
+                }}
+              />
+            </>
           )}
           <div className={cx(styles['props'])}>
             {props.map((id) => (
@@ -147,8 +191,9 @@ export function ColumnFormatPopover(p: {
               variant="ghost"
               isDisabled={!set || !room}
               onPress={() => {
-                setOwn({});
-                onPatch({ displayName: null, unit: null, decimals: null, noValue: null }, 'set');
+                const none = Object.fromEntries(mine.map((id) => [id, null]));
+                setOwn((o) => mine.reduce(withoutProp, o));
+                onPatch(none, 'set');
               }}
             >
               {tp('column.reset')}

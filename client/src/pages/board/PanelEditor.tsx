@@ -52,6 +52,7 @@ import {
   styleUnsupported,
   unitsUnsupported,
 } from '../../boards/fieldMessages';
+import { valuesOfTable, valuesOfView, type FieldValues } from '../../boards/fieldValues';
 import { FIELD_PROPS, isDraft, type FieldCard } from '../../boards/fieldsEditor';
 import { changeKind, heldProps, type HeldFields } from '../../boards/heldFields';
 import { PENDING_KINDS, runsInstant } from '../../boards/options';
@@ -96,6 +97,7 @@ import styles from './Board.module.css';
 import { propName } from './FieldControls';
 import { FieldsSection, type FieldsSectionProps } from './FieldsSection';
 import { PanelPreview } from './PanelFrame';
+import { MappingsSection } from './MappingsSection';
 import { TableOptionsField } from './TableOptionsField';
 import { useColumnFormat } from './useColumnFormat';
 import { PanelQueriesField, type PanelQueriesFieldProps } from './PanelQueriesField';
@@ -224,6 +226,8 @@ interface VisExtrasProps {
   rightDrawn: boolean | null;
   /** The preview's fields as the overrides' matchers read them; null before a result (#565). */
   infos: readonly FieldInfo[] | null;
+  /** Their values, which the mappings offer (#423). */
+  values: FieldValues | null;
   /** `FieldsSectionProps.title`. */
   tileTitle: string;
   /** The Overrides section's cards, its drafts included, and whether closing asked about them. */
@@ -422,6 +426,7 @@ const VisExtras = memo(function VisExtras({
   refs,
   fields,
   infos,
+  values,
   tileTitle,
   cards,
   held,
@@ -478,6 +483,7 @@ const VisExtras = memo(function VisExtras({
           cards={cards}
           onCards={onCards}
           fields={infos}
+          values={values}
           refs={refs}
           implicitNulls={implicitNulls}
           scales={scales}
@@ -545,6 +551,20 @@ const VisExtras = memo(function VisExtras({
             readOnly={readOnly}
           />
         </div>
+      )}
+      {FIELD_KINDS.includes(vis.kind) && (
+        <AfterFirstFrame frames={3}>
+          <div className={cx(styles['editorWide'])}>
+            <MappingsSection
+              vis={vis}
+              infos={infos}
+              values={values}
+              errorAt={fieldsErrorAt}
+              readOnly={readOnly}
+              onVis={onVis}
+            />
+          </div>
+        </AfterFirstFrame>
       )}
       {vis.kind !== 'line' && vis.kind !== 'table' && overrides}
       {vis.kind === 'geomap' || vis.kind === 'stateTimeline' ? null : vis.kind === 'histogram' ? (
@@ -804,16 +824,19 @@ export function PanelEditor({
     () => (visKind === 'table' ? tableData(panel, refs) : null),
     [visKind, panel, refs],
   );
-  const infos = useMemo(() => {
+  const [infos, values] = useMemo((): [readonly FieldInfo[] | null, FieldValues | null] => {
     if (table !== null)
-      return table.results.length === 0 ? null : columnInfos(table.model, table.sources);
-    if (!FIELD_KINDS.includes(visKind)) return null;
+      return table.results.length === 0
+        ? [null, null]
+        : [columnInfos(table.model, table.sources), valuesOfTable(table.model)];
+    if (!FIELD_KINDS.includes(visKind)) return [null, null];
     const bare = {
       kind: visKind,
       ...(legendFormat === undefined ? {} : { legendFormat }),
       ...(options === undefined ? {} : { options }),
     };
-    return fieldInfosOf(panelView(run, bare, '', 'preview'), run.outcome?.sources);
+    const view = panelView(run, bare, '', 'preview');
+    return [fieldInfosOf(view, run.outcome?.sources), valuesOfView(view)];
   }, [table, run, visKind, legendFormat, options]);
   // Only where it colours a tile, so a title being typed draws no section again.
   const byTitle =
@@ -1052,6 +1075,7 @@ export function PanelEditor({
                 drawnLeftScale={drawnLeftScale}
                 rightDrawn={rightDrawn}
                 infos={infos}
+                values={values}
                 tileTitle={tileTitle}
                 cards={cards}
                 held={held}

@@ -1,0 +1,149 @@
+/* A mapping's colours (#423): 24 px targets with 4 px corners. The states are their glyphs in their own colours, the
+   series colours small tiles, so a state never looks like one of them. The chosen one stands on its own tint in a ring
+   of its own colour. Theme tokens only. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.set {
+  display: inline-flex;
+  gap: var(--space-0-5);
+}
+
+.field {
+  --mark: var(--state-colour, var(--text-muted));
+
+  display: grid;
+}
+
+.swatch {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  border-radius: var(--radius-xs);
+  color: var(--state-text);
+  font-size: var(--font-size-md);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.swatch[data-hovered] {
+  background: var(--control-hover);
+}
+
+/* The tint is a layer of its own: no colour is mixed in CSS. */
+.swatch[data-selected]::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--mark);
+  content: '';
+  opacity: var(--opacity-tag);
+}
+
+.swatch[data-selected] {
+  box-shadow: inset 0 0 0 calc(var(--border-hairline) * 1.5) var(--mark);
+}
+
+.swatch[data-focus-visible] {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--border-hairline);
+}
+
+/* No colour: an empty tile with a stroke through it. */
+.none::after {
+  width: var(--space-3);
+  height: var(--space-3);
+  border: var(--border-hairline) solid var(--text-muted);
+  border-radius: var(--border-hairline);
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - var(--border-hairline)),
+    var(--text-muted) 50%,
+    transparent calc(50% + var(--border-hairline))
+  );
+  content: '';
+}
+
+.series::after {
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-tag);
+  background: linear-gradient(var(--accent-sheen), transparent), var(--mark);
+  content: '';
+}
+
+.field[data-series='1'] {
+  --mark: var(--series-1);
+}
+
+.field[data-series='3'] {
+  --mark: var(--series-3);
+}
+
+.field[data-series='4'] {
+  --mark: var(--series-4);
+}
+
+.field[data-series='5'] {
+  --mark: var(--series-5);
+}
+
+.field[data-series='7'] {
+  --mark: var(--series-7);
+}
+
+.swatch[data-disabled] {
+  cursor: default;
+}
+
+.series[data-disabled]::after {
+  opacity: var(--opacity-dimmed);
+}
+
+.name {
+  color: var(--state-text, var(--text));
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.name.quiet {
+  color: var(--text-muted);
+}
+
+/* A finger's targets: 36 px. */
+@media (pointer: coarse) {
+  .swatch {
+    width: var(--size-list-row);
+    height: var(--size-list-row);
+    font-size: var(--font-size-lg);
+  }
+
+  .set {
+    gap: var(--space-1);
+  }
+
+  .none::after,
+  .series::after {
+    width: var(--space-4);
+    height: var(--space-4);
+  }
+}
+
+@media (forced-colors: active) {
+  .swatch {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+
+  .swatch[data-selected] {
+    box-shadow: inset 0 0 0 var(--space-0-5) Highlight;
+  }
+}

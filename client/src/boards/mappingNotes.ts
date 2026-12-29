@@ -1,10 +1,17 @@
 /**
  * What there is to say about a list of value mappings before anybody is misled by it (#423; VIZ-141, T28-005): a row
  * that nothing reaches, a value that the thresholds call bad and its row healthy, the numbers between two mapped ones
- * that a mean can have, and a hole between two ranges. Pure.
+ * that a mean can have, and a hole between two ranges; and how the values read without them. Pure.
  */
-import type { DataPanelSpec, FieldMapping } from '../api/types';
-import type { ThresholdState } from '../engine/api';
+import type {
+  DataPanelSpec,
+  FieldConfig,
+  FieldMapping,
+  FieldOverride,
+  FieldProps,
+} from '../api/types';
+import type { FieldFormat, ThresholdState } from '../engine/api';
+import { fieldsKindOf, resolveFields, type FieldInfo } from '../vis/fields';
 import { mappingAt } from '../vis/mappings';
 import { textLooks } from '../vis/table/textMappings';
 import { SEVERITY, stateOf, type Thresholds } from '../vis/thresholds';
@@ -108,3 +115,46 @@ export function showsMean(vis: DataPanelSpec['vis'], id?: string): boolean {
     ? o?.reducers?.length === 1 && o.reducers[0] === 'mean'
     : /^Mean( #[A-D])?$/.test(id);
 }
+
+/** A field that no result has named. */
+const UNSEEN: FieldInfo = {
+  key: '',
+  shownName: '',
+  labelText: '',
+  labels: {},
+  type: 'number',
+  source: { ref: null, rateApplied: false },
+};
+
+/**
+ * How a number of `field` (absent: any) reads without a mapping, with `set` of an override; null for a date, which is
+ * no amount to read.
+ */
+export function readsOf(
+  vis: DataPanelSpec['vis'],
+  set: FieldProps | null,
+  field: FieldInfo = UNSEEN,
+): FieldFormat | null {
+  const { decimals } = vis.fields?.defaults ?? {};
+  const cfg: FieldConfig = {
+    ...(decimals === undefined ? {} : { defaults: { decimals } }),
+    ...(set === null ? {} : { overrides: [{ match: { by: 'type', type: 'number' }, set }] }),
+  };
+  const number = { ...field, type: 'number' as const };
+  const [r] = resolveFields({ ...vis, fields: cfg }, fieldsKindOf(vis.kind), [number]);
+  return r === undefined || r.date !== undefined
+    ? null
+    : { unit: r.unit, decimals: r.decimals, noValue: null };
+}
+
+/** Whether the defaults of `vis` or one of `overrides` have mappings that apply to one of `fields`. */
+export const mapsElsewhere = (
+  vis: DataPanelSpec['vis'],
+  overrides: readonly FieldOverride[],
+  fields: readonly FieldInfo[],
+): boolean =>
+  resolveFields(
+    { ...vis, fields: { ...vis.fields, overrides: [...overrides] } },
+    fieldsKindOf(vis.kind),
+    fields,
+  ).some((f) => f.mappings !== undefined);

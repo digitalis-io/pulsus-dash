@@ -2,8 +2,8 @@
  * A board table panel's body (T22 §4.7, #414): each ref's own run (a join needs the refs apart)
  * into one table model, the panel's stored options as the grid's state, and the rows as
  * selection sources through the T25 host. In Edit mode a sort, filter, resize, move, hide or
- * freeze writes the panel's `vis.options` (saved with the board), and a header's Rename, Unit and
- * Decimals its `vis.fields` (#888); in View mode a change is the session's only. `Show issues only`
+ * freeze writes the panel's `vis.options` (saved with the board), and a header's Rename, Unit,
+ * Decimals and Values its `vis.fields` (#888, #423); in View mode a change is the session's only. `Show issues only`
  * is always the session's (T22-023).
  *
  * A row click or Enter selects the row's keys (a joined row's members, a time row its interval)
@@ -13,6 +13,7 @@
 import { useCallback, useContext, useMemo, useState, type JSX } from 'react';
 import type { DataPanelSpec } from '../../api/types';
 import type { ColumnPatch } from '../../boards/columnFormat';
+import { valuesNow, valuesOfTable } from '../../boards/fieldValues';
 import { tableData, type TableRef } from '../../boards/tableData';
 import { isAnswered } from '../../boards/isAnswered';
 import type { PanelRun } from '../../boards/usePanelRun';
@@ -45,7 +46,7 @@ export interface PanelTableBody {
   /** Writes the panel's `vis` (Edit mode); absent in the preview. */
   readonly onVis?: (id: string, vis: DataPanelSpec['vis']) => void;
   /**
-   * Sets a column's name, unit, decimals and no-value text from its header's menu, in Edit mode and in
+   * Sets a column's name, unit, decimals, mappings and no-value text from its header's menu, in Edit mode and in
    * the editor's preview (#888); absent where the panel can't be edited. False, and nothing is set, when
    * the overrides have no room for it; `check` only asks.
    */
@@ -196,6 +197,7 @@ export function TablePanelBody({
           vis={vis}
           column={column}
           part={part}
+          now={valuesNow(valuesOfTable(base), new Set([column.key]))}
           triggerRef={triggerRef}
           onPatch={(patch, how) => onColumn(panel.id, column, patch, how)}
           onClose={onClose}

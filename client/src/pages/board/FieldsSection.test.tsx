@@ -268,6 +268,7 @@ describe('Overrides section (#565)', () => {
       'displayName',
       'axisPlacement',
       'colour',
+      'mappings',
       'style',
     ] as const) {
       await m.property(1, propName(id));
@@ -340,6 +341,7 @@ describe('Overrides section (#565)', () => {
       'No value',
       'Display name',
       'Colour',
+      'Mappings',
     ]);
   });
 
@@ -359,32 +361,72 @@ describe('Overrides section (#565)', () => {
     expect(m.card(1).querySelector('[data-colour-note]')).toBeNull();
   });
 
-  it('value mappings have no editor yet: a card and the defaults say how many, and take them off (#423)', async () => {
+  it('Mappings on a card: from the menu to its When, and stored in its override (#423)', async () => {
+    const m = mountFields(
+      { kind: 'stat', fields: { defaults: { noValue: 'none' } } },
+      {
+        values: {
+          counted: true,
+          numbers: new Map([
+            [info('rx0', 0).key, [3]],
+            [info('rx1', 1).key, [7]],
+          ]),
+          texts: new Map(),
+        },
+      },
+    );
+    await m.add();
+    await m.property(1, 'Mappings');
+    const card = m.card(1);
+    const when = within(card).getByRole('textbox', { name: 'When' });
+    await waitFor(() => {
+      expect(when).toHaveFocus();
+    });
+    expect(card).toHaveTextContent('Not saved yet');
+    // The values of its own fields alone.
+    expect(within(card).getByRole('button', { name: '3, 1 times: add a mapping' })).toBeVisible();
+    expect(within(card).queryByRole('button', { name: /^7/ })).toBeNull();
+    await m.user.keyboard('0{Tab}DOWN{Tab}{ArrowRight}');
+    expect(m.last()).toEqual({
+      defaults: { noValue: 'none' },
+      overrides: [
+        {
+          match: { by: 'name', name: 'rx0' },
+          set: {
+            mappings: [
+              {
+                match: { kind: 'value', value: 0 },
+                text: 'DOWN',
+                colour: { role: 'state', state: 'failing' },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    await m.user.click(within(card).getByRole('button', { name: 'Remove Mappings' }));
+    expect(m.last()).not.toHaveProperty('overrides');
+    expect(within(card).queryByRole('textbox', { name: 'When' })).toBeNull();
+  });
+
+  it('a card says which mappings apply to it until it has its own; the defaults have them elsewhere (#423)', async () => {
     const on = (value: number) => ({ match: { kind: 'value' as const, value }, text: 'x' });
     const m = mountFields({
       kind: 'stat',
       fields: {
-        defaults: { mappings: [on(0), on(1)] },
+        defaults: { mappings: [on(0)] },
         overrides: [
-          { match: { by: 'name', name: 'rx0' }, set: { decimals: 1, mappings: [on(0)] } },
+          { match: { by: 'name', name: 'rx0' }, set: { decimals: 1 } },
           { match: { by: 'name', name: 'rx1' }, set: { mappings: [] } },
         ],
       },
     });
-    if (screen.queryByText('2 mappings') === null)
-      await m.user.click(screen.getByRole('button', { name: /Overrides/ }));
-    expect(screen.getByText('2 mappings')).toBeInTheDocument();
-    expect(m.card(1)).toHaveTextContent('Value mappings1 mapping');
-    expect(m.card(2)).toHaveTextContent('None for these');
-    expect(document.body).not.toHaveTextContent('newer version');
-    await m.user.click(within(m.card(1)).getByRole('button', { name: 'Remove Value mappings' }));
-    expect(m.last()?.overrides?.[0]?.set).toEqual({ decimals: 1 });
-    // The first one left is the defaults'.
-    await m.user.click(
-      screen.getAllByRole('button', { name: 'Remove Value mappings' })[0] as HTMLElement,
-    );
-    expect(m.last()).not.toHaveProperty('defaults');
-    expect(document.activeElement).toBe(document.querySelector('[data-part="noValue"] input'));
+    expect(screen.queryAllByRole('list', { name: 'Mappings' })).toHaveLength(1);
+    expect(m.card(2)).toHaveTextContent('None here: the values show as they are.');
+    await m.property(1, 'Mappings');
+    expect(m.card(1)).toHaveTextContent('The first one you add replaces them all.');
+    await m.user.click(within(m.card(1)).getByRole('button', { name: 'None here' }));
+    expect(m.last()?.overrides?.[0]?.set).toEqual({ decimals: 1, mappings: [] });
   });
 
   it('a pie: a slice that gives way to a chosen colour has its new one on its card', () => {

@@ -5,7 +5,7 @@
  *
  * - **Header.** A click on the name sorts (asc → desc → none; Shift adds a key); the menu
  *   (its button, or Enter on the header) sorts, filters, hides, freezes and moves, and where the
- *   table is edited renames the column and sets its unit and decimals (`formatEditor`); a filtered
+ *   table is edited renames the column and sets its unit, decimals and value mappings (`formatEditor`); a filtered
  *   column shows a funnel; Alt+Shift+←/→ moves the column; a header drags onto another.
  * - **Resize.** A 4 px `role="separator"` per column: drag, ±8 px by arrow, ±32 px with Shift,
  *   a double click fits the header and the shown rows (at most 480 px).
@@ -86,7 +86,7 @@ export interface TableGridHandle {
 }
 
 /** What a header's menu asks the editor of its column for. */
-export type FormatPart = 'displayName' | 'unit' | 'decimals';
+export type FormatPart = 'displayName' | 'unit' | 'decimals' | 'mappings';
 /** The editor of a column's name and format, at its header; null for a column without one. */
 export type ColumnEditor = (p: {
   readonly field: TableField;
@@ -801,6 +801,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                           case 'displayName':
                           case 'unit':
                           case 'decimals':
+                          case 'mappings':
                             openNext(() => {
                               setFormat({ field: s.col.field, part: id });
                             });
@@ -828,6 +829,9 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                               <MenuItem id="unit">{tp('column.unit')}</MenuItem>
                               <MenuItem id="decimals">{tp('column.decimals')}</MenuItem>
                             </>
+                          )}
+                          {s.field.type !== 'time' && (
+                            <MenuItem id="mappings">{tp('column.values')}</MenuItem>
                           )}
                         </MenuSection>
                       )}

@@ -23,6 +23,7 @@ import { panelApplies } from '../vis/tileFields';
 import { fieldMessage } from './fieldMessages';
 import { FIELD_KIND_PROPS } from './fields';
 import { refusedValues } from './kindChange';
+import { isNewer } from './mappingRows';
 import { lineSides } from './panelFields';
 import { canonicalJson } from './spec';
 import { GROUP_KEYS, OWN_GROUPS, visErrors } from './styleEditor';
@@ -223,6 +224,7 @@ export function propError(vis: Vis, at: 'defaults' | 'override', all: FieldProps
     if (known.length > 0) set.style = Object.fromEntries(known);
     else delete set.style;
   }
+  if (set.mappings !== undefined) set.mappings = set.mappings.filter((m) => !isNewer(m));
   if (Object.keys(set).length === 0) return null;
   if (set.min !== undefined && set.max !== undefined && set.min >= set.max) {
     return t('editor.fields.minMax');
