@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.44-rc · 2026-12-29 |
+| **Version** | 1.45-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -321,7 +321,7 @@ watch` (worst first, zero counts left out), a button that focuses the first wors
 and scrolls to it; a table or bar gauge adds `Show issues only`, a session filter keeping non-OK
 rows; (c) in 3D keep non-OK marks fully lit with a glyph billboard (VIZ-076) and fog OK marks to 60 %
 (VL-024), as VIZ-085's outlier lanes; (d) use state colours only for states (T02-004). A state that a value
-mapping gives is one of them (T28-005), before the order by the worst and the cap; a panel of tiles is ok only when a tile has a value and every one with a value is ok (T28-005 has the other cases). Without
+mapping gives is one of them (T28-005), and one by thresholds of a field's own (T28-003), before the order by the worst and the cap; a panel of tiles is ok only when a tile has a value and every one with a value is ok (T28-005 has the other cases). Without
 any state there is no chip. In forced colours the chip (`CanvasText`) and marks keep their glyphs.
 
 #### 4.7.2 The table model (`client/src/vis/table/model.ts`)
@@ -1357,4 +1357,5 @@ None.
 | 1.41-rc | 2026-12-28 | #888 part D3: T22-019 a legend table beside the plot, its columns and the first sort of a table or a list; a list at the right is a fixed third of the width, and at the bottom under 360 px; §6.4.1 board spec v41, the legend-table version |
 | 1.42-rc | 2026-12-28 | #888 part D4: T22-004 a slice with a colour given (T28-004) |
 | 1.44-rc | 2026-12-29 | #423 part B1: T22-013 a column `text`; T22-023 states from value mappings, and when a panel of tiles is ok; T22-025 cells with mappings (T28-005); §4.2 what joins `other (n)` goes by the cell |
+| 1.45-rc | 2026-12-29 | #422 part D: T22-023 states by thresholds of a field's own |
 | 1.43-rc | 2026-12-28 | #888: T22-004 the marks of every kind are told apart, as the parts of a pie were; one in a state colour keeps its place (ADR-0095) |

@@ -1884,7 +1884,8 @@ version, SRF-017, #888; gates `unit:board-spec-all-listed`, `itest:board-spec-ol
 [05](../../designs/product/05-visualisation-catalogue.md); board spec v41 (the legend-table version, T22-019, §6.4.1, #888; gates
 `unit:board-spec-legend`, `itest:board-spec-old-binary`) in
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md); board spec v42 (the field-colour version, T28-004, §6, #888; gates
-`unit:board-spec-colour`, `itest:board-spec-old-binary`) and v43 (the field-mappings version, T28-005, §6, #423; gates `unit:board-spec-mappings`,
+`unit:board-spec-colour`, `itest:board-spec-old-binary`), v43 (the field-mappings version, T28-005, §6, #423; gates `unit:board-spec-mappings`,
+`itest:board-spec-old-binary`) and v44 (the field-thresholds version, T28-003, §6, #422; gates `unit:board-spec-field-thresholds`,
 `itest:board-spec-old-binary`) in
 [T28](../../designs/technical/T28-field-configuration-and-import.md); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in
