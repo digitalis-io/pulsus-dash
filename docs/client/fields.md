@@ -5,7 +5,7 @@ of a stat, gauge or bullet, one bar of a bar gauge or bar chart, one slice of a 
 ([its columns](tables.md#the-columns-own-names-and-formats-v36)). The panel stores defaults for every field and an ordered list of overrides; each
 override selects fields with a matcher and sets their unit, decimals, min and max, no-value text,
 display name and (on a line) axis placement. This is the first part (F-1, issue #421) of
-[T28](../../designs/technical/T28-field-configuration-and-import.md); a [colour of its own](#a-colour-of-its-own-v42) came with v42, [value mappings](#value-mappings-v43) with v43, [thresholds of its own](#thresholds-of-a-fields-own-and-in-percent-v44) with v44; colours by value, the value
+[T28](../../designs/technical/T28-field-configuration-and-import.md); a [colour of its own](#a-colour-of-its-own-v42) came with v42, [value mappings](#value-mappings-v43) with v43, [thresholds of its own](#thresholds-of-a-fields-own-and-in-percent-v44) with v44, [a bar gauge by value](#a-bar-gauge-by-value-v45) with v45; the value
 matcher, hiding and links are later parts.
 
 | | |
@@ -157,7 +157,7 @@ nothing. The renderers never see option keys or overrides; how they draw it is i
 ## A colour of its own (v42)
 
 `colour: { mode: 'fixed', token }` (#888, T28-004) is one of the eight series colours, in an override of a line, stat, bar gauge, bar chart or pie and
-in a stat's defaults. `COLOUR_TOKENS` are all of them, `tokensOf(kind)` those that a kind takes: a stat's tile only the five of
+in a stat's and a bar gauge's defaults. `COLOUR_TOKENS` are all of them, `tokensOf(kind)` those that a kind takes: a stat's tile only the five of
 `CALM_SERIES`. `resolveFields` gives `ResolvedField.colour`, 0 to 7; the last override that sets one wins.
 
 | Where | How it gets there |
@@ -172,6 +172,21 @@ in a stat's defaults. `COLOUR_TOKENS` are all of them, `tokensOf(kind)` those th
 **A state always wins**, `ok` included. With thresholds every value has a state, so a tile or bar never shows its own colour. `colourNote(vis)` is the sentence
 that the editor and the legend's picker show then; there is one for a line coloured by value, and one for a stat with colour None, where only the trend has
 the colour. A gauge, a bullet and a table have no colour of their own.
+
+### A bar gauge by value (v45)
+
+`colour: { mode: 'value' }` (#422, T28-004) on a bar gauge, in its defaults or an override: each bar has the colour of its value on its scale, from the one ramp (`valueRampLut`, T30-002). `colourModes(kind)` says
+which kinds have it. `resolveFields` gives `ResolvedField.byValue` in place of `colour`, `shownAs` sets `Mark.byValue`, and `drawBargauge` draws it:
+
+| Mode | A bar by value |
+|---|---|
+| `basic` | one colour, that of its value between the ends of its scale; a scale of its own counts |
+| `gradient` | the ramp along the whole track, as the thresholds' colours go: a colour is the same value on every row, and the bar ends in the colour of its value |
+| `lcd` | each lit segment the colour of its place |
+
+`rampedBar(mark)` (`engine/canvas2d/seriesColour.ts`) is the one test for it: a state in force and a value mapping's colour win, and `colourNote` says so in the editor. A bar that its thresholds can't judge is muted as any other. In forced colours a bar
+has its own. As the colour doesn't say which bar it is, the tooltip has no swatch, the Inspector no accent and the editor's card no dot, and the other bars settle their colours
+as if it weren't there (`Coloured.byValue`).
 
 **From the legend.** In Edit mode, and in the editor's preview, `LegendSwatch` lies over each swatch of a time chart's legend: 24 px to press, a sibling of the
 row's button, placed by `--swatch-x`, so nothing moves between the modes. What it opens (`SeriesColourPicker`) is a chunk of its own, asked for as an edit starts. It is out of the tab order: the left arrow goes to it from its row, the right
@@ -399,7 +414,7 @@ has them too ([Tables](tables.md#setting-them-in-the-editor)).
 ### Held over a change of kind
 
 A property is held where the new kind doesn't take it, and also where it doesn't take its **value** (`refusedValues`): a date off a table, a
-colour on a stat that would read as a warning, thresholds in percent on a table. The panel's own in percent are held beside them (`HeldFields.thresholds`) on every kind
+colour on a stat that would read as a warning, a colour by value off a bar gauge, thresholds in percent on a table. The panel's own in percent are held beside them (`HeldFields.thresholds`) on every kind
 without limits, until one takes them or the panel has others. The Min and Max that held percents are of, the panel's or an override's, are held with them.
 
 `changeKind` (`boards/heldFields.ts`) splits `fields` (`splitFields`) into what the new kind takes and

@@ -173,6 +173,7 @@ text panels. Colours of single series come along as the nearest of the eight ser
 colours ([A colour of its own](boards.md#a-colour-of-its-own)). The source has more colours than that: when several of them are one of ours, one keeps it and the others take the nearest that is still free in that panel.
 Of an orange and a yellow the orange keeps it. A red, orange or yellow never turns into a colour that looks healthier, nor a yellow into the red-like Coral, and a green or yellow-green
 never into one that looks like a warning. When none is left they share one, and the report says how many and which.
+A bar gauge that the source colours by value is coloured by value here as well, always with the same scale of colours, whichever scheme the source has ([By value](boards.md#bar-gauge-panels)); on other panels such a scheme is left out.
 White, grey and black are not carried over. A single-value panel with one threshold colour only, such as always blue, has that colour as
 its own; in white or grey its figure has the text's colour. If single series have colours of their own there, it gets none, or only theirs. Where single series are coloured by thresholds
 and the rest of the panel isn't, those have [thresholds of their own](boards.md#thresholds) here on a stat, a gauge and a bar gauge; on another kind their states are lost, and the panel counts as approximated.

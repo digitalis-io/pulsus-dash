@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v44
+## Board spec v45
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 44. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 45. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -82,7 +82,8 @@ description version (#888), adds a panel's optional `description` ([below](#desc
 legend table's `placement` and `columns` and the `sort` of a table or a list ([legend tables](#legend-tables-v41)); version 42, the
 field-colour version (#888), adds a `colour` to the field configuration of a line, stat, bar gauge, bar chart and pie ([colours](#a-colour-of-its-own-v42)); version 43, the
 field-mappings version (#423), adds value `mappings` to the field configuration of every kind that takes one ([value mappings](#value-mappings-v43)); version 44, the field-thresholds
-version (#422), adds a field's own `thresholds`, and thresholds in percent ([thresholds of a field's own](#thresholds-of-a-fields-own-and-in-percent-v44)).
+version (#422), adds a field's own `thresholds`, and thresholds in percent ([thresholds of a field's own](#thresholds-of-a-fields-own-and-in-percent-v44)); version 45, the colour-by-value
+version (#422), adds the `colour` by value of a bar gauge, and a `colour` for all of its bars ([colours](#a-colour-of-its-own-v42)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -615,7 +616,8 @@ A field may have a `colour` (#888, T28-004): one of the eight series colours, in
 
 | Kind | In `defaults` | In an override's `set` | Tokens |
 |---|---|---|---|
-| `line`, `bargauge`, `barchart`, `pie` | no | yes | `series-1` to `series-8` |
+| `line`, `barchart`, `pie` | no | yes | `series-1` to `series-8` |
+| `bargauge` | yes, for every bar (v45) | yes | `series-1` to `series-8`; or by value |
 | `stat` | yes, for every tile | yes | `series-1`, `series-3`, `series-4`, `series-5`, `series-7`: the others read as a warning on a tile |
 | `gauge`, `bullet`, `table` | no | no | their colour is a state |
 
@@ -625,14 +627,24 @@ A field may have a `colour` (#888, T28-004): one of the eight series colours, in
     "set": { "colour": { "mode": "fixed", "token": "series-6" } } } ] } }
 ```
 
-`fixed` is the only mode, and it needs a `token`. A later mode may do without one: such a colour is refused for its `mode` alone, by which a client
+The mode `fixed` needs a `token`. Where a mode isn't one of the kind's, the colour is refused for its `mode` alone, by which a client
 knows a newer board. There is no hex value and no state colour: a token has a value for each
 theme, and a line in the colour of a failure would read as one (VL-002, VL-003). A state always wins over the colour, `ok` included.
+
+**By value (v45).** On a `bargauge` the mode may be `value`, without a `token` (#422, T30-002): each bar has the colour of its value on its scale, from the one value ramp that a
+line coloured by value has, and with the mode `lcd` each segment that of its place. There is one ramp, so there is no name of a scheme.
+
+```json
+{ "kind": "bargauge", "options": { "min": 0, "max": 100 }, "fields": {
+  "defaults": { "colour": { "mode": "value" } },
+  "overrides": [ { "match": { "by": "name", "name": "spool" }, "set": { "colour": { "mode": "fixed", "token": "series-6" } } } ] } }
+```
 
 | Condition | Pointer | `message_key` |
 |---|---|---|
 | a `colour` where the kind has none | `…/defaults/colour`, `…/set/colour` | `board.json.unknownKey` |
-| another `mode` | `…/colour/mode` | `board.fields.colour.invalid` |
+| another `mode`; `value` on another kind than a `bargauge` | `…/colour/mode` | `board.fields.colour.invalid` |
+| a `token` beside `value` | `…/colour/token` | `board.json.unknownKey` |
 | `fixed` without a `token` | `…/colour/token` | `board.json.required` |
 | a `token` that the kind doesn't take | `…/colour/token` | `board.fields.colour.invalid` |
 
@@ -1313,7 +1325,7 @@ list, beside one whose All is a pattern, `v39-tile-fields.json` with field setti
 bar gauge, a bar chart and a pie, `v40-description.json` with a description on a chart, on a text and, 2 000
 characters long, on a panel of a section, `v41-legend.json` with legend tables beside and below, a sorted list and a pie
 that has it all, `v42-colour.json` with colours of a line's series, a stat's tiles, bars and slices, `v43-mappings.json` with value mappings on every kind that
-takes them, and `v44-field-thresholds.json` with thresholds of fields' own and in percent), the option table `option-keys.json`, the unit ids
+takes them, `v44-field-thresholds.json` with thresholds of fields' own and in percent, and `v45-colour-by-value.json` with bar gauges coloured by value), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1340,23 +1352,23 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 44 is the current
-version; a version 1 to 43 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 44 decode unchanged; a one-query panel keeps its `query`). Every write stores version 44. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 45 is the current
+version; a version 1 to 44 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 45 decode unchanged; a one-query panel keeps its `query`). Every write stores version 45. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v43 row | Reads a v44 row | Writes |
+| Server | Reads a v1 to v44 row | Reads a v45 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 44 |
-| the previous release (v43), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 43 |
+| this release | unchanged | parsed | `schema_version` 45 |
+| the previous release (v44), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 44 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v44 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a threshold `mode` or a field's `thresholds` sent to the previous release (`POST`, or `PUT` over a
-board it can read) is 400, `board.json.unknownKey` at that member, so nothing is written, and the editor
-keeps the last good spec. The v43 → v42 upgrade behaved the same way for a field's `mappings`. The v42 → v41 upgrade behaved the same way for a field's `colour`, at `/panels/<i>/vis/fields/overrides/<n>/set/colour` (or `…/defaults/colour`). The
+v45 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a bar gauge's `defaults.colour` sent to the previous release (`POST`, or `PUT` over a
+board it can read) is 400, `board.json.unknownKey` at that member, and one with the mode `value` in an override `board.fields.colour.invalid` at `…/colour/mode`, so nothing is written, and the editor
+keeps the last good spec. The v44 → v43 upgrade behaved the same way for a threshold `mode` or a field's `thresholds`. The v43 → v42 upgrade behaved the same way for a field's `mappings`. The v42 → v41 upgrade behaved the same way for a field's `colour`, at `/panels/<i>/vis/fields/overrides/<n>/set/colour` (or `…/defaults/colour`). The
 web client shows that refusal as "This server does not support a colour of its own yet" (`fieldColourUnsupported`). The v41 → v40 upgrade behaved the same way for a legend's `columns` or `sort`, or a legend table's `placement`
 ("This server does not support this legend setting yet", `legendTableUnsupported`). The v40 → v39 upgrade behaved the same way for a panel's `description`, at
 `/panels/<i>/description` ("This server does not support panel descriptions yet", `descriptionUnsupported`). The v39 → v38 upgrade behaved the same way for `vis.fields` on a gauge, bullet, bar gauge, bar chart or
@@ -1885,7 +1897,8 @@ version, SRF-017, #888; gates `unit:board-spec-all-listed`, `itest:board-spec-ol
 `unit:board-spec-legend`, `itest:board-spec-old-binary`) in
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md); board spec v42 (the field-colour version, T28-004, §6, #888; gates
 `unit:board-spec-colour`, `itest:board-spec-old-binary`), v43 (the field-mappings version, T28-005, §6, #423; gates `unit:board-spec-mappings`,
-`itest:board-spec-old-binary`) and v44 (the field-thresholds version, T28-003, §6, #422; gates `unit:board-spec-field-thresholds`,
+`itest:board-spec-old-binary`), v44 (the field-thresholds version, T28-003, §6, #422; gates `unit:board-spec-field-thresholds`,
+`itest:board-spec-old-binary`) and v45 (the colour-by-value version, T28-004, §6, #422; gates `unit:board-spec-colour-by-value`,
 `itest:board-spec-old-binary`) in
 [T28](../../designs/technical/T28-field-configuration-and-import.md); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in

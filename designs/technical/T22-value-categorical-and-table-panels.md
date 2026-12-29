@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.46-rc · 2026-12-29 |
+| **Version** | 1.47-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -537,7 +537,8 @@ value-axis ramp, T22-001); without thresholds, the series colour from 70 % to fu
 `lcd`: segments of 4 px with 2 px gaps; a lit segment takes the state of its own scale position, and an
 unlit one is the `track` colour. The **track** (`track: true`, default) is the unfilled remainder up
 to max, a groove (T22-001) in `surface-2`. It shows the headroom. Every non-OK row also draws its glyph before the value
-(T22-023). Forced colours draw plain fills, glyphs and a `CanvasText` outline on the track.
+(T22-023). A bar **by value** (T28-004, #422) without a state has the value ramp's colours (T30-002) in place of its series': `basic` the colour of its value between the ends of its scale, `gradient` the ramp along
+the whole track, `lcd` a lit segment that of its place. Forced colours draw plain fills, glyphs and a `CanvasText` outline on the track.
 
 The bar gauge's interactions are the bar chart's (T22-007 to T22-011, the mirror listbox,
 [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md)). The table view and CSV have the columns
@@ -1381,3 +1382,4 @@ None.
 | 1.43-rc | 2026-12-28 | #888: T22-004 the marks of every kind are told apart, as the parts of a pie were; one in a state colour keeps its place (ADR-0095) |
 | 1.45-rc | 2026-12-29 | #423: T22-004 the steps of a stat grid down to a wall of cells, and where its notes go; T22-006 up to 400 stat tiles, every problem before the rest (ADR-0097) |
 | 1.46-rc | 2026-12-29 | #422 part D: T22-023 states by thresholds of a field's own; T22-032 marks under percents without limits are unjudged, a stat's tile without any colour; T22-004 such a cell is the neutral, and what counts as "can have states" |
+| 1.47-rc | 2026-12-29 | #422 part E: T22-030 a bar by value, in the three modes |
