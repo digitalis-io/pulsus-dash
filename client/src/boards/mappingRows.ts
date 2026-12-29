@@ -5,6 +5,7 @@
  */
 import type { FieldMapping } from '../api/types';
 import { BLANK, MAX_MAPPING_TEXT, MAX_MAPPINGS } from '../vis/valueMappings';
+import { isNewer } from './fieldsEditor';
 import { canonicalJson } from './spec';
 import { matchText, parseMatch } from './mappingText';
 
@@ -32,13 +33,6 @@ const newRow = (stored: FieldMapping | null): MappingRow => {
     stored,
   };
 };
-
-const KINDS: readonly string[] = ['value', 'range', 'text', 'regex'];
-const ROLES: readonly string[] = ['state', 'series'];
-
-/** Whether only a newer version knows what `m` takes or the sort of its colour. */
-export const isNewer = ({ match, colour }: FieldMapping): boolean =>
-  !KINDS.includes(match.kind) || (colour !== undefined && !ROLES.includes(colour.role));
 
 /** The mappings the rows store, in order. */
 export const listOf = (rows: readonly MappingRow[]): FieldMapping[] =>

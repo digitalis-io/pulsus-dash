@@ -5,22 +5,24 @@
  * (`boards/columnFormat.ts`), so nothing here needs a word about overrides. A text column has a name and a
  * no-value text only.
  */
-import { useEffect, useId, useMemo, useRef, useState, type JSX, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type JSX, type RefObject } from 'react';
 import type { DataPanelSpec, FieldProps } from '../../api/types';
-import { mappedElsewhere, ownFormat, type ColumnPatch } from '../../boards/columnFormat';
+import { chunkLoader } from '../../app/chunkLoader';
+import { useChunk } from '../../app/useChunk';
+import { ownFormat, type ColumnPatch } from '../../boards/columnFormat';
 import { propError, withoutProp } from '../../boards/fieldsEditor';
-import type { ValueNow } from '../../boards/fieldValues';
-import { readsOf, showsMean } from '../../boards/mappingNotes';
 import { tp } from '../../boards/t';
+import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Dialog } from '../../kit/Dialog';
+import { LoadFailed } from '../../kit/LoadFailed';
 import { Popover } from '../../kit/Popover';
 import { StateEncoding } from '../../theme/stateEncoding';
 import type { FieldInfo } from '../../vis/fields';
 import { PropControl, usePropEdits } from './FieldControls';
 import styles from './ColumnFormatPopover.module.css';
-import { MappingsField, NoValueField } from './MappingsField';
+import type { ColumnMappingsProps } from './ColumnMappings';
 import { noRoom } from './useColumnFormat';
 
 /** What of a column can be asked for. */
@@ -32,12 +34,25 @@ const TEXT: readonly Prop[] = ['displayName', 'noValue'];
 /** Everything a patch can have. */
 const EVERY = [...NUMBER, 'mappings'] as const;
 
+/** The editor of value mappings comes with the panel editor's code, not with every board. */
+export const columnMappingsLoader = chunkLoader(
+  async () => (await import('./ColumnMappings')).ColumnMappings,
+);
+
+function Mappings(p: ColumnMappingsProps): JSX.Element {
+  const chunk = useChunk(columnMappingsLoader);
+  if (chunk.kind === 'failed') return <LoadFailed load={chunk} />;
+  if (chunk.kind === 'loading') return <p role="status">{t('panel.loading')}</p>;
+  const Loaded = chunk.value;
+  return <Loaded {...p} />;
+}
+
 export function ColumnFormatPopover(p: {
   readonly vis: DataPanelSpec['vis'];
   readonly column: FieldInfo;
   readonly part: ColumnPart;
-  /** The values it has now, which its mappings offer. */
-  readonly now: readonly ValueNow[];
+  /** The table, whose values its mappings offer. */
+  readonly model: ColumnMappingsProps['model'];
   readonly triggerRef: RefObject<HTMLElement | null>;
   /** False when there is no room for it; `check` only asks, `typing` is a keystroke in a text field. */
   readonly onPatch: (patch: ColumnPatch, how: 'set' | 'typing' | 'check') => boolean;
@@ -69,6 +84,8 @@ export function ColumnFormatPopover(p: {
   });
   const part = p.part;
   useEffect(() => {
+    // The mappings take it themselves, once they are in.
+    if (part === 'mappings') return undefined;
     // Once the popover has its place: the control asked for, its text chosen to be typed over.
     const id = requestAnimationFrame(() => {
       const el = form.current?.querySelector<HTMLElement>(
@@ -83,7 +100,6 @@ export function ColumnFormatPopover(p: {
   }, [part]);
   const mapping = part === 'mappings';
   const props = mapping ? [] : column.type === 'number' ? NUMBER : TEXT;
-  const inherited = useMemo(() => mappedElsewhere(vis, column), [vis, column]);
   // What the form shows is what Reset takes back.
   const mine = mapping ? (['mappings', 'noValue'] as const) : NUMBER;
   const set = mine.some((id) => own[id] !== undefined);
@@ -128,33 +144,15 @@ export function ColumnFormatPopover(p: {
             </p>
           )}
           {mapping && (
-            <>
-              <MappingsField
-                kind="table"
-                at="column"
-                value={own.mappings}
-                texts={column.type !== 'number'}
-                inherited={inherited}
-                reads={column.type === 'number' ? readsOf(vis, own, column) : null}
-                thresholds={column.type === 'number' ? (vis.thresholds ?? null) : null}
-                mean={showsMean(vis, column.key)}
-                now={p.now}
-                counted
-                errorAt={(suffix) => (suffix === '' ? edits.errorOf('mappings') : null)}
-                readOnly={!room}
-                onChange={(next, typing) => {
-                  edits.commit('mappings', next ?? null, typing);
-                }}
-              />
-              <NoValueField
-                value={own.noValue}
-                error={edits.errorOf('noValue')}
-                readOnly={!room}
-                onChange={(next) => {
-                  edits.commit('noValue', next ?? null, true);
-                }}
-              />
-            </>
+            <Mappings
+              vis={vis}
+              column={column}
+              model={p.model}
+              own={own}
+              errorOf={edits.errorOf}
+              readOnly={!room}
+              onCommit={edits.commit}
+            />
           )}
           <div className={cx(styles['props'])}>
             {props.map((id) => (

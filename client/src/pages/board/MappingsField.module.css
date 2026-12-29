@@ -20,7 +20,7 @@
 
 .heads {
   align-items: center;
-  min-height: var(--size-target-min);
+  min-height: var(--space-4);
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
@@ -250,6 +250,7 @@
   grid-template-columns: auto minmax(0, var(--size-chart-compact));
   gap: var(--space-2);
   align-items: center;
+  justify-content: start;
   color: var(--text-muted);
   font-size: var(--font-size-sm);
 }
@@ -263,7 +264,7 @@
   white-space: nowrap;
 }
 
-/* On a phone: When has 40 %, and how a number reads has a line of its own, always there. */
+/* On a phone: When has 40 %, and how a number reads is always there, beside the colour's name. */
 @container (max-width: 420px) {
   .heads,
   .row {
@@ -271,7 +272,7 @@
   }
 
   .reading {
-    flex-basis: 100%;
+    flex-basis: 50%;
     text-align: start;
     opacity: 1;
   }

@@ -73,7 +73,7 @@ export function MappingColour(p: {
               key={s}
               value={s}
               aria-label={t(StateEncoding[s].label)}
-              className={cx(styles['field'], StateEncoding[s].className)}
+              className={cx(styles['field'], styles['of'], StateEncoding[s].className)}
             >
               <RadioButton className={cx(styles['swatch'], styles['state'])}>
                 <span aria-hidden="true">{StateEncoding[s].glyph}</span>
@@ -101,6 +101,7 @@ export function MappingColour(p: {
         className={cx(
           styles['name'],
           value === undefined && styles['quiet'],
+          state !== null && styles['judged'],
           state !== null && StateEncoding[state].className,
         )}
         aria-hidden="true"

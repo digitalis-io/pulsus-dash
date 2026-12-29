@@ -4,9 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { FieldMapping } from '../api/types';
+import { isNewer } from './fieldsEditor';
 import {
   editRow,
-  isNewer,
   listOf,
   moveRow,
   reconcileRows,

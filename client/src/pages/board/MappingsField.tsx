@@ -23,12 +23,12 @@ import {
 import { Input, MenuTrigger, TextField } from 'react-aria-components';
 import type { DataPanelSpec, FieldMapping } from '../../api/types';
 import { MAX_NO_VALUE } from '../../boards/fields';
+import { isNewer } from '../../boards/fieldsEditor';
 import type { ValueNow } from '../../boards/fieldValues';
 import { healthyOver, meanGap, rangeGap, takenBy } from '../../boards/mappingNotes';
 import {
   copyRow,
   editRow,
-  isNewer,
   listOf,
   moveRow,
   reconcileRows,
@@ -90,20 +90,23 @@ const showsOf = (m: FieldMapping): string =>
     .filter((x) => x !== undefined)
     .join(', ');
 
-/** What a row's match says besides what is typed: a number in the panel's unit, or the sort of a text. */
+/** What a row's match says besides what is typed: a number in the panel's unit, or what the quotes and slashes mean. */
 function readingOf(m: FieldMapping, format: FieldFormat | null): string | null {
   const { match } = m;
   switch (match.kind) {
     case 'text':
       return match.text === ''
         ? tp('mappings.reads.empty')
-        : tp('mappings.reads.text', { text: match.text ?? '' });
+        : matchText(match) === match.text
+          ? null
+          : tp('mappings.reads.text', { text: match.text ?? '' });
     case 'regex':
       return tp('mappings.reads.pattern');
     default: {
       const typed = matchText(match);
       const shown = matchText(match, (v) => (format === null ? String(v) : formatField(v, format)));
-      return shown === typed ? null : tp('mappings.reads', { typed, shown });
+      if (shown === typed) return null;
+      return match.kind === 'value' ? tp('mappings.reads', { typed, shown }) : shown;
     }
   }
 }

@@ -6,7 +6,8 @@
  * scripted, the two selects whose trigger names their value (Scale, Gradient): each option once,
  * each trigger name once; and the Tooltip group's Mode and Sort (#583, T27-016): each option by the
  * arrow keys and Space. Then the Overrides section (#565, T28 §4.2) in the same way: drained empty,
- * and with an override of every property; its matchers and its card's menu are scripted.
+ * and with an override of every property; its matchers and its card's menu are scripted. The Mappings section (#423)
+ * between them: a row by its keys, every colour, the row's menu, Undo and the no-value text.
  */
 import { expect, test } from '@playwright/test';
 import type { Script } from './keyboardScript.ts';
@@ -128,6 +129,36 @@ export async function styleSection(s: Script): Promise<void> {
     // Tooltip (#583): each Mode, then each Sort.
     await everyRadio('Mode', /^radio "(Single|All|Hidden)"( #\d+)?$/, MODES);
     await everyRadio('Sort', /^radio "(None|Ascending|Descending)"( #\d+)?$/, SORTS);
+  });
+  await test.step('L27 Mappings section', async () => {
+    const mappings = editor.locator('[data-mappings-section]');
+    const row = (n: number) => mappings.getByRole('group').nth(n - 1);
+    await open();
+    await expect(mappings).toBeVisible();
+    for (let k = 0; k < 2; k++) await s.on('button "Mappings"');
+    await s.on('button "Up / down: 1 shows UP, 0 shows DOWN"');
+    await expect(row(1)).toHaveAccessibleName('Mapping 1, 1 shows UP, OK');
+    await expect(row(1).getByRole('textbox', { name: 'Show' })).toBeFocused();
+    await open();
+    await s.replaceText('textbox "When"', '0');
+    await s.replaceText('textbox "Show"', 'DOWN');
+    // Every colour by the arrow keys, round to the first.
+    await s.focus('radio "No colour"');
+    for (let k = 0; k < 11; k++) await press('ArrowRight');
+    expect(await h.focusName()).toBe('radio "No colour"');
+    await press('ArrowRight');
+    await expect(row(1)).toHaveAccessibleName('Mapping 1, 0 shows DOWN, Failing');
+    // Enter goes on to the row that waits.
+    await press('Enter');
+    expect(await h.focusName()).toBe('textbox "When" #2');
+    await s.menuItem('button "Mapping 1 menu"', 'Duplicate');
+    await expect(row(2)).toHaveAccessibleName('Mapping 2, 0 shows DOWN, Failing');
+    await s.menuItem('button "Mapping 2 menu"', 'Move up');
+    await s.menuItem('button "Mapping 1 menu"', 'Move down');
+    await s.menuItem('button "Mapping 2 menu"', 'Remove');
+    await s.on('button "Undo"');
+    await expect(mappings.getByRole('button', { name: 'Mapping 2 menu' })).toBeFocused();
+    await s.replaceText('textbox "No value shows as"', 'none');
   });
   await test.step('L27 Overrides section', async () => {
     const card = overrides.getByRole('group', { name: /^Override 1\b/ });

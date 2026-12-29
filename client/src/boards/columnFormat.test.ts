@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, FieldOverride } from '../api/types';
 import type { FieldInfo } from '../vis/fields';
-import { formatColumn, mappedElsewhere, ownFormat } from './columnFormat';
+import { formatColumn, othersOf, ownFormat } from './columnFormat';
+import { mapsElsewhere } from './mappingNotes';
 import { MAX_FIELD_OVERRIDES } from './fields';
 import { changeKind, joinFields } from './heldFields';
 import { checkBoardSpec } from './spec';
@@ -33,6 +34,9 @@ const REGEX: FieldOverride = {
   match: { by: 'regex', pattern: '^Value.*' },
   set: { unit: { id: 'bytes' } },
 };
+
+const mappedElsewhere = (vis: Vis, c: FieldInfo): boolean =>
+  mapsElsewhere(vis, othersOf(vis.fields, c), [c]);
 
 describe('unit:column-format', () => {
   it('a name, then a unit: one override', () => {

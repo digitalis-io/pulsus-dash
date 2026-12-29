@@ -13,7 +13,6 @@
 import { useCallback, useContext, useMemo, useState, type JSX } from 'react';
 import type { DataPanelSpec } from '../../api/types';
 import type { ColumnPatch } from '../../boards/columnFormat';
-import { valuesNow, valuesOfTable } from '../../boards/fieldValues';
 import { tableData, type TableRef } from '../../boards/tableData';
 import { isAnswered } from '../../boards/isAnswered';
 import type { PanelRun } from '../../boards/usePanelRun';
@@ -197,7 +196,7 @@ export function TablePanelBody({
           vis={vis}
           column={column}
           part={part}
-          now={valuesNow(valuesOfTable(base), new Set([column.key]))}
+          model={base}
           triggerRef={triggerRef}
           onPatch={(patch, how) => onColumn(panel.id, column, patch, how)}
           onClose={onClose}

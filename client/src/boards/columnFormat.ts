@@ -11,6 +11,7 @@ import type {
   FieldConfig,
   FieldMapping,
   FieldMatcher,
+  FieldOverride,
   FieldProps,
 } from '../api/types';
 import { normaliseName, type FieldInfo } from '../vis/fields';
@@ -28,7 +29,6 @@ import {
 } from './fieldsEditor';
 import { MAX_FIELD_OVERRIDES } from './fields';
 import { moveHeld, type HeldFields } from './heldFields';
-import { mapsElsewhere } from './mappingNotes';
 
 type Vis = DataPanelSpec['vis'];
 
@@ -71,13 +71,9 @@ export const ownFormat = (
     ...(fields?.overrides ?? []).filter((o) => names(o.match, to)).map((o) => o.set),
   ) as FieldProps;
 
-/** Whether the table's mappings, or another override's, apply to column `c` while it has none of its own. */
-export const mappedElsewhere = (vis: Vis, c: FieldInfo): boolean =>
-  mapsElsewhere(
-    vis,
-    (vis.fields?.overrides ?? []).filter((o) => !names(o.match, columnTarget(c))),
-    [c],
-  );
+/** The overrides of a table that aren't column `c`'s own. */
+export const othersOf = (fields: FieldConfig | undefined, c: FieldInfo): readonly FieldOverride[] =>
+  (fields?.overrides ?? []).filter((o) => !names(o.match, columnTarget(c)));
 
 /** The last card of `c` alone, the one its settings go to. */
 export const cardOf = (cards: readonly FieldCard[], c: FieldInfo): FieldCard | undefined =>

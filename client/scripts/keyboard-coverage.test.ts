@@ -174,9 +174,12 @@ describe('keyboard coverage over the parts (#130, IA-015, T05-002)', () => {
     expect(DRAIN_OWNED).toEqual({
       '[data-style-section]': 'K8',
       '[data-overrides-section]': 'K8',
+      '[data-mappings-section]': 'K8',
     });
     expect(drainElsewhere('K8')).toBeUndefined();
-    expect(drainElsewhere('K2')).toBe('[data-style-section], [data-overrides-section]');
+    expect(drainElsewhere('K2')).toBe(
+      '[data-style-section], [data-overrides-section], [data-mappings-section]',
+    );
     const owned = { '.a': 'K1', '.b': 'K2' } as const;
     expect(drainElsewhere('K1', owned)).toBe('.b');
     expect(drainElsewhere('K3', owned)).toBe('.a, .b');

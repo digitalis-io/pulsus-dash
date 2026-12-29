@@ -9,6 +9,7 @@
 import type {
   DataPanelSpec,
   FieldConfig,
+  FieldMapping,
   FieldMatcher,
   FieldOverride,
   FieldProps,
@@ -23,7 +24,6 @@ import { panelApplies } from '../vis/tileFields';
 import { fieldMessage } from './fieldMessages';
 import { FIELD_KIND_PROPS } from './fields';
 import { refusedValues } from './kindChange';
-import { isNewer } from './mappingRows';
 import { lineSides } from './panelFields';
 import { canonicalJson } from './spec';
 import { GROUP_KEYS, OWN_GROUPS, visErrors } from './styleEditor';
@@ -202,6 +202,14 @@ export function matcherOf(
     ? { by, pattern: normaliseName(prev.name).replace(/[\^$\\.*+?()[\]{}|]/g, '\\$&') }
     : { by };
 }
+
+const MATCH_KINDS: readonly string[] = ['value', 'range', 'text', 'regex'];
+const COLOUR_ROLES: readonly string[] = ['state', 'series'];
+
+/** Whether only a newer version knows what `m` takes or the sort of its colour. */
+export const isNewer = ({ match, colour }: FieldMapping): boolean =>
+  !MATCH_KINDS.includes(match.kind) ||
+  (colour !== undefined && !COLOUR_ROLES.includes(colour.role));
 
 /** The first message of `fields` under `vis`, by the board validator; null when it is valid. */
 function firstError(vis: Vis, fields: FieldConfig): string | null {
