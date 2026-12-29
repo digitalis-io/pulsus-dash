@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GridPos, PanelSpec } from '../api/types';
-import { applyOp, cellPx, firstFree, type LayoutOp } from './layout';
+import { applyOp, cellPx, firstFree, phoneLayout, type LayoutOp } from './layout';
 
 function panel(id: string, x: number, y: number, w: number, h: number): PanelSpec {
   return {
@@ -33,6 +33,28 @@ function step(
   if (!r.moved) expect(r.panels).toEqual(panels);
   return r;
 }
+
+describe('phoneLayout (#883)', () => {
+  it('one panel a row in reading order, each at a height that suits a phone', () => {
+    const stat = { ...panel('stat', 6, 0, 3, 2), vis: { kind: 'stat' as const } };
+    const panels = [
+      panel('low', 9, 0, 3, 2),
+      panel('tall', 0, 2, 12, 30),
+      stat,
+      panel('usual', 0, 0, 6, 6),
+    ];
+    const before = structuredClone(panels);
+    const shown = phoneLayout(panels);
+    expect(shown.map((p) => p.id)).toEqual(['usual', 'stat', 'low', 'tall']);
+    expect(grids(shown)).toEqual({
+      usual: '0,0,12,6',
+      stat: '0,6,12,2',
+      low: '0,8,12,5',
+      tall: '0,13,12,11',
+    });
+    expect(panels).toEqual(before);
+  });
+});
 
 describe('layout', () => {
   it('firstFree', () => {

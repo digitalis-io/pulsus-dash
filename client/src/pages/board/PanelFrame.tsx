@@ -144,6 +144,7 @@ import { nothingIn } from '../../logs/useKeptEmpty';
 import { patternsCompleteness, usePatternEntry, type PatternsState } from '../../logs/patternCache';
 import type { BoardFilter } from '../../state/boardParams';
 import { useFollowing } from '../../state/followWindow';
+import { usePhone } from '../../state/usePhone';
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import { useResolvedTheme } from '../../theme/useResolvedTheme';
@@ -1428,15 +1429,16 @@ export const PanelPreview = memo(function PanelPreview({
 
 /** The header; the drag handle in Edit mode (the board mode, not a prop: #111). */
 export function PanelHeader({ children }: { children: ReactNode }) {
-  const mode = useContext(BoardModeContext);
+  const phone = usePhone();
+  const drags = useContext(BoardModeContext) === 'edit' && !phone;
   return (
-    <div className={cx(styles['panelHeader'])} data-drag-handle={mode === 'edit' ? '' : undefined}>
+    <div className={cx(styles['panelHeader'])} data-drag-handle={drags ? '' : undefined}>
       {children}
     </div>
   );
 }
 
-/** Move or resize, in Edit mode only (the board mode, not a prop: #111). */
+/** Move or resize, in Edit mode only (the board mode, not a prop: #111); not on a phone, which shows no layout. */
 export function PanelLayoutTool({
   title,
   readOnly,
@@ -1447,7 +1449,8 @@ export function PanelLayoutTool({
   onKeyDown: NonNullable<ButtonProps['onKeyDown']>;
 }) {
   const mode = useContext(BoardModeContext);
-  if (mode !== 'edit') return null;
+  const phone = usePhone();
+  if (mode !== 'edit' || phone) return null;
   return (
     <Button
       variant="ghost"
