@@ -90,7 +90,10 @@ describe('unit:mapping-notes', () => {
     });
     // Between two that are taken.
     const list = [on('80 to 90', bad), on('>= 95', bad), on('>= 0', OK)];
-    expect(healthyOver(list, 2, t)).toEqual({ value: 92.5, state: 'failing' });
+    expect(healthyOver(list, 2, t)).toEqual({ value: 91, state: 'failing' });
+    // Near where the row ends, not at the far end of the numbers.
+    const below = { ...t, direction: 'below' as const };
+    expect(healthyOver([on('-1e15 to <5', OK)], 0, below)).toEqual({ value: 4, state: 'failing' });
   });
 
   it('a mean between two values', () => {

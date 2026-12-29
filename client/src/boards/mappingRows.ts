@@ -148,3 +148,7 @@ export function reconcileRows(
   const waits = last !== undefined && last.stored === null && last.when + last.show !== '';
   return withEmpty([...(list ?? []).map(newRow), ...(waits ? [last] : [])]);
 }
+
+/** Stub. */
+export const settleRows = (rows: readonly MappingRow[], holds: Holds): readonly MappingRow[] =>
+  withEmpty(rows, holds);

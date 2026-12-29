@@ -14,6 +14,7 @@ import {
   reconcileRows,
   rowIssue,
   rowsOf,
+  settleRows,
   withEmpty,
   type MappingRow,
 } from './mappingRows';
@@ -134,13 +135,14 @@ describe('unit:mapping-rows', () => {
     const typed = editRow(at(rows, 31), { when: '99' }, 'numbers');
     const full = withEmpty([copy, ...rows.slice(0, 31), typed]);
     expect(full).toHaveLength(33);
-    const filled = withEmpty(
+    const filled = settleRows(
       full.map((r) => (r.id === typed.id ? editRow(r, { show: 'x' }, 'numbers') : r)),
+      'numbers',
     );
     expect(listOf(filled)).toHaveLength(32);
     expect(at(filled, 32)).toMatchObject({ when: '99', show: 'x', stored: null });
     // Once there is room, it is a mapping.
-    const room = withEmpty(filled.slice(1));
+    const room = settleRows(filled.slice(1), 'numbers');
     expect(listOf(room).at(-1)).toEqual({ match: { kind: 'value', value: 99 }, text: 'x' });
   });
 
@@ -167,5 +169,46 @@ describe('unit:mapping-rows', () => {
     const typed = [at(rows, 0), editRow(at(rows, 1), { when: '7' }, 'numbers')];
     const next = reconcileRows(typed, [UP]);
     expect(next.map((r) => r.when)).toEqual(['1', '7']);
+  });
+
+  it.each([
+    ['abc', 'numbers'],
+    ['>= 500', 'texts'],
+  ] as const)(
+    '%s waits refused while the list changes from outside: it stays so',
+    (when, holds) => {
+      const rows = rowsOf([DOWN]);
+      const waits = editRow(at(rows, 1), { when, show: 'lost' }, holds);
+      expect(waits.stored).toBeNull();
+      const next = reconcileRows([at(rows, 0), waits], [UP]);
+      expect(at(next, 1)).toBe(waits);
+      expect(isDraftRow(at(next, 1), holds)).toBe(true);
+      expect(listOf(next)).toEqual([UP]);
+      // Nor by an edit of another row.
+      expect(listOf(settleRows(next, holds))).toEqual([UP]);
+    },
+  );
+
+  it('a valid row that waits at the limit isn’t stored by a list that gets shorter, but by the next edit', () => {
+    const many = Array.from({ length: 32 }, (_, i) => ({
+      ...UP,
+      match: { kind: 'value' as const, value: i },
+    }));
+    const waits = {
+      ...editRow(at(rowsOf([]), 0), { when: '99', show: 'x' }, 'numbers'),
+      stored: null,
+    };
+    const next = reconcileRows([...rowsOf(many), waits], many.slice(1));
+    expect(next.at(-1)).toBe(waits);
+    expect(isDraftRow(waits, 'numbers')).toBe(true);
+    expect(listOf(settleRows(next, 'numbers'))).toHaveLength(32);
+  });
+
+  it('a stored row whose new text is refused keeps it while another one changes', () => {
+    const rows = rowsOf([DOWN, UP]);
+    const bad = editRow(at(rows, 0), { when: '80%' }, 'numbers');
+    const next = reconcileRows([bad, ...rows.slice(1)], [DOWN, { ...UP, text: 'ON' }]);
+    expect(at(next, 0)).toBe(bad);
+    expect(at(next, 1).show).toBe('ON');
   });
 });

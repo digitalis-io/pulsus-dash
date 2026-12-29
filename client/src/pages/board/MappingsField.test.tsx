@@ -418,6 +418,26 @@ describe('what it says', () => {
     for (const el of screen.getAllByRole('textbox')) expect(el).toBeDisabled();
   });
 
+  it('a row that has become valid while it waits says so, and Enter stores it', async () => {
+    const full = values(32);
+    const m = mount(full.slice(1));
+    await waitFor(() => {
+      expect(m.rows()).toHaveLength(32);
+    });
+    await m.user.type(m.when(32), '99');
+    await act(m, 1, 'Duplicate');
+    await m.user.type(m.show(33), 'x');
+    m.outside(full.slice(2));
+    await waitFor(() => {
+      expect(m.rows()).toHaveLength(31);
+    });
+    expect(m.row(31)).toHaveTextContent('Not stored yet. Press Enter to store it.');
+    m.show(31).focus();
+    await m.user.keyboard('{Enter}');
+    expect(m.last()).toHaveLength(31);
+    expect(m.last()?.at(-1)?.text).toBe('x');
+  });
+
   it('a change from outside is taken over', async () => {
     const m = mount([UP]);
     m.outside([DOWN]);
