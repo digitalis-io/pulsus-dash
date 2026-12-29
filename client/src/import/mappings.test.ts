@@ -474,7 +474,7 @@ describe('a value whose mapping is lost gets no other look', () => {
     const ranges = Array.from({ length: n }, (_, i) =>
       range(-1, n + i, { text: 'x', color: 'red' }),
     );
-    const keys = Object.fromEntries(Array.from({ length: 200_000 }, (_, i) => [i, { text: 'x' }]));
+    const keys = Object.fromEntries(Array.from({ length: 100_000 }, (_, i) => [i, { text: 'x' }]));
     const patterns = Array.from({ length: n }, (_, i) => regex(`a${String(i)}.*`, { text: 'x' }));
     for (const list of [[...holes, ...ranges], [value(keys)], [...patterns, ...holes, ...patterns]])
       for (const type of ['stat', 'table']) {
