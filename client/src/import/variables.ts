@@ -12,7 +12,7 @@ import { flag, line, list, number, own, rec, text, type Rec } from './json';
 import { convertRefs, durationMs, oneForm, saidOf, type VarPlan } from './queries';
 import { MAX_QUERY_BYTES } from '../boards/spec';
 import type { SourceVariable } from './read';
-import { quoteBody, scan, type Ref } from './refs';
+import { quoteBody, scan } from './refs';
 import { scrubAll, scrubQuery } from './links';
 import { anchored, portable, quoteRegex, unwrap } from './regex';
 import { note, type Note, type NoteCode } from './report';
@@ -259,7 +259,7 @@ class Planner {
     ): void => {
       this.variables.push({ source: name, at, def, notes, uses, typed });
     };
-    const asText = (value: string | null, fixed: boolean, said?: string): void => {
+    const asText = (value: string | null, fixed: boolean, said?: string, box?: true): void => {
       this.plans.set(name, {
         as: 'text',
         name,
@@ -268,6 +268,7 @@ class Planner {
         bare: false,
         empty: false,
         fixed,
+        ...(box === undefined ? {} : { box }),
         ...(said === undefined ? {} : { said }),
       });
       done(null);
@@ -312,7 +313,7 @@ class Planner {
         const force = this.forced.get(name) ?? (this.inPattern.has(name) ? 'pattern' : 'plain');
         if ((force !== 'plain' && force !== 'pattern') || !holdsText(value)) {
           say('varText', { value });
-          asText(value, false);
+          asText(value, false, undefined, true);
           return;
         }
         const ours = this.name(name, notes, at);
@@ -855,13 +856,21 @@ interface Ways {
 const refreshOf = (raw: Rec): 'load' | 'timeChange' =>
   number(raw, 'refresh') === 2 ? 'timeChange' : 'load';
 
-/** The references of a variable's own query to `names`. */
-function ownRefs(raw: Rec, names: ReadonlySet<string>): readonly Ref[] {
+/** The references of a variable's own query to `names`, and whether one is a pattern there. */
+function ownRefs(
+  raw: Rec,
+  names: ReadonlySet<string>,
+): readonly { readonly name: string; readonly pattern: boolean }[] {
   if (text(raw, 'type') !== 'query') return [];
   const q = own(raw, 'query');
   const s =
     typeof q === 'string' ? q : [text(q, 'query'), text(q, 'stream'), text(q, 'label')].join(' ');
-  return scan(oneForm(s, (n) => names.has(n)).text, 'promql').refs.filter((r) => names.has(r.name));
+  const one = oneForm(s, (n) => names.has(n));
+  return scan(one.text, 'promql').refs.flatMap((r) =>
+    names.has(r.name)
+      ? [{ name: r.name, pattern: r.place === 're' && !one.escaped.has(r.from) }]
+      : [],
+  );
 }
 
 interface Ordered {
@@ -907,7 +916,7 @@ export function planVariables(
   const boxes = new Set(
     vs.filter((v) => text(v.raw, 'type') === 'textbox').map((v) => text(v.raw, 'name')),
   );
-  const inPattern = vs.flatMap((v) => ownRefs(v.raw, boxes)).filter((r) => r.place === 're');
+  const inPattern = vs.flatMap((v) => ownRefs(v.raw, boxes)).filter((r) => r.pattern);
   const p = new Planner(answers, forced, new Set(inPattern.map((r) => r.name)));
   for (const { v, name, cyclic } of inOrder(vs)) p.add(v, name, cyclic);
   return { plans: p.plans, variables: p.variables, questions: p.questions, sources: p.sources };

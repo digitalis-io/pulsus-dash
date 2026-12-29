@@ -104,10 +104,12 @@ it.each([
   ['a quantifier', re('$q+'), 'ab'],
   ['a quantifier after one character', re('$q*'), 'a'],
   ['a count', re('${q}{2}x'), 'ab'],
+  ['a quantifier after flags', re('$q(?i)?x'), 'ab'],
   ['a count with a range', re('${q}{1,}'), 'ab'],
   ['a count of its own', re('[a-z]{$q}'), '2'],
   ['a class that has a named one', re('[[:digit:]$q]'), 'a'],
   ['a class that opens with ]', re('[]$q]'), 'a'],
+  ['a brace beside it', re('\\{$q\\}'), 'a'],
   ['an escape', re('\\$q'), 'd'],
   ['an escape of a byte', re('\\x$q'), '41'],
   ['an escape of a class', re('\\p$q'), 'L'],
@@ -120,6 +122,7 @@ it.each([
   ['flags in the middle', re('x$q'), 'a(?i)b'],
   ['a count at its start', re('a$q'), '{2}'],
   ['the start of a count', re('$q}'), 'a{2'],
+  ['a brace that stays open', re('a{2}$q'), '{x'],
   ['the start of an escape', re('${q}1'), '\\x4'],
   ['alternatives after a class', re('x$q'), '[](]a|b'],
 ])('%s: written in, as the source does', async (_name, text, value) => {
@@ -136,7 +139,6 @@ it.each([
   ['^${q}$', 'a{2}b+'],
   ['[a-z]$q', '[|)]'],
   ['\\($q', 'a'],
-  ['a{2}$q', '{x'],
   ['\\x41$q', '1'],
   ['($q)*', 'ab'],
 ])('`%s` with %s stays', async (body, value) => {
@@ -190,6 +192,19 @@ it('a string in double quotes reads the escapes of the text too', async () => {
   expect([eq.def, eq.exact]).toEqual([null, false]);
   // Between backquotes it is itself.
   expect((await convert([re('$q')], box('\\\\d+'))).def).toMatchObject({ pattern: true });
+});
+
+it('after a backslash of the string’s own the text is written in as the source does', async () => {
+  const r = await convert([re('\\\\$q', '"')], box('\\\\d'));
+  expect([r.def, r.codes, r.exact, r.texts]).toEqual([
+    null,
+    ['varText'],
+    false,
+    [re('\\\\\\\\d', '"')],
+  ]);
+  const one = await convert([re('\\$q', '"')], box('\\d'));
+  expect([one.def, one.exact, one.texts]).toEqual([null, false, [re('\\\\d', '"')]]);
+  expect((await convert([re('\\$q', '"')], box('$q'))).exact).toBe(false);
 });
 
 it('alternatives alone in a pattern stay', async () => {

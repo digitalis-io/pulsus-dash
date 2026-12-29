@@ -472,15 +472,18 @@ function attempt(s: SourceBoard, answers: Answers, forced: Map<string, Force>): 
   const kept = plan.variables.filter((v) => used.has(v.source));
   // What a text box is follows from every use that the board has of it.
   const typed = [...items.flatMap((i) => i.panel.typed), ...kept.flatMap((v) => v.typed)];
-  const before = forced.size;
+  let again = false;
   for (const name of new Set(typed.map((u) => u.name))) {
     const v = plan.plans.get(name);
-    if (v?.typed === undefined || forced.has(name)) continue;
+    if (v?.typed === undefined) continue;
     const places = new Set(typed.filter((u) => u.name === name).map((u) => u.place));
     const kind = textKind(v.value ?? '', places);
-    if (kind !== v.typed) forced.set(name, kind);
+    // What stood beside it can be written in by now: then it goes too, and never the other way.
+    if (kind === v.typed || (forced.has(name) && kind !== 'text')) continue;
+    forced.set(name, kind);
+    again = true;
   }
-  if (forced.size > before) return null;
+  if (again) return null;
   if (kept.length > MAX_VARIABLES) {
     for (const v of kept.slice(MAX_VARIABLES)) forced.set(v.source, 'text');
     return null;
@@ -580,7 +583,7 @@ const NOISE = new Set(['minStepDropped']);
 export function convertBoard(s: SourceBoard, answers: Answers): readonly ConvertedBoard[] {
   const forced = new Map<string, Force>();
   let got = attempt(s, answers, forced);
-  for (let k = 0; got === null && k <= s.variables.length + 1; k++)
+  for (let k = 0; got === null && k <= 2 * s.variables.length + 1; k++)
     got = attempt(s, answers, forced);
   if (got === null) {
     // Every variable given up: nothing is left that the check could refuse in one.
