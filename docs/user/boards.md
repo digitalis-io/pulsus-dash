@@ -1458,6 +1458,39 @@ a colour is set aside and comes back if you change back before you save.
 
 A server that does not know colours yet refuses the save with "This server does not support a colour of its own yet".
 
+### Value mappings
+
+A value can show as words: `0` as **DOWN** in red, `1` as **UP** in green, everything from 90 % as **Overloaded**. **Line**, **Stat**, **Gauge**, **Bullet**,
+**Bar gauge**, **Bar chart**, **Pie** and **Table** panels can have such mappings, for all their values or, in an [override](#overrides-per-series), for some. The
+editor can't set them yet: they come with a board's JSON over the [boards API](../server/boards-api.md#value-mappings-v43). Under **Overrides** a
+card shows how many it has, and its cross takes them off.
+
+A mapping says when, and what then:
+
+- **When**: a number, or a range with one end or two. In a text column of a table also a text, an empty cell, or a pattern that fits the whole text. The first mapping that fits
+  counts.
+- **What**: a text, a state (OK, Watch, Degraded, Failing or Unknown) or one of five colours, or a text with one of them.
+
+**The number itself is compared, not what you read.** 0.99999 may read as `100 %` and is not `1`. A panel that shows a mean of zeros and ones has 0.5 at
+times: neither "up" nor "down", so the number shows. **No data is never matched**: it shows the text under **No value**, whatever the mappings say.
+
+**What wins over what:**
+
+| The mapping has | The value shows |
+|---|---|
+| a state | that state, also where the [thresholds](#thresholds) say another one, for better or worse |
+| one of the five colours | that colour, unless a threshold says Watch, Degraded or Failing: a problem is never hidden |
+| only a text | the text, in the state and colour that the number has without it |
+
+A mapped state counts as any other: in the panel's header, under **Worst first**, in **Show issues only**, and on the board's health. A panel of several tiles
+says OK only when every tile that has a value is OK.
+
+The text stands wherever the value does: on the tile, bar or slice, in the cell, the legend, the tooltip and the Inspector. The tooltip and the Inspector have the
+number beside it: `DOWN · 0`. Axes, targets and totals keep their numbers, and a line keeps its colour. A text too long for its place ends in "…"; its tooltip has it whole.
+Sorting and filtering go by the number. The table view and its CSV have the number under `value` and the words in a last column, `text`; a table exports its numbers.
+
+An alert knows nothing of mappings: its message says `0`, which is what its rule compares ([Alerting](alerting.md)).
+
 ### A unit or a range per tile
 
 On a **Gauge**, **Bullet** or **Bar gauge** panel a tile can have a **Unit**, a **Min** and a **Max** of its own: CPU in percent

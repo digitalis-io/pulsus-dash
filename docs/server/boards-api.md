@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v42
+## Board spec v43
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 42. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 43. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -80,7 +80,8 @@ variables](#board-variables-v9)); version 39, the tile-fields version (#565), ad
 `gauge`, `bullet`, `bargauge`, `barchart` and `pie` ([tiles, bars and slices](#tiles-bars-and-slices-v39)); version 40, the
 description version (#888), adds a panel's optional `description` ([below](#descriptions-v40)); version 41, the legend-table version (#888), adds a
 legend table's `placement` and `columns` and the `sort` of a table or a list ([legend tables](#legend-tables-v41)); version 42, the
-field-colour version (#888), adds a `colour` to the field configuration of a line, stat, bar gauge, bar chart and pie ([colours](#a-colour-of-its-own-v42)).
+field-colour version (#888), adds a `colour` to the field configuration of a line, stat, bar gauge, bar chart and pie ([colours](#a-colour-of-its-own-v42)); version 43, the
+field-mappings version (#423), adds value `mappings` to the field configuration of every kind that takes one ([value mappings](#value-mappings-v43)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -531,7 +532,7 @@ checked here by `portableRegexIssue`: the rules, then Go's `regexp.Compile("^(?:
 | `axisPlacement` unlisted | the member | `board.fields.axisPlacement.invalid` |
 | `axisPlacement`, `defaults.min` or `defaults.max` on a stat | the member | `board.json.unknownKey` |
 | `set.unit` | `…/set/unit…` | the `vis.unit` keys |
-| a key of a later part (`colour`, `mappings`, `links`, `hideFrom`, `thresholds`) | the key | `board.json.unknownKey` |
+| a key of a later part (`links`, `hideFrom`, `thresholds`) | the key | `board.json.unknownKey` |
 
 The defaults are checked first, then the override count, then each override's matcher and its
 properties in member order. A kind change in the client keeps `fields` between these kinds
@@ -633,6 +634,45 @@ theme, and a line in the colour of a failure would read as one (VL-002, VL-003).
 | another `mode` | `…/colour/mode` | `board.fields.colour.invalid` |
 | `fixed` without a `token` | `…/colour/token` | `board.json.required` |
 | a `token` that the kind doesn't take | `…/colour/token` | `board.fields.colour.invalid` |
+
+#### Value mappings (v43)
+
+A field may have `mappings` (#423, VIZ-141, T28-005): what its values show in place of the number, in which state or colour. Every kind that takes
+fields takes them, in `defaults` for all its fields and in an override's `set` for some.
+
+```json
+{ "kind": "stat", "fields": {
+  "defaults": { "noValue": "no data", "mappings": [
+    { "match": { "kind": "value", "value": 1 }, "text": "UP", "colour": { "role": "state", "state": "ok" } },
+    { "match": { "kind": "value", "value": 0 }, "text": "DOWN", "colour": { "role": "state", "state": "failing" } } ] },
+  "overrides": [ { "match": { "by": "name", "name": "queue" }, "set": { "mappings": [] } } ] } }
+```
+
+A list has at most 32. The first one that matches a value counts, whole. An override's list replaces the one before it whole, and `[]` means none for its fields; it is
+stored as written.
+
+| `match.kind` | Members | Takes |
+|---|---|---|
+| `value` | `value` | the number itself, not as it is rounded; in a text column of a table also a text that is that number (`200`, not `007`) |
+| `range` | one or both of `gt` or `gte`, and `lt` or `lte` | a number between them |
+| `text` | `text`, at most 256 characters | in a text column of a table that very text; `""` an empty cell |
+| `regex` | `pattern`, the [portable subset](../client/fields.md#the-portable-regex-subset) | in a text column of a table a whole text |
+
+Nothing matches a value that is missing, not a number or infinite: `noValue` is the text for it. `text` has 1 to 64 characters (code points) and isn't
+blank. `colour` is `{ "role": "state", "state": … }` with `ok`, `watch`, `degraded`, `failing` or `unknown`, or `{ "role": "series", "index": … }` with 0, 2, 3, 4 or
+6, the series colours that nobody reads as a warning, on every kind. A mapping has a text, a colour or both. A state goes before the one by
+`thresholds`; a series colour hides none that isn't OK. A line shows the texts alone, and a gauge and a bullet no series colour: there
+the colour is kept, not refused, so that a change of kind keeps the list.
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| more than 32 | `…/mappings` | `board.fields.mappings.count` |
+| another `kind`; its member missing, or one of another kind; a range without a bound, with two for one side, or whose low end isn't below its high end; a number over 1e15 in size; a pattern outside the subset; a text over 256 | `…/mappings/<i>/match` | `board.fields.mappings.invalid` |
+| a `text` that is empty, blank or over 64 | `…/mappings/<i>/text` | `board.fields.mappings.invalid` |
+| a `colour` with another role, state or index, or a member of the other role; neither a text nor a colour | `…/mappings/<i>/colour` | `board.fields.mappings.invalid` |
+
+Of each mapping the first fault is reported. A state timeline has [mappings of its own](#state-timeline-statetimeline-v18) in its `options`, with other members.
+An [alert](../user/alerting.md) has none of it: its rule compares the number, and its message has it.
 
 #### Descriptions (v40)
 
@@ -1241,7 +1281,8 @@ and on a log query, `v38-all-listed.json` with a custom and a query variable who
 list, beside one whose All is a pattern, `v39-tile-fields.json` with field settings on a gauge, a bullet, a
 bar gauge, a bar chart and a pie, `v40-description.json` with a description on a chart, on a text and, 2 000
 characters long, on a panel of a section, `v41-legend.json` with legend tables beside and below, a sorted list and a pie
-that has it all, and `v42-colour.json` with colours of a line's series, a stat's tiles, bars and slices), the option table `option-keys.json`, the unit ids
+that has it all, `v42-colour.json` with colours of a line's series, a stat's tiles, bars and slices, and `v43-mappings.json` with value mappings on every kind that
+takes them), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1268,24 +1309,24 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 42 is the current
-version; a version 1 to 41 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 42 decode unchanged; a one-query panel keeps its `query`). Every write stores version 42. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 43 is the current
+version; a version 1 to 42 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 43 decode unchanged; a one-query panel keeps its `query`). Every write stores version 43. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v41 row | Reads a v42 row | Writes |
+| Server | Reads a v1 to v42 row | Reads a v43 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 42 |
-| the previous release (v41), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 41 |
+| this release | unchanged | parsed | `schema_version` 43 |
+| the previous release (v42), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 42 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v42 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a field's `colour` sent to the previous release (`POST`, or `PUT` over a
-board it can read) is 400, `board.json.unknownKey` at `/panels/<i>/vis/fields/overrides/<n>/set/colour` (or `…/defaults/colour`), so nothing is written. The
-web client shows that refusal as "This server does not support a colour of its own yet" (`fieldColourUnsupported`), and the editor
-keeps the last good spec. The v41 → v40 upgrade behaved the same way for a legend's `columns` or `sort`, or a legend table's `placement`
+v43 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a field's `mappings` sent to the previous release (`POST`, or `PUT` over a
+board it can read) is 400, `board.json.unknownKey` at the `mappings`, so nothing is written, and the editor
+keeps the last good spec. The v42 → v41 upgrade behaved the same way for a field's `colour`, at `/panels/<i>/vis/fields/overrides/<n>/set/colour` (or `…/defaults/colour`). The
+web client shows that refusal as "This server does not support a colour of its own yet" (`fieldColourUnsupported`). The v41 → v40 upgrade behaved the same way for a legend's `columns` or `sort`, or a legend table's `placement`
 ("This server does not support this legend setting yet", `legendTableUnsupported`). The v40 → v39 upgrade behaved the same way for a panel's `description`, at
 `/panels/<i>/description` ("This server does not support panel descriptions yet", `descriptionUnsupported`). The v39 → v38 upgrade behaved the same way for `vis.fields` on a gauge, bullet, bar gauge, bar chart or
 pie, at `/panels/<i>/vis/fields` ("This server does not support field overrides yet", `fieldsUnsupported`). The v38 → v37 upgrade behaved the same way for a variable's `allMode`, at
@@ -1787,7 +1828,8 @@ version, SRF-017, #888; gates `unit:board-spec-all-listed`, `itest:board-spec-ol
 [05](../../designs/product/05-visualisation-catalogue.md); board spec v41 (the legend-table version, T22-019, §6.4.1, #888; gates
 `unit:board-spec-legend`, `itest:board-spec-old-binary`) in
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md); board spec v42 (the field-colour version, T28-004, §6, #888; gates
-`unit:board-spec-colour`, `itest:board-spec-old-binary`) in
+`unit:board-spec-colour`, `itest:board-spec-old-binary`) and v43 (the field-mappings version, T28-005, §6, #423; gates `unit:board-spec-mappings`,
+`itest:board-spec-old-binary`) in
 [T28](../../designs/technical/T28-field-configuration-and-import.md); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md); board spec v33 (the

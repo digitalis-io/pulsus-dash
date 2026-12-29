@@ -70,6 +70,7 @@ none.
 - `withFormats(model, vis, sources)` gives each column its `header` and its `format`
   (`{unit, decimals, noValue, date}`) from `vis.unit` and `vis.fields`. Only `fields` change: the rows, the
   ids and so the stored columns, sort, filters and links stay. A name that comes out empty leaves the built-in one.
+  With [value mappings](fields.md#value-mappings-v43) `states` change too, and `looks` and `texts` come.
 
 A unit is per second when **the column's own query** was rated (T22-017). The one `Value` column of several
 queries' rows is per second when any of them was. `displayText` writes the cell: `formatField` for a number, a
@@ -81,6 +82,13 @@ headers and keeps the labels under their own names, which its actions filter by.
 
 `boards/tableData.ts` builds the rows once for the panel's body and for the panel editor: a small cache by the
 first answer, keyed by what shapes the rows. A new name or format builds no rows again.
+
+**Value mappings (v43, #423).** `mapCells` (`columns.ts`) asks the mappings once for each number and once for each distinct text of a column
+(`vis/table/textMappings.ts`, whose patterns run in the linear VM), however many rows have it; a time column has none. The model then has the
+resulting `states`, `looks` (whose state or colour is a mapping's) and `texts` (of a string column, by dictionary code), and its coverage the worst of
+those states. The result is kept for a model while the mappings are the same, so a new name sends the worker nothing. In `cellContent` an `auto`
+cell shows a mapped state as `colorText` does, and a mapped series colour (`colourIndex`) as a swatch before its text; one that is only over a threshold stays plain. `Needs
+thresholds` goes when the column has a mapped colour.
 
 Read cells with `cellNumber`, `cellText` (raw text, as the filters read it), `cellState`,
 `rowWorst` and `fieldOf`. A string result gives no rows. With one ref, `joinBy` is ignored.
@@ -116,7 +124,7 @@ tableView(m, {sort, filters, issuesOnly, groupBy}): {order, total, shown, groups
 
 - The model's typed arrays are copied to the worker once per model. Each later query sends only
   the query. New names or formats over the same rows (`withFormats`) are the same model: they send, sort and
-  filter nothing.
+  filter nothing. Rows whose states a value mapping changes are another model, or "Show issues only" would go by the old ones.
 - The reply transfers `order`.
 - A newer run of the panel, an abort or `disposeTableView` rejects the pending run with an
   `AbortError`. Replies of an older run are dropped.

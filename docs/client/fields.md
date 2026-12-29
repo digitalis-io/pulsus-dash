@@ -5,8 +5,8 @@ of a stat, gauge or bullet, one bar of a bar gauge or bar chart, one slice of a 
 ([its columns](tables.md#the-columns-own-names-and-formats-v36)). The panel stores defaults for every field and an ordered list of overrides; each
 override selects fields with a matcher and sets their unit, decimals, min and max, no-value text,
 display name and (on a line) axis placement. This is the first part (F-1, issue #421) of
-[T28](../../designs/technical/T28-field-configuration-and-import.md); a [colour of its own](#a-colour-of-its-own-v42) came with v42; colours by value, mappings, the value
-matcher, hiding, links and import are later parts.
+[T28](../../designs/technical/T28-field-configuration-and-import.md); a [colour of its own](#a-colour-of-its-own-v42) came with v42, [value mappings](#value-mappings-v43) with v43; colours by value, the value
+matcher, hiding, links and the editor of mappings are later parts.
 
 | | |
 |---|---|
@@ -18,7 +18,8 @@ matcher, hiding, links and import are later parts.
 | Line plan | `client/src/boards/panelFields.ts` (`withFields`, `renamedInput`) |
 | Stat plan | `client/src/vis/stat.ts` (`statPlan` with `fields`) |
 | Tiles, bars and slices | `client/src/vis/tileFields.ts` (`markFields`, `ownScales`), used by `gauge.ts`, `bargauge.ts`, `barchart.ts` and `pie.ts` |
-| Regex matcher | `client/src/vis/regexVm.ts` (Pike VM), Go `regexp`, Rust `regex` |
+| Value mappings | `client/src/vis/mappings.ts` (`mappingOf`), `mappedLooks.ts` (`lookOf`, `hasStates`, `plainFormat`, `formatBoth`), `tileFields.ts` (`mappedMarks`), `table/textMappings.ts` |
+| Regex matcher | `client/src/vis/portableRegex.ts` (the rules), `client/src/vis/regexVm.ts` (Pike VM), Go `regexp`, Rust `regex` |
 | Engine mirror | `engine/crates/dash-fieldcfg` (`resolve_fields`, `format_field`) |
 | Seam | [ADR-0071](../../designs/adr/0071-field-formats-on-the-chart-seam.md): `fieldFormat`, `AxisSpec.unit`, `tileRange` |
 
@@ -43,6 +44,7 @@ matcher, hiding, links and import are later parts.
 
 - `defaults`: `decimals`, `min`, `max` (a line's only; the home of a stat, gauge, bullet and bar gauge is `options.min`/`max`) and
   `noValue`.
+- Both take [`mappings`](#value-mappings-v43), on every kind.
 - `overrides`: up to 32, each `{ match, set }`. `match.by` is `name`, `regex`, `type` or `query`,
   with exactly its member (`name`, `pattern`, `type`, `ref`). `set` holds 1 to 24 of `unit` (a
   `PanelUnit`, the `vis.unit` rules), `decimals`, `min`, `max`, `noValue`, `displayName` and, on a
@@ -67,6 +69,8 @@ other kind, a unit and limits on a bar chart or pie) and any override left empty
 | `stat`, `gauge`, `bullet`, `bargauge` | a tile or bar | `decimals`, `noValue` | `unit`, `decimals`, `noValue`, `displayName`, `min`, `max` |
 | `barchart`, `pie` | a bar or slice | `decimals`, `noValue` | `decimals`, `noValue`, `displayName` |
 | `table` | a column | `decimals`, `noValue` | `unit` (dates too), `decimals`, `noValue`, `displayName` |
+
+All of them take `mappings` in both, and [colours](#a-colour-of-its-own-v42) as that section says.
 
 These take none. They refuse `vis.fields` (`board.json.unknownKey`) and never ignore it, the editor has no Overrides section for
 them, and a change to one of them holds the settings ([below](#held-over-a-change-of-kind)):
@@ -174,6 +178,44 @@ arrow back (`rowColourKeys`). A save leaves it and its picker where they are. It
 name that the override is stored under: the shown name; where another series has that, the label text; else it says why there is none (too long for a
 matcher, or another query's series with the same labels). `formatCards` stores it, as it does a table column's settings, after any
 override that would win over it. The colours' names are in `i18n/colourNames.ts`.
+
+## Value mappings (v43)
+
+`mappings` in the defaults or an override says what a value shows (#423, T28-005; the stored form is in the [boards
+API](../server/boards-api.md#value-mappings-v43)). `resolveFields` gives a field the last matching override's list, else the defaults'.
+There are two halves, each in one place ([ADR-0096](../../designs/adr/0096-mapped-texts-in-the-format-looks-on-the-marks.md)).
+
+**The text is in the format.** `FieldFormat.mappings` rides on the seam with the unit and the decimals, and `formatField` returns the mapped text: every surface
+that writes a value of a field through it is right. Also:
+
+| Function | For |
+|---|---|
+| `plainFormat(f)` | a number that is none of the field's values: a target, a scale, the ends of a range |
+| `formatBoth(v, f, missing)` | the tooltip and the Inspector: `DOWN · 0` |
+| `mappedText(v, f)` | what treats a text otherwise than a number: a tile cuts it like a name and never splits a unit off it (`splitValue`), and `statDelta` gives no percentage between texts |
+
+**States and colours are on the marks.** Every plan of tiles, bars or slices calls `mappedMarks(marks, fields)`, in this order:
+
+1. `judgedOnly` takes the state from a mark that the panel's thresholds are not about;
+2. the chosen colours (`MarkFields.shown`), then `withDistinct`, which tells the others apart;
+3. **`mappedMarks`**: the state or the series colour of the mapping that takes the value, and `mapped: true`;
+4. the order by the worst and the cap, which so see the mapped states.
+
+A renderer that finds `mapped` asks no threshold about that mark: an LCD bar's lit segments all have its colour, and there is no "No thresholds" beside a mapped state.
+`glyphState` (`theme/stateColours.ts`) says which state is written as a glyph: any that isn't OK, and Unknown where a mapping says so.
+
+**A stat settles its colours in the drawing** (`withDistinctTiles`), from `colourIndex`. A mapped colour there would move the other tiles', so it is a member of its own,
+`StatTile.mappedColour`, which only the ground, the light and `drawnColours` read.
+
+What is easy to get wrong:
+
+- **Whether a panel has states isn't `thresholds !== null`.** Of a configuration ask `hasStates(vis)`; of what is drawn, its marks. `panelHealth` goes by the states that the tiles
+  show, and a grid is ok only if a tile has a value and every one with a value is ok.
+- **`looksOnly`**: a configuration of colours and mappings alone moves no axis and changes no unit. Its formats have the panel's unit and three digits.
+- **A refresh** doesn't count from one mapped value to another, and a number that counts through a mapped range is written as a number (`Canvas2DEngine`, `drawOne`).
+- **±∞, NaN and null** never match, so a row or tile without a value is never healthy.
+- **A line** has the texts and no colour. The engine in WebAssembly gets neither.
+- **A board of a newer version** ([`newer.ts`](boards.md)): an unknown colour is Unknown; a match that nobody knows ends the list, and nothing is judged then.
 
 ## Formats on every surface
 
