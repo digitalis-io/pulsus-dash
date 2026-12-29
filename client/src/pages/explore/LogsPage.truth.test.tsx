@@ -25,8 +25,8 @@ import {
   installLogsLayout,
   logField,
   page,
+  placesAnswer,
   rowsOf,
-  seriesAnswer,
   setDraft,
   textbox,
   volumeAnswer,
@@ -439,31 +439,170 @@ describe('unit:log-page truth: long names', () => {
 });
 
 describe('unit:log-page truth: the places of the start', () => {
-  it('get their errors and lines after their names, and none where they aren’t known', async () => {
-    const s = await open(undefined);
+  const NAMES = ['shop', 'busy', 'quiet', 'later'];
+  /** The start page with `NAMES`, once their counts are asked for. */
+  const start = async (abs?: string) => {
+    const s = await open(undefined, false, abs, NAMES);
     expect(await screen.findByRole('button', { name: 'shop' })).toBeInTheDocument();
+    await flush();
+    return s;
+  };
+  const place = (name: RegExp) => screen.getByRole('button', { name });
+
+  it('get their numbers after their names, by one read, and each without says why', async () => {
+    const s = await start();
+    expect(s.places).toHaveLength(1);
+    expect(s.logs).toHaveLength(0);
+    expect(s.places[0]?.req).toMatchObject({ label: 'app' });
+    await s.places[0]?.resolve(
+      placesAnswer(
+        { shop: [12_345, 16], busy: 'too_big', quiet: [0, 0], later: 'not_counted' },
+        false,
+      ),
+    );
+    expect(place(/^shop ?, 16 errors, 12.3k lines$/)).toHaveTextContent(/16.*12.3k$/);
+    expect(place(/^busy ?, too many log streams to be counted$/)).toHaveTextContent(/too many$/);
+    expect(place(/^quiet ?, no lines in this time$/)).toHaveTextContent(/0$/);
+    expect(place(/^later ?, not counted yet$/)).toHaveTextContent(/–$/);
+    expect(screen.getByText('Errors and lines in this time range')).toBeInTheDocument();
+    // In whole words for the eye too.
+    const said = async (name: RegExp, words: string) => {
+      fireEvent.focus(place(name));
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(words);
+      fireEvent.blur(place(name));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    };
+    vi.spyOn(Element.prototype, 'matches').mockReturnValue(true);
+    await said(/^shop/, '16 errors in 12,345 lines');
+    await said(/^busy/, 'Too many log streams to be counted');
+    await said(/^quiet/, 'No lines in this time range');
+    await said(/^later/, 'Not counted yet. It is when you come back or refresh.');
+    vi.restoreAllMocks();
+    fireEvent.pointerOver(place(/^busy/), { pointerType: 'mouse' });
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Too many');
+    fireEvent.pointerOut(place(/^busy/), { pointerType: 'mouse' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('the count is cancelled when a place is chosen', async () => {
+    const s = await start();
+    expect(s.places[0]?.signal?.aborted).toBe(false);
+    await press('shop');
+    expect(s.places[0]?.signal?.aborted).toBe(true);
+  });
+
+  it('a count that fails is said, and the places stay', async () => {
+    const s = await start();
+    await s.places[0]?.reject(new ApiError('unavailable', 'x'));
+    expect(screen.getByText('The lines couldn’t be counted.')).toBeInTheDocument();
+    expect(place(/^shop$/)).toBeEnabled();
+  });
+
+  it('aren’t counted over more than a day, and the page says so', async () => {
+    const s = await start('from=now-2d&to=now&refresh=off');
+    expect(s.places).toHaveLength(0);
+    expect(screen.getByText('Lines are counted for a day at most.')).toBeInTheDocument();
+  });
+
+  it('aren’t counted for a query that was refused: they would be other numbers', async () => {
+    const s = await open('{app=~".+"} |= "x"', false, undefined, NAMES);
     await waitFor(() => {
       expect(s.logs).toHaveLength(1);
     });
-    const answered = seriesAnswer([5, 1200, 34]);
-    const [frame] = answered.series;
-    if (frame === undefined) throw new Error('no series');
-    await s.logs[0]?.resolve({
-      ...answered,
-      series: [
-        { ...frame, labels: { app: 'shop', level: 'info' } },
-        { ...frame, labels: { app: 'shop', level: 'error' }, values: Float64Array.of(9, 0, 16) },
-      ],
-    });
-    expect(screen.getByRole('button', { name: /^shop ?, 16 errors, 1,250 lines$/ })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'a' })).toBeInTheDocument();
-    expect(screen.getByText('Errors and lines in this time range')).toBeInTheDocument();
-  });
-
-  it('aren’t counted over more than a day', async () => {
-    const s = await open(undefined, false, 'from=now-2d&to=now&refresh=off');
+    await s.logs[0]?.reject(new ApiError('tooBroad', 'resolved 100001 streams'));
     expect(await screen.findByRole('button', { name: 'shop' })).toBeInTheDocument();
     await flush();
-    expect(s.logs).toHaveLength(0);
+    expect(s.places).toHaveLength(0);
+    expect(screen.queryByText('Errors and lines in this time range')).toBeNull();
+  });
+});
+
+describe('unit:log-page truth: suggestions of values', () => {
+  const ASKED = '{app="a"} | json | status="200"';
+  const option = (name: RegExp) => screen.findByRole('option', { name });
+
+  it('their counts are of their own sample, not of the page’s', async () => {
+    const s = await open(ASKED);
+    type('status:');
+    await waitFor(() => {
+      expect(s.values.some((v) => v.req.field === 'status')).toBe(true);
+    });
+    const read = s.values.find((v) => v.req.field === 'status');
+    expect(read?.req.query).toBe('{app="a"} | json');
+    await read?.resolve(
+      values({ values: [{ value: '502', lines: 500 }], sample: sample(1000, 1_000_000) }),
+    );
+    // The page's sample has 5,000 lines in all: with that it would be 2,500.
+    expect(await option(/502/)).toHaveTextContent(/500k$/);
+  });
+
+  it('those of the query before aren’t offered as this one’s', async () => {
+    const s = await open(ASKED);
+    type('status:');
+    const reads = () => s.values.filter((v) => v.req.field === 'status');
+    await waitFor(() => {
+      expect(reads()).toHaveLength(1);
+    });
+    await reads()[0]?.resolve(values({ values: [{ value: '418', lines: 500 }] }));
+    expect(await option(/418/)).toBeInTheDocument();
+    await act(() =>
+      s.router.navigate(
+        `${s.router.state.location.pathname}${s.router.state.location.search}`.replace(
+          /q=[^&]*/,
+          `q=${encodeURIComponent('{app="a"} |= "z" | json | status="200"')}`,
+        ),
+      ),
+    );
+    await answer(s);
+    type('status:');
+    await waitFor(() => {
+      expect(reads()).toHaveLength(2);
+    });
+    expect(screen.queryByRole('option', { name: /418/ })).toBeNull();
+    await reads()[1]?.resolve(values({ values: [{ value: '404', lines: 5 }] }));
+    expect(await option(/404/)).toBeInTheDocument();
+  });
+});
+
+describe('unit:log-page truth: the text and the query are one', () => {
+  it('the running query put into the box takes the place of what was typed', async () => {
+    const s = await open(Q);
+    setDraft('{app="a"} |= "typed"');
+    type(Q);
+    await enter();
+    expect(queryOf(s)).toBe(Q);
+    expect(textbox()).toHaveValue(Q);
+    type('b');
+    await enter();
+    expect(queryOf(s)).toBe('{app="a"} |= "b"');
+  });
+
+  it('Undo has no queries of the tenant before', async () => {
+    const s = await open(Q);
+    type('b');
+    await enter();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    const to = (tenant: string, q: string) =>
+      act(() =>
+        s.router.navigate(
+          `/t/${tenant}/query/logql${s.router.state.location.search}`.replace(
+            /q=[^&]*/,
+            `q=${encodeURIComponent(q)}`,
+          ),
+        ),
+      );
+    await to('other', '{app="o"}');
+    await flush();
+    expect(textbox()).toHaveValue('{app="o"}');
+    expect(chips()).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    await undoKey();
+    expect(queryOf(s)).toBe('{app="o"}');
+    // A step here is one again.
+    type('c');
+    await enter();
+    expect(queryOf(s)).toBe('{app="o"} |= "c"');
+    await undoKey();
+    expect(queryOf(s)).toBe('{app="o"}');
   });
 });

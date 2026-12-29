@@ -59,6 +59,7 @@ interface HostProps {
   readonly api?: Pick<Api, 'queryPatterns'> | undefined;
   readonly mode?: LogMode;
   readonly baseline?: PatternBaseline;
+  readonly compact?: boolean;
   readonly streamRef?: Ref<LogStreamHandle>;
 }
 
@@ -76,6 +77,7 @@ function Host(p: HostProps) {
         onDirectionChange={vi.fn()}
         onRerun={vi.fn()}
         mode={mode}
+        compact={p.compact === true}
         onModeChange={setMode}
         patternBaseline={baseline}
         onPatternBaselineChange={setBaseline}
@@ -140,6 +142,23 @@ describe('unit:log-patterns-view (LogStream)', () => {
     expect(screen.getByRole('button', { name: /Baseline/ })).toHaveTextContent('7 days earlier');
     expect(screen.getByRole('button', { name: /Sort/ })).toHaveTextContent('Care');
     expect(lists()).toHaveAttribute('inert');
+  });
+
+  it('on a phone Baseline and Sort are in the Display menu, beside Show', async () => {
+    const api = scriptedPatternsApi();
+    const a = await mount({ api, mode: 'patterns', compact: true });
+    expect(screen.queryByRole('button', { name: /Baseline|Sort/ })).toBeNull();
+    await a.user.click(screen.getByRole('button', { name: 'Display' }));
+    expect(screen.getByRole('menuitemradio', { name: '7 days earlier' })).toBeChecked();
+    expect(screen.getByRole('menuitemradio', { name: 'Care' })).toBeChecked();
+    await a.user.click(screen.getByRole('menuitemradio', { name: 'Previous window' }));
+    await waitFor(() => {
+      expect(api.calls.at(-1)?.req.baseline).toBe('prev');
+    });
+    await a.user.click(screen.getByRole('button', { name: 'Display' }));
+    await a.user.click(screen.getByRole('menuitemradio', { name: 'A–Z' }));
+    await a.user.click(screen.getByRole('button', { name: 'Display' }));
+    expect(screen.getByRole('menuitemradio', { name: 'A–Z' })).toBeChecked();
   });
 
   it('one call per pager and baseline', async () => {

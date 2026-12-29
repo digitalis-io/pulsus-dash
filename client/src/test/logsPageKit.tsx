@@ -16,6 +16,9 @@ import type {
   LogFieldsResult,
   LogFieldValuesRequest,
   LogFieldValuesResult,
+  LogPlace,
+  LogPlacesRequest,
+  LogPlacesResult,
 } from '../api/logFields';
 import type { LogsRequest, VolumeRequest } from '../api/types';
 import type { Completeness, LogsResult, VolumeResult } from '../data/decode';
@@ -60,6 +63,7 @@ export interface ScriptedLogsPageApi {
   readonly volume: Deferred<VolumeRequest, VolumeResult>[];
   readonly fields: Deferred<LogFieldsRequest, LogFieldsResult>[];
   readonly values: Deferred<LogFieldValuesRequest, LogFieldValuesResult>[];
+  readonly places: Deferred<LogPlacesRequest, LogPlacesResult>[];
 }
 
 function deferredCall<R, T>(
@@ -114,12 +118,14 @@ export function scriptedLogsPageApi(): ScriptedLogsPageApi {
   api.queryVolume = (tenant, req, signal) => deferredCall(volume, tenant, req, signal);
   const fields: Deferred<LogFieldsRequest, LogFieldsResult>[] = [];
   const values: Deferred<LogFieldValuesRequest, LogFieldValuesResult>[] = [];
+  const places: Deferred<LogPlacesRequest, LogPlacesResult>[] = [];
   const routes: LogFieldsApi = {
     fields: (tenant, req, signal) => deferredCall(fields, tenant, req, signal),
     values: (tenant, req, signal) => deferredCall(values, tenant, req, signal),
+    places: (tenant, req, signal) => deferredCall(places, tenant, req, signal),
   };
   api.logFields = () => Promise.resolve(routes);
-  return { api, logs, volume, fields, values };
+  return { api, logs, volume, fields, values, places };
 }
 
 /** Installs the log stream's jsdom layout (`fakeLayout`); returns the restore function. */
@@ -297,6 +303,20 @@ export function listItems(): HTMLElement[] {
 
 export function alertText(): string | null {
   return screen.queryByRole('alert')?.textContent ?? null;
+}
+
+/** An answer to the count of places: `[lines, errors]`, or why there are none. */
+export function placesAnswer(
+  o: Readonly<Record<string, readonly [number, number] | 'too_big' | 'not_counted'>>,
+  complete = true,
+): LogPlacesResult {
+  const places = Object.entries(o).map(([name, n]): [string, LogPlace] => [
+    name,
+    typeof n === 'string'
+      ? { name, state: n }
+      : { name, state: 'counted', lines: n[0], errors: n[1] },
+  ]);
+  return { places: new Map(places), complete };
 }
 
 /** A field with `values` as `[value, lines]`. */

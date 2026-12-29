@@ -16,11 +16,16 @@ import {
 export type Opened = Awaited<ReturnType<typeof open>>;
 
 /** The page with a scripted API; `answered` with lines, volume and fields. */
-export async function open(q: string | undefined, answered = true, abs?: string) {
+export async function open(
+  q: string | undefined,
+  answered = true,
+  abs?: string,
+  places: readonly string[] = ['a', 'shop'],
+) {
   const s = scriptedLogsPageApi();
   s.api.logLabels = () => Promise.resolve({ values: ['app', 'pod', 'level'] } as never);
   s.api.logLabelValues = (_t, name) =>
-    Promise.resolve({ values: name === 'app' ? ['a', 'shop'] : [] } as never);
+    Promise.resolve({ values: name === 'app' ? places : [] } as never);
   const r = openLogs(logsUrl(q, '', 'demo', abs), { api: s.api });
   await ready();
   const all = { ...s, ...r };

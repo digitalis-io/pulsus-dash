@@ -104,6 +104,34 @@ describe('unit:log-fields-page requests', () => {
     });
   });
 
+  it('asks for the lines and errors of places', async () => {
+    const places = [
+      { name: 'a', state: 'counted', lines: 10, errors: 3 },
+      { name: 'b', state: 'too_big' },
+      { name: 'c', state: 'not_counted' },
+    ];
+    const a = api(200, { from: 1, to: 2, as_of: 3, places, complete: false, more: true });
+    const { label, ...req } = { ...REQ, label: 'app' };
+    const r = await (
+      await a.fields
+    ).places('demo', { label, fromMs: req.fromMs, toMs: req.toMs, filters: req.filters });
+    expect(r).toEqual({ places: new Map(places.map((p) => [p.name, p])), complete: false });
+    const url = new URL(a.requests[0]?.url ?? '');
+    expect(url.pathname + url.search).toBe('/api/dash/v1/query/logql/places?tenant=demo');
+    expect(await a.requests[0]?.json()).toEqual({
+      label: 'app',
+      from: 1,
+      to: 2,
+      filters: [{ name: 'env', value: 'prod' }],
+    });
+    for (const p of [{ name: 'a' }, { name: 'a', state: 'counted' }, { state: 'too_big' }, 5]) {
+      const bad = api(200, { places: [p], complete: true });
+      await expect(
+        (await bad.fields).places('demo', { label: 'app', fromMs: 1, toMs: 2 }),
+      ).rejects.toMatchObject({ kind: 'badResponse' });
+    }
+  });
+
   it('refuses an answer that is none, and passes on what the server says', async () => {
     for (const body of [{}, { sample: SAMPLE, fields: [{ ...STATUS, lines: 'x' }] }, [], 5]) {
       const a = api(200, body);
