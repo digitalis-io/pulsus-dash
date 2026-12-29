@@ -538,11 +538,10 @@ describe('unit:import-colours', () => {
   const uncertain = (notes: readonly Note[]): boolean =>
     notes.some((n) => n.level === 'approximated' && /mappings|overrideValues/.test(n.code));
 
-  it('a mapping with a colour: no colour of its own under it, on every kind', async () => {
+  it('a mapping with a colour that is lost: no colour of its own under it, on every kind', async () => {
     const maps = [
-      DOWN('0', 'red'),
-      { type: 'range', options: { from: 0, to: 1, result: { text: 'x', color: 'red' } } },
-      { type: 'regex', options: { pattern: 'x', result: { color: 'red' } } },
+      DOWN(String(1e21), 'red'),
+      { type: 'range', options: { from: 1e16, to: 1e17, result: { text: 'x', color: 'red' } } },
       { type: 'special', options: { match: 'nan', result: { color: 'red' } } },
     ];
     for (const type of KINDS)
@@ -665,8 +664,8 @@ describe('unit:import-colours', () => {
         },
       };
       const x = await stat('blue', two);
-      expect(x.vis.fields).toBeUndefined();
-      expect(codes(x)).toContain('fixedColour');
+      expect(x.vis.fields?.defaults?.colour).toBeUndefined();
+      expect(codes(x)).toEqual(['thresholdsMapped']);
       const gauge = await made({ type: 'gauge', fieldConfig: { defaults: step('blue') } });
       expect(gauge.vis.fields).toBeUndefined();
       expect(codes(gauge)).toContain('fixedColour');
@@ -674,11 +673,12 @@ describe('unit:import-colours', () => {
 
     it('no colour where an override or a mapping brings one', async () => {
       const red = { id: 'thresholds', value: RED };
+      const LOST = { type: 'special', options: { match: 'nan', result: { color: 'red' } } };
       const cases: [string, object][] = [
-        ['a mapped red', { mappings: [DOWN('0', 'red')] }],
+        ['a mapped red that is lost', { mappings: [LOST] }],
         [
-          'a mapped red of one',
-          { overrides: [byName('a', { id: 'mappings', value: [DOWN('0', 'red')] })] },
+          'a mapped red of one, lost',
+          { overrides: [byName('a', { id: 'mappings', value: [LOST] })] },
         ],
         ['steps of its own', { overrides: [byName('a', red)] }],
         ['back on thresholds', { overrides: [byName('a', back, red)] }],
@@ -699,6 +699,11 @@ describe('unit:import-colours', () => {
           expect(x.vis.options?.colourMode, `${color}, ${name}`).not.toBe('none');
           expect(codes(x), `${color}, ${name}`).toContain('fixedColour');
         }
+      // One that has a place shows over it, and over figures in the text's colour.
+      const mapped = await stat('blue', { mappings: [DOWN('0', 'red')] });
+      expect(colour(mapped)).toBe('series-1');
+      const white = await stat('white', { mappings: [DOWN('0', 'red')] });
+      expect(white.vis.options?.colourMode).not.toBe('none');
       // Another colour of one series goes over the panel's.
       const own1 = await stat('blue', { overrides: [byName('a', fixed('green'))] });
       expect(own1.vis.fields).toEqual({

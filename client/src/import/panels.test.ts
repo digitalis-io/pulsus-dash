@@ -1,5 +1,6 @@
 /** Panels (#888 M2, M5; VIZ-060, VIZ-062), and the leading rule: never exact when something may differ. */
 import { describe, expect, it } from 'vitest';
+import type { DataPanelSpec } from '../api/types';
 import { checkBoardSpec } from '../boards/spec';
 import { convertBoard, type Answers } from './convert';
 import { readSource } from './read';
@@ -133,15 +134,15 @@ describe('never exact when unsure', () => {
     [
       'colours without a state',
       'thresholdColours',
-      panel('stat', x, steps([null, 'blue'], [5, 'red'])),
+      panel('gauge', x, steps([null, 'blue'], [5, 'red'])),
     ],
     ['always red', 'thresholdsConstant', panel('stat', x, steps([null, 'red']))],
     [
       'up and down',
       'thresholdsDropped',
-      panel('stat', x, steps([null, 'green'], [1, 'red'], [2, 'green'])),
+      panel('gauge', x, steps([null, 'green'], [1, 'red'], [2, 'green'])),
     ],
-    ['an edge of 0', 'thresholdZero', panel('stat', x, steps([null, 'red'], [0, 'green']))],
+    ['an edge of 0', 'thresholdZero', panel('gauge', x, steps([null, 'red'], [0, 'green']))],
     [
       'a falling band',
       'thresholdBand',
@@ -175,7 +176,7 @@ describe('never exact when unsure', () => {
       panel('gauge', x, {
         fieldConfig: {
           defaults: {
-            mappings: [{ type: 'value', options: { 1: { text: 'up' } } }],
+            mappings: [{ type: 'special', options: { match: 'nan', result: { text: 'none' } } }],
             thresholds: steps([null, 'green']).fieldConfig.defaults.thresholds,
           },
         },
@@ -609,7 +610,10 @@ it('old kinds: a label shown as a value, a limit that is no number, texts of a t
       ],
     }),
   );
-  expect(codes(table.report)).toEqual(['mappings', 'columnOption', 'columnOption']);
+  expect(codes(table.report)).toEqual(['columnOption', 'columnOption']);
+  expect((table.spec.panels[0] as DataPanelSpec).vis.fields?.overrides?.[0]?.set.mappings).toEqual([
+    { match: { kind: 'value', value: 1 }, text: 'up' },
+  ]);
 });
 
 // #565 part C (board spec v39): what the settings of single tiles and bars become, end to end.
