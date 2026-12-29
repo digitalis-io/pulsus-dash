@@ -16,6 +16,7 @@ import type {
 } from '../api/types';
 import { AXIS_LABEL_MAX, AXIS_LIMIT } from '../boards/axes';
 import {
+  colourModes,
   FIELD_KIND_PROPS,
   MAX_FIELD_NAME,
   MAX_FIELD_OVERRIDES,
@@ -27,6 +28,7 @@ import {
   cutOverrides,
   apartColours,
   fixedColourOf,
+  isScheme,
   joinColours,
   mayMeet,
   surelyCovers,
@@ -180,6 +182,11 @@ function propsOf(
         break;
       case 'color': {
         colour = v;
+        if (isScheme(v) && colourModes(kind).includes('value')) {
+          set.colour = { mode: 'value' };
+          source = text(v, 'mode');
+          break;
+        }
         const named = fixedColourOf(v);
         const got = named === null || !takes.includes('colour') ? null : ownColour(named, kind);
         if (named === null || got === null) break;
@@ -417,6 +424,8 @@ function importOverrides(
     );
     const match = matcherOf(own(o, 'matcher'), refOf);
     if (match === 'elsewhere') continue;
+    // By value of nobody knows which bars: as on a kind without it.
+    if (match === null && set.colour?.mode === 'value') delete set.colour;
     // A colour that means trouble; `unknown`: of the fields with some values, as thresholds are.
     const named = fixedColourOf(colour);
     const bad = named !== null && nearColour(named) !== 'none' && colourState(named).state !== 'ok';
@@ -442,8 +451,7 @@ function importOverrides(
       if (match !== null) states = states.filter((x) => JSON.stringify(x) !== same);
       if (set.colour === undefined && !said) {
         const judged = backOnStates(props, colour, d, kind);
-        if (judged || bad || text(colour, 'mode').startsWith('continuous-'))
-          clear((of) => mayMeet(match, of));
+        if (judged || bad || isScheme(colour)) clear((of) => mayMeet(match, of));
         else if (match !== null) clear((of) => surelyCovers(match, of));
         if (judged) states.push(match);
         else if (!unknown) look.push('color');
@@ -705,23 +713,28 @@ export function importFieldConfig(
       const props = list(o, 'properties');
       return props.some((p) => text(p, 'id') === 'color') || mapsColour(mappingsIn(props) ?? []);
     });
+  const byValue = isScheme(own(d, 'color'));
   const one =
-    fixed === null || mixed || kindTakes?.set.includes('colour') !== true
-      ? null
-      : ownColour(fixed, kind);
+    byValue &&
+    kindTakes?.defaults.includes('colour') === true &&
+    colourModes(kind).includes('value')
+      ? ({ mode: 'value' } as const)
+      : fixed === null || mixed || kindTakes?.set.includes('colour') !== true
+        ? null
+        : ownColour(fixed, kind);
   const got = importOverrides(
     takes ? xs : [],
     kind,
     d,
     refOf,
     at,
-    one === null || fixed === null ? null : { match: NUMBERS, set: { colour: one }, source: fixed },
+    one === null ? null : { match: NUMBERS, set: { colour: one }, source: fixed ?? mode },
     colouring,
     common,
     some && !rows ? (mapped.noValue ?? '') : '',
   );
   // One line of series has one kind of name; a tile's can be shorter than its labels.
-  // A stat's one colour is a default, and takes no room.
+  // A stat's one colour, and a bar gauge's, is a default, and takes no room.
   const free = got.all && kindTakes?.defaults.includes('colour') === true;
   const head = (rows ? [] : first).map((override) => ({ override, colours: 0, painted: [] }));
   const fitted = (reads: readonly Read[]): ReturnType<typeof cutOverrides> => {
@@ -740,8 +753,7 @@ export function importFieldConfig(
     if (shared.cut < cut.cut) cut = shared;
   }
   const allStay = got.all && cut.first;
-  const byValue = mode.startsWith('continuous-');
-  if (byValue) say('colourByValue', { mode });
+  if (byValue && !allStay) say('colourByValue', { mode });
   else if (allStay) {
     // There every series has a shade of its own.
     if (mode === 'shades') say('lineOption', { what: `color ${mode} ${fixed ?? ''}` });
@@ -854,6 +866,14 @@ export function importFieldConfig(
       alike = sharedColours([...painted, ...maps.colours]);
     }
   }
+  const scaled = ({ colour }: Pick<FieldProps, 'colour'>): boolean => colour?.mode === 'value';
+  if (scaled(defaults) || overrides.some((o) => scaled(o.set)))
+    say('colourScale', {
+      mode: [...new Set(got.reads.flatMap((r) => (scaled(r.set) ? [r.source ?? ''] : [])))].join(
+        ', ',
+      ),
+    });
+  if (byValue && allStay && !scaled(defaults)) say('colourByValue', { mode });
   if (leftOut.length > 0) say('mappings', lostArgs(leftOut));
   if (!takes && !table) {
     for (const o of xs) {

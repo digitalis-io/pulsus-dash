@@ -70,6 +70,9 @@ pub struct ResolvedField {
     /// 0..7: a colour of its own (board spec v42, T28-004).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour: Option<u8>,
+    /// Its colour is its value's on its scale, in place of one of its own (board spec v45, T28-004).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_value: bool,
     /// What its values show (board spec v43, T28-005): the last override's list, else the defaults'.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mappings: Vec<FieldMapping>,
@@ -628,10 +631,16 @@ fn colour_index(c: &Value) -> Option<u8> {
     u8::try_from(at).ok()
 }
 
+/// Whether a stored colour is its value's on its scale (T28-004).
+fn by_value(c: &Value) -> bool {
+    c["mode"].as_str() == Some("value")
+}
+
 /// Every field's resolved properties (TS `resolveFields`, T28-001): see the crate comment. `vis`
 /// is the panel's `vis` JSON, `kind` `line`, `stat` or `table`.
 pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<ResolvedField> {
     let line = kind == "line";
+    let bargauge = vis["kind"] == "bargauge";
     let cfg = &vis["fields"];
     let d = &cfg["defaults"];
     let overrides: Vec<(&Value, Matcher)> = cfg["overrides"]
@@ -664,11 +673,12 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 placement_set: false,
                 matched_by: Vec::new(),
                 style: None,
-                colour: if kind == "stat" {
+                colour: if kind == "stat" || bargauge {
                     colour_index(&d["colour"])
                 } else {
                     None
                 },
+                by_value: bargauge && by_value(&d["colour"]),
                 mappings: {
                     let all = mapping_list(&d["mappings"]).unwrap_or_default();
                     if f.field_type == "string" {
@@ -710,6 +720,10 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 }
                 if let Some(c) = colour_index(&set["colour"]) {
                     r.colour = Some(c);
+                    r.by_value = false;
+                } else if by_value(&set["colour"]) {
+                    r.colour = None;
+                    r.by_value = true;
                 }
                 if let Some(list) = mapping_list(&set["mappings"]) {
                     r.mappings = list;

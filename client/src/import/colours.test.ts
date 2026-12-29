@@ -841,7 +841,7 @@ describe('unit:import-colours', () => {
       // No other kind has it.
       for (const type of ['stat', 'gauge', 'barchart', 'piechart', 'timeseries']) {
         const x = await made({ type, fieldConfig: { defaults: { color: SCALE } } });
-        expect(JSON.stringify(x.vis), type).not.toContain('"value"');
+        expect(JSON.stringify(x.vis), type).not.toContain('"mode":"value"');
         expect(args(x.notes, 'colourByValue'), type).toEqual(SCALE);
       }
     });

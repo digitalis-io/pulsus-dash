@@ -6,7 +6,7 @@
  * colour is never the only channel: the level and state chips keep their glyph and name.
  */
 import type { LogLevel } from '../data/logFrame';
-import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
+import { rampedBar, seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import type { State } from '../theme/stateColours';
 import type { InspectOrigin, InspectorTarget } from './types';
 
@@ -53,9 +53,9 @@ export function accentOf(
       // Drawn in its state's colour when it has one, else its series colour, or the one its pie gave
       // it (T22-004).
       const m = target.target.mark;
-      return m.state !== null
-        ? { kind: 'state', state: m.state }
-        : series(m.key, m.labels, m.colourIndex);
+      if (m.state !== null) return { kind: 'state', state: m.state };
+      // A bar by its value has no colour that says which it is (T28-004).
+      return rampedBar(m) ? NO_ACCENT : series(m.key, m.labels, m.colourIndex);
     }
     case 'stateRun': {
       const s = target.target.selected.state ?? target.target.run.state;

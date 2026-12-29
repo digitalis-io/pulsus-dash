@@ -1,6 +1,7 @@
 /* A row of the eight series colours (#888 D4): 24 px swatches with 4 px corners, a hair of light on their upper edge
    as on the kit's raised parts; the chosen one stands in a ring of the text's colour and has a tick. Four in a
-   line where eight have no room. Theme tokens only. */
+   line where eight have no room. A bar gauge has By value ahead of them (#422), the value ramp with its name, in a line
+   of its own where nine have no room. Theme tokens only. */
 .root {
   container-type: inline-size;
   display: flex;
@@ -33,6 +34,40 @@
 
 .field {
   display: grid;
+}
+
+.scale {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.scale .swatch {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: auto;
+  padding: 0 var(--space-2) 0 var(--space-1);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+/* The one ramp of every scale by value, low to high (T30-002). */
+.ramp {
+  display: grid;
+  place-items: center;
+  width: var(--space-8);
+  height: var(--space-4);
+  border-radius: var(--radius-xs);
+  background: linear-gradient(
+    to right in oklab,
+    var(--value-ramp-1),
+    var(--value-ramp-2),
+    var(--value-ramp-3),
+    var(--value-ramp-4),
+    var(--value-ramp-5)
+  );
 }
 
 .swatch {
@@ -112,6 +147,16 @@
   font-size: var(--font-size-xs);
 }
 
+@container (min-width: 360px) {
+  .row[data-by-value] {
+    grid-template-columns: max-content repeat(8, var(--size-target-min));
+  }
+
+  .scale {
+    grid-column: auto;
+  }
+}
+
 @container (max-width: 248px) {
   .row {
     grid-template-columns: repeat(4, var(--size-target-min));
@@ -120,9 +165,15 @@
 
 /* The colours are what is chosen here. */
 @media (forced-colors: active) {
-  .swatch {
+  .swatch,
+  .ramp {
     forced-color-adjust: none;
     border: var(--border-hairline) solid CanvasText;
+  }
+
+  .scale .swatch {
+    background: Canvas;
+    color: CanvasText;
   }
 
   .swatch[data-selected] {

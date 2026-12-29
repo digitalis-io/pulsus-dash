@@ -545,7 +545,7 @@ describe('Overrides section (#565)', () => {
     await m.user.click(within(m.card(1)).getByRole('radio', { name: 'By value' }));
     expect(m.last()?.overrides?.[0]?.set).toEqual({ colour: { mode: 'value' } });
     // A card whose fields are by value has no dot of a series' colour.
-    expect(m.card(1).querySelector('[data-dot]')).toBeNull();
+    expect(m.card(1)).not.toHaveAttribute('data-hue');
     await m.user.click(within(all).getByRole('button', { name: 'Remove Colour' }));
     expect(m.last()).not.toHaveProperty('defaults');
     cleanup();

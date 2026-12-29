@@ -94,6 +94,10 @@ export function nearColour(colour: string): NearColour {
   return COLOUR_TOKENS[far.indexOf(Math.min(...far))] ?? null;
 }
 
+/** Whether the source draws `colour` by value; its schemes are all one ramp here, on a bar gauge (T30-002). */
+export const isScheme = (colour: unknown): boolean =>
+  text(colour, 'mode').startsWith('continuous-');
+
 /** The text of a fixed colour: of a property's value, an old file's bare one too; null for a scheme. */
 export function fixedColourOf(v: unknown): string | null {
   if (typeof v === 'string') return v;
@@ -112,7 +116,7 @@ export function ownColour(colour: string, kind: DataVisKind): FieldColour | null
 export interface Read {
   readonly match: FieldMatcher;
   set: FieldProps;
-  /** The colour of the source that `set.colour` is of. */
+  /** The colour, or the scheme, of the source that `set.colour` is of. */
   readonly source?: string | undefined;
 }
 
@@ -316,10 +320,11 @@ export function joinColours(reads: readonly Read[], join: boolean): Joined[] {
   const close = (): void => {
     const all = [...run];
     run = new Map();
-    for (const token of new Set(all.map(([, r]) => r.set.colour?.token))) {
-      if (token === undefined) continue;
+    // By value is a colour like another one.
+    const idOf = (r: Read): string | undefined => r.set.colour?.token ?? r.set.colour?.mode;
+    for (const id of new Set(all.map(([, r]) => idOf(r)))) {
       const groups: [string, Read][][] = [];
-      for (const x of all.filter(([, r]) => r.set.colour?.token === token)) {
+      for (const x of all.filter(([, r]) => idOf(r) === id)) {
         const last = groups.at(-1);
         const names = [...(last ?? []), x].map(([name]) => name);
         if (last !== undefined && !portableRegexIssue(patternOf(names))) last.push(x);
@@ -331,7 +336,9 @@ export function joinColours(reads: readonly Read[], join: boolean): Joined[] {
           names.length === 1
             ? { by: 'name', name: names[0] ?? '' }
             : { by: 'regex', pattern: patternOf(names) };
-        const set: FieldProps = { colour: { mode: 'fixed', token } };
+        const colour = g[0]?.[1].set.colour;
+        if (colour === undefined) continue;
+        const set: FieldProps = { colour };
         out.push({
           override: { match, set },
           colours: g.length,

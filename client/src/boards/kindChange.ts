@@ -15,7 +15,7 @@ import type {
 import { dateOf } from '../vis/units';
 import { keepAxes } from './axes';
 import type { Thresholds } from '../vis/thresholds';
-import { FIELD_KIND_PROPS, PERCENT_KINDS, tokensOf, type KindProps } from './fields';
+import { colourModes, FIELD_KIND_PROPS, PERCENT_KINDS, tokensOf, type KindProps } from './fields';
 import { keepOptions } from './options';
 
 /**
@@ -63,7 +63,8 @@ export const refusesPercent = (kind: PanelVisKind, t: Thresholds | undefined): b
   t?.mode !== undefined && !PERCENT_KINDS.includes(kind);
 
 /**
- * The members of `s` that `kind` takes, but not with this value: a date but on a table, a warm colour on a stat,
+ * The members of `s` that `kind` takes, but not with this value: a date but on a table, a warm colour on a stat, a colour by
+ * value but on a bar gauge,
  * percent on a table.
  */
 export const refusedValues = (
@@ -75,7 +76,13 @@ export const refusedValues = (
   ...(refusesPercent(kind, s.thresholds) ? (['thresholds'] as const) : []),
 ];
 const refusedColour = (kind: PanelVisKind, { colour }: Pick<FieldProps, 'colour'>): 'colour'[] =>
-  colour?.token === undefined || tokensOf(kind).includes(colour.token) ? [] : ['colour'];
+  colour === undefined ||
+  (colour.token === undefined
+    ? // A mode that no version of ours has is no kind's to refuse.
+      colour.mode !== 'value' || colourModes(kind).includes('value')
+    : tokensOf(kind).includes(colour.token))
+    ? []
+    : ['colour'];
 
 /**
  * A field configuration for `kind` (#421, #565): `kept`, what the kind takes (`FIELD_KIND_PROPS`), and

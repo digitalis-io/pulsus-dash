@@ -9,6 +9,7 @@ import { selectionOf } from '../charts/inspectTarget';
 import type { CategoryRow, Mark } from '../data/frames';
 import type { PickEvent, ThresholdLine, TileScales, TimeWindow } from '../engine/api';
 import { unjudgedText } from '../engine/canvas2d/gaugeTiles';
+import { rampedBar } from '../engine/canvas2d/seriesColour';
 import { t } from '../i18n/t';
 import type { InspectOrigin, InspectorTarget, Selection } from '../inspector/types';
 import type { BoardFilter } from '../state/boardParams';
@@ -87,6 +88,7 @@ export function barAction(e: PickEvent, c: BarContext): BarAction {
         baseline: row.baseline,
         anomaly: row.anomaly,
         ...(row.colourIndex === undefined ? {} : { colourIndex: row.colourIndex }),
+        ...(rampedBar(row) ? { byValue: true } : {}),
       },
       members: row.members,
       unit: format?.unit ?? spec.unit,

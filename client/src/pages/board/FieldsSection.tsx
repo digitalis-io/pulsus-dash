@@ -25,7 +25,7 @@ import {
 } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import type { DataPanelSpec, FieldMatcher, FieldProps, VisOptions } from '../../api/types';
-import { MAX_FIELD_OVERRIDES, PERCENT_KINDS, tokensOf } from '../../boards/fields';
+import { colourModes, MAX_FIELD_OVERRIDES, PERCENT_KINDS, tokensOf } from '../../boards/fields';
 import {
   moveHeld,
   putHeld,
@@ -176,15 +176,16 @@ function apartText(vis: Vis, set: FieldProps, matched: readonly FieldInfo[] | nu
   return tp(`editor.fields.apart.${id}${some ? 'Some' : ''}`, { what, unit });
 }
 
-/** The colours of `fields` in the chart (1 to 8), each once, in order. */
+/** The colours of `fields` in the chart (1 to 8), each once, in order; a bar by its value has none (null). */
 function huesOf(
   fields: readonly FieldInfo[],
-  given: ReadonlyMap<string, number>,
+  given: ReadonlyMap<string, number | null>,
 ): readonly number[] {
-  return [...new Set(fields.map((f) => (given.get(f.key) ?? seriesColourIndex(f)) + 1))].slice(
-    0,
-    MAX_HUES,
-  );
+  const all = fields.flatMap((f) => {
+    const i = given.get(f.key);
+    return i === null ? [] : [(i ?? seriesColourIndex(f)) + 1];
+  });
+  return [...new Set(all)].slice(0, MAX_HUES);
 }
 
 /** Says that a newer version set something here, as an error once a save was refused for it. */
@@ -303,7 +304,7 @@ function Card(p: {
   /** The preview's fields this card selects; null before a result. */
   readonly matched: readonly FieldInfo[] | null;
   /** The colours of their own that the fields have, 0..7 by key (T28-004). */
-  readonly given: ReadonlyMap<string, number>;
+  readonly given: ReadonlyMap<string, number | null>;
   /** The chart colours its fields by series. */
   readonly bySeries: boolean;
   /** What its series are drawn with without it (`inheritedStyles`). */
@@ -521,6 +522,7 @@ function Card(p: {
                 {...(id === 'colour'
                   ? {
                       tokens: tokensOf(vis.kind),
+                      byValue: colourModes(vis.kind).includes('value'),
                       note: colourNote(vis, judges.length > 0 || hasThresholds(vis, card.set)),
                     }
                   : {})}
@@ -831,16 +833,19 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     [vis, cards, fields],
   );
   const given = useMemo(() => {
-    const all = resolveFields(vis, kind, fields ?? []).map(({ key, colour }, i) => ({
+    const all = resolveFields(vis, kind, fields ?? []).map(({ key, colour, byValue }, i) => ({
       key,
       labels: fields?.[i]?.labels ?? {},
       beyond: fields?.[i]?.beyond ?? false,
       ...(colour === undefined ? {} : { colourIndex: colour }),
+      ...(byValue === undefined ? {} : { byValue }),
     }));
     // Those beside a chosen colour give way to it, as they are drawn.
     return kind === 'stat'
       ? tileColours(all, title)
-      : new Map(withDistinct(all).map((x) => [x.key, seriesColourIndex(x)]));
+      : new Map(
+          withDistinct(all).map((x) => [x.key, x.byValue === true ? null : seriesColourIndex(x)]),
+        );
   }, [vis, kind, fields, title]);
   const inherited = useMemo(() => inheritedStyles(vis, cards, fields), [vis, cards, fields]);
   // A scale or a state colours the chart then, not the series.
@@ -1063,7 +1068,9 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
                       {...(id === 'colour'
                         ? {
                             tokens: tokensOf(vis.kind),
-                            note: colourNote(vis) ?? tp('colour.tiles'),
+                            byValue: colourModes(vis.kind).includes('value'),
+                            note:
+                              colourNote(vis) ?? (vis.kind === 'stat' ? tp('colour.tiles') : null),
                           }
                         : {})}
                       error={allEdits.errorOf(id) ?? p.errorAt(`/defaults/${id}`)}

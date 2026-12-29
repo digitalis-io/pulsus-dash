@@ -55,8 +55,9 @@ import (
 // table or a list (#888, T22-019); 42, the field-colour version, adds the colour of its own of a series,
 // tile, bar or slice (#888, T28-004); 43, the field-mappings version, adds vis.fields' value mappings
 // (#423, T28-005); 44, the field-thresholds version, adds a field's own thresholds and thresholds in percent
-// (#422, T28-003). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 44 // adds vis.fields' thresholds and their mode, the field-thresholds version (T28-003)
+// (#422, T28-003); 45, the colour-by-value version, adds the colour by value of a bar gauge's bars, and a colour for all
+// of them (#422, T28-004). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 45 // adds a bar gauge's colour mode value and its default colour, the colour-by-value version (T28-004)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).

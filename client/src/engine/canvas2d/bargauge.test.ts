@@ -460,17 +460,14 @@ describe('unit:bargauge-canvas by value', () => {
   });
 
   it('lcd: each lit segment that of its place, whatever the value', () => {
-    const lit = (value: number): unknown[] => {
+    for (const value of [50, 99]) {
       const h = harness(Canvas2DEngine);
-      show(h, bare({ mode: 'lcd' }), cats([by(1, value)]));
-      return flat(h);
-    };
-    const [half, full] = [lit(50), lit(100)];
-    expect(full.length).toBeGreaterThan(20);
-    expect(full.slice(0, half.length)).toEqual(half);
-    expect(new Set(full).size).toBeGreaterThan(20);
-    const middle = lcdValue(Math.floor(full.length / 2), full.length * 6 - 2, { min: 0, max: 1 });
-    expect(full[Math.floor(full.length / 2)]).toBe(ramp(middle));
+      const { width } = show(h, bare({ mode: 'lcd' }), cats([by(1, value)])).plot;
+      const lit = flat(h);
+      expect(lit.length).toBeGreaterThan(20);
+      expect(lit).toEqual(lit.map((_, i) => ramp(lcdValue(i, width, { min: 0, max: 100 }) / 100)));
+      expect(new Set(lit).size).toBeGreaterThan(20);
+    }
   });
 
   it.each(['basic', 'gradient', 'lcd'] as const)(
@@ -485,10 +482,10 @@ describe('unit:bargauge-canvas by value', () => {
           .flatMap((x) => [x.fillStyle, ...(x.stops ?? []).map(([, c]) => c)]);
       };
       const mid = ramp(0.6);
-      const rest = (row: CategoryRow): CategoryRow => {
-        const { byValue: _, ...x } = row;
-        return x;
-      };
+      const rest = (row: CategoryRow): CategoryRow =>
+        Object.fromEntries(
+          Object.entries(row).filter(([k]) => k !== 'byValue'),
+        ) as unknown as CategoryRow;
       const judged = by(1, 60, { state: 'failing' });
       const cases: [CategoryRow, Partial<BargaugeSpec>][] = [
         [judged, { thresholds: STEPS }],
@@ -522,7 +519,7 @@ describe('unit:bargauge-canvas by value', () => {
     pointer(h.canvas, 'pointermove', 300, 10);
     h.flush();
     expect(h.mark.at(-1)?.rows[0]?.colourIndex).toBeNull();
-    pointer(h.canvas, 'pointermove', 300, 40);
+    pointer(h.canvas, 'pointermove', 300, 70);
     h.flush();
     expect(h.mark.at(-1)?.rows[0]?.colourIndex).not.toBeNull();
   });

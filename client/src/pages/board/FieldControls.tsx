@@ -187,6 +187,7 @@ export function PropControl(p: {
   readonly none?: string;
   /** The colours to choose from, and where the chosen one doesn't show. */
   readonly tokens?: readonly ColourToken[];
+  readonly byValue?: boolean;
   readonly note?: string | null;
   readonly onCommit: (id: FieldPropId, v: unknown, typing: boolean) => void;
 }): JSX.Element {
@@ -203,7 +204,8 @@ export function PropControl(p: {
           <ColourField
             label={label}
             tokens={p.tokens ?? COLOUR_TOKENS}
-            value={set.colour?.token ?? null}
+            byValue={p.byValue === true}
+            value={set.colour?.mode === 'value' ? 'value' : (set.colour?.token ?? null)}
             readOnly={readOnly}
             note={p.note ?? null}
             onChange={(c) => {

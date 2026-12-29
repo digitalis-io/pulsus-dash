@@ -14,6 +14,8 @@ export interface Coloured {
   readonly colourIndex?: number;
   /** Outside the time shown: it changes no colour of what is. */
   readonly beyond?: boolean;
+  /** Its colour is its value's: it takes none of the others'. */
+  readonly byValue?: true;
 }
 
 /** A colour that never moves: a chosen one, else a level's. */
@@ -43,7 +45,7 @@ export function settleColours(
   for (const beyond of [false, true]) {
     const free: Coloured[] = [];
     for (const x of xs) {
-      if ((x.beyond ?? false) !== beyond || seen.has(x.key)) continue;
+      if ((x.beyond ?? x.byValue ?? false) !== beyond || seen.has(x.key)) continue;
       seen.add(x.key);
       const i = fixed(x);
       if (i === null) free.push(x);
