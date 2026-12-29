@@ -580,6 +580,18 @@ describe('unit:board-newer-values: what is drawn', () => {
       expect(isNewerBoard(one({ vis: own(steps(10, { mode: LATER })) }))).toBe(true);
     });
 
+    it('percents of a limit that this version doesn’t take judge nothing', () => {
+      const vis = (mode: object) => ({
+        kind: 'stat',
+        unit: { id: 'percent' },
+        thresholds: steps(80, mode),
+        options: { max: 1e16 },
+      });
+      const gone = { kind: 'stat', unit: { id: 'percent' }, options: { colourMode: 'none' } };
+      expect(drawnVis(vis({ mode: 'percent' }))).toEqual(gone);
+      expect(drawnVis(vis({}))).toEqual({ ...vis({}), options: {} });
+    });
+
     it('another reducer, or a key anywhere, leaves no thresholds of a field’s own', () => {
       const alone = own(steps(10));
       Reflect.deleteProperty(alone, 'thresholds');

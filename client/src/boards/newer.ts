@@ -114,6 +114,10 @@ function judgedBy(p: PanelSpec): string {
   return JSON.stringify([
     thresholds?.steps.length,
     sets?.flatMap((s) => s?.thresholds?.steps.length ?? []),
+    // A percent is of these.
+    ...([thresholds, ...(sets ?? []).map((s) => s?.thresholds)].some((t) => t?.mode !== undefined)
+      ? [options?.min, options?.max]
+      : []),
     ...(isLine(kind)
       ? []
       : [options?.reducer, options?.queryType, unit?.id, units?.filter((u) => u !== null)]),

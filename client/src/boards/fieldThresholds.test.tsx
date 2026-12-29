@@ -48,7 +48,7 @@ const view = (vis: Vis, values: readonly number[], sources?: FieldSources): Pane
       outcome: {
         key: ['p'],
         planned: { ...R_A.planned, rateApplied: false, histogram: false },
-        result: instant(rows(...values)) as ExploreResult,
+        result: instant(rows(...values)),
         ...(sources === undefined ? {} : { sources }),
       },
     },
