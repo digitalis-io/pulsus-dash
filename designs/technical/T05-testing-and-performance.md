@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.229-rc · 2026-12-29 |
+| **Version** | 1.230-rc · 2026-12-29 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -739,6 +739,9 @@ the merge train), nightly (release blocker).
 | `unit:explore-run-size` | Explore Run refusal (#63, T09-015): above 128 KB of UTF-8 in the draft or the URL query, Run (button, Shift+Enter, Mod+Enter, URL load) sends nothing and shows the size message, which also shows while editing; between 64 KiB on the **sent** text (rewrite included) and 128 KB completion works and Run is refused with the 64 KiB message; Run is not accepted until the metric metadata and the chart width are known, so the check always uses the plan that would be sent |
 | `unit:lang-table` | `LANGUAGES` resolves each built language to its `QueryLanguage` and rejects the languages not built yet (T09-001, [ADR-0018](../adr/0018-query-language-modules.md)); `LANGUAGES` resolves PromQL and LogQL (whose `shape` claims nothing, ADR-0021 §4) and rejects TraceQL and profiles (#66) |
 | `unit:logql-lex` | The LogQL scanner cuts selectors, line filters, pipes, operators, strings (escapes, unterminated at LF, backtick across lines), numbers, durations and bytes; a `#` outside a string is one `error` token and the scan goes on, as LogQL has no comments (#121); any text lexes without throwing into contiguous tokens (T09-003, #66) |
+| `unit:logql-reader` | The reader for log queries, edits by click, chips and the search box over made-up queries and fields: parts and their places, unfinished texts, where each field goes, quoting, refusals, how each form of a word is taken (SRF-081, T09-018, T09-019) |
+| `prop:logql-reader` | Over generated texts, good, cut off or mixed up: read whole and without throwing; an edit's splices make its text and nothing else changes; the same edit again changes nothing; what is added and removed leaves the text as it was; judged by the lines that pass, "only", "not", texts, chips and boxes do what they say (T09-018, T09-019) |
+| `bench:logql-reader` | Reading, chips, box and each edit of 64,000 characters of 35 shapes in under 50 ms (T09-018) |
 | `unit:logql-state` | The LogQL mode stack: braces, parens, grouping after `by`/`without`/`on`/`ignoring`, ranges; unmatched closers ignored; depth capped at 64 (#66) |
 | `unit:logql-highlight` | The LogQL stream language tags label names (in selectors and grouping), functions, stages and keywords, strings and numbers; a `#` is `invalid`, never a comment; a backtick string over two lines stays a string (T09-003) |
 | `unit:logql-context` | The LogQL caret context: label name, label value (quoted, backtick, unquoted), grouping, stage, function and duration, with the other complete matchers of the selector as scope, as written, leaving out matchers with variable references; the text after a `#` is LogQL, not a comment (#121) (T09 §4.4, T09-010) |
@@ -2132,7 +2135,8 @@ Meta-testing:
 | 1.226-rc | 2026-12-28 | #423 part A: §7.1 adds `unit:another-version`, `unit:updated-hint`, `unit:version-header` and `e2e:updated-hint`; `unit:board-newer-values` and `unit:import-colours` grow |
 | 1.227-rc | 2026-12-29 | #888: §7.1 adds `unit:distinct-colours` and `e2e:distinct-colours` |
 | 1.228-rc | 2026-12-29 | §7.1 the tests of the ids that callers choose |
-| 1.229-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings` and `e2e:field-mappings`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
+| 1.229-rc | 2026-12-29 | §7.1 adds `unit:logql-reader`, `prop:logql-reader` and `bench:logql-reader` |
+| 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings` and `e2e:field-mappings`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |
 | 1.223-rc | 2026-12-28 | #60 access tokens part B: §7.1 adds `itest:token-feed-places`, `itest:me-tokens`, `itest:service-accounts-api`, `itest:own-password`, `itest:stolen-session-waits`, `itest:password-reset-told`, `itest:stolen-session-guesses` and `itest:password-changed-meanwhile` |
 | 1.219-rc | 2026-12-28 | #877 part 2: §7.1 the tests of dragging and filtering in the board tree |

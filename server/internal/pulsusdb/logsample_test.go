@@ -55,7 +55,7 @@ func TestLogSampleFields(t *testing.T) {
 	}{
 		{name: "json, nested, odd names", line: `{"status":502,"http":{"user-agent":"a b","ok":true},"tags":[1,{"a":2}],"none":null,"empty":"","9x":1.50}`,
 			want: []LogField{app, line("status", ParserJSON, "502", "status"), line("http_user_agent", ParserJSON, "a b", "http", "user-agent"),
-				line("http_ok", ParserJSON, "true", "http", "ok"), line("_9x", ParserJSON, "1.50", "9x")}},
+				line("http_ok", ParserJSON, "true", "http", "ok"), line("_9x", ParserJSON, "1.5", "9x")}},
 		{name: "a label's name and a repeated one", line: `{"app":"y","a":1,"a":2}`,
 			want: []LogField{app, line("app_extracted", ParserJSON, "y", "app"), line("a", ParserJSON, "1", "a")}},
 		{name: "broken json", line: `{"a":1,"b":`, want: []LogField{app}},
@@ -82,10 +82,59 @@ func TestLogSampleFields(t *testing.T) {
 	}
 }
 
+// What the database's json and logfmt stages gave for these texts, asked once each (2026-12-29): a value that is listed must be the
+// one a query finds.
+func TestLogSampleValuesAreTheDatabases(t *testing.T) {
+	const none = "-" // the stage finds nothing
+	for _, c := range []struct{ line, want string }{
+		{`{"n":1.50}`, "n=1.5"}, {`{"n":1.0}`, "n=1.0"}, {`{"n":123456.0}`, "n=123456.0"}, {`{"n":-1.50}`, "n=-1.5"},
+		{`{"n":1e3}`, "n=1000.0"}, {`{"n":1.0E+2}`, "n=100.0"}, {`{"n":2.50e-3}`, "n=0.0025"}, {`{"n":123456789.125e5}`, "n=12345678912500.0"},
+		{`{"n":0}`, "n=0"}, {`{"n":-0}`, "n=-0.0"}, {`{"n":-0.0}`, "n=-0.0"}, {`{"n":0e5}`, "n=0.0"}, {`{"n":1e-400}`, "n=0.0"}, {`{"n":-1e-400}`, "n=-0.0"},
+		{`{"n":9007199254740993}`, "n=9007199254740993"}, {`{"n":-9223372036854775808}`, "n=-9223372036854775808"},
+		{`{"n":-9223372036854775809}`, "n=-9.223372036854776e+18"}, {`{"n":18446744073709551615}`, "n=18446744073709551615"},
+		{`{"n":18446744073709551616}`, "n=1.8446744073709552e+19"}, {`{"n":100000000000000000000000}`, "n=1e+23"},
+		{`{"n":1e15}`, "n=1000000000000000.0"}, {`{"n":1e16}`, "n=1e+16"}, {`{"n":12345678901234567.5}`, "n=1.2345678901234568e+16"},
+		{`{"n":0.00001}`, "n=0.00001"}, {`{"n":0.000001}`, "n=1e-6"}, {`{"n":1e-7}`, "n=1e-7"}, {`{"n":5e-324}`, "n=5e-324"},
+		{`{"n":1.23456789012345678}`, "n=1.2345678901234567"}, {`{"n":1.7976931348623157e308}`, "n=1.7976931348623157e+308"},
+		// One bad value, and the line has no fields at all.
+		{`{"x":1,"n":1e400}`, none}, {`{"x":1,"n":01}`, none}, {`{"x":1,"n":"\ud800"}`, none}, {`{"x":1,"\udc00":1}`, none},
+		{"{\"x\":1,\"n\":\"a\tb\"}", none}, {`{"x":"\ud83d\ude00"}`, "x=\U0001F600"}, {`{"x":"\\ud800"}`, `x=\ud800`},
+		{`{"a":{"1b":{"c-d":1.50}}}`, "a_1b_c_d=1.5"}, {`{"a-b":1,"a.b":2,"":3,"\u65e5":4}`, "a_b=1 _=4"},
+		// The first of a name counts, even without a value; null, lists and empty objects are none.
+		{`{"d":"","d":"x","e":1}`, "e=1"}, {`{"d":null,"d":"x"}`, "d=x"}, {`{"d":[1],"d":"x"}`, "d=x"}, {`{"d":{"a":1},"d":{"b":2}}`, "d_a=1 d_b=2"},
+
+		{`n=1.50 m=1e3 z=-0`, "n=1.50 m=1e3 z=-0"}, {`a=1 a=2`, "a=1"}, {`d= d=5`, "d=5"}, {`d="" d=5`, "d=5"}, {`a=1, b=2`, "a=1, b=2"},
+		{`a="x=y" b=2`, "a=x=y b=2"},
+		// A pair that isn't one is left out, and the next is read.
+		{`a=b=c e=1`, "e=1"}, {`b=1,c=2 e=1`, "e=1"}, {`a==1 b=2`, "b=2"}, {`a=x= b=2`, "b=2"}, {`a="b"c=1 e=2`, "e=2"},
+		{`a="p"="q" b=2`, "b=2"}, {`a=b"c d=1`, "d=1"}, {`a"b=1 c=2`, "c=2"}, {`="x" b=1`, "b=1"},
+		{`a="\q" b=1 c="\x41" d="\101" e="\a" f=1`, "b=1 f=1"}, {`a="\/" b="\'" c="\u00e9" d="\ud83d\ude00"`, `a=/ b=' c=\u00e9 d=\U0001F600`},
+		// A name that isn't listed still takes the place of a later one.
+		{`1a=3 _1a=4 b=2`, "b=2"},
+	} {
+		want := strings.NewReplacer(`\u00e9`, "\u00e9", `\U0001F600`, "\U0001F600").Replace(c.want)
+		s, _, err := sampleOf(t, sampleBody(map[string]string{"app": "x"}, nil, nil, c.line), nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := none
+		for i, f := range s.Lines[0].Fields[1:] {
+			if i == 0 {
+				got = f.Name + "=" + f.Value
+			} else {
+				got += " " + f.Name + "=" + f.Value
+			}
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", c.line, got, want)
+		}
+	}
+}
+
 // What escapes hide from the redaction of the line is redacted once they are undone.
 func TestLogSampleRedactsValues(t *testing.T) {
 	const secret = "horse/battery/42-staple"
-	for _, l := range []string{`{"url":"horse\/battery\/42-staple"}`, `url="\x68orse/battery/42-staple"`} {
+	for _, l := range []string{`{"url":"horse\/battery\/42-staple"}`, `url="\u0068orse/battery/42-staple"`} {
 		s, _, err := sampleOf(t, sampleBody(map[string]string{"app": "x"}, nil, nil, l), nil, secret)
 		if err != nil {
 			t.Fatal(err)

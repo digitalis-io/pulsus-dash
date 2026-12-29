@@ -1623,7 +1623,8 @@ number about the same lines.
 and what the `json` or `logfmt` parser would find in its text, under LogQL's names: nested keys joined by `_`, other characters `_`,
 `_extracted` behind a name that a label has. Lists, nulls and empty values are left out. The text of a line over 64 KiB is not read, nor
 are its fields after the 200th or more than ten levels deep: such a line counts in `partial`, and then no count of a field in the text is called exact. For `logfmt` at least half
-of the words must be pairs. Values pass the redaction of the line, and again after their escapes are undone.
+of the words must look like pairs. Values are those the database extracts (`TestLogSampleValuesAreTheDatabases` holds its answers): a JSON
+number that is no 64-bit integer is written as the shortest one that reads back the same, and a pair or JSON text the stage refuses has no fields. Values pass the redaction of the line, and again after their escapes are undone.
 
 **More values of one field** (`field-values`) takes the sample first: it says where the field is. Then one metric query
 (`logs.CountValues`, at most 6 s) counts all lines, unless the sample had them all or `reason` names what speaks against it. It keeps one label

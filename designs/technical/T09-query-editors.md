@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2026-12-01 |
+| **Version** | 1.25-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, visual builder, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -82,6 +82,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-078](../product/04-surfaces.md#srf-078--positioned-query-diagnostics-before-run) | §4.2 (WASM validator), §4.5, T09-009 | `e2e:editor-missing-brace`: typing `rate(http_server_duration_bucket{service="checkout"[5m])` underlines the missing `}` at its byte offset before run, with no request sent |
 | [SRF-028](../product/04-surfaces.md#srf-028--query-explain) | §4.5 (explain: structure + `X-Pulsus-Explain`) | `itest:explain-matches-headers` (T07 co-owns): rollup, rows read and server time match the PulsusDB response for a seeded 7-day query |
 | [SRF-029](../product/04-surfaces.md#srf-029--visual-query-builder) | §4.9, T09-013 | `prop:builder-roundtrip`: for every query in the PromQL corpus the builder can represent, text → builder → text has the same non-whitespace Lezer token sequence and builder → text → builder is identical; every other corpus query (including reject cases and queries with `#` comments) yields a named refusal and leaves the text unchanged; `e2e:builder-toggle-invalid`: toggling `rate(http_server_duration_bucket{service="checkout"[5m])` names the syntax error and stays on text |
+| [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 (the logic; the page follows) | `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation) |
 | [SRF-031](../product/04-surfaces.md#srf-031--metric-browser-and-series-table) | §4.4 (metric browser source: names, type, cardinality, label value counts) | `itest:suggest-metric-browser`: `http_` lists matching metrics with type and series count; labels for the selection list value counts |
 | [SRF-032](../product/04-surfaces.md#srf-032--cardinality-explorer) | §4.4 (`kind: cardinality`) | `itest:suggest-cardinality`: a seeded metric with 3.2k series, 2.9k from `pod`, returns `pod` as the largest entry with its count |
@@ -555,6 +556,46 @@ printed text has the same sequence of non-whitespace Lezer tokens as the origina
 named reason (syntax error, comment, unrepresentable construct, or token mismatch) and leave the text
 unchanged. Toggling from the builder to text and back MUST restore an identical builder state.
 
+### 4.10 Log queries by click: the text is the truth
+
+The log page has a search box, chips and buttons beside the LogQL text (SRF-081). None of them keeps a
+query of its own. A reader over the scanner of §4.3 gives the parts of the text with their places; every control is a
+reading of these, and every click an edit of the text.
+
+- **A part it can't read is a part all the same**, "written by hand": kept, shown, never edited. It ends where the next
+  stage begins, so a query being typed keeps its other chips. Queries that count (`sum(…)`) are one such part at first.
+- **Where a condition goes** follows from the field's `source` (T07-033): a label into the selector, metadata into a label
+  filter, a field of the line after its parser, which is added when missing. Values are written as the server writes them.
+- **An edit gives exactly what was asked, or is refused.** A condition goes before a stage that drops, doesn't keep or renames its field; a filter for text never
+  right behind a `keep` or `drop` that would read it as its own. What isn't a plain value (a variable, a comparison, an address, a pattern) is never rewritten as one.
+- **No `| __error__=""` is added after a parser.** A line that the parser can't read has none of its fields, so "is 500" leaves it out by itself, and
+  "is not 500" rightly keeps it. A comparison (`status>=500`) keeps lines whose value is no number, so it is offered only for
+  fields that hold numbers. This is for the list of lines. A count is refused by the database for one such line, so a panel or alert made
+  from a log query takes the text of `countQuery`, which drops the errors at the end.
+- **Refused, with the reason, rather than guessed:** an edit that leaves no label with a value (the database refuses such a
+  query), one of a query that counts, one of a selector still open.
+
+This is no builder (§4.9): there is no model to print, so nothing can be lost on the way back, and there is no other
+state to come back to.
+
+#### T09-018 — An edit by click changes the smallest part of the text
+**MUST** — Controls over a log query MUST be derived from its text alone. An edit MUST replace only the
+stretches it names, and leave every other character, comments and spaces included. The new query MUST let through just the lines that were
+asked for, or the edit MUST be refused with a reason. A part that can't be read MUST stay as
+written and MUST be shown. Reading MUST NOT throw for any text, and MUST take under 50 ms for 64,000 characters.
+
+Tests: `unit:logql-reader`, `prop:logql-reader`, `bench:logql-reader`.
+
+#### T09-019 — The search box prefers a search for text over a wrong filter
+**MUST** — A word MUST become a filter only when its name is a known field, by its exact name or the only one that differs in case or
+punctuation. An address, a path, a time, a name that is no field and like none, and one that a port may follow MUST be searched for as text. Any other name
+like a known one MUST be answered with the nearest names and MUST NOT change the query. Words that no line could pass together MUST NOT change it either. While the fields aren't known, a word with a field's form MUST
+wait. Each word taken otherwise than it may have been meant MUST carry the reason.
+
+> **Rationale:** a search for the wrong text is seen at once; a filter on the wrong field looks like an answer.
+
+Tests: `unit:logql-reader`.
+
 ## 5. Interfaces
 
 ### 5.1 Defined here
@@ -794,3 +835,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.22-rc | 2026-11-24 | #147: §4.3 (T09-004) note: when the editor chunk fails, every query field is a native text area that runs on Run and the Run keys; a language-only failure shows the alert only; while a field's imports have failed its runs are degraded (PromQL without a language goes to the range route); T09-015 still applies |
 | 1.23-rc | 2026-11-27 | #303: §4.6 rate window `w = max(step + S, 4 × S)`, replacing `max(4 × step, step + S, 4 × S)` (T07-003 v1) |
 | 1.24-rc | 2026-12-01 | Owner decision: §4.3 (T09-004) size in the board panel editor: 3 lines at least, grows to 40 % of the column, soft-wraps, resizable |
+| 1.25-rc | 2026-12-29 | New §4.10, T09-018 and T09-019: the reader for log queries, edits by click and the search box; Satisfies row SRF-081 |

@@ -163,6 +163,9 @@ jq '{sample, level, field: (.fields[] | select(.name == "status"))}' fields.json
   a level in the lines it is missing.
 - The most useful fields to filter by come first. `"values": 10` gives up to ten values of each, 5 unless you say so. A value longer than
   256 bytes is counted in `distinct` but not listed.
+- **Names and values are those a query finds**, which aren't always those in the line. Numbers in JSON change: `1.50` is `1.5`, `1e3` is
+  `1000.0`, `-0` is `-0.0`, and `1e21` is `1e+21`. Whole numbers of up to 64 bits, and all of `logfmt`, stay as written. Of a name that a line has twice the first counts. A line
+  that isn't proper JSON has no fields.
 - The time range may be 31 days long.
 
 **More values of one field**, and counted over all lines where that is cheap enough:
