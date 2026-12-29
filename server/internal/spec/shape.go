@@ -297,7 +297,9 @@ var (
 		// Board spec v38 (#888): All as the values the variable lists.
 		{"allMode", false, tString},
 		{"default", false, valueType{kind: kArray, elem: &tString}},
-		{"sort", false, tString}, {"refresh", false, tString}}
+		{"sort", false, tString}, {"refresh", false, tString},
+		// Board spec v46 (#888): a text variable whose text is a regular expression.
+		{"pattern", false, tBool}}
 
 	// The request envelopes of POST /boards (BoardCreate) and PUT /boards/{uid} (BoardUpdate).
 	tCreate = valueType{kind: kObject, shape: []field{{"uid", false, tString}, {"spec", true, valueType{kind: kAny}}, {"folder", false, tString},

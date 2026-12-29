@@ -84,8 +84,7 @@ describe('unit:text-variable', () => {
   });
 
   it('reads a sent pattern back, and no other expression', () => {
-    for (const s of ['', 'a|b', '(?i)x', '.+', '(?:a)'])
-      expect(readPattern(`(?:${s})`)).toBe(s);
+    for (const s of ['', 'a|b', '(?i)x', '.+', '(?:a)']) expect(readPattern(`(?:${s})`)).toBe(s);
     for (const s of ['.+', '.*', 'a|b', '(?:a)|(?:b)', '(?:a', '(?:a)b', '(?:'])
       expect(readPattern(s)).toBeNull();
   });

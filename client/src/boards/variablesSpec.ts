@@ -22,7 +22,7 @@ const MAX_VALUE = 200;
 const MAX_QUERY_BYTES = 4096;
 const MAX_ALL_BYTES = 4096;
 const ALL = '$__all';
-const KINDS = ['query', 'custom', 'constant'];
+const KINDS = ['query', 'custom', 'constant', 'text'];
 /** Whether this version of the page knows a variable of `kind`: a newer server may have accepted others. */
 export const isVariableKind = (kind: string): boolean => KINDS.includes(kind);
 /** The same of the language of a variable's query. */
@@ -60,7 +60,8 @@ type OptionalKey =
   | 'allMode'
   | 'default'
   | 'sort'
-  | 'refresh';
+  | 'refresh'
+  | 'pattern';
 
 const RULES: Readonly<
   Record<
@@ -68,8 +69,14 @@ const RULES: Readonly<
     { readonly required: readonly OptionalKey[]; readonly forbidden: readonly OptionalKey[] }
   >
 > = {
-  query: { required: ['query', 'multi', 'includeAll', 'sort', 'refresh'], forbidden: ['values'] },
-  custom: { required: ['values', 'multi', 'includeAll', 'sort'], forbidden: ['query', 'refresh'] },
+  query: {
+    required: ['query', 'multi', 'includeAll', 'sort', 'refresh'],
+    forbidden: ['values', 'pattern'],
+  },
+  custom: {
+    required: ['values', 'multi', 'includeAll', 'sort'],
+    forbidden: ['query', 'refresh', 'pattern'],
+  },
   constant: {
     required: ['values'],
     forbidden: [
@@ -81,9 +88,21 @@ const RULES: Readonly<
       'default',
       'sort',
       'refresh',
+      'pattern',
     ],
   },
+  text: {
+    required: [],
+    forbidden: ['query', 'values', 'multi', 'includeAll', 'allValue', 'allMode', 'sort', 'refresh'],
+  },
 };
+
+/** The default of a text variable (board spec v46): one text, of 1 to 200 code points without the `$` that is doubled. */
+function textDefault(d: readonly string[]): boolean {
+  const e = d[0] ?? '';
+  const v = e.startsWith('$') ? e.slice(1) : e;
+  return d.length === 1 && e !== ALL && runes(v) >= 1 && runes(v) <= MAX_VALUE && !nul(v);
+}
 
 function checkDefault(add: Add, p: string, x: BoardVariable): void {
   const invalid = (): void => {
@@ -144,6 +163,11 @@ function checkVariable(
   for (const k of rules.required) if (!present(k)) add(p, `board.variable.${k}.required`);
   for (const k of rules.forbidden)
     if (present(k)) add(`${p}/${k}`, `board.variable.${k}.forbidden`);
+  if (x.kind === 'text') {
+    if (x.default !== undefined && !textDefault(x.default))
+      add(`${p}/default`, 'board.variable.default.invalid');
+    return;
+  }
   const constant = x.kind === 'constant';
   if (x.allValue !== undefined && !constant) {
     if (x.includeAll !== true) add(`${p}/allValue`, 'board.variable.allValue.forbidden');

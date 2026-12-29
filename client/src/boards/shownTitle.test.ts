@@ -182,4 +182,3 @@ describe('a typed text (#888)', () => {
     expect(pickedWords('$q', states('')).get('q')).toBe('');
   });
 });
-

@@ -3010,7 +3010,7 @@ components:
       properties:
         name: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]{0,63}$' }
         label: { type: string, maxLength: 100 }            # '' shows the name
-        kind: { type: string, enum: [query, custom, constant] }
+        kind: { type: string, enum: [query, custom, constant, text] }   # text: board spec v46, the text version (#888, SRF-017)
         query: { $ref: '#/components/schemas/VariableQuery' }      # text: label_values(...), at most 4096 bytes
         values: { type: array, minItems: 1, maxItems: 200, items: { type: string, minLength: 1, maxLength: 200 } }
         multi: { type: boolean }
@@ -3019,9 +3019,11 @@ components:
         # Board spec v38, the all-listed version (#888, SRF-017): All is the values the variable lists,
         # not a pattern. Only with includeAll and without allValue (server rules).
         allMode: { type: string, enum: [listed] }
-        default: { type: array, minItems: 1, maxItems: 200, items: { type: string, minLength: 1, maxLength: 200 } }  # ["$__all"] = All; a literal starting with $ has one more $
+        default: { type: array, minItems: 1, maxItems: 200, items: { type: string, minLength: 1, maxLength: 201 } }  # ["$__all"] = All; a literal starting with $ has one more $; a text variable has one, of at most 200 without that $
         sort: { type: string, enum: [none, alphaAsc, alphaDesc, numAsc, numDesc] }
         refresh: { type: string, enum: [load, timeChange] }
+        # Board spec v46: the text of a text variable is a regular expression. Only on kind text (server rules).
+        pattern: { type: boolean }
     TimeRange: { type: object, additionalProperties: false, required: [from, to], properties: { from: { type: string, pattern: '^(now|now/d|now-[1-9][0-9]{0,4}[smhdw]|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2}))$' }, to: { type: string, pattern: '^(now|now/d|now-[1-9][0-9]{0,4}[smhdw]|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2}))$' } } }
     Section:
       type: object

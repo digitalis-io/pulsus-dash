@@ -1348,6 +1348,7 @@ const (
 	BoardVariableKindConstant BoardVariableKind = "constant"
 	BoardVariableKindCustom   BoardVariableKind = "custom"
 	BoardVariableKindQuery    BoardVariableKind = "query"
+	BoardVariableKindText     BoardVariableKind = "text"
 )
 
 // Valid indicates whether the value is a known member of the BoardVariableKind enum.
@@ -1358,6 +1359,8 @@ func (e BoardVariableKind) Valid() bool {
 	case BoardVariableKindCustom:
 		return true
 	case BoardVariableKindQuery:
+		return true
+	case BoardVariableKindText:
 		return true
 	default:
 		return false
@@ -7265,6 +7268,7 @@ type BoardVariable struct {
 	Label      string                `json:"label"`
 	Multi      *bool                 `json:"multi,omitempty"`
 	Name       string                `json:"name"`
+	Pattern    *bool                 `json:"pattern,omitempty"`
 	Query      *VariableQuery        `json:"query,omitempty"`
 	Refresh    *BoardVariableRefresh `json:"refresh,omitempty"`
 	Sort       *BoardVariableSort    `json:"sort,omitempty"`

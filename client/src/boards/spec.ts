@@ -31,7 +31,7 @@
  * v42, the field-colour version, by #888: a field's own `colour`;
  * v43, the field-mappings version, by #423: a field's value `mappings`; v44, the field-thresholds version, by #422: a
  * field's own `thresholds`, and their `mode` percent; v45, the colour-by-value version, by #422: a bar gauge's `colour` by value and for
- * all of its bars): the server's validator
+ * all of its bars; v46, the text version, by #888: the variable kind `text` and its `pattern`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -518,6 +518,8 @@ const tBoard = obj([
       opt('default', { kind: 'array', elem: tString }),
       opt('sort', tString),
       opt('refresh', tString),
+      // Board spec v46 (#888): a text variable whose text is a regular expression.
+      opt('pattern', tBool),
     ]),
   }),
 ]);

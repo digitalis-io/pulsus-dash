@@ -3150,7 +3150,7 @@ export interface components {
             name: string;
             label: string;
             /** @enum {string} */
-            kind: "query" | "custom" | "constant";
+            kind: "query" | "custom" | "constant" | "text";
             query?: components["schemas"]["VariableQuery"];
             values?: string[];
             multi?: boolean;
@@ -3163,6 +3163,7 @@ export interface components {
             sort?: "none" | "alphaAsc" | "alphaDesc" | "numAsc" | "numDesc";
             /** @enum {string} */
             refresh?: "load" | "timeChange";
+            pattern?: boolean;
         };
         TimeRange: {
             from: string;

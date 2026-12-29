@@ -617,6 +617,7 @@ export const alertsMessages = {
     'Its thresholds are in percent, which needs Min below Max: an alert compares values',
   'alerts.panel.block.unsaved': 'Save the board first: an alert links to a saved panel',
   'alerts.panel.block.logs': 'A log list has no values to alert on: use a LogQL metric query',
+  'alerts.panel.block.pattern': 'A text above the board isn’t a complete regular expression',
   'alerts.panel.block.variables': "Wait for the board's variables to load",
   // #888: All of a variable is the values it lists.
   'alerts.panel.block.tooMany':
@@ -641,6 +642,17 @@ export const alertsMessages = {
   'alerts.drawer.edit': 'Edit alert · {title}',
   'alerts.drawer.link': '{board} › {panel} · {refs} · v{version}',
   'alerts.drawer.entity': 'Entity {id}',
+  'alerts.text.plain': '{label}: watches the text “{text}”. What is typed later isn’t watched.',
+  'alerts.text.pattern':
+    '{label}: watches the pattern “{text}”. What is typed later isn’t watched.',
+  'alerts.text.empty': '{label}: watches with an empty text. What is typed later isn’t watched.',
+  // The variables of a rule, each as it was bound.
+  'alerts.bound.values': '{name} = {values}',
+  'alerts.bound.matches': '{name} matches “{text}”',
+  'alerts.bound.empty': '{name} = empty text',
+  'alerts.bound.every': '{name} = every value',
+  'alerts.bound.each': '{name} = one alert per value',
+  'alerts.bound.none': '{name} = no value',
   'alerts.drawer.vars': 'Variables',
   'alerts.drawer.varsBound': 'bound to these values',
   'alerts.drawer.varsNone': 'No board variables',

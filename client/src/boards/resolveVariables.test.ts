@@ -536,4 +536,3 @@ describe('unit:text-variable states', () => {
       });
   });
 });
-

@@ -113,13 +113,15 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           ? 'refused'
           : block.newer !== null
             ? 'variableNewer'
-            : block.tooMany !== null
-              ? 'variableTooMany'
-              : hint.length > 0
-                ? 'variable'
-                : block.empty !== null && !block.loading
-                  ? 'variableEmpty'
-                  : null;
+            : block.badPattern !== null
+              ? 'variablePattern'
+              : block.tooMany !== null
+                ? 'variableTooMany'
+                : hint.length > 0
+                  ? 'variable'
+                  : block.empty !== null && !block.loading
+                    ? 'variableEmpty'
+                    : null;
   // Nothing is sent while inactive, blocked, a variable loads (plan #289 §4.4) or before the
   // board's time is set (§4.6).
   const runnable = active && pre === null && !block.loading && timeReady;
@@ -389,6 +391,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       missing,
       tooMany: block.tooMany,
       newerVariable: block.newer,
+      badPattern: block.badPattern,
       emptyVariable: block.empty,
       longVariable: block.longest,
       refusal,
@@ -414,6 +417,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       missing,
       block.tooMany,
       block.newer,
+      block.badPattern,
       block.empty,
       block.longest,
       refusal,

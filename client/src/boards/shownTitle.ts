@@ -2,12 +2,13 @@
  * The title of a panel or section as people read it (#888 A3c, SRF-080): `$name` and `${name}` are what the
  * variable has picked. Pure. Whatever has no value to show stays as written, since the panel's body says what to
  * do: a variable that is unset, failed, waits for another or holds too much, a macro (`$__interval`), `$1`, and a
- * name the board doesn't know. A panel's description says the same of them (`shownText`, `pickedWords`; VIZ-152).
+ * name the board doesn't know. An empty text of a text variable is "(empty)". A panel's description says the same of them (`shownText`, `pickedWords`; VIZ-152).
  */
 import { t } from '../i18n/t';
 import type { ShownState } from './boardRunContext';
 import type { Selection } from './resolveVariables';
 import { MAX_TITLE } from './spec';
+import { tp } from './t';
 import { referencedVariables, VARIABLE_REF } from './variableRefs';
 
 /** The most characters of one variable in it. */
@@ -30,21 +31,35 @@ function pickedText(s: Selection, max: number): string {
   const more = s.values.length > NAMED ? ` +${String(s.values.length - NAMED)}` : '';
   const names = s.values
     .slice(0, NAMED)
-    .map((v) => v.replace(NOT_TEXT, ' '))
+    .map((v) => plainWords(v))
     .join(', ');
   return cutText(names, max - more.length) + more;
 }
+
+/** `s` in one line, without what turns the direction of the text after it. */
+export const plainWords = (s: string): string => s.replace(NOT_TEXT, ' ');
 
 /** Null: nothing to show. */
 function wordsOf(s: ShownState | undefined, max: number): string | null {
   // A listed All is All before its values are known, and when there are none.
   if (s?.selection === undefined || !['ready', 'loading', 'empty'].includes(s.kind)) return null;
+  if (isEmptyText(s)) return '';
   const text = pickedText(s.selection, max);
   return text.trim() === '' ? null : text;
 }
 
-const inTitle = (s: ShownState | undefined): string | null =>
-  s?.kind === 'loading' && s.selection === undefined ? '…' : wordsOf(s, MAX_PICKED);
+/** Whether `s` is of a text variable whose text is empty: a value like any other. */
+const isEmptyText = (s: ShownState): boolean =>
+  s.text !== undefined &&
+  s.selection !== undefined &&
+  'values' in s.selection &&
+  s.selection.values[0] === '';
+
+const inTitle = (s: ShownState | undefined): string | null => {
+  if (s?.kind === 'loading' && s.selection === undefined) return '…';
+  const words = wordsOf(s, MAX_PICKED);
+  return words === '' ? tp('variables.emptyText') : words;
+};
 /**
  * No name is cut in a text: the value may stand in the address of a link, where a part of it is another address.
  * A variable whose list loads stays as written.

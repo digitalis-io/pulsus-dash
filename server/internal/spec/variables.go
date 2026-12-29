@@ -27,7 +27,7 @@ const (
 var (
 	variableName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	variableRef   = regexp.MustCompile(`\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))`)
-	variableKinds = []string{"query", "custom", "constant"}
+	variableKinds = []string{"query", "custom", "constant", "text"}
 	variableSorts = []string{"none", "alphaAsc", "alphaDesc", "numAsc", "numDesc"}
 	refreshModes  = []string{"load", "timeChange"}
 )
@@ -74,7 +74,7 @@ func listValid(es []string) bool {
 
 // variables checks board spec v9's variables (#289 §3.2), pointer /variables/<i>/<key>, in
 // this order: the count; then per variable its name, label and kind, the kind's keys, allValue,
-// allMode, values, query, sort, refresh and default.
+// allMode, values, query, sort, refresh and default. A text variable (board spec v46) has a default and pattern alone.
 func (v *validator) variables(vs []Variable) {
 	if len(vs) > maxVariables {
 		v.add("/variables", "board.variables.tooMany")
@@ -105,15 +105,17 @@ func (v *validator) variable(p string, x Variable, earlier, later []Variable) {
 	}
 	present := map[string]bool{"query": x.Query != nil, "values": x.Values != nil, "multi": x.Multi != nil,
 		"includeAll": x.IncludeAll != nil, "allValue": x.AllValue != nil, "allMode": x.AllMode != nil, "default": x.Default != nil,
-		"sort": x.Sort != nil, "refresh": x.Refresh != nil}
+		"sort": x.Sort != nil, "refresh": x.Refresh != nil, "pattern": x.Pattern != nil}
 	var required, forbidden []string
 	switch x.Kind {
 	case "query":
-		required, forbidden = []string{"query", "multi", "includeAll", "sort", "refresh"}, []string{"values"}
+		required, forbidden = []string{"query", "multi", "includeAll", "sort", "refresh"}, []string{"values", "pattern"}
 	case "custom":
-		required, forbidden = []string{"values", "multi", "includeAll", "sort"}, []string{"query", "refresh"}
+		required, forbidden = []string{"values", "multi", "includeAll", "sort"}, []string{"query", "refresh", "pattern"}
+	case "text":
+		forbidden = []string{"query", "values", "multi", "includeAll", "allValue", "allMode", "sort", "refresh"}
 	default: // constant
-		required, forbidden = []string{"values"}, []string{"query", "multi", "includeAll", "allValue", "allMode", "default", "sort", "refresh"}
+		required, forbidden = []string{"values"}, []string{"query", "multi", "includeAll", "allValue", "allMode", "default", "sort", "refresh", "pattern"}
 	}
 	for _, k := range required {
 		if !present[k] {
@@ -124,6 +126,12 @@ func (v *validator) variable(p string, x Variable, earlier, later []Variable) {
 		if present[k] {
 			v.add(p+"/"+k, key(k, "forbidden"))
 		}
+	}
+	if x.Kind == "text" {
+		if x.Default != nil && !textDefault(x.Default) {
+			v.add(p+"/default", key("default", "invalid"))
+		}
+		return
 	}
 	constant := x.Kind == "constant"
 	if x.AllValue != nil && !constant {
@@ -174,6 +182,17 @@ func (v *validator) variable(p string, x Variable, earlier, later []Variable) {
 	if x.Default != nil && !constant {
 		v.defaults(p, x)
 	}
+}
+
+// textDefault reports whether es is the default of a text variable (board spec v46): one text, written as the
+// address writes it, of 1 to 200 runes without the $ that is doubled, and no NUL.
+func textDefault(es []string) bool {
+	if len(es) != 1 {
+		return false
+	}
+	d, all := decodeEntry(es[0])
+	n := utf8.RuneCountInString(d)
+	return !all && n >= 1 && n <= maxVariableValueRunes && !strings.ContainsRune(d, 0)
 }
 
 // defaults is the default rules (#289 §3.2): a valid list; no duplicates (decoded); at most one

@@ -309,4 +309,3 @@ describe('board params: text variables', () => {
     expect(read(['var-q', 'x'.repeat(201)]).has('q')).toBe(false);
   });
 });
-
