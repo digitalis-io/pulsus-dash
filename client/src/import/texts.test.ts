@@ -97,6 +97,101 @@ it.each([
   expect(r.texts[0]).toBe(first ?? texts[0]?.replace('$q', value));
 });
 
+const re = (body: string, quote = '`'): string => lines(`|~ ${quote}${body}${quote}`);
+
+it.each([
+  // What the source has around the text reaches into it, or it out of its place: whatever is typed.
+  ['a quantifier', re('$q+'), 'ab'],
+  ['a quantifier after one character', re('$q*'), 'a'],
+  ['a count', re('${q}{2}x'), 'ab'],
+  ['a count with a range', re('${q}{1,}'), 'ab'],
+  ['a count of its own', re('[a-z]{$q}'), '2'],
+  ['a class that has a named one', re('[[:digit:]$q]'), 'a'],
+  ['a class that opens with ]', re('[]$q]'), 'a'],
+  ['an escape', re('\\$q'), 'd'],
+  ['an escape of a byte', re('\\x$q'), '41'],
+  ['an escape of a class', re('\\p$q'), 'L'],
+  ['an octal escape', re('\\0$q'), '12'],
+  ['a quoted run', re('\\Q$q\\E'), 'a.b'],
+  ['the head of a group', re('(?$q:a)'), 'i'],
+  ['the name of a group', re('(?P<$q>a)'), 'i'],
+  // What the text has, by itself.
+  ['flags', re('$q.*timeout'), '(?i)err'],
+  ['flags in the middle', re('x$q'), 'a(?i)b'],
+  ['a count at its start', re('a$q'), '{2}'],
+  ['the start of a count', re('$q}'), 'a{2'],
+  ['the start of an escape', re('${q}1'), '\\x4'],
+  ['alternatives after a class', re('x$q'), '[](]a|b'],
+])('%s: written in, as the source does', async (_name, text, value) => {
+  const r = await convert([text], box(value));
+  expect([r.def, r.codes, r.exact]).toEqual([null, ['varText'], false]);
+  const body = /`(.*)`/.exec(text)?.[1]?.replace(/\$(q|\{q\})/, () => value) ?? '';
+  expect(r.texts[0]).toBe(re(body.replaceAll('\\', '\\\\'), '"'));
+});
+
+it.each([
+  ['(?i)$q', 'err'],
+  ['(?i)$q', '(?i:err)'],
+  ['x$q', '(a|b)(?:(?i)c)'],
+  ['^${q}$', 'a{2}b+'],
+  ['[a-z]$q', '[|)]'],
+  ['\\($q', 'a'],
+  ['a{2}$q', '{x'],
+  ['\\x41$q', '1'],
+  ['($q)*', 'ab'],
+])('`%s` with %s stays', async (body, value) => {
+  const r = await convert([re(body)], box(value));
+  expect(r).toMatchObject({ def: { pattern: true }, texts: [re(body)], codes: [], exact: true });
+});
+
+it('beside another text, each by what the other has', async () => {
+  const w = { ...box('+'), name: 'w' };
+  const r = await convert([re('$q$w')], box('ab'), {}, [w]);
+  expect([r.def, r.exact, r.texts]).toEqual([null, false, [re('ab+', '"')]]);
+  const both = await convert([re('$q$w')], box('ab'), {}, [{ ...w, current: { value: 'c' } }]);
+  expect([both.def?.pattern, both.texts]).toEqual([true, [re('$q$w')]]);
+});
+
+it('the format that escapes the text: a plain text, sent as one', async () => {
+  for (const ref of ['${q:regex}', '[[q:regex]]']) {
+    const r = await convert([re(ref)], box('a.b'));
+    expect(r).toMatchObject({ texts: [re('${q}')], codes: [], exact: true });
+    expect(r.def).toEqual({ ...Q, default: ['a.b'] });
+  }
+  const eq = await convert([re('x${q:regex}y'), lines('|= "$q"')], box('a|b'));
+  expect([eq.def, eq.exact]).toEqual([{ ...Q, default: ['a|b'] }, true]);
+});
+
+it.each([
+  ['with a bare one in a pattern', [re('${q:regex}'), re('$q')], '"a\\\\.b"'],
+  ['after a flag that a plain text doesn’t follow', [re('(?i)${q:regex}')], '"(?i)a\\\\.b"'],
+  ['before a quantifier', [re('${q:regex}+')], '"a\\\\.b+"'],
+])('the escaped text %s is written in', async (_name, texts, body) => {
+  const r = await convert(texts, box('a.b'));
+  expect([r.def, r.codes, r.exact]).toEqual([null, ['varText'], false]);
+  expect(r.texts[0]).toBe(lines(`|~ ${body}`));
+});
+
+it('the escaped text where texts are compared is written in', async () => {
+  const r = await convert([lines('|= `${q:regex}`')], box('a.b'));
+  expect([r.def, r.exact, r.texts]).toEqual([null, false, [lines('|= "a\\\\.b"')]]);
+});
+
+it.each(['pipe', 'glob', 'raw'])('the format %s writes one text as it is', async (f) => {
+  const r = await convert([re(`\${q:${f}}`)], box('a.b'));
+  expect(r).toMatchObject({ def: { default: ['a.b'], pattern: true }, exact: true });
+});
+
+it('a string in double quotes reads the escapes of the text too', async () => {
+  // The source's string is "\\d+", the expression \d+.
+  const r = await convert([re('$q', '"')], box('\\\\d+'));
+  expect([r.def, r.exact, r.texts]).toEqual([null, false, [re('\\\\d+', '"')]]);
+  const eq = await convert([lines('|= "$q"')], box('say "x"'));
+  expect([eq.def, eq.exact]).toEqual([null, false]);
+  // Between backquotes it is itself.
+  expect((await convert([re('$q')], box('\\\\d+'))).def).toMatchObject({ pattern: true });
+});
+
 it('alternatives alone in a pattern stay', async () => {
   expect((await convert([lines('|~ "$q"')], box('a|b'))).def).toMatchObject({ pattern: true });
 });
