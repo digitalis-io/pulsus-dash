@@ -189,7 +189,7 @@ which kinds have it. `resolveFields` gives `ResolvedField.byValue` in place of `
 has its own. As the colour doesn't say which bar it is, the tooltip has no swatch, the Inspector no accent and the editor's card no dot, and the other bars settle their colours
 as if it weren't there (`Coloured.byValue`).
 
-**From the legend.** In Edit mode, and in the editor's preview, `LegendSwatch` lies over each swatch of a time chart's legend: 24 px to press, a sibling of the
+**From the legend.** In Edit mode, and in the editor's preview, `LegendSwatch` lies over each swatch of a time chart's or a pie's legend (not over `other (n)`, whose parts have none of their own): 24 px to press, a sibling of the
 row's button, placed by `--swatch-x`, so nothing moves between the modes. What it opens (`SeriesColourPicker`) is a chunk of its own, asked for as an edit starts. It is out of the tab order: the left arrow goes to it from its row, the right
 arrow back (`rowColourKeys`). A save leaves it and its picker where they are. Its popover changes the draft at once; Undo puts back the fields that the panel had when it opened. `seriesTarget` picks the
 name that the override is stored under: the shown name; where another series has that, the label text; else it says why there is none (too long for a

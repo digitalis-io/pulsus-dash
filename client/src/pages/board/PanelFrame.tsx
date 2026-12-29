@@ -93,9 +93,10 @@ import {
   type PressClaim,
 } from '../../charts/ChartFrame';
 import type { SeriesTableProps, SwatchEdit } from '../../charts/SeriesTable';
-import { seriesInfosOf } from '../../boards/panelFields';
+import { withFields } from '../../boards/columnFormat';
+import { fieldInfosOf, seriesInfosOf } from '../../boards/panelFields';
 import { tp } from '../../boards/t';
-import type { FieldSources } from '../../vis/fields';
+import type { FieldInfo, FieldSources } from '../../vis/fields';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHeightLock, useHoveredValues } from '../../charts/readout';
 import { statValue } from '../../data/frames';
@@ -514,23 +515,31 @@ function StatStack({
 interface LegendColouring {
   readonly panel: DataPanelSpec;
   readonly sources: FieldSources | undefined;
+  /** The fields of the panel without its field configuration. */
+  readonly bare: () => readonly FieldInfo[] | null;
   readonly onColour: OnSeriesColour;
   /** The editor's preview: editable whatever the mode of the board behind. */
   readonly preview: boolean;
   readonly busy: boolean;
 }
 
-/** The buttons over the swatches of a time chart's legend, in Edit mode and in the editor's preview (T28-004). */
+/** The buttons over the swatches of a time chart's or a pie's legend, in Edit mode and in the editor's preview (T28-004). */
 function useSwatchEdit(
-  view: FrameView,
+  view: FrameView | PieView,
   edit: boolean,
   c: LegendColouring | undefined,
   hintId: string,
   onClosed: () => void,
 ): SwatchEdit | undefined {
-  const on = c !== undefined && (edit || c.preview) && view.spec.kind === 'line';
+  const drawn = view.kind === 'pie' || view.spec.kind === 'line';
+  const on = c !== undefined && (edit || c.preview) && drawn;
   const sources = c?.sources;
-  const infos = useMemo(() => (on ? seriesInfosOf(view, sources) : []), [on, view, sources]);
+  const bare = c?.bare;
+  // A pie's slices by the names they have before any display name (T28-002), as in the editor.
+  const infos = useMemo(() => {
+    if (!on) return [];
+    return view.kind === 'pie' ? (bare?.() ?? []) : seriesInfosOf(view, sources);
+  }, [on, view, sources, bare]);
   if (!on) return undefined;
   return {
     rowKeys: rowColourKeys(hintId),
@@ -956,19 +965,26 @@ type PieView = Extract<PanelView, { kind: 'pie' }>;
  * decided by `barAction` with the drawn wedges (an aggregate inspects its members and filters
  * nothing). Memoised on stable props.
  */
+const nothing = (): void => undefined;
+
 const PiePanel = memo(function PiePanel({
   title,
   view,
   sizeMemo,
   onNarrow,
   category,
+  colouring,
 }: {
   title: string;
   view: PieView;
   sizeMemo: SizeMemo | undefined;
   onNarrow: () => void;
   category: PanelCategory | undefined;
+  colouring: LegendColouring | undefined;
 }) {
+  const hintId = useId();
+  const edit = useContext(BoardModeContext) === 'edit';
+  const swatchEdit = useSwatchEdit(view, edit, colouring, hintId, nothing);
   const board = useContext(BoardFiltersContext);
   const filters = board?.filters ?? NO_FILTERS;
   const { window: win } = useTimeContext();
@@ -994,16 +1010,24 @@ const PiePanel = memo(function PiePanel({
     [decide, context, model],
   );
   return (
-    <PieChart
-      model={model}
-      title={title}
-      onNarrow={onNarrow}
-      {...(sizeMemo === undefined ? {} : { sizeMemo })}
-      {...(onPick === undefined ? {} : { onPick })}
-      {...(context === undefined ? {} : { context })}
-      table={category?.table ?? false}
-      {...(category?.onTable === undefined ? {} : { onTable: category.onTable })}
-    />
+    <>
+      <PieChart
+        model={model}
+        swatchEdit={swatchEdit}
+        title={title}
+        onNarrow={onNarrow}
+        {...(sizeMemo === undefined ? {} : { sizeMemo })}
+        {...(onPick === undefined ? {} : { onPick })}
+        {...(context === undefined ? {} : { context })}
+        table={category?.table ?? false}
+        {...(category?.onTable === undefined ? {} : { onTable: category.onTable })}
+      />
+      {swatchEdit !== undefined && (
+        <span id={hintId} hidden>
+          {tp('colour.key')}
+        </span>
+      )}
+    </>
   );
 });
 
@@ -1121,11 +1145,15 @@ function ViewBody({
   alerts,
 }: PanelBodyProps) {
   const { panel: coloured, onColour, preview = false, busy = false } = table ?? {};
-  const sources = table?.run.outcome?.sources;
+  const run = table?.run;
+  const sources = run?.outcome?.sources;
   const colouring = useMemo<LegendColouring | undefined>(() => {
-    if (coloured?.vis.kind !== 'line' || onColour === undefined) return undefined;
-    return { panel: coloured, sources, onColour, preview, busy };
-  }, [coloured, sources, onColour, preview, busy]);
+    if (coloured === undefined || run === undefined || onColour === undefined) return undefined;
+    if (coloured.vis.kind !== 'line' && coloured.vis.kind !== 'pie') return undefined;
+    const vis = withFields(coloured.vis, undefined);
+    const bare = (): readonly FieldInfo[] | null => fieldInfosOf(panelView(run, vis, ''), sources);
+    return { panel: coloured, sources, bare, onColour, preview, busy };
+  }, [coloured, run, sources, onColour, preview, busy]);
   switch (view.kind) {
     case 'stream': {
       const s = view.stream;
@@ -1192,6 +1220,7 @@ function ViewBody({
           sizeMemo={sizeMemo}
           onNarrow={onNarrow}
           category={category}
+          colouring={colouring}
         />
       );
     case 'bargauge':
