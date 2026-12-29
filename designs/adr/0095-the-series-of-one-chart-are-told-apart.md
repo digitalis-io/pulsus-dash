@@ -26,7 +26,8 @@ parts apart already (T22-004); nothing else did.
 6. **Never stored.** The picker reads the field configuration, so a settled colour is Automatic.
 7. **An import does the same for the colours of a file** that are one of ours (T28-009), but never lets a trouble read as less, nor a harmless
    colour as trouble. The worst in the source keeps a colour of ours that reads as trouble, else the first in the file; so a yellow gives way to an orange, and it never becomes coral.
-   Where that leaves no colour free, they share one.
+   Where that leaves no colour free, they share one. A colour for a name that surely no series of the panel can have, left over from an old query, doesn't take
+   part and isn't carried over; one that a series might have does, since losing it is worse than sharing.
 8. **Colours go with their data.** While a refresh's answer with another set of series waits for the board's others, a spec that differs only in what it says of
    single series waits with it, in the chart. With the same set it goes at once, so a colour that a person picks shows without a wait. A
    spec that only moves colours is no change of the layout, so the hover stays.

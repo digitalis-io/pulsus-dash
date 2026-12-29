@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2026-12-29 |
+| **Version** | 1.12-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -159,7 +159,7 @@ per spec; an unknown property is `board.json.unknownKey`; every value obeys the 
 standard panel's field configuration (§4.3) into `vis.unit`, `vis.thresholds`, `vis.axes`, the kind's
 options and `vis.fields`, every output valid at the field-config version, with one ordered report note
 per property that is dropped, approximated or clamped: its JSON pointer, what was done and why.
-Nothing is dropped silently.
+Nothing is dropped silently, but the colour of a name that no series of the panel can have (§4.3), which changes nothing.
 
 Each note has a rank (#888): **missing**; **approximated**, when a number, a state's colour or a selection may differ from the
 source; **look**, when something isn't drawn and the numbers are the source's; **info**. A panel with a note of the first two is
@@ -199,7 +199,7 @@ back when the kind returns; saving drops it.
 |---|---|---|
 | unit | `PanelUnit` (table below); unknown → `custom` with the source symbol (≤ 16 code points) or `none` | "unit X shown as Y" |
 | decimals, min, max, noValue, displayName | same keys (displayName's field variables → `{{label}}`) | unsupported variables |
-| colour fixed / named / hex | the series token nearest in hue (OKLab, either theme), for one that is surely healthy in the source among those that don't read as trouble; the names of one token in one anchored pattern; white, grey and black: none. Several colours of a panel's file that are one of ours: the first keeps it, or of a token that reads as trouble the worst in the source, and each other takes the nearest one free, while there is one. One that means trouble in the source takes only one that reads as at least as bad and at most one step worse (a yellow: olive or ochre, never coral), any other none that reads as trouble; else, and where more overrides than fit would come of it, they share | how many colours of the source share one of ours; one without a hue; on tiles under thresholds; red, orange and yellow on a stat; an override back on thresholds, or mappings with a colour: no colour for their fields, the states lost (approximated); colours cut over 32 (approximated) |
+| colour fixed / named / hex | the series token nearest in hue (OKLab, either theme), for one that is surely healthy in the source among those that don't read as trouble; the names of one token in one anchored pattern; white, grey and black: none. Several colours of a panel's file that are one of ours: the first keeps it, or of a token that reads as trouble the worst in the source, and each other takes the nearest one free, while there is one. One that means trouble in the source takes only one that reads as at least as bad and at most one step worse (a yellow: olive or ochre, never coral), any other none that reads as trouble; else, and where more overrides than fit would come of it, they share. A colour for a name that surely no series of the panel can have (every shown query's legend text is plain or has fixed parts, and nothing can rename a series) takes no token and is neither written nor said; where that isn't sure, it counts as any other | how many colours of the source share one of ours; one without a hue; on tiles under thresholds; red, orange and yellow on a stat; an override back on thresholds, or mappings with a colour: no colour for their fields, the states lost (approximated); colours cut over 32 (approximated) |
 | colour palette-classic, thresholds, scheme gradients | `palette`, `thresholds`, nearest `scheme` | the scheme used |
 | thresholds absolute / percentage | `vis.thresholds`, by the rules below; percentage → values when min and max are known or the unit is a percent, until `mode` percent (F-2) | a colour without a state; an edge of 0; steps left out |
 | mappings value / range / regex / special | T28-005 kinds | icons without a glyph |
@@ -429,3 +429,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.9-rc | 2026-12-28 | #888 part D4: T28-004 `fixed` with the series tokens alone, a state wins; §4.2 the swatches, in the editor and in the legend; §4.3 colours by hue; §6 v42, the field-colour version; #422 keeps schemes, thresholds and percent |
 | 1.10-rc | 2026-12-28 | #423 part A: §4.3 a stat with one step, and percent steps as a person writes them |
 | 1.11-rc | 2026-12-29 | #888: T28-004 the others settle round a chosen colour; §4.3 colours of a file that are one of ours are told apart (ADR-0095) |
+| 1.12-rc | 2026-12-29 | #888: T28-009, §4.3 a colour for a name that no series of the panel can have takes none of ours |

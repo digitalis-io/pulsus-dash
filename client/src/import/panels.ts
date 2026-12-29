@@ -72,6 +72,7 @@ import {
 import type { SourcePanel } from './read';
 import { quoteRegex } from './regex';
 import { mayHoldSecret, safeLink, scrub, scrubAll, scrubQuery } from './links';
+import { withoutAbsent } from './names';
 import { note, ordered, type Note } from './report';
 import { catalogueOf, unread, unreadOld } from './settings';
 import { blanked, referenceAt, scan } from './refs';
@@ -909,7 +910,12 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
   const first: DataVisKind = KINDS[m.type] ?? 'table';
   /** The kind of the panels that are made now: `drawnAs` of the queries at hand. */
   let as = first;
-  if (first !== 'table' && FIELD_KINDS.includes(first)) raw = named1(raw);
+  if (first !== 'table' && FIELD_KINDS.includes(first)) {
+    const read = visible.every((q) => ready.some((x) => x.source === q));
+    // Before a name's variables get their values: with one, the names aren't known.
+    raw = withoutAbsent(raw, read ? ready.map((q) => ({ ...q.source, lines: logLines(q) })) : null);
+    raw = named1(raw);
+  }
   if (!known) n.say('otherKind', { kind: shown });
   if (m.lost.length > 0) {
     // Small slices joined into one are another set of slices; nulls read as zero are other numbers.
