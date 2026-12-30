@@ -20,7 +20,7 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [getReadyz](../../api/openapi.yaml#L12) | `GET /readyz` | Whether the server can serve: its database and schema | public | not needed |
 | [getVersion](../../api/openapi.yaml#L22) | `GET /api/dash/v1/version` | The server's version and commit | any | yes |
 | [getBootstrap](../../api/openapi.yaml#L32) | `GET /api/dash/v1/bootstrap` | Who you are and what you may do; the organisation and its tenants | any | yes |
-| [getDatasourceCheck](../../api/openapi.yaml#L2191) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
+| [getDatasourceCheck](../../api/openapi.yaml#L2227) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
 
 ## Sign-in and users
 
@@ -72,9 +72,12 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [postPromLists](../../api/openapi.yaml#L2106) | `POST /api/dash/v1/prom/lists` | The metrics, or the labels, of the series that match | viewer | yes |
 | [postPromLabelHeads](../../api/openapi.yaml#L2118) | `POST /api/dash/v1/prom/label-heads` | How many values some labels have, and their first ones | viewer | yes |
 | [postPromValueSearch](../../api/openapi.yaml#L2130) | `POST /api/dash/v1/prom/values` | Find values of a label, or of all labels, by a part of them | viewer | yes |
-| [getLogsLabels](../../api/openapi.yaml#L2142) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
-| [getLogsLabelValues](../../api/openapi.yaml#L2158) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
-| [getLogsSeries](../../api/openapi.yaml#L2175) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
+| [postPromFacets](../../api/openapi.yaml#L2142) | `POST /api/dash/v1/prom/facets` | The labels and values of one metric, with their numbers of series | viewer | yes |
+| [postPromJoins](../../api/openapi.yaml#L2154) | `POST /api/dash/v1/prom/joins` | Which labels pair two metrics, or which _info metrics can lend a label | viewer | yes |
+| [postPromPreviews](../../api/openapi.yaml#L2166) | `POST /api/dash/v1/prom/previews` | Small charts of up to 12 metrics | viewer | yes |
+| [getLogsLabels](../../api/openapi.yaml#L2178) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
+| [getLogsLabelValues](../../api/openapi.yaml#L2194) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
+| [getLogsSeries](../../api/openapi.yaml#L2211) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
 
 ## Boards and folders
 

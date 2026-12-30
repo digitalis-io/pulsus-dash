@@ -20,8 +20,8 @@ import (
 	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
 )
 
-// The lists of the PromQL page (T07-036): GET prom/start, POST prom/{lists,label-heads,values}. Every read of them goes
-// one way (promAsk.once): the permission and the scope, an answer that is kept, the run of identical reads, a place of
+// The reads of the PromQL page (T07-036 to T07-038): GET prom/start, POST prom/{lists,label-heads,values,facets,joins,previews}.
+// Every one of them goes one way (promAsk.once): the permission and the scope, an answer that is kept, the run of identical reads, a place of
 // the quarter that these routes have of the tenant's, the database. So a page may ask as often as it likes: people who
 // look at the same thing cost one read, and all of them together never more than that quarter.
 
@@ -38,20 +38,34 @@ const (
 	keptMost     = 4096 // of a tenant
 	keptOverhead = 200  // of each, beside its key and value
 	keptPerText  = 16   // of a string beside its bytes
+
+	// Of the small charts, which are many and short-lived, so that they push out nothing else.
+	previewsOfTenant = 4 << 20
+	previewsOfAll    = 16 << 20
+	previewsMost     = 2048
+
+	lookTime = 2 * time.Second // of a processor, to try the patterns of a request on the values that are in memory
 )
 
 type promReads struct {
-	a    *analysisRoutes
-	kept keptReads
+	a        *analysisRoutes
+	kept     keptReads
+	tables   keptReads // of the series of metrics (T07-037)
+	previews keptReads // T07-038
 
+	look   time.Duration
 	looked atomic.Int64 // bytes of kept lists that searches went through
+	tried  atomic.Int64 // values of tables that matchers were tried on
 
 	mu      sync.Mutex
 	renewed map[string]time.Time // when a renewal was last begun
 }
 
 func newPromReads(a *analysisRoutes) *promReads {
-	return &promReads{a: a, renewed: map[string]time.Time{}, kept: keptReads{now: a.q.now, one: keptOfTenant, all: keptOfAll, most: keptMost}}
+	return &promReads{a: a, renewed: map[string]time.Time{}, look: lookTime,
+		kept:     keptReads{now: a.q.now, one: keptOfTenant, all: keptOfAll, most: keptMost},
+		tables:   keptReads{now: a.q.now, one: keptOfTenant, all: keptOfAll, most: keptMost},
+		previews: keptReads{now: a.q.now, one: previewsOfTenant, all: previewsOfAll, most: previewsMost}}
 }
 
 // promSelect is what the bodies share: which series, and when.
@@ -160,7 +174,11 @@ func partlyRead(c pulsusdb.Completeness, n, limit int) bool {
 // once answers what is kept under key, if it isn't older than age, or reads it once for all who ask for it now, and
 // keeps it. inPlace is false for what isn't the database's work.
 func (q *promAsk) once(ctx context.Context, key string, age time.Duration, inPlace bool, f func(context.Context) (found, error)) (any, time.Time, error) {
-	k := &q.p.kept
+	return q.onceIn(ctx, &q.p.kept, key, age, inPlace, f)
+}
+
+// onceIn is once with the answers of k.
+func (q *promAsk) onceIn(ctx context.Context, k *keptReads, key string, age time.Duration, inPlace bool, f func(context.Context) (found, error)) (any, time.Time, error) {
 	if v, at, ok := k.get(key, age); ok {
 		return v, at, nil
 	}

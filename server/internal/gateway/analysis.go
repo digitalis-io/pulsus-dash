@@ -19,8 +19,8 @@ import (
 
 // The routes that look at data to help with a query: the fields of log lines and what differs between
 // two stretches of them (logfields.go, T07-033), how many series there are (cardinality.go, T07-034), how
-// many lines the services have (places.go, T07-035), and the lists of the PromQL page (promreads.go, T07-036). What they share is here, and is there to keep them from
-// taking the database from the boards: their own few places in the tenant's budget, one run for identical requests, and a deadline.
+// many lines the services have (places.go, T07-035), and the reads of the PromQL page (promreads.go, T07-036 to T07-038). What they share is here, and is there to
+// keep them from taking the database from the boards: their own few places in the tenant's budget, one run for identical requests, and a deadline.
 
 const (
 	analysisDeadline = 20 * time.Second // of the whole work of a request
@@ -57,6 +57,9 @@ func (a *analysisRoutes) mount(r chi.Router) {
 	r.Post("/api/dash/v1/prom/lists", a.prom.serveLists)
 	r.Post("/api/dash/v1/prom/label-heads", a.prom.serveLabelHeads)
 	r.Post("/api/dash/v1/prom/values", a.prom.serveValues)
+	r.Post("/api/dash/v1/prom/facets", a.prom.serveFacets)
+	r.Post("/api/dash/v1/prom/joins", a.prom.serveJoins)
+	r.Post("/api/dash/v1/prom/previews", a.prom.servePreviews)
 }
 
 // budget is how many reads of these routes a tenant may have at once, whoever asks: a quarter of its calls.

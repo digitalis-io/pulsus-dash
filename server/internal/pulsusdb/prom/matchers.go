@@ -59,6 +59,25 @@ type Matchers struct {
 type written struct {
 	label, text string
 	narrows     bool // a series without the label doesn't match
+	on          string
+	test        *labels.Matcher
+}
+
+// Test is a matcher for series that are in memory. Own is false for a filter, which holds for the label's own values too.
+type Test struct {
+	Label   string
+	Own     bool
+	Matches func(value string) bool // of no label: ""
+}
+
+// Tests are all matchers and filters, by the rules of the language. They were worked out with the request, so asking for them
+// costs nothing.
+func (ms *Matchers) Tests() []Test {
+	out := make([]Test, len(ms.each))
+	for i, w := range ms.each {
+		out[i] = Test{w.on, w.label != "", w.test.Matches}
+	}
+	return out
 }
 
 func writeMatcher(m Matcher, narrows bool) written {
@@ -73,7 +92,7 @@ func writeMatcher(m Matcher, narrows bool) written {
 	b.WriteString(m.Op + `"`)
 	writeQuoted(&b, m.Value, '"')
 	b.WriteByte('"')
-	return written{m.Label, b.String(), narrows}
+	return written{label: m.Label, text: b.String(), narrows: narrows, on: m.Label}
 }
 
 func matchersOf(each []written) *Matchers {
@@ -119,14 +138,16 @@ func ReadMatchers(ms []Matcher, filters []labelfilter.Filter) (*Matchers, *PlanE
 		if !ok {
 			return nil, inputError("/matchers/"+strconv.Itoa(i)+"/value", "query.invalid", "the pattern can't be read")
 		}
-		each = append(each, writeMatcher(m, !c.Matches("")))
+		w := writeMatcher(m, !c.Matches(""))
+		w.test = c
+		each = append(each, w)
 	}
 	if p := labelfilter.Check(filters); p != nil {
 		return nil, filterError(p)
 	}
 	for _, f := range filters { // a filter has a value, always. It isn't one of the label's own matchers: Without leaves it
 		w := writeMatcher(Matcher{f.Name, "=", f.Value}, true)
-		w.label = ""
+		w.label, w.test = "", labels.MustNewMatcher(labels.MatchEqual, f.Name, f.Value)
 		each = append(each, w)
 	}
 	return matchersOf(each), nil

@@ -2289,6 +2289,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/prom/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The labels and values of one metric, with their numbers of series
+         * @description The series of the metric are read once, at most the last 24 hours of the time range, and counted in the server's memory; other matchers cost no further read for five minutes. The matchers of a label are left out for that label itself (T07-037). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postPromFacets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/prom/joins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Which labels pair two metrics, or which _info metrics can lend a label
+         * @description Labels pair two metrics only when they have values in common, and none is left out to pair more series but one that is only the address of the lending metric itself, which dropped names (T07-037). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postPromJoins"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/prom/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Small charts of up to 12 metrics
+         * @description 60 points of each: the rate of a counter, how often a histogram was written to, the average of anything else; at most the last 24 hours of the time range. A metric with over 3,000 series has none (T07-038). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postPromPreviews"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/logs/labels": {
         parameters: {
             query?: never;
@@ -3234,6 +3294,119 @@ export interface components {
             more: boolean;
             searched: number;
             of: number;
+            /** Format: int64 */
+            as_of: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        PromFacetsRequest: {
+            matchers?: components["schemas"]["PromMatchers"];
+            filters?: components["schemas"]["LabelFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            metric: string;
+            label?: string;
+            contains?: string;
+            only?: string[];
+            /** @default 200 */
+            limit: number;
+        };
+        PromFacetLabel: {
+            name: string;
+            distinct: number;
+        };
+        PromFacetValue: {
+            value: string;
+            series: number;
+        };
+        PromFacetValues: {
+            label: string;
+            distinct: number;
+            found: number;
+            items: components["schemas"]["PromFacetValue"][];
+        };
+        PromFacetsResponse: {
+            metric: string;
+            series: number;
+            matched: number;
+            complete: boolean;
+            labels: components["schemas"]["PromFacetLabel"][];
+            values?: components["schemas"]["PromFacetValues"];
+            /** Format: int64 */
+            as_of: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        PromJoinWith: {
+            metric: string;
+            matchers?: components["schemas"]["PromMatchers"];
+        };
+        PromJoinsRequest: {
+            matchers?: components["schemas"]["PromMatchers"];
+            filters?: components["schemas"]["LabelFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            metric: string;
+            with?: components["schemas"]["PromJoinWith"];
+            on?: string[];
+            /** @default 20 */
+            limit: number;
+        };
+        PromJoinShared: {
+            label: string;
+            both: number;
+            left: number;
+            right: number;
+        };
+        PromJoinClash: {
+            label: string;
+            /** @enum {string} */
+            reason: "twice_without_partner";
+        };
+        PromJoin: {
+            metric: string;
+            on: string[];
+            dropped: string[];
+            differ: string[];
+            shared: components["schemas"]["PromJoinShared"][];
+            brings: string[] | null;
+            clash: components["schemas"]["PromJoinClash"][] | null;
+            left: number;
+            paired: number;
+            /** @enum {string} */
+            many: "none" | "left" | "right" | "both";
+        };
+        PromJoinsResponse: {
+            joins: components["schemas"]["PromJoin"][];
+            /** Format: int64 */
+            as_of: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        PromPreviewsRequest: {
+            matchers?: components["schemas"]["PromMatchers"];
+            filters?: components["schemas"]["LabelFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            names: string[];
+        };
+        PromPreview: {
+            name: string;
+            points: (number | null)[] | null;
+            /** @enum {string} */
+            reason?: "too_many" | "no_data" | "failed";
+        };
+        PromPreviewsResponse: {
+            /** Format: int64 */
+            step: number;
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            previews: components["schemas"]["PromPreview"][];
             /** Format: int64 */
             as_of: number;
             completeness: components["schemas"]["Completeness"];
@@ -15122,6 +15295,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PromValueSearchResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postPromFacets: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromFacetsRequest"];
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromFacetsResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postPromJoins: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromJoinsRequest"];
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromJoinsResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postPromPreviews: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromPreviewsRequest"];
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromPreviewsResponse"];
                 };
             };
             /** @description Error (400, 403, 404, 413, 422, 429, 502, 503, 504) */
