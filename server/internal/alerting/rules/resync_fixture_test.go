@@ -48,6 +48,7 @@ type (
 				Variable string `json:"variable"`
 				Label    string `json:"label"`
 			} `json:"fanOut,omitempty"`
+			Condition string `json:"condition"` // the ref; for the readers of the cases
 		} `json:"rule"`
 		Refs      []string `json:"refs"`
 		Variables []struct {
@@ -62,7 +63,7 @@ type (
 			Pointer    string `json:"pointer"`
 			MessageKey string `json:"messageKey"`
 		} `json:"refused"`
-		Notes json.RawMessage `json:"notes"`
+		Notes json.RawMessage `json:"notes,omitempty"`
 		Drift struct {
 			BoardVars []resyncVar `json:"boardVars,omitempty"`
 			Refs      []resyncRef `json:"refs"`
@@ -89,7 +90,9 @@ func TestResyncFixture(t *testing.T) {
 	for i := range cases {
 		c := &cases[i]
 		got := *c
-		runResyncCase(t, &got)
+		if err := runResyncCase(&got); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
 		if *updateResync {
 			c.Drift, c.After = got.Drift, got.After
 		}
@@ -118,8 +121,7 @@ func TestResyncFixture(t *testing.T) {
 }
 
 // runResyncCase puts what Go makes of c in its drift, refused and after.
-func runResyncCase(t *testing.T, c *resyncCase) {
-	t.Helper()
+func runResyncCase(c *resyncCase) error {
 	b := spec.Board{Title: "Checkout"}
 	yes, no, sort := true, false, "none"
 	for _, v := range c.Variables {
@@ -151,12 +153,12 @@ func runResyncCase(t *testing.T, c *resyncCase) {
 	b.Panels, b.Sections = []spec.Panel{p}, []spec.Section{}
 	raw, err := json.Marshal(b)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	lb := store.LinkBoard{Status: store.BoardLive, Version: 43, SchemaVersion: spec.BoardSchemaVersion, Spec: raw}
 	view, err := linkstate.View(lb)
 	if err != nil {
-		t.Fatalf("%s: %v", c.Name, err)
+		return err
 	}
 	r := rulespec.Rule{Vars: c.Rule.Vars, VarAll: c.Rule.VarAll, Links: []rulespec.Link{{Board: "b-1", Panel: "p-1", Refs: c.Refs}}}
 	for _, q := range c.Rule.Queries {
@@ -168,7 +170,7 @@ func runResyncCase(t *testing.T, c *resyncCase) {
 
 	refs, err := driftRefs(r, view, r.Links[0])
 	if err != nil {
-		t.Fatalf("%s: %v", c.Name, err)
+		return err
 	}
 	c.Drift.BoardVars, c.Drift.Refs = nil, nil
 	for _, v := range view.Variables() {
@@ -186,7 +188,7 @@ func runResyncCase(t *testing.T, c *resyncCase) {
 
 	next, refused, err := resyncedRule(r, 0, evaluated{board: view, lb: lb})
 	if err != nil {
-		t.Fatalf("%s: %v", c.Name, err)
+		return err
 	}
 	c.RefusedJSON, c.After = nil, nil
 	for _, f := range refused {
@@ -198,6 +200,7 @@ func runResyncCase(t *testing.T, c *resyncCase) {
 	for _, q := range next.Queries {
 		c.After = append(c.After, resyncQuery{Ref: q.Ref, Lang: q.Lang, Text: q.Text, ScrapeMs: q.ScrapeMs})
 	}
+	return nil
 }
 
 func jsonOf(t *testing.T, v any) string {

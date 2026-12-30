@@ -18,7 +18,13 @@ import type { AlertRuleSpec } from '../../alerts/spec';
 import { checkRuleSpec } from '../../alerts/spec';
 import { detachFromPanel } from '../../alerts/linkIntent';
 import { closure, queryHash, type HashQuery } from '../../alerts/links/hash';
-import { resyncedSpec, ruleInterval, resyncRefusals } from '../../alerts/links/resync';
+import {
+  broughtRefs,
+  readFaster,
+  resyncedSpec,
+  ruleInterval,
+  resyncRefusals,
+} from '../../alerts/links/resync';
 import {
   evaluateLink,
   panelQueriesOf,
@@ -458,17 +464,33 @@ export class StubRules {
       const scrapeMs = r.spec.queries.find((q) => q.ref === ref)?.scrapeMs;
       return scrapeMs === undefined ? {} : { scrapeMs };
     };
-    // Compared with the rule's query, which may be outside its part of the link.
-    const stays = (b: HashQuery) =>
-      r.spec.queries.some((q) => q.ref === b.ref && q.lang === b.lang && q.text === b.text);
-    const panelSet = (ref: string, stays: boolean) => {
-      const dataInterval = shown.find((q) => q.ref === ref)?.dataInterval;
-      if (dataInterval === undefined) return {};
-      const ms = ruleInterval(r.spec, dataInterval);
-      const longer = typeof ms === 'number' && ms > (ruleSet(ref).scrapeMs ?? 0);
-      return { dataInterval, ...(longer && !stays ? { scrapeMs: ms } : {}) };
-    };
     const panelSide = pq === null ? [] : safe(() => closure(pq, l.refs));
+    // What the re-sync brings, and what an expression then reads faster, takes the panel's interval if it is longer.
+    const taken = new Map<string, number>();
+    const intervals = new Map(shown.map((q) => [q.ref as string, q.dataInterval]));
+    const take = (names: readonly string[]) => {
+      for (const ref of names) {
+        const ms = ruleInterval(r.spec, intervals.get(ref) ?? '');
+        if (typeof ms === 'number' && ms > (ruleSet(ref).scrapeMs ?? 0)) taken.set(ref, ms);
+      }
+    };
+    take(broughtRefs(r.spec.queries, panelSide));
+    const copied = [
+      ...r.spec.queries.filter((q) => !panelSide.some((x) => x.ref === q.ref)),
+      ...panelSide,
+    ].map(({ ref, lang, text }) => {
+      const scrapeMs = taken.get(ref) ?? ruleSet(ref).scrapeMs;
+      return { ref, lang, text, ...(scrapeMs === undefined ? {} : { scrapeMs }) };
+    });
+    take(readFaster(r.spec.queries, copied));
+    const panelSet = (ref: string) => {
+      const dataInterval = intervals.get(ref);
+      const scrapeMs = taken.get(ref);
+      return {
+        ...(dataInterval === undefined ? {} : { dataInterval }),
+        ...(scrapeMs === undefined ? {} : { scrapeMs }),
+      };
+    };
     const refs = [...new Set([...ruleSide, ...panelSide].map((q) => q.ref))].sort();
     let ruleHash = '';
     try {
@@ -503,9 +525,7 @@ export class StubRules {
         return {
           ref: ref as LinkDrift['refs'][number]['ref'],
           ...(a === undefined ? {} : { rule: { lang: a.lang, text: a.text, ...ruleSet(ref) } }),
-          ...(b === undefined
-            ? {}
-            : { panel: { lang: b.lang, text: b.text, ...panelSet(ref, stays(b)) } }),
+          ...(b === undefined ? {} : { panel: { lang: b.lang, text: b.text, ...panelSet(ref) } }),
           same,
         };
       }),
@@ -516,7 +536,7 @@ export class StubRules {
       ...drift,
       refs: drift.refs.map((x) => {
         const ms = queries.find((q) => q.ref === x.ref)?.scrapeMs;
-        return x.panel === undefined || ms === undefined || ms === x.rule?.scrapeMs
+        return x.panel === undefined || ms === undefined || ms === ruleSet(x.ref).scrapeMs
           ? x
           : { ...x, panel: { ...x.panel, scrapeMs: ms } };
       }),

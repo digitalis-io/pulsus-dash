@@ -2755,9 +2755,21 @@ ref is in the panel's closure of the link's refs (a missing ref is appended with
 `scrapeMs`, [ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md); a replaced one takes the panel's if that is longer), raises an expression's own `scrapeMs` to the largest of its inputs', and otherwise keeps `rate`,
 `planStepMs`, `scrapeMs`, `vars`, `varAll`, `fanOut` and `filters`, and sets the link's source to the head; a
 board variable the rule does not bind in a changed query is refused (`rule.resync.var.unbound`), and so is one that is the data interval of an
-appended query (`rule.resync.interval.unbound`; a replaced one keeps its own). A variable bound to an All (`varAll`, any pattern) that a query it brings uses
+appended query (`rule.resync.interval.unbound`; a replaced one keeps its own if it has one, else it is refused too). A variable bound to an All (`varAll`, any pattern) that a query it brings uses
 otherwise than as the whole value of a `=~` matcher is refused (`rule.resync.var.every`), unless the board still sends that pattern: the rule would watch other series. Compare says every
 such refusal before, and names a linked rule narrower than the panel and a query that stays on a variable that has changed or gone. A new panel has the queries' data intervals.
+
+**What holds after a re-sync** (#883). After a re-sync the rule watches everything that its panel shows of the linked queries, for the choice of variables it was made for,
+or Compare says what it doesn't. A rule that could fire before never becomes silent through it: that is refused. From this follows:
+
+- What counts is what the condition reads, not whether a text is new. A query is *brought* if its text is new, or if an expression with a new text names it now, itself or through others, and did not before.
+- A brought query MUST NOT use an All that the board no longer sends otherwise than as a whole `=~`: that finds nothing, or only series without the label.
+- The rate window follows the slowest input. A brought query takes the panel's data interval if that is longer, and so does one that stays when its expression loses the input with the longest interval.
+- An interval that the rule can't know is never guessed: refused, unless the rule's query states its own. That word stands, and Compare says that slower data can be missed.
+- What was as wrong before the re-sync as after is named, not refused: a refusal wouldn't help it.
+
+Two limits: a pattern of its own can't be told from a text that was typed, and a fan-out's variable has its own rule (T16-034). `unit:alert-resync-random` checks the invariant.
+
 The request MAY carry `expect {boardVersion, panelHash}`, the board head version and panel hash of
 the drift the caller compared (#674): under the link lock, a drifted link whose head version or
 panel hash is not `expect`'s is refused with `409 conflict`, `hint.reason` `panelChanged`, and
@@ -3476,7 +3488,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
-| 1.89-rc | 2026-12-29 | #883: §4.17 a re-sync is refused where it would misuse an All that the board no longer sends, and raises a replaced query's data interval; the marks of a batch are locked in byte order of the uids; §5.1 and §5.3 the title of an alert's rule, `etag` in the list of rules |
+| 1.89-rc | 2026-12-29 | #883: §4.17 a re-sync is refused where it would misuse an All that the board no longer sends, and what holds after one, and raises a replaced query's data interval; the marks of a batch are locked in byte order of the uids; §5.1 and §5.3 the title of an alert's rule, `etag` in the list of rules |
 | 1.87-rc | 2026-12-28 | #888 part A3f: T16-034, how an All of listed values is stored; §4.17, a re-sync that would misuse every value is refused |
 | 1.88-rc | 2026-12-28 | §4.17 every way back of a deleted rule starts from Normal, and a create under its uid is one; T16-033 a uid used again binds no old link; §4.8.4 the policy is stored as it is sent, without the new-route default; §5.1 the uid of a deleted contact point |
 | 1.86-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): §4.17, a re-sync's added query and a pin's new panel keep the data interval |

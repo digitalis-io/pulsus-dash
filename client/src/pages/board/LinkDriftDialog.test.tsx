@@ -330,8 +330,13 @@ describe('a data interval of an added query (ADR-0092)', () => {
   });
 
   // The rule has B, but not in its part of the link: the drift has no rule side of it.
-  it('a query that the rule has already refuses nothing, whatever its interval (#883)', async () => {
-    const f = await fixture({ rule: [A5, B, E], panel: [A5, E], refs: ['C'], next: next('$res') });
+  it('a query that the rule has already, with an interval of its own, refuses nothing (#883)', async () => {
+    const f = await fixture({
+      rule: [A5, { ...B, scrapeMs: 60_000 }, E],
+      panel: [A5, E],
+      refs: ['C'],
+      next: next('$res'),
+    });
     const r = await renderDialog(f, { view: 'resync' });
     await waitFor(() => {
       expect(r.dialog.querySelector('[data-ref="B"][data-same]')).toHaveTextContent('Unchanged');
@@ -352,7 +357,9 @@ describe('a data interval of an added query (ADR-0092)', () => {
     });
     const r = await renderDialog(f, { view: 'resync' });
     expect(
-      await within(r.dialog).findByText(/data interval is \$res.*keeps its own, 1m/),
+      await within(r.dialog).findByText(
+        /data interval is \$res.*keeps its own, 1m\. It can miss data/,
+      ),
     ).toBeInTheDocument();
     expect(confirmOf(r.dialog)).toBeEnabled();
   });
@@ -389,7 +396,9 @@ describe('a data interval of an added query (ADR-0092)', () => {
   it('a variable that the rule has no value for: says what to do, and no Confirm', async () => {
     const f = await fixture({ rule: [A5, E], panel: [A5, E], refs: ['C'], next: next('$res') });
     const r = await renderDialog(f, { view: 'resync' });
-    expect(await within(r.dialog).findByText(/data interval is a variable/)).toBeInTheDocument();
+    expect(
+      await within(r.dialog).findByText(/neither a value for it nor an interval/),
+    ).toBeInTheDocument();
     expect(confirmOf(r.dialog)).toBeDisabled();
   });
 });

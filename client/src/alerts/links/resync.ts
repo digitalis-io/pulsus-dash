@@ -47,27 +47,83 @@ export function ruleInterval(spec: AlertRuleSpec, text: string): number | null |
   return ms === null || ms <= DEFAULT_INTERVAL_MS ? null : ms;
 }
 
-/** The largest data interval of the inputs that the expression `ref` has among `queries` (the server's `inputsInterval`). */
-function inputsInterval(queries: readonly RuleQuery[], ref: string): number {
-  const of = (name: string, seen: readonly string[], own: boolean): number => {
-    const q = queries.find((x) => x.ref === name);
-    if (own && q?.scrapeMs !== undefined) return q.scrapeMs;
-    if (q?.lang !== 'expression' || seen.includes(name)) return 0;
-    return Math.max(0, ...referencedRefs(q.text).map((r) => of(r, [...seen, name], true)));
-  };
-  return of(ref, [], false);
+/** The data interval of query `ref` among `queries`, in ms, 0 at the default (the server's `DataInterval`): its own, else the longest of its inputs'. */
+const dataInterval = (queries: readonly RuleQuery[], ref: string, seen: string[] = []): number =>
+  queries.find((x) => x.ref === ref)?.scrapeMs ?? inputsInterval(queries, ref, seen);
+
+/** The longest data interval of the inputs that the expression `ref` has among `queries` (the server's `inputsInterval`). */
+function inputsInterval(queries: readonly RuleQuery[], ref: string, seen: string[] = []): number {
+  const q = queries.find((x) => x.ref === ref);
+  if (q?.lang !== 'expression' || seen.includes(ref)) return 0;
+  return Math.max(
+    0,
+    ...referencedRefs(q.text).map((x) => dataInterval(queries, x, [...seen, ref])),
+  );
 }
 
 type DriftRef = LinkDrift['refs'][number];
 
+/** A query of a panel or a rule, as far as a re-sync copies it. */
+type Copied = Pick<RuleQuery, 'ref' | 'lang' | 'text'>;
+
 /**
- * Whether the re-sync brings the panel's query of `r` into `spec`, the rule before it: it has none of that ref, or
- * another. Not `r.same`: the drift has no rule side of a query that the rule has outside its part of the link.
+ * Whether the panel's query of `r` is another than the rule's of that ref, or one that it lacks. Not `r.same`: the
+ * drift has no rule side of a query that the rule has outside its part of the link.
  */
-export function brought(spec: AlertRuleSpec, r: DriftRef): boolean {
-  const q = spec.queries.find((x) => x.ref === r.ref);
-  return r.panel !== undefined && (q?.lang !== r.panel.lang || q.text !== r.panel.text);
+export const replaces = (spec: AlertRuleSpec, r: DriftRef): boolean =>
+  r.panel !== undefined && isNew(spec.queries, { ref: r.ref, ...r.panel });
+
+const isNew = (queries: readonly Copied[], q: Copied): boolean =>
+  !queries.some((x) => x.ref === q.ref && x.lang === q.lang && x.text === q.text);
+
+/** The refs that the expression `ref` names, itself or through others; none for a data query. */
+function namedBy(queries: readonly Copied[], ref: string): string[] {
+  const out: string[] = [];
+  const todo = [ref];
+  for (let next = todo.shift(); next !== undefined; next = todo.shift()) {
+    const q = queries.find((x) => x.ref === next);
+    if (q?.lang !== 'expression') continue;
+    const more = referencedRefs(q.text).filter((x) => !out.includes(x));
+    out.push(...more);
+    todo.push(...more);
+  }
+  return out;
 }
+
+/**
+ * The refs that the re-sync brings into `queries`, the rule's before it, from the panel's part of the link: those with
+ * a new text, and those that an expression with a new text names now and didn't before, on which the rule
+ * starts to depend (the server's `resyncedQueries`).
+ */
+export function broughtRefs(queries: readonly Copied[], panel: readonly Copied[]): string[] {
+  const after = [...queries.filter((q) => !panel.some((x) => x.ref === q.ref)), ...panel];
+  const out = panel.filter((q) => isNew(queries, q)).map((q) => q.ref);
+  for (const ref of [...out]) {
+    const before = namedBy(queries, ref);
+    const more = namedBy(after, ref).filter((x) => !before.includes(x) && !out.includes(x));
+    out.push(...more.filter((x) => after.some((q) => q.ref === x)));
+  }
+  return out;
+}
+
+/**
+ * The refs that an expression of `after` reads with a shorter data interval than before, since it lost the input whose
+ * interval was the longest: they may have relied on that one (the server's `readFaster`).
+ */
+export const readFaster = (before: readonly RuleQuery[], after: readonly RuleQuery[]): string[] =>
+  after.flatMap((x) =>
+    x.lang === 'expression' && dataInterval(after, x.ref) < dataInterval(before, x.ref)
+      ? namedBy(after, x.ref)
+      : [],
+  );
+
+const broughtBy = (spec: AlertRuleSpec, drift: LinkDrift): string[] =>
+  broughtRefs(
+    spec.queries,
+    drift.refs.flatMap((r) =>
+      r.panel === undefined ? [] : [{ ref: r.ref, lang: r.panel.lang, text: r.panel.text }],
+    ),
+  );
 
 /** The rule's variables on an All that the board no longer sends (the server's `misusesAll`), without the fan-out's. */
 function strayAlls(spec: AlertRuleSpec, drift: Pick<LinkDrift, 'boardVars'>) {
@@ -87,8 +143,8 @@ const langOf = (spec: AlertRuleSpec, q: RuleQuery): QueryLang =>
     : 'promql';
 
 /**
- * What refuses the re-sync of `spec` to `after`, as the server's `resyncedRule` answers it: an added query whose data
- * interval is a variable that the rule doesn't bind; of the queries that it brings, one that uses a variable of
+ * What refuses the re-sync of `spec` to `after`, as the server's `resyncedRule` answers it. Of the queries that it brings
+ * (`broughtRefs`): one without a data interval of its own where the panel's is a variable that the rule doesn't bind, one that uses a variable of
  * the board that the rule doesn't bind, and one that uses a variable on an All, which the board no longer sends,
  * otherwise than as the whole value of a `=~` matcher: there the rule would watch other series than the panel shows.
  */
@@ -101,14 +157,13 @@ export function resyncRefusals(
     pointer: `/queries/${String(after.queries.findIndex((q) => q.ref === ref))}/${member}`,
     messageKey: `rule.resync.${key}`,
   });
-  const refs = drift.refs.filter((r) => brought(spec, r)).map((r) => r.ref);
-  const bringsIn = after.queries.filter((q) => refs.some((ref) => ref === q.ref));
+  const refs = broughtBy(spec, drift);
+  const bringsIn = after.queries.filter((q) => refs.includes(q.ref));
   const stray = strayAlls(spec, drift);
   const open = (drift.boardVars ?? []).filter((v) => spec.vars?.[v.name] === undefined);
   return [
     ...after.queries
-      .slice(spec.queries.length)
-      .filter((q) => intervalOf(spec, drift, q.ref) === 'unbound')
+      .filter((q) => guessed(spec, after, drift, q.ref))
       .map((q) => at(q.ref, 'scrapeMs', 'interval.unbound')),
     ...bringsIn
       .filter(
@@ -127,6 +182,20 @@ const intervalOf = (spec: AlertRuleSpec, drift: LinkDrift, ref: string) => {
   return text === undefined ? null : ruleInterval(spec, text);
 };
 
+/**
+ * Whether the re-sync would leave the interval of `ref` to a guess: it brings the query, or an expression reads it faster than
+ * before; the panel's data interval is a variable without a value in the rule; and the rule's query has none of its own.
+ */
+const guessed = (
+  spec: AlertRuleSpec,
+  after: AlertRuleSpec,
+  drift: LinkDrift,
+  ref: string,
+): boolean =>
+  intervalOf(spec, drift, ref) === 'unbound' &&
+  spec.queries.find((q) => q.ref === ref)?.scrapeMs === undefined &&
+  [...broughtBy(spec, drift), ...readFaster(spec.queries, after.queries)].includes(ref);
+
 /** What Compare says of a rule after a re-sync, or of one in sync, that is no refusal. */
 export type ResyncNote =
   /** The panel can show series that the rule, on `pattern`, doesn't watch. */
@@ -138,11 +207,11 @@ export type ResyncNote =
     }
   /** The queries stay, and use a variable that has changed or gone where the rule then watches other series. */
   | { readonly kind: 'differs'; readonly refs: readonly string[]; readonly variable: string }
-  /** The panel's data interval is a variable that the rule doesn't bind: the query keeps its own. */
+  /** The panel's data interval, as it is written there, is longer than what the rule reads the query with, or unknown to it. */
   | {
       readonly kind: 'keepsInterval';
       readonly refs: readonly string[];
-      readonly variable: string;
+      readonly interval: string;
       readonly ms: number;
     };
 
@@ -161,7 +230,7 @@ export function resyncNotes(
   after: AlertRuleSpec,
   drift: LinkDrift,
 ): ResyncNote[] {
-  const isBrought = (ref: string) => drift.refs.some((r) => r.ref === ref && brought(spec, r));
+  const refsIn = broughtBy(spec, drift);
   const linked = (ref: string) => drift.refs.some((r) => r.ref === ref && r.panel !== undefined);
   const out: ResyncNote[] = [];
   for (const { name, pattern, v } of strayAlls(spec, drift)) {
@@ -170,28 +239,30 @@ export function resyncNotes(
     const less =
       v !== undefined &&
       pattern !== '.*' &&
-      (pattern !== EVERY_VALUE || (v.all !== undefined && matchesNone(v.all)));
+      (pattern !== EVERY_VALUE || v.typed === true || (v.all !== undefined && matchesNone(v.all)));
     for (const q of after.queries) {
       const lang = langOf(after, q);
       if (usesOf(lang, q.text, name) === 0) continue;
       if (wideUse(lang, q.text, name)) {
         if (less && linked(q.ref)) refs.narrower.push(q.ref);
-      } else if (!isBrought(q.ref) && (linked(q.ref) || v !== undefined)) refs.differs.push(q.ref);
+      } else if (!refsIn.includes(q.ref) && (linked(q.ref) || v !== undefined))
+        refs.differs.push(q.ref);
     }
     if (refs.narrower.length > 0)
       out.push({ kind: 'narrower', refs: refs.narrower, variable: name, pattern });
     if (refs.differs.length > 0) out.push({ kind: 'differs', refs: refs.differs, variable: name });
   }
-  for (const q of spec.queries) {
-    if (!isBrought(q.ref) || intervalOf(spec, drift, q.ref) !== 'unbound') continue;
-    const text = drift.refs.find((r) => r.ref === q.ref)?.panel?.dataInterval ?? '';
-    const variable = intervalVariable(text) ?? text;
-    out.push({
-      kind: 'keepsInterval',
-      refs: [q.ref],
-      variable,
-      ms: q.scrapeMs ?? DEFAULT_INTERVAL_MS,
-    });
+  const { ref: condition = 'A' } = after.condition;
+  const watched = [condition, ...namedBy(after.queries, condition)];
+  for (const q of after.queries) {
+    const interval = drift.refs.find((r) => r.ref === q.ref)?.panel?.dataInterval;
+    if (interval === undefined || q.lang === 'expression') continue;
+    // The condition is read with one interval; what it doesn't name, with its own.
+    const own = dataInterval(after.queries, watched.includes(q.ref) ? condition : q.ref);
+    const ms = Math.max(own, DEFAULT_INTERVAL_MS);
+    const panel = ruleInterval(spec, interval);
+    if (!guessed(spec, after, drift, q.ref) && (panel === 'unbound' || (panel ?? 0) > ms))
+      out.push({ kind: 'keepsInterval', refs: [q.ref], interval, ms });
   }
   return out;
 }
@@ -234,13 +305,15 @@ export function resyncedSpec(spec: AlertRuleSpec, drift: LinkDrift): AlertRuleSp
     if (i < 0) queries.push(next);
     else queries[i] = { ...queries[i], ...next };
   }
-  // No expression is over another: a save refuses that.
-  queries.forEach((q, i) => {
-    if (q.lang !== 'expression' || q.scrapeMs === undefined) return;
-    const ms = inputsInterval(queries, q.ref);
-    if (ms > q.scrapeMs && (linked.has(q.ref) || ms > inputsInterval(spec.queries, q.ref)))
-      queries[i] = { ...q, scrapeMs: ms };
-  });
+  // Once for each query: an expression may be over another, though a save refuses that.
+  for (let n = queries.length; n > 0; n--) {
+    queries.forEach((q, i) => {
+      if (q.lang !== 'expression' || q.scrapeMs === undefined) return;
+      const ms = inputsInterval(queries, q.ref);
+      if (ms > q.scrapeMs && (linked.has(q.ref) || ms > inputsInterval(spec.queries, q.ref)))
+        queries[i] = { ...q, scrapeMs: ms };
+    });
+  }
   const { board, panel } = drift.link;
   const links = (spec.links ?? []).map((l) =>
     l.board === board &&

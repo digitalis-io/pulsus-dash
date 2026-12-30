@@ -277,9 +277,9 @@ refused when:
 - the link is unlinked (the chart is not on the board);
 - the chart uses a board variable the rule does not bind (save the rule with that variable bound
   first) (`rule.resync.var.unbound`);
-- the chart has a query that is new to the rule, and its data interval is a variable the rule has no value
-  for (give that query a fixed one on the chart, such as `1m`) (`rule.resync.interval.unbound`). A query that the rule has already keeps its own interval then, and **Compare** says so;
-- the rule watches [All](boards.md#what-all-means) of a variable, the board's All has changed since or the variable is gone, and the chart now uses it otherwise than as
+- the data interval of a query on the chart is a variable the rule has no value for, and the rule's query has no interval of its own
+  (give that query a fixed one on the chart, such as `1m`) (`rule.resync.interval.unbound`). With one of its own the rule keeps it, and **Compare** says that it can miss data that arrives less often;
+- the rule watches [All](boards.md#what-all-means) of a variable, the board's All has changed since or the variable is gone, and a query that is new or changed, or that a changed expression starts to use, has it otherwise than as
   `label=~"$pod"`, where the rule would watch the wrong series (`rule.resync.var.every`).
   Make the alert again from the chart: it then watches what the chart shows;
 - the chart's queries would make the rule invalid, for example PromQL and LogQL in one rule

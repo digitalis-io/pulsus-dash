@@ -29,7 +29,7 @@ import { errorMessage } from '../../alerts/fieldErrors';
 import { formatSpan } from '../../i18n/span';
 import { textDiff, type DiffPart } from '../../alerts/links/diff';
 import {
-  brought,
+  replaces,
   readLinkPair,
   resyncedSpec,
   resyncNotes,
@@ -192,7 +192,7 @@ function DiffTable({
             rule !== undefined && panel?.scrapeMs !== undefined
               ? formatSpan(0, panel.scrapeMs)
               : undefined;
-          if (rule !== undefined && panel !== undefined && !brought(head.spec, r)) {
+          if (rule !== undefined && panel !== undefined && !replaces(head.spec, r)) {
             return <SameRow key={r.ref} query={r.ref} text={rule.text} raised={raised} />;
           }
           const d =
@@ -353,7 +353,9 @@ function Notes(p: { readonly pair: LinkPair; readonly after: AlertRuleSpec }): J
       data-resync-notes=""
     >
       {notes.map((n) => (
-        <span key={`${n.kind} ${n.variable} ${n.refs.join()}`}>{noteText(n)}</span>
+        <span key={`${n.kind} ${n.kind === 'keepsInterval' ? '' : n.variable} ${n.refs.join()}`}>
+          {noteText(n)}
+        </span>
       ))}
     </div>
   );
@@ -361,14 +363,17 @@ function Notes(p: { readonly pair: LinkPair; readonly after: AlertRuleSpec }): J
 
 function noteText(n: ResyncNote): string {
   const refs = n.refs.join(', ');
-  const variable = `$${n.variable}`;
   switch (n.kind) {
     case 'narrower':
-      return ta('alerts.drift.narrower', { refs, variable, pattern: n.pattern });
+      return ta('alerts.drift.narrower', { refs, variable: `$${n.variable}`, pattern: n.pattern });
     case 'differs':
-      return ta('alerts.drift.differs', { refs, variable });
+      return ta('alerts.drift.differs', { refs, variable: `$${n.variable}` });
     case 'keepsInterval':
-      return ta('alerts.drift.keepsInterval', { refs, variable, interval: formatSpan(0, n.ms) });
+      return ta('alerts.drift.keepsInterval', {
+        refs,
+        interval: n.interval,
+        own: formatSpan(0, n.ms),
+      });
   }
 }
 

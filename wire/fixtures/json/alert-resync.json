@@ -14,7 +14,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -83,7 +84,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -147,7 +149,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -217,7 +220,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -291,7 +295,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -359,7 +364,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -422,7 +428,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -481,7 +488,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -535,7 +543,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -600,7 +609,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -669,7 +679,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -733,7 +744,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -803,7 +815,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -868,7 +881,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -936,7 +950,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -999,7 +1014,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1058,7 +1074,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1112,7 +1129,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1177,7 +1195,8 @@
    },
    "varAll": {
     "svc": "a.*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1246,7 +1265,8 @@
    },
    "varAll": {
     "svc": "a.*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1319,7 +1339,8 @@
    },
    "varAll": {
     "svc": "a.*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1389,7 +1410,8 @@
    },
    "varAll": {
     "svc": "a.*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1463,7 +1485,8 @@
    },
    "varAll": {
     "svc": "a.*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1531,7 +1554,8 @@
    },
    "varAll": {
     "svc": "a.*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1603,7 +1627,8 @@
    },
    "varAll": {
     "svc": "a.*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1662,7 +1687,8 @@
    },
    "varAll": {
     "svc": "a.*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1716,7 +1742,8 @@
    },
    "varAll": {
     "svc": "a.*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1781,7 +1808,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1846,7 +1874,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1920,7 +1949,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -1989,7 +2019,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2062,7 +2093,8 @@
    "fanOut": {
     "variable": "svc",
     "label": "svc"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2126,7 +2158,8 @@
    },
    "varAll": {
     "svc": "(?:a|b)"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2191,7 +2224,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2247,6 +2281,81 @@
   ]
  },
  {
+  "name": ".+, a typed pattern in place of the All: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   },
+   "condition": "A"
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "typed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "narrower",
+    "refs": [
+     "A"
+    ],
+    "variable": "svc",
+    "pattern": ".+"
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "typed": true
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
   "name": "a line filter",
   "rule": {
    "queries": [
@@ -2261,7 +2370,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2335,7 +2445,8 @@
    },
    "varAll": {
     "svc": ".*"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A",
@@ -2435,7 +2546,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2517,7 +2629,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2562,7 +2675,7 @@
   ]
  },
  {
-  "name": "the same query outside the closure of the rule",
+  "name": "a query that stays, which a replaced expression newly names",
   "rule": {
    "queries": [
     {
@@ -2586,7 +2699,8 @@
    },
    "varAll": {
     "svc": ".+"
-   }
+   },
+   "condition": "C"
   },
   "refs": [
    "C"
@@ -2615,16 +2729,17 @@
     "text": "A / B"
    }
   ],
-  "refused": [],
-  "notes": [
+  "refused": [
    {
-    "kind": "differs",
-    "refs": [
-     "B"
-    ],
-    "variable": "svc"
+    "pointer": "/queries/1/scrapeMs",
+    "messageKey": "rule.resync.interval.unbound"
+   },
+   {
+    "pointer": "/queries/1/text",
+    "messageKey": "rule.resync.var.every"
    }
   ],
+  "notes": [],
   "drift": {
    "boardVars": [
     {
@@ -2686,6 +2801,143 @@
   ]
  },
  {
+  "name": "a query that stays, which the replaced expression named before",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "rate(y{svc!~\"$svc\"}[1m])"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A * B"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   },
+   "condition": "C"
+  },
+  "refs": [
+   "C"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x{svc=~\"$svc\"}[1m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])",
+    "dataInterval": "$res"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "differs",
+    "refs": [
+     "B"
+    ],
+    "variable": "svc"
+   },
+   {
+    "kind": "keepsInterval",
+    "refs": [
+     "B"
+    ],
+    "interval": "$res",
+    "ms": 15000
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])",
+      "dataInterval": "$res"
+     },
+     "same": true
+    },
+    {
+     "ref": "C",
+     "rule": {
+      "lang": "expression",
+      "text": "A * B"
+     },
+     "panel": {
+      "lang": "expression",
+      "text": "A / B"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x{svc=~\"$svc\"}[1m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ]
+ },
+ {
   "name": "a longer interval of the panel",
   "rule": {
    "queries": [
@@ -2695,7 +2947,8 @@
      "text": "rate(x[5m])",
      "scrapeMs": 60000
     }
-   ]
+   ],
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2749,7 +3002,8 @@
      "text": "rate(x[5m])",
      "scrapeMs": 600000
     }
-   ]
+   ],
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2806,7 +3060,8 @@
     "res": [
      "5m"
     ]
-   }
+   },
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2868,7 +3123,8 @@
      "text": "rate(x[5m])",
      "scrapeMs": 60000
     }
-   ]
+   ],
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2893,7 +3149,7 @@
     "refs": [
      "A"
     ],
-    "variable": "res",
+    "interval": "$res",
     "ms": 60000
    }
   ],
@@ -2938,7 +3194,8 @@
      "lang": "promql",
      "text": "rate(x[5m])"
     }
-   ]
+   ],
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -2956,17 +3213,13 @@
     "dataInterval": "${res}"
    }
   ],
-  "refused": [],
-  "notes": [
+  "refused": [
    {
-    "kind": "keepsInterval",
-    "refs": [
-     "A"
-    ],
-    "variable": "res",
-    "ms": 15000
+    "pointer": "/queries/0/scrapeMs",
+    "messageKey": "rule.resync.interval.unbound"
    }
   ],
+  "notes": [],
   "drift": {
    "boardVars": [
     {
@@ -3011,7 +3264,8 @@
      "lang": "promql",
      "text": "up"
     }
-   ]
+   ],
+   "condition": "A"
   },
   "refs": [
    "A",
@@ -3036,7 +3290,16 @@
    }
   ],
   "refused": [],
-  "notes": [],
+  "notes": [
+   {
+    "kind": "keepsInterval",
+    "refs": [
+     "A"
+    ],
+    "interval": "$res",
+    "ms": 15000
+   }
+  ],
   "drift": {
    "boardVars": [
     {
@@ -3098,7 +3361,8 @@
      "lang": "expression",
      "text": "A * 2"
     }
-   ]
+   ],
+   "condition": "C"
   },
   "refs": [
    "C"
@@ -3194,7 +3458,7 @@
   ]
  },
  {
-  "name": "the same query outside the closure, with an unbound interval",
+  "name": "a query newly named, with an unbound interval",
   "rule": {
    "queries": [
     {
@@ -3212,7 +3476,8 @@
      "lang": "expression",
      "text": "A * 2"
     }
-   ]
+   ],
+   "condition": "C"
   },
   "refs": [
    "C"
@@ -3240,7 +3505,12 @@
     "text": "A / B"
    }
   ],
-  "refused": [],
+  "refused": [
+   {
+    "pointer": "/queries/1/scrapeMs",
+    "messageKey": "rule.resync.interval.unbound"
+   }
+  ],
   "notes": [],
   "drift": {
    "boardVars": [
@@ -3303,6 +3573,362 @@
   ]
  },
  {
+  "name": "a query that stays and is named as before, with a longer interval of the panel",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "rate(y[$__rate_interval])"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A * B"
+    }
+   ],
+   "condition": "C"
+  },
+  "refs": [
+   "C"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "5m"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "keepsInterval",
+    "refs": [
+     "B"
+    ],
+    "interval": "5m",
+    "ms": 15000
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "5m"
+     },
+     "same": true
+    },
+    {
+     "ref": "C",
+     "rule": {
+      "lang": "expression",
+      "text": "A * B"
+     },
+     "panel": {
+      "lang": "expression",
+      "text": "A / B"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ]
+ },
+ {
+  "name": "a query newly named, with a longer interval of the panel",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "rate(y[$__rate_interval])"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A * 2"
+    }
+   ],
+   "condition": "C"
+  },
+  "refs": [
+   "C"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "5m"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "5m",
+      "scrapeMs": 300000
+     },
+     "same": false
+    },
+    {
+     "ref": "C",
+     "rule": {
+      "lang": "expression",
+      "text": "A * 2"
+     },
+     "panel": {
+      "lang": "expression",
+      "text": "A / B"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "scrapeMs": 300000
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ]
+ },
+ {
+  "name": "a query newly named, with an unbound interval and its own",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "rate(y[$__rate_interval])",
+     "scrapeMs": 60000
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A * 2"
+    }
+   ],
+   "condition": "C"
+  },
+  "refs": [
+   "C"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "$res"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "keepsInterval",
+    "refs": [
+     "B"
+    ],
+    "interval": "$res",
+    "ms": 60000
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "$res"
+     },
+     "same": false
+    },
+    {
+     "ref": "C",
+     "rule": {
+      "lang": "expression",
+      "text": "A * 2"
+     },
+     "panel": {
+      "lang": "expression",
+      "text": "A / B"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "scrapeMs": 60000
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ]
+ },
+ {
   "name": "expressions of its own over a raised query, not of the link",
   "rule": {
    "queries": [
@@ -3328,7 +3954,8 @@
      "text": "A + B",
      "scrapeMs": 30000
     }
-   ]
+   ],
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -3397,7 +4024,8 @@
      "lang": "promql",
      "text": "rate(x[5m])"
     }
-   ]
+   ],
+   "condition": "A"
   },
   "refs": [
    "A"
@@ -3447,6 +4075,241 @@
     "ref": "A",
     "lang": "promql",
     "text": "rate(y{res=\"$res\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a replaced expression loses the query whose interval it was read with",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[$__rate_interval])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "rate(y[$__rate_interval])",
+     "scrapeMs": 600000
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A + B"
+    }
+   ],
+   "condition": "C"
+  },
+  "refs": [
+   "C"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[$__rate_interval])",
+    "dataInterval": "1m"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "10m"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A * 2"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[$__rate_interval])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(x[$__rate_interval])",
+      "dataInterval": "1m",
+      "scrapeMs": 60000
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "scrapeMs": 600000
+     },
+     "same": false
+    },
+    {
+     "ref": "C",
+     "rule": {
+      "lang": "expression",
+      "text": "A + B"
+     },
+     "panel": {
+      "lang": "expression",
+      "text": "A * 2"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[$__rate_interval])",
+    "scrapeMs": 60000
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "scrapeMs": 600000
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A * 2"
+   }
+  ]
+ },
+ {
+  "name": "the same, with an unbound interval of the query that is left",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[$__rate_interval])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "rate(y[$__rate_interval])",
+     "scrapeMs": 600000
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A + B"
+    }
+   ],
+   "condition": "C"
+  },
+  "refs": [
+   "C"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[$__rate_interval])",
+    "dataInterval": "$res"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "10m"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A * 2"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/scrapeMs",
+    "messageKey": "rule.resync.interval.unbound"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[$__rate_interval])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(x[$__rate_interval])",
+      "dataInterval": "$res"
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "scrapeMs": 600000
+     },
+     "same": false
+    },
+    {
+     "ref": "C",
+     "rule": {
+      "lang": "expression",
+      "text": "A + B"
+     },
+     "panel": {
+      "lang": "expression",
+      "text": "A * 2"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[$__rate_interval])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "scrapeMs": 600000
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A * 2"
    }
   ]
  }
