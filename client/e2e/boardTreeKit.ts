@@ -157,6 +157,12 @@ export async function openTree(page: Page, url: string): Promise<void> {
   await tree(page).waitFor();
 }
 
+/** On a board's page, its folders are in the header, which some pictures hold. */
+export async function headerDone(page: Page): Promise<void> {
+  if (new URL(page.url()).pathname.includes('/board/'))
+    await page.getByRole('button', { name: 'Move or copy this board' }).waitFor();
+}
+
 /** What each current-page row is: the tree's by name, else its text. */
 export const currentRows = (page: Page): Promise<string[]> =>
   menu(page).evaluate((nav) =>
