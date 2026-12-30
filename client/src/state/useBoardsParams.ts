@@ -37,18 +37,24 @@ export function writeBoardsParams(
 export const folderSearch = (search: ContextSearch, folder: string): string =>
   contextSearchString(search, writeBoardsParams([], { folder, q: '' }));
 
+/** Resolves once the address has it. */
+export type SetBoardsParams = (
+  p: Partial<BoardsParams>,
+  o?: { readonly replace: boolean },
+) => Promise<void>;
+
 export function useBoardsParams(): {
   readonly params: BoardsParams;
-  readonly set: (p: Partial<BoardsParams>, o?: { readonly replace: boolean }) => void;
+  readonly set: SetBoardsParams;
 } {
   const { search, rest } = useTimeContext();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const params = useMemo(() => readBoardsParams(rest), [rest]);
-  const set = useCallback(
-    (p: Partial<BoardsParams>, o = { replace: false }): void => {
+  const set = useCallback<SetBoardsParams>(
+    async (p, o = { replace: false }) => {
       const next = writeBoardsParams(rest, { ...params, ...p });
-      void navigate(pathname + contextSearchString(search, next), o);
+      await navigate(pathname + contextSearchString(search, next), o);
     },
     [search, rest, params, navigate, pathname],
   );

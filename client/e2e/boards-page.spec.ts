@@ -3,7 +3,7 @@
  * header, Move and Make a copy from the board itself. On the stub.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { DEEP, many, seedTree } from './boardTreeKit.ts';
+import { DEEP, many, seedTree, WAYS } from './boardTreeKit.ts';
 import { animationsDone, open } from './helpers.ts';
 
 const main = (page: Page) => page.getByRole('main');
@@ -92,6 +92,52 @@ test.describe('e2e:boards-page-folders', () => {
       'Topics (copy)',
     ]);
   });
+
+  for (const width of [640, 768, 900, 1024, 1280, 1440])
+    test(`at ${String(width)} px a board’s name, star and folder button are in the header`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await seedTree(page, WAYS);
+      for (const uid of ['w-0', 'w-1', 'w-2', 'w-4', 'w-9']) {
+        await open(page, `/t/demo/board/${uid}`);
+        await place(page).waitFor();
+        await animationsDone(page);
+        const seen = await page.evaluate(() => {
+          const h1 = document.querySelector('header h1') as HTMLElement;
+          const bar = (h1.parentElement as HTMLElement).getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(h1);
+          const ends = [...(h1.parentElement as HTMLElement).querySelectorAll('h1, button, a')]
+            .map((e) => e.getBoundingClientRect())
+            .filter((r) => r.width > 0);
+          return {
+            shows: h1.clientWidth,
+            needs: Math.ceil(text.getBoundingClientRect().width),
+            out: ends.filter((r) => r.right > bar.right + 0.5 || r.left < bar.left - 0.5).length,
+            buttons: ends.length,
+            over: ends.some((r, i) => i > 0 && r.left < (ends[i - 1]?.right ?? 0) - 0.5),
+          };
+        });
+        expect(seen.shows, `${uid}: the name`).toBeGreaterThanOrEqual(Math.min(seen.needs, 60) - 1);
+        expect(seen, uid).toMatchObject({ out: 0, over: false });
+        await expect(page.getByRole('button', { name: 'Star board' })).toBeInViewport({ ratio: 1 });
+        await expect(place(page)).toBeInViewport({ ratio: 1 });
+        if (width === 768 && uid === 'w-4') {
+          await expect(crumbs(page).getByRole('listitem')).toHaveCount(1);
+          await crumbs(page).getByRole('button', { name: 'More folders' }).click();
+          await expect(page.getByRole('menuitem')).toHaveText([
+            'Boards',
+            'Infrastructure',
+            'Kafka',
+            'Production',
+            'Europe west',
+          ]);
+          await page.getByRole('menuitem', { name: 'Kafka' }).click();
+          await expect(table(page, 'Boards in Kafka')).toBeVisible();
+        }
+      }
+    });
 
   test('the menu of a folder in the tree shows it on the page', async ({ page }) => {
     await seedTree(page, DEEP);

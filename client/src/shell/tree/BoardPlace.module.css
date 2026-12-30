@@ -34,6 +34,12 @@
   color: inherit;
 }
 
+/* A folder's name of some length gives way, down to its first letters, before the board's name does. */
+.long {
+  flex: 0 1000 auto;
+  min-width: var(--space-16);
+}
+
 @media (width < 480px) {
   .step.step {
     max-width: 32vw;

@@ -39,6 +39,25 @@ export const DEEP: TreeSeed = {
   ],
 };
 
+/** A board in no folder, in one, two and four, with short names and with long ones. */
+export const WAYS: TreeSeed = {
+  folders: [
+    ['infra', 'Infrastructure'],
+    ['kafka', 'Kafka', 'infra'],
+    ['prod', 'Production', 'kafka'],
+    ['eu', 'Europe west', 'prod'],
+    ['team', 'Platform team weekly reviews and reports'],
+    ['long', 'Services we look after for other teams', 'team'],
+  ],
+  boards: [
+    ['w-0', 'Topics'],
+    ['w-1', 'Topics', 'infra'],
+    ['w-2', 'Topics', 'kafka'],
+    ['w-4', 'Topics', 'eu'],
+    ['w-9', 'Consumer lag by partition and group', 'long'],
+  ],
+};
+
 /** Both areas (#879), a few boards in each. */
 export const AREAS: TreeSeed = {
   folders: [

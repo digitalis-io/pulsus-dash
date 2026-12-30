@@ -33,6 +33,7 @@ import { BOARD_LINK_STATE, useBoardTree } from '../../shell/SidebarBoards';
 import {
   buildModel,
   chosen,
+  EMPTY_MODEL,
   folderOptions,
   parentAt,
   stands,
@@ -133,10 +134,7 @@ export function ImportDialog(p: ImportDialogProps): JSX.Element {
   const run = useImportRun(p);
   const s = useSyncExternalStore(run.subscribe, run.snapshot);
   const tree = useBoardTree(tenant).data;
-  const model = useMemo(
-    () => buildModel(tree ?? { folders: [], boards: [], truncated: false }),
-    [tree],
-  );
+  const model = useMemo(() => (tree === undefined ? EMPTY_MODEL : buildModel(tree)), [tree]);
   const navigate = useNavigate();
   const { search } = useTimeContext();
   const [asked, setAsked] = useState(from);
@@ -279,7 +277,7 @@ export function ImportDialog(p: ImportDialogProps): JSX.Element {
           </div>
         )}
       </div>
-      {folder.area === PERSONAL_FOLDER && !model.private && <NotPrivate />}
+      {folder.area === PERSONAL_FOLDER && model.open && <NotPrivate />}
       {hint !== '' && (
         <p role="status" className={cx(styles['hint'])}>
           {hint}

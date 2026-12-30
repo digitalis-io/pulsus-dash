@@ -4,7 +4,7 @@
  * menu's button comes first.
  */
 import { useQuery } from '@tanstack/react-query';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { chunkLoader } from '../app/chunkLoader';
 import { useApi } from '../app/providers';
 import { Breadcrumb } from './Breadcrumb';
@@ -40,15 +40,17 @@ export function Header() {
   const place = useSyncExternalStore(boardPlaceLoader.subscribe, boardPlaceLoader.loaded);
   const board = routeId === 'board' ? uid : undefined;
   useQuiet(board !== undefined && place === null, tenant, board ?? null, loadPlace);
+  const [left, setLeft] = useState<HTMLElement | null>(null);
   return (
     <header className={cx(styles['header'])}>
-      <div className={cx(styles['left'])}>
+      <div ref={setLeft} className={cx(styles['left'])}>
         <PhoneMenu />
         <Breadcrumb
           routeId={routeId}
           tenant={tenant}
           folders={
-            place && board !== undefined && <place.FolderCrumbs tenant={tenant} uid={board} />
+            place &&
+            board !== undefined && <place.FolderCrumbs tenant={tenant} uid={board} bar={left} />
           }
         />
         <h1 className={cx(styles['title'])} title={title}>

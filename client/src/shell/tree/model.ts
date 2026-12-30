@@ -47,6 +47,8 @@ export interface TreeModel {
   readonly shown: readonly AreaNode[];
   /** Personal boards are kept from other people: only then may a text say so. */
   readonly private: boolean;
+  /** The server has said that they are not. */
+  readonly open: boolean;
   readonly folders: ReadonlyMap<string, FolderNode>;
   readonly boards: ReadonlyMap<string, BoardNode>;
 }
@@ -80,6 +82,7 @@ export const EMPTY_MODEL: TreeModel = {
   areas: [areaNode(false, []), areaNode(true, [])],
   shown: [areaNode(false, []), areaNode(true, [])],
   private: false,
+  open: false,
   folders: new Map(),
   boards: new Map(),
 };
@@ -139,6 +142,7 @@ export function buildModel(tree: BoardTree, mayWrite = true): TreeModel {
     areas,
     shown: areas.filter((a) => mayWrite || !a.personal || a.items.length > 0),
     private: tree.private === true,
+    open: tree.private !== true,
     folders: folderByUid,
     boards: boardByUid,
   };

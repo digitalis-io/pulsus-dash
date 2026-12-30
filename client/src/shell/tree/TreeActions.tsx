@@ -31,12 +31,14 @@ export interface TreeActionsProps {
   };
   /** A change was made, and with it perhaps a folder. */
   readonly onDone?: (ask: TreeAsk, made?: Folder) => void;
+  /** A dialog has closed, and has given the focus back. */
+  readonly onRest?: () => void;
   /** A dialog has closed and nothing has the focus. */
   readonly onLost?: () => void;
 }
 
 export function TreeActions(p: TreeActionsProps) {
-  const { tenant, model, ask, onAsk, menu, onDone, onLost } = p;
+  const { tenant, model, ask, onAsk, menu, onDone, onRest, onLost } = p;
   const mayWrite = useCan('board.write');
   const [note, setNote] = useState<Note>(NO_NOTE);
   const say = useCallback((text: string): void => {
@@ -59,6 +61,7 @@ export function TreeActions(p: TreeActionsProps) {
     onAsk(null);
     afterDialog(() => {
       if (focusLost()) onLost?.();
+      onRest?.();
     });
   };
   return (

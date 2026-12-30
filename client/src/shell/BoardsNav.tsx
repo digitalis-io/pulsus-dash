@@ -110,7 +110,14 @@ function RailBoards({
           </Button>
         </Tooltip>
         <Popover placement="right top" className={cx(styles['beside'])}>
-          <Dialog aria-label={t('nav.boards')} className={cx(styles['flyout'])}>
+          <Dialog
+            aria-label={t('nav.boards')}
+            className={cx(styles['flyout'])}
+            onClick={(e) => {
+              // As in the phone's menu: a link that the router follows, also to the page that is open.
+              if (e.defaultPrevented && (e.target as Element).closest('a') !== null) setOpen(false);
+            }}
+          >
             <div ref={body} data-boards="">
               <Tree
                 flyout

@@ -148,7 +148,7 @@ function Failure({ text }: { text: string }) {
 
 /** A folder or board goes to Personal, which isn't private yet. */
 const warns = (p: Pick<TreeDialogsProps, 'model'>, to: ParentNode | null): boolean =>
-  to !== null && areaOf(to).personal && !p.model.private;
+  to !== null && areaOf(to).personal && p.model.open;
 
 function FolderNameDialog({
   ask,
@@ -554,8 +554,8 @@ function CopyBoardDialog({
         }}
         error={error.at === '/folder' ? error.text : null}
       />
-      {folder.area === PERSONAL_FOLDER && !model.private && <NotPrivate />}
-      {folder.area === ROOT_FOLDER && model.private && areaOf(node).personal && (
+      {folder.area === PERSONAL_FOLDER && model.open && <NotPrivate />}
+      {folder.area === ROOT_FOLDER && !model.open && areaOf(node).personal && (
         <p role="status" className={cx(styles['body'])}>
           {tt('copy.shares')}
         </p>

@@ -4,25 +4,37 @@
  * is (`useQuiet`); until then, and for a board the tree doesn't list, the breadcrumb is "Boards /".
  */
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, useNavigate } from 'react-router';
 import { useCan } from '../../app/can';
 import { useApi } from '../../app/providers';
+import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Icon, type IconName } from '../../kit/Icon';
 import { Menu, MenuItem, MenuSection } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { Tooltip } from '../../kit/Tooltip';
+import { contextSearchString } from '../../state/contextSearch';
 import { folderSearch } from '../../state/useBoardsParams';
+import { usePhone } from '../../state/usePhone';
 import { useTimeContext } from '../../state/useTimeContext';
 import header from '../Header.module.css';
 import { useBoardTree } from '../SidebarBoards';
 import type { TreeAsk } from './asks';
 import { preloadTreeDialogs } from './dialogs';
 import { AreaGlyph, FolderGlyph } from './FolderGlyph';
-import { areaOf, around, boardNode, buildModel, EMPTY_MODEL, isPlaced, placeText } from './model';
+import {
+  areaOf,
+  around,
+  boardNode,
+  buildModel,
+  EMPTY_MODEL,
+  isPlaced,
+  placeText,
+  type ParentNode,
+} from './model';
 import { tt } from './text';
 import { TreeActions } from './TreeActions';
 import styles from './BoardPlace.module.css';
@@ -42,49 +54,117 @@ function useModel(tenant: string) {
   return { model, tree, mayWrite };
 }
 
+const icon = (name: IconName) => <Icon name={name} className={cx(styles['icon'])} />;
+
 /** More folders than this fold into "…" between the first and the last. */
 const STEPS_MAX = 2;
+/** A name of so many letters is never cut. */
+const SHORT = 6;
+/** Below these widths (px) of the bar's left part "…" has all but the last folder, and that one too. */
+const ROOM_TWO = 420;
+const ROOM_ONE = 300;
 
-export function FolderCrumbs({ tenant, uid }: OfBoard) {
+/** The steps that show beside "…": 2, the first and the last; 1, the last; 0. A phone's own line has the last. */
+function useRoom(bar: HTMLElement | null): 0 | 1 | 2 {
+  const phone = usePhone();
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (bar === null) return undefined;
+    setWidth(bar.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const sizes = new ResizeObserver((entries) => {
+      setWidth(entries[0]?.contentRect.width ?? 0);
+    });
+    sizes.observe(bar);
+    return () => {
+      sizes.disconnect();
+    };
+  }, [bar]);
+  // 0: nothing is laid out.
+  if (width === 0 || width >= ROOM_TWO) return 2;
+  return phone || width >= ROOM_ONE ? 1 : 0;
+}
+
+interface Step {
+  readonly key: string;
+  readonly title: string;
+  /** Null: the Boards page as it opens. */
+  readonly at: ParentNode | null;
+}
+
+/** The folders around a board, as steps. `bar`: what they stand in, with the board's name. */
+export function FolderCrumbs({ tenant, uid, bar }: OfBoard & { readonly bar: HTMLElement | null }) {
   const { search } = useTimeContext();
   const navigate = useNavigate();
   const { model } = useModel(tenant);
+  const room = useRoom(bar);
   const board = model.boards.get(uid);
   if (board === undefined) return null;
   // Shared goes without saying, as in the menu's hints.
-  const steps = around(board).filter((n) => n.kind === 'folder' || n.personal);
-  const to = (folder: string) => ({
+  const steps = around(board)
+    .filter((n) => n.kind === 'folder' || n.personal)
+    .map((n): Step => ({ key: n.key, title: n.title, at: n }));
+  if (steps.length === 0) return null;
+  const to = ({ at }: Step) => ({
     pathname: `/t/${tenant}/boards`,
-    search: folderSearch(search, folder),
+    search: at === null ? contextSearchString(search) : folderSearch(search, at.uid),
   });
-  const folds = steps.length > STEPS_MAX;
+  const folds = room < 2 || steps.length > STEPS_MAX;
+  const from = room < 2 ? 0 : 1;
+  const until = steps.length - Math.min(room, 1);
+  const inMenu: readonly Step[] = !folds
+    ? []
+    : [
+        ...(room < 2 ? [{ key: 'boards', title: t('nav.boards'), at: null }] : []),
+        ...steps.slice(from, until),
+      ];
   const slash = (
     <span className={cx(header['separator'])} aria-hidden="true">
       /
     </span>
   );
-  return steps.map((n, i) => {
-    const last = i === steps.length - 1;
-    if (folds && i > 0 && !last)
-      return i > 1 ? null : (
-        <li key="more" className={cx(header['crumb'])}>
+  const link = (n: Step) => (
+    <li
+      key={n.key}
+      className={cx(header['crumb'], n.title.length > SHORT && styles['long'])}
+      data-place={n === steps.at(-1) ? '' : undefined}
+    >
+      <Link to={to(n)} title={n.title} className={cx(header['crumbLink'], styles['step'])}>
+        {n.title}
+      </Link>
+      {slash}
+    </li>
+  );
+  return (
+    <>
+      {folds ? steps.slice(0, from).map(link) : steps.map(link)}
+      {folds && (
+        <li key="more" className={cx(header['crumb'])} data-more={room < 2 ? 'boards' : undefined}>
           <MenuTrigger>
             <Button variant="ghost" aria-label={tt('place.more')} className={cx(styles['more'])}>
               <Icon name="ellipsis" />
             </Button>
             <Popover placement="bottom start">
               <Menu aria-label={tt('place.more')}>
-                {steps.slice(1, -1).map((f) => (
+                {inMenu.map((n) => (
                   <MenuItem
-                    key={f.key}
-                    id={f.key}
-                    textValue={f.title}
-                    icon={<FolderGlyph personal={areaOf(f).personal} />}
+                    key={n.key}
+                    id={n.key}
+                    textValue={n.title}
+                    icon={
+                      n.at === null ? (
+                        icon('layout-dashboard')
+                      ) : n.at.kind === 'area' ? (
+                        <AreaGlyph personal={n.at.personal} />
+                      ) : (
+                        <FolderGlyph personal={areaOf(n.at).personal} />
+                      )
+                    }
                     onAction={() => {
-                      void navigate(to(f.uid));
+                      void navigate(to(n));
                     }}
                   >
-                    {f.title}
+                    {n.title}
                   </MenuItem>
                 ))}
               </Menu>
@@ -92,19 +172,11 @@ export function FolderCrumbs({ tenant, uid }: OfBoard) {
           </MenuTrigger>
           {slash}
         </li>
-      );
-    return (
-      <li key={n.key} className={cx(header['crumb'])} data-place={last ? '' : undefined}>
-        <Link to={to(n.uid)} title={n.title} className={cx(header['crumbLink'], styles['step'])}>
-          {n.title}
-        </Link>
-        {slash}
-      </li>
-    );
-  });
+      )}
+      {folds && steps.slice(until).map(link)}
+    </>
+  );
 }
-
-const icon = (name: IconName) => <Icon name={name} className={cx(styles['icon'])} />;
 
 export function FolderButton({ tenant, uid }: OfBoard) {
   const api = useApi();

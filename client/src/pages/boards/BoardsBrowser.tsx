@@ -4,7 +4,7 @@
  * search; ↓ and ↑ go over the rows, Enter opens one, and from the search the first. Each row has the menu
  * it has in the tree.
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   memo,
   useCallback,
@@ -257,7 +257,8 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
   const mayWrite = useCan('board.write');
   const list = useBoards(tenant);
   const tree = useBoardTree(tenant);
-  const [text, type] = useSearchText(params.q, set);
+  const queryClient = useQueryClient();
+  const { text, type, flush } = useSearchText(params, set);
   // Typing doesn't wait for the rows.
   const sought = useDeferredValue(text);
   const query = fold(sought.trim());
@@ -269,24 +270,43 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
   const cut = tree.data?.truncated === true;
   const noTree = tree.data === undefined && tree.isError;
   const noList = list.data === undefined && list.isError;
-  // Nothing to look for in the folders: the search has all this page can tell only from a whole list.
-  const partial =
-    noList || (list.data !== undefined && (list.data.truncated || list.data.tagsStale > 0));
-  const asks = partial && params.q !== '';
+  // What the page has answers at once. It may be old, and it may be cut: the server is always asked too, and
+  // of its answers nothing is kept.
+  const asks = params.q !== '';
   const found = useQuery({
     queryKey: ['boards', tenant, 'search', params.q],
     queryFn: ({ signal }) => api.listBoards(tenant, signal, { q: params.q }),
     enabled: asks,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: 'always',
   });
-  /** The server's answer is still to come, for what is typed. */
-  const waits =
-    query !== '' && partial && (cutQuery(sought) !== params.q || (asks && found.isFetching));
+  // The folders, the names and the tags here are read again too, when they are old.
+  useEffect(() => {
+    if (!asks) return;
+    for (const queryKey of [
+      ['boards', tenant],
+      ['boardTree', tenant],
+    ])
+      void queryClient.refetchQueries(
+        { queryKey, exact: true, stale: true },
+        { cancelRefetch: false },
+      );
+  }, [asks, params.q, queryClient, tenant]);
+  /** The server was asked for what is typed. */
+  const asked = asks && cutQuery(sought) === params.q;
+  /** More may be found yet. */
+  const waits = !asked || found.isPending || [found, list, tree].some((read) => read.isFetching);
 
+  /** The folder of the address; undefined: not known, or not there. Nothing is made for it then. */
   const there = parentAt(model, params.folder);
-  /** A folder that isn't there; not known while the tree is read again. */
-  const gone = there === undefined && tree.data !== undefined && !tree.isFetching;
+  /** It isn't there, as far as the server says. */
+  const gone =
+    there === undefined &&
+    tree.data !== undefined &&
+    (!tree.isFetching || tree.isFetchedAfterMount);
   const at: ParentNode = there ?? model.areas[0];
-  const fresh = cutQuery(sought) === params.q ? found.data : undefined;
+  const fresh = asked ? found.data : undefined;
   const { rows, more } = useMemo(() => {
     if (query !== '') return rowsFound(model, sought, list.data, fresh, cut);
     if (noTree) return { rows: list.data ? flatRows(model, list.data) : [], more: false };
@@ -310,8 +330,8 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
 
   // Dashboard files that are dropped are offered for import (#888), unless a dialog is open.
   useFileDrop((files) => {
-    if (mayWrite && document.querySelector('[role="dialog"]') === null)
-      setAsk({ kind: 'import', parent: at, files });
+    if (mayWrite && there !== undefined && document.querySelector('[role="dialog"]') === null)
+      setAsk({ kind: 'import', parent: there, files });
   });
 
   const root = useRef<HTMLDivElement>(null);
@@ -340,22 +360,34 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
 
   /** The row that has the focus: when it goes, the focus stays about where it was. */
   const held = useRef<{ readonly folder: string; readonly row: number } | null>(null);
-  /** The folder just made here, which takes the focus once it has a row. */
-  const made = useRef<string | null>(null);
+  /**
+   * The folder just made here, which takes the focus once it has a row. `rest`: what had the focus after the
+   * dialog; undefined while the dialog is there. Someone who has gone elsewhere since is left alone.
+   */
+  const made = useRef<{
+    readonly key: string;
+    readonly folder: string;
+    readonly rest?: Element | null;
+  } | null>(null);
   const focusNear = (row: number): void => {
     const all = links();
     (all[Math.min(row, all.length - 1)] ?? field.current)?.focus();
   };
-  useLayoutEffect(() => {
-    if (made.current !== null) {
-      const link = root.current?.querySelector<HTMLElement>(
-        `[data-key="${CSS.escape(made.current)}"] a`,
-      );
-      if (link) {
-        made.current = null;
-        link.focus();
-      }
+  const focusMade = (): void => {
+    const now = made.current;
+    if (now?.rest === undefined) return;
+    if (!focusLost() && document.activeElement !== now.rest) {
+      made.current = null;
+      return;
     }
+    const link = root.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(now.key)}"] a`);
+    if (!link) return;
+    made.current = null;
+    link.focus();
+  };
+  useLayoutEffect(() => {
+    if (made.current !== null && made.current.folder !== at.key) made.current = null;
+    focusMade();
     if (held.current === null || !focusLost()) return;
     focusNear(held.current.folder === at.key ? held.current.row : 0);
   });
@@ -382,14 +414,15 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
     else return;
     e.preventDefault();
   };
-  const openFirst = (): void => {
+  const openFirst = async (): Promise<void> => {
     // Of what is typed now, which the rows may still be behind of.
     const [first] =
       fold(text.trim()) === query ? rows : rowsFound(model, text, list.data, undefined, cut).rows;
     if (text.trim() === '' || first === undefined) return;
-    if (first.kind === 'folder') void navigate(inFolder(first.node.uid));
+    await flush();
+    if (first.kind === 'folder') await navigate(inFolder(first.node.uid));
     else
-      void navigate(
+      await navigate(
         { pathname: `/t/${tenant}/board/${first.node.uid}`, search: contextSearchString(search) },
         { state: BOARD_LINK_STATE },
       );
@@ -398,10 +431,17 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
   const adder = (kind: 'newFolder' | 'import' | 'newBoard') => ({
     onHoverStart: preloadTreeDialogs,
     onFocus: preloadTreeDialogs,
+    isDisabled: there === undefined,
     onPress: () => {
-      setAsk({ kind, parent: at });
+      if (there !== undefined) setAsk({ kind, parent: there });
     },
   });
+  /** Not before the server's answer, nor nothing while more may come. */
+  const counted =
+    query !== '' &&
+    asked &&
+    !found.isPending &&
+    (rows.length > 0 || !(waits || found.isError || tree.isError));
   const readAll = (): void => {
     if (noTree) void tree.refetch();
     if (noList) void list.refetch();
@@ -421,9 +461,37 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
         {tt('page.searching')}
       </p>
     ) : (
-      <EmptyState title={tt('page.nothing', { q: sought.trim() })}>
-        <p className={cx(pages['muted'])}>{tt('page.nothingHint')}</p>
+      // What could not be read may have it: then the line above says so, and this no more than it knows.
+      !found.isError && (
+        <EmptyState
+          title={tt(tree.isError ? 'page.noBoard' : cut ? 'page.nothingCut' : 'page.nothing', {
+            q: sought.trim(),
+          })}
+        >
+          <p className={cx(pages['muted'])}>
+            {tt('page.nothingHint')}
+            {cut && ` ${tt('page.nothingAccents')}`}
+          </p>
+        </EmptyState>
+      )
+    );
+  else if (query === '' && there === undefined && !noTree)
+    body = gone ? (
+      <EmptyState title={tt('page.gone')}>
+        <p className={cx(pages['muted'])}>{tt('page.goneHint')}</p>
+        <p className={cx(styles['areas'])}>
+          {model.shown.map((a) => (
+            <Link key={a.uid} to={inFolder(a.uid)} className={cx(styles['step'])}>
+              <AreaGlyph personal={a.personal} />
+              {a.title}
+            </Link>
+          ))}
+        </p>
       </EmptyState>
+    ) : (
+      <p className={cx(pages['muted'])} aria-busy="true">
+        {t('boards.loading')}
+      </p>
     );
   else if (rows.length === 0)
     body = (
@@ -513,7 +581,7 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
             label={tt('page.search')}
             hint={tt('page.hint')}
             text={text}
-            count={query === '' || waits ? null : rows.length}
+            count={counted ? rows.length : null}
             onText={type}
             onClear={() => {
               type('');
@@ -522,29 +590,34 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
             onDown={() => {
               focusNear(0);
             }}
-            onEnter={openFirst}
+            onEnter={() => void openFirst()}
+            // Before what was pressed is followed: Back shows the search.
+            onLeft={() => void flush()}
           />
         </div>
         {model.shown.length > 1 && !noTree && (
           <SegmentedControl
             label={tt('page.area')}
-            value={query === '' ? area.uid : null}
+            value={query === '' && there !== undefined ? area.uid : null}
             options={model.shown.map((a) => ({
               id: a.uid,
               label: a.title,
               glyph: <AreaGlyph personal={a.personal} />,
             }))}
             onChange={(uid) => {
-              set({ folder: uid, q: '' });
+              void set({ folder: uid, q: '' });
             }}
             onReselect={(uid) => {
-              if (at.uid !== uid) set({ folder: uid, q: '' });
+              if (at.uid !== uid) void set({ folder: uid, q: '' });
             }}
           />
         )}
         {mayWrite && (
           <div className={cx(styles['adders'])}>
-            <Button {...adder('newFolder')} isDisabled={at.level >= FOLDER_DEPTH_MAX || noTree}>
+            <Button
+              {...adder('newFolder')}
+              isDisabled={there === undefined || there.level >= FOLDER_DEPTH_MAX || noTree}
+            >
               <FolderGlyph personal={area.personal} />
               {tt('newFolder')}
             </Button>
@@ -574,8 +647,7 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
           )}
         </FolderPath>
       )}
-      {query === '' && gone && <Line text={tt('page.deleted')} />}
-      {query === '' && area.uid === PERSONAL_FOLDER && !model.private && <NotPrivate />}
+      {query === '' && area.uid === PERSONAL_FOLDER && model.open && <NotPrivate />}
       {noTree && !noList && list.data !== undefined && (
         <Line text={tt('page.noTree')} retry={readAll} />
       )}
@@ -589,7 +661,7 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
         />
       )}
       {body}
-      {query === '' && cut && <Line text={tt('page.cut')} />}
+      {query === '' && cut && there !== undefined && <Line text={tt('page.cut')} />}
       {query === '' && noTree && list.data?.truncated === true && (
         <Line text={t('boards.truncated')} />
       )}
@@ -609,10 +681,15 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
         }}
         onDone={(done, folder) => {
           if (folder !== undefined && query === '' && folder.parent === at.uid)
-            made.current = `f:${folder.uid}`;
+            made.current = { key: `f:${folder.uid}`, folder: at.key };
           // The folder on the page is gone: what was in it is in the one around it.
           if (done.kind === 'deleteFolder' && done.node.key === at.key)
-            set({ folder: done.node.parent.uid }, { replace: true });
+            void set({ folder: done.node.parent.uid }, { replace: true });
+        }}
+        onRest={() => {
+          if (made.current === null) return;
+          made.current = { ...made.current, rest: document.activeElement };
+          focusMade();
         }}
         onLost={() => {
           focusNear(from.current);

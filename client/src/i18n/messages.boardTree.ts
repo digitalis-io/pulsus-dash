@@ -55,11 +55,18 @@ export const boardTreeMessages = {
   'page.found': 'Boards and folders found',
   'page.everywhere': 'Everything in Shared and Personal',
   'page.nothing': 'Nothing here is called “{q}”',
+  'page.noBoard': 'No board is called “{q}”',
+  'page.nothingCut': 'Nothing found for “{q}”',
+  'page.nothingAccents':
+    'Not every board is listed here: type accented letters as they are written.',
   'page.nothingHint': 'Any part of a name finds a board or a folder. A whole tag finds its boards.',
   'page.searching': 'Searching…',
-  'page.cut': 'Not all boards are shown. Search finds every board.',
+  'page.cut':
+    'Not all boards are shown. Search finds the others too, with accented letters typed as they are written.',
   'page.matches': 'Showing the 1,000 newest matches. Type more to narrow it.',
-  'page.deleted': 'This folder was deleted. Its boards moved up.',
+  'page.gone': 'This folder can’t be opened',
+  'page.goneHint':
+    'It may have been deleted. What was in a deleted folder is in the one that was around it.',
   'page.noTree': 'Could not load the folders. These are the boards without them, newest first.',
   'page.noList': 'Could not load when the boards were updated.',
   'page.noSearch': 'The search did not reach every board.',

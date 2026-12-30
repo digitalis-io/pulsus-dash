@@ -35,6 +35,7 @@ import { NotPrivate } from '../../shell/NotPrivate';
 import {
   buildModel,
   chosen,
+  EMPTY_MODEL,
   folderOptions,
   parentAt,
   stands,
@@ -103,7 +104,7 @@ function Failure({ text }: { text: string | null }) {
 function useFolders(tenant: string) {
   const tree = useBoardTree(tenant).data;
   return useMemo(() => {
-    const model = buildModel(tree ?? { folders: [], boards: [], truncated: false });
+    const model = tree === undefined ? EMPTY_MODEL : buildModel(tree);
     return {
       model,
       loaded: tree !== undefined,
@@ -219,7 +220,7 @@ function NewBoardDialog({
             error={folderError}
           />
         )}
-        {folder.area === PERSONAL_FOLDER && !folders.model.private && <NotPrivate />}
+        {folder.area === PERSONAL_FOLDER && folders.model.open && <NotPrivate />}
         {/* Without a field for the folder, its error is here. */}
         <Failure text={failure ?? (folders.options.length === 0 ? folderError : null)} />
         <Actions onCancel={onClose} primary={t('boards.create')} onPrimary={create} busy={busy} />

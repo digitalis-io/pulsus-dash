@@ -89,10 +89,11 @@ describe('unit:breadcrumb-folders', () => {
         resizeOf(left, width, 56);
       });
     };
+    // "Boards /" is hidden then by the style sheet (`e2e:boards-page-folders`).
     room(360);
-    expect(await crumbs()).toEqual(['/', 'five/']);
+    expect(await crumbs()).toEqual(['Boards/', '/', 'five/']);
     room(245);
-    expect(await crumbs()).toEqual(['/']);
+    expect(await crumbs()).toEqual(['Boards/', '/']);
     await user.click(screen.getByRole('button', { name: 'More folders' }));
     expect((await screen.findAllByRole('menuitem')).map((x) => x.textContent)).toEqual([
       'Boards',

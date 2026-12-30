@@ -89,6 +89,21 @@
   outline-offset: var(--size-focus-offset);
 }
 
+/* The areas, where the address has a folder that isn't there. */
+.areas {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.areas .step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--accent);
+}
+
 .slash {
   opacity: var(--opacity-dimmed);
 }
