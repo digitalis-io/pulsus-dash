@@ -316,8 +316,8 @@ describe('unit:prom-page-press the server’s rate', () => {
       await press('function', 'Take rate out');
       await waitFor(() => {
         expect(p.router.state.location.search).toContain('rate=off');
+        expect(card('function')).not.toHaveTextContent(SERVER);
       });
-      expect(card('function')).not.toHaveTextContent(SERVER);
     },
   );
 
