@@ -133,7 +133,7 @@ type silenceModel struct {
 	slow             map[byte]bool      // a pause or a node held it back too: it is told within 5 minutes
 	settled          time.Time
 	// inPage are the pods that an incident lists, by thread. mutedSince is since when a silence covers the pod without a break, in whatever
-	// state; heldBack the pods that every group had a deadline for meanwhile, until somebody is told of them; steady since when the
+	// state; heldBack the pods that every group had a deadline for meanwhile, until somebody is told that they fire; steady since when the
 	// pod is in its state.
 	inPage             map[string]map[byte]bool
 	mutedSince, steady map[byte]time.Time
@@ -194,7 +194,7 @@ func (m *silenceModel) mutedRun(lh byte) bool {
 	return false
 }
 
-// untold is whether the pod runs, was held back by a silence, and nobody was told of it in the state that it is in.
+// untold is whether the pod runs, was held back by a silence, and nobody was told since, nor before in the state that it is in.
 func (m *silenceModel) untold(lh byte, now time.Time) bool {
 	state := m.pods[lh]
 	if state == "" || !m.heldBack[lh] || now.Sub(m.steady[lh]) < 6*time.Second || now.Before(m.settled) {
@@ -279,14 +279,13 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 				if m.inPage[n.Thread] == nil {
 					m.inPage[n.Thread] = map[byte]bool{}
 				}
-				for _, a := range n.Alerts {
-					if lh := m.podOf[a.Fingerprint]; lh != 0 && a.Status == "firing" {
-						m.inPage[n.Thread][lh] = true
-					}
-				}
-				for _, a := range n.Alerts { // one that changed its state is in both
-					if lh := m.podOf[a.Fingerprint]; a.Status != "firing" && m.pods[lh] == "" {
-						delete(m.inPage[n.Thread], lh)
+				for _, status := range []string{"resolved", "firing"} { // one that changed its state is in both
+					for _, a := range n.Alerts {
+						if lh := m.podOf[a.Fingerprint]; a.Status == status && status == "resolved" {
+							delete(m.inPage[n.Thread], lh)
+						} else if a.Status == status && lh != 0 {
+							m.inPage[n.Thread][lh] = true
+						}
 					}
 				}
 			} else {
@@ -311,6 +310,11 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 			}
 		}
 		m.logf("%s hears %s, %s:%s", cp, n.Reason, n.Status, said)
+		for _, a := range n.Alerts { // an incident hears nothing while a silenced alert of it goes on
+			if lh := m.podOf[a.Fingerprint]; a.Status != "firing" && !firing[lh] {
+				delete(m.inPage[n.Thread], lh)
+			}
+		}
 		again := n.Reason != "unmuted"
 		for _, a := range n.Alerts {
 			lh := m.podOf[a.Fingerprint]
@@ -328,9 +332,7 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 					fail("pod %d (%s) is told while it is silenced", lh, state)
 				}
 				m.open[cp][lh], m.says[cp][lh], m.at[cp][lh] = true, state, now
-				if state == m.pods[lh] {
-					delete(m.heldBack, lh)
-				}
+				delete(m.heldBack, lh) // from here on it moves as any other
 			case m.mutedRun(lh) && !m.toldNow(lh, now):
 				fail("the end of pod %d is told, which is %s and muted", lh, m.pods[lh])
 			case firing[lh]:
@@ -474,6 +476,9 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 		m.paused = false
 		clear(m.quietSince) // the deadlines from here on count
 		clear(m.mutedSince)
+		for lh := range m.owed { // the silence may have ended in the pause
+			m.slow[lh] = true
+		}
 		now := maxTime(m.clock.Now(), m.since) // the clock of this leader may be behind
 		m.resumeAt(t, m.pod, now)
 		for lh, st := range m.pods {
