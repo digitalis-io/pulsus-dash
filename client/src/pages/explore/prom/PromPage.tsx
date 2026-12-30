@@ -28,6 +28,7 @@ import { marksTime } from '../../../engine/canvas2d/layout';
 import { isBlank, isWhole, reading } from '../../../explore/prom/asked';
 import { FactStore } from '../../../explore/prom/facts';
 import { gatedPromApi, type PromScope } from '../../../explore/prom/reads';
+import { Previews } from '../../../explore/prom/usePreviews';
 import { useMetricsNow, usePress } from '../../../explore/prom/usePress';
 import { drawnUnits } from '../../../explore/prom/valueUnit';
 import { useDraft } from '../../../explore/query/draft';
@@ -158,6 +159,7 @@ function PromView(): JSX.Element {
   }, [win]);
   const range = `${search.from}|${search.to}|${timeZone}`;
   const { filters } = exploreFilters;
+  const [previews] = useState(() => new Previews());
   const scope = useMemo<PromScope>(
     () => ({
       api,
@@ -167,8 +169,9 @@ function PromView(): JSX.Element {
       window: () => winRef.current,
       filters,
       facts: new FactStore(),
+      previews,
     }),
-    [api, queryClient, tenant, range, filters],
+    [api, queryClient, tenant, range, filters, previews],
   );
   const press = usePress(scope, query, rate);
 
@@ -707,6 +710,7 @@ function PromView(): JSX.Element {
           <MetricTiles
             metrics={fit.metrics}
             fit={fit.narrowed ? fit.n : null}
+            previews={previews}
             onChoose={(m) => {
               press.press([{ do: 'metric', name: m.name }]);
               setAll('');

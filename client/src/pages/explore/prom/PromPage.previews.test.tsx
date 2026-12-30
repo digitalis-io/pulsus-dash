@@ -5,7 +5,7 @@ import type { PromPreview } from '../../../api/promBrowse';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
 import { ApiError } from '../../../api/types';
 import { STILL_MS } from '../../../explore/prom/usePreviews';
-import { range, spyRange, S1 } from '../../../test/exploreTestKit';
+import { openExplore, range, spyRange, S1, url } from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import { card, later, listApi, openProm, press, row } from '../../../test/promPageKit';
 
@@ -18,7 +18,8 @@ afterEach(cleanup);
 
 const place = (name: string): HTMLElement | null =>
   card('metric').querySelector(`[data-key="${name}"] [data-mini]`);
-const tiles = () => within(screen.getByRole('region', { name: 'Metrics' })).getAllByRole('button');
+const tiles = () =>
+  within(screen.getByText(/^Start anywhere/).parentElement ?? document.body).getAllByRole('button');
 const drawn = (el: Element | null | undefined) => el?.querySelector('[data-mini-line]') ?? null;
 const rested = () => later(STILL_MS + 60);
 
@@ -53,12 +54,11 @@ describe('unit:prom-page-previews', () => {
     expect(await row('metric', 'http_requests_total, counter')).toHaveAccessibleDescription(words);
     expect(place('http_request_duration_seconds')?.dataset['tip']).toMatch(/each second\.$/);
     expect(place('container_memory_cache')?.dataset['tip']).toMatch(/their average\.$/);
-    expect(card('metric').querySelector('[data-key="http_requests_total"]')).not.toHaveTextContent(
-      /\d/,
-    );
+    // No number stands in the row.
+    expect((await row('metric', 'http_requests_total, counter')).textContent).not.toMatch(/\d/);
     const [tile] = tiles();
     expect(tile).toHaveAccessibleName('http_requests_total, counter');
-    expect(tile).toHaveAccessibleDescription(/Total HTTP requests.*rate, added up/);
+    expect(tile).toHaveAccessibleDescription(/Total HTTP requests\.\s.*rate, added up/);
   });
 
   it('without a chart the place is empty and says why, quietly; a tile has its description', async () => {
@@ -128,6 +128,19 @@ describe('unit:prom-page-previews', () => {
     act(() => hold?.());
     await later(20);
     expect(drawn(place('http_requests_in_flight'))).not.toBeNull();
+    // The number of series is that of the whole metric.
+    expect(place('http_requests_in_flight')?.dataset['tip']).toMatch(
+      /^[\d,]+ series in all\. The chart is the average of those that fit\.$/,
+    );
+  });
+
+  it('over more than a day it says that the last 24 hours are drawn', async () => {
+    openExplore(url(undefined, '', 'demo', 'from=now-7d&to=now'));
+    await row('metric', 'http_requests_in_flight, gauge');
+    await rested();
+    await waitFor(() => {
+      expect(place('http_requests_in_flight')?.dataset['tip']).toMatch(/last 24 hours only\.$/);
+    });
   });
 
   it('those that don’t fit have none, and a refresh asks for none', async () => {

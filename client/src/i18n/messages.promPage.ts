@@ -109,7 +109,6 @@ export const promPageMessages = {
   'metrics.remove': 'Take {name} out',
   'metrics.series': '{n} series',
   'metrics.series.one': '1 series',
-  'metrics.series.tip': 'Series of this metric',
   'metrics.family': 'Same family',
   'metrics.others': 'Other metrics',
   'metrics.rest': '{n} without these',
@@ -125,6 +124,21 @@ export const promPageMessages = {
   'metrics.broad':
     'The filters only leave things out, and too many metrics fit. Add one that says what you want.',
   'metrics.cut': 'The first {n} metrics. Type to find others.',
+
+  // Small charts: what is drawn, or why there is none. After the number of series.
+  'chart.counter': 'The chart is their rate, added up.',
+  'chart.histogram': 'The chart is how many were measured each second.',
+  'chart.average': 'The chart is their average.',
+  // With filters the number of series is that of the whole metric.
+  'chart.all': '{series} in all.',
+  'chart.fit.counter': 'The chart is the rate of those that fit, added up.',
+  'chart.fit.histogram': 'The chart is how many were measured each second, of those that fit.',
+  'chart.fit.average': 'The chart is the average of those that fit.',
+  'chart.day': 'Of the last 24 hours only.',
+  'chart.many': '{series}, too many for a small chart.',
+  'chart.many.some': 'Too many series for a small chart.',
+  'chart.none': 'No data for this time and these filters.',
+  'chart.failed': 'The small chart couldn’t be read.',
 
   // Labels.
   labels: 'Labels',

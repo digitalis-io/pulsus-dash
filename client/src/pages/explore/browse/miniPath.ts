@@ -1,5 +1,7 @@
 /** The line of a small chart, in a square of 1,000 by 1,000 that is stretched to its place. */
 export const SIDE = 1000;
+/** Of the greatest value: what moves less than this is flat, not a wild line. */
+const FLAT = 0.001;
 
 export interface MiniPath {
   readonly line: string;
@@ -7,6 +9,43 @@ export interface MiniPath {
   readonly area: string;
 }
 
+const NOTHING: MiniPath = { line: '', area: '' };
+
+/** From the lowest value at the bottom to the highest on top; null is a gap. */
 export function miniPath(points: readonly (number | null)[]): MiniPath {
-  return { line: String(points.length), area: '' };
+  const values = points.filter((v) => v !== null);
+  if (values.length === 0) return NOTHING;
+  const low = Math.min(...values);
+  const span = Math.max(...values) - low;
+  const isFlat = span <= FLAT * Math.max(...values.map(Math.abs));
+  const step = SIDE / Math.max(1, points.length - 1);
+  const y = (v: number) => (isFlat ? SIDE : Math.round(SIDE - ((v - low) / span) * SIDE));
+
+  const runs: (readonly [x: number, y: number])[][] = [];
+  let isGap = true;
+  points.forEach((v, i) => {
+    if (v !== null) {
+      if (isGap) runs.push([]);
+      runs.at(-1)?.push([i * step, y(v)]);
+    }
+    isGap = v === null;
+  });
+  let line = '';
+  let area = '';
+  for (const run of runs) {
+    const [first] = run;
+    if (first === undefined) continue;
+    // One point alone would be nothing to see.
+    const [x, h] = first;
+    const dash = 0.4 * step;
+    const seen =
+      run.length > 1
+        ? run
+        : [[Math.max(0, x - dash), h] as const, [Math.min(SIDE, x + dash), h] as const];
+    const path = seen.map(([px, py]) => `${String(Math.round(px))} ${String(py)}`).join('L');
+    const [from, to] = [seen[0]?.[0] ?? 0, seen.at(-1)?.[0] ?? 0].map((v) => String(Math.round(v)));
+    line += `M${path}`;
+    area += `M${from} ${String(SIDE)}L${path}L${to} ${String(SIDE)}Z`;
+  }
+  return { line, area };
 }

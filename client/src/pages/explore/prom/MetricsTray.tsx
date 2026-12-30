@@ -2,7 +2,7 @@
  * The metrics (T09 §4.9): those that fit the filters and the functions, the most used on boards first; the chosen one on
  * top with what is known of it, then its family.
  */
-import { useMemo, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { isApiError } from '../../../api/types';
 import type { StartPart } from '../../../api/promBrowse';
 import { metricsList, unlisted, type MetricsList } from '../../../explore/prom/lists';
@@ -10,14 +10,17 @@ import { matchersOf } from '../../../explore/prom/asked';
 import type { Metric } from '../../../explore/prom/metrics';
 import { findNames, marked, wordsOf } from '../../../explore/prom/names';
 import { useNames, useRested } from '../../../explore/prom/reads';
+import { useLookAt, usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
+import { MiniLine } from '../browse/MiniLine';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, TrayRow, Waiting } from '../browse/TrayRow';
 import { atOf, hasMetric, type Browsing } from './browsing';
+import { chartWords, seriesWords } from './smallChart';
 import { TypeIcon } from './TypeIcon';
 
 /** The metrics that fit, for the list and for the tiles below. */
@@ -117,8 +120,9 @@ function itemsOf(l: MetricsList, open: boolean, h: number): readonly Item[] {
   return out;
 }
 
-const seriesWords = (n: number) =>
-  n === 1 ? tq('metrics.series.one') : tq('metrics.series', { n: count(n) });
+/** The metrics among some rows that have a small chart: those that don't fit have none. */
+const charted = (xs: readonly Item[]): readonly string[] =>
+  xs.flatMap((x) => (x.what === 'metric' && x.as !== 'dim' ? [x.m.name] : []));
 
 export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): JSX.Element {
   const { list, words, need, narrowed, refused } = shown;
@@ -132,6 +136,27 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
         { key: `about ${m.name}`, height: 20, still: true, what: 'about', m },
       ]),
     [list.chosen, h],
+  );
+  const { previews } = b.scope;
+  const [first] = b.rested;
+  const matchers = useMemo(() => matchersOf(first), [first]);
+  useLookAt(b.scope, matchers);
+  useWant(
+    previews,
+    'chosen',
+    useMemo(() => charted(pinned), [pinned]),
+  );
+  const onSight = useCallback(
+    (xs: readonly Item[]) => {
+      previews.want('rows', charted(xs));
+    },
+    [previews],
+  );
+  useEffect(
+    () => () => {
+      previews.want('rows', []);
+    },
+    [previews],
   );
   const choose = (m: Metric) => {
     b.press({ do: 'metric', name: m.name, ...atOf(b.at) });
@@ -191,44 +216,25 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
         );
       case 'metric': {
         const { m, as } = x;
-        const type = typeWords(m.type).name;
-        const label = { name: m.name, type: type.toLowerCase() };
         return (
-          <TrayRow
+          <MetricRow
+            m={m}
+            as={as}
             tab={tab}
-            state={as === 'chosen' ? 'on' : as === 'dim' ? 'dim' : undefined}
-            label={tq(as === 'chosen' ? 'metrics.chosen' : 'metrics.row', label)}
-            ticked={as === 'chosen'}
-            onPress={() => {
-              if (as !== 'chosen') choose(m);
+            previews={previews}
+            words={words}
+            why={as === 'dim' ? why(m) : null}
+            onChoose={() => {
+              choose(m);
             }}
-            tools={
-              as === 'chosen' && list.chosen.length === 1 ? (
-                <SmallButton
-                  icon="x"
-                  tab={tab}
-                  aria-label={tq('metrics.remove', { name: m.name })}
-                  onClick={() => {
+            onRemove={
+              as === 'chosen' && list.chosen.length === 1
+                ? () => {
                     remove(m);
-                  }}
-                />
-              ) : undefined
+                  }
+                : null
             }
-          >
-            <TypeIcon type={m.type} />
-            <span
-              className={cx(styles['name'])}
-              data-tip={as === 'dim' ? `${m.name}: ${why(m)}` : m.name}
-              data-tip-cut={as === 'dim' ? undefined : ''}
-            >
-              <Marked pieces={marked(m.name, words)} />
-            </span>
-            {m.series !== null && (
-              <span className={cx(styles['number'])} data-tip={tq('metrics.series.tip')}>
-                {count(m.series)}
-              </span>
-            )}
-          </TrayRow>
+          />
         );
       }
     }
@@ -296,6 +302,7 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
         items={items}
         about={words}
         row={row}
+        onSight={onSight}
         empty={empty}
         onKey={(x, key) => {
           if (x.what === 'metric' && x.as === 'chosen' && (key === ' ' || key === 'Delete'))
@@ -306,6 +313,63 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
         }}
       />
     </Tray>
+  );
+}
+
+/** A metric: its type, its name, and how it went lately. */
+function MetricRow(p: {
+  readonly m: Metric;
+  readonly as: 'chosen' | 'fits' | 'dim';
+  readonly tab: Tab;
+  readonly previews: Previews;
+  /** Of the search, marked in the name. */
+  readonly words: string;
+  /** Why it doesn't fit. */
+  readonly why: string | null;
+  readonly onChoose: () => void;
+  readonly onRemove: (() => void) | null;
+}): JSX.Element {
+  const { m, as, tab, why } = p;
+  const chart = usePreview(p.previews, m.name);
+  const isChosen = as === 'chosen';
+  const about = why ?? chartWords(m, chart);
+  const label = { name: m.name, type: typeWords(m.type).name.toLowerCase() };
+  return (
+    <TrayRow
+      tab={tab}
+      state={isChosen ? 'on' : as === 'dim' ? 'dim' : undefined}
+      label={tq(isChosen ? 'metrics.chosen' : 'metrics.row', label)}
+      about={about}
+      ticked={isChosen}
+      onPress={() => {
+        if (!isChosen) p.onChoose();
+      }}
+      tools={
+        p.onRemove === null ? undefined : (
+          <SmallButton
+            icon="x"
+            tab={tab}
+            aria-label={tq('metrics.remove', { name: m.name })}
+            onClick={p.onRemove}
+          />
+        )
+      }
+    >
+      <TypeIcon type={m.type} />
+      <span
+        className={cx(styles['name'])}
+        data-tip={why === null ? m.name : `${m.name}: ${why}`}
+        data-tip-cut={why === null ? '' : undefined}
+      >
+        <Marked pieces={marked(m.name, p.words)} />
+      </span>
+      {/* Its room is there before it is. */}
+      {as !== 'dim' && (
+        <span className={cx(styles['mini'])} data-type={m.type} data-tip={about} data-mini="">
+          {chart?.points != null && <MiniLine points={chart.points} />}
+        </span>
+      )}
+    </TrayRow>
   );
 }
 

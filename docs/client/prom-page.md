@@ -16,6 +16,7 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 | `explore/prom/reads.ts` | The reads and their keys, the gate's order, the pause while typing |
 | `explore/prom/facts.ts`, `usePress.ts` | What has been read, for the edits; a press |
 | `explore/query/` | Shared with the log page: draft, steps of Undo, the gate of four reads, `useTextQuery` |
+| `explore/prom/usePreviews.ts`, `pages/explore/browse/MiniLine.tsx`, `miniPath.ts`, `prom/smallChart.ts` | The small charts: which are read and when, the line, its words |
 | `api/promBrowse.ts` | The client of the list routes (`docs/api/queries.md`). `api/stub/promSets.ts` has two made-up sources without a label in common: tenant `demo` a shop, any other a factory |
 
 **A press** (`usePress`) is an edit of the text as it stands, typed or run. The lists have usually read what the edit must know. What it misses, `factsFor` writes down;
@@ -57,14 +58,29 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 | `prom/values` | a search in Values: in one label, or in all in steps | 5 min |
 | `prom/facets` | the metric, with the values of the label in hand; for each side of a query | 5 min |
 | `prom/joins` | how the values of two sides compare, for a query with two | 5 min |
+| `prom/previews` | small charts of the rows and tiles in sight that have rested 200 ms, twelve metrics a read, one read after the other | 5 min; the last 2,000 |
 
-- **At most four at once** for the page (`ReadGate`): the query, then facets and pairs, then lists and values, then label names, then heads.
+- **At most four at once** for the page (`ReadGate`): the query, then facets and pairs, then lists and values, then label names, then heads, then small charts.
 - **A press reads at once.** Typing, in the query or a search, reads 300 ms after the last key, and only if the filters or the words are new.
 - **An auto-refresh reads the query only**: a key has the range as written, not its times. A hidden tab reads nothing.
 - A read that is refused because the tenant is busy is sent again by itself, up to three times (`whenFree`), `prom/start` too.
 - **Two sides are read by two reads, which end at different times.** The stub answers about each metric at a time of its own, so that tests see it.
 - A source with more than 10,000 metrics is asked by the longest word of a search, and the page looks for the others in the answer.
 - `422 too_broad` of `prom/lists` means filters that only leave something out and fit over 1,000 metrics. The page says so and shows all metrics; trying again wouldn't help.
+
+### Small charts
+
+`Previews` holds them outside of React's state: a chart that comes draws its own row and tile anew, not the lists. The metrics list and the tiles each say what they show
+(`want`), and `useLookAt` what it is about: the range as written and the filters of the first selector.
+
+- **On opening** one read, or two in a tall window; the tiles are the first rows, so they need none of their own. As many where a list comes to rest, none on the way. A read ends when none of its
+  metrics is in sight any more.
+- **No flicker.** With other filters or another range the lines in sight stay until their own come. After five minutes in sight they are read again, and one that then fails leaves the old line. A refresh
+  reads none.
+- **No number of series in the row.** It is in the hint at the chart with what is drawn, and in the row's description for a screen reader. It is that of the whole metric, also under filters, and the words say so.
+- **Without a chart** the place is empty and the hint says why: over 3,000 series, no data, not read. A tile then shows the description of the metric. Metrics that don't fit have no chart, and none is read.
+- **The line** goes from its lowest value to its highest, so it says how a metric went and not how much it was. One that moves by less than a thousandth is flat. A gap stays a gap. The points that the
+  server gives for times to come are cut off, so that all lines end at the edge.
 
 ### Things to know
 
@@ -79,7 +95,7 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 - **A list keeps the focus on a thing** that moves to its top, and the keys work also when its row has been scrolled out of what is drawn.
 - **Hints** are one element for all rows (`Tip`), by `data-tip` and `data-tip-title`. With `data-tip-cut` it shows only when the words are cut.
 - **Colours** are the `query-*` tokens ([VL-030](../../designs/product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query)). The page gives them to the editor on its own host only (`--syn-*`).
-- **Not here yet:** other values for a step and its order, two metrics, a label from another metric, forms for patterns; small charts; several queries; adding to a board.
+- **Not here yet:** other values for a step and its order, two metrics, a label from another metric, forms for patterns; several queries; adding to a board.
 
 ## Reader and edits
 
@@ -187,6 +203,9 @@ press: all or none.
 | `unit:prom-page-press` | `PromPage.press.test.tsx`: what ends a press that waits, several of them, what they say and take back |
 | `unit:prom-value-unit`, `unit:prom-page-result` | `explore/prom/valueUnit.test.ts`, `PromPage.lists.test.tsx`: units, and the order of the table |
 | `unit:prom-blanks`, `e2e:prom-typing` | `blanks.test.ts`, `e2e/prom-typing.spec.ts`: what is typed stays |
+| `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews` | `usePreviews.test.ts`, `MiniLine.test.tsx`, `PromPage.previews.test.tsx`: when small charts are read and what stays meanwhile, the line, what is said |
+| `e2e:prom-page-reads`, `e2e:prom-page-charts` | `e2e/prom-page-reads.spec.ts`: 500 rows scrolled past; `e2e/prom-page.spec.ts`: rows and charts keep their place |
+| `bench:prom-browse` | `browse.perf.test.ts`: a key in the search over 10,000 metrics in 16 ms |
 | `unit:prom-browse-api` | `api/http/promBrowse.test.ts` |
 | `e2e:prom-page`, `e2e:prom-page-keyboard`, `e2e:prom-page-phone`, `golden:prom-page` | `e2e/prom-page.spec.ts`, `e2e/golden-prom-page.spec.ts` |
 | `unit:query-token-contrast` | `styles/uiTokens.test.ts` |

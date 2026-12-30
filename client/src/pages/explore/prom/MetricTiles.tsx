@@ -1,9 +1,13 @@
-/** The first metrics that fit, large, as long as the query has none (T09 §4.9). Each will have its small chart. */
-import type { JSX } from 'react';
+/** The first metrics that fit, large, each with its small chart, as long as the query has none (T09 §4.9). */
+import { useId, useMemo, type JSX } from 'react';
 import type { Metric } from '../../../explore/prom/metrics';
+import { usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
+import { MiniLine } from '../browse/MiniLine';
+import { Tip, useTip } from '../browse/Tip';
 import styles from './PromPage.module.css';
+import { chartWords } from './smallChart';
 import { TypeIcon } from './TypeIcon';
 
 const TILES = 8;
@@ -12,12 +16,20 @@ export interface MetricTilesProps {
   readonly metrics: readonly Metric[];
   /** How many fit what was chosen; null while nothing was. */
   readonly fit: number | null;
+  readonly previews: Previews;
   readonly onChoose: (m: Metric) => void;
 }
 
-export function MetricTiles({ metrics, fit, onChoose }: MetricTilesProps): JSX.Element {
+export function MetricTiles({ metrics, fit, previews, onChoose }: MetricTilesProps): JSX.Element {
+  const shown = useMemo(() => metrics.slice(0, TILES), [metrics]);
+  useWant(
+    previews,
+    'tiles',
+    useMemo(() => shown.map((m) => m.name), [shown]),
+  );
+  const tip = useTip();
   return (
-    <section className={cx(styles['tiles'])} aria-label={tq('metrics')}>
+    <section className={cx(styles['tiles'])} aria-label={tq('metrics')} {...tip.on}>
       <p>
         {fit === null ? (
           tq('start')
@@ -30,37 +42,66 @@ export function MetricTiles({ metrics, fit, onChoose }: MetricTilesProps): JSX.E
         )}
       </p>
       <ul>
-        {metrics.slice(0, TILES).map((m) => (
+        {shown.map((m) => (
           <li key={m.name}>
-            <button
-              type="button"
-              className={cx(styles['tile'])}
-              data-type={m.type}
-              onClick={() => {
-                onChoose(m);
-              }}
-            >
-              <span className={cx(styles['tileHead'])}>
-                <TypeIcon type={m.type} />
-                <span className={cx(styles['tileName'])}>{m.name}</span>
-              </span>
-              <span className={cx(styles['tileHelp'])}>
-                {m.help === '' ? typeWords(m.type).about : m.help}
-              </span>
-              <span className={cx(styles['tileFoot'])}>
-                {typeWords(m.type).name}
-                {m.series !== null && (
-                  <span>
-                    {m.series === 1
-                      ? tq('metrics.series.one')
-                      : tq('metrics.series', { n: count(m.series) })}
-                  </span>
-                )}
-              </span>
-            </button>
+            <Tile m={m} previews={previews} onChoose={onChoose} />
           </li>
         ))}
       </ul>
+      <Tip tip={tip.tip} />
     </section>
+  );
+}
+
+function Tile({
+  m,
+  previews,
+  onChoose,
+}: {
+  readonly m: Metric;
+  readonly previews: Previews;
+  readonly onChoose: (m: Metric) => void;
+}): JSX.Element {
+  const chart = usePreview(previews, m.name);
+  const id = useId();
+  const type = typeWords(m.type);
+  const about = [m.help, chartWords(m, chart)].filter((s) => s !== '').join('\n');
+  return (
+    <>
+      <button
+        type="button"
+        className={cx(styles['tile'])}
+        data-type={m.type}
+        aria-label={tq('metrics.row', { name: m.name, type: type.name.toLowerCase() })}
+        aria-describedby={id}
+        onClick={() => {
+          onChoose(m);
+        }}
+      >
+        {/* What it says is said of all of it, also when the keys are on it. */}
+        <span className={cx(styles['tileAll'])} data-tip-title={m.name} data-tip={about}>
+          <span className={cx(styles['tileHead'])}>
+            <TypeIcon type={m.type} />
+            <span className={cx(styles['tileName'])}>{m.name}</span>
+          </span>
+          {/* Its room is there before it is. */}
+          <span className={cx(styles['tileChart'])}>
+            {chart?.points != null ? (
+              <MiniLine points={chart.points} filled />
+            ) : (
+              // Nothing is said while it is on its way.
+              chart !== null && (
+                <span className={cx(styles['tileHelp'])}>
+                  {m.help === '' ? type.about : m.help}
+                </span>
+              )
+            )}
+          </span>
+        </span>
+      </button>
+      <span id={id} hidden>
+        {about}
+      </span>
+    </>
   );
 }
