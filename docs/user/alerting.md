@@ -185,7 +185,7 @@ Flags sit beside the state, so an alert can be Firing and flapping at once:
 | flapping | 6 or more state changes fall in the last 60 minutes. It clears when the count drops below 6 |
 | stale | the last tick kept the state under a `keepLast` policy |
 | acked | someone acknowledged the alert in its current episode ([acknowledging](#acknowledging-an-alert)) |
-| silenced, maintenance | a silence or maintenance window matches. Not built yet (no silences or windows exist) |
+| silenced, maintenance | never yet. Silences are being built; planned work will be a silence too, so `maintenance` goes away |
 
 **Damping.** With `damping: true`, a flapping instance still records every state change in its
 history, but holds its notifications: the next notification goes out only when two consecutive
@@ -883,8 +883,7 @@ label `pulsus_state` set to `firing`, `nodata` or `error`; when it changes from 
 the new state arrives as `new_alerts` and the old one as resolved. Every alert also carries
 `alertname` (the rule's title), `pulsus_rule_uid`, `alertstate=firing` and the rule's `severity`
 (unless the series has its own), and the rule's annotations. A resolved alert carries the start
-and end of the alert you were sent, even when it later fired again. Silenced alerts and alerts in
-a maintenance window do not notify.
+and end of the alert you were sent, even when it later fired again.
 
 **Paused rules** send nothing until they are resumed ([pausing a rule](#pausing-a-rule)).
 
@@ -1128,9 +1127,8 @@ its `receiver` becomes the **fallback**.
   with everything still firing, and the old team gets nothing more (not even the resolve).
 - The routing simulator marks such a route with `ownerOfOrigin` and shows the fallback as the
   receiver; the notification preview renders for the fallback.
-- **For now** owners are not connected to contact points yet, so these routes page the fallback;
-  the owner lookup arrives with the team mapping (#723). The setting is accepted today so policies
-  can be prepared.
+- **For now** these routes page the fallback: owners aren't connected to contact points, and that is not
+  planned (#723).
 - The fallback contact point cannot be deleted while an incident is grouped under it.
 
 ### The generic webhook
@@ -2515,7 +2513,8 @@ here.
 | Notification policy tree: routing to contact points, label grouping, per-route timings, Try it | available, in the app and through the API ([where an alert goes](#where-an-alert-goes)) |
 | Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
 | Contact points: the list, the editor with a form per kind, write-only secrets, health, test send, and what uses one before a delete | available ([setting up a contact point](#setting-up-a-contact-point), [API](../server/contact-points.md)) |
-| Contact points: last-7-day counts, choosing and previewing a template | coming |
+| Contact points: the counts of the last 7 days | available ([is a contact point working](#is-a-contact-point-working)) |
+| Contact points: choosing and previewing a template | coming, [#766](https://github.com/digitalis-io/pulsus-dash/issues/766) |
 | Pausing and resuming a rule | available ([pausing a rule](#pausing-a-rule)) |
 | Notification templates: defaults with the RCA card, contact point title and text overrides, preview | available ([notification templates](#notification-templates)) |
 | A shared template library | available ([template library](#template-library)) |
@@ -2536,8 +2535,8 @@ here.
 | Webhook mTLS client certificates and OAuth2 client credentials | available ([client certificates](#client-certificates-mutual-tls), [OAuth2](#oauth2-client-credentials)) |
 | A webhook proxy with destination pinning | coming, [#750](https://github.com/digitalis-io/pulsus-dash/issues/750) |
 | Inhibition, a contact point's used-by and confirmed delete, YAML import and export of the policy (API) | available ([inhibition](#inhibition-one-root-cause-one-page), [importing a route block](#importing-a-route-block), [what uses a contact point](#what-uses-a-contact-point)) |
-| The policy editor screen, the used-by screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
-| The alert history in the app: what alerted, with filters, live | available ([the History page](#the-history-page)); a page per alert, a link to share, the links in messages that open it, and the way from a chart's marks to the alert and back, [#792](https://github.com/digitalis-io/pulsus-dash/issues/792) |
+| The Routing page: the routes, what a change moves, Try it, import and export; what uses a contact point | available ([where an alert goes](#where-an-alert-goes), [what uses a contact point](#what-uses-a-contact-point)) |
+| The alert history in the app: what alerted, with filters, live; a page per alert, a link to share, the links in messages that open it, and the way from a chart's marks to the alert and back | available ([the History page](#the-history-page), [the page of an alert](#the-page-of-an-alert), [share an alert](#share-an-alert)) |
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
 | Acknowledgement per episode, the live alert feed (API) and MTTA | available ([acknowledging an alert](#acknowledging-an-alert)) |
 | Historical replay: the state of every alert at a past time (API) | available ([the state at a past time](#the-state-at-a-past-time)); the replay view in the app is coming |
@@ -2545,10 +2544,10 @@ here.
 | Evaluation watchdog and pipeline meta-alerts to the fallback contact point | available ([when alerting itself fails](#when-alerting-itself-fails)) |
 | Heartbeat (dead-man's switch), per organisation and for the deployment | available ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) |
 | The alert pack (self-alerts on leader and clock problems) | coming, [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
-| Backtest | available on the chart ([the backtest on the chart](#the-backtest-on-the-chart)); in the standalone editor, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
+| Backtest, on the chart and in the standalone editor, with its figures, alert line and lane | available ([on the chart](#the-backtest-on-the-chart), [in the editor](#the-backtest-in-the-editor)) |
 | Incidents: alerts on one entity grouped into `INC-n`, feeding the backtest's recall and lead time | available ([incidents](#incidents)) |
-| Grouping across related entities (probable origin), the incident list and detail, merging and splitting incidents | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.6), coming after [#678](https://github.com/digitalis-io/pulsus-dash/issues/678) |
-| Routing an incident to the owner of its origin | the setting and its fallback now ([page the owning team](#page-the-owning-team)); owners connected to contact points coming, [#723](https://github.com/digitalis-io/pulsus-dash/issues/723) |
+| Incidents across related entities: probable origin and merging | available in the server ([origins, roles and merges](#origins-roles-and-merges)); the incident list and page in the app are not scheduled |
+| Paging the owner of an incident's origin | the setting and its fallback ([page the owning team](#page-the-owning-team)); connecting owners to contact points is not planned ([#723](https://github.com/digitalis-io/pulsus-dash/issues/723)) |
 | Link states, the Unlinked and Drifted filters, and the pin, drift and re-sync API | available ([link states](#link-states)) |
 | Drift, Compare and Re-sync screens | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | SLO burn conditions: author, evaluate, notify | available ([SLO burn conditions](#slo-burn-conditions)) |
@@ -2562,11 +2561,11 @@ here.
 | The backtest on the chart, the threshold handle, lanes, the rule switcher, drag to create, and the Re-sync figures | available ([the backtest on the chart](#the-backtest-on-the-chart)) |
 | Drift, Compare and Re-sync on the chart | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | Rules list and the standalone rule editor: conditions, preview at the rule's step, labels, annotations, notifications, pin and detach | available ([writing a rule in the app](#writing-a-rule-in-the-app)) |
-| Backtest figures in the editor, alert line and lane, pin as a new panel | coming, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
+| Pin a rule as a new panel | available ([pin and detach](#pin-and-detach)) |
 | Rule list filters: board, team, folder, kind, severity, with the owner team and board count | available ([finding rules](#finding-rules)) |
 | Rules as code: export, the Rule as YAML card, the managed badge and lock | available ([rules as code](#rules-as-code)) |
 | Importing rules from YAML, restoring a deleted rule | available ([importing rules](#importing-rules)) |
 | Git sync, Terraform and Propose change | designed ([T11](../../designs/technical/T11-postgres-schema.md) §4.9), not yet scheduled |
-| Authoring and link permissions | coming, [#530](https://github.com/digitalis-io/pulsus-dash/issues/530) |
-| Silences, maintenance windows and mute timings | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.8), not yet scheduled (epic [#12](https://github.com/digitalis-io/pulsus-dash/issues/12)) |
+| Who may add, edit and link rules | available, by role ([who may](#who-may-add-edit-and-detach-rules)); per team or folder is not built |
+| Silences, planned work and quiet hours | being built, part by part; nothing can be silenced yet ([ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.md)) |
 | Other rule kinds (entity templates, journey, composite), SLO objects and TraceQL rules | designed ([07](../../designs/product/07-alerting.md) §3.1), not yet scheduled |

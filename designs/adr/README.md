@@ -90,6 +90,7 @@
 | [0095](0095-the-series-of-one-chart-are-told-apart.md) | The series of one chart are told apart by colour while there are at most eight: settled once in the client by which series there are, on the seam, never stored; amends 0094 | Accepted |
 | [0096](0096-mapped-texts-in-the-format-looks-on-the-marks.md) | Value mappings: their texts travel in a field's format on the seam, their states and colours on the marks; a stat's mapped colour is apart from its settled one; amends 0071 | Accepted |
 | [0097](0097-a-stat-grid-steps-down-to-a-wall.md) | A stat grid steps down as its panel gets smaller, from name over value to a wall of cells that has every series, up to 400; its notes make way; amends 0051 | Accepted |
+| [0098](0098-silences-are-decided-at-the-deadline.md) | Silences are decided when a message is decided, never by the evaluator: a muted alert is carried and told again; one concept for now, planned and repeating, quiet hours on a route; windows are rows; new alerts first; amends 0077, 0086 | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.

@@ -322,7 +322,7 @@ const (
 // followUps are the steps, in order.
 var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule, ensureContactFallback,
 	ensureContactHeartbeat, validateRuleAuthorName, validateRuleLinkCheckedHead, ensureIncidentMemberActive, ensureIncidentsMerged,
-	ensureOwnerRouting, ensureTransitionsOpen, ensureDeliveriesGroup}
+	ensureOwnerRouting, ensureTransitionsOpen, ensureDeliveriesGroup, ensureSilences}
 
 // The locks that hold others up (#851). A statement that waits for a lock on a table's parent, or on an index
 // that writes use, makes every later write wait behind it, also the results of messages that were sent: a
@@ -525,6 +525,36 @@ func ensureOwnerRouting(ctx context.Context, conn *sql.Conn) error {
 			"CREATE INDEX notify_digest_members_lineage ON public.notify_digest_members USING btree (org_id, lineage_id) WHERE (lineage_id IS NOT NULL)"},
 	} {
 		if err := ensurePlainIndex(ctx, conn, x.name, x.create, x.want); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureSilences (ADR-0098), once the schema has silences: an alert's open copies in every group, the groups to look
+// at when a mute may have gone, the claim that takes the messages after a mute last, and the two CHECKs that migration
+// 53 adds NOT VALID.
+func ensureSilences(ctx context.Context, conn *sql.Conn) error {
+	if ok, err := relExists(ctx, conn, "silences"); err != nil || !ok {
+		return err
+	}
+	for _, x := range []struct{ name, create, want string }{
+		{"notify_alerts_open",
+			"CREATE INDEX CONCURRENTLY IF NOT EXISTS notify_alerts_open ON public.notify_alerts (org_id, alert_key) WHERE ends_at IS NULL",
+			"CREATE INDEX notify_alerts_open ON public.notify_alerts USING btree (org_id, alert_key) WHERE (ends_at IS NULL)"},
+		{"notify_groups_look",
+			"CREATE INDEX CONCURRENTLY IF NOT EXISTS notify_groups_look ON public.notify_groups (org_id, look_at) WHERE look_at IS NOT NULL",
+			"CREATE INDEX notify_groups_look ON public.notify_groups USING btree (org_id, look_at) WHERE (look_at IS NOT NULL)"},
+		{"delivery_jobs_claim",
+			"CREATE INDEX CONCURRENTLY IF NOT EXISTS delivery_jobs_claim ON public.delivery_jobs (org_id, after_mute, (coalesce(send_at, due_at))) WHERE done_at IS NULL",
+			"CREATE INDEX delivery_jobs_claim ON public.delivery_jobs USING btree (org_id, after_mute, COALESCE(send_at, due_at)) WHERE (done_at IS NULL)"},
+	} {
+		if err := ensurePlainIndex(ctx, conn, x.name, x.create, x.want); err != nil {
+			return err
+		}
+	}
+	for _, c := range []struct{ table, name string }{{"nflog", "nflog_reason_check"}, {"notify_digests", "notify_digests_cause_check"}} {
+		if err := validateConstraint(ctx, conn, c.table, c.name); err != nil {
 			return err
 		}
 	}
