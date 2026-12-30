@@ -455,6 +455,23 @@ describe('a style per series', () => {
     expect(axis(styled, 'right')?.unit).toEqual(PERCENT);
   });
 
+  it('another stack group of the panel is settled anew over the same answer (#883)', () => {
+    const over: Override[] = [
+      { match: name('c'), set: { unit: { id: 'seconds' }, axisPlacement: 'left' } },
+      { match: name('d'), set: { style: { stack: 'percent', stackGroup: 'B' } } },
+    ];
+    const all = ['a', 'b', 'c', 'd'].map((n) => S(n, [1, 1, 1]));
+    const one = outcome(all);
+    const shares = (stackGroup: string, of: typeof one) => {
+      const v = vis(over, { unit: { id: 'bytes' }, options: { stack: 'percent', stackGroup } });
+      const view = panelView({ ...BASE, outcome: of }, v, 'T');
+      if (view.kind !== 'frame') throw new Error(view.kind);
+      return JSON.stringify(lineSpec(view).seriesStyle);
+    };
+    shares('A', one);
+    expect(shares('B', one)).toBe(shares('B', outcome(all)));
+  });
+
   it('a third unit has a percent stack of its own, as plain lines (#883)', () => {
     const unit = (n: string, id: string): Override => ({ match: name(n), set: { unit: { id } } });
     const over = [unit('c', 'seconds'), unit('d', 'percent'), unit('e', 'percent')];

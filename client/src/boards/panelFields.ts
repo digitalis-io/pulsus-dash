@@ -249,8 +249,14 @@ function lineFields(
     bySources.set(sources, byKey);
   }
   const legendFormat = panelVis.legendFormat ?? null;
-  const stack = panelVis.options?.stack ?? null;
-  const k = JSON.stringify([panelVis.fields, panelVis.unit ?? null, legendFormat, stack]);
+  const { stack = null, stackGroup = null } = panelVis.options ?? {};
+  const k = JSON.stringify([
+    panelVis.fields,
+    panelVis.unit ?? null,
+    legendFormat,
+    stack,
+    stackGroup,
+  ]);
   let lf = byKey.get(k);
   if (lf === undefined) {
     const infos = lineFieldInfos(input, legendFormat, sources);
