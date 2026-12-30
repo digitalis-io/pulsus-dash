@@ -1,7 +1,8 @@
 /**
  * The fields of the lines beside them (SRF-035): the level first, then those most useful to narrow by, each with its
- * frequent values, how many lines have them, and Only and Not. The numbers are estimates from a sample and say so; an
- * opened field is counted in all lines. The values are one grid, a single stop for Tab: arrows move, `o` is Only, `x` Not.
+ * frequent values, how many lines have them, a tick to take in several, and Only and Not. The numbers are estimates from a
+ * sample and say so. An opened field, and one that the query takes some values of, is counted in all lines without what is
+ * asked of it, so its other values stay. The values are one grid, a single stop for Tab: arrows move, `o` is Only, `x` Not.
  */
 import {
   memo,
@@ -23,12 +24,16 @@ import { useDraftText, type Draft } from '../../../explore/logs/draft';
 import {
   askedOf,
   endsOf,
+  firstOf,
   countText,
   findFields,
+  inPlace,
   inTwo,
   railOf,
   shortCount,
   shownCount,
+  takesIn,
+  withAsked,
   type RailField,
   type RailValue,
 } from '../../../explore/logs/rail';
@@ -36,7 +41,9 @@ import { withoutField } from '../../../explore/logs/choices';
 import { cssVar } from '../../../explore/logs/cssVar';
 import {
   isCut,
+  MOST_VALUES,
   useFieldValues,
+  useLogLabels,
   type LogFields,
   type LogFieldsAsk,
 } from '../../../explore/logs/useLogFields';
@@ -87,6 +94,7 @@ export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps):
       key={f.key}
       f={f}
       sample={answer?.sample ?? NO_SAMPLE}
+      old={old}
       ask={p.ask}
       chips={chips}
       text={text}
@@ -224,6 +232,8 @@ function SampleNote({
 interface FieldProps {
   readonly f: RailField;
   readonly sample: LogSample;
+  /** It is of the query before. */
+  readonly old: boolean;
   readonly ask: LogFieldsAsk;
   readonly chips: readonly Chip[];
   /** The query. */
@@ -235,6 +245,9 @@ interface FieldProps {
   readonly onEdit: (e: Edit) => void;
   readonly onType: (field: string) => void;
 }
+
+/** Only and Not, and a tick: this value too. */
+type Act = 'only' | 'not' | 'tick';
 
 function headOf(f: RailField): string {
   const { distinct, min, max } = f.field;
@@ -253,8 +266,14 @@ function Field(p: FieldProps): JSX.Element {
   const ref = { name: f.field.name, source: f.field.source, parsers: f.field.parsers };
   const own = useMemo(() => chips.filter((c) => c.field === ref.name), [chips, ref.name]);
 
-  /** Only and Not; again on what is asked already takes that one back. */
-  const pick = (v: RailValue, not: boolean) => {
+  // Its values before some were taken in: they keep their places until all are counted, and after that is taken back.
+  const some = takesIn(own);
+  const [before, setBefore] = useState(f.values);
+  if (!some && !p.old && before !== f.values) setBefore(f.values);
+
+  /** Again on what is asked already takes that one back. */
+  const pick = (v: RailValue, how: Act) => {
+    const not = how === 'not';
     const asked = v.asked === (not ? 'not' : 'only');
     const chip = asked
       ? own.find(
@@ -262,7 +281,15 @@ function Field(p: FieldProps): JSX.Element {
         )
       : undefined;
     if (chip === undefined) {
-      onEdit({ do: not ? 'not' : 'only', field: ref, values: [v.value] });
+      const them = how === 'tick' ? own.filter((c) => !c.not && c.values !== null) : [];
+      const [one] = them;
+      if (one !== undefined && them.length === 1 && v.asked === null && one.can.includes('replace'))
+        onEdit({ do: 'replace', at: one, values: [...(one.values ?? []), v.value] });
+      else {
+        const values = [...them.flatMap((c) => c.values ?? []), v.value];
+        const anyCase = them.some((c) => c.anyCase);
+        onEdit({ do: not ? 'not' : 'only', field: ref, values, ...(anyCase ? { anyCase } : {}) });
+      }
       return;
     }
     const rest = (chip.values ?? []).filter(
@@ -288,7 +315,7 @@ function Field(p: FieldProps): JSX.Element {
             <Icon name="chevron-right" />
             <span className={cx(styles['name'])}>{name}</span>
             <span className={cx(styles['srOnly'])}> </span>
-            <span className={cx(styles['number'])}>{headOf(f)}</span>
+            <span className={cx(styles['number'])}>{some ? '' : headOf(f)}</span>
           </button>
         </div>
         {f.asked && (
@@ -308,14 +335,15 @@ function Field(p: FieldProps): JSX.Element {
         )}
       </div>
       {shows && f.view === 'range' && <Range f={f} chips={own} text={p.text} onEdit={onEdit} />}
-      {/* The level is what most people want first, and a sample can miss a burst of errors. */}
-      {open || (f.isLevel && p.listed) ? (
-        <Counted {...p} own={own} pick={pick} />
+      {/* The level is what most people want first, and a sample can miss a burst of errors. Of a field with values taken in
+          the lines have no others. */}
+      {open || ((f.isLevel || some) && p.listed) ? (
+        <Counted {...p} own={own} some={some} before={before} pick={pick} />
       ) : (
         shows && (
           <>
             {f.view === 'values' &&
-              f.values.map((v) => (
+              (p.old ? inPlace(before, f.values, own) : f.values).map((v) => (
                 <Value
                   key={v.value}
                   f={f}
@@ -364,19 +392,45 @@ function TypeIt({
 function Counted(
   p: FieldProps & {
     readonly own: readonly Chip[];
-    readonly pick: (v: RailValue, not: boolean) => void;
+    /** Some values are taken in, and no others. */
+    readonly some: boolean;
+    /** Its values before that. */
+    readonly before: readonly RailValue[];
+    readonly pick: (v: RailValue, how: Act) => void;
   },
 ): JSX.Element {
-  const { f, sample, ask, own } = p;
+  const { f, sample, ask, own, some, before } = p;
   const q = useMemo(() => withoutField(ask.q, f.field), [ask.q, f.field]);
-  const { answer, old, loading, failed } = useFieldValues({ ...ask, q }, f.field);
+  // The query that ran, which the text may be ahead of.
+  const asks = useMemo(
+    () => takesIn(chipsOf(ask.q).filter((c) => c.field === f.field.name)),
+    [ask.q, f.field],
+  );
+  // The last label of a query can't go, so its other values can only be named.
+  const sole = asks && q === ask.q && f.field.source === 'label';
+  const names = useLogLabels(ask, sole ? f.field.name : null, '', sole).values;
+  const { answer, old, loading, failed } = useFieldValues(
+    { ...ask, q },
+    p.open || f.isLevel || asks ? f.field : null,
+  );
   // Of another query, so not said to be of this one: marked, until the new ones are there.
   const others = q !== ask.q;
   const counted = answer !== null && answer.values.length > 0 ? answer : null;
-  const values: readonly RailValue[] =
+  const listed: readonly RailValue[] =
     counted === null
       ? f.values
       : counted.values.map((v) => ({ ...v, asked: askedOf(own, v.value) }));
+  const theirs = sole ? [...before, ...(names ?? []).map((value) => ({ value }))] : before;
+  const known =
+    (counted === null || sole) && (some || p.old)
+      ? inPlace(
+          theirs.filter((v, k) => theirs.findIndex((w) => w.value === v.value) === k),
+          listed,
+          own,
+        )
+      : listed;
+  const every = withAsked(known, own, f.isLevel);
+  const values = p.open ? firstOf(every, MOST_VALUES) : f.isLevel ? every : firstOf(every);
   // The counts are about the lines looked at for them: without this field's own filter these are others than the page's.
   const about = counted?.sample ?? sample;
   const all =
@@ -406,9 +460,11 @@ function Counted(
           </div>
         </div>
       )}
-      {f.isLevel && others && !p.open && (
+      {(sole || (others && !p.open)) && (
         <div role="row" className={cx(styles['noteRow'])}>
-          <div role="gridcell">{tl('field.level.others')}</div>
+          <div role="gridcell">
+            {tl(sole ? 'field.others.sole' : f.isLevel ? 'field.level.others' : 'field.others')}
+          </div>
         </div>
       )}
       {values.map((v) => (
@@ -426,6 +482,7 @@ function Counted(
                 ? { kind: 'exact', text: shortCount(v.lines) }
                 : shownCount(v.lines, about)
           }
+          isOut={some && v.asked === null}
           onPick={p.pick}
         />
       ))}
@@ -441,6 +498,7 @@ function Value({
   old = false,
   share,
   count,
+  isOut = false,
   onPick,
 }: {
   readonly f: RailField;
@@ -451,7 +509,9 @@ function Value({
   readonly old?: boolean;
   readonly share: number;
   readonly count: ReturnType<typeof shownCount> | null;
-  readonly onPick: (v: RailValue, not: boolean) => void;
+  /** Others are taken in, so there is nothing to leave out. */
+  readonly isOut?: boolean;
+  readonly onPick: (v: RailValue, how: Act) => void;
 }): JSX.Element {
   const words = v.value === '' ? tl('field.empty') : v.value;
   const what = { field: f.name, value: words };
@@ -467,17 +527,41 @@ function Value({
       ref={cssVar('--share', String(Math.min(1, share)))}
       data-rail-row=""
       data-asked={v.asked ?? undefined}
+      data-out={isOut ? '' : undefined}
       data-old={old ? '' : undefined}
       {...(parts === null ? {} : { onPointerEnter: markCut, onFocus: markCut })}
+      // Not isn't offered then; its key says why.
+      {...(isOut
+        ? {
+            onKeyDown: (e: ReactKeyboardEvent) => {
+              if (e.key === 'x' && !e.ctrlKey && !e.metaKey && !e.altKey) onPick(v, 'not');
+            },
+          }
+        : {})}
       {...(f.isLevel ? { 'data-level': levelValues(v.value)[0] } : {})}
     >
+      <div role="gridcell" className={cx(styles['tickCell'])}>
+        <button
+          type="button"
+          role="checkbox"
+          className={cx(styles['tick'])}
+          aria-checked={v.asked === 'only'}
+          aria-label={tl('field.tick.of', what)}
+          tabIndex={-1}
+          onClick={() => {
+            onPick(v, 'tick');
+          }}
+        >
+          <span>{v.asked !== null && <Icon name={v.asked === 'only' ? 'check' : 'x'} />}</span>
+        </button>
+      </div>
       <div role="gridcell" className={cx(styles['valueCell'])}>
         <button
           type="button"
           className={cx(styles['main'])}
           tabIndex={-1}
           onClick={() => {
-            onPick(v, false);
+            onPick(v, 'only');
           }}
         >
           {/* Its name is what it says, with what the eye sees around it. */}
@@ -502,20 +586,20 @@ function Value({
           {asked !== null && <span className={cx(styles['srOnly'])}>{`, ${asked}`}</span>}
         </button>
       </div>
-      {([false, true] as const).map((not) => (
-        <div key={String(not)} role="gridcell">
+      {(isOut ? (['only'] as const) : (['only', 'not'] as const)).map((how) => (
+        <div key={how} role="gridcell" className={cx(styles['actCell'])}>
           <button
             type="button"
             className={cx(styles['act'])}
-            data-act={not ? 'not' : 'only'}
-            aria-label={tl(not ? 'field.not.of' : 'field.only.of', what)}
-            aria-pressed={v.asked === (not ? 'not' : 'only')}
+            data-act={how}
+            aria-label={tl(`field.${how}.of`, what)}
+            aria-pressed={v.asked === how}
             tabIndex={-1}
             onClick={() => {
-              onPick(v, not);
+              onPick(v, how);
             }}
           >
-            {tl(not ? 'field.not' : 'field.only')}
+            {tl(`field.${how}`)}
           </button>
         </div>
       ))}
@@ -722,9 +806,13 @@ function useGridKeys(grid: React.RefObject<HTMLDivElement | null>) {
       case 'o':
         row.querySelector<HTMLButtonElement>('[data-act="only"]')?.click();
         break;
-      case 'x':
-        row.querySelector<HTMLButtonElement>('[data-act="not"]')?.click();
+      case 'x': {
+        const not = row.querySelector<HTMLButtonElement>('[data-act="not"]');
+        // The value's own row says why there is none.
+        if (not === null) return;
+        not.click();
         break;
+      }
       default:
         return;
     }
