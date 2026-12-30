@@ -16,6 +16,7 @@ import type {
 } from '../api/types';
 import { AXIS_LABEL_MAX, AXIS_LIMIT } from '../boards/axes';
 import {
+  colourModes,
   FIELD_KIND_PROPS,
   MAX_FIELD_NAME,
   MAX_FIELD_OVERRIDES,
@@ -27,6 +28,7 @@ import {
   cutOverrides,
   apartColours,
   fixedColourOf,
+  isScheme,
   joinColours,
   mayMeet,
   surelyCovers,
@@ -49,14 +51,17 @@ import {
   paintMappings,
   real,
   textMappings,
+  troubleIn,
   type Ends,
   type Entry,
+  type Judges,
   type MappingList,
   type ReadOptions,
 } from './mappings';
 import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
-import { colourState, fieldThresholds, type ColourStep } from './thresholds';
+import { backOnStates, judgesOfLists, overrideSteps } from './ownSteps';
+import { colourState, colourSteps, type ColourStep } from './thresholds';
 import type { Thresholds } from '../vis/thresholds';
 import { importUnit } from './units';
 
@@ -123,6 +128,8 @@ function propsOf(
   /** What its mappings, and it itself, say of no data; null where they don't. */
   let nulls: string | null = null;
   let noValue: string | null = null;
+  /** Its own thresholds, as the file has them. */
+  let steps: unknown;
   for (const p of xs) {
     const id = text(p, 'id');
     const v = own(p, 'value');
@@ -175,6 +182,11 @@ function propsOf(
         break;
       case 'color': {
         colour = v;
+        if (isScheme(v) && colourModes(kind).includes('value')) {
+          set.colour = { mode: 'value' };
+          source = text(v, 'mode');
+          break;
+        }
         const named = fixedColourOf(v);
         const got = named === null || !takes.includes('colour') ? null : ownColour(named, kind);
         if (named === null || got === null) break;
@@ -189,7 +201,8 @@ function propsOf(
         break;
       }
       case 'thresholds':
-        lost.values.push(id);
+        if (takes.includes('thresholds')) steps = v;
+        else lost.values.push(id);
         break;
       default:
         (VALUE_STYLES.has(id) ? lost.values : lost.look).push(id);
@@ -207,7 +220,7 @@ function propsOf(
   lost.look.push(...got.look.map((k) => `${CUSTOM}${k}`));
   lost.values.push(...got.values.map((k) => `${CUSTOM}${k}`));
   if (Object.keys(got.style).length > 0) set.style = got.style;
-  return { set, lost, mine, colour, source, maps, nulls };
+  return { set, lost, mine, colour, source, maps, nulls, steps };
 }
 
 const heldIn = (held: Held, { mappings }: FieldProps): readonly Entry[] | undefined =>
@@ -260,7 +273,7 @@ export interface Colouring {
   readonly named: boolean;
   /** Its figures have the text's colour in the source, whatever a mapping says. */
   readonly plain?: boolean;
-  /** The thresholds in force here. */
+  /** The panel's thresholds here, as they are stored. */
   readonly thresholds?: Thresholds | undefined;
   /** The steps that colour it in the source. */
   readonly steps?: readonly ColourStep[];
@@ -273,15 +286,6 @@ export interface Colouring {
 /** The mappings of overrides until they have their colours: an empty list stands in `set`, and here is what it holds. */
 type Held = Map<readonly FieldMapping[], readonly Entry[]>;
 
-/** The kinds that the source colours by thresholds where the file says nothing. */
-const JUDGED: readonly DataVisKind[] = ['stat', 'gauge', 'bargauge'];
-
-/** Whether the thresholds of `defaults` give some value a state. */
-function givesStates(defaults: Rec): boolean {
-  const got = fieldThresholds(defaults, false);
-  return got.thresholds !== undefined || got.codes.some((c) => c !== 'fixedColour');
-}
-
 /** Whether an override or a mapping of `source` can give a value a colour or a state of its own. */
 export const coloursSome = (source: unknown): boolean =>
   mapsColour(list(source, 'defaults', 'mappings')) ||
@@ -293,19 +297,6 @@ export const coloursSome = (source: unknown): boolean =>
     );
   });
 
-/** Whether an override's properties colour its fields by thresholds that give a state, where the panel's don't. */
-function backOnStates(
-  props: readonly unknown[],
-  colour: unknown,
-  d: Rec,
-  kind: DataVisKind,
-): boolean {
-  const mode = text(d, 'color', 'mode');
-  const judged = mode === 'thresholds' || (mode === '' && JUDGED.includes(kind));
-  if (judged || text(colour, 'mode') !== 'thresholds') return false;
-  const mine = props.find((p) => text(p, 'id') === 'thresholds');
-  return givesStates(mine === undefined ? d : { ...d, thresholds: own(mine, 'value') });
-}
 /** What such an override loses here, in the report. */
 const STATES = 'color thresholds';
 
@@ -336,6 +327,21 @@ function importOverrides(
   const look: string[] = [];
   const values: string[] = [];
   const styles: Styled[] = [];
+  /** The values that thresholds call bad which aren't ours, and the place of their override. */
+  const unsaid: { readonly match: Clear; readonly at: number; readonly gaps: readonly Entry[] }[] =
+    [];
+  /** The steps in the source of each override that has them here. */
+  const sources = new Map<Thresholds, readonly ColourStep[]>();
+  const stepped = overrideSteps(
+    xs.map((o) => ({
+      match: matcherOf(own(o, 'matcher'), refOf),
+      props: list(o, 'properties'),
+    })),
+    d,
+    kind,
+    colouring,
+    limits(d),
+  );
   /** The states that overrides bring back, until a later one takes them away. */
   let states: Clear[] = [];
   /** Whose values have a colour by a mapping that is lost, which goes before every other in the source. */
@@ -401,27 +407,51 @@ function importOverrides(
       if (r !== all) look.push('color');
     });
   };
-  for (const o of xs) {
+  for (const [k, o] of xs.entries()) {
     const props = list(o, 'properties');
     if (props.length === 0) continue;
     const here: Note[] = [];
-    const { set, lost, mine, colour, source, maps, nulls } = propsOf(props, kind, panel, here, at, {
-      coloured: colouring.plain !== true,
-      ends: colouring.ends ?? 'unsure',
-    });
+    const { set, lost, mine, colour, source, maps, nulls, steps } = propsOf(
+      props,
+      kind,
+      panel,
+      here,
+      at,
+      {
+        coloured: colouring.plain !== true,
+        ends: colouring.ends ?? 'unsure',
+      },
+    );
     const match = matcherOf(own(o, 'matcher'), refOf);
     if (match === 'elsewhere') continue;
+    // By value of nobody knows which bars: as on a kind without it.
+    if (match === null && set.colour?.mode === 'value') delete set.colour;
     // A colour that means trouble; `unknown`: of the fields with some values, as thresholds are.
     const named = fixedColourOf(colour);
     const bad = named !== null && nearColour(named) !== 'none' && colourState(named).state !== 'ok';
     const unknown = bad && text(o, 'matcher', 'id') === 'byValue';
+    const its = stepped[k];
+    if (its?.thresholds !== undefined) {
+      set.thresholds = its.thresholds;
+      sources.set(its.thresholds, its.steps);
+      for (const code of its.codes) here.push(note(code, at));
+    }
+    if (its !== undefined && its.gaps.length > 0)
+      unsaid.push(
+        match === null || its.ofAll === true
+          ? { match: null, at: -1, gaps: its.gaps }
+          : { match, at: reads.length, gaps: its.gaps },
+      );
+    // Without a word of them here, the figures have no states there either, or the kind has none.
+    if (its?.lost ?? steps !== undefined) values.push('thresholds');
+    /** It brings its fields' states back, and has them. */
+    const said = set.thresholds !== undefined && text(colour, 'mode') === 'thresholds';
     if (colour !== undefined) {
       const same = JSON.stringify(match);
       if (match !== null) states = states.filter((x) => JSON.stringify(x) !== same);
-      if (set.colour === undefined) {
+      if (set.colour === undefined && !said) {
         const judged = backOnStates(props, colour, d, kind);
-        if (judged || bad || text(colour, 'mode').startsWith('continuous-'))
-          clear((of) => mayMeet(match, of));
+        if (judged || bad || isScheme(colour)) clear((of) => mayMeet(match, of));
         else if (match !== null) clear((of) => surelyCovers(match, of));
         if (judged) states.push(match);
         else if (!unknown) look.push('color');
@@ -434,7 +464,8 @@ function importOverrides(
       all !== null &&
       typeof colouring.step === 'string' &&
       ['', 'thresholds'].includes(text(colour, 'mode')) &&
-      props.some((p) => text(p, 'id') === 'thresholds')
+      steps !== undefined &&
+      set.thresholds === undefined
     )
       reads[0] = uncoloured(reads[0]);
     if (maps !== null) {
@@ -456,6 +487,11 @@ function importOverrides(
     if (maps !== null && (maps.entries.length > 0 || isMapped())) {
       set.mappings = [];
       held.set(set.mappings, maps.entries);
+    }
+    // Its place, for what stands for thresholds that are lost.
+    if (Object.keys(set).length === 0 && unsaid.at(-1)?.at === reads.length && match !== null) {
+      reads.push({ match, set, source });
+      continue;
     }
     if (Object.keys(set).length === 0) continue;
     const { style, colour: mineToo, ...rest } = set;
@@ -489,10 +525,32 @@ function importOverrides(
   if (done.unsure.gradient) notes.push(note('gradientUnsure', at));
   if (colouring.none) clear(() => true);
   clear((of) => mapped.some((m) => mayMeet(m, of)));
+  // What thresholds that are lost call bad is Unknown wherever those in force would call it healthy.
+  for (const { match, at: place, gaps } of unsaid) {
+    const mine = place < 0 ? undefined : reads[place];
+    const others1 = reads.flatMap((r, i) =>
+      i !== place && r.set.mappings !== undefined && mayMeet(match, r.match) ? [i] : [],
+    );
+    const add = (r: Read): void => {
+      if (r.set.mappings !== undefined)
+        held.set(r.set.mappings, [...(held.get(r.set.mappings) ?? []), ...gaps]);
+    };
+    if (mine === undefined) entries = [...entries, ...gaps];
+    else if (mine.set.mappings !== undefined) add(mine);
+    else if (others1.some((i) => i < place)) entries = [...entries, ...gaps];
+    else {
+      // The panel's list, and these.
+      const mappings: FieldMapping[] = [];
+      held.set(mappings, [...entries, ...gaps]);
+      reads[place] = { ...mine, set: { ...mine.set, mappings } };
+    }
+    for (const i of others1) if (reads[i] !== undefined) add(reads[i]);
+  }
   return {
     reads: reads.filter((r) => Object.keys(r.set).length > 0),
     entries,
     held,
+    sources,
     /** Whether the panel's one colour stays. */
     all: all !== null && reads[0]?.set.colour !== undefined,
     look,
@@ -655,23 +713,28 @@ export function importFieldConfig(
       const props = list(o, 'properties');
       return props.some((p) => text(p, 'id') === 'color') || mapsColour(mappingsIn(props) ?? []);
     });
+  const byValue = isScheme(own(d, 'color'));
   const one =
-    fixed === null || mixed || kindTakes?.set.includes('colour') !== true
-      ? null
-      : ownColour(fixed, kind);
+    byValue &&
+    kindTakes?.defaults.includes('colour') === true &&
+    colourModes(kind).includes('value')
+      ? ({ mode: 'value' } as const)
+      : fixed === null || mixed || kindTakes?.set.includes('colour') !== true
+        ? null
+        : ownColour(fixed, kind);
   const got = importOverrides(
     takes ? xs : [],
     kind,
     d,
     refOf,
     at,
-    one === null || fixed === null ? null : { match: NUMBERS, set: { colour: one }, source: fixed },
+    one === null ? null : { match: NUMBERS, set: { colour: one }, source: fixed ?? mode },
     colouring,
     common,
     some && !rows ? (mapped.noValue ?? '') : '',
   );
   // One line of series has one kind of name; a tile's can be shorter than its labels.
-  // A stat's one colour is a default, and takes no room.
+  // A stat's one colour, and a bar gauge's, is a default, and takes no room.
   const free = got.all && kindTakes?.defaults.includes('colour') === true;
   const head = (rows ? [] : first).map((override) => ({ override, colours: 0, painted: [] }));
   const fitted = (reads: readonly Read[]): ReturnType<typeof cutOverrides> => {
@@ -690,8 +753,7 @@ export function importFieldConfig(
     if (shared.cut < cut.cut) cut = shared;
   }
   const allStay = got.all && cut.first;
-  const byValue = mode.startsWith('continuous-');
-  if (byValue) say('colourByValue', { mode });
+  if (byValue && !allStay) say('colourByValue', { mode });
   else if (allStay) {
     // There every series has a shade of its own.
     if (mode === 'shades') say('lineOption', { what: `color ${mode} ${fixed ?? ''}` });
@@ -727,6 +789,15 @@ export function importFieldConfig(
     let entries = got.entries;
     const mapping = (xs: readonly { readonly set: FieldProps }[]): number =>
       xs.filter((x) => x.set.mappings !== undefined).length;
+    // Thresholds of its own of an override that is left out are no longer in force: nothing they call bad is healthy.
+    const kept = new Set(overrides.map((o) => o.set.thresholds));
+    const gone = [...got.sources].flatMap(([t, steps]) => (kept.has(t) ? [] : troubleIn(steps)));
+    if (gone.length > 0) {
+      entries = [...entries, ...gone];
+      for (const o of overrides)
+        if (o.set.mappings !== undefined)
+          got.held.set(o.set.mappings, [...(heldIn(got.held, o.set) ?? []), ...gone]);
+    }
     if (mapping(overrides) < mapping(got.reads)) {
       // The values of those left out would read as an earlier list says, or have the colour of the panel.
       const all = [entries, ...got.reads.map((r) => heldIn(got.held, r.set) ?? [])];
@@ -746,14 +817,34 @@ export function importFieldConfig(
     }
     const painted = cut.kept.flatMap((x) => x.painted);
     const lists = [entries, ...overrides.map((o) => heldIn(got.held, o.set) ?? [])];
-    const owns = xs.some((o) =>
-      list(o, 'properties').some((p) => ['color', 'thresholds'].includes(text(p, 'id'))),
-    );
-    const input = { lists, kind, steps: colouring.steps ?? [], painted };
+    // Ranges are of the panel's steps, and of its limits where those are percents: they would hide what is a field's own.
+    const theirs = ['color', 'thresholds'];
+    if (text(d, 'thresholds', 'mode') === 'percentage') theirs.push('min', 'max', 'unit');
+    const owns = xs.some((o) => list(o, 'properties').some((p) => theirs.includes(text(p, 'id'))));
+    const { sources } = got;
+    const input = { lists, kind, painted };
+    const only: Judges = { thresholds: [], steps: [colouring.steps ?? []] };
     const asRanges =
-      colouring.ranges === true && !owns ? paintMappings({ ...input, ranges: true }) : null;
+      colouring.ranges === true && !owns
+        ? paintMappings({ ...input, judges: lists.map(() => only), ranges: true })
+        : null;
     ranged = asRanges !== null;
-    const maps = asRanges ?? paintMappings({ ...input, thresholds: colouring.thresholds });
+    const judges = judgesOfLists(
+      {
+        kind,
+        options: limits(d),
+        ...(vis.unit === undefined ? {} : { unit: vis.unit }),
+        ...(colouring.thresholds === undefined ? {} : { thresholds: colouring.thresholds }),
+      },
+      overrides,
+      colouring.steps ?? [],
+      text(d, 'thresholds', 'mode') === 'percentage',
+      (o) =>
+        o.thresholds === undefined
+          ? colourSteps({ ...d, ...limits(o) })
+          : (sources.get(o.thresholds) ?? []),
+    );
+    const maps = asRanges ?? paintMappings({ ...input, judges });
     if (maps !== null) {
       const [own1 = [], ...others] = maps.lists;
       if (own1.length > 0) defaults.mappings = [...own1];
@@ -775,6 +866,14 @@ export function importFieldConfig(
       alike = sharedColours([...painted, ...maps.colours]);
     }
   }
+  const scaled = ({ colour }: Pick<FieldProps, 'colour'>): boolean => colour?.mode === 'value';
+  if (scaled(defaults) || overrides.some((o) => scaled(o.set)))
+    say('colourScale', {
+      mode: [...new Set(got.reads.flatMap((r) => (scaled(r.set) ? [r.source ?? ''] : [])))].join(
+        ', ',
+      ),
+    });
+  if (byValue && allStay && !scaled(defaults)) say('colourByValue', { mode });
   if (leftOut.length > 0) say('mappings', lostArgs(leftOut));
   if (!takes && !table) {
     for (const o of xs) {

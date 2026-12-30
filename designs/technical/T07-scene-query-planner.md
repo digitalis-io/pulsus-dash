@@ -657,6 +657,11 @@ the position rules, not the guard. Gates: `unit:var-render`, `unit:regex-probe-g
 `FuzzMultiRegexRoundTrip`, `unit:plan-parity` (cases M, R, L, H), `itest:plan-authority`,
 `itest:logql-planned`, `itest:variable-values`.
 
+*A typed text (#888, SRF-017).* The text of a text variable is one picked value, or, as a regular expression `X`, All with `(?:X)`. The client MUST send `X` only as such a
+closed group, and only where `X` is an expression of its own: its groups, classes and escapes end in it, and it holds nothing that engines read apart (`\Q`, lookarounds, the flag
+`x`, a bare `[` in a class). So no text joins the expression around it, and the server needs no rule of its own. Gate: `unit:text-variable-plan`: hostile and random texts in every
+place of both languages give the same query by the client's mirror, the planners, the panel routes and an alert rule, and change nothing but the string that names the variable.
+
 *Alert rule fan-out (#570, T16-034).* The planners' `RegexVars` input lists an alert rule's fan-out
 variable; panels never set it. A listed variable MUST be the whole value of a positive selector
 matcher, `l="$v"` or `l=~"$v"` (also `${v}`), in a PromQL selector or a LogQL stream selector; any
@@ -1501,3 +1506,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.30-rc | 2026-12-28 | #888 part A3c: Satisfies row SRF-080 (variables in titles) |
 | 1.33-rc | 2026-12-29 | §4.16, T07-035: the lines and errors of each service, counted once for everybody; Satisfies row SRF-081 |
 | 1.32-rc | 2026-12-29 | §4.16, T07-033, T07-034: the fields of log lines, what differs between two stretches, and the number of series; Satisfies rows SRF-032 and SRF-035 |
+| 1.33-rc | 2026-12-29 | #888 part D5: T07-031 what a typed text is sent as |

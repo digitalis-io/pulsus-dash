@@ -30,10 +30,12 @@ import { renderLegendFormat, seriesDisplayName } from './legendFormat';
 import { codePoints, MAX_SUBJECT, normaliseName, portableRegexIssue } from './portableRegex';
 import { compileRegex, fullMatch, type Program } from './regexVm';
 import { overStyle } from './overStyle';
+import type { Thresholds } from './thresholds';
 import { dateOf, panelUnits, rated, unitOf } from './units';
 
 export type { FieldFormat, FieldFormats } from '../engine/api';
 export { formatField, formatOf } from './fieldFormat';
+export { unitDimension } from './units';
 export { MAX_PATTERN, MAX_SUBJECT, normaliseName, portableRegexIssue } from './portableRegex';
 
 export type FieldRef = 'A' | 'B' | 'C' | 'D';
@@ -85,8 +87,15 @@ export interface ResolvedField {
   readonly style: LineStyleOptions | null;
   /** 0..7: a colour of its own (board spec v42, T28-004); absent: none. */
   readonly colour?: number;
+  /** A bar's colour is its value's on its scale (board spec v45, T28-004), in place of one of its own; absent: it isn't. */
+  readonly byValue?: true;
   /** What its values show (board spec v43, T28-005): the last override's list, else the defaults'; absent: none. */
   readonly mappings?: readonly FieldMapping[];
+  /**
+   * Thresholds of its own as they are stored (board spec v44, T28-003): the last override's; absent: the panel's
+   * judge it. `stepsInForce` says what they are as values.
+   */
+  readonly thresholds?: Thresholds;
 }
 
 /** Each override's program (regex) or normalised name (name), per field configuration. */
@@ -172,13 +181,14 @@ export function fieldsActive(cfg: FieldConfig | undefined): cfg is FieldConfig {
   return (cfg.overrides?.length ?? 0) > 0 || Object.keys(cfg.defaults ?? {}).length > 0;
 }
 
+const LOOKS: ReadonlySet<string> = new Set(['colour', 'mappings', 'thresholds']);
 /**
- * Whether `cfg` sets nothing but colours and value mappings (T28-004, T28-005): then every unit, decimal and axis
- * stays as without a configuration (ADR-0094).
+ * Whether `cfg` sets nothing but colours, value mappings and thresholds (T28-003 to T28-005): then every unit, decimal
+ * and axis stays as without a configuration (ADR-0094).
  */
 export function looksOnly(cfg: FieldConfig | undefined): boolean {
   const all = [cfg?.defaults ?? {}, ...(cfg?.overrides ?? []).map((o) => o.set)];
-  return all.every((set) => Object.keys(set).every((k) => k === 'colour' || k === 'mappings'));
+  return all.every((set) => Object.keys(set).every((k) => LOOKS.has(k)));
 }
 
 /**
@@ -237,8 +247,9 @@ export function fieldsKindOf(kind: PanelVis['kind']): FieldsKind {
   }
 }
 
-/** The index, 0..7, of a stored colour; undefined for none, or one that only a newer version knows. */
-function colourIndexOf(c: FieldColour | undefined): number | undefined {
+/** The index, 0..7, of a stored colour, or that it is by value; undefined for none, or one that only a newer version knows. */
+function colourIndexOf(c: FieldColour | undefined): number | 'value' | undefined {
+  if (c?.mode === 'value') return c.mode;
   const i = /^series-([1-8])$/.exec(c?.token ?? '')?.[1];
   return i === undefined ? undefined : Number(i) - 1;
 }
@@ -254,10 +265,10 @@ const aboutTexts = (m: readonly FieldMapping[] | undefined): readonly FieldMappi
  * Every field's resolved properties (T28-001): the panel unit (`panelUnits`, rated per the field's
  * own ref, T22-017), a stat's `options.min`/`max`, then `defaults` (min and max on a line only),
  * then each matching override in order; an override's unit is rated when its field's ref was; a
- * display name renders its `{{label}}`s on the field's labels; the axis placement is a line's, as is
- * the style, whose keys merge one by one (T28 §6, #565); the colour is a stat's default one, then the last override's
+ * display name renders its `{{label}}`s on the field's labels, and is the shown name when nothing comes of them; the axis placement is a line's, as is
+ * the style, whose keys merge one by one (T28 §6, #565); the colour is a stat's or a bar gauge's default one, then the last override's
  * (T28-004), and none on a table, a gauge or a bullet; the value mappings are the last override's whole, else the
- * defaults', of which a column of texts takes those about texts alone (T28-005).
+ * defaults', of which a column of texts takes those about texts alone (T28-005); the thresholds are the last override's.
  */
 export function resolveFields(
   vis: PanelVis,
@@ -291,9 +302,10 @@ export function resolveFields(
     let axisPlacement: ResolvedField['axisPlacement'] = 'left';
     let placementSet = false;
     let style: LineStyleOptions | null = null;
-    let colour = kind === 'stat' ? colourIndexOf(d?.colour) : undefined;
+    let colour = kind === 'stat' || vis.kind === 'bargauge' ? colourIndexOf(d?.colour) : undefined;
     let mappings: readonly FieldMapping[] | undefined =
       f.type === 'string' ? aboutTexts(d?.mappings) : d?.mappings;
+    let thresholds: Thresholds | undefined;
     const matchedBy: number[] = [];
     if (overrides.length > 0) {
       const shown = normaliseName(f.shownName);
@@ -315,7 +327,8 @@ export function resolveFields(
         if (s.min !== undefined) min = s.min;
         if (s.max !== undefined) max = s.max;
         if (s.noValue !== undefined) noValue = s.noValue;
-        if (s.displayName !== undefined) displayName = renderLegendFormat(s.displayName, f.labels);
+        if (s.displayName !== undefined)
+          displayName = renderLegendFormat(s.displayName, f.labels, f.shownName);
         if (line && s.axisPlacement !== undefined) {
           axisPlacement = s.axisPlacement;
           placementSet = true;
@@ -323,6 +336,7 @@ export function resolveFields(
         if (line && s.style !== undefined) style = overStyle(style, s.style);
         if (coloured) colour = colourIndexOf(s.colour) ?? colour;
         mappings = s.mappings ?? mappings;
+        thresholds = s.thresholds ?? thresholds;
       });
     }
     return {
@@ -338,8 +352,9 @@ export function resolveFields(
       placementSet,
       matchedBy,
       style,
-      ...(colour === undefined ? {} : { colour }),
+      ...(colour === undefined ? {} : colour === 'value' ? { byValue: true } : { colour }),
       ...(mappings === undefined || mappings.length === 0 ? {} : { mappings }),
+      ...(thresholds === undefined ? {} : { thresholds }),
     };
   });
 }
@@ -354,28 +369,6 @@ export function overrideMatchCounts(
     for (const i of f.matchedBy) counts[i] = (counts[i] ?? 0) + 1;
   }
   return counts;
-}
-
-/**
- * The dimension of a unit (T27-006 auto-configuration): what a raw value means. Bytes and bits
- * (any prefix) each split by per second; time by base; percent; percentunit; none and plain
- * together; a suffix by its text. Units of one dimension share an axis.
- */
-export function unitDimension(u: Unit): string {
-  switch (u.kind) {
-    case 'bytes':
-    case 'bits':
-      return `${u.kind}${u.perSecond === true ? '/s' : ''}`;
-    case 'time':
-      return `time:${u.base}`;
-    case 'none':
-    case 'plain':
-      return 'number';
-    case 'suffix':
-      return `suffix:${u.suffix}`;
-    default:
-      return u.kind;
-  }
 }
 
 /** A resolved field's value format. */

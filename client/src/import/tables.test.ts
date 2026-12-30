@@ -195,7 +195,7 @@ it('units: one for the table, and a column’s own where it has another', () => 
   expect(run(pattern, [q('A', ['a'])]).unit).toEqual({ id: 'seconds' });
 });
 
-it('colours: only when every value column has them, since a table has one set of steps', () => {
+it('colours: the table’s thresholds when every value column has them, else each column’s own (T28-003)', () => {
   const steps = {
     mode: 'absolute',
     steps: [
@@ -227,8 +227,10 @@ it('colours: only when every value column has them, since a table has one set of
     [q('A', ['a']), q('B', ['a'])],
   );
   expect(some.thresholds).toBeUndefined();
-  expect(some.codes).toEqual(['columnThresholds']);
-  expect(some.options.columns).toBeUndefined();
+  expect(some.codes).toEqual([]);
+  expect(some.options.columns).toEqual([
+    { field: 'Value #A', cell: { type: 'colorBackground', mode: 'gradient' } },
+  ]);
 });
 
 it('grouped, or changed by something else: said', () => {

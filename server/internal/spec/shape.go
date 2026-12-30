@@ -70,6 +70,8 @@ var (
 	// Board spec v2 (#64 Part B §3.1): thresholds and legend are optional members of vis.
 	stepShape       = []field{{"value", true, tNumber}, {"state", true, tString}, {"label", true, tString}}
 	thresholdsShape = []field{{"direction", true, tString},
+		// Board spec v44 (#422, T28-003): absent for values. Which kinds take it is the rules pass's.
+		{"mode", false, tString},
 		{"steps", true, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: stepShape}}}}
 	// Board spec v11 (#295): a list legend's placement and value; v41 (T22-019) the columns and the sort.
 	legendSortShape = []field{{"by", true, tString}, {"order", true, tString}}
@@ -116,7 +118,9 @@ var (
 		// Board spec v34 (#565, T28 §6): a line series' own style.
 		{"style", false, valueType{kind: kObject, shape: lineStyleShape}},
 		{"colour", false, valueType{kind: kObject, shape: fieldColourShape}},
-		{"mappings", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: fieldMappingShape}}}}
+		{"mappings", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: fieldMappingShape}}},
+		// Board spec v44 (#422, T28-003): thresholds of its own.
+		{"thresholds", false, valueType{kind: kObject, shape: thresholdsShape}}}
 	// lineStyleShape is a line's options but colourBy and tooltip, the panel's own (the client's
 	// LINE_STYLE_KEYS).
 	lineStyleShape = slices.DeleteFunc(optionShape("line"), func(f field) bool {
@@ -293,7 +297,9 @@ var (
 		// Board spec v38 (#888): All as the values the variable lists.
 		{"allMode", false, tString},
 		{"default", false, valueType{kind: kArray, elem: &tString}},
-		{"sort", false, tString}, {"refresh", false, tString}}
+		{"sort", false, tString}, {"refresh", false, tString},
+		// Board spec v46 (#888): a text variable whose text is a regular expression.
+		{"pattern", false, tBool}}
 
 	// The request envelopes of POST /boards (BoardCreate) and PUT /boards/{uid} (BoardUpdate).
 	tCreate = valueType{kind: kObject, shape: []field{{"uid", false, tString}, {"spec", true, valueType{kind: kAny}}, {"folder", false, tString},

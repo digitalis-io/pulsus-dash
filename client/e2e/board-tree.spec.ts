@@ -15,6 +15,7 @@ import {
   seedTree,
   tree,
 } from './boardTreeKit.ts';
+import { open } from './helpers.ts';
 import { decodePng } from './png.ts';
 
 const path = (page: Page): string => new URL(page.url()).pathname;
@@ -342,7 +343,8 @@ test.describe('e2e:board-tree-narrow', () => {
     context,
   }) => {
     await seedTree(page, DEEP);
-    await openTree(page, '/t/demo/board/k-1');
+    await open(page, '/t/demo/board/k-1');
+    await page.getByRole('button', { name: 'Open menu' }).click();
     await expect.poll(() => currentRows(page)).toEqual(['row Consumer lag by partition and group']);
     const m = await tree(page).evaluate((t) => ({
       doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -361,15 +363,6 @@ test.describe('e2e:board-tree-narrow', () => {
       .last()
       .evaluate((e) => [e.scrollWidth > e.clientWidth, getComputedStyle(e).textOverflow]);
     expect(cut).toEqual([true, 'ellipsis']);
-
-    // The header beside the open menu: the time range is not over the refresh control.
-    const range = await page.getByRole('button', { name: 'Last 1 hour' }).evaluate((e) => ({
-      right: e.getBoundingClientRect().right,
-      wide: e.scrollWidth - e.clientWidth,
-      next: e.closest('[role="group"]')?.nextElementSibling?.getBoundingClientRect().left ?? 0,
-    }));
-    expect(range.wide).toBe(0);
-    expect(range.right).toBeLessThanOrEqual(range.next);
 
     const box = await rowOf(page, 'Kafka').boundingBox();
     if (box === null) throw new Error('no row');

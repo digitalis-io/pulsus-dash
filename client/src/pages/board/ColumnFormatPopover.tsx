@@ -74,8 +74,10 @@ export function ColumnFormatPopover(p: {
     );
   const edits = usePropEdits({
     set: own,
+    // A step that is being typed on the column's card holds nothing up here.
     check: (next) =>
-      propError(vis, 'override', next) ?? (onPatch(patchOf(next), 'check') ? null : noRoom(column)),
+      propError(vis, 'override', withoutProp(next, 'thresholds')) ??
+      (onPatch(patchOf(next), 'check') ? null : noRoom(column)),
     onSet: (next, typing) => {
       const patch = patchOf(next);
       if (Object.keys(patch).length === 0) return;

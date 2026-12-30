@@ -87,6 +87,19 @@ export function healthyOver(
   return worst;
 }
 
+/** `healthyOver` for the worst of `all`, which judge different fields. */
+export const healthyOverAny = (
+  list: readonly FieldMapping[],
+  i: number,
+  all: readonly Thresholds[],
+): ReturnType<typeof healthyOver> =>
+  all
+    .flatMap((t) => healthyOver(list, i, t) ?? [])
+    .reduce<ReturnType<typeof healthyOver>>(
+      (a, b) => (a === null || SEVERITY[b.state] > SEVERITY[a.state] ? b : a),
+      null,
+    );
+
 type Gap = readonly [number, number];
 
 /** Two mapped values next to each other with nothing for the numbers between; null for none. */
@@ -145,7 +158,7 @@ export function showsMean(vis: DataPanelSpec['vis'], id?: string): boolean {
 }
 
 /** A field that no result has named. */
-const UNSEEN: FieldInfo = {
+export const UNSEEN: FieldInfo = {
   key: '',
   shownName: '',
   labelText: '',

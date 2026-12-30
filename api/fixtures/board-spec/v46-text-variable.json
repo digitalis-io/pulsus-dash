@@ -1,0 +1,48 @@
+{
+  "title": "Texts",
+  "variables": [
+    {
+      "name": "q",
+      "label": "Search",
+      "kind": "text",
+      "default": [
+        "timeout"
+      ],
+      "pattern": true
+    },
+    {
+      "name": "path",
+      "label": "",
+      "kind": "text"
+    },
+    {
+      "name": "money",
+      "label": "Price",
+      "kind": "text",
+      "default": [
+        "$$5 or more"
+      ],
+      "pattern": false
+    }
+  ],
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Lines with $q",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "sum(count_over_time({app=\"checkout\"} |~ \"$q\" |= `$path` != \"$money\" [5m]))"
+      },
+      "vis": {
+        "kind": "line"
+      }
+    }
+  ],
+  "sections": []
+}

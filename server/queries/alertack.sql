@@ -6,7 +6,7 @@
 -- LockInstanceForAck locks one instance of a live rule (it waits for a leader tick in flight) and
 -- reads it with the head version, severity and annotations of its rule.
 -- name: LockInstanceForAck :one
-SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
+SELECT r.uid, r.title, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
        i.acked_by, i.acked_at, i.episode, i.acked_episode, r.head_version, coalesce(v.spec->>'severity', '')::text AS severity,
        coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations

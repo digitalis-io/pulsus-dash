@@ -141,6 +141,8 @@ export interface PanelRun {
   readonly tooMany: string | null;
   /** `variableNewer`: the label of the variable that only a newer version of the page knows. */
   readonly newerVariable?: string | null;
+  /** `variablePattern`: the label of the variable whose text isn't a regular expression of its own. */
+  readonly badPattern?: string | null;
   /** `variableEmpty`: the label of the variable whose All lists nothing (#888 A3f). */
   readonly emptyVariable?: string | null;
   /** `refused` as too long: the label of the listed All that takes the most of the query (#888 A3f). */
@@ -277,15 +279,17 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             ? 'refused'
             : block.newer !== null
               ? 'variableNewer'
-              : block.tooMany !== null
-                ? 'variableTooMany'
-                : hint.length > 0
-                  ? 'variable'
-                  : failed && !degraded
-                    ? 'langFailed'
-                    : block.empty !== null && !block.loading
-                      ? 'variableEmpty'
-                      : null;
+              : block.badPattern !== null
+                ? 'variablePattern'
+                : block.tooMany !== null
+                  ? 'variableTooMany'
+                  : hint.length > 0
+                    ? 'variable'
+                    : failed && !degraded
+                      ? 'langFailed'
+                      : block.empty !== null && !block.loading
+                        ? 'variableEmpty'
+                        : null;
 
   const covers = a.perStep ?? perStep(text, 'promql');
   const bars = panel.vis.kind === 'bars' && covers;
@@ -816,6 +820,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       missing,
       tooMany: block.tooMany,
       newerVariable: block.newer,
+      badPattern: block.badPattern,
       emptyVariable: block.empty,
       longVariable: block.longest,
       refusal,
@@ -843,6 +848,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       missing,
       block.tooMany,
       block.newer,
+      block.badPattern,
       block.empty,
       block.longest,
       refusal,

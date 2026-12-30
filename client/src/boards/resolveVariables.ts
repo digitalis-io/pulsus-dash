@@ -7,10 +7,13 @@
  * With `allMode: 'listed'` (#888 A3f) All is the values that the list holds. A list that can't be sent
  * (cut by the server, or over the same bounds) is `wide`: every value of the label, `.+`, and only where
  * a use of the variable allows it (`WideCheck`). An empty list is `empty`: nothing is sent.
+ *
+ * A text variable (spec v46) has its text at once, the empty one too: from the address, else its default, else ''.
  */
 import type { BoardVariable, QueryLang, VariableSort, VarValue } from '../api/types';
 import { t } from '../i18n/t';
 import { decodeValue } from '../state/boardParams';
+import { cleanText, patternProblem, textValue, type PatternProblem } from './textValue';
 import { referencedVariables, VARIABLE_REF } from './variableRefs';
 import { isVariableKind, isVariableLang } from './variablesSpec';
 
@@ -28,6 +31,8 @@ export type VarState =
        * many values are listed, 0 when the server cut a short list.
        */
       readonly wide?: number;
+      /** A text variable's (spec v46): its text is matched as written, or is a regular expression. */
+      readonly text?: 'plain' | 'pattern';
     }
   /** `selection`: a listed All, known before its values are. */
   | { readonly kind: 'loading'; readonly selection?: Selection }
@@ -36,7 +41,14 @@ export type VarState =
   /** `tooLong`: All of `on` is too long a list for this variable's query, which can't take every value. */
   | { readonly kind: 'waiting'; readonly on: string; readonly tooLong?: true }
   /** `newer`: only a newer version of the page knows its kind, or what it asks for: no value and no Retry. */
-  | { readonly kind: 'failed'; readonly error: unknown; readonly newer?: true }
+  | {
+      readonly kind: 'failed';
+      readonly error: unknown;
+      readonly newer?: true;
+      /** The text of a text variable, in `selection`, isn't a regular expression of its own: it is not sent. */
+      readonly pattern?: PatternProblem;
+      readonly selection?: Selection;
+    }
   | { readonly kind: 'tooMany'; readonly selection: Selection }
   | { readonly kind: 'unset' };
 
@@ -306,6 +318,31 @@ function listedAll(l: Extract<VariableList, { status: 'ready' }>): VarState {
 
 const NEWER: VarState = Object.freeze({ kind: 'failed', error: null, newer: true });
 
+/** A text variable's state. All in the address says nothing to it. */
+function textState(def: BoardVariable, raw: readonly string[] | undefined): VarState {
+  const typed = [...(raw ?? []), ...(def.default ?? [])]
+    .map(decodeValue)
+    .find((d) => !('all' in d));
+  const text = cleanText(typed !== undefined && 'value' in typed ? typed.value : '');
+  const pattern = def.pattern === true;
+  const selection: Selection = { values: [text] };
+  const value = textValue(text, pattern);
+  if (value === null)
+    return {
+      kind: 'failed',
+      error: null,
+      pattern: patternProblem(text) ?? 'unsupported',
+      selection,
+    };
+  return {
+    kind: 'ready',
+    value,
+    display: text,
+    selection,
+    text: pattern ? 'pattern' : 'plain',
+  };
+}
+
 function resolveOne(
   def: BoardVariable,
   earlier: ReadonlyMap<string, VarState>,
@@ -315,6 +352,7 @@ function resolveOne(
 ): VarState {
   // Before the address and the default: nobody here knows what they mean for it.
   if (!isVariableKind(def.kind)) return NEWER;
+  if (def.kind === 'text') return textState(def, address.get(def.name));
   if (def.kind === 'constant') {
     const v = def.values?.[0] ?? '';
     return ready({ values: [v] }, def);

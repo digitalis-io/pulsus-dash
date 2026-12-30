@@ -14,7 +14,8 @@ import type {
 } from '../api/types';
 import { dateOf } from '../vis/units';
 import { keepAxes } from './axes';
-import { FIELD_KIND_PROPS, tokensOf, type KindProps } from './fields';
+import type { Thresholds } from '../vis/thresholds';
+import { colourModes, FIELD_KIND_PROPS, PERCENT_KINDS, tokensOf, type KindProps } from './fields';
 import { keepOptions } from './options';
 
 /**
@@ -32,6 +33,10 @@ export interface HeldOverride {
 
 /** What a kind refuses of a field configuration (#565): held beside the draft, never saved. */
 export interface HeldFields {
+  /** The panel's thresholds in percent, on a kind whose values have no limits (T28-003). */
+  readonly thresholds?: Thresholds;
+  /** The panel's limits that percents held here are of, those or an override's. */
+  readonly limits?: { readonly min?: number; readonly max?: number };
   readonly defaults?: FieldDefaults;
   readonly overrides: readonly HeldOverride[];
 }
@@ -53,13 +58,31 @@ const refusedDefaults = (taken: KindProps): (keyof FieldDefaults)[] =>
 const refusedSet = (taken: KindProps): (keyof FieldProps)[] =>
   [...new Set(ALL_PROPS.flatMap((p) => p.set))].filter((k) => !taken.set.includes(k));
 
-/** The members of `s` that `kind` takes, but not with this value: a date but on a table, a warm colour on a stat. */
-export const refusedValues = (kind: PanelVisKind, s: FieldProps): ('unit' | 'colour')[] => [
+/** Whether `kind` can't have `t`: it is in percent, and of the kind's values nobody knows the limits. */
+export const refusesPercent = (kind: PanelVisKind, t: Thresholds | undefined): boolean =>
+  t?.mode !== undefined && !PERCENT_KINDS.includes(kind);
+
+/**
+ * The members of `s` that `kind` takes, but not with this value: a date but on a table, a warm colour on a stat, a colour by
+ * value but on a bar gauge,
+ * percent on a table.
+ */
+export const refusedValues = (
+  kind: PanelVisKind,
+  s: FieldProps,
+): ('unit' | 'colour' | 'thresholds')[] => [
   ...(kind !== 'table' && dateOf(s.unit) !== null ? (['unit'] as const) : []),
   ...refusedColour(kind, s),
+  ...(refusesPercent(kind, s.thresholds) ? (['thresholds'] as const) : []),
 ];
 const refusedColour = (kind: PanelVisKind, { colour }: Pick<FieldProps, 'colour'>): 'colour'[] =>
-  colour?.token === undefined || tokensOf(kind).includes(colour.token) ? [] : ['colour'];
+  colour === undefined ||
+  (colour.token === undefined
+    ? // A mode that no version of ours has is no kind's to refuse.
+      colour.mode !== 'value' || colourModes(kind).includes('value')
+    : tokensOf(kind).includes(colour.token))
+    ? []
+    : ['colour'];
 
 /**
  * A field configuration for `kind` (#421, #565): `kept`, what the kind takes (`FIELD_KIND_PROPS`), and
@@ -113,7 +136,7 @@ export const keepFields = (
 ): FieldConfig | undefined => splitFields(kind, fields).kept;
 
 /**
- * `vis` with `kind`: thresholds (not on a state timeline) and legend kept, options reduced to the
+ * `vis` with `kind`: thresholds (not on a state timeline, nor in percent where the kind has no limits) and legend kept, options reduced to the
  * keys the new kind allows (`keepOptions`), the axes to the ones it keeps (`keepAxes`, board spec
  * v24), and the `options` and `axes` members omitted when none is left.
  */
@@ -123,7 +146,10 @@ export function withKind(vis: DataPanelSpec['vis'], kind: DataVisKind): DataPane
   const { options, axes, fields, ...all } = vis;
   const { thresholds, ...unthresholded } = all;
   const rest =
-    kind === 'stateTimeline' || kind === 'histogram' || thresholds === undefined
+    kind === 'stateTimeline' ||
+    kind === 'histogram' ||
+    thresholds === undefined ||
+    refusesPercent(kind, thresholds)
       ? unthresholded
       : all;
   const kept = keepOptions(kind, options);

@@ -93,9 +93,10 @@ import {
   type PressClaim,
 } from '../../charts/ChartFrame';
 import type { SeriesTableProps, SwatchEdit } from '../../charts/SeriesTable';
-import { seriesInfosOf } from '../../boards/panelFields';
+import { withFields } from '../../boards/columnFormat';
+import { fieldInfosOf, seriesInfosOf } from '../../boards/panelFields';
 import { tp } from '../../boards/t';
-import type { FieldSources } from '../../vis/fields';
+import type { FieldInfo, FieldSources } from '../../vis/fields';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHeightLock, useHoveredValues } from '../../charts/readout';
 import { statValue } from '../../data/frames';
@@ -113,9 +114,10 @@ import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import { nextSort, problemRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
-import { unjudgedText } from '../../engine/canvas2d/gaugeTiles';
+import { lacksLimits, unjudgedText } from '../../engine/canvas2d/gaugeTiles';
 import { marksTime } from '../../engine/canvas2d/layout';
 import { themeColours } from '../../engine/canvas2d/palette';
+import { isUnjudged } from '../../vis/mappedLooks';
 import { panelGround } from '../../engine/canvas2d/statGround';
 import { drawnColours } from '../../vis/distinctColours';
 import { statHasTrend } from '../../engine/canvas2d/statLayout';
@@ -143,10 +145,12 @@ import { nothingIn } from '../../logs/useKeptEmpty';
 import { patternsCompleteness, usePatternEntry, type PatternsState } from '../../logs/patternCache';
 import type { BoardFilter } from '../../state/boardParams';
 import { useFollowing } from '../../state/followWindow';
+import { usePhone } from '../../state/usePhone';
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import { useResolvedTheme } from '../../theme/useResolvedTheme';
 import { barAction, type BarAction, type BarContext } from '../../vis/barAction';
+import { formatOf } from '../../vis/fieldFormat';
 import {
   crossed,
   displayText,
@@ -154,6 +158,7 @@ import {
   SEVERITY,
   stateOf as thresholdState,
   type Thresholds,
+  stepsInForce,
 } from '../../vis/thresholds';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
@@ -256,7 +261,7 @@ export function panelGeo(panel: DataPanelSpec, run: PanelRun, inspectorSource = 
   return {
     panelId: panel.id,
     options: geomapOptions(panel.vis.options),
-    thresholds: panel.vis.thresholds ?? null,
+    thresholds: stepsInForce(panel.vis),
     run,
     // The panel's unit (T22-015): its stored unit, rated after the rewrite; else `/s` or none.
     unit: panelUnits(panel.vis, 'geomap', run.outcome?.planned.rateApplied === true).value,
@@ -292,6 +297,11 @@ function useStatGround(view: PanelView) {
       };
 }
 
+/** The unit of a stat's one tile, which its thresholds are in: its own, else the panel's (T28-003). */
+const tileUnit = ({ spec, stat }: FrameView): Unit =>
+  formatOf(spec.kind === 'stat' ? spec.fieldFormat : undefined, stat?.all[0]?.key ?? '', spec.unit)
+    .unit;
+
 /** The step that a stat tile's threshold text shows, and whether its value has crossed it (§4.4). */
 function statStep(t: Thresholds, view: FrameView) {
   const raw = statValue(view.data);
@@ -308,25 +318,26 @@ const isTileVis = (v: string): boolean => v === 'stat' || v === 'gauge' || v ===
  * mappings (T28-005), every tile before the cap. One tile: its state. Several: the worst of watch, degraded and
  * failing; else Unknown, when one is; else ok, only when at least one has a value and every one with a value is ok; else
  * there is no state, or Unknown under thresholds, which judge every value. But a tile whose state gave way to a mapped
- * series colour is known: for it alone there is no state. A tile that thresholds are not about (#565) doesn't count.
+ * series colour is known: for it alone there is no state. A tile that thresholds are not about (#565) doesn't count; one whose
+ * percents have no limits (#422) keeps the panel from ok.
  */
 export function panelHealth(view: PanelView): State | null {
   if (view.kind !== 'frame' || !isTileVis(view.vis)) return null;
   const { spec, stat, thresholds } = view;
-  const none = thresholds === null ? null : 'unknown';
   if (stat === undefined) {
     const v = statValue(view.data);
-    return Number.isFinite(v) ? thresholdState(thresholds, v) : none;
+    return thresholdState(thresholds, Number.isFinite(v) ? v : null);
   }
   const judged = stat.all.filter(
     (x) =>
       x.state !== null ||
-      (spec.kind !== 'gauge' && spec.kind !== 'bullet') ||
-      unjudgedText(spec, x.key) === null,
+      (spec.kind === 'gauge' || spec.kind === 'bullet'
+        ? unjudgedText(spec, x.key) === null
+        : !isUnjudged(x)),
   );
   const valued = judged.filter((x) => Number.isFinite(x.value));
   if (judged.length === 0) return null;
-  if (stat.all.length === 1) return valued[0] === undefined ? none : valued[0].state;
+  if (stat.all.length === 1) return judged[0]?.state ?? null;
   let worst: ThresholdState | null = null;
   for (const { state: s } of judged)
     if (
@@ -335,11 +346,16 @@ export function panelHealth(view: PanelView): State | null {
     )
       worst = s;
   if (worst !== null) return worst;
-  if (valued.length === 0) return none;
-  if (valued.some((x) => x.state === 'unknown')) return 'unknown';
-  const rest = valued.filter((x) => x.state !== 'ok');
-  if (rest.length === 0) return 'ok';
-  return rest.every((x) => x.mapped === true) ? null : none;
+  // Without any value: Unknown where thresholds judge one, the panel's or its own.
+  const of = valued.length === 0 ? judged : valued;
+  if (of.some((x) => x.state === 'unknown')) return 'unknown';
+  // Someone asked for a judgement of these that can't be made: the panel isn't ok for the others alone.
+  const open = stat.all.some(
+    (x) =>
+      x.state === null &&
+      (spec.kind === 'gauge' || spec.kind === 'bullet' ? lacksLimits(spec, x.key) : isUnjudged(x)),
+  );
+  return !open && valued.length > 0 && valued.every((x) => x.state === 'ok') ? 'ok' : null;
 }
 
 /**
@@ -479,7 +495,7 @@ function StatStack({
           }
         >
           <span aria-hidden="true">{StateEncoding[s.step.state].glyph}</span>{' '}
-          {displayText(th, s.step, view.spec.unit)}
+          {displayText(th, s.step, tileUnit(view))}
         </p>
       )}
     </div>
@@ -499,23 +515,30 @@ function StatStack({
 interface LegendColouring {
   readonly panel: DataPanelSpec;
   readonly sources: FieldSources | undefined;
+  /** A pie's fields without its field configuration: its slices by their names before any display name. */
+  readonly slices: () => readonly FieldInfo[] | null;
   readonly onColour: OnSeriesColour;
   /** The editor's preview: editable whatever the mode of the board behind. */
   readonly preview: boolean;
   readonly busy: boolean;
 }
 
-/** The buttons over the swatches of a time chart's legend, in Edit mode and in the editor's preview (T28-004). */
+/** The buttons over the swatches of a time chart's or a pie's legend, in Edit mode and in the editor's preview (T28-004). */
 function useSwatchEdit(
-  view: FrameView,
+  view: FrameView | PieView,
   edit: boolean,
   c: LegendColouring | undefined,
   hintId: string,
   onClosed: () => void,
 ): SwatchEdit | undefined {
-  const on = c !== undefined && (edit || c.preview) && view.spec.kind === 'line';
+  const drawn = view.kind === 'pie' || view.spec.kind === 'line';
+  const on = c !== undefined && (edit || c.preview) && drawn;
   const sources = c?.sources;
-  const infos = useMemo(() => (on ? seriesInfosOf(view, sources) : []), [on, view, sources]);
+  const slices = c?.slices;
+  const infos = useMemo(() => {
+    if (!on) return [];
+    return view.kind === 'pie' ? (slices?.() ?? []) : seriesInfosOf(view, sources);
+  }, [on, view, sources, slices]);
   if (!on) return undefined;
   return {
     rowKeys: rowColourKeys(hintId),
@@ -686,7 +709,7 @@ const PanelChart = memo(function PanelChart({
     const drag =
       (kind === 'line' || kind === 'bars') &&
       thresholdPanel !== undefined &&
-      (thresholdPanel.vis.thresholds?.steps.length ?? 0) > 0
+      (stepsInForce(thresholdPanel.vis)?.steps.length ?? 0) > 0
         ? thresholdPanel
         : undefined;
     if (drag === undefined && alerted === undefined) return undefined;
@@ -941,19 +964,26 @@ type PieView = Extract<PanelView, { kind: 'pie' }>;
  * decided by `barAction` with the drawn wedges (an aggregate inspects its members and filters
  * nothing). Memoised on stable props.
  */
+const nothing = (): void => undefined;
+
 const PiePanel = memo(function PiePanel({
   title,
   view,
   sizeMemo,
   onNarrow,
   category,
+  colouring,
 }: {
   title: string;
   view: PieView;
   sizeMemo: SizeMemo | undefined;
   onNarrow: () => void;
   category: PanelCategory | undefined;
+  colouring: LegendColouring | undefined;
 }) {
+  const hintId = useId();
+  const edit = useContext(BoardModeContext) === 'edit';
+  const swatchEdit = useSwatchEdit(view, edit, colouring, hintId, nothing);
   const board = useContext(BoardFiltersContext);
   const filters = board?.filters ?? NO_FILTERS;
   const { window: win } = useTimeContext();
@@ -979,16 +1009,24 @@ const PiePanel = memo(function PiePanel({
     [decide, context, model],
   );
   return (
-    <PieChart
-      model={model}
-      title={title}
-      onNarrow={onNarrow}
-      {...(sizeMemo === undefined ? {} : { sizeMemo })}
-      {...(onPick === undefined ? {} : { onPick })}
-      {...(context === undefined ? {} : { context })}
-      table={category?.table ?? false}
-      {...(category?.onTable === undefined ? {} : { onTable: category.onTable })}
-    />
+    <>
+      <PieChart
+        model={model}
+        swatchEdit={swatchEdit}
+        title={title}
+        onNarrow={onNarrow}
+        {...(sizeMemo === undefined ? {} : { sizeMemo })}
+        {...(onPick === undefined ? {} : { onPick })}
+        {...(context === undefined ? {} : { context })}
+        table={category?.table ?? false}
+        {...(category?.onTable === undefined ? {} : { onTable: category.onTable })}
+      />
+      {swatchEdit !== undefined && (
+        <span id={hintId} hidden>
+          {tp('colour.key')}
+        </span>
+      )}
+    </>
   );
 });
 
@@ -1107,10 +1145,17 @@ function ViewBody({
 }: PanelBodyProps) {
   const { panel: coloured, onColour, preview = false, busy = false } = table ?? {};
   const sources = table?.run.outcome?.sources;
+  // A line reads its series off its view: a new run alone draws no line chart again.
+  const pieRun = coloured?.vis.kind === 'pie' ? table?.run : undefined;
   const colouring = useMemo<LegendColouring | undefined>(() => {
-    if (coloured?.vis.kind !== 'line' || onColour === undefined) return undefined;
-    return { panel: coloured, sources, onColour, preview, busy };
-  }, [coloured, sources, onColour, preview, busy]);
+    if (coloured === undefined || onColour === undefined) return undefined;
+    if (coloured.vis.kind !== 'line' && pieRun === undefined) return undefined;
+    const slices = (): readonly FieldInfo[] | null =>
+      pieRun === undefined
+        ? null
+        : fieldInfosOf(panelView(pieRun, withFields(coloured.vis, undefined), ''), sources);
+    return { panel: coloured, sources, slices, onColour, preview, busy };
+  }, [coloured, pieRun, sources, onColour, preview, busy]);
   switch (view.kind) {
     case 'stream': {
       const s = view.stream;
@@ -1177,6 +1222,7 @@ function ViewBody({
           sizeMemo={sizeMemo}
           onNarrow={onNarrow}
           category={category}
+          colouring={colouring}
         />
       );
     case 'bargauge':
@@ -1414,15 +1460,16 @@ export const PanelPreview = memo(function PanelPreview({
 
 /** The header; the drag handle in Edit mode (the board mode, not a prop: #111). */
 export function PanelHeader({ children }: { children: ReactNode }) {
-  const mode = useContext(BoardModeContext);
+  const phone = usePhone();
+  const drags = useContext(BoardModeContext) === 'edit' && !phone;
   return (
-    <div className={cx(styles['panelHeader'])} data-drag-handle={mode === 'edit' ? '' : undefined}>
+    <div className={cx(styles['panelHeader'])} data-drag-handle={drags ? '' : undefined}>
       {children}
     </div>
   );
 }
 
-/** Move or resize, in Edit mode only (the board mode, not a prop: #111). */
+/** Move or resize, in Edit mode only (the board mode, not a prop: #111); not on a phone, which shows no layout. */
 export function PanelLayoutTool({
   title,
   readOnly,
@@ -1433,7 +1480,8 @@ export function PanelLayoutTool({
   onKeyDown: NonNullable<ButtonProps['onKeyDown']>;
 }) {
   const mode = useContext(BoardModeContext);
-  if (mode !== 'edit') return null;
+  const phone = usePhone();
+  if (mode !== 'edit' || phone) return null;
   return (
     <Button
       variant="ghost"

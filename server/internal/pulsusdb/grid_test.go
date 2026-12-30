@@ -191,7 +191,7 @@ func TestExactGrid(t *testing.T) {
 	for _, c := range cases {
 		g, err := ExactGrid(c.from, c.to, c.step)
 		if c.tooLong {
-			if err != ErrRangeTooLong {
+			if !errors.Is(err, ErrRangeTooLong) {
 				t.Errorf("%d..%d @%d: %+v %v, want ErrRangeTooLong", c.from, c.to, c.step, g, err)
 			}
 			continue
@@ -223,6 +223,25 @@ func TestOffsetGrid(t *testing.T) {
 		g, err := OffsetGrid(c.from, c.to, c.step, c.offset)
 		if g != c.want || !errors.Is(err, c.err) {
 			t.Errorf("OffsetGrid(%d, %d, %d, %d) = %+v, %v; want %+v, %v", c.from, c.to, c.step, c.offset, g, err, c.want, c.err)
+		}
+	}
+}
+
+// TestRangeTooLongNamesStep: the refusal says which step the range is too long for: the one asked for, and
+// 1 d where the server chose it.
+func TestRangeTooLongNamesStep(t *testing.T) {
+	const year = 365 * 86_400_000
+	of := func(_ Grid, err error) error { return err }
+	for want, err := range map[string]error{
+		"the range needs more than 11000 steps of 1 min": of(PromGridStep(0, year, 60_000)),
+		"the range needs more than 11000 steps of 15 s":  of(PromGridStep(0, year, 15_000)),
+		"the range needs more than 11000 steps of 12 h":  of(PromGridStep(0, 40*year, 43_200_000)),
+		"the range needs more than 11000 steps of 1 d":   of(PromGrid(0, 40*year, 1)),
+		"the range needs more than 11000 steps of 90 s":  of(ExactGrid(0, 10*year, 90_000)),
+		"the range needs more than 11000 steps of 1 s":   of(LogGrid(0, 20_000_000, 100_000)),
+	} {
+		if !errors.Is(err, ErrRangeTooLong) || err.Error() != want {
+			t.Errorf("%v, want %q", err, want)
 		}
 	}
 }

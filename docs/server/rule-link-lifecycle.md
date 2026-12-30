@@ -182,10 +182,10 @@ checks are the pin's steps 1 to 4 with `board.read` only, then:
 |---|---|
 | 1 | A link not on the head is 404. The link locks, then the evaluation: `unlinked` is 409 `conflict` (`hint.reason` `unlinked`, "the linked panel is not on the board"); `unverified` is 503 (a board of a newer spec); `inSync` answers `changed: false` and writes nothing, whatever `expect` says |
 | 1b | With `expect`, a drifted link whose board head version or panel hash is not `expect`'s is 409 `conflict` (`hint.reason` `panelChanged`, "the panel changed since it was compared"): the board moved after the caller compared it, so the preview it confirmed no longer holds. The check runs under the link lock, so no board save can land between it and the write |
-| 2 | Each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (`rate`, `planStepMs` and `scrapeMs` kept; a ref the rule lacks is appended with the panel query's `dataInterval` as its `scrapeMs`, [below](#data-intervals)); the link's source becomes the head version and panel hash; `vars`, `varAll`, `fanOut` and `filters` are kept |
+| 2 | Each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (`rate` and `planStepMs` kept; a ref the rule lacks is appended; the `scrapeMs` as [below](#data-intervals)); the link's source becomes the head version and panel hash; `vars`, `varAll`, `fanOut` and `filters` are kept |
 | 3 | A board variable that is not a key of `vars` and is used in a changed query: 400 `rule.resync.var.unbound` at `/queries/<i>/text` |
-| 3b | The `dataInterval` of an appended query is a variable that is not a key of `vars`: 400 `rule.resync.interval.unbound` at `/queries/<i>/scrapeMs` |
-| 3c | A variable whose All on the board, read under the link lock, is its listed values (`allMode`), that the rule binds to every value of a label (`varAll` `.+`, [what such an All is stored as](../client/alerts.md#a-listed-all-888)), and that a query it would then have uses otherwise than as the whole value of a `=~` matcher: 400 `rule.resync.var.every` at `/queries/<i>/text`. There `.+` watches other series than the panel shows: `!~".+"` finds only those without the label. All queries count, an expression's own text too; the fan-out's variable has its own rule. Where the board's All is the pattern `.+` itself, panel and rule send the same, and the re-sync goes through. **Not checked:** a variable that no longer has listed values. If its All was given another pattern later, or it was removed from the board, a re-sync goes through too and the rule keeps its `.+`, since a re-sync never changes `varAll`: it can then watch other series than the panel shows. Make the alert again from the panel to bind what the panel sends now |
+| 3b | The panel's `dataInterval` of a query that the re-sync brings is a variable that is not a key of `vars`, and the rule's query has no `scrapeMs` of its own (one with its own keeps it): 400 `rule.resync.interval.unbound` at `/queries/<i>/scrapeMs`. **Brought** are, here and in steps 3 and 3c, the queries with a new text, and those that an expression with a new text names, itself or through others, and did not name before: the rule starts to depend on them, though their own text stays |
+| 3c | A variable that the rule binds to an All (`varAll`, any pattern; [a listed All is stored as `.+`](../client/alerts.md#a-listed-all-888)), and that a query the re-sync brings uses otherwise than as the whole value of a `=~` matcher, unless the board, read under the link lock, still sends that pattern: 400 `rule.resync.var.every` at `/queries/<i>/text`. There the rule would watch other series than the panel shows: `!~".+"` finds only those without the label, `!~".*"` none. So it is refused whether the board's All is now its listed values (`allMode`) or another pattern, or the variable has no All or was removed: a re-sync never changes `varAll`. A text variable that takes patterns has no All: the rule has the text of the day it was made, and that isn't refused, except `.*` and `.+`. **Limit:** a rule on an All of a pattern of its own, such as `a.*`, whose variable later becomes a text variable, looks the same and isn't refused either: the rule doesn't store which of the two it had. An expression's own text counts too; the fan-out's variable has its own rule. Make the alert again from the panel to bind what the panel sends now |
 | 4 | The rule's spec validation (400, pointers relative to the spec, e.g. `rule.queries.lang.mixed`), then the data scope (403 `scope_denied`, T16-036) |
 | 5 | Saved as version n+1 (`alert_rule.resync`), the link in sync, and a notification: the evaluator re-plans the queries (T16-031) |
 
@@ -201,13 +201,18 @@ difference is no drift.
 
 | Copy | What the copy has |
 |---|---|
-| Re-sync, a data query the rule has | the rule's own `scrapeMs`, as before |
-| Re-sync, an expression of the rule with a `scrapeMs` | raised to the largest of the inputs it then has, never lowered: the planner takes an expression's own first, so a slower new input would be rated over too short a window. One without keeps none; the planner takes the largest itself |
+| Re-sync, a data query whose text is replaced | the panel's if that is longer, never a shorter one: the new text may be of slower data, and rated over too short a window the rule would stay silent. A variable is read as for a ref it lacks; if it isn't in `vars`, a query with a `scrapeMs` keeps that, and Compare says that it can miss data that arrives less often; one without is refused, step 3b. A rule made on a panel binds the variable of a data interval, so that it can follow |
+| Re-sync, a query whose text stays | the rule's own, but for two cases, which take the panel's as a replaced one does: a replaced expression newly names it, or an expression now reads it with a shorter interval than before, since it lost the input whose interval was the longest |
+| Re-sync, an expression of the rule with a `scrapeMs` | raised to the largest of the inputs it then has, never lowered, and one that the link doesn't cover when its inputs got slower: the planner takes an expression's own first, so a slower new input would be rated over too short a window. One without keeps none; the planner takes the largest itself |
 | Re-sync, a ref it lacks | the panel's: a duration as it is, none at 15 s. A variable is read in the rule's `vars`: its one value if that is a duration, else none (several values, All, no duration), as on the panel. Not in `vars`: refused, step 3b, since the rule would then rate over too short a window without a word |
 | Pin to a new panel | each query's `scrapeMs` as `dataInterval`, in whole seconds, rounded up. An expression has none on a panel |
 
-The drift answer has the board's variables of step 3c as `listedVars`, so the dialog can say the refusal before. It names both intervals: `scrapeMs` on the rule's side is its own; on the panel's side `dataInterval` is the setting as it is written
-and `scrapeMs` what a re-sync would give a ref that the rule lacks, or raise the rule's own to on an expression.
+The drift answer has the board's variables as `boardVars`: `name`, `all` (the pattern that its All sends; absent for listed values and
+without an All) and `typed` (people type the pattern). So the dialog says a refusal of steps 3 to 3c before, and what is no refusal but leaves the rule different from
+the panel ([Compare](../client/alerts.md)): a linked query on an All that watches fewer series than the panel's now can (`.+`, and the board's All now
+matches a series without the label), and a query that stays and uses a variable whose All has changed or gone otherwise than as a whole `=~`. The re-sync makes neither worse. A panel's interval that is longer than what the rule reads the query with is named too. Server and client run the same cases,
+`wire/fixtures/json/alert-resync.json`, and 1,200 random ones, `alert-resync-random/cases.json`. It names both intervals: `scrapeMs` on the rule's side is its own; on the panel's side `dataInterval` is the setting as it is written
+and `scrapeMs` what a re-sync would give a ref that the rule lacks, or raise the rule's own to; absent where the rule's query keeps what it has.
 
 ## Rolling upgrade
 
@@ -225,7 +230,7 @@ PUT with a link and board save beside this one, and sees its rows swept.
 `server/internal/boards/links_itest_test.go`, the sweeper in
 `server/internal/linkstate/sweep_itest_test.go`; `itest:rule-list-filters`
 (`TestListLinkFacets`); `unit:rule-link-routes` (`TestRuleLinkRoutes`, the `expect` body and
-`panelChanged` included); `TestParseResync`; `TestResyncExpect` (#674); `unit:rule-permission-declared`;
+`panelChanged` included); `TestParseResync`; `TestResyncExpect` (#674); `unit:alert-resync-cases` (`TestResyncFixture`, and `resyncCases.test.ts` for Compare and the stub); `unit:alert-resync-random` (`TestResyncRandom`, `resyncRandom.test.ts`); `unit:rule-permission-declared`;
 `TestRuleLinksOldBinary`.
 
 ## Designs

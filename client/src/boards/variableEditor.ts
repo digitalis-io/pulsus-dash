@@ -22,7 +22,8 @@ export type VariableField =
   | 'allMode'
   | 'default'
   | 'sort'
-  | 'refresh';
+  | 'refresh'
+  | 'pattern';
 
 const FIELDS: ReadonlySet<string> = new Set<VariableField>([
   'name',
@@ -37,6 +38,7 @@ const FIELDS: ReadonlySet<string> = new Set<VariableField>([
   'default',
   'sort',
   'refresh',
+  'pattern',
 ]);
 const isField = (s: string): s is VariableField => FIELDS.has(s);
 
@@ -147,7 +149,8 @@ export function withKind(v: BoardVariable, kind: VariableKind): BoardVariable {
     includeAll: v.includeAll ?? false,
     ...(v.allValue === undefined ? {} : { allValue: v.allValue }),
     ...(v.allMode === undefined ? {} : { allMode: v.allMode }),
-    ...(v.default === undefined ? {} : { default: v.default }),
+    // A text is no value of a list.
+    ...(v.default === undefined || v.kind === 'text' ? {} : { default: v.default }),
     sort: v.sort ?? 'none',
   };
   switch (kind) {
@@ -163,6 +166,15 @@ export function withKind(v: BoardVariable, kind: VariableKind): BoardVariable {
       return { ...base, kind, values: v.values ?? [], ...choice };
     case 'constant':
       return { ...base, kind, values: [v.values?.[0] ?? ''] };
+    case 'text': {
+      const first = v.default?.find((e) => e !== ALL);
+      return {
+        ...base,
+        kind,
+        ...(first === undefined ? {} : { default: [first] }),
+        ...(v.pattern === undefined ? {} : { pattern: v.pattern }),
+      };
+    }
   }
 }
 

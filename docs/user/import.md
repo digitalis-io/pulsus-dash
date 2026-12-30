@@ -164,7 +164,7 @@ The most common reasons for "approximated", and what to do:
 | The queries are packed, or split over panels | A panel here holds four queries. A chart whose queries have names keeps them all in one; other panels become several | |
 | Not repeated for each value | One panel shows everything that is picked, instead of one panel for each | |
 | The columns have different units | A table here has one unit | |
-| A text box is fixed | There are no text fields for variables here yet: its saved text is in the queries | Edit the query |
+| A text box is fixed | It is a [text variable](boards.md#text-variables) where every query uses it alike. This one is used both as a text and in a pattern, or in a place that takes no value, or where the text would mean something else here (before a `+`, say), or its saved text can't be sent: the text is in the queries. Where it did become a text variable, an expression that you type later [stands for itself](boards.md#text-variables): `a\|b` in `x$q` finds `xa` or `xb`, where the source would find `xa` or any `b` | Edit the queries so that they use it in one way, and add a variable of the kind **Text** |
 
 ### What does not come along
 
@@ -173,9 +173,10 @@ text panels. Colours of single series come along as the nearest of the eight ser
 colours ([A colour of its own](boards.md#a-colour-of-its-own)). The source has more colours than that: when several of them are one of ours, one keeps it and the others take the nearest that is still free in that panel.
 Of an orange and a yellow the orange keeps it. A red, orange or yellow never turns into a colour that looks healthier, nor a yellow into the red-like Coral, and a green or yellow-green
 never into one that looks like a warning. When none is left they share one, and the report says how many and which.
+A bar gauge that the source colours by value is coloured by value here as well, always with the same scale of colours, whichever scheme the source has ([By value](boards.md#bar-gauge-panels)); on other panels such a scheme is left out.
 White, grey and black are not carried over. A single-value panel with one threshold colour only, such as always blue, has that colour as
 its own; in white or grey its figure has the text's colour. If single series have colours of their own there, it gets none, or only theirs. Where single series are coloured by thresholds
-and the rest of the panel isn't, those states are lost, and the panel counts as approximated.
+and the rest of the panel isn't, those have [thresholds of their own](boards.md#thresholds) here on a stat, a gauge and a bar gauge; on another kind their states are lost, and the panel counts as approximated.
 
 **Texts for values**, such as 0 as a red "DOWN" and 1 as a green "UP", come along as [value mappings](boards.md#value-mappings) with their colours: green, yellow, orange
 and red as states, another colour as one that nobody reads as a warning. Said in the report is what is left out: a pattern that isn't supported here, a text made of
@@ -185,6 +186,10 @@ source says it isn't. In a table, the mappings of all columns are for numbers an
 **Thresholds of a single-value panel** that rise and fall again, that have a blue or purple step, or that change at 0 become mappings of ranges, so every value has the colour that it has
 in the source. An infinite value has none of them.
 
-Where a mapping can't come along and the thresholds would call its values healthy, they show as **Unknown**. Where releases of the source read a file differently, the board shows what looks worse, and the report says so.
+**Thresholds of single series and columns** come along as [their own](boards.md#thresholds). **Thresholds in percent** stay percent on a stat, a gauge and a bar gauge, of each
+series' own range. Where red is below a percentage, on another kind, or on a gauge or a bar in another unit than the panel's, they become values. A series that takes the panel's
+thresholds there may have a copy of them here: change it too when you change the panel's.
+
+Where a mapping or a series' own thresholds can't come along and the thresholds would call its values healthy, they show as **Unknown**. Where releases of the source read a file differently, the board shows what looks worse, and the report says so.
 
 A panel's description comes along. The report says so when it had HTML, which isn't drawn, or was over 2,000 characters and is cut.

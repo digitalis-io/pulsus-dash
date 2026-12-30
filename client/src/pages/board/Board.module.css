@@ -95,10 +95,11 @@
 }
 
 /* The filter bar (plan #61 Part C §4.3): variable and filter chips, then + Filter. */
+/* At the top: the reason under a text field (#888) moves none of the chips beside it. */
 .filterBar {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -107,6 +108,13 @@
   min-block-size: var(--size-control);
   max-width: var(--size-crumb-max);
   overflow: hidden;
+}
+
+/* On a phone a text field is as wide as the page, so the bar is too. */
+@media (width < 480px) {
+  .filterBar:has([data-text-variable]) {
+    flex: 1 0 100%;
+  }
 }
 
 /* The second row is quiet: borderless chips on the faint track, the add action as text. */
@@ -1246,8 +1254,14 @@
 .queryHeader {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
   min-height: var(--size-control);
+}
+
+/* A label is never wider than its button: a line that is too long breaks instead. */
+.queryHeader > button {
+  flex: none;
 }
 
 .querySpacer {
@@ -1257,6 +1271,13 @@
 .queryHint {
   color: var(--text-muted);
   font-size: var(--font-size-xs);
+}
+
+/* A phone has no Shift+Enter. */
+@media (width < 480px) {
+  .queryHint {
+    display: none;
+  }
 }
 
 /*
@@ -1689,11 +1710,34 @@ li[data-hovered] > .legendItem {
   gap: var(--space-2);
 }
 
+/* Which way is worse, and beside it whether the numbers are values or percents. */
+.thresholdsHow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: start;
+}
+
+.thresholdsHow > :first-child {
+  flex: 1 1 calc(var(--space-12) * 3);
+  min-width: 0;
+}
+
 .thresholdRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) auto;
+  /* The state is never cut short, the longest neither. */
+  grid-template-columns:
+    minmax(0, 1fr) minmax(calc(var(--space-12) * 2 + var(--space-3)), 1fr)
+    minmax(0, 2fr) auto;
   gap: var(--space-2);
   align-items: end;
+}
+
+/* In an override's card, as dense as its other controls. */
+.thresholds[data-thresholds='own'] .thresholdsActions > button {
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-sm);
 }
 
 .thresholdsTitle {

@@ -37,6 +37,9 @@ export const messages = {
   'nav.recentFailed': 'Could not load recent boards',
   'nav.collapse': 'Collapse sidebar',
   'nav.expand': 'Expand sidebar',
+  'nav.menu': 'Menu',
+  'nav.openMenu': 'Open menu',
+  'nav.closeMenu': 'Close menu',
   'nav.width': 'Sidebar width',
   'nav.fitNames': 'Show whole names',
 
@@ -383,6 +386,7 @@ export const messages = {
   'panel.unit': 'in {unit}',
   'panel.loading': 'Loading',
   'panel.empty': 'Add a query',
+  'series.noLabels': '(no labels)',
   'panel.logLines':
     'Log lines cannot be shown with other queries: use metric queries, such as count_over_time',
   'panel.expression.unknown': 'Expression {ref}: {named} is not a query of this panel',

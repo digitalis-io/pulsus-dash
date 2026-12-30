@@ -127,6 +127,71 @@ test.describe('e2e:series-colour (fake)', () => {
     expect(await axeSerious(page)).toEqual([]);
   });
 
+  test('a pie’s legend: nothing moves, and a slice takes the colour of its swatch (#883)', async ({
+    page,
+    request,
+  }) => {
+    await deleteBoard(request, uid);
+    uid = await createBoard(request, `Pie ${crypto.randomUUID()}`, [
+      {
+        id: 'p-1',
+        title: 'Parts',
+        grid: [0, 0, 6, 8],
+        text: 'parts',
+        vis: { kind: 'pie', legendFormat: '{{pod}}' },
+      },
+    ]);
+    await page.goto(boardUrl(uid));
+    await drawn(page, 1);
+    const p = panel(page, 'Parts');
+    const entries = p.locator('[data-pie-legend] [data-row-button]');
+    const lie = () =>
+      entries.evaluateAll((all) =>
+        all.map((e) => {
+          const [r, cell] = [e, e.closest('[data-pie-cell]')].map((x) =>
+            x?.getBoundingClientRect(),
+          );
+          return [(r?.x ?? 0) - (cell?.x ?? 0), (r?.y ?? 0) - (cell?.y ?? 0), r?.width, r?.height];
+        }),
+      );
+    const before = await lie();
+    await page.getByRole('button', { name: 'Edit board' }).click();
+    await expect(swatch(p, 'cart')).toBeVisible();
+    expect(await lie()).toEqual(before);
+    const hit = await swatch(p, 'cart').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const dot = el.parentElement
+        ?.querySelector('[data-row-button] > span')
+        ?.getBoundingClientRect();
+      const at = document.elementFromPoint(r.x + 2, r.y + r.height / 2);
+      return [r.width, r.height, at === el, (dot?.left ?? 0) > r.left, (dot?.right ?? 0) < r.right];
+    });
+    expect(hit).toEqual([24, 24, true, true, true]);
+    const coral = await token(page, '--series-6');
+    await swatch(p, 'cart').click();
+    await picker(page, 'cart').locator('[data-token="series-6"]').click();
+    await page.keyboard.press('Escape');
+    await expect(swatch(p, 'cart')).toBeFocused();
+    await expect
+      .poll(() =>
+        entries
+          .filter({ hasText: 'cart' })
+          .locator('span')
+          .first()
+          .evaluate((e) => (getComputedStyle(e).backgroundColor.match(/\d+/g) ?? []).join()),
+      )
+      .toBe(coral);
+    await save(page);
+    expect(await saved(request, 0)).toEqual({
+      overrides: [
+        {
+          match: { by: 'name', name: 'cart' },
+          set: { colour: { mode: 'fixed', token: 'series-6' } },
+        },
+      ],
+    });
+  });
+
   test('by pointer: the chart, the row and the tooltip; saved as one override; reloaded', async ({
     page,
     request,

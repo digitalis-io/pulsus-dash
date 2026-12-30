@@ -8,7 +8,16 @@ import type { Board, BoardSpec, DataPanelSpec, FieldOverride, FieldProps } from 
 import { panel } from '../test/boardTestKit';
 import { allPanels, boardReducer, initialState, type BoardPageState } from './editorState';
 import { FIELD_PROPS } from './fieldsEditor';
-import { changeKind, heldProps, joinFields, moveHeld, putHeld, takeHeld } from './heldFields';
+import {
+  changeKind,
+  heldProps,
+  joinFields,
+  moveHeld,
+  putHeld,
+  takeHeld,
+  type HeldFields,
+} from './heldFields';
+import { checkBoardSpec } from './spec';
 
 type Vis = DataPanelSpec['vis'];
 const over = (name: string, set: FieldProps): FieldOverride => ({
@@ -54,6 +63,73 @@ describe('unit:held-fields', () => {
     expect(map.vis).toEqual({ kind: 'heatmap' });
     expect(changeKind(map.vis, map.held, 'line')).toEqual({ vis: LINE, held: null });
     expect(changeKind({ kind: 'line' }, null, 'heatmap').held).toBeNull();
+  });
+
+  it('thresholds: a field’s own go with their kinds, and percent waits for one with limits (T28-003)', () => {
+    const steps = (value: number, mode?: 'percent') => ({
+      direction: 'above' as const,
+      ...(mode === undefined ? {} : { mode }),
+      steps: [{ value, state: 'failing' as const, label: '' }],
+    });
+    const gauge: Vis = {
+      kind: 'gauge',
+      thresholds: steps(80, 'percent'),
+      fields: {
+        overrides: [
+          over('a', { thresholds: steps(10) }),
+          over('b', { decimals: 1, thresholds: steps(50, 'percent') }),
+        ],
+      },
+    };
+    for (const kind of ['line', 'table', 'barchart', 'heatmap'] as const) {
+      const to = changeKind(gauge, null, kind);
+      expect(to.vis).not.toHaveProperty('thresholds');
+      expect(to.held?.thresholds, kind).toEqual(gauge.thresholds);
+      const spec = boardOf([{ ...panel('p-1', 'A', 'up'), vis: to.vis }]).spec;
+      expect(checkBoardSpec(spec), kind).toEqual([]);
+      expect(heldProps(to.held as HeldFields, FIELD_PROPS)).toContain('thresholds');
+      expect(changeKind(to.vis, to.held, 'gauge'), kind).toEqual({ vis: gauge, held: null });
+    }
+    // A table keeps a column's own in values.
+    expect(changeKind(gauge, null, 'table').vis.fields?.overrides).toEqual([
+      over('a', { thresholds: steps(10) }),
+      over('b', { decimals: 1 }),
+    ]);
+    // Values stay on a line, and others that the panel got meanwhile go before those that wait.
+    const line = changeKind(gauge, null, 'line');
+    const newer = changeKind({ ...line.vis, thresholds: steps(7) }, line.held, 'gauge');
+    expect(newer.vis.thresholds).toEqual(steps(7));
+    expect(newer.held).toBeNull();
+    // Percents come back with the limits that they are of, unless the panel has others since.
+    const full: Vis = { ...gauge, options: { min: 0, max: 500 } };
+    for (const kind of ['line', 'table', 'barchart'] as const) {
+      const to = changeKind(full, null, kind);
+      expect(to.held?.limits, kind).toEqual({ min: 0, max: 500 });
+      expect(changeKind(to.vis, to.held, 'gauge').vis.options, kind).toEqual({ min: 0, max: 500 });
+      const twice = changeKind(to.vis, to.held, 'line');
+      expect(changeKind(twice.vis, twice.held, 'gauge').vis, kind).toEqual(full);
+    }
+    // Those of an override are of the panel's limits too.
+    const theirs: Vis = {
+      kind: 'gauge',
+      options: { min: 0, max: 500 },
+      fields: { overrides: [over('a', { decimals: 1, thresholds: steps(80, 'percent') })] },
+    };
+    for (const kind of ['table', 'line', 'heatmap'] as const) {
+      const to = changeKind(theirs, null, kind);
+      expect(to.held?.limits, kind).toEqual({ min: 0, max: 500 });
+      const twice = changeKind(to.vis, to.held, 'line');
+      expect(changeKind(twice.vis, twice.held, 'gauge'), kind).toEqual({ vis: theirs, held: null });
+    }
+    // Of an override that is removed meanwhile nothing waits.
+    const table = changeKind(theirs, null, 'table');
+    const gone = takeHeld(table.held, 0, 1).held;
+    expect(changeKind({ kind: 'table' }, gone, 'gauge').vis.options).toBeUndefined();
+    // What is held stays while the overrides are edited.
+    const only = changeKind({ kind: 'gauge', thresholds: steps(80, 'percent') }, null, 'line');
+    expect(only.held).toEqual({ overrides: [], thresholds: steps(80, 'percent') });
+    expect(takeHeld(only.held, 0, 1).held).toBe(only.held);
+    expect(moveHeld(only.held, [1], [])).toBe(only.held);
   });
 
   it('a table takes names, units, decimals and no-value texts; its dates are its own (v36)', () => {

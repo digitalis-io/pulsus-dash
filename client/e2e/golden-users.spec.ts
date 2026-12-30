@@ -160,11 +160,12 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       if (size === 'phone') {
-        // Beside the open menu there is little left of a phone, and still nothing lies over anything else.
-        await page.getByRole('button', { name: 'Expand sidebar' }).click();
-        await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
+        // The menu, a sheet over the page.
+        await page.getByRole('button', { name: 'Open menu' }).click();
+        await expect(page.getByRole('dialog', { name: 'Menu' }).getByRole('tree')).toBeVisible();
         await shot(page, `list-${at}-menu-open`);
-        await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+        await page.getByRole('button', { name: 'Close menu' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
       }
 
       // Somebody else replaced the password of an administrator who was disabled: it is told before they get access back.

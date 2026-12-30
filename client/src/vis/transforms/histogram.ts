@@ -9,7 +9,7 @@ import { settleColours } from '../settleColours';
 import { CATEGORY_PATTERNS, LINE_DASHES, OTHER_DASH, OTHER_PATTERN } from '../../engine/patterns';
 import type { Completeness } from '../../data/decode';
 import {
-  seriesName,
+  seriesNameOr,
   type HistogramCoverage,
   type HistogramFrame,
   type HistogramGroup,
@@ -151,12 +151,14 @@ interface Building {
 /**
  * The catalogue texts a histogram's group names use, resolved on the main thread and sent to the
  * worker with the run, so the worker bundle holds no message catalogue (ADR-0042): `all values`,
- * `<groupBy> absent` (empty without `groupBy`) and the `other ({n})` template.
+ * `<groupBy> absent` (empty without `groupBy`), the `other ({n})` template, and the name of a series
+ * without labels.
  */
 export interface HistogramNames {
   readonly allValues: string;
   readonly absent: string;
   readonly other: string;
+  readonly noLabels: string;
 }
 
 /** The group-name texts of a run under `o` (main thread only). */
@@ -165,6 +167,7 @@ export function histogramNames(o: HistogramOptions): HistogramNames {
     allValues: t('hist.allValues'),
     absent: o.groupBy === null ? '' : t('hist.absent', { label: o.groupBy }),
     other: t('hist.other'),
+    noLabels: t('series.noLabels'),
   };
 }
 
@@ -342,7 +345,7 @@ export function histogramWith(
     }
     offsets[si + 1] = entryBins.length;
     const labels = byKey.get(key)?.[0]?.labels ?? {};
-    return { key, name: seriesName(labels), labels, sourceGroup: sg };
+    return { key, name: seriesNameOr(labels, names.noLabels), labels, sourceGroup: sg };
   });
 
   return {

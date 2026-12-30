@@ -28,7 +28,7 @@ Administrators change them. While sign-in is off everybody is an administrator.
 
 | Method and path (under `/api/dash/v1/alerting/contact-points`) | Permission | Success |
 |---|---|---|
-| `GET` | `alert.contact.read` | 200 `ContactPointList` |
+| `GET` | `alert.contact.read` | 200 `ContactPointList`, each with its `etag` |
 | `POST` | `alert.contact.write` | 201 `ContactPoint`, `ETag`, `Location` |
 | `GET /{uid}` | `alert.contact.read` | 200 `ContactPoint`, `ETag` |
 | `PUT /{uid}` | `alert.contact.write` | 200 `ContactPointSaveResult`, `ETag` |

@@ -1165,6 +1165,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 domain: axis.domain,
                 theme: v.theme,
                 colouring: &colouring_2d,
+                fixed: axis.manual || models.iter().flatten().any(|m| m.fixed),
             };
             let marks_in = crate::lane_marks::MarksIn {
                 style: &spec.style,
@@ -2172,6 +2173,8 @@ pub(crate) struct MarksCtx<'a> {
     pub(crate) domain: Range64,
     pub(crate) theme: dash_tokens::Theme,
     pub(crate) colouring: &'a Colouring,
+    /// A pin or a hard limit fixes an axis: values lie beyond the plot, and the marks end at it.
+    pub(crate) fixed: bool,
 }
 
 /// A styled mark's row (its centre's): where its colour source is read (T30-004).
@@ -2263,8 +2266,19 @@ pub(crate) fn series_marks(
     }
 }
 
+/// Where the marks end: at the plot's sides (the samples past the window), and as far over and under it
+/// as they stand out from a value at the edge of the axis (#883); at the plot where one is fixed.
+fn marks_clip(m: &MarksCtx<'_>) -> [f32; 4] {
+    let [x, y, w, h] = rect(m.plot);
+    if m.fixed {
+        return [x, y, w, h];
+    }
+    let reach = crate::draw_style::marks_reach(&m.spec.style) as f32;
+    [x, y - reach, w, h + 2.0 * reach]
+}
+
 /// The draw-style shapes of the shown series of `chunk` ([`series_marks`]) as one Marks item
-/// clipped to the plot; None when nothing is drawn and the item stands for no Line.
+/// clipped by [`marks_clip`]; None when nothing is drawn and the item stands for no Line.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn marks_item(
     m: &MarksCtx<'_>,
@@ -2290,7 +2304,7 @@ pub(crate) fn marks_item(
     Some(MarkItem::Marks {
         series: if counted { shown as u32 } else { 0 },
         shapes: shapes.into(),
-        clip: rect(m.plot),
+        clip: marks_clip(m),
         reveal_x_css,
         lanes: None,
         problem: false,

@@ -25,7 +25,7 @@ import {
 } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import type { DataPanelSpec, FieldMatcher, FieldProps, VisOptions } from '../../api/types';
-import { MAX_FIELD_OVERRIDES, tokensOf } from '../../boards/fields';
+import { colourModes, MAX_FIELD_OVERRIDES, PERCENT_KINDS, tokensOf } from '../../boards/fields';
 import {
   moveHeld,
   putHeld,
@@ -56,6 +56,7 @@ import {
   type FieldCard,
 } from '../../boards/fieldsEditor';
 import { valuesNow, type FieldValues } from '../../boards/fieldValues';
+import { judgesOf, percentRange } from '../../boards/fieldJudges';
 import { holdsOf, mapsElsewhere, readsOf, showsMean } from '../../boards/mappingNotes';
 import { seriesColourIndex } from '../../engine/canvas2d/seriesColour';
 import { canonicalJson } from '../../boards/spec';
@@ -79,11 +80,13 @@ import { unitName } from './UnitField';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './FieldsSection.module.css';
 import { hasStates } from '../../vis/mappedLooks';
+import { hasThresholds } from '../../vis/thresholds';
 import { colourNote } from './colourNote';
-import { PropControl, propName, usePropEdits } from './FieldControls';
+import { hasOwnControl, PropControl, propName, usePropEdits } from './FieldControls';
 import { MappingDraftsContext, type Owner } from './mappingDrafts';
 import { MappingsField } from './MappingsField';
 import { TextControl } from './StyleFields';
+import { FIRST_STEPS, ThresholdsField } from './ThresholdsField';
 import { OwnStyle } from './OwnStyle';
 import section from './StyleSection.module.css';
 
@@ -173,15 +176,16 @@ function apartText(vis: Vis, set: FieldProps, matched: readonly FieldInfo[] | nu
   return tp(`editor.fields.apart.${id}${some ? 'Some' : ''}`, { what, unit });
 }
 
-/** The colours of `fields` in the chart (1 to 8), each once, in order. */
+/** The colours of `fields` in the chart (1 to 8), each once, in order; a bar by its value has none (null). */
 function huesOf(
   fields: readonly FieldInfo[],
-  given: ReadonlyMap<string, number>,
+  given: ReadonlyMap<string, number | null>,
 ): readonly number[] {
-  return [...new Set(fields.map((f) => (given.get(f.key) ?? seriesColourIndex(f)) + 1))].slice(
-    0,
-    MAX_HUES,
-  );
+  const all = fields.flatMap((f) => {
+    const i = given.get(f.key);
+    return i === null ? [] : [(i ?? seriesColourIndex(f)) + 1];
+  });
+  return [...new Set(all)].slice(0, MAX_HUES);
 }
 
 /** Says that a newer version set something here, as an error once a save was refused for it. */
@@ -300,7 +304,7 @@ function Card(p: {
   /** The preview's fields this card selects; null before a result. */
   readonly matched: readonly FieldInfo[] | null;
   /** The colours of their own that the fields have, 0..7 by key (T28-004). */
-  readonly given: ReadonlyMap<string, number>;
+  readonly given: ReadonlyMap<string, number | null>;
   /** The chart colours its fields by series. */
   readonly bySeries: boolean;
   /** What its series are drawn with without it (`inheritedStyles`). */
@@ -331,7 +335,8 @@ function Card(p: {
   const before = useRef<FieldMatcher | null>(null);
   const edits = usePropEdits({
     set: card.set,
-    check: (next) => propError(vis, 'override', next),
+    // Those of the thresholds are under them, as in the panel's: a number that is being typed holds nothing else up.
+    check: (next) => propError(vis, 'override', withoutProp(next, 'thresholds')),
     onSet: (set, typing, removed) => {
       // A cleared property stays on the card, without a value; a removed one goes.
       p.onCard({ ...card, set, rows: shown.filter((id) => id !== removed) }, typing);
@@ -344,7 +349,7 @@ function Card(p: {
   const invalid = card.valid !== card.match;
   const offered = propsOf(vis.kind, 'override');
   const shown = offered.filter((id) => card.set[id] !== undefined || card.rows.includes(id));
-  const fields = shown.filter((id) => id !== 'style' && id !== 'mappings');
+  const fields = shown.filter((id) => !hasOwnControl(id));
   const addable = offered.filter((id) => !shown.includes(id));
   const newer = newerIn(card);
   const apart = apartText(vis, card.set, matched);
@@ -365,6 +370,20 @@ function Card(p: {
     () => (matched === null ? [] : valuesNow(values, new Set(matched.map((f) => f.key)))),
     [values, matched],
   );
+  const judges = useMemo(() => judgesOf(vis, matched ?? [], card.set), [vis, matched, card.set]);
+  const percent = useMemo(
+    () =>
+      PERCENT_KINDS.includes(vis.kind) ? percentRange(vis, matched ?? [], card.set) : undefined,
+    [vis, matched, card.set],
+  );
+  // The panel's percents are of limits that this card gives its fields, or takes from them.
+  const noPercent =
+    card.set.thresholds === undefined &&
+    vis.thresholds?.mode === 'percent' &&
+    [card.set.unit, card.set.min, card.set.max].some((x) => x !== undefined) &&
+    typeof percent === 'string'
+      ? tp(`thresholds.${percent}Here`)
+      : null;
   const hues = matched === null || !p.bySeries ? [] : huesOf(matched, p.given);
   const onMatch = (match: FieldMatcher, typing: boolean): void => {
     const ok = matchError(vis, match) === null;
@@ -501,7 +520,11 @@ function Card(p: {
                 set={card.set}
                 column={kind === 'table'}
                 {...(id === 'colour'
-                  ? { tokens: tokensOf(vis.kind), note: colourNote(vis, apart !== null) }
+                  ? {
+                      tokens: tokensOf(vis.kind),
+                      byValue: colourModes(vis.kind).includes('value'),
+                      note: colourNote(vis, judges.length > 0 || hasThresholds(vis, card.set)),
+                    }
                   : {})}
                 {...(kind === 'table' && id === 'displayName'
                   ? { placeholder: only?.shownName ?? '' }
@@ -531,6 +554,45 @@ function Card(p: {
           ))}
         </div>
       )}
+      {card.set.thresholds !== undefined && offered.includes('thresholds') && (
+        <div className={cx(styles['mapped'])} data-part="thresholds">
+          <div className={cx(styles['styleHead'])}>
+            <span className={cx(styles['styleName'])}>{propName('thresholds')}</span>
+            <IconButton
+              icon="x"
+              aria-label={t('editor.fields.removeProperty', { name: propName('thresholds') })}
+              className={cx(styles['styleDrop'])}
+              isDisabled={readOnly}
+              onPress={() => {
+                edits.remove('thresholds');
+                p.onFocus(card.id, 'add');
+              }}
+            />
+          </div>
+          <ThresholdsField
+            own
+            value={card.set.thresholds}
+            onChange={(thresholds) => {
+              if (thresholds !== undefined) {
+                p.onCard({ ...card, set: { ...card.set, thresholds } }, false);
+                return;
+              }
+              // The last step goes with the property.
+              edits.remove('thresholds');
+              p.onFocus(card.id, 'add');
+            }}
+            errorAt={(suffix) => p.errorAt(`/set/thresholds${suffix}`)}
+            unit={readsOf(vis, number, card.set)?.unit ?? { kind: 'none' }}
+            readOnly={readOnly}
+            {...(percent === undefined ? {} : { percent })}
+          />
+        </div>
+      )}
+      {noPercent !== null && (
+        <p className={cx(styles['note'])} data-no-percent="">
+          {noPercent}
+        </p>
+      )}
       {shown.includes('mappings') && (
         <div className={cx(styles['mapped'])}>
           <div className={cx(styles['styleHead'])}>
@@ -556,11 +618,7 @@ function Card(p: {
             holds={holds}
             inherited={p.mappedBefore}
             reads={holds === 'texts' ? null : readsOf(vis, number, card.set)}
-            thresholds={
-              kind === 'line' || apart !== null || holds === 'texts'
-                ? null
-                : (vis.thresholds ?? null)
-            }
+            thresholds={judges}
             mean={showsMean(vis, only?.key)}
             now={now}
             counted={values?.counted === true}
@@ -628,7 +686,12 @@ function Card(p: {
                       key={id}
                       id={id}
                       onAction={() => {
-                        p.onCard({ ...card, rows: [...card.rows, id] }, false);
+                        // Thresholds of its own start as the panel's.
+                        const set =
+                          id === 'thresholds'
+                            ? { ...card.set, thresholds: vis.thresholds ?? FIRST_STEPS }
+                            : card.set;
+                        p.onCard({ ...card, set, rows: [...card.rows, id] }, false);
                         p.onFocus(card.id, id, true);
                       }}
                     >
@@ -770,16 +833,19 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     [vis, cards, fields],
   );
   const given = useMemo(() => {
-    const all = resolveFields(vis, kind, fields ?? []).map(({ key, colour }, i) => ({
+    const all = resolveFields(vis, kind, fields ?? []).map(({ key, colour, byValue }, i) => ({
       key,
       labels: fields?.[i]?.labels ?? {},
       beyond: fields?.[i]?.beyond ?? false,
       ...(colour === undefined ? {} : { colourIndex: colour }),
+      ...(byValue === undefined ? {} : { byValue }),
     }));
     // Those beside a chosen colour give way to it, as they are drawn.
     return kind === 'stat'
       ? tileColours(all, title)
-      : new Map(withDistinct(all).map((x) => [x.key, seriesColourIndex(x)]));
+      : new Map(
+          withDistinct(all).map((x) => [x.key, x.byValue === true ? null : seriesColourIndex(x)]),
+        );
   }, [vis, kind, fields, title]);
   const inherited = useMemo(() => inheritedStyles(vis, cards, fields), [vis, cards, fields]);
   // A scale or a state colours the chart then, not the series.
@@ -990,8 +1056,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
             {propsOf(vis.kind, 'defaults').map(
               (id) =>
                 // The mappings have a section of their own.
-                id !== 'style' &&
-                id !== 'mappings' && (
+                !hasOwnControl(id) && (
                   <div
                     key={id}
                     className={cx(styles['prop'], id === 'colour' && styles['wide'])}
@@ -1003,7 +1068,9 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
                       {...(id === 'colour'
                         ? {
                             tokens: tokensOf(vis.kind),
-                            note: colourNote(vis) ?? tp('colour.tiles'),
+                            byValue: colourModes(vis.kind).includes('value'),
+                            note:
+                              colourNote(vis) ?? (vis.kind === 'stat' ? tp('colour.tiles') : null),
                           }
                         : {})}
                       error={allEdits.errorOf(id) ?? p.errorAt(`/defaults/${id}`)}

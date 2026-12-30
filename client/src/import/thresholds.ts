@@ -5,8 +5,8 @@
  * state.** So a state that ends at an edge gets the largest number below the edge.
  */
 import { MAX_THRESHOLD_ABS, MIN_THRESHOLD_ABS } from '../boards/spec';
-import type { ThresholdState } from '../engine/api';
-import { SEVERITY, type Thresholds } from '../vis/thresholds';
+import type { ThresholdState, ValueRange } from '../engine/api';
+import { inValues, percentAt, SEVERITY, type Thresholds } from '../vis/thresholds';
 import { list, number, own, rec, text, type Rec } from './json';
 import type { NoteCode } from './report';
 import { percentSpan } from './units';
@@ -184,19 +184,14 @@ export function thresholdsOf(raw: readonly Band[], banded: boolean): ThresholdRe
   return { codes: ['thresholdsDropped'] };
 }
 
-/** `percent` of min to max, as a person writes the number: 99.9 % of 0 to 1 is 0.999, not a little over it. */
-function share(percent: number, min: number, max: number): number {
-  // To 15 digits of the larger limit: what is left of −50 + 49.1 has the error of the 50.
-  const places = 14 - Math.floor(Math.log10(Math.max(Math.abs(min), Math.abs(max))));
-  const v = min + (percent * (max - min)) / 100;
-  return Number(v.toFixed(Math.min(Math.max(places, 0), 100)));
-}
-
 /** A colour of the source from `from` on, up to the next one. */
 export interface ColourStep {
   readonly from: number;
   readonly colour: string;
 }
+
+/** Whether the colour of `s` says that a value is in trouble. */
+export const isTrouble = (colour: string): boolean => colourState(colour).state !== 'ok';
 
 /** Steps in order, of equal edges the last, without neighbours of one colour. */
 function inOrder(steps: readonly ColourStep[]): ColourStep[] {
@@ -209,17 +204,23 @@ function inOrder(steps: readonly ColourStep[]): ColourStep[] {
 }
 
 /** How a step's number is a value, and what is said of it; null for percent of a span that isn't known. */
-function scaleOf(
-  defaults: Rec,
-): { readonly scale: (v: number) => number; readonly codes: readonly NoteCode[] } | null {
+function scaleOf(defaults: Rec): {
+  readonly scale: (v: number) => number;
+  readonly codes: readonly NoteCode[];
+  /** What the percents are of. */
+  readonly of?: ValueRange;
+} | null {
   if (text(defaults, 'thresholds', 'mode') !== 'percentage') return { scale: (v) => v, codes: [] };
-  const min = number(defaults, 'min');
-  const max = number(defaults, 'max');
   const span = percentSpan(text(defaults, 'unit'));
-  if (min !== null && max !== null && min < max)
-    return { scale: (v) => share(v, min, max), codes: ['thresholdsPercent'] };
-  if (span === null) return null;
-  return { scale: (v) => share(v, min ?? 0, max ?? span), codes: ['thresholdsAssumed'] };
+  const min = number(defaults, 'min') ?? (span === null ? null : 0);
+  const max = number(defaults, 'max') ?? span;
+  if (min === null || max === null || min >= max) return null;
+  const both = number(defaults, 'min') !== null && number(defaults, 'max') !== null;
+  return {
+    scale: (v) => percentAt(v, min, max),
+    codes: [both ? 'thresholdsPercent' : 'thresholdsAssumed'],
+    of: { min, max },
+  };
 }
 
 /** The colours of a field configuration's `defaults` by its thresholds; none without a scale. */
@@ -253,11 +254,29 @@ export function listSteps(edges: string, colours: readonly unknown[]): readonly 
   );
 }
 
+/** `got`, whose percents were turned into values of `of`, with those percents where ours are the same; else null. */
+function asPercents(
+  got: ThresholdResult,
+  percents: readonly Band[],
+  of: ValueRange,
+  banded: boolean,
+): Thresholds | null {
+  // One that ends at an edge is just under it, which a percent can't be sure to be.
+  if (got.thresholds?.direction !== 'above') return null;
+  const { thresholds } = thresholdsOf(percents, banded);
+  if (thresholds === undefined || thresholds.steps.some((s) => s.value < 0 || s.value > 100))
+    return null;
+  const within = [of.min, of.max].every((v) => Math.abs(v) <= MAX_THRESHOLD_ABS);
+  return within && JSON.stringify(inValues(thresholds, of)) === JSON.stringify(got.thresholds)
+    ? { direction: 'above', mode: 'percent', steps: thresholds.steps }
+    : null;
+}
+
 /**
  * The thresholds of a field configuration's `defaults`. Percent steps need a span: min and max, or a percent
- * unit's own.
+ * unit's own; they stay percents where `percent` (T28-003), else they are values of it.
  */
-export function fieldThresholds(defaults: Rec, banded: boolean): ThresholdResult {
+export function fieldThresholds(defaults: Rec, banded: boolean, percent = false): ThresholdResult {
   const th = rec(defaults, 'thresholds');
   const steps = list(th, 'steps');
   // The source has thresholds of its own then, red from 80; whether they apply depends on its release.
@@ -273,11 +292,26 @@ export function fieldThresholds(defaults: Rec, banded: boolean): ThresholdResult
     by === null
       ? shown.every((c) => c.sure)
       : colourSteps(defaults).every((x) => colourState(x.colour).sure);
-  const bands = steps.map((s, i): Band => {
-    const v = number(s, 'value');
-    return { from: i === 0 || v === null ? -Infinity : scale(v), state: shown[i]?.state ?? 'ok' };
-  });
-  const got = thresholdsOf(bands, banded);
+  const bandsBy = (to: (v: number) => number): Band[] =>
+    steps.map((s, i) => {
+      const v = number(s, 'value');
+      return { from: i === 0 || v === null ? -Infinity : to(v), state: shown[i]?.state ?? 'ok' };
+    });
+  const bands = bandsBy(scale);
+  let got = thresholdsOf(bands, banded);
+  const kept =
+    percent && by?.of !== undefined
+      ? asPercents(
+          got,
+          bandsBy((v) => v),
+          by.of,
+          banded,
+        )
+      : null;
+  if (kept !== null) {
+    got = { ...got, thresholds: kept };
+    if (codes[0] === 'thresholdsPercent') codes.shift();
+  }
   const trouble = bands.some((b) => b.state !== 'ok');
   if (!trouble) return { codes: sure ? [] : ['fixedColour'] };
   if (!sure) codes.push('thresholdColours');

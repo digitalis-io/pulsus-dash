@@ -17,6 +17,7 @@ import {
   entryName,
   fit,
   gapsOf,
+  isNumbers,
   lostArgs,
   mapsColour,
   mappingsOf,
@@ -25,15 +26,18 @@ import {
   paintMappings,
   real,
   textMappings,
+  type Judges,
   type Ends,
   type Entry,
   type MappingList,
 } from './mappings';
+import { leftOut } from './ownSteps';
 import { flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { sameLabels } from './promShape';
 import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
-import { colourSteps, fieldThresholds } from './thresholds';
+import { colourSteps, fieldThresholds, type ColourStep } from './thresholds';
+import type { Thresholds } from '../vis/thresholds';
 import { nearColour, sharedColours } from './colours';
 import { importColumnUnit } from './units';
 
@@ -276,7 +280,10 @@ interface Own {
   width: number | null;
   align: Column['align'] | null;
   hidden: boolean;
-  steps: boolean;
+  /** The thresholds of its own, as the file has them; null for none. */
+  steps: Rec | null;
+  min: number | null;
+  max: number | null;
   /** Its display name: as a template, or null when the file's can't be one. */
   name: { readonly text: string; readonly template: string | null } | null;
   decimals: number | null;
@@ -310,7 +317,9 @@ const nothing = (): Own => ({
   width: null,
   align: null,
   hidden: false,
-  steps: false,
+  steps: null,
+  min: null,
+  max: null,
   name: null,
   decimals: null,
   noValue: null,
@@ -526,7 +535,12 @@ export function tablePlan(
             if (isAuto(v) && common !== null) out.cell = { type: 'auto' };
             break;
           case 'thresholds':
-            out.steps = true;
+            // An old style's are of another form, which isn't read.
+            out.steps = o.first ? {} : rec({ v }, 'v');
+            break;
+          case 'min':
+          case 'max':
+            out[id] = number({ v }, 'v');
             break;
           case 'displayName':
             if (typeof v === 'string' && v !== '')
@@ -630,7 +644,7 @@ export function tablePlan(
     ['', 'thresholds'].includes(text(raw, 'fieldConfig', 'defaults', 'color', 'mode'));
   const painted = texts.filter(
     ([name, o]) =>
-      o.steps ||
+      o.steps !== null ||
       (COLOURED.has(o.cell?.type ?? '') &&
         !(pale && name !== 'Time' && mapsColour(o.maps ?? list(defaults, 'mappings')))),
   );
@@ -690,23 +704,65 @@ export function tablePlan(
     unknownCell(text(custom, 'cellOptions', 'type') || text(custom, 'displayMode'));
   const coloured = shownValues.filter((v) => COLOURED.has((v.own.cell ?? common)?.type ?? ''));
   let thresholds: PanelVis['thresholds'];
+  /** The thresholds of a column's own, with the steps of the source (T28-003). */
+  const ownSteps = new Map<
+    Own,
+    {
+      readonly by: Thresholds;
+      readonly steps: readonly ColourStep[];
+      /** The values that they call bad and ours don't. */
+      readonly gaps: readonly Entry[];
+    }
+  >();
   if (coloured.length > 0) {
-    // The table has one set of steps for all its values, so only a table that colours all of them has any.
+    // The table's thresholds are of all its values, so only a table that colours all of them by its own has any.
+    // Else each column that has colours has its own, or the table's as its own.
     const mode = text(defaults, 'color', 'mode');
     const byState = mode === '' || mode === 'thresholds';
+    /** The table's settings with those of a column. */
+    const allOf = (o: Own): Rec => ({
+      ...defaults,
+      ...(o.min === null ? {} : { min: o.min }),
+      ...(o.max === null ? {} : { max: o.max }),
+      ...(o.unit === null ? {} : { unit: o.unit }),
+      ...(o.steps === null ? {} : { thresholds: o.steps }),
+    });
+    const got = fieldThresholds(defaults, false);
+    // Percents are of a column's own limits, or of its unit's: then its values are others than the table's.
+    const alike = (o: Own): boolean =>
+      o.steps === null &&
+      JSON.stringify(fieldThresholds(allOf(o), false).thresholds) ===
+        JSON.stringify(got.thresholds);
     if (
       byState &&
       coloured.length === shownValues.length &&
-      shownValues.every((v) => !v.own.steps)
+      shownValues.every((v) => alike(v.own))
     ) {
-      const got = fieldThresholds(defaults, false);
       thresholds = got.thresholds;
       for (const c of got.codes) s.say(c);
-    } else s.say('columnThresholds', { columns: coloured.map((v) => v.name).join(', ') });
-  } else if (values.some((v) => v.own.steps)) {
+    } else {
+      const unsaid = coloured.filter(({ own: o }) => {
+        if (!byState) return true;
+        const all = allOf(o);
+        // Those of an old style have no steps here.
+        if (o.steps !== null && list(o.steps, 'steps').length === 0) return true;
+        const mine = fieldThresholds(all, false);
+        for (const c of mine.codes) s.say(c);
+        if (mine.thresholds !== undefined)
+          ownSteps.set(o, {
+            by: mine.thresholds,
+            steps: colourSteps(all),
+            gaps: leftOut(mine.codes, all, all['thresholds']),
+          });
+        return false;
+      });
+      if (unsaid.length > 0)
+        s.say('columnThresholds', { columns: unsaid.map((v) => v.name).join(', ') });
+    }
+  } else if (values.some((v) => v.own.steps !== null)) {
     s.say('columnThresholds', {
       columns: values
-        .filter((v) => v.own.steps)
+        .filter((v) => v.own.steps !== null)
         .map((v) => v.name)
         .join(', '),
     });
@@ -805,6 +861,19 @@ export function tablePlan(
       s.say('columnOption', { what: `variables in the name ${name.text}` });
     return cps(name.template, MAX_FIELD_NAME);
   };
+  const stepsOf = (own: Own): FieldProps => {
+    const its = ownSteps.get(own);
+    return its === undefined ? {} : { thresholds: its.by };
+  };
+  /** `set` with Unknown for the values that the column's own steps here leave out, after its mappings or the table's. */
+  const withGaps = (own: Own, set: FieldProps): FieldProps => {
+    const gaps = ownSteps.get(own)?.gaps ?? [];
+    if (gaps.length === 0) return set;
+    if (set.mappings === undefined)
+      return { ...set, mappings: hold([...commonMaps.filter(isNumbers), ...gaps]) };
+    held.set(set.mappings, [...(held.get(set.mappings) ?? []), ...gaps]);
+    return set;
+  };
   const setOf = (
     name: string | null,
     own: Own,
@@ -815,7 +884,8 @@ export function tablePlan(
     ...(unit === undefined ? {} : { unit }),
     ...(own.decimals === null ? {} : { decimals: own.decimals }),
     ...(own.noValue === null ? {} : { noValue: own.noValue }),
-    ...(of === null ? {} : mapsOf(own, of)),
+    ...(of === null ? {} : of === 'numbers' ? withGaps(own, mapsOf(own, of)) : mapsOf(own, of)),
+    ...stepsOf(own),
   });
   /** The settings of the columns that are no value's, by their id here. */
   const others = new Map<string, FieldProps>();
@@ -869,6 +939,9 @@ export function tablePlan(
       (k) => agreed[k] === undefined && valueSets.some((x) => x[k] !== undefined),
     );
     if (what.length > 0) s.say('columnOption', { what: what.join(', ') });
+    // One column has one set of steps, whichever query its value is of.
+    if (agreed.thresholds === undefined && ownSteps.size > 0)
+      s.say('columnThresholds', { columns: coloured.map((v) => v.name).join(', ') });
     delete agreed.mappings;
     const sets = valueSets.map((x) => (x.mappings === undefined ? null : held.get(x.mappings)));
     if (new Set(sets.map((x) => JSON.stringify(x))).size > 1) {
@@ -882,11 +955,25 @@ export function tablePlan(
     ((mappings === undefined ? undefined : held.get(mappings)) ?? before).some(
       (e) => e.colour !== '',
     );
+  const sets = shared ? [agreed] : [...valueSets, ...others.values()];
+  /** What judges the columns whose settings are `some`. */
+  const judgesOf = (some: readonly FieldProps[]): Judges => {
+    const mine = some.map((x) => [...ownSteps.values()].find((y) => y.by === x.thresholds));
+    return {
+      thresholds: [
+        ...(thresholds === undefined ? [] : [thresholds]),
+        ...mine.flatMap((x) => (x === undefined ? [] : [x.by])),
+      ],
+      steps: [colourSteps(defaults), ...mine.flatMap((x) => (x === undefined ? [] : [x.steps]))],
+    };
+  };
   const painted1 = paintMappings({
     lists: [commonMaps, ...held.values()],
     kind: 'table',
-    thresholds,
-    steps: colourSteps(defaults),
+    judges: [
+      judgesOf(sets.filter((x) => x.mappings === undefined)),
+      ...[...held.keys()].map((k) => judgesOf(sets.filter((x) => x.mappings === k))),
+    ],
   });
   const [tableMaps = [], ...columnMaps] = painted1?.lists ?? [];
   const finals = new Map([...held.keys()].map((k, i) => [k, columnMaps[i] ?? []]));
@@ -1079,7 +1166,11 @@ export function tablePlan(
         const cell = v.own.cell ?? common;
         const useful =
           cell != null &&
-          (!COLOURED.has(cell.type) || thresholds !== undefined || maps || cell.type === 'gauge');
+          (!COLOURED.has(cell.type) ||
+            thresholds !== undefined ||
+            (shared ? agreed : valueSets[i])?.thresholds !== undefined ||
+            maps ||
+            cell.type === 'gauge');
         if (shown && !useful && v.own.width === null && v.own.align === null && foot === undefined)
           continue;
         const c = place(v.name);

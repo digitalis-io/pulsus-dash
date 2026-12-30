@@ -5,8 +5,8 @@ of a stat, gauge or bullet, one bar of a bar gauge or bar chart, one slice of a 
 ([its columns](tables.md#the-columns-own-names-and-formats-v36)). The panel stores defaults for every field and an ordered list of overrides; each
 override selects fields with a matcher and sets their unit, decimals, min and max, no-value text,
 display name and (on a line) axis placement. This is the first part (F-1, issue #421) of
-[T28](../../designs/technical/T28-field-configuration-and-import.md); a [colour of its own](#a-colour-of-its-own-v42) came with v42, [value mappings](#value-mappings-v43) with v43; colours by value, the value
-matcher, hiding, links and the editor of mappings are later parts.
+[T28](../../designs/technical/T28-field-configuration-and-import.md); a [colour of its own](#a-colour-of-its-own-v42) came with v42, [value mappings](#value-mappings-v43) with v43, [thresholds of its own](#thresholds-of-a-fields-own-and-in-percent-v44) with v44, [a bar gauge by value](#a-bar-gauge-by-value-v45) with v45; the value
+matcher, hiding and links are later parts.
 
 | | |
 |---|---|
@@ -19,6 +19,7 @@ matcher, hiding, links and the editor of mappings are later parts.
 | Stat plan | `client/src/vis/stat.ts` (`statPlan` with `fields`) |
 | Tiles, bars and slices | `client/src/vis/tileFields.ts` (`markFields`, `ownScales`), used by `gauge.ts`, `bargauge.ts`, `barchart.ts` and `pie.ts` |
 | Value mappings | `client/src/vis/mappings.ts` (`mappingOf`), `mappedLooks.ts` (`lookOf`, `hasStates`, `plainFormat`, `formatBoth`), `tileFields.ts` (`mappedMarks`), `table/textMappings.ts` |
+| Thresholds | `client/src/vis/thresholds.ts` (`stepsInForce`, `percentOf`), `tileFields.ts` (`judgedMarks`), `boards/fieldJudges.ts` (the editor) |
 | Regex matcher | `client/src/vis/portableRegex.ts` (the rules), `client/src/vis/regexVm.ts` (Pike VM), Go `regexp`, Rust `regex` |
 | Engine mirror | `engine/crates/dash-fieldcfg` (`resolve_fields`, `format_field`) |
 | Seam | [ADR-0071](../../designs/adr/0071-field-formats-on-the-chart-seam.md): `fieldFormat`, `AxisSpec.unit`, `tileRange` |
@@ -66,9 +67,9 @@ other kind, a unit and limits on a bar chart or pie) and any override left empty
 | Kind | A field is | `defaults` | `set` |
 |---|---|---|---|
 | `line` | a series | `decimals`, `noValue`, `min`, `max` | `unit`, `decimals`, `noValue`, `displayName`, `min`, `max`, `axisPlacement`, `style` |
-| `stat`, `gauge`, `bullet`, `bargauge` | a tile or bar | `decimals`, `noValue` | `unit`, `decimals`, `noValue`, `displayName`, `min`, `max` |
+| `stat`, `gauge`, `bullet`, `bargauge` | a tile or bar | `decimals`, `noValue` | `unit`, `decimals`, `noValue`, `displayName`, `min`, `max`, `thresholds` |
 | `barchart`, `pie` | a bar or slice | `decimals`, `noValue` | `decimals`, `noValue`, `displayName` |
-| `table` | a column | `decimals`, `noValue` | `unit` (dates too), `decimals`, `noValue`, `displayName` |
+| `table` | a column | `decimals`, `noValue` | `unit` (dates too), `decimals`, `noValue`, `displayName`, `thresholds` |
 
 All of them take `mappings` in both, and [colours](#a-colour-of-its-own-v42) as that section says.
 
@@ -96,7 +97,8 @@ Names are compared *normalised*: line feed, carriage return, U+2028 and U+2029 r
 | `type` | its type equals `type` (`number`, `string`, `time`, `boolean`; series and tiles are `number`) |
 | `query` | the ref that produced it (`A` to `D`) equals `ref`; a one-query panel's fields are `A`, a multi-query panel's each its own part's |
 
-A display name set by an override is never matched, so overrides cannot chain.
+A display name set by an override is never matched, so overrides cannot chain. One whose `{{label}}`s leave nothing
+to read is not used: the field keeps its shown name.
 
 ### The portable regex subset
 
@@ -156,7 +158,7 @@ nothing. The renderers never see option keys or overrides; how they draw it is i
 ## A colour of its own (v42)
 
 `colour: { mode: 'fixed', token }` (#888, T28-004) is one of the eight series colours, in an override of a line, stat, bar gauge, bar chart or pie and
-in a stat's defaults. `COLOUR_TOKENS` are all of them, `tokensOf(kind)` those that a kind takes: a stat's tile only the five of
+in a stat's and a bar gauge's defaults. `COLOUR_TOKENS` are all of them, `tokensOf(kind)` those that a kind takes: a stat's tile only the five of
 `CALM_SERIES`. `resolveFields` gives `ResolvedField.colour`, 0 to 7; the last override that sets one wins.
 
 | Where | How it gets there |
@@ -172,7 +174,22 @@ in a stat's defaults. `COLOUR_TOKENS` are all of them, `tokensOf(kind)` those th
 that the editor and the legend's picker show then; there is one for a line coloured by value, and one for a stat with colour None, where only the trend has
 the colour. A gauge, a bullet and a table have no colour of their own.
 
-**From the legend.** In Edit mode, and in the editor's preview, `LegendSwatch` lies over each swatch of a time chart's legend: 24 px to press, a sibling of the
+### A bar gauge by value (v45)
+
+`colour: { mode: 'value' }` (#422, T28-004) on a bar gauge, in its defaults or an override: each bar has the colour of its value on its scale, from the one ramp (`valueRampLut`, T30-002). `colourModes(kind)` says
+which kinds have it. `resolveFields` gives `ResolvedField.byValue` in place of `colour`, `shownAs` sets `Mark.byValue`, and `drawBargauge` draws it:
+
+| Mode | A bar by value |
+|---|---|
+| `basic` | one colour, that of its value between the ends of its scale; a scale of its own counts |
+| `gradient` | the ramp along the whole track, as the thresholds' colours go: a colour is the same value on every row, and the bar ends in the colour of its value |
+| `lcd` | each lit segment the colour of its place |
+
+`rampedBar(mark)` (`engine/canvas2d/seriesColour.ts`) is the one test for it: a state in force and a value mapping's colour win, and `colourNote` says so in the editor. A bar that its thresholds can't judge is muted as any other. In forced colours a bar
+has its own. As the colour doesn't say which bar it is, the tooltip has no swatch, the Inspector no accent and the editor's card no dot, and the other bars settle their colours
+as if it weren't there (`Coloured.byValue`).
+
+**From the legend.** In Edit mode, and in the editor's preview, `LegendSwatch` lies over each swatch of a time chart's or a pie's legend (not over `other (n)`, whose parts have none of their own): 24 px to press, a sibling of the
 row's button, placed by `--swatch-x`, so nothing moves between the modes. What it opens (`SeriesColourPicker`) is a chunk of its own, asked for as an edit starts. It is out of the tab order: the left arrow goes to it from its row, the right
 arrow back (`rowColourKeys`). A save leaves it and its picker where they are. Its popover changes the draft at once; Undo puts back the fields that the panel had when it opened. `seriesTarget` picks the
 name that the override is stored under: the shown name; where another series has that, the label text; else it says why there is none (too long for a
@@ -196,7 +213,7 @@ that writes a value of a field through it is right. Also:
 
 **States and colours are on the marks.** Every plan of tiles, bars or slices calls `mappedMarks(marks, fields)`, in this order:
 
-1. `judgedOnly` takes the state from a mark that the panel's thresholds are not about;
+1. `judgedMarks` gives each mark the state of the thresholds in force for its field, or none ([below](#thresholds-of-a-fields-own-and-in-percent-v44));
 2. the chosen colours (`MarkFields.shown`), then `withDistinct`, which tells the others apart;
 3. **`mappedMarks`**: the state or the series colour of the mapping that takes the value, and `mapped: true`;
 4. the order by the worst and the cap, which so see the mapped states.
@@ -211,12 +228,37 @@ What is easy to get wrong:
 
 - **Whether a panel has states isn't `thresholds !== null`.** Of a configuration ask `hasStates(vis)`; of what is drawn, its marks. `panelHealth` goes by the states that the tiles
   show, and a grid is ok only if a tile has a value and every one with a value is ok; one whose state gave way to a mapped series colour leaves it without a verdict.
-- **`looksOnly`**: a configuration of colours and mappings alone moves no axis and changes no unit. Its formats have the panel's unit and three digits.
+- **`looksOnly`**: a configuration of colours, mappings and thresholds alone moves no axis and changes no unit. Its formats have the panel's unit and three digits.
 - **A refresh** doesn't count from one mapped value to another, and a number that counts through a mapped range is written as a number (`Canvas2DEngine`, `drawOne`).
 - **±∞, NaN and null** never match, so a row or tile without a value is never healthy. No more does an empty text match a pattern: a missing label is one.
 - **A table's text columns** get from `resolveFields` those of the defaults' mappings that are about texts (`aboutTexts`); an override's list they get whole.
 - **A line** has the texts and no colour. The engine in WebAssembly gets neither.
 - **A board of a newer version** ([`newer.ts`](boards.md)): an unknown colour is Unknown; a match that nobody knows ends the list, and nothing is judged then.
+
+## Thresholds of a field's own, and in percent (v44)
+
+An override's `thresholds` replace the panel's for its fields, whole, and are in the field's unit; `mode: "percent"` makes steps percents (#422, T28-003; the stored form is in the [boards
+API](../server/boards-api.md#thresholds-of-a-fields-own-and-in-percent-v44)). `resolveFields` gives the last override's as they are stored.
+
+**There is one way from what is stored to what judges a value: `stepsInForce(vis, field?, rate?)`** (`vis/thresholds.ts`). It answers values, without a mode, or null: no thresholds, or none in force. Everything
+that draws, counts, warns or promotes asks it: `panelRun.ts`, `tableData.ts`, `table/columns.ts`, `PanelFrame.tsx`, `colourNote.ts`, `fromPanel.ts`, `fieldJudges.ts`. Only the editor's field,
+the rules and `newer.ts` read `vis.thresholds` or `set.thresholds`.
+
+| Question | Rule |
+|---|---|
+| Whose | its own, always; else the panel's, if they are about it: not for a gauge's, bullet's or bar gauge's mark in a unit of another dimension |
+| Percent of what (`percentOf`) | its own `min` and `max`, else the panel's `options` where those are about it, a missing one from the unit (percent 0 to 100, percentUnit 0 to 1). `'limits'`: one isn't known. `'order'`: min isn't below max. Then none is in force. Never the range of the values: a state would change with its neighbours |
+| The value (`percentAt`) | `min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit, so that a value at a step has its state |
+
+- **A mark with thresholds of its own alone stays on the shared scale**, which doesn't take them in, or its length would lie. `tileScale[key]` has its `thresholds`, `direction` and `ranges` with the shared `scale`, and `tileSpec`
+  puts them in the spec's place. `thresholds: []`: the panel's aren't in force here. `noTarget`: the panel's target is in another unit.
+- **Set, and none in force** (percents without limits): `hasThresholds(vis, field?)` is true and `stepsInForce` null. The mark is unjudged, never in a series colour: `spec.unjudged` for all on the shared scale of a gauge, bullet or bar gauge,
+  `tileScale[key].noThresholds` for one, `StatTile.unjudged` on a stat (`isUnjudged`: no mapping colours it either). `unjudgedText` and the stat's readout say "No thresholds". `hasStates` counts them, so a stat grid keeps a glyph's room and nothing moves when limits come.
+- **A plan's cache** is keyed by the stored thresholds as well: two sets of percents without limits are both null for the panel, and differ for a tile with limits.
+- **`view.thresholds`** of one stat, gauge or bullet are those of its field, so its threshold line and chip are right; of several, the panel's.
+- **A table's column**: `withFormats` works its states out anew, before the mappings, and marks the field `judged`.
+- **The editor.** `ThresholdsField` is the panel's and a card's. `inMode` converts the numbers where the limits are known. A percent has as many digits as it takes for its value to be the one typed (`percentFor`): with fewer, 2 of 0 to 3 would be a little over 2, and a value of 2 look healthy. Where no percent says a step (274.99999999999994, an imported "red below 275"), the steps stay values and the field says why (`unsayable`). A percent outside 0 to 100 says which value it is, over Max or under Min. `judgesOf` gives what judges a card's fields (`judgesOfAll`: those of the panel's mappings), which
+  `healthyOver` and `colourNote` go by. What is typed is stored as it is, as the panel's is, and a save stops on it.
 
 ## The mappings editor
 
@@ -265,6 +307,7 @@ the summary.
 |---|---|
 | Side | `axisPlacement` set by an override wins. Otherwise, when no field is placed right (a stored right axis changes nothing here), the visible left fields' unit *dimensions* in field order decide: the first stays left, the unplaced fields of the second go right (a plain right axis is added), a third or later stays left |
 | Apart from the panel's stack | with no field on the right after that, the fields whose own style takes them out of the panel's percent stack, or into one, go right (`sidesOf`). The others keep their axis and look, whichever comes first. With the right axis taken they stay, and the note shows. Two units never share a percent stack through a style |
+| A percent stack | is of one unit. On an axis with fields of others in the same stack (a third unit, or fields placed there by hand), each other unit's fields pile up in a stack of their own, named by the group and the unit, and are drawn as plain lines, which cover nothing, but for what an override's style says (`strayOf`) |
 | Dimension | bytes and bits (any prefix) each split by per second; time by base; `percent`; `percentunit`; `none` and `plain` together; a suffix by its text |
 | Unit | each axis's ticks are in the unit of its first visible field when it differs from the panel's (`AxisSpec.unit`); once a series has a style, percent for a percent stack, by the first field that stacks as the panel does; both renderers draw it |
 | Limits | the least `min` and the greatest `max` of every field on the axis's scale, where `vis.axes` stores none; none when min ≥ max. A `hidden` field is drawn on the left scale and counts there. A field apart from the panel's stack counts with its own limits alone, not those of `defaults`, unless its unit is percent (`limitsOf`) |
@@ -293,7 +336,7 @@ buttons, the tooltip, the table view, the CSV and the Inspector.
 | | Rule |
 |---|---|
 | Range | the kind's own rule (`gaugeScale`, `bargaugeScale`) over that one value, in its unit, with its min and max |
-| What the panel sets: thresholds, target, min and max | applies when the panel has no unit (none, `none` or `count`) or the mark's unit is of the panel's dimension (`panelApplies`); the mark's own min and max always win. A target or a step that applies is an input of the range |
+| What the panel sets: thresholds, target, min and max | applies when the panel has no unit (none, `none` or `count`) or the mark's unit is of the panel's dimension (`appliesTo`; percents by the mark's own limits, [above](#thresholds-of-a-fields-own-and-in-percent-v44)); the mark's own min and max always win. A target or a step that applies is an input of the range |
 | Where it does not apply | the mark is *unjudged* (`judged: false`) if the panel has thresholds or a target: no state, bands, ticks or target, in `text-muted` without light. `unjudgedText` says "No thresholds" ("No target" where the panel has only that) in the place of the state: on the mark, in its accessible name, tooltip, Inspector, table view and CSV. The header has no state when every tile is unjudged |
 | Alerts | the lines and states of alert rules are the rules' own and do not change |
 
@@ -373,7 +416,8 @@ has them too ([Tables](tables.md#setting-them-in-the-editor)).
 ### Held over a change of kind
 
 A property is held where the new kind doesn't take it, and also where it doesn't take its **value** (`refusedValues`): a date off a table, a
-colour on a stat that would read as a warning.
+colour on a stat that would read as a warning, a colour by value off a bar gauge, thresholds in percent on a table. The panel's own in percent are held beside them (`HeldFields.thresholds`) on every kind
+without limits, until one takes them or the panel has others. The Min and Max that held percents are of, the panel's or an override's, are held with them.
 
 `changeKind` (`boards/heldFields.ts`) splits `fields` (`splitFields`) into what the new kind takes and
 the rest. The rest is `held` in the board page's editor state, by panel, set in the same action as the

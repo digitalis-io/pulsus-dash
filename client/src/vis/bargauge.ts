@@ -44,7 +44,7 @@ import { formatMark, formatOf } from './fieldFormat';
 import { plainFormat } from './mappedLooks';
 import { stateOf, thresholdLines, type Thresholds } from './thresholds';
 import {
-  judgedOnly,
+  judgedMarks,
   mappedMarks,
   markFields,
   outsideOwn,
@@ -162,6 +162,8 @@ export function bargaugeModel(
     readonly unit: Unit;
     readonly options: VisOptions | undefined;
     readonly thresholds: Thresholds | null;
+    /** The panel has thresholds, and none is in force. */
+    readonly unjudged?: boolean;
     readonly legendFormat?: string | null;
     /** The panel's field settings (#565); absent: none. */
     readonly fields?: PlanFields | undefined;
@@ -178,18 +180,24 @@ export function bargaugeModel(
   const th = o.thresholds;
   // The rows on a scale of their own leave the shared one (#565); a new name moves no row.
   const f = markFields(c.rows, o.fields, o.unit);
-  const scales = ownScales(
+  const { shared, scales } = ownScales(
     c.rows,
     f,
     o.fields,
     { min: b.min, max: b.max, target: null, thresholds: th },
     (i) => bargaugeScale([{ value: i.values[0] ?? NaN }], i.thresholds, i.unit, i),
     () => [],
+    (values) =>
+      bargaugeScale(
+        values.map((value) => ({ value })),
+        th,
+        o.unit,
+        { min: b.min, max: b.max },
+      ),
   );
-  const rows = scales === undefined ? c.rows : judgedOnly(c.rows, scales);
+  const rows = f === null ? c.rows : judgedMarks(c.rows, f);
   const marks = mappedMarks(withDistinct(f === null ? rows : rows.map(f.shown)), f);
   const all = b.sort === 'worst' ? worstFirst(rows, marks) : marks;
-  const shared = all.filter((r) => scales?.[r.key] === undefined);
   const spec: BargaugeSpec = {
     kind: 'bargauge',
     title: o.title,
@@ -197,10 +205,11 @@ export function bargaugeModel(
     orientation: b.orientation,
     mode: b.mode,
     track: b.track,
-    scale: bargaugeScale(shared, th, o.unit, { min: b.min, max: b.max }),
+    scale: shared,
     ...(th === null || th.steps.length === 0
       ? {}
       : { thresholds: thresholdLines(th, o.unit), direction: th.direction }),
+    ...(o.unjudged === true ? { unjudged: true } : {}),
     ...(f?.formats === undefined ? {} : { fieldFormat: f.formats }),
     ...(scales === undefined ? {} : { tileScale: scales }),
   };

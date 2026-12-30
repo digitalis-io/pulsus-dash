@@ -2,6 +2,7 @@ package pulsusdb
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 )
 
@@ -19,8 +20,23 @@ var Ladder = []int64{1e3, 5e3, 10e3, 15e3, 30e3, 60e3, 300e3, 900e3, 3600e3, 216
 // maxSteps bounds the number of steps of a grid.
 const maxSteps = 11000
 
-// ErrRangeTooLong is returned when the range needs more than 11000 steps of 1 d.
-var ErrRangeTooLong = errors.New("the range needs more than 11000 steps of 1 d")
+// ErrRangeTooLong is a range of more than 11000 steps; what the grids return names the step too.
+var ErrRangeTooLong = errors.New("the range needs more than 11000 steps")
+
+// tooLong is ErrRangeTooLong at a step of stepMs, in the largest unit that it is whole in.
+func tooLong(stepMs int64) error {
+	n, unit := stepMs, "ms"
+	for _, u := range []struct {
+		ms   int64
+		name string
+	}{{86400e3, "d"}, {3600e3, "h"}, {60e3, "min"}, {1e3, "s"}} {
+		if stepMs%u.ms == 0 {
+			n, unit = stepMs/u.ms, u.name
+			break
+		}
+	}
+	return fmt.Errorf("%w of %d %s", ErrRangeTooLong, n, unit)
+}
 
 // PromGrid returns the PromQL grid of a chart widthPx wide over [fromMs, toMs] (#303): about one
 // point per CSS pixel. The step is the PromLadder entry nearest to (toMs − fromMs) / widthPx,
@@ -41,7 +57,7 @@ func PromGrid(fromMs, toMs int64, widthPx int) (Grid, error) {
 			return g, nil
 		}
 		if i+1 == len(PromLadder) {
-			return Grid{}, ErrRangeTooLong
+			return Grid{}, tooLong(g.Step)
 		}
 	}
 }
@@ -59,7 +75,7 @@ func PromGridStep(fromMs, toMs, stepMs int64) (Grid, error) {
 	}
 	g := align(fromMs, toMs, stepMs)
 	if (g.End-g.Start)/g.Step > maxSteps {
-		return Grid{}, ErrRangeTooLong
+		return Grid{}, tooLong(g.Step)
 	}
 	return g, nil
 }
@@ -85,7 +101,7 @@ func LogGridMin(fromMs, toMs int64, widthPx int, minMs int64) (Grid, error) {
 	}
 	g := align(fromMs, toMs, step)
 	if (g.End-g.Start)/step > maxSteps {
-		return Grid{}, ErrRangeTooLong
+		return Grid{}, tooLong(g.Step)
 	}
 	return g, nil
 }
@@ -116,7 +132,7 @@ func ExactGrid(fromMs, toMs, stepMs int64) (Grid, error) {
 	}
 	g := align(fromMs, toMs, stepMs)
 	if (g.End-g.Start)/g.Step > maxSteps {
-		return Grid{}, ErrRangeTooLong
+		return Grid{}, tooLong(g.Step)
 	}
 	return g, nil
 }

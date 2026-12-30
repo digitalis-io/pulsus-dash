@@ -1,13 +1,21 @@
 /**
  * Legend name templates (board spec v10, the legend-name version, #204; T22-001): a panel's
  * `vis.legendFormat` names each series by the template with every `{{label}}` replaced by that
- * series' value of `label` (empty when the series has no such label). Without a template a series
- * is named by its full label set (`seriesName`). Only the shown name changes: keys, isolation,
+ * series' value of `label` (empty when the series has no such label). Without a template, or when
+ * nothing comes of its labels, a series is named by its label set, or as one without labels
+ * (`shownSeriesName`, #883). Only the shown name changes: keys, isolation,
  * selection and sort tie-breaks stay on the series key, so two series that render one name stay
  * two series.
  */
-import { seriesName, type FrameData, type Labels, type SeriesFrame } from '../data/frames';
+import {
+  seriesName,
+  seriesNameOr,
+  type FrameData,
+  type Labels,
+  type SeriesFrame,
+} from '../data/frames';
 import type { HoverEvent } from '../engine/api';
+import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 
 /** The most code points a template holds (the server's `maxLegendFormatRunes`). */
@@ -26,17 +34,26 @@ export function isLegendFormat(s: string): boolean {
   return s.length <= MAX_LEGEND_FORMAT || Array.from(s).length <= MAX_LEGEND_FORMAT;
 }
 
-/** `format` with each `{{label}}` replaced by `labels[label]`, or '' when the label is absent. */
-export function renderLegendFormat(format: string, labels: Labels): string {
-  // A replacer function: a value is inserted as it is (no `$&` patterns, never re-read).
-  return format.replace(PLACEHOLDER, (_whole, name: string) =>
-    Object.hasOwn(labels, name) ? (labels[name] ?? '') : '',
-  );
+/** `seriesNameOr` with "(no labels)"; a worker, which has no catalogue, is given the text (ADR-0042). */
+export function shownSeriesName(labels: Labels): string {
+  return seriesNameOr(labels, t('series.noLabels'));
 }
 
-/** The shown name of a series: the template rendered, or `seriesName(labels)` without one. */
+/**
+ * `format` with each `{{label}}` replaced by `labels[label]`, or '' when the label is absent. When its
+ * placeholders leave nothing to read, `otherwise`: the series' own name unless the caller has a better one.
+ */
+export function renderLegendFormat(format: string, labels: Labels, otherwise?: string): string {
+  // A replacer function: a value is inserted as it is (no `$&` patterns, never re-read).
+  const text = format.replace(PLACEHOLDER, (_whole, name: string) =>
+    Object.hasOwn(labels, name) ? (labels[name] ?? '') : '',
+  );
+  return text !== format && text.trim() === '' ? (otherwise ?? shownSeriesName(labels)) : text;
+}
+
+/** The shown name of a series: the template rendered, or `shownSeriesName` without one. */
 export function displayName(labels: Labels, format: string | null): string {
-  return format === null ? seriesName(labels) : renderLegendFormat(format, labels);
+  return format === null ? shownSeriesName(labels) : renderLegendFormat(format, labels);
 }
 
 /** The shown name of a series: its own `name` (a multi-query panel's, #204), else `displayName`. */
@@ -71,11 +88,16 @@ const namesOf = new WeakMap<FrameData, Map<string, SeriesNames>>();
 /**
  * The shown names of a series frame's series by key (cached per frame and template); null without
  * a template or a series of its own name (#204), or for a frame without series (the engines' own
- * names stand).
+ * names stand). Then only the series whose labels are all empty are in it, if there are any: the
+ * engines have no name for them.
  */
 export function seriesNames(data: FrameData, format: string | null): SeriesNames | null {
   if (data.kind !== 'series') return null;
-  if (format === null && !data.series.some((s) => s.name !== undefined)) return null;
+  const own = format === null && !data.series.some((s) => s.name !== undefined);
+  const named = own
+    ? data.series.filter((s) => shownSeriesName(s.labels) !== seriesName(s.labels))
+    : data.series;
+  if (own && named.length === 0) return null;
   let byFormat = namesOf.get(data);
   if (byFormat === undefined) {
     byFormat = new Map();
@@ -83,7 +105,7 @@ export function seriesNames(data: FrameData, format: string | null): SeriesNames
   }
   let names = byFormat.get(format ?? '');
   if (names === undefined) {
-    names = new Map(data.series.map((s) => [s.key, seriesDisplayName(s, format)]));
+    names = new Map(named.map((s) => [s.key, seriesDisplayName(s, format)]));
     byFormat.set(format ?? '', names);
   }
   return names;

@@ -69,6 +69,8 @@ export interface Mark {
   readonly colourIndex?: number;
   /** Its state, or its colour without one, is what a value mapping says (T28-005), not its thresholds. */
   readonly mapped?: true;
+  /** A bar gauge's bar: without a state it is in its value's colour on its scale (T28-004, `rampedBar`). */
+  readonly byValue?: true;
 }
 
 /** A member of an aggregate row (`other (n)`, I3). */
@@ -92,6 +94,8 @@ export interface StatTile extends Mark {
   readonly spark: { readonly timestamps: Float64Array; readonly values: Float64Array } | null;
   /** 0..7: the colour a value mapping gives it (T28-005), apart from `colourIndex`, by which the other tiles settle theirs. */
   readonly mappedColour?: number;
+  /** Thresholds are set for it, and none is in force (T28-003): it has no colour of its own, or it would look healthy. */
+  readonly unjudged?: true;
 }
 
 /**
@@ -535,6 +539,11 @@ export function seriesName(labels: Readonly<Record<string, string>>): string {
     .sort()
     .map((k) => `${k}=${quoted(labels[k] ?? '')}`);
   return `${name}{${pairs.join(', ')}}`;
+}
+
+/** `seriesName(labels)`, or `none` when every value is empty: a name to point at (#883). */
+export function seriesNameOr(labels: Readonly<Record<string, string>>, none: string): string {
+  return Object.values(labels).some((v) => v !== '') ? seriesName(labels) : none;
 }
 
 /** The value a stat shows: the scalar, or the last finite value of the first series. */

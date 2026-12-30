@@ -333,7 +333,7 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 				Unlinked: r.Unlinked, Reason: r.Reason},
 			State: r.State, Counts: map[string]int64{core.StatePending: r.Pending, core.StateFiring: r.Firing, core.StateResolved: r.Resolved,
 				core.StateNoData: r.Nodata, core.StateError: r.Error, core.StatePaused: r.PausedInstances},
-			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus, ManagedBy: r.ManagedBy})
+			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus, ManagedBy: r.ManagedBy, ETag: r.Etag})
 	}
 	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Team: f.Team, Folder: f.Folder,
 		Kinds: kinds, Severities: sevs, ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams})

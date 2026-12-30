@@ -1060,7 +1060,7 @@ export interface paths {
         put?: never;
         /**
          * Copy a panel's queries to the rule linked to it
-         * @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate, planStepMs and scrapeMs kept; a ref the rule lacks is appended with the panel query's data interval as its scrapeMs, and the scrapeMs that an expression has is raised to the largest of its inputs'), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), a variable bound to every value of a label (varAll .+), whose All on the board is its listed values, that a query would then use otherwise than as the whole value of a =~ matcher (400 rule.resync.var.every at /queries/<i>/text), a data interval of an added query that is a variable the rule does not bind (400 rule.resync.interval.unbound at /queries/<i>/scrapeMs), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation.
+         * @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate and planStepMs kept; its scrapeMs raised to the panel query's data interval when its text is replaced and that is longer; a ref the rule lacks is appended with the panel's; and the scrapeMs that an expression has is raised to the largest of its inputs', of one that the link doesn't cover too when they get slower), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), a variable bound to an All (varAll, any pattern) that a query it brings (one with a new text, or newly named by an expression with one) would use otherwise than as the whole value of a =~ matcher, unless its All on the board is that pattern itself (400 rule.resync.var.every at /queries/<i>/text), a data interval that is a variable the rule does not bind, of a query it brings that has no scrapeMs of its own (400 rule.resync.interval.unbound at /queries/<i>/scrapeMs), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation.
          */
         post: operations["resyncAlertRuleLink"];
         delete?: never;
@@ -3198,7 +3198,7 @@ export interface components {
             name: string;
             label: string;
             /** @enum {string} */
-            kind: "query" | "custom" | "constant";
+            kind: "query" | "custom" | "constant" | "text";
             query?: components["schemas"]["VariableQuery"];
             values?: string[];
             multi?: boolean;
@@ -3211,6 +3211,7 @@ export interface components {
             sort?: "none" | "alphaAsc" | "alphaDesc" | "numAsc" | "numDesc";
             /** @enum {string} */
             refresh?: "load" | "timeChange";
+            pattern?: boolean;
         };
         TimeRange: {
             from: string;
@@ -3288,7 +3289,7 @@ export interface components {
         };
         FieldColour: {
             /** @enum {string} */
-            mode: "fixed";
+            mode: "fixed" | "value";
             /** @enum {string} */
             token?: "series-1" | "series-2" | "series-3" | "series-4" | "series-5" | "series-6" | "series-7" | "series-8";
         };
@@ -3339,6 +3340,7 @@ export interface components {
             style?: components["schemas"]["LineStyleOptions"];
             colour?: components["schemas"]["FieldColour"];
             mappings?: components["schemas"]["FieldMapping"][];
+            thresholds?: components["schemas"]["Thresholds"];
         };
         LineStyleOptions: {
             fillOpacity?: number;
@@ -3631,6 +3633,8 @@ export interface components {
         Thresholds: {
             /** @enum {string} */
             direction: "above" | "below";
+            /** @enum {string} */
+            mode?: "percent";
             steps: components["schemas"]["ThresholdStep"][];
         };
         ThresholdStep: {
@@ -3981,7 +3985,7 @@ export interface components {
             annotations?: {
                 [key: string]: string;
             };
-            /** @description Literal values per variable ($__all is a literal); [] when the variable has a varAll marker */
+            /** @description Literal values per variable ($__all is a literal), each of at most 200 characters (code points, whatever they take in bytes), and those of one variable at most 65536 bytes as a JSON array; [] when the variable has a varAll marker */
             vars?: {
                 [key: string]: string[];
             };
@@ -4096,7 +4100,7 @@ export interface components {
                 panelHash: string;
             };
         };
-        /** @description One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, and what it raises the rule's own to on an expression with a slower input, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it. */
+        /** @description One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, or raises the rule's own to, absent when the rule's query keeps what it has, at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it. */
         AlertRuleLinkQuery: {
             lang: string;
             text: string;
@@ -4116,8 +4120,14 @@ export interface components {
             };
             ruleHash: string;
             panelHash?: string;
-            /** @description The live board's variables whose All is their listed values (allMode, board spec v38; #888); absent: none. A re-sync is refused where a query would use one that the rule binds to every value of the label otherwise than as the whole value of a =~ matcher */
-            listedVars?: string[];
+            /** @description The live board's variables; absent: none. A re-sync is refused where a query it brings would use a variable that the rule binds to an All (varAll) otherwise than as the whole value of a =~ matcher, unless all is still that pattern, or typed is set and the rule's pattern is neither .* nor .+ */
+            boardVars?: {
+                name: string;
+                /** @description The pattern that its All sends: its own, else .*. Absent: All is the values it lists, or it has none */
+                all?: string;
+                /** @description What people type is the pattern (a text variable) */
+                typed?: boolean;
+            }[];
             refs: {
                 /** @enum {string} */
                 ref: "A" | "B" | "C" | "D";
@@ -4231,6 +4241,8 @@ export interface components {
             lastEvalStatus?: "ok" | "error" | "noData";
             /** @description The source that manages the rule (#672): git:<repo> or terraform; absent when none */
             managedBy?: string;
+            /** @description The mark that a write of the rule takes as If-Match, as the rule's own read answers it. It isn't the version: a pause moves it too */
+            etag: string;
         };
         /** @description An import's report (#682): the items in document order, their counts, and the digest a commit sends back; committable when no item is refused */
         AlertRuleImportReport: {
@@ -4497,6 +4509,8 @@ export interface components {
         AlertInstance: {
             /** @description The rule uid */
             rule: string;
+            /** @description The rule's title as it is now, redacted as the labels are */
+            ruleTitle: string;
             instance: string;
             /** @description The rule-level instance of an error or no-series answer */
             isPlaceholder: boolean;
@@ -4527,7 +4541,7 @@ export interface components {
             };
             lastNotification?: components["schemas"]["AlertNotification"];
         };
-        /** @description A feed row (#640): AlertInstance without annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode). */
+        /** @description A feed row (#640): AlertInstance without ruleTitle, annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode). */
         AlertFeedRow: {
             rule: string;
             instance: string;
@@ -6769,6 +6783,8 @@ export interface components {
             isHeartbeat: boolean;
             /** Format: int64 */
             version: number;
+            /** @description The mark that a write of the contact point takes as If-Match, as its own read answers it */
+            etag: string;
             /** Format: date-time */
             updatedAt: string;
             integrations: components["schemas"]["IntegrationSummary"][];

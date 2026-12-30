@@ -1,0 +1,146 @@
+{
+  "title": "Colour by value",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Queues",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "bargauge",
+        "options": {
+          "min": 0,
+          "max": 100,
+          "mode": "gradient"
+        },
+        "fields": {
+          "defaults": {
+            "colour": {
+              "mode": "value"
+            }
+          },
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "spool"
+              },
+              "set": {
+                "colour": {
+                  "mode": "fixed",
+                  "token": "series-6"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Disks",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "bargauge",
+        "unit": {
+          "id": "bytes"
+        },
+        "options": {
+          "mode": "lcd",
+          "orientation": "vertical"
+        },
+        "fields": {
+          "defaults": {
+            "decimals": 1,
+            "colour": {
+              "mode": "fixed",
+              "token": "series-6"
+            }
+          },
+          "overrides": [
+            {
+              "match": {
+                "by": "regex",
+                "pattern": "tmp.*"
+              },
+              "set": {
+                "colour": {
+                  "mode": "value"
+                },
+                "max": 500
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "More",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-3",
+          "title": "Pools",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "text": "up"
+          },
+          "vis": {
+            "kind": "bargauge",
+            "thresholds": {
+              "direction": "above",
+              "steps": [
+                {
+                  "value": 80,
+                  "state": "failing",
+                  "label": ""
+                }
+              ]
+            },
+            "fields": {
+              "overrides": [
+                {
+                  "match": {
+                    "by": "query",
+                    "ref": "A"
+                  },
+                  "set": {
+                    "colour": {
+                      "mode": "value"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

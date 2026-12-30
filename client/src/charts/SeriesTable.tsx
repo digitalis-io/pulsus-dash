@@ -81,7 +81,7 @@ export interface SeriesTableProps {
 
 /** What makes a legend's swatches buttons of their own. */
 export interface SwatchEdit {
-  readonly button: (r: SeriesRow) => ReactNode;
+  readonly button: (r: Pick<SeriesRow, 'key' | 'name'>) => ReactNode;
   /** For the row's own button: the key that goes to its swatch's, and the text that says so. */
   readonly rowKeys: Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-describedby' | 'onKeyDown'>;
 }

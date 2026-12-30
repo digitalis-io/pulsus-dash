@@ -231,6 +231,7 @@ type (
 		IsFallback   bool                       `json:"isFallback"`
 		IsHeartbeat  bool                       `json:"isHeartbeat"`
 		Version      int64                      `json:"version"`
+		ETag         string                     `json:"etag"`
 		UpdatedAt    time.Time                  `json:"updatedAt"`
 		Integrations []cpIntegrationSummaryJSON `json:"integrations"`
 		ManagedBy    string                     `json:"managedBy,omitempty"`
@@ -458,7 +459,7 @@ func (a *contactRoutes) list(w http.ResponseWriter, r *http.Request) {
 			lastFailed = []string{}
 		}
 		out.Items = append(out.Items, cpSummaryJSON{UID: s.UID, Name: s.Name, IsDefault: s.IsDefault, IsFallback: s.IsFallback, IsHeartbeat: s.IsHeartbeat,
-			Version:   s.Version,
+			Version: s.Version, ETag: strconv.FormatInt(s.Version, 10),
 			UpdatedAt: s.UpdatedAt.UTC(), Integrations: integs, ManagedBy: s.ManagedBy, RouteCount: s.RouteCount, LastFailed: lastFailed})
 	}
 	writeJSON(w, http.StatusOK, out)

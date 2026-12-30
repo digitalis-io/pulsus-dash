@@ -9,7 +9,8 @@
 import { useEffect, useId, useMemo, useState, type ReactElement } from 'react';
 import { ApiError, type BoardVariable } from '../../api/types';
 import { useVariableLists } from '../../boards/useVariableLists';
-import { variableProblems } from '../../boards/variableEditor';
+import { tp } from '../../boards/t';
+import { decodeDefault, variableProblems } from '../../boards/variableEditor';
 import { referencedVariables } from '../../boards/variableRefs';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
@@ -77,6 +78,11 @@ export function VariablePreview(p: VariablePreviewProps): ReactElement {
   if (target === undefined) body = <p />;
   else if (target.kind === 'constant') {
     body = <p className={cx(styles['previewNote'])}>{target.values?.[0] ?? ''}</p>;
+  } else if (target.kind === 'text') {
+    const text = decodeDefault(target).values[0] ?? '';
+    body = (
+      <p className={cx(styles['previewNote'])}>{text === '' ? tp('variables.emptyText') : text}</p>
+    );
   } else if (stale) {
     body = <p className={cx(styles['previewNote'])}>{t('variables.loading')}</p>;
   } else if (!ready) {

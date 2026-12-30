@@ -42,9 +42,11 @@ import {
 } from './report';
 import { mayHoldSecret } from './links';
 import { sourceLang, sourceType, sourceVariable, typeName, type SourceTypes } from './sources';
+import { textKind } from './texts';
 import {
   planVariables,
   type Answers,
+  type Force,
   type Forced,
   type PlannedVariable,
   type VariablePlan,
@@ -442,11 +444,7 @@ interface Attempt {
 }
 
 /** One conversion of the whole board with what is known of its variables; more in `forced` when some must go. */
-function attempt(
-  s: SourceBoard,
-  answers: Answers,
-  forced: Map<string, 'text' | 'open' | 'label'>,
-): Attempt | null {
+function attempt(s: SourceBoard, answers: Answers, forced: Map<string, Force>): Attempt | null {
   const plan = settled(s, answers, forced);
   const notes: Note[] = [...s.notes];
   const groups = s.groups.map((g): Group => ({
@@ -472,6 +470,20 @@ function attempt(
   }
   const used = usedVariables(plan, items);
   const kept = plan.variables.filter((v) => used.has(v.source));
+  // What a text box is follows from every use that the board has of it.
+  const typed = [...items.flatMap((i) => i.panel.typed), ...kept.flatMap((v) => v.typed)];
+  let again = false;
+  for (const name of new Set(typed.map((u) => u.name))) {
+    const v = plan.plans.get(name);
+    if (v?.typed === undefined) continue;
+    const places = new Set(typed.filter((u) => u.name === name).map((u) => u.place));
+    const kind = textKind(v.value ?? '', places);
+    // What stood beside it can be written in by now: then it goes too, and never the other way.
+    if (kind === v.typed || (forced.has(name) && kind !== 'text')) continue;
+    forced.set(name, kind);
+    again = true;
+  }
+  if (again) return null;
   if (kept.length > MAX_VARIABLES) {
     for (const v of kept.slice(MAX_VARIABLES)) forced.set(v.source, 'text');
     return null;
@@ -533,7 +545,7 @@ function repair(
   at: ReadonlyMap<string, Item>,
   defs: readonly BoardVariable[],
   kept: readonly PlannedVariable[],
-  forced: Map<string, 'text' | 'open' | 'label'>,
+  forced: Map<string, Force>,
   top: Record<string, unknown>,
   notes: Note[],
   texts: Set<string>,
@@ -569,9 +581,9 @@ const NOISE = new Set(['minStepDropped']);
 
 /** The board, or the boards when it has more panels than one holds, each with its report. */
 export function convertBoard(s: SourceBoard, answers: Answers): readonly ConvertedBoard[] {
-  const forced = new Map<string, 'text' | 'open' | 'label'>();
+  const forced = new Map<string, Force>();
   let got = attempt(s, answers, forced);
-  for (let k = 0; got === null && k <= s.variables.length + 1; k++)
+  for (let k = 0; got === null && k <= 2 * s.variables.length + 1; k++)
     got = attempt(s, answers, forced);
   if (got === null) {
     // Every variable given up: nothing is left that the check could refuse in one.

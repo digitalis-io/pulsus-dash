@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.22-rc · 2026-12-28 |
+| **Version** | 1.23-rc · 2026-12-29 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -380,7 +380,7 @@ only, the collapse control and, once a data-source health call exists, a data-so
 The current page MUST be marked, a board by its row in the tree, and going to a board MUST open the
 folders around it. Boards and folders MUST be movable by dragging and by a dialog, and findable by any part of their name, in closed folders
 too. The groups below the tree MUST stay in reach however many boards it has. The sidebar MUST collapse to an icon rail, and its state MUST
-persist per user. Its width MUST be adjustable at its edge by pointer and keyboard, and one control MUST switch between
+persist per user. On a phone it is a sheet that the page header opens (VL-017). Its width MUST be adjustable at its edge by pointer and keyboard, and one control MUST switch between
 that width and one that shows the names of all listed boards and folders whole, up to 640 px or half of the window. Every sidebar destination MUST also be reachable from the command palette and by
 its `g` chord (`g b` Boards, `g m` PromQL, `g l` LogQL; the full set is in
 [03](03-interaction-model.md) §4.2).
@@ -652,3 +652,4 @@ tenant table, with the acceptance unchanged.
 | 1.20-rc | 2026-12-28 | #60 part E: IA-029 the day sign-in is turned on, and the boards of somebody who left |
 | 1.21-rc | 2026-12-28 | #877 part 2: IA-021 boards and folders can be dragged and filtered; IA-029 nothing private is shared without a press |
 | 1.22-rc | 2026-12-28 | The sidebar's section Explore is Query, with PromQL and LogQL in place of Metrics and Logs (owner): IA-021, §3.1, and §4 their addresses, the first ones kept as redirects. Code, message ids, API and gate names keep `explore`, and "Explore" in the technical designs is this section |
+| 1.23-rc | 2026-12-29 | #883: IA-021 on a phone the sidebar is a sheet |

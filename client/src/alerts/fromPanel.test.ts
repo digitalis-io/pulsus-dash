@@ -204,8 +204,15 @@ describe('a minimum step and data intervals (ADR-0092)', () => {
       ['B', 60_000, undefined],
       ['C', 60_000, 60_000],
     ]);
-    // The setting's variable is read now, not bound: no query names it.
+    // The minimum step's variable is read now, not bound: no query names it, and a rule has none.
     expect(s.vars).toBeUndefined();
+    // A data interval's is: a re-sync of a later change reads it (#883).
+    const queries = (RATIO.queries ?? []).map((q) =>
+      q.ref === 'A' ? { ...q, dataInterval: '$res' } : q,
+    );
+    const open = { ...source({ ...RATIO, queries }, 60_000), vars };
+    const bound = linkedSpec(draftFromPanel(base(), open, seed(1)), open);
+    expect([bound.vars, bound.queries[0]?.scrapeMs]).toEqual([{ res: ['1m'] }, 60_000]);
     // A panel without data intervals makes the rule of before: no key, so version 1 (ADR-0092).
     for (const q of draftFromPanel(base(), source(CPU, 60_000), seed(1)).queries)
       expect(q).not.toHaveProperty('scrapeMs');
@@ -439,5 +446,43 @@ describe('unit:all-listed: binding All', () => {
       ['pod', { kind: 'ready', selection: { values: ['a'] } }],
     ]);
     expect(listedAll(p, new Map([['pod', { values: ['a'] }]]), picked, new Map())).toEqual([]);
+  });
+});
+
+describe('thresholds in percent (#422, T28-003)', () => {
+  const steps = [{ value: 80, state: 'failing' as const, label: '' }];
+  const gauge = (options?: { min: number; max: number }): DataPanelSpec => ({
+    ...CPU,
+    vis: {
+      kind: 'gauge',
+      thresholds: { direction: 'above', mode: 'percent', steps },
+      ...(options === undefined ? {} : { options }),
+    },
+  });
+
+  it('are promoted as values', () => {
+    const p = gauge({ min: 0, max: 500 });
+    const [spec] = promoteSpecs(base(), source(p, 15_000), 'A', '5m', promoteRows(p), String);
+    expect(spec?.condition).toMatchObject({ op: 'above', value: 400 });
+    expect(spec?.title).toBe('CPU · failing above 400');
+  });
+
+  it('not of limits that nobody knows, and a field’s own are its own', () => {
+    expect(promoteRows(gauge())).toEqual([]);
+    const own: DataPanelSpec = {
+      ...CPU,
+      vis: {
+        kind: 'gauge',
+        fields: {
+          overrides: [
+            {
+              match: { by: 'name', name: 'a' },
+              set: { thresholds: { direction: 'above', steps } },
+            },
+          ],
+        },
+      },
+    };
+    expect(promoteRows(own)).toEqual([]);
   });
 });

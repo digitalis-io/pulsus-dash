@@ -23,7 +23,16 @@ describe('colourNote', () => {
     const fields = mapped({ role: 'state', state: 'failing' });
     const some = 'A value with a mapped state shows that state’s colour.';
     expect(colourNote({ kind: 'bargauge', fields })).toBe(some);
-    expect(colourNote({ kind: 'bargauge', fields, thresholds }, true)).toBe(some);
+    // Thresholds that aren't about a card's fields.
+    expect(colourNote({ kind: 'bargauge', fields, thresholds }, false)).toBe(some);
+    const percent = { ...thresholds, mode: 'percent' as const };
+    // Percents of limits that nobody knows take the colour away all the same (T22-032).
+    expect(colourNote({ kind: 'bargauge', fields, thresholds: percent })).toBe(
+      'Thresholds colour this panel: this colour doesn’t show.',
+    );
+    expect(colourNote({ kind: 'bargauge' }, true)).toBe(
+      'Thresholds colour this panel: this colour doesn’t show.',
+    );
     expect(colourNote({ kind: 'line', fields })).toBeNull();
     expect(colourNote({ kind: 'stat', fields: mapped({ role: 'series', index: 0 }) })).toBeNull();
   });

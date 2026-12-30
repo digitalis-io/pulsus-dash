@@ -39,7 +39,8 @@ type Rec = Record<string, unknown>;
 type FieldSet = NonNullable<NonNullable<PanelSpec['vis']['fields']>['overrides']>[number]['set'];
 /** The most settings taken out of a panel before it is given up. */
 const MAX_CUTS = 200;
-const STATE = /^\/vis\/thresholds\/steps\/\d+\/state$/;
+/** The state of a threshold step, the panel's or a field's own. */
+const STATE = /^\/vis\/(?:fields\/overrides\/\d+\/set\/)?thresholds\/steps\/\d+\/state$/;
 
 /** A mapping that the rules refuse, and the member they point at. */
 const MAPPING =
@@ -78,10 +79,11 @@ function unmap({ fields }: PanelSpec['vis']): void {
   delete fields?.defaults?.mappings;
   for (const o of fields?.overrides ?? []) delete o.set.mappings;
 }
-const isMapped = ({ fields }: PanelSpec['vis']): boolean =>
-  [fields?.defaults, ...(fields?.overrides ?? []).map((o) => o.set)].some(
-    (s) => s?.mappings !== undefined,
-  );
+/** Whether one of its fields has mappings, or thresholds of its own. */
+const ownJudges = ({ fields }: PanelSpec['vis']): boolean =>
+  fields?.defaults?.mappings !== undefined ||
+  fields?.overrides?.some((o) => o.set.mappings !== undefined || o.set.thresholds !== undefined) ===
+    true;
 
 /**
  * Takes out of a cut panel's `vis` all that gives a value a state or a colour: what was taken out before may have
@@ -91,7 +93,10 @@ function judgeNothing(vis: PanelSpec['vis']): void {
   const { kind, fields } = vis;
   delete vis.thresholds;
   delete fields?.defaults?.colour;
-  for (const o of fields?.overrides ?? []) delete o.set.colour;
+  for (const o of fields?.overrides ?? []) {
+    delete o.set.colour;
+    delete o.set.thresholds;
+  }
   unmap(vis);
   if (kind === 'stateTimeline') delete vis.options?.mappings;
   if (kind === 'stat') vis.options = { ...vis.options, colourMode: 'none' };
@@ -103,9 +108,16 @@ function judgeNothing(vis: PanelSpec['vis']): void {
  */
 function judgedBy(p: PanelSpec): string {
   const { kind, options, thresholds, fields, unit } = p.vis;
-  const units = fields?.overrides?.map((o) => (o.set as FieldSet | undefined)?.unit?.id ?? null);
+  // The stored board can lack a member that this version needs.
+  const sets = fields?.overrides?.map(({ set }: { readonly set?: FieldSet }) => set);
+  const units = sets?.map((s) => s?.unit?.id ?? null);
   return JSON.stringify([
     thresholds?.steps.length,
+    sets?.flatMap((s) => s?.thresholds?.steps.length ?? []),
+    // A percent is of these.
+    ...([thresholds, ...(sets ?? []).map((s) => s?.thresholds)].some((t) => t?.mode !== undefined)
+      ? [options?.min, options?.max]
+      : []),
     ...(isLine(kind)
       ? []
       : [options?.reducer, options?.queryType, unit?.id, units?.filter((u) => u !== null)]),
@@ -150,7 +162,7 @@ function drawnPanel(p: PanelSpec): PanelSpec {
       for (const s of states) s['state'] = 'unknown';
       // Another number, or a step fewer, under the same thresholds would be a judgement that nobody made.
       const judges =
-        out.vis.thresholds !== undefined || (!isLine(out.vis.kind) && isMapped(out.vis));
+        out.vis.thresholds !== undefined || (!isLine(out.vis.kind) && ownJudges(out.vis));
       if (judges && judgedBy(p) !== judgedBy(out)) {
         // Without them a colour of a field would show that a state had hidden.
         if (isLine(out.vis.kind)) delete out.vis.thresholds;
@@ -170,10 +182,7 @@ function drawnPanel(p: PanelSpec): PanelSpec {
     const mapping = MAPPING.exec(at);
     if (mapping !== null) {
       const [, list = '', i, member] = mapping;
-      const all = list
-        .split('/')
-        .slice(1)
-        .reduce<unknown>((x, k) => (x as Rec)[k], work) as Rec[];
+      const all = memberAt(work, list.split('/').slice(1)) as Rec[];
       if (member === 'colour') Object.assign(all[Number(i)] ?? {}, { colour: UNKNOWN_COLOUR });
       else {
         all.splice(Number(i));
@@ -184,7 +193,7 @@ function drawnPanel(p: PanelSpec): PanelSpec {
     }
     if (STATE.test(at)) {
       // A state that the rules know, until they have seen the rest.
-      const step = stepOf(work, Number(path[3]));
+      const step = memberAt(work, path.slice(0, -1)) as Rec;
       step['state'] = 'watch';
       states.push(step);
       continue;
@@ -203,9 +212,8 @@ function drawnPanel(p: PanelSpec): PanelSpec {
   return undrawable(p);
 }
 
-function stepOf(panel: Rec, i: number): Rec {
-  const steps = ((panel['vis'] as Rec)['thresholds'] as Rec)['steps'] as Rec[];
-  return steps[i] ?? {};
+function memberAt(root: Rec, path: readonly string[]): unknown {
+  return path.reduce<unknown>((x, k) => (x as Rec)[k], root);
 }
 
 /** The refresh that a board opens with, when this version knows it. */

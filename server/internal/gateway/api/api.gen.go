@@ -1348,6 +1348,7 @@ const (
 	BoardVariableKindConstant BoardVariableKind = "constant"
 	BoardVariableKindCustom   BoardVariableKind = "custom"
 	BoardVariableKindQuery    BoardVariableKind = "query"
+	BoardVariableKindText     BoardVariableKind = "text"
 )
 
 // Valid indicates whether the value is a known member of the BoardVariableKind enum.
@@ -1358,6 +1359,8 @@ func (e BoardVariableKind) Valid() bool {
 	case BoardVariableKindCustom:
 		return true
 	case BoardVariableKindQuery:
+		return true
+	case BoardVariableKindText:
 		return true
 	default:
 		return false
@@ -1685,12 +1688,15 @@ func (e ErrorCode) Valid() bool {
 // Defines values for FieldColourMode.
 const (
 	FieldColourModeFixed FieldColourMode = "fixed"
+	FieldColourModeValue FieldColourMode = "value"
 )
 
 // Valid indicates whether the value is a known member of the FieldColourMode enum.
 func (e FieldColourMode) Valid() bool {
 	switch e {
 	case FieldColourModeFixed:
+		return true
+	case FieldColourModeValue:
 		return true
 	default:
 		return false
@@ -4226,6 +4232,21 @@ func (e ThresholdsDirection) Valid() bool {
 	}
 }
 
+// Defines values for ThresholdsMode.
+const (
+	ThresholdsModePercent ThresholdsMode = "percent"
+)
+
+// Valid indicates whether the value is a known member of the ThresholdsMode enum.
+func (e ThresholdsMode) Valid() bool {
+	switch e {
+	case ThresholdsModePercent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TokenState.
 const (
 	TokenStateDisabled TokenState = "disabled"
@@ -5754,7 +5775,7 @@ type AlertFeedClient3 struct {
 // AlertFeedClient3Type defines model for AlertFeedClient.3.Type.
 type AlertFeedClient3Type string
 
-// AlertFeedRow A feed row (#640): AlertInstance without annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode).
+// AlertFeedRow A feed row (#640): AlertInstance without ruleTitle, annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode).
 type AlertFeedRow struct {
 	// AckedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
@@ -5980,8 +6001,11 @@ type AlertInstance struct {
 	ResolvedAt *EpochMs `json:"resolvedAt,omitempty"`
 
 	// Rule The rule uid
-	Rule     string `json:"rule"`
-	Severity string `json:"severity"`
+	Rule string `json:"rule"`
+
+	// RuleTitle The rule's title as it is now, redacted as the labels are
+	RuleTitle string `json:"ruleTitle"`
+	Severity  string `json:"severity"`
 
 	// Since ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	Since EpochMs `json:"since"`
@@ -6342,18 +6366,24 @@ type AlertRuleImportReport struct {
 
 // AlertRuleLinkDrift A link evaluated against its board head (#579, ALR-096): boardVersion is the live head (absent when the board is deleted or missing), panelHash is present when the link is inSync or drifted, refs is the union by ref of the rule's and the panel's closures of the link's refs
 type AlertRuleLinkDrift struct {
+	// BoardVars The live board's variables; absent: none. A re-sync is refused where a query it brings would use a variable that the rule binds to an All (varAll) otherwise than as the whole value of a =~ matcher, unless all is still that pattern, or typed is set and the rule's pattern is neither .* nor .+
+	BoardVars *[]struct {
+		// All The pattern that its All sends: its own, else .*. Absent: All is the values it lists, or it has none
+		All  *string `json:"all,omitempty"`
+		Name string  `json:"name"`
+
+		// Typed What people type is the pattern (a text variable)
+		Typed *bool `json:"typed,omitempty"`
+	} `json:"boardVars,omitempty"`
 	BoardVersion *int64         `json:"boardVersion,omitempty"`
 	Link         RuleLinkStatus `json:"link"`
-
-	// ListedVars The live board's variables whose All is their listed values (allMode, board spec v38; #888); absent: none. A re-sync is refused where a query would use one that the rule binds to every value of the label otherwise than as the whole value of a =~ matcher
-	ListedVars *[]string `json:"listedVars,omitempty"`
-	PanelHash  *string   `json:"panelHash,omitempty"`
-	Refs       []struct {
-		// Panel One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, and what it raises the rule's own to on an expression with a slower input, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
+	PanelHash    *string        `json:"panelHash,omitempty"`
+	Refs         []struct {
+		// Panel One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, or raises the rule's own to, absent when the rule's query keeps what it has, at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
 		Panel *AlertRuleLinkQuery       `json:"panel,omitempty"`
 		Ref   AlertRuleLinkDriftRefsRef `json:"ref"`
 
-		// Rule One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, and what it raises the rule's own to on an expression with a slower input, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
+		// Rule One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, or raises the rule's own to, absent when the rule's query keeps what it has, at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
 		Rule *AlertRuleLinkQuery `json:"rule,omitempty"`
 		Same bool                `json:"same"`
 	} `json:"refs"`
@@ -6367,7 +6397,7 @@ type AlertRuleLinkDrift struct {
 // AlertRuleLinkDriftRefsRef defines model for AlertRuleLinkDrift.Refs.Ref.
 type AlertRuleLinkDriftRefsRef string
 
-// AlertRuleLinkQuery One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, and what it raises the rule's own to on an expression with a slower input, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
+// AlertRuleLinkQuery One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, or raises the rule's own to, absent when the rule's query keeps what it has, at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
 type AlertRuleLinkQuery struct {
 	DataInterval *string `json:"dataInterval,omitempty"`
 	Lang         string  `json:"lang"`
@@ -6405,7 +6435,10 @@ type AlertRuleListAppliedLink string
 type AlertRuleListItem struct {
 	// Counts The rule's instances per non-normal state
 	Counts InstanceCounts `json:"counts"`
-	Kind   string         `json:"kind"`
+
+	// Etag The mark that a write of the rule takes as If-Match, as the rule's own read answers it. It isn't the version: a pause moves it too
+	Etag string `json:"etag"`
+	Kind string `json:"kind"`
 
 	// LastEvalAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastEvalAt     *EpochMs                         `json:"lastEvalAt,omitempty"`
@@ -6592,7 +6625,7 @@ type AlertRuleSpec struct {
 	// VarAll The All markers (#570): a name of vars whose board selection was All, and the regex the board sends for it
 	VarAll *map[string]string `json:"varAll,omitempty"`
 
-	// Vars Literal values per variable ($__all is a literal); [] when the variable has a varAll marker
+	// Vars Literal values per variable ($__all is a literal), each of at most 200 characters (code points, whatever they take in bytes), and those of one variable at most 65536 bytes as a JSON array; [] when the variable has a varAll marker
 	Vars *map[string][]string `json:"vars,omitempty"`
 }
 
@@ -7268,6 +7301,7 @@ type BoardVariable struct {
 	Label      string                `json:"label"`
 	Multi      *bool                 `json:"multi,omitempty"`
 	Name       string                `json:"name"`
+	Pattern    *bool                 `json:"pattern,omitempty"`
 	Query      *VariableQuery        `json:"query,omitempty"`
 	Refresh    *BoardVariableRefresh `json:"refresh,omitempty"`
 	Sort       *BoardVariableSort    `json:"sort,omitempty"`
@@ -7489,6 +7523,8 @@ type ContactPointSaveResult struct {
 
 // ContactPointSummary defines model for ContactPointSummary.
 type ContactPointSummary struct {
+	// Etag The mark that a write of the contact point takes as If-Match, as its own read answers it
+	Etag         string               `json:"etag"`
 	Integrations []IntegrationSummary `json:"integrations"`
 	IsDefault    bool                 `json:"isDefault"`
 	IsFallback   bool                 `json:"isFallback"`
@@ -7956,6 +7992,7 @@ type FieldProps struct {
 	Min           *float32                 `json:"min,omitempty"`
 	NoValue       *string                  `json:"noValue,omitempty"`
 	Style         *LineStyleOptions        `json:"style,omitempty"`
+	Thresholds    *Thresholds              `json:"thresholds,omitempty"`
 	Unit          *PanelUnit               `json:"unit,omitempty"`
 }
 
@@ -10763,11 +10800,15 @@ type ThresholdStepState string
 // Thresholds defines model for Thresholds.
 type Thresholds struct {
 	Direction ThresholdsDirection `json:"direction"`
+	Mode      *ThresholdsMode     `json:"mode,omitempty"`
 	Steps     []ThresholdStep     `json:"steps"`
 }
 
 // ThresholdsDirection defines model for Thresholds.Direction.
 type ThresholdsDirection string
+
+// ThresholdsMode defines model for Thresholds.Mode.
+type ThresholdsMode string
 
 // TimeRange defines model for TimeRange.
 type TimeRange struct {

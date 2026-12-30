@@ -462,6 +462,35 @@ describe('board stat tile (#64 Part B §4.4)', () => {
   });
 });
 
+// #422 (T28-003): one stat by thresholds of its own shows them, in its own unit.
+it('the threshold text of a field’s own thresholds is in its unit', async () => {
+  const vis: Vis = {
+    kind: 'stat',
+    unit: { id: 'bytes' },
+    thresholds: { direction: 'above', steps: [{ value: 80, state: 'failing', label: '' }] },
+    fields: {
+      overrides: [
+        {
+          match: { by: 'type', type: 'number' },
+          set: {
+            unit: { id: 'seconds' },
+            thresholds: { direction: 'above', steps: [{ value: 2, state: 'watch', label: '' }] },
+          },
+        },
+      ],
+    },
+  };
+  await openWith(
+    { ...panel('p-2', 'Ratio', 'node_memory_free_bytes', 'stat'), vis },
+    range([ser(1, { instance: 'a' }, [1, 3, 5])]),
+  );
+  const p = panelOf('Ratio');
+  expect(p.querySelector('[data-stat-chip]')).toHaveAttribute('data-state', 'watch');
+  expect(p.querySelector('[data-stat-threshold]')?.textContent).toBe(
+    `◐ ≥ ${formatValue(2, { kind: 'time', base: 's' })}`,
+  );
+});
+
 // #421 (T28-003, ADR-0071): the legend table and the compact legend in each series' field format;
 // a missing value reads the field's no-value text, else '—'.
 describe('board legend field formats', () => {

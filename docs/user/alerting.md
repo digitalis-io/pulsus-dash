@@ -237,7 +237,7 @@ panel never changes, pauses or deletes the rule, and evaluation never reads the 
 |---|---|---|
 | Links | 1 to 8 (`board`, `panel`, `refs`, `origin`, the board version and query hash it came from) | none |
 | Queries | copied from the panel, with the panel's step, so the rule plans the panel's text byte for byte | written by hand; the step is the rule's interval |
-| Board variables | stored as the board sends them: bound values, or All with its regex; an All of listed values as every value of the label where that is possible, else as the values of then | — |
+| Board variables | stored as the board sends them: bound values, or All with its regex; an All of listed values as every value of the label where that is possible, else as the values of then; a [text](boards.md#text-variables) as it was typed then | — |
 | Fan-out | one variable can be fanned out over its values: one query covers every value, and each value's series is its own instance | — |
 
 A fanned-out variable must be the whole value of a positive matcher, `{service="$service"}` or
@@ -269,23 +269,26 @@ on any board. Restoring the chart, or an earlier version of the board, puts the 
 Duplicating a board or a chart does not copy its links.
 
 **Re-sync** copies the chart's current queries into the rule as its next version: each query the
-link covers takes the chart's text and language, keeping its rate, step and data interval; a query that is new to
-the rule brings the chart's data interval, and an expression's own is raised if one of its queries now has a longer one; the rule's variables,
+link covers takes the chart's text and language, keeping its rate and step; a query that is new to
+the rule brings the chart's data interval, one whose text changes takes the chart's if that is longer than its own, and an expression's own is raised if one of its queries now has a longer one (**Compare** says "Data interval becomes 5m"); the rule's variables,
 filters and fan-out are kept, and evaluation starts using the new query at its next tick. It is
 refused when:
 
 - the link is unlinked (the chart is not on the board);
 - the chart uses a board variable the rule does not bind (save the rule with that variable bound
   first) (`rule.resync.var.unbound`);
-- the chart has a query that the rule doesn't have yet, whose data interval is a variable the rule has no value
-  for (give that query a fixed one on the chart, such as `1m`) (`rule.resync.interval.unbound`);
-- the rule watches every value of a variable whose All means [the values in the list](boards.md#what-all-means), and the chart now uses it otherwise than as
-  `label=~"$pod"`, where that would watch the wrong series (`rule.resync.var.every`). **Compare** says so before.
-  Make the alert again from the chart: it then watches the values themselves;
+- the data interval of a query on the chart is a variable the rule has no value for, and the rule's query has no interval of its own
+  (give that query a fixed one on the chart, such as `1m`) (`rule.resync.interval.unbound`). With one of its own the rule keeps it, and **Compare** says that it can miss data that arrives less often;
+- the rule watches [All](boards.md#what-all-means) of a variable, the board's All has changed since or the variable is gone, and a query that is new or changed, or that a changed expression starts to use, has it otherwise than as
+  `label=~"$pod"`, where the rule would watch the wrong series (`rule.resync.var.every`).
+  Make the alert again from the chart: it then watches what the chart shows;
 - the chart's queries would make the rule invalid, for example PromQL and LogQL in one rule
   (`rule.queries.lang.mixed`);
 - your data scope does not cover the new query;
 - someone saved the rule since you read it (reload and try again).
+
+**Compare** says each of these before, but the last two. It also says, without refusing, when the chart can now show series that the rule doesn't
+watch, since the board's All has become wider, and when a query of the rule that stays uses a variable that has changed on the board or is gone.
 
 A rule already in sync is left unchanged. How to compare and re-sync is
 [below](#drift-compare-and-re-sync); the server routes are in the
@@ -2241,6 +2244,10 @@ and its list without marks; a stat shows neither.
 
   With more than 200 values in the list the first is the only way, and where it isn't possible **Add alert…** and **Promote** are
   refused: pick some values. They are refused too while the list has no value.
+- **A text field above the board.** The alert keeps [the text](boards.md#text-variables) that stands in it now, and the window says which: "Search: watches the text
+  “timeout”. What is typed later isn't watched." An empty field: "Search: watches with an empty text." The **Variables** of the
+  window list it too, `q = “timeout”`, or `q matches “a|b”` for a regular expression, also when you edit the rule later, and so
+  does the rule's own page, over its queries. **Promote** says the same.
 - **Create alert** in the Inspector of a board point opens the same window on the series you
   inspected: its query (B, say, when B drew it), a threshold over that series' values, its
   `entity_id` as an **Entity** chip and **Only this series**, which adds its labels to the filters
@@ -2249,6 +2256,8 @@ and its list without marks; a stat shows neither.
   state, the rule it makes ("CPU · failing above 95 %") and its severity (Failing SEV1, Degraded
   SEV2, Watch SEV4). Every step but Watch is checked. Choose the query (on a panel with more than
   one), **For** (5m) and the owner team, then **Create alerts (n)**: all of them are made, or none.
+  Thresholds in percent are promoted as the values that they are of the panel's Min and Max, since a rule compares values; without
+  both the entry is off and says so. The [thresholds of single tiles](boards.md#thresholds) aren't offered.
 - **Edit** in a panel's list (or in the Inspector's Alerts) opens the rule in the same window.
   **Save rule** (Mod+S) saves the next version with its links unchanged; **Esc** or **Cancel**
   closes it and drops your changes without asking.

@@ -28,7 +28,7 @@ const (
 	maxAnnotationLen = 16384
 	maxVars          = 32
 	maxVarValues     = 200
-	maxVarValueBytes = 200
+	maxVarValueRunes = 200 // as a board's text and values (spec.maxVariableValueRunes)
 	maxFilters       = 20
 	maxFanOutValues  = 200
 	maxLinks         = 8
@@ -432,9 +432,13 @@ func (v *validator) vars(m map[string][]string) {
 			v.add(p, "vars.values.count")
 		}
 		for j, val := range m[k] {
-			if len(val) > maxVarValueBytes {
+			if utf8.RuneCountInString(val) > maxVarValueRunes {
 				v.add(p+"/"+strconv.Itoa(j), "vars.value.tooLong")
 			}
+		}
+		// The planners refuse a longer list, at each evaluation.
+		if vars.SelectionBytes(m[k]) > vars.MaxSelectionBytes {
+			v.add(p, "vars.values.tooLong")
 		}
 	}
 }

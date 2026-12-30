@@ -3,7 +3,7 @@
  * swatch in the legend, in the table, the list and the chips: one override, seen at once, undone, kept by Escape and
  * brought back by Discard. The row stays one tab stop, and no button is in a button.
  */
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataPanelSpec, FieldOverride } from '../../api/types';
@@ -17,7 +17,7 @@ import {
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
 import { F } from '../../test/fakePromSource';
-import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { installResizeObserver, resizePie } from '../../test/fakeResizeObserver';
 import { LegendSwatch } from './LegendSwatch';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
@@ -52,7 +52,15 @@ async function open(vis: Vis) {
   const spy = vi.spyOn(t.api, 'saveBoard');
   await ready('Load');
   show('Load');
-  await settled(t, 'Load');
+  // A pie is drawn when its cell has a size.
+  if (vis.kind === 'pie') {
+    await waitFor(() => {
+      expect(panelOf('Load').querySelector('[data-pie-cell]')).not.toBeNull();
+    });
+    act(() => {
+      resizePie(600, 300);
+    });
+  } else await settled(t, 'Load');
   return { t, spy, real };
 }
 const swatches = (el: HTMLElement = panelOf('Load')): HTMLElement[] =>
@@ -282,6 +290,50 @@ describe('unit:legend-swatch', () => {
     await t.user.click(automatic);
     await waitFor(() => {
       expect(coloursDrawn(t)).toEqual([2, 4]);
+    });
+  });
+
+  it('a pie’s legend: a slice’s colour from its swatch, beside its entry (#883)', async () => {
+    // The other slices keep their names' settings: the matchers read them before any display name.
+    const renamed: FieldOverride = {
+      match: { by: 'regex', pattern: 'cart.*' },
+      set: { displayName: 'Basket' },
+    };
+    const { t, spy } = await open({
+      kind: 'pie',
+      legendFormat: '{{svc}}',
+      fields: { overrides: [renamed] },
+    });
+    const entries = () => [
+      ...panelOf('Load').querySelectorAll<HTMLElement>('[data-pie-legend] [data-row-button]'),
+    ];
+    await waitFor(() => {
+      expect(entries().length).toBeGreaterThan(1);
+    });
+    expect(swatches()).toHaveLength(0);
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
+    await waitFor(() => {
+      expect(swatches()).toHaveLength(entries().length);
+    });
+    expect(panelOf('Load').querySelector('button button')).toBeNull();
+    const row = entries().find((e) => e.textContent.includes('checkout'));
+    row?.focus();
+    expect(row).toHaveAccessibleDescription('Left arrow: colour');
+    await t.user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('button', { name: 'Colour of checkout' })).toHaveFocus();
+    await t.user.keyboard('{Enter}');
+    const d = await picker('checkout');
+    await t.user.click(within(d).getByRole('radio', { name: 'Coral' }));
+    await waitFor(() => {
+      expect(within(d).getByText('Coral')).toBeInTheDocument();
+    });
+    await t.user.keyboard('{Escape}');
+    await t.user.keyboard('{Control>}s{/Control}');
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+    expect(spy.mock.calls[0]?.[3].panels[0]?.vis.fields).toEqual({
+      overrides: [renamed, own('checkout', 6)],
     });
   });
 

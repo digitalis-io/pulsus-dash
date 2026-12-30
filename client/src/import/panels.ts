@@ -16,7 +16,7 @@ import type {
   QueryLang,
   VisOptions,
 } from '../api/types';
-import { FIELD_KINDS, MAX_FIELD_OVERRIDES } from '../boards/fields';
+import { FIELD_KINDS, MAX_FIELD_OVERRIDES, PERCENT_KINDS } from '../boards/fields';
 import { cutText } from '../boards/shownTitle';
 import { MAX_DESCRIPTION, MAX_QUERY_BYTES } from '../boards/spec';
 import { logPanelPath } from '../boards/logPath';
@@ -26,9 +26,9 @@ import { DEFAULT_INTERVAL_MS, intervalMs } from '../boards/stepInterval';
 import { ladderUp, LOG_LADDER_MS, PROM_LADDER_MS } from '../data/step';
 import { convertImportedText } from '../security/sanitise/importText';
 import { portableRegexIssue, unitDimension } from '../vis/fields';
-import { unitOf } from '../vis/units';
+import { percentOf } from '../vis/thresholds';
+import { panelApplies, unitOf } from '../vis/units';
 import { isLegendFormat } from '../vis/legendFormat';
-import { panelApplies } from '../vis/tileFields';
 import { importBoardList } from './boardList';
 import { fixedColourOf, nearColour } from './colours';
 import { coloursSome, importFieldConfig, type RefPlace } from './fieldConfig';
@@ -72,6 +72,7 @@ import {
 } from './queries';
 import type { SourcePanel } from './read';
 import { quoteRegex } from './regex';
+import type { TextUse } from './texts';
 import { mayHoldSecret, safeLink, scrub, scrubAll, scrubQuery } from './links';
 import { withoutAbsent } from './names';
 import { note, ordered, type Note } from './report';
@@ -135,6 +136,8 @@ export interface ConvertedPanel {
   readonly uses: readonly string[];
   /** Those whose All must need its label, or the store refuses the log query. */
   readonly narrow: readonly string[];
+  /** Where it uses the text variables. */
+  readonly typed: readonly TextUse[];
 }
 
 const KINDS: Readonly<Record<string, DataVisKind>> = {
@@ -541,13 +544,15 @@ function isTotal(q: Query, name: string, kept: string): boolean {
 
 /**
  * Whether each selector of a log query has a matcher that an empty value fails: the store refuses one without. A
- * variable that lists nothing matches everything.
+ * variable that lists nothing matches everything, and so does an empty text.
  */
 function chooses(s: string, plans: VarPlans): boolean {
   const x = scan(s, 'logql');
   const plain = blanked(s, x);
   const empty = new Set(
-    [...plans.values()].filter((v) => v.empty || v.wide === true).map((v) => v.name),
+    [...plans.values()]
+      .filter((v) => v.empty || v.wide === true || (v.typed !== undefined && v.value === ''))
+      .map((v) => v.name),
   );
   let from = plain.indexOf('{');
   for (; from >= 0; from = plain.indexOf('{', from + 1)) {
@@ -633,13 +638,16 @@ const overrideMaps = (o: unknown): readonly unknown[] => mappingsIn(list(o, 'pro
 
 /** What is still said of thresholds that are written as value mappings. */
 function rangedSteps(
-  { codes }: ThresholdResult,
+  { codes, thresholds }: ThresholdResult,
   steps: readonly { readonly colour: string }[],
 ): ThresholdResult {
   const pale = steps.some((s) => isPale(s.colour));
   return {
     codes: [
       'thresholdsMapped',
+      ...(thresholds?.mode === 'percent' && !codes.includes('thresholdsAssumed')
+        ? (['thresholdsPercent'] as const)
+        : []),
       ...codes.filter((c) => c === 'thresholdsPercent' || c === 'thresholdsAssumed'),
       ...(pale ? (['fixedColour'] as const) : []),
     ],
@@ -729,6 +737,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
   const uses = new Set<string>();
   const queries = new Set<string>();
   let narrow: readonly string[] = [];
+  const typed: TextUse[] = [];
   const title = clean(text(raw, 'title'));
   // A board has line feeds alone.
   const about = clean(text(raw, 'description')).replace(/\r\n?/g, '\n').trim();
@@ -745,6 +754,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     queries: [...queries],
     uses: [...uses],
     narrow,
+    typed,
   });
   const library = rec(raw, 'libraryPanel');
   if (
@@ -890,6 +900,12 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       n.say('settingValues', { what: `${q.ref}: timeShift ${text(q.raw, 'timeShift')}` });
     for (const x of [q.own, q.panels]) for (const u of x?.uses ?? []) uses.add(u);
     for (const u of got.uses) uses.add(u);
+    typed.push(...got.typed);
+    // A step follows a variable by its value, as outside strings.
+    for (const x of [q.own, q.panels])
+      if (x?.text.startsWith('$') === true)
+        for (const name of x.uses)
+          if (c.plans.get(name)?.typed !== undefined) typed.push({ name, place: 'top' });
     if (got.missing !== null) {
       n.say('variableMissing', { name: got.missing });
       for (const x of used) queries.add(x.text);
@@ -1164,7 +1180,10 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       const its =
         gone.length === 0
           ? { mappings: plan.mappings ?? [], names: [] }
-          : withoutLists(plan.mappings ?? [], gone, plan.thresholds);
+          : withoutLists(plan.mappings ?? [], gone, [
+              ...(plan.thresholds === undefined ? [] : [plan.thresholds]),
+              ...columns.flatMap((o) => o.set.thresholds ?? []),
+            ]);
       if (its.names.length > 0) n.say('mappings', lostArgs(its.names));
       const defaults: FieldDefaults = {
         ...f.vis.fields?.defaults,
@@ -1288,7 +1307,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     /** The steps that colour the tiles; there they aren't in force under a colour of its own. */
     const tileSteps: ThresholdResult | null =
       coloured && paints && byStep
-        ? (own1 ?? fieldThresholds(defaults, false))
+        ? (own1 ?? fieldThresholds(defaults, false, PERCENT_KINDS.includes(as)))
         : coloured
           ? own1
           : null;
@@ -1417,12 +1436,31 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     // The one step's colour is the panel's own now.
     const kept = step !== null && field.vis.fields?.defaults?.colour !== undefined;
     for (const code of steps.codes) if (!kept || code !== 'fixedColour') to.say(code);
-    // Steps in percent are a share of each series' own limits there; here they are values, of the panel's.
+    // Steps in percent are a share of each series' own limits there, and here; those that are values are of the panel's.
+    const percent = steps.thresholds?.mode === 'percent';
     const shares = steps.codes.some((x) => x === 'thresholdsPercent' || x === 'thresholdsAssumed');
+    const crossed = ({ unit, min, max }: FieldProps): boolean =>
+      typeof percentOf(
+        { kind: as, ...field.vis, options },
+        {
+          unit: unitOf(unit ?? field.vis.unit ?? { id: 'none' }),
+          min: min ?? null,
+          max: max ?? null,
+        },
+      ) === 'string';
     const bounded = (field.vis.fields?.overrides ?? []).filter(
-      (o) => (coloured || as === 'line') && (o.set.min !== undefined || o.set.max !== undefined),
+      ({ set }) =>
+        (coloured || as === 'line') &&
+        set.thresholds === undefined &&
+        // A unit alone can take a stat's limits away; of a dial it is said below.
+        (set.min !== undefined || set.max !== undefined || (as === 'stat' && percent)) &&
+        (!percent || crossed(set)),
     );
-    if (shares && bounded.length > 0 && (field.ranged || steps.thresholds !== undefined))
+    if (
+      (shares || percent) &&
+      bounded.length > 0 &&
+      (field.ranged || steps.thresholds !== undefined)
+    )
       to.say('overrideValues', {
         count: bounded.length,
         what: 'thresholds in percent of its own limits',
@@ -1432,8 +1470,14 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     const apart = (field.vis.fields?.overrides ?? []).filter(
       (o) => tiles && o.set.unit !== undefined && !panelApplies(field.vis.unit, o.set.unit),
     );
-    if (apart.length > 0 && steps.thresholds !== undefined)
-      to.say('overrideValues', { count: apart.length, what: 'thresholds of another unit' });
+    // Percents are of its own limits, if it has both; else values of the panel's are its own.
+    const unjudged = apart.filter(
+      ({ set }) =>
+        set.thresholds === undefined &&
+        !(percent && set.min !== undefined && set.max !== undefined),
+    );
+    if (unjudged.length > 0 && steps.thresholds !== undefined)
+      to.say('overrideValues', { count: unjudged.length, what: 'thresholds of another unit' });
     const limited = (o: { readonly set: FieldProps }): boolean =>
       (options.min === undefined || o.set.min !== undefined) &&
       (options.max === undefined || o.set.max !== undefined);

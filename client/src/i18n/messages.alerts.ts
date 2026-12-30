@@ -429,9 +429,9 @@ export const alertsMessages = {
   'alerts.err.rule.queries.lang.mixed': 'Use one query language for every query',
   'alerts.err.rule.resync.var.unbound': 'The panel’s query uses a variable this rule doesn’t bind',
   'alerts.err.rule.resync.interval.unbound':
-    'The panel has a new query whose data interval is a variable, and this rule has no value for it. Give that query a fixed data interval on the panel, such as 1m, then re-sync',
+    'The panel’s data interval of a query is a variable, and this rule has neither a value for it nor an interval of its own: it could miss the data. Give that query a fixed data interval on the panel, such as 1m, then re-sync',
   'alerts.err.rule.resync.var.every':
-    'This rule watches every value of a variable, and the panel now uses that variable in a way where the rule would watch the wrong series. Make the alert again from the panel: it then watches the values themselves',
+    'This rule watches All of a variable as it was when the rule was made, and the panel now uses that variable in a way where the rule would watch the wrong series. Make the alert again from the panel: it then watches what the panel shows',
   'alerts.err.rule.queries.text.empty': 'Write the query',
   'alerts.err.rule.queries.text.tooLong': 'Shorten the query to 16 KiB',
   'alerts.err.rule.queries.rate.invalid': 'Rate must be on or off',
@@ -490,7 +490,10 @@ export const alertsMessages = {
   'alerts.err.rule.vars.count': 'The rule has too many bound variables',
   'alerts.err.rule.vars.name.invalid': 'A bound variable has an invalid name',
   'alerts.err.rule.vars.values.count': 'A bound variable has too many values',
-  'alerts.err.rule.vars.value.tooLong': 'A bound variable’s value is too long',
+  'alerts.err.rule.vars.value.tooLong':
+    'A bound variable’s value is too long: at most 200 characters',
+  'alerts.err.rule.vars.values.tooLong':
+    'The values of a bound variable are too long together: at most 65,536 bytes',
   'alerts.err.rule.varAll.invalid': 'A variable’s All value is invalid',
   'alerts.err.rule.varAll.unknown': 'An All value names no bound variable',
   'alerts.err.rule.varAll.values': 'A variable set to All has values',
@@ -613,8 +616,11 @@ export const alertsMessages = {
     "Alert editing couldn't be loaded. Your changes to this board are kept while this page is open: retry, or close this.",
   'alerts.panel.dialogLoading': 'Alert editing',
   'alerts.panel.promote': 'Promote thresholds to alerts…',
+  'alerts.panel.promote.percent':
+    'Its thresholds are in percent, which needs Min below Max: an alert compares values',
   'alerts.panel.block.unsaved': 'Save the board first: an alert links to a saved panel',
   'alerts.panel.block.logs': 'A log list has no values to alert on: use a LogQL metric query',
+  'alerts.panel.block.pattern': 'A text above the board isn’t a complete regular expression',
   'alerts.panel.block.variables': "Wait for the board's variables to load",
   // #888: All of a variable is the values it lists.
   'alerts.panel.block.tooMany':
@@ -639,6 +645,18 @@ export const alertsMessages = {
   'alerts.drawer.edit': 'Edit alert · {title}',
   'alerts.drawer.link': '{board} › {panel} · {refs} · v{version}',
   'alerts.drawer.entity': 'Entity {id}',
+  'alerts.text.plain': '{label}: watches the text “{text}”. What is typed later isn’t watched.',
+  'alerts.text.pattern':
+    '{label}: watches the pattern “{text}”. What is typed later isn’t watched.',
+  'alerts.text.empty': '{label}: watches with an empty text. What is typed later isn’t watched.',
+  // The variables of a rule, each as it was bound.
+  'alerts.queries.bound': 'With {what}',
+  'alerts.bound.values': '{name} = {values}',
+  'alerts.bound.matches': '{name} matches “{text}”',
+  'alerts.bound.empty': '{name} = empty text',
+  'alerts.bound.every': '{name} = every value',
+  'alerts.bound.each': '{name} = one alert per value',
+  'alerts.bound.none': '{name} = no value',
   'alerts.drawer.vars': 'Variables',
   'alerts.drawer.varsBound': 'bound to these values',
   'alerts.drawer.varsNone': 'No board variables',
@@ -682,6 +700,12 @@ export const alertsMessages = {
   'alerts.drift.interval': 'Data interval {interval}',
   // Of an expression whose inputs have a longer one after the re-sync.
   'alerts.drift.intervalRaised': 'Data interval becomes {interval}',
+  'alerts.drift.narrower':
+    'Query {refs}: with All of {variable} the panel can now show series that this rule doesn’t watch, since the rule keeps {pattern}. To watch the same, make the alert again from the panel',
+  'alerts.drift.differs':
+    'Query {refs} of this rule uses {variable}, which has changed on the board or is gone: the rule watches other series than the panel shows. To watch the same, make the alert again from the panel',
+  'alerts.drift.keepsInterval':
+    'Query {refs}: the panel’s data interval is {interval}, and the rule keeps its own, {own}. It can miss data that arrives less often. To change it, edit the rule',
   'alerts.drift.before': 'Before · v{n}',
   'alerts.drift.after': 'After · v{n}',
   'alerts.drift.confirm': 'Re-sync to v{n}',

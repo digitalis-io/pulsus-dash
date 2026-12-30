@@ -627,4 +627,14 @@ describe('unit:category-legend-format', () => {
       'b',
     ]);
   });
+
+  it('a series without a label to show is named by the others, else "(no labels)" (#883)', () => {
+    const rows = [
+      { key: fkey(1), labels: { namespace: '', pod: 'p1' } },
+      { key: fkey(2), labels: { namespace: '' } },
+    ];
+    const names = ['{namespace="", pod="p1"}', '(no labels)'];
+    expect(markNames(rows, 'namespace', [], '{{namespace}}')).toEqual(names);
+    expect(markNames(rows, 'namespace')).toEqual(names);
+  });
 });

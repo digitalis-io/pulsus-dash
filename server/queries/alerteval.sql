@@ -35,15 +35,21 @@ SELECT id, last_eval_at FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id 
 -- MarkEvaluated moves each rule's mark forward only, and only while the rule's evaluation epoch is
 -- the one its tick read as it started (#682; -1 skips the check); the rules it returns are the
 -- ones whose other rows the batch writes (a batch committed twice writes nothing the second time).
--- An UPDATE waits on a restore holding the rule's row and then re-checks its epoch. The tick after a restore has started the
+-- It waits on a restore holding the rule's row and then checks its new epoch. The tick after a restore has started the
 -- instances anew (starts_fresh), which is done with it.
+-- The rows are locked first, in byte order of the uids as RulesForMove and LockRulesShare do (#883): else a batch
+-- and one of those could each hold a rule that the other waits for.
 -- name: MarkEvaluated :many
+WITH locked AS MATERIALIZED (
+  SELECT a.id FROM alert_rules a WHERE a.org_id = pulsus_org() AND a.id = ANY(sqlc.arg(ids)::uuid[])
+  ORDER BY a.uid COLLATE "C" FOR NO KEY UPDATE)
 UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st, starts_fresh = false
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(ats)::timestamptz[]),
     unnest(sqlc.arg(sts)::text[]),
     unnest(sqlc.arg(eps)::bigint[])) AS u(id, at, st, ep)
+  JOIN locked ON locked.id = u.id
 WHERE r.org_id = pulsus_org() AND r.id = u.id AND (r.last_eval_at IS NULL OR r.last_eval_at < u.at)
   AND (u.ep < 0 OR r.eval_epoch = u.ep)
 RETURNING r.id;

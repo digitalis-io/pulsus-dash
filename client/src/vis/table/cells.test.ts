@@ -250,3 +250,61 @@ describe('table cells with value mappings', () => {
     expect(cellNote('state', false, [value(1, { text: 'UP' })])).toBe('Needs thresholds');
   });
 });
+
+// #422, T28-003: thresholds of a column's own.
+describe('unit:table-own-thresholds', () => {
+  const own = (m: TableModel, set: object, more: object = {}): TableModel =>
+    withFormats(
+      m,
+      {
+        kind: 'table',
+        fields: { overrides: [{ match: { by: 'name', name: 'Value' }, set: { ...set } }], ...more },
+      },
+      [{ ref: 'A', rateApplied: false }],
+    );
+  const at = (value: number): { thresholds: Thresholds } => ({
+    thresholds: { direction: 'above', steps: [{ value, state: 'failing', label: '' }] },
+  });
+  const stateOf = (m: TableModel) =>
+    [0, 1, 2].map((r) => {
+      const c = cellContent(m, columnOf(m, 'Value'), r, { type: 'state' }, 'auto', {
+        timeZone: 'UTC',
+        window: null,
+      });
+      return c.kind === 'state' ? c.state : c.kind;
+    });
+
+  it('judge it in place of the panel’s, and without them', () => {
+    expect(stateOf(own(base([5, 50, NaN], FAILING), at(10)))).toEqual(['ok', 'failing', 'unknown']);
+    const m = own(base([5, 50, NaN]), at(10));
+    expect(stateOf(m)).toEqual(['ok', 'failing', 'unknown']);
+    expect([m.coverage.worstState, rowWorst(m, 1)]).toEqual(['failing', 'failing']);
+    expect(columnOf(m, 'Value').judged).toBe(true);
+    // Another set of them over the same rows is another model, and the same one is not.
+    const rows = base([5, 50, NaN]);
+    expect(own(rows, at(60)).states).not.toBe(own(rows, at(10)).states);
+    expect(own(rows, at(10)).states).toBe(own(rows, at(10)).states);
+    expect(stateOf(own(rows, at(60)))).toEqual(['ok', 'ok', 'unknown']);
+  });
+
+  it('a mapping without a colour leaves their state, a colour hides none that isn’t OK', () => {
+    const mappings = [
+      value(50, { text: 'full' }),
+      value(60, { text: 'sixty', colour: { role: 'series', index: 0 } }),
+    ];
+    const m = own(base([50, 60, 5]), at(10), { defaults: { mappings } });
+    expect(stateOf(m)).toEqual(['failing', 'failing', 'ok']);
+  });
+
+  it('are of numbers: a label’s column has no state by them', () => {
+    const m = withFormats(
+      base([50]),
+      {
+        kind: 'table',
+        fields: { overrides: [{ match: { by: 'regex', pattern: '.*' }, set: at(10) }] },
+      },
+      [{ ref: 'A', rateApplied: false }],
+    );
+    expect([...m.states.keys()]).toEqual(['Value']);
+  });
+});

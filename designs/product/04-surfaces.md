@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-29 |
+| **Version** | 1.21-rc · 2026-12-29 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -380,6 +380,17 @@ T07-013, T07-031). The crossfade and the seeding from Context are owed.
 
 *Acceptance:* Given a list of two pods while the metric has three, when All is picked, then two series are drawn; and when the list grows
 to 201 values, then the panel says that it takes every value of the label, and a panel with `pod!~"$pod"` sends nothing.
+
+*Note (#888, board spec v46): text variables.* A variable of the kind `text` is a field in the bar, and its value is what the viewer types.
+
+- It MUST apply on Enter or on leaving the field, never on each key; Escape MUST put back what applies.
+- A text MUST NOT change the structure of a query, whatever it is and wherever it stands ([T07](../technical/T07-scene-query-planner.md) T07-031). It is matched as it is
+  written, or, where the variable says so (`pattern`), as a regular expression. A pattern that isn't an expression of its own MUST NOT be sent, and
+  the field and the panels MUST say why.
+- The empty text is a value. The address MUST tell it (`var-q=`) from no text, for which the default applies.
+
+*Acceptance:* Given a default of `error`, when the field is cleared, then the address has `var-q=`, a reload and a copied link show the field empty, and each panel that uses the
+variable has sent one request, no other panel any; and given the text `"} or up{job="`, then the query has one more matcher value and nothing else.
 
 #### SRF-018 — Board overview zoom
 **MUST** · M-UI5 · Engineer, SRE
@@ -1288,4 +1299,5 @@ release and in the team channel.
 | R15 | 1.1-rc: the top bar, the Time Ribbon on every space and "one GPU scene per board" assumed the previous shell (roadmap Q13) | SRF-001 uses the application layout of D9; SRF-014 and SRF-019 use one canvas per viewport drawn by one shared engine and GPU device (D7) |
 | 1.18-rc | 2026-12-29 | SRF-032, SRF-035: notes on the server part; SRF-035 no longer names the source of the fields |
 | 1.19-rc | 2026-12-29 | New SRF-081: the search box of the logs workbench, and that chips and text are one query |
-| 1.20-rc | 2026-12-29 | The logs workbench as built: §4.5 regions; SRF-035 Only and Not, honest counts, ranges; SRF-081 undo, the lit change, what is offered when a query can't be answered |
+| 1.20-rc | 2026-12-29 | #888 part D5: SRF-017 text variables |
+| 1.21-rc | 2026-12-29 | The logs workbench as built: §4.5 regions; SRF-035 Only and Not, honest counts, ranges; SRF-081 undo, the lit change, what is offered when a query can't be answered |

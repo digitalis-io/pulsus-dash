@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-28 |
+| **Version** | 1.18-rc · 2026-12-29 |
 | **Requirement area** | `VL` |
 | **Source draft** | plans/08-visual-language.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [T02](../technical/T02-vis-engine.md), [T08](../technical/T08-dom-component-kit.md) |
@@ -383,13 +383,23 @@ control moves or the page scrolls sideways. The time range trigger adds the abso
 relative range (for example `12:03 – 13:03 GMT`) only when the viewport is at least 1520 px wide. In
 Space scenes the Time Ribbon is 40 px and, like the minimap, translucent over the canvas.
 
+Below 480 px (a phone) the page has the whole width: neither the sidebar nor its rail is beside it. A button at the
+start of the page header opens the sidebar as a modal sheet from the left, 276 px wide and at most the window less 48 px,
+over the dimmed page. It is closed at every load; choosing a page, Escape, a press beside it and its own button close it.
+The state and the width chosen for the sidebar of a wide window MUST NOT change by it. The header is 88 px high there, in two lines: the menu's button,
+the title and the star; then the time controls and the user menu. A board shows one panel a row there, over the whole width, in
+reading order, each section's under its title, in View and Edit mode alike; each keeps its height within what suits a phone.
+That is a way of showing: the stored layout MUST NOT change by it, and moving and resizing panels is not offered.
+
 *Acceptance:* At 1440×900 the expanded sidebar is 212 px wide and 56 px when collapsed, the page
 header is 56 px high with the sidebar's top block ending on the same line, the content padding is
 12 px at the top and 20 px at the sides and bottom, the title is 22 px bold and board panels are
 12 px apart; with the 212 px sidebar, a board with a long title shows it
 truncated with an ellipsis and the page does not scroll sideways; the absolute window shows at
 1520 px and not at 1519 px; in a Space scene the Ribbon is 40 px high and canvas content is visible
-through it.
+through it. At 390 px and 360 px every page starts with the menu closed and is no wider than the screen, no control of the
+header lies over another, the focus stays in the open sheet and returns to its button, and a reload or a change of the window's
+width moves nothing in between.
 
 #### VL-018 — Floating, dockable panels
 **MUST** · M-UI2 · SRE, Platform, Engineer
@@ -650,3 +660,5 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | 1.14-rc | 2026-12-27 | Owner decision 2026-12-27: VL-004 names the pie's chosen style `3d` as the one tilted mark in a 2D panel (T22-001) |
 | 1.15-rc | 2026-12-28 | #888: VL-002 a person may give a series another series colour, in one panel only |
 | 1.16-rc | 2026-12-28 | #888, owner decision 2026-12-28: VL-002 no two series of one chart look alike by accident while there are at most eight |
+| 1.17-rc | 2026-12-29 | #883: VL-017 below 480 px the sidebar is a sheet over the page, and the header has two lines |
+| 1.18-rc | 2026-12-29 | #883: VL-017 a board on a phone is one panel a row |

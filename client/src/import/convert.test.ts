@@ -132,5 +132,5 @@ describe('fixtures', () => {
 });
 
 it('keeps the version of its output', () => {
-  expect(CONVERTER).toBe(14);
+  expect(CONVERTER).toBe(17);
 });

@@ -133,6 +133,15 @@ describe('promote (ALR-090)', () => {
     expect(await made(true)).toEqual([[{ pod: ['a'] }, undefined]]);
   });
 
+  it('says which text the rules watch (#888)', async () => {
+    const { dialog } = await renderDialog(new StubApi(), {
+      ...SRC,
+      vars: new Map([['q', { values: ['web'] }]]),
+      texts: [{ name: 'q', label: 'Search', text: 'web', pattern: false }],
+    });
+    expect(dialog).toHaveTextContent('Search: watches the text “web”.');
+  });
+
   it('nothing checked: Confirm says so and is off', async () => {
     const api = new StubApi();
     const { dialog, user } = await renderDialog(api);

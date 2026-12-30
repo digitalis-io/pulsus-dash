@@ -4,7 +4,8 @@
  * "other (n)"), display text and state. The legend lists every state mapping, no data, every
  * category with its pattern ("other (n)" with its member texts) and the reduction mark.
  */
-import { seriesName, type SeriesFrame } from '../../data/frames';
+import type { SeriesFrame } from '../../data/frames';
+import { shownSeriesName } from '../legendFormat';
 import type { DisplayColour, HealthState, TimeWindow, Unit, ValueMapping } from '../../engine/api';
 import { CATEGORY_PATTERNS } from '../../engine/patterns';
 import { t } from '../../i18n/t';
@@ -33,7 +34,7 @@ export function stateTable(
   w: TimeWindow,
   unit: Unit,
   newestMs?: number,
-  name: (s: SeriesFrame) => string = (s) => s.name ?? seriesName(s.labels),
+  name: (s: SeriesFrame) => string = (s) => s.name ?? shownSeriesName(s.labels),
 ): TableView {
   const cats = categoriesOf(series, m, unit);
   const rows: { key: string; drawn: boolean; cells: string[] }[] = [];

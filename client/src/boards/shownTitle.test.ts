@@ -164,3 +164,21 @@ describe('a text with variables', () => {
     ]);
   });
 });
+
+describe('a typed text (#888)', () => {
+  const q: BoardVariable = { name: 'q', label: '', kind: 'text' };
+  const states = (raw: string, pattern = false) =>
+    resolveVariables([{ ...q, pattern }], new Map([['q', [raw]]]), new Map());
+
+  it('is itself in a title, and "(empty)" when there is none', () => {
+    expect(shownTitle('Errors for $q', states('time.out'))).toBe('Errors for time.out');
+    expect(shownTitle('Errors for $q', states('a|b', true))).toBe('Errors for a|b');
+    expect(shownTitle('Errors for $q', states(''))).toBe('Errors for (empty)');
+    expect(shownTitle('Errors for $q', states('', true))).toBe('Errors for (empty)');
+  });
+
+  it('a description has nothing in its place, as it may stand in a link', () => {
+    expect(shownText('find?q=$q', states(''))).toBe('find?q=');
+    expect(pickedWords('$q', states('')).get('q')).toBe('');
+  });
+});

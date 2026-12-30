@@ -154,28 +154,29 @@
   color: var(--text);
 }
 
-/* A phone has no room for a name beside a range: the name is a line of its own, under the controls
+/* A phone has two lines: the menu's button and the name, then the time controls and the user menu
    (`--size-header` is as high as both, `AppShell.module.css`). */
 @media (width < 480px) {
   .header {
-    container: header / inline-size;
     flex-wrap: wrap;
-    gap: 0 var(--space-2);
+    gap: var(--space-1) var(--space-3);
     align-content: center;
   }
 
   .left {
-    order: 1;
     flex: 1 0 100%;
   }
 
   .right {
     flex: 1 1 auto;
-    justify-content: space-between;
+    gap: var(--space-3);
     min-width: 0;
   }
 
+  /* As wide as the line: the range at its start, the refresh at its end. */
   .timeGroup {
+    flex: 1 1 auto;
+    justify-content: space-between;
     min-width: 0;
   }
 

@@ -8,6 +8,7 @@ import { createContext } from 'react';
 import type { VarValue } from '../api/types';
 import type { WidthStore } from './panelWidths';
 import type { Selection } from './resolveVariables';
+import type { PatternProblem } from './textValue';
 import type { VisibilityTracker } from './visibility';
 
 /** What a panel reads of a variable's state (`VarState`): what blocks it, and what a title shows. */
@@ -23,6 +24,10 @@ export interface ShownState {
   readonly value?: VarValue;
   /** All is too long to send: its value may be used only where that is checked (#888 A3f). */
   readonly wide?: number;
+  /** A text variable's text is matched as written, or is a regular expression (spec v46). */
+  readonly text?: 'plain' | 'pattern';
+  /** Its text isn't a regular expression of its own, so it is not sent. */
+  readonly pattern?: PatternProblem;
 }
 
 export interface BoardRun {

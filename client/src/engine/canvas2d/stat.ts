@@ -20,8 +20,9 @@
  */
 import { font, radius, size, space } from '../../styles/tokens';
 import { type FrameData, type SeriesFrame, type StatTile } from '../../data/frames';
+import { t } from '../../i18n/t';
 import { formatField, formatOf, mappedText } from '../../vis/fieldFormat';
-import { plainFormat } from '../../vis/mappedLooks';
+import { isUnjudged, plainFormat } from '../../vis/mappedLooks';
 import { glyphState, StateColours, type State } from '../../theme/stateColours';
 import { statDelta } from '../../vis/statDelta';
 import type { FieldFormat, PlotRect, StatSpec, ValueRange } from '../api';
@@ -153,6 +154,7 @@ function drawGround(ctx: Ctx2D, r: PlotRect, ground: Ground): void {
 function coloursOf(i: LayerInput, spec: StatSpec, x: StatTile, single: boolean) {
   const ground = i.plain === true ? null : groundOf(i.colours, spec, x, single);
   if (ground !== null) return { ground, text: ground.text, line: ground.text };
+  if (isUnjudged(x)) return { ground, text: i.colours.text, line: i.colours.axisText };
   const light = lightOf(i.colours, spec, x, single);
   const lit = i.plain !== true && spec.colourMode !== 'none' && light !== '';
   return { ground, text: lit ? light : i.colours.text, line: light };
@@ -265,7 +267,8 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   ctx.textBaseline = 'middle';
   const valueY = statValueY(i.cssH, statHasTrend(spec.graphMode, data));
   const d = deltaOf(spec, x, data);
-  const name = mode === 'valueAndName' && x.name !== '' && x.name !== '{}' ? x.name : null;
+  const name =
+    mode === 'valueAndName' && x.name !== '' && x.name !== t('series.noLabels') ? x.name : null;
   // The delta and the name on a line of their own at the tile's foot; a tile too short for that
   // keeps them beside the value.
   const small = [d, name].filter((s) => s !== null).join(' · ');

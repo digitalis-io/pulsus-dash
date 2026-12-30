@@ -361,6 +361,46 @@ fn bars_points_dots_and_no_stroke() {
     assert!(marks(&none).1.is_empty());
 }
 
+/// #883: a line at the top or the bottom of its axis is drawn whole; bars end at the plot, and an axis
+/// that a pin fixes cuts everything there.
+#[test]
+fn marks_at_the_edge_of_the_axis_are_whole() {
+    let room = |v: &Viewport| -> (f32, f32) {
+        let built = build_frame(v);
+        let Some(plot) = built.pick.as_ref().map(|p| p.axis.plot) else {
+            panic!("no pick")
+        };
+        let clip = built.list.items.iter().find_map(|i| match i {
+            dash_marks::MarkItem::Marks { clip, .. } => Some(*clip),
+            _ => None,
+        });
+        let Some(clip) = clip else { panic!("no marks") };
+        let bottom = (plot.y + plot.height) as f32;
+        (plot.y as f32 - clip[1], clip[1] + clip[3] - bottom)
+    };
+    for style in [
+        r#"{"fill":"auto","stack":null,"width":4,"dash":[8,4]}"#,
+        r#"{"fill":"auto","stack":null,"width":4,"dash":"dot"}"#,
+        r#"{"fill":"auto","stack":null,"width":4,"interpolation":"stepAfter"}"#,
+        r#"{"fill":"auto","stack":null,"width":4,"interpolation":"smooth"}"#,
+        r#"{"fill":"auto","stack":null,"width":4,"points":"always","pointSize":8}"#,
+    ] {
+        let mut v = viewport(style, 10);
+        let (above, below) = room(&v);
+        assert!(above >= 4.0 && below >= 4.0, "{style}: {above}, {below}");
+        if let Camera::Plot2D(c) = &mut v.camera {
+            c.y = dash_scene::YRange::Manual(Range64 { lo: 0.0, hi: 5.0 });
+        }
+        let (above, below) = room(&v);
+        assert!(above.abs() < 1e-3 && below.abs() < 1e-3, "{style}: pinned");
+    }
+    let (above, below) = room(&viewport(
+        r#"{"fill":"auto","stack":null,"draw":"bars"}"#,
+        10,
+    ));
+    assert!(above.abs() < 1e-3 && below.abs() < 1e-3, "bars");
+}
+
 #[test]
 fn negative_y_draws_minus_v_and_hovers_v() {
     let v = viewport(r#"{"fill":"auto","stack":null,"negateY":true}"#, 10);

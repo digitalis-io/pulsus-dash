@@ -39,19 +39,26 @@ export interface BoardParamsState {
   clearSectionOverrides: () => void;
 }
 
+const keyOf = (names?: ReadonlySet<string>): string => [...(names ?? [])].join('\u0000');
+const namesOf = (key: string): ReadonlySet<string> =>
+  new Set(key === '' ? [] : key.split('\u0000'));
+
 export function useBoardParams(
   sectionIds: readonly string[],
   /** The board's defined variables (spec v9): read with the `$` escape (plan #289 §4.1). */
   defined?: ReadonlySet<string>,
+  /** Those of them that are text variables: their value may be empty. */
+  texts?: ReadonlySet<string>,
 ): BoardParamsState {
   const { search, rest } = useTimeContext();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   // The names, not the set's identity, key the read: a caller may pass a new set each render.
-  const definedKey = [...(defined ?? [])].join('\u0000');
+  const definedKey = keyOf(defined);
+  const textsKey = keyOf(texts);
   const params = useMemo(
-    () => readBoardParams(rest, new Set(definedKey === '' ? [] : definedKey.split('\u0000'))),
-    [rest, definedKey],
+    () => readBoardParams(rest, namesOf(definedKey), namesOf(textsKey)),
+    [rest, definedKey, textsKey],
   );
 
   const go = useCallback(

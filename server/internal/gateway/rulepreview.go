@@ -227,7 +227,7 @@ func windowStep(rule rulespec.Rule, lang string, from, to int64) *reqError {
 		return fieldError(pointer, "rule.preview.stepTooLarge", "the step is over 7 d")
 	}
 	if _, err := pulsusdb.ExactGrid(from, to, step); err != nil {
-		return fieldError("/from", "range.too_long", "the window needs more than 11000 steps")
+		return fieldError("/from", "range.too_long", err.Error())
 	}
 	return nil
 }
@@ -294,7 +294,7 @@ func (p *previewRoutes) run(w http.ResponseWriter, r *http.Request, rule rulespe
 	// Step 6: the exact grid of the planned step.
 	grid, err := pulsusdb.ExactGrid(from, to, planned.StepMs)
 	if err != nil {
-		writeReqError(w, fieldError("/from", "range.too_long", "the window needs more than 11000 steps"))
+		writeReqError(w, fieldError("/from", "range.too_long", err.Error()))
 		return
 	}
 	if lang == "logql" && grid.End > maxLogTimeMs {

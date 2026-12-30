@@ -91,6 +91,23 @@ export const panelMessages = {
   // A variable of a kind that this version of the page doesn't know (board spec v40 on).
   'variables.newer': 'This variable needs a newer version of the page. Reload the page.',
   'panel.variableNewer': 'The variable {label} needs a newer version of the page. Reload the page.',
+  // A text variable (board spec v46): its field above the board, the panels that use it, and its form.
+  'variables.emptyText': '(empty)',
+  'variables.text.apply': 'Press Enter to apply',
+  'variables.text.regex': 'Regular expression',
+  'variables.text.clear': 'Clear {label}',
+  'variables.pattern.unclosed': 'A ( or [ is not closed',
+  'variables.pattern.unopened': 'A ) has no (',
+  'variables.pattern.escape': 'Nothing follows the last \\',
+  'variables.pattern.repeat': 'Nothing before *, + or ? to repeat',
+  'variables.pattern.unsupported': 'This syntax can’t be used here',
+  'panel.variablePattern': 'The text of {label} isn’t a complete regular expression.',
+  'varEditor.kind.text': 'Text',
+  'varEditor.pattern': 'The text is a regular expression',
+  'varEditor.text.plain':
+    'Found as it is typed, in the same case, also where a query matches a pattern.',
+  'varEditor.text.pattern':
+    'Takes a|b, .* or (?i)error. For queries that match a pattern: |~, !~ or =~.',
   // On a panel drawn without some of its settings, and on one that failed while it was drawn.
   'panel.cut': 'Some settings need a newer version of the page',
   'panel.broken': 'This panel could not be drawn.',
@@ -128,6 +145,7 @@ export const panelMessages = {
   'colour.byValue': 'The chart is coloured by value: this colour shows only on a second axis.',
   'colour.nowhere': 'This panel’s colour is None: this colour doesn’t show.',
   'colour.trendOnly': 'This panel’s colour is None: only the trend line shows this colour.',
+  'colour.scale': 'By value',
   'colour.tiles': 'The colours that would read as a warning on a tile are left out.',
   'colour.of': 'Colour of {name}',
   'colour.key': 'Left arrow: colour',
@@ -205,6 +223,24 @@ export const panelMessages = {
   'mappings.reads.pattern': 'Whole texts that fit',
   // What was there before, where the text of a value mapping says it (T28-005).
   'stat.was': 'was {value} {offset} ago',
+  // Thresholds of a field's own, and in percent (board spec v44, #422).
+  'editor.fields.thresholds': 'Thresholds',
+  'thresholds.in': 'Steps in',
+  'thresholds.values': 'Values',
+  'thresholds.percent': 'Percent',
+  'thresholds.of': '0 % is {min}, 100 % is {max}.',
+  'thresholds.limits': 'Percent needs Min and Max. Until both are set, nothing is judged.',
+  'thresholds.order': 'Min is not below Max, so nothing is judged.',
+  'thresholds.limitsHere':
+    'The panel’s thresholds are in percent, which needs Min and Max here: nothing is judged.',
+  'thresholds.orderHere':
+    'The panel’s thresholds are in percent, and Min is not below Max here: nothing is judged.',
+  'thresholds.unsayable':
+    '{value} has more digits than a percent can say, so the steps stay values.',
+  'thresholds.overMax': '{percent} % is {value}, over Max. Use a percent from 0 to 100',
+  'thresholds.underMin': '{percent} % is {value}, under Min. Use a percent from 0 to 100',
+  'field.board.thresholds.mode.invalid': 'Choose Values or Percent',
+  'field.board.thresholds.value.invalid': 'Use a percent from 0 to 100',
   'field.board.fields.mappings.count': 'Set at most 32 value mappings',
   'field.board.fields.mappings.invalid': 'This value mapping is not valid',
   // All as the values a variable lists (board spec v38).

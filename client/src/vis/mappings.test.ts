@@ -102,16 +102,28 @@ describe('unit:value-mappings: lookOf', () => {
 });
 
 describe('unit:value-mappings: hasStates', () => {
-  const steps = { direction: 'above', steps: [{ value: 1, state: 'failing', label: '' }] } as const;
+  type Vis = Parameters<typeof hasStates>[0];
+  const thresholds: NonNullable<Vis['thresholds']> = {
+    direction: 'above',
+    steps: [{ value: 1, state: 'failing', label: '' }],
+  };
+  const has = (more: Partial<Vis>): boolean => hasStates(more);
+  const over = (set: NonNullable<NonNullable<Vis['fields']>['overrides']>[number]['set']) => ({
+    fields: { overrides: [{ match: { by: 'name' as const, name: 'a' }, set }] },
+  });
   it('thresholds, or a mapping that names a state, in the defaults or an override', () => {
-    const over = (m: FieldMapping[]) => ({
-      fields: { overrides: [{ match: { by: 'name' as const, name: 'a' }, set: { mappings: m } }] },
-    });
-    expect(hasStates({})).toBe(false);
-    expect(hasStates({ thresholds: steps })).toBe(true);
-    expect(hasStates({ fields: { defaults: { mappings: [value(0), blue] } } })).toBe(false);
-    expect(hasStates({ fields: { defaults: { mappings: [state('ok')] } } })).toBe(true);
-    expect(hasStates({ ...over([blue]) })).toBe(false);
-    expect(hasStates({ ...over([state('failing')]) })).toBe(true);
+    expect(has({})).toBe(false);
+    expect(has({ thresholds })).toBe(true);
+    expect(has({ fields: { defaults: { mappings: [value(0), blue] } } })).toBe(false);
+    expect(has({ fields: { defaults: { mappings: [state('ok')] } } })).toBe(true);
+    expect(has(over({ mappings: [blue] }))).toBe(false);
+    expect(has(over({ mappings: [state('failing')] }))).toBe(true);
+  });
+
+  it('thresholds of a field’s own; percents without limits too, beside which no series colour shows', () => {
+    expect(has(over({ thresholds }))).toBe(true);
+    const percent = { thresholds: { ...thresholds, mode: 'percent' as const } };
+    expect(has(percent)).toBe(true);
+    expect(has(over({ thresholds: percent.thresholds }))).toBe(true);
   });
 });

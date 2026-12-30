@@ -52,6 +52,7 @@ import { checkRuleSpec, type AlertRuleSpec } from '../../alerts/spec';
 import { severityHealth } from '../../alerts/states';
 import { useSubmission, type Clocks } from '../../alerts/submission';
 import { ta } from '../../alerts/t';
+import { boundRows } from '../../alerts/typedText';
 import { useRuleBacktest } from '../../alerts/useRuleBacktest';
 import {
   isApiError,
@@ -80,6 +81,7 @@ import { SeriesMatcher } from '../alerts/SeriesMatcher';
 import styles from './AlertAuthoring.module.css';
 import { LinkDriftDialog } from './LinkDriftDialog';
 import { ListedAllChoice } from './ListedAllChoice';
+import { TypedTexts } from './TypedTexts';
 import { openRulesList, SubmissionNotice } from './SubmissionNotice';
 
 export interface PanelAlertEditorProps {
@@ -391,7 +393,10 @@ function AlertWindow(
     board.announce(message);
   };
 
-  const vars = Object.entries(draft.keep.vars ?? {});
+  const vars = boundRows(draft.keep);
+  const texts = isNew ? (src.texts ?? []) : [];
+  // What a listed All and a text say of their own.
+  const told = new Set([...(isNew ? (src.listed ?? []) : []), ...texts].map((x) => x.name));
   const health = severityHealth(draft.severity);
   // The shared backtest (#627 §3.3): 7 d, the board's Fired row, and the data of a condition the
   // core cannot simulate still read (#673 as it was).
@@ -546,14 +551,11 @@ function AlertWindow(
             ) : (
               <>
                 <ul className={cx(styles['varList'])}>
-                  {vars.map(([name, values]) => {
-                    const all = draft.keep.varAll?.[name];
-                    return (
-                      <li key={name} className={cx(styles['mono'])}>
-                        {name} = {all === undefined ? values.join(', ') : `All (${all})`}
-                      </li>
-                    );
-                  })}
+                  {vars.map(({ name, text }) => (
+                    <li key={name} className={cx(styles['mono'])}>
+                      {text}
+                    </li>
+                  ))}
                 </ul>
                 {isNew && (
                   <ListedAllChoice
@@ -564,10 +566,8 @@ function AlertWindow(
                     }}
                   />
                 )}
-                {/* ListedAllChoice says it of its own. */}
-                {vars.some(
-                  ([name]) => !isNew || src.listed?.some((l) => l.name === name) !== true,
-                ) && (
+                <TypedTexts texts={texts} />
+                {vars.some(({ name }) => !told.has(name)) && (
                   <p className={cx(styles['message'], styles['muted'])}>
                     {ta('alerts.drawer.varsBound')}
                   </p>

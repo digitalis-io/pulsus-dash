@@ -1,6 +1,6 @@
 /**
  * The toolbar's left side (plan #61 Part C §4.3, Appendix C-A §A.9; SRF-017 subset; plan #289
- * §4.4): a picker chip per defined variable but constants (spec order), a text chip per variable
+ * §4.4): a picker chip per defined variable but constants, and a field per text variable (spec order), a text chip per variable
  * the queries reference and the board does not define, a chip per `label=value` filter and
  * `+ Filter`. Values live in the board URL only (`useBoardParams`), so they are never saved, Copy
  * link carries them and Back undoes them.
@@ -24,6 +24,7 @@ import type { BoardParamsState } from '../../state/useBoardParams';
 import type { BoardVariable } from '../../api/types';
 import { customList } from '../../boards/resolveVariables';
 import type { VariableLists } from '../../boards/useVariableLists';
+import { TextVariable } from './TextVariable';
 import { VariablePicker } from './VariablePicker';
 import styles from './Board.module.css';
 
@@ -194,19 +195,27 @@ export function BoardFilterBar({
     <div role="group" aria-label={t('filters.group')} className={cx(styles['filterBar'])}>
       {defined
         .filter((d) => d.kind !== 'constant')
-        .map((d) => (
-          <VariablePicker
-            key={`def-${d.name}`}
-            def={d}
-            state={lists.states.get(d.name) ?? { kind: 'loading' }}
-            list={d.kind === 'custom' ? customList(d) : lists.lists.get(d.name)}
-            labelOf={labelOf}
-            onCommit={(encoded) => state.setVarValues(d.name, encoded)}
-            onRetry={() => {
-              lists.retry(d.name);
-            }}
-          />
-        ))}
+        .map((d) =>
+          d.kind === 'text' ? (
+            <TextVariable
+              key={`def-${d.name}`}
+              def={d}
+              onCommit={(encoded) => state.setVarValues(d.name, encoded)}
+            />
+          ) : (
+            <VariablePicker
+              key={`def-${d.name}`}
+              def={d}
+              state={lists.states.get(d.name) ?? { kind: 'loading' }}
+              list={d.kind === 'custom' ? customList(d) : lists.lists.get(d.name)}
+              labelOf={labelOf}
+              onCommit={(encoded) => state.setVarValues(d.name, encoded)}
+              onRetry={() => {
+                lists.retry(d.name);
+              }}
+            />
+          ),
+        )}
       {variables.map((name) => {
         const current = vars.get(name)?.[0];
         const shown = current ?? t('filters.notSet');

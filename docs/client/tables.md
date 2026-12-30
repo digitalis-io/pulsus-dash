@@ -70,7 +70,7 @@ none.
 - `withFormats(model, vis, sources)` gives each column its `header` and its `format`
   (`{unit, decimals, noValue, date}`) from `vis.unit` and `vis.fields`. Only `fields` change: the rows, the
   ids and so the stored columns, sort, filters and links stay. A name that comes out empty leaves the built-in one.
-  With [value mappings](fields.md#value-mappings-v43) `states` change too, and `looks` and `texts` come.
+  With [thresholds of a column's own](fields.md#thresholds-of-a-fields-own-and-in-percent-v44) or [value mappings](fields.md#value-mappings-v43) `states` change too, and with the latter `looks` and `texts` come.
 
 A unit is per second when **the column's own query** was rated (T22-017). The one `Value` column of several
 queries' rows is per second when any of them was. `displayText` writes the cell: `formatField` for a number, a
@@ -86,7 +86,7 @@ first answer, keyed by what shapes the rows. A new name or format builds no rows
 **Value mappings (v43, #423).** `mapCells` (`columns.ts`) asks the mappings once for each number and once for each distinct text of a column
 (`vis/table/textMappings.ts`, whose patterns run in the linear VM), however many rows have it; a time column has none. The model then has the
 resulting `states`, `looks` (whose state or colour is a mapping's) and `texts` (of a string column, by dictionary code), and its coverage the worst of
-those states. The result is kept for a model while the mappings are the same, so a new name sends the worker nothing. In `cellContent` an `auto`
+those states. The result is kept for a model while the mappings and the columns' own thresholds are the same, so a new name sends the worker nothing. In `cellContent` an `auto`
 cell shows a mapped state as `colorText` does, and a mapped series colour (`colourIndex`) as a swatch before its text, as a `state` cell does whose state gave way to it; one that is only over a threshold stays plain. `Needs
 thresholds` goes when the column's mappings give what its type shows: a state for `state`, any colour for the coloured types. `tableRowTarget` gives the Inspector the row's
 worst state (`rowWorst`) and, beside a mapped text, the number.

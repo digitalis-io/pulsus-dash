@@ -472,3 +472,67 @@ describe('unit:board-newer-values: a variable of an unknown kind', () => {
     expect(block('up').newer).toBeNull();
   });
 });
+
+// unit:text-variable (#888; SRF-017): a text variable has its value at once, from the address, else its default.
+describe('unit:text-variable states', () => {
+  const Q: BoardVariable = { name: 'q', label: 'Search', kind: 'text' };
+  const at = (raw: readonly string[] | undefined, more: Partial<BoardVariable> = {}) =>
+    one({ ...Q, ...more }, raw, undefined);
+
+  it('plain: the text as a value, the empty one too', () => {
+    expect(at(undefined)).toEqual({
+      kind: 'ready',
+      value: { values: [''] },
+      display: '',
+      selection: { values: [''] },
+      text: 'plain',
+    });
+    expect(valueOf(at(['a.b']))).toEqual({ values: ['a.b'] });
+    expect(valueOf(at(['$$x']))).toEqual({ values: ['$x'] });
+    expect(valueOf(at(['$$__all']))).toEqual({ values: ['$__all'] });
+    expect(valueOf(at(['a\nb\u0000']))).toEqual({ values: ['ab'] });
+  });
+
+  it('the address over the default, its empty text too', () => {
+    const d = { default: ['$$err'] };
+    expect(valueOf(at(undefined, d))).toEqual({ values: ['$err'] });
+    expect(valueOf(at([''], d))).toEqual({ values: [''] });
+    // All is no text: the default applies.
+    expect(valueOf(at(['$__all'], d))).toEqual({ values: ['$err'] });
+  });
+
+  it('a pattern is one group', () => {
+    const p = { pattern: true };
+    expect(at(['a|b'], p)).toEqual({
+      kind: 'ready',
+      value: { all: '(?:a|b)' },
+      display: 'a|b',
+      selection: { values: ['a|b'] },
+      text: 'pattern',
+    });
+    expect(valueOf(at(undefined, p))).toEqual({ all: '(?:)' });
+  });
+
+  it('a text that would leave its group is not sent, and the panel says why', () => {
+    const states = resolveVariables(
+      [
+        { ...Q, pattern: true },
+        { ...NODE, name: 'pod', query: { lang: 'promql', text: 'label_values(up{a=~"$q"}, pod)' } },
+      ],
+      new Map([['q', ['a)|(b']]]),
+      new Map([['pod', ready(['x'])]]),
+    );
+    expect(states.get('q')).toEqual({
+      kind: 'failed',
+      error: null,
+      pattern: 'unopened',
+      selection: { values: ['a)|(b'] },
+    });
+    const labels = new Map([['q', 'Search']]);
+    for (const text of ['x{a=~"$q"}', 'x{pod=~"$pod"}'])
+      expect(variableBlock(text, new Map(), states, labels)).toMatchObject({
+        badPattern: 'Search',
+        missing: [],
+      });
+  });
+});

@@ -398,6 +398,21 @@ export function schemePieces(
 }
 
 /**
+ * The clip of what is stroked in band `b`: its rows, either side of the plot. The first and the last band
+ * run past the plot, so that a line at the edge of its axis keeps its whole width (#883).
+ */
+export function bandRect(
+  ctx: Ctx2D,
+  plot: PlotRect,
+  b: { readonly y0: number; readonly y1: number },
+): void {
+  const bottom = plot.y + plot.height;
+  const y0 = b.y0 <= plot.y ? Math.min(b.y0, plot.y - plot.height) : b.y0;
+  const y1 = b.y1 >= bottom ? Math.max(b.y1, bottom + plot.height) : b.y1;
+  ctx.rect(plot.x - plot.width, y0, 3 * plot.width, y1 - y0);
+}
+
+/**
  * Strokes a series once per `scheme` band (T27-003), clipped to the band's rows and in its state
  * colour (the series colour where no step is crossed), so a breach changes colour exactly at its
  * threshold row. Without bands, one stroke in the series colour.
@@ -417,7 +432,7 @@ export function strokeBanded(
   for (const b of bands) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(plot.x - plot.width, b.y0, 3 * plot.width, b.y1 - b.y0);
+    bandRect(ctx, plot, b);
     ctx.clip();
     stroke(b.state === null ? colour : state[b.state]);
     ctx.restore();

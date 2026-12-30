@@ -4,6 +4,7 @@
  * the e2e specs import it (#173 Part 3b).
  */
 
+import type { Mark } from '../../data/frames';
 import type { VisSpec } from '../api';
 
 /**
@@ -71,3 +72,10 @@ export function seriesColourIndex(s: {
   // key_hash mod 8: the low three bits of the last hex digit.
   return s.colourIndex ?? levelColourIndex(s.labels) ?? parseInt(s.key.at(-1) ?? '0', 16) & 7;
 }
+
+/**
+ * Whether the bar `m` of a bar gauge is in its value's colour on its scale (T28-004): not where a state is in force, nor
+ * where a value mapping gives it a colour.
+ */
+export const rampedBar = (m: Pick<Mark, 'byValue' | 'state' | 'mapped'>): boolean =>
+  m.byValue === true && m.state === null && m.mapped !== true;

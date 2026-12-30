@@ -72,6 +72,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   mappedInfinite: 'An infinite value has no colour here: {what}',
   fixedColour: 'Colours of its own are not kept',
   colourByValue: 'Colours by value are not kept ({mode})',
+  colourScale: 'Drawn with one colour scale, whatever its scheme in the source ({mode})',
   thresholdColours: 'A colour that stands for no state counts as healthy',
   thresholdDefault:
     'The file sets no thresholds. Some releases of the source then warn from 80 on; here nothing is coloured',

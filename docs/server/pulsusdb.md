@@ -1158,7 +1158,7 @@ and nothing after it. Errors are 400 `invalid` with one field:
 | out of range (`from` < 0, `to` past year 9999, `width_px` outside 1 to 10 000, `from ≥ to` on `/to`, `timeout_ms` outside 200 to 120 000, instant `step_ms` outside 1 000 to 86 400 000) | `/<field>` | `field.range` |
 | bytes that are not UTF-8: in the query, else in a variable | `/query` or `/vars` | `field.range` |
 | the query, `vars` and the macros | [query planning](#refusals) | |
-| range over 11 000 steps | `/from` | `range.too_long` |
+| range over 11 000 steps, of `step_ms` if it is given, else of 1 d; the message names the step | `/from` | `range.too_long` |
 | `tenant` missing or not a slug | `""` (message `tenant is required`) | `tenant.invalid` |
 
 The GET routes apply the same rows to their parameters (`limit` 1 to 10 000, `name` 1 to 256

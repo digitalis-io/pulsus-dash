@@ -7,8 +7,9 @@
  * A mark has a scale of its own when an override sets its min or max, or gives it a unit of another
  * dimension than the panel's. What the panel sets for its values (thresholds, target, min and max) is in
  * the panel's unit: it applies to a mark of that dimension, and to every mark on a panel without a unit
- * (`panelApplies`). The unit of the panel is compared at the rate of the mark's own query (T22-017), so a
- * query that is not rated changes nothing by itself.
+ * (`appliesTo`). The unit of the panel is compared at the rate of the mark's own query (T22-017), so a
+ * query that is not rated changes nothing by itself. Each mark is judged by the thresholds in force for its field
+ * (`stepsInForce`): with thresholds of its own alone it stays on the shared scale, or its length would lie.
  */
 import type { PanelVis } from '../api/types';
 import type { Labels, Mark, StatTile } from '../data/frames';
@@ -21,15 +22,20 @@ import {
   resolveFields,
   sourceOf,
   tileFieldInfos,
-  unitDimension,
   type FieldSources,
   type FieldsKind,
   type ResolvedField,
 } from './fields';
 import { mappingOf } from './mappings';
 import { lookOf } from './mappedLooks';
-import type { Thresholds } from './thresholds';
-import { panelUnits, rated, unitOf, type PanelUnit } from './units';
+import {
+  hasThresholds,
+  stateOf,
+  stepsInForce,
+  thresholdLines,
+  type Thresholds,
+} from './thresholds';
+import { appliesTo, panelUnits, unitDimension } from './units';
 
 /** The panel whose fields a plan resolves, and where each came from; absent: no settings. */
 export interface PlanFields {
@@ -39,6 +45,7 @@ export interface PlanFields {
 
 interface Markable {
   readonly colourIndex?: number;
+  readonly byValue?: true;
   readonly key: string;
   readonly labels: Labels;
   readonly name: string;
@@ -49,12 +56,15 @@ export interface MarkFields {
   readonly byKey: ReadonlyMap<string, ResolvedField>;
   /** The formats that differ from `unit` at three digits; undefined when none does. */
   readonly formats: FieldFormats | undefined;
+  /** The thresholds in force for the field of `key`, as values (T28-003); null: none. */
+  readonly steps: (key: string) => Thresholds | null;
   /** `m` under its display name and in its own colour (T28-004). */
   readonly shown: <M extends Markable>(m: M) => M;
 }
 
 /** `m` with the display name and the colour of `f`; `m` itself when neither differs. */
 export function shownAs<M extends Markable>(m: M, f: ResolvedField): M {
+  if (f.byValue === true) return { ...m, name: f.displayName, byValue: true };
   if (f.colour === undefined) return f.displayName === m.name ? m : { ...m, name: f.displayName };
   return { ...m, name: f.displayName, colourIndex: f.colour };
 }
@@ -125,25 +135,13 @@ export function markFields(
   return {
     kind,
     byKey,
+    steps: (key) => stepsInForce(vis, byKey.get(key), sourceOf(sources, key).rateApplied),
     formats: Object.keys(formats).length === 0 ? undefined : formats,
     shown: (m) => {
       const f = byKey.get(m.key);
       return f === undefined ? m : shownAs(m, f);
     },
   };
-}
-
-/** Whether a panel has a unit of its own: none, `none` and `count` are plain numbers. */
-const hasUnit = (panel: PanelUnit | undefined): panel is PanelUnit =>
-  panel !== undefined && unitDimension(unitOf(panel)) !== 'number';
-
-/**
- * Whether what a panel of unit `panel` sets for its values is about a value in `own`, of a query that was
- * rated (`rate`, T22-017) or not.
- */
-export function panelApplies(panel: PanelUnit | undefined, own: PanelUnit, rate = false): boolean {
-  const d = (u: PanelUnit): string => unitDimension(rate ? rated(unitOf(u)) : unitOf(u));
-  return !hasUnit(panel) || d(panel) === d(own);
 }
 
 /** What a scale is made of: the values on it and the limits, target and thresholds that apply. */
@@ -157,9 +155,10 @@ export interface ScaleInput {
 }
 
 /**
- * The marks on a scale of their own, by key; undefined when there is none. `panel` is what the panel
- * sets, `scaleOf` the kind's rule and `rangesOf` its bands. A mark is unjudged (`judged` false) only when
- * the panel has thresholds or a target and they do not apply to it.
+ * What the marks have of their own beside the shared scale, by key; undefined when there is none. `panel` is what the
+ * panel sets, `scaleOf` the kind's rule and `rangesOf` its bands. A mark with a unit or limits of its own is on a scale
+ * of its own; the others make the shared one, `shared`. A mark is unjudged (`judged` false) when thresholds are set for
+ * it and none is in force, or when the panel has only a target and it does not apply to it.
  */
 export function ownScales(
   marks: readonly { readonly key: string; readonly value: number }[],
@@ -168,44 +167,81 @@ export function ownScales(
   panel: Omit<ScaleInput, 'values' | 'unit'>,
   scaleOf: (i: ScaleInput) => ValueRange,
   rangesOf: (th: Thresholds | null, scale: ValueRange) => TileScales[string]['ranges'],
-): TileScales | undefined {
-  if (f === null || fields === undefined) return undefined;
+  sharedOf: (values: readonly number[]) => ValueRange,
+): { readonly shared: ValueRange; readonly scales: TileScales | undefined } {
+  const all = (xs: typeof marks): ValueRange => sharedOf(xs.map((m) => m.value));
+  if (f === null || fields === undefined) return { shared: all(marks), scales: undefined };
   const { vis, sources } = fields;
   const overrides = vis.fields?.overrides ?? [];
-  const judges = panel.target !== null || (panel.thresholds?.steps.length ?? 0) > 0;
   const out: Record<string, TileScales[string]> = {};
+  const together: (typeof marks)[number][] = [];
+  const later: (() => void)[] = [];
+  let shared: ValueRange = { min: 0, max: 0 };
   for (const m of marks) {
     const r = f.byKey.get(m.key);
-    if (r === undefined) continue;
-    const bounded = r.matchedBy.some((i) => {
-      const set = overrides[i]?.set;
-      return set?.min !== undefined || set?.max !== undefined;
-    });
+    const bounded =
+      r?.matchedBy.some((i) => {
+        const set = overrides[i]?.set;
+        return set?.min !== undefined || set?.max !== undefined;
+      }) === true;
     const rate = sourceOf(sources, m.key).rateApplied;
     const base = panelUnits(vis, 'gauge', rate).value;
-    const same = unitDimension(base) === unitDimension(r.unit);
-    if (!bounded && same) continue;
-    const applies = !hasUnit(vis.unit) || same;
-    const thresholds = applies ? panel.thresholds : null;
-    const scale = scaleOf({
-      values: [m.value],
-      unit: r.unit,
-      min: r.min ?? (applies ? panel.min : undefined),
-      max: r.max ?? (applies ? panel.max : undefined),
-      target: applies ? panel.target : null,
-      thresholds,
-    });
-    out[m.key] = { scale, ranges: rangesOf(thresholds, scale), judged: applies || !judges };
+    const same = r === undefined || unitDimension(base) === unitDimension(r.unit);
+    const apart = bounded || !same;
+    if (!apart) together.push(m);
+    if (r === undefined || (!apart && r.thresholds === undefined)) continue;
+    const applies = appliesTo(vis.unit, r.unit, rate);
+    const thresholds = f.steps(m.key);
+    const aimed = applies && panel.target !== null;
+    const asked = hasThresholds(vis, r);
+    const judged = asked ? thresholds !== null : panel.target === null || aimed;
+    // Its own, or the panel's percents of its own limits; the panel's as values are the spec's. Where none is in
+    // force, none is drawn.
+    const steps =
+      !judged || JSON.stringify(thresholds) === JSON.stringify(panel.thresholds)
+        ? {}
+        : thresholds === null
+          ? { thresholds: [] }
+          : { thresholds: thresholdLines(thresholds, r.unit), direction: thresholds.direction };
+    const add = (): void => {
+      const scale = apart
+        ? scaleOf({
+            values: [m.value],
+            unit: r.unit,
+            min: r.min ?? (applies ? panel.min : undefined),
+            max: r.max ?? (applies ? panel.max : undefined),
+            target: applies ? panel.target : null,
+            thresholds,
+          })
+        : shared;
+      out[m.key] = {
+        scale,
+        ranges: rangesOf(thresholds, scale),
+        judged,
+        ...steps,
+        ...(panel.target === null || aimed ? {} : { noTarget: true }),
+        // Percents that are about it, not the panel's in another unit: those are of no concern to it, as values are.
+        ...(asked && !judged && (applies || r.thresholds !== undefined)
+          ? { noThresholds: true }
+          : {}),
+      };
+    };
+    later.push(add);
   }
-  return Object.keys(out).length === 0 ? undefined : out;
+  shared = all(together);
+  for (const add of later) add();
+  return { shared, scales: Object.keys(out).length === 0 ? undefined : out };
 }
 
-/** `marks` without the state of each one that the panel's thresholds do not judge. */
-export function judgedOnly<M extends { readonly key: string; readonly state: unknown }>(
+/** `marks`, each with the state that the thresholds in force for its field give its value. */
+export function judgedMarks<M extends Pick<Mark, 'key' | 'value' | 'state'>>(
   marks: readonly M[],
-  scales: TileScales | undefined,
+  f: Pick<MarkFields, 'steps'>,
 ): M[] {
-  return marks.map((m) => (scales?.[m.key]?.judged === false ? { ...m, state: null } : m));
+  return marks.map((m) => {
+    const state = stateOf(f.steps(m.key), m.value);
+    return state === m.state ? m : { ...m, state };
+  });
 }
 
 /** The drawn finite values outside the scale of each. */

@@ -54,8 +54,11 @@ import (
 // 41, the legend-table version, adds a legend table's placement and columns and the first sort of a
 // table or a list (#888, T22-019); 42, the field-colour version, adds the colour of its own of a series,
 // tile, bar or slice (#888, T28-004); 43, the field-mappings version, adds vis.fields' value mappings
-// (#423, T28-005). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 43 // adds vis.fields' mappings, the field-mappings version (T28-005)
+// (#423, T28-005); 44, the field-thresholds version, adds a field's own thresholds and thresholds in percent
+// (#422, T28-003); 45, the colour-by-value version, adds the colour by value of a bar gauge's bars, and a colour for all
+// of them (#422, T28-004); 46, the text version, adds the variable kind text and its pattern (#888, SRF-017). Each
+// version is a subset of the next.
+const BoardSchemaVersion int64 = 46 // adds the variable kind text and its pattern, the text version (SRF-017)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -73,7 +76,8 @@ type Board struct {
 }
 
 // Variable is a board variable (board spec v9, #289 §3.1): kind query (values from Query),
-// custom (Values) or constant (one value). Which optional keys a kind takes is validateVariables'.
+// custom (Values), constant (one value) or, from board spec v46, text (what the viewer types). Which
+// optional keys a kind takes is validateVariables'.
 // Default is in the address encoding: ["$__all"] is All, a literal starting with $ has one more.
 type Variable struct {
 	Name       string   `json:"name"`
@@ -90,6 +94,9 @@ type Variable struct {
 	Default []string `json:"default,omitempty"`
 	Sort    *string  `json:"sort,omitempty"`
 	Refresh *string  `json:"refresh,omitempty"`
+	// Pattern is whether the text of a text variable is a regular expression (board spec v46, the text
+	// version); absent, it is matched as it is written.
+	Pattern *bool `json:"pattern,omitempty"`
 }
 
 // TimeRange is the board's saved time range: relative (now, now/d, now-6h) or RFC 3339.
@@ -511,10 +518,12 @@ type Countdown struct {
 	After string `json:"after"`
 }
 
-// Thresholds are a panel's absolute threshold steps (1 to 8, distinct values); Direction is above
-// (worse when the value is at or above a step) or below.
+// Thresholds are a panel's threshold steps (1 to 8, distinct values), or those of one of its fields; Direction
+// is above (worse when the value is at or above a step) or below. The steps are values, or with Mode percent
+// (board spec v44, the field-thresholds version, #422) percents, 0 to 100, of a field's own limits (T28-003).
 type Thresholds struct {
 	Direction string          `json:"direction"`
+	Mode      *string         `json:"mode,omitempty"`
 	Steps     []ThresholdStep `json:"steps"`
 }
 

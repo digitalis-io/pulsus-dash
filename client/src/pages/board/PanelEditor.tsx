@@ -33,7 +33,7 @@ import {
 import type { DataPanelSpec, DataVisKind, FieldError, QueryLang } from '../../api/types';
 import type { PanelPatch } from '../../boards/editorState';
 import { implicitNulls as implicitNullsOf, panelView } from '../../boards/panelRun';
-import { FIELD_KINDS } from '../../boards/fields';
+import { FIELD_KINDS, PERCENT_KINDS } from '../../boards/fields';
 import { tableData } from '../../boards/tableData';
 import {
   fieldMessage,
@@ -103,6 +103,7 @@ import { TableOptionsField } from './TableOptionsField';
 import { useColumnFormat } from './useColumnFormat';
 import { PanelQueriesField, type PanelQueriesFieldProps } from './PanelQueriesField';
 import { SplitHandle, useEditorSplits } from './EditorSplit';
+import { percentOf, stepsInForce } from '../../vis/thresholds';
 import { ThresholdsField } from './ThresholdsField';
 import { LegendField } from './LegendField';
 import { LegendFormatField } from './LegendFormatField';
@@ -550,6 +551,7 @@ const VisExtras = memo(function VisExtras({
             errorAt={(suffix) => errorAt(`/vis/thresholds${suffix}`)}
             unit={unit}
             readOnly={readOnly}
+            {...(PERCENT_KINDS.includes(vis.kind) ? { percent: percentOf(vis) } : {})}
           />
         </div>
       )}
@@ -600,7 +602,7 @@ const VisExtras = memo(function VisExtras({
             refs={refs}
             columns={columns}
             onFormat={onColumnCard}
-            thresholds={(vis.thresholds?.steps.length ?? 0) > 0}
+            thresholds={(stepsInForce(vis)?.steps.length ?? 0) > 0}
             errorAt={(key) => errorAt(`/vis/options/${key}`)}
             readOnly={readOnly}
             onChange={(options) => {
@@ -933,7 +935,7 @@ export function PanelEditor({
   const primaryLang: QueryLang = primaryQuery(panel).lang;
   // A LogQL answer (plan #67 §3.5): a stream answer draws log lines, a metric answer a line.
   const streamPhase = run.stream?.state?.phase ?? null;
-  const steps = (panel.vis.thresholds?.steps.length ?? 0) > 0;
+  const steps = (stepsInForce(panel.vis)?.steps.length ?? 0) > 0;
   const hasTarget = panel.vis.options?.target !== undefined;
   const autoLabel = useMemo(() => {
     if (streamPhase === 'streams') return t('explore.vis.auto', { vis: t('editor.vis.logs') });

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2026-12-28 |
+| **Version** | 1.25-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -78,7 +78,7 @@ This document fixes:
 | [IA-015](../product/02-information-architecture.md#ia-015--rooms-are-conventional-accessible-dom) | §4.3, §4.4, §4.5, T08-007 | `a11y:axe-rooms` (Playwright + axe-core: 0 serious/critical in every room) and `e2e:keyboard-only-rooms` (every control reachable and operable by keyboard) |
 | [IA-016](../product/02-information-architecture.md#ia-016--application-layout) | §4.3 (application layout) | `e2e:app-layout`: at 1440×900 the sidebar, the page header with the title left and the time range picker, refresh control and user menu right, and no other persistent chrome |
 | [IA-020](../product/02-information-architecture.md#ia-020--time-range-in-the-page-header) | §4.3 (time range picker and refresh control) | `e2e:time-range-header` |
-| [VL-017](../product/08-visual-language.md#vl-017--application-layout-dimensions) | §4.3, §4.7 (layout tokens) | `e2e:app-layout` (sidebar 212/56 px, header 56 px, padding 24 px, panel gap 16 px); `e2e:chrome-layout` (Ribbon 40 px and translucent in Space scenes, from M-UI3) |
+| [VL-017](../product/08-visual-language.md#vl-017--application-layout-dimensions) | §4.3, §4.7 (layout tokens) | `e2e:app-layout` (sidebar 212/56 px, header 56 px, padding 24 px, panel gap 16 px); `e2e:phone-shell` (below 480 px); `e2e:chrome-layout` (Ribbon 40 px and translucent in Space scenes, from M-UI3) |
 | [SRF-001](../product/04-surfaces.md#srf-001--every-surface-uses-the-application-layout) | §4.3 (layout always mounted; Wall exception) | `e2e:chrome-every-surface`: each surface of Table 4-1 available at the build shows the sidebar and page header (time range picker on time-dependent surfaces; Ribbon on Atlas and Lens); Wall mode shows none |
 | [IA-021](../product/02-information-architecture.md#ia-021--left-navigation-sidebar) | §4.3 (sidebar), §4.8 (`g` chords), §4.4.3 | `e2e:rooms-reachable`: the sidebar lists the build's destinations for the role and marks the current page; collapse persists; each destination opens from the sidebar, ⌘K and its `g` chord; `e2e:board-prefs`: Starred and Recent of one user appear in a fresh browser context, another tab hears a change at once and another context on its next visibility; `e2e:board-tree`, `e2e:board-tree-selection`, `e2e:board-tree-layout` |
 | [IA-002](../product/02-information-architecture.md#ia-002--context-is-the-one-state-every-view-reads) | §4.2 (`AppState.context`) | `unit:reducer-context`: every Context member change emits `ContextChanged` to all subscribed slices |
@@ -270,6 +270,9 @@ pub enum Route {
 - The **sidebar** lists the destinations that exist at the build and that the user's role may open
   (Boards; Query → PromQL, Logs; Alerts and Investigations when they exist; Admin for
   administrators) and marks the current route. Its collapsed state is a user preference (`Prefs`).
+  Below 480 px it is a sheet (VL-017): the page header's button opens a modal dialog "Menu" with the same
+  sidebar, always whole, without its collapse and width controls; it reads and writes neither. A sidebar that was beside the page stays
+  mounted, hidden, when the window gets narrow, so a dialog opened from it is kept.
   Starred and Recent come from `/api/dash/v1/me/starred-boards` and `/me/recent-boards` (five), per
   user; each view is sent with the client's navigation time. Recent follows navigation order within
   one app instance (stamps are monotonic per app); across browsers or app instances the order is
@@ -1002,3 +1005,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.22-rc | 2026-12-26 | #877 part 1b: §4.3 Boards in the sidebar is a tree of folders and boards; the sidebar is 212 px, as VL-017 |
 | 1.23-rc | 2026-12-26 | #879 part B: §4.3 the areas Shared and Personal in the sidebar's tree |
 | 1.24-rc | 2026-12-28 | #877 part 2: §4.3 dragging in the sidebar's tree, and its filter |
+| 1.25-rc | 2026-12-29 | #883: §4.3 the sidebar on a phone; Satisfies VL-017 adds `e2e:phone-shell` |

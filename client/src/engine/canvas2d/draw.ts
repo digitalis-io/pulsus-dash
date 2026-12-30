@@ -70,6 +70,7 @@ import {
   LABEL_HEIGHT,
   laneBandOf,
   layoutPlot,
+  MIN_PLOT_WIDTH,
   SPARK_MIN_H,
   STAT_FONT,
   STAT_HEAD,
@@ -362,6 +363,22 @@ export function holdLabels(
   return l.some((x) => x.chip) ? null : l.map((x) => x.text);
 }
 
+const noBand = (n: number): { texts: HeldLabel[]; width: number } => ({
+  texts: Array.from({ length: n }, () => ({ text: '', chip: false })),
+  width: 0,
+});
+
+/** `plain` with the band it needs (at least the minimum), or neither where no plot is left beside it. */
+function measuredTexts(
+  i: LayerInput,
+  plain: readonly string[],
+): { texts: HeldLabel[]; width: number; held: boolean } {
+  const width = Math.max(labelWidth(i.ctx, plain), i.minBand);
+  if (layoutPlot(i.spec.kind, i.cssW, i.cssH, width).width < MIN_PLOT_WIDTH)
+    return { ...noBand(plain.length), held: false };
+  return { texts: plain.map((text) => ({ text, chip: false })), width, held: false };
+}
+
 /** The tick labels and the band they need: held (`i.band`) or measured (at least the minimum). */
 function axisTexts(
   i: LayerInput,
@@ -370,14 +387,15 @@ function axisTexts(
   extra: readonly string[] = [],
 ): { texts: HeldLabel[]; width: number; held: boolean } {
   if (i.band !== null) {
+    // Held without a band (a chart too small for one): no labels, nor chips.
+    if (i.band <= 0) return { ...noBand(ticks.length + extra.length), held: true };
     const room = layoutPlot(i.spec.kind, i.cssW, i.cssH, i.band, bandOf(i)).width;
     const texts = heldLabels(i.ctx, ticks, unit, i.band, room);
     for (const e of extra) texts.push({ text: e, chip: false });
     return { texts, width: i.band, held: true };
   }
   const plain = [...ticks.map((t) => formatValue(t, unit)), ...extra];
-  const width = Math.max(labelWidth(i.ctx, plain), i.minBand);
-  return { texts: plain.map((text) => ({ text, chip: false })), width, held: false };
+  return measuredTexts(i, plain);
 }
 
 /**
@@ -555,9 +573,7 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
     leftTexts: (ticks, decimals) => {
       // A held band's texts are today's compact ones (the engine's `held_labels`).
       if (decimals === null || i.band !== null) return axisTexts(i, ticks, unit);
-      const plain = tickTexts(ticks, unit, decimals);
-      const width = Math.max(labelWidth(i.ctx, plain), i.minBand);
-      return { texts: plain.map((text) => ({ text, chip: false })), width, held: false };
+      return measuredTexts(i, tickTexts(ticks, unit, decimals));
     },
   };
   const ax = lineAxes(input, st);

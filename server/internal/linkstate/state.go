@@ -42,8 +42,7 @@ type Board struct {
 	Version int64
 	TooNew  bool
 	panels  map[string]spec.Panel
-	vars    []string
-	listed  []string
+	vars    []core.LinkBoardVar
 }
 
 // View decodes a link board: a live board's spec at its schema version (spec.ErrSchemaTooNew sets
@@ -71,10 +70,15 @@ func View(lb store.LinkBoard) (Board, error) {
 		}
 	}
 	for _, v := range sp.Variables {
-		b.vars = append(b.vars, v.Name)
-		if v.AllMode != nil {
-			b.listed = append(b.listed, v.Name)
+		x := core.LinkBoardVar{Name: v.Name, Typed: v.Kind == "text" && v.Pattern != nil && *v.Pattern}
+		if v.IncludeAll != nil && *v.IncludeAll && v.AllMode == nil {
+			all := defaultAll
+			if v.AllValue != nil {
+				all = *v.AllValue
+			}
+			x.All = &all
 		}
+		b.vars = append(b.vars, x)
 	}
 	return b, nil
 }
@@ -94,12 +98,26 @@ func (b Board) Panel(id string) (spec.Panel, bool) {
 	return p, ok
 }
 
-// Variables are the names of a live board's variables.
-func (b Board) Variables() []string { return b.vars }
+// Variables are a live board's variables, with the pattern that the All of each sends.
+func (b Board) Variables() []core.LinkBoardVar { return b.vars }
 
-// ListedVariables are the names of a live board's variables whose All is the values they list (allMode,
-// board spec v38), not a pattern.
-func (b Board) ListedVariables() []string { return b.listed }
+// The All of a variable without a pattern of its own, and that of a listed All as a rule stores it (ALR-098):
+// each is every value of a label.
+const (
+	defaultAll = ".*"
+	everyValue = ".+"
+)
+
+// Sends reports whether a live board's variable name can still send pattern, which a rule has for it: its All
+// is that pattern, or it is a pattern that people type, of which the rule has one. Every value is an All.
+func (b Board) Sends(name, pattern string) bool {
+	for _, v := range b.vars {
+		if v.Name == name {
+			return (v.All != nil && *v.All == pattern) || (v.Typed && pattern != defaultAll && pattern != everyValue)
+		}
+	}
+	return false
+}
 
 // Result is a link's state (Table 4.17a): Drift for drifted, Reason for unlinked, and PanelHash,
 // the raw SHA-256 of the panel side, for inSync and drifted.

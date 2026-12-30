@@ -5,6 +5,7 @@
  */
 import type { GridPos, PanelSpec } from '../api/types';
 import { size } from '../styles/tokens';
+import { isWidgetKind } from '../widgets/spec';
 
 export const COLS = size['board-cols'];
 export const ROW = size['board-row'];
@@ -26,6 +27,32 @@ export function rowsPx(n: number): number {
 export function gridHeightCss(panels: readonly { grid: GridPos }[]): string {
   const rows = panels.reduce((m, p) => Math.max(m, p.grid.y + p.grid.h), 0);
   return rows === 0 ? '' : `${String(rowsPx(rows))}px`;
+}
+
+/** `(y, x)` order. */
+export function readingOrder(panels: readonly PanelSpec[]): PanelSpec[] {
+  return [...panels].sort((a, b) => a.grid.y - b.grid.y || a.grid.x - b.grid.x);
+}
+
+/** A phone's least rows for a chart or a table, whose stored height goes with a width of its own. */
+const PHONE_MIN_H = 5;
+/** And the most of any panel: about two thirds of a phone's height. */
+const PHONE_MAX_H = 11;
+
+/**
+ * The panels as a phone shows them (VL-017, #883): one a row, over the whole width, in reading order,
+ * without gaps. A panel keeps its height within what suits a phone; a stat, a text or another widget
+ * may be lower. For showing alone: what is stored and edited is `panels`.
+ */
+export function phoneLayout(panels: readonly PanelSpec[]): PanelSpec[] {
+  let y = 0;
+  return readingOrder(panels).map((p) => {
+    const low = p.vis.kind === 'stat' || isWidgetKind(p.vis.kind);
+    const h = Math.min(Math.max(p.grid.h, low ? 1 : PHONE_MIN_H), PHONE_MAX_H);
+    const grid = { x: 0, y, w: COLS, h };
+    y += h;
+    return { ...p, grid };
+  });
 }
 
 export type LayoutOp =

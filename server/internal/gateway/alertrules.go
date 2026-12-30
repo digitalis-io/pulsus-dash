@@ -243,6 +243,7 @@ type (
 		LastEvalAt     *int64            `json:"lastEvalAt,omitempty"`
 		LastEvalStatus *string           `json:"lastEvalStatus,omitempty"`
 		ManagedBy      string            `json:"managedBy,omitempty"`
+		ETag           string            `json:"etag"`
 	}
 	ruleListJSON struct {
 		Items      []ruleListItemJSON `json:"items"`
@@ -290,6 +291,11 @@ type (
 		BoardVersion int64  `json:"boardVersion"`
 		QueryHash    string `json:"queryHash"`
 	}
+	linkBoardVarJSON struct {
+		Name  string  `json:"name"`
+		All   *string `json:"all,omitempty"`
+		Typed bool    `json:"typed,omitempty"`
+	}
 	// linkDriftJSON is AlertRuleLinkDrift (#579, T16 §5.3).
 	linkDriftJSON struct {
 		Link         ruleLinkStatusJSON `json:"link"`
@@ -297,7 +303,7 @@ type (
 		Source       linkSourceJSON     `json:"source"`
 		RuleHash     string             `json:"ruleHash"`
 		PanelHash    *string            `json:"panelHash,omitempty"`
-		ListedVars   []string           `json:"listedVars,omitempty"`
+		BoardVars    []linkBoardVarJSON `json:"boardVars,omitempty"`
 		Refs         []linkDriftRefJSON `json:"refs"`
 	}
 )
@@ -314,7 +320,8 @@ func toRuleListItemJSON(s core.RuleListItem) ruleListItemJSON {
 			Unlinked: s.LinkSummary.Unlinked, Reason: s.LinkSummary.Reason},
 		Counts: ruleCountsJSON{Pending: c[core.StatePending], Firing: c[core.StateFiring], Resolved: c[core.StateResolved],
 			NoData: c[core.StateNoData], Error: c[core.StateError], Paused: c[core.StatePaused]},
-		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus), ManagedBy: s.ManagedBy}
+		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus), ManagedBy: s.ManagedBy,
+		ETag: strconv.FormatInt(s.ETag, 10)}
 }
 
 func toLinkStatusJSON(l core.RuleLinkStatus) ruleLinkStatusJSON {

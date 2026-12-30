@@ -23,6 +23,7 @@ const PageBudget = 4 << 20
 type (
 	instanceJSON struct {
 		Rule             string            `json:"rule"`
+		RuleTitle        string            `json:"ruleTitle"`
 		Instance         string            `json:"instance"`
 		IsPlaceholder    bool              `json:"isPlaceholder"`
 		State            string            `json:"state"`
@@ -154,7 +155,7 @@ func notificationImage(n core.AlertNotification) notificationJSON {
 
 // EncodeInstance is an instance's JSON (AlertInstance, with lastNotification when set).
 func EncodeInstance(i core.AlertInstance) ([]byte, error) {
-	out := instanceJSON{Rule: i.Rule, Instance: i.Instance, IsPlaceholder: i.IsPlaceholder, State: i.State, Since: i.Since.UnixMilli(),
+	out := instanceJSON{Rule: i.Rule, RuleTitle: i.RuleTitle, Instance: i.Instance, IsPlaceholder: i.IsPlaceholder, State: i.State, Since: i.Since.UnixMilli(),
 		ActiveAt: msPtr(i.ActiveAt), FiredAt: msPtr(i.FiredAt), ResolvedAt: msPtr(i.ResolvedAt), LastEvalAt: msPtr(i.LastEvalAt),
 		Value: numText(i.Value), Flags: i.Flags, DataStatus: i.DataStatus, Severity: i.Severity, EntityID: i.EntityID, AckedBy: i.AckedBy,
 		AckedByName: i.AckedByName, AckedAt: msPtr(i.AckedAt), Labels: i.Labels, Annotations: i.Annotations}

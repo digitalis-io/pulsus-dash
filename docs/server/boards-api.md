@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v43
+## Board spec v45
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 43. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 46. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -81,7 +81,10 @@ variables](#board-variables-v9)); version 39, the tile-fields version (#565), ad
 description version (#888), adds a panel's optional `description` ([below](#descriptions-v40)); version 41, the legend-table version (#888), adds a
 legend table's `placement` and `columns` and the `sort` of a table or a list ([legend tables](#legend-tables-v41)); version 42, the
 field-colour version (#888), adds a `colour` to the field configuration of a line, stat, bar gauge, bar chart and pie ([colours](#a-colour-of-its-own-v42)); version 43, the
-field-mappings version (#423), adds value `mappings` to the field configuration of every kind that takes one ([value mappings](#value-mappings-v43)).
+field-mappings version (#423), adds value `mappings` to the field configuration of every kind that takes one ([value mappings](#value-mappings-v43)); version 44, the field-thresholds
+version (#422), adds a field's own `thresholds`, and thresholds in percent ([thresholds of a field's own](#thresholds-of-a-fields-own-and-in-percent-v44)); version 45, the colour-by-value
+version (#422), adds the `colour` by value of a bar gauge, and a `colour` for all of its bars ([colours](#a-colour-of-its-own-v42)); version 46, the text version (#888),
+adds the variable kind `text` and its `pattern` ([board variables](#board-variables-v9)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -333,7 +336,7 @@ error (`board.json.unknownKey`, `board.json.required`, `board.json.type`) as any
 `vis.legendFormat` is a text template that names each series the panel shows (T22-018): every
 `{{label}}` is replaced by that series' value of `label`, and by nothing when the series has no
 such label. The server stores the text as it is and checks only its length; the rendering is the
-client's ([legend names](../client/boards.md#legend-names-204)).
+client's, which shows the series' labels instead of an empty name ([legend names](../client/boards.md#legend-names-204)).
 
 ```json
 { "kind": "line", "legendFormat": "{{instance}} select" }
@@ -532,7 +535,7 @@ checked here by `portableRegexIssue`: the rules, then Go's `regexp.Compile("^(?:
 | `axisPlacement` unlisted | the member | `board.fields.axisPlacement.invalid` |
 | `axisPlacement`, `defaults.min` or `defaults.max` on a stat | the member | `board.json.unknownKey` |
 | `set.unit` | `…/set/unit…` | the `vis.unit` keys |
-| a key of a later part (`links`, `hideFrom`, `thresholds`) | the key | `board.json.unknownKey` |
+| a key of a later part (`links`, `hideFrom`) | the key | `board.json.unknownKey` |
 
 The defaults are checked first, then the override count, then each override's matcher and its
 properties in member order. A kind change in the client keeps `fields` between these kinds
@@ -614,7 +617,8 @@ A field may have a `colour` (#888, T28-004): one of the eight series colours, in
 
 | Kind | In `defaults` | In an override's `set` | Tokens |
 |---|---|---|---|
-| `line`, `bargauge`, `barchart`, `pie` | no | yes | `series-1` to `series-8` |
+| `line`, `barchart`, `pie` | no | yes | `series-1` to `series-8` |
+| `bargauge` | yes, for every bar (v45) | yes | `series-1` to `series-8`; or by value |
 | `stat` | yes, for every tile | yes | `series-1`, `series-3`, `series-4`, `series-5`, `series-7`: the others read as a warning on a tile |
 | `gauge`, `bullet`, `table` | no | no | their colour is a state |
 
@@ -624,14 +628,24 @@ A field may have a `colour` (#888, T28-004): one of the eight series colours, in
     "set": { "colour": { "mode": "fixed", "token": "series-6" } } } ] } }
 ```
 
-`fixed` is the only mode, and it needs a `token`. A later mode may do without one: such a colour is refused for its `mode` alone, by which a client
+The mode `fixed` needs a `token`. Where a mode isn't one of the kind's, the colour is refused for its `mode` alone, by which a client
 knows a newer board. There is no hex value and no state colour: a token has a value for each
 theme, and a line in the colour of a failure would read as one (VL-002, VL-003). A state always wins over the colour, `ok` included.
+
+**By value (v45).** On a `bargauge` the mode may be `value`, without a `token` (#422, T30-002): each bar has the colour of its value on its scale, from the one value ramp that a
+line coloured by value has, and with the mode `lcd` each segment that of its place. There is one ramp, so there is no name of a scheme.
+
+```json
+{ "kind": "bargauge", "options": { "min": 0, "max": 100 }, "fields": {
+  "defaults": { "colour": { "mode": "value" } },
+  "overrides": [ { "match": { "by": "name", "name": "spool" }, "set": { "colour": { "mode": "fixed", "token": "series-6" } } } ] } }
+```
 
 | Condition | Pointer | `message_key` |
 |---|---|---|
 | a `colour` where the kind has none | `…/defaults/colour`, `…/set/colour` | `board.json.unknownKey` |
-| another `mode` | `…/colour/mode` | `board.fields.colour.invalid` |
+| another `mode`; `value` on another kind than a `bargauge` | `…/colour/mode` | `board.fields.colour.invalid` |
+| a `token` beside `value` | `…/colour/token` | `board.json.unknownKey` |
 | `fixed` without a `token` | `…/colour/token` | `board.json.required` |
 | a `token` that the kind doesn't take | `…/colour/token` | `board.fields.colour.invalid` |
 
@@ -676,6 +690,33 @@ the colour is kept, not refused, so that a change of kind keeps the list.
 
 Of each mapping the first fault is reported. A state timeline has [mappings of its own](#state-timeline-statetimeline-v18) in its `options`, with other members.
 An [alert](../user/alerting.md) has none of it: its rule compares the number, and its message has it.
+
+#### Thresholds of a field's own, and in percent (v44)
+
+An override's `set` may have `thresholds` (#422, VIZ-140, T28-003), with the members and rules of the panel's `vis.thresholds`, on a `stat`, `gauge`, `bullet`, `bargauge` and `table`. They judge its fields in place of
+the panel's, whole, and are in the field's own unit. There are none in `defaults`: those of all fields are the panel's.
+
+Thresholds may have a `mode`, `"percent"`, on a `stat`, `gauge`, `bullet` and `bargauge`, the panel's and a field's own. A step's value is then a percent, 0 to 100, of a field's range: its own `min` and `max`, else
+the panel's `options.min` and `options.max`, else the unit's (0 to 100 for `percent`, 0 to 1 for `percentUnit`). Where one of the two isn't known, or min isn't below max, nothing is judged. Without a `mode` the steps are values.
+
+```json
+{ "kind": "gauge", "unit": { "id": "bytes" }, "options": { "min": 0, "max": 500 },
+  "thresholds": { "direction": "above", "mode": "percent", "steps": [ { "value": 80, "state": "failing", "label": "" } ] },
+  "fields": { "overrides": [
+    { "match": { "by": "name", "name": "archive" }, "set": { "max": 1000 } },
+    { "match": { "by": "name", "name": "spool" },
+      "set": { "thresholds": { "direction": "above", "steps": [ { "value": 10, "state": "failing", "label": "" } ] } } } ] } }
+```
+
+Here `archive` is failing from 800 bytes on, `spool` from 10, and every other field from 400.
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `thresholds` in `defaults`, or in a `set` of another kind | the member | `board.json.unknownKey` |
+| `mode` on another kind, a table's column too | `…/thresholds/mode` | `board.json.unknownKey` |
+| `mode` other than `percent` | `…/thresholds/mode` | `board.thresholds.mode.invalid` |
+| a step in percent under 0 or over 100 | `…/thresholds/steps/<k>/value` | `board.thresholds.value.invalid` |
+| the rest | under `…/set/thresholds` | the keys of [`vis.thresholds`](#validation) |
 
 #### Descriptions (v40)
 
@@ -1110,16 +1151,17 @@ URL (`var-<name>`, repeated for several values) and are resolved by the client
 |---|---|---|
 | `name` | string, required | `^[A-Za-z_][A-Za-z0-9_]{0,63}$`, not starting with `__` (the macros), unique on the board |
 | `label` | string, required | at most 100 code points; `""` shows the name |
-| `kind` | `query`, `custom` or `constant`, required | where the values come from |
+| `kind` | `query`, `custom`, `constant` or (v46, #888) `text`, required | where the values come from. `text`: what the viewer types; of the keys below it takes `default` and `pattern` alone |
 | `query` | `Query` | `query` only: `{lang, text}`, `text` `label_values(label)` or `label_values(selector, label)`, at most 4 096 bytes; it may reference only the variables defined before this one |
 | `values` | array of 1 to 200 distinct strings of 1 to 200 code points | `custom`: the values; `constant`: exactly one |
 | `multi` | boolean | more than one value may be picked |
 | `includeAll` | boolean | All may be picked |
 | `allValue` | string, 1 to 4 096 bytes | All's regex; absent: `.*`. Only with `includeAll: true` |
 | `allMode` | `listed` | All is the values that the variable lists, not a pattern (v38, #888). Absent: the pattern. Only with `includeAll: true`, and not with `allValue`. [What a panel then sends](../client/boards.md#all-as-the-listed-values-888) is the client's |
-| `default` | array of 1 to 200 strings of 1 to 200 code points | the values used without a `var-` in the URL, written as the URL writes them: `["$__all"]` is All, and a literal that starts with `$` has one more `$` |
+| `default` | array of 1 to 200 strings of 1 to 200 code points | the values used without a `var-` in the URL, written as the URL writes them: `["$__all"]` is All, and a literal that starts with `$` has one more `$`. `text`: one text of 1 to 200 code points, counted without that `$`; absent: the empty text |
 | `sort` | `none`, `alphaAsc`, `alphaDesc`, `numAsc` or `numDesc` | the list order |
 | `refresh` | `load` or `timeChange` | `query` only: fetch the list once per board open, or again for every new time range |
+| `pattern` | boolean | `text` only (v46): the text is a regular expression. Absent or `false`: it is matched as it is written. [What is sent for either](../client/boards.md#text-variables-888) is the client's |
 
 ```json
 { "name": "node", "label": "Node", "kind": "query",
@@ -1128,9 +1170,10 @@ URL (`var-<name>`, repeated for several values) and are resolved by the client
 { "name": "env", "label": "Environment", "kind": "custom", "values": ["prod", "staging"],
   "multi": false, "includeAll": false, "sort": "none" }
 { "name": "dc", "label": "", "kind": "constant", "values": ["eu-west-1"] }
+{ "name": "q", "label": "Search", "kind": "text", "default": ["timeout"], "pattern": true }
 ```
 
-The fixture `api/fixtures/board-spec/v9-variables.json` holds these three. The rules (Go
+The fixture `api/fixtures/board-spec/v9-variables.json` holds the first three, `v46-text-variable.json` texts. The rules (Go
 `spec/variables.go`, mirrored by the client's `boards/variablesSpec.ts`), after the tags and before
 the panels, pointer `/variables/<i>/<key>`:
 
@@ -1144,13 +1187,14 @@ the panels, pointer `/variables/<i>/<key>`:
 | `query`: `query`, `multi`, `includeAll`, `sort` or `refresh` missing; `values` present | `/variables/<i>`; `…/values` | `board.variable.<key>.required`; `board.variable.values.forbidden` |
 | `custom`: `values`, `multi`, `includeAll` or `sort` missing; `query` or `refresh` present | `/variables/<i>`; `…/<key>` | `board.variable.<key>.required`; `board.variable.<key>.forbidden` |
 | `constant`: `values` missing; any other optional key present | `/variables/<i>`; `…/<key>` | `board.variable.values.required`; `board.variable.<key>.forbidden` |
+| `text`: any optional key but `default` and `pattern` present. `pattern` on another kind | `…/<key>` | `board.variable.<key>.forbidden` |
 | `allValue` without `includeAll: true`; or out of its bounds | `…/allValue` | `board.variable.allValue.forbidden`; `board.variable.allValue.invalid` |
 | `allMode` without `includeAll: true`; not `listed`; or beside an `allValue` | `…/allMode` | `board.variable.allMode.forbidden`; `board.variable.allMode.invalid`; `board.variable.allMode.conflict` |
 | `values` out of their bounds, with a duplicate, or (constant) not exactly one | `…/values` | `board.variable.values.invalid` |
 | `query.lang` not `promql` or `logql`, `query.text` over 4 096 bytes or not `label_values(…)` | `…/query` | `board.variable.query.invalid` |
 | `query.text` references its own name or a later variable (an earlier one, or a name the board does not define, whose value comes from the URL, is allowed) | `…/query` | `board.variable.query.order` |
 | `sort` or `refresh` not in its list | `…/sort`, `…/refresh` | `board.variable.<key>.invalid` |
-| `default` out of its bounds, with a duplicate (decoded), more than one entry without `multi`, `$__all` without `includeAll` or not on its own, or (custom) an entry (decoded) not in `values` | `…/default` | `board.variable.default.invalid` |
+| `default` out of its bounds, with a duplicate (decoded), more than one entry without `multi`, `$__all` without `includeAll` or not on its own, or (custom) an entry (decoded) not in `values`; (text) not exactly one, `$__all`, or empty or over 200 code points when decoded | `…/default` | `board.variable.default.invalid` |
 | a `multi` default whose decoded values, as a JSON array, are over 65 536 bytes | `…/default` | `board.variable.default.tooLarge` |
 
 A member other than these, a missing `name`, `label` or `kind`, or a value of the wrong JSON type
@@ -1284,8 +1328,8 @@ and on a log query, `v38-all-listed.json` with a custom and a query variable who
 list, beside one whose All is a pattern, `v39-tile-fields.json` with field settings on a gauge, a bullet, a
 bar gauge, a bar chart and a pie, `v40-description.json` with a description on a chart, on a text and, 2 000
 characters long, on a panel of a section, `v41-legend.json` with legend tables beside and below, a sorted list and a pie
-that has it all, `v42-colour.json` with colours of a line's series, a stat's tiles, bars and slices, and `v43-mappings.json` with value mappings on every kind that
-takes them), the option table `option-keys.json`, the unit ids
+that has it all, `v42-colour.json` with colours of a line's series, a stat's tiles, bars and slices, `v43-mappings.json` with value mappings on every kind that
+takes them, `v44-field-thresholds.json` with thresholds of fields' own and in percent, and `v45-colour-by-value.json` with bar gauges coloured by value), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1312,23 +1356,23 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 43 is the current
-version; a version 1 to 42 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 43 decode unchanged; a one-query panel keeps its `query`). Every write stores version 43. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 46 is the current
+version; a version 1 to 45 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 46 decode unchanged; a one-query panel keeps its `query`). Every write stores version 46. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v42 row | Reads a v43 row | Writes |
+| Server | Reads a v1 to v45 row | Reads a v46 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 43 |
-| the previous release (v42), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 42 |
+| this release | unchanged | parsed | `schema_version` 46 |
+| the previous release (v45), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 45 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v43 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a field's `mappings` sent to the previous release (`POST`, or `PUT` over a
-board it can read) is 400, `board.json.unknownKey` at the `mappings`, so nothing is written, and the editor
-keeps the last good spec. The v42 → v41 upgrade behaved the same way for a field's `colour`, at `/panels/<i>/vis/fields/overrides/<n>/set/colour` (or `…/defaults/colour`). The
+v46 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a text variable sent to the previous release (`POST`, or `PUT` over a
+board it can read) is 400, `board.json.unknownKey` at its `pattern`, else `board.variable.kind.invalid` at its `kind`, so nothing is written, and the editor
+keeps the last good spec. The v45 → v44 upgrade behaved the same way for a bar gauge's `defaults.colour`, and for the mode `value` in an override (`board.fields.colour.invalid` at `…/colour/mode`). The v44 → v43 upgrade behaved the same way for a threshold `mode` or a field's `thresholds`. The v43 → v42 upgrade behaved the same way for a field's `mappings`. The v42 → v41 upgrade behaved the same way for a field's `colour`, at `/panels/<i>/vis/fields/overrides/<n>/set/colour` (or `…/defaults/colour`). The
 web client shows that refusal as "This server does not support a colour of its own yet" (`fieldColourUnsupported`). The v41 → v40 upgrade behaved the same way for a legend's `columns` or `sort`, or a legend table's `placement`
 ("This server does not support this legend setting yet", `legendTableUnsupported`). The v40 → v39 upgrade behaved the same way for a panel's `description`, at
 `/panels/<i>/description` ("This server does not support panel descriptions yet", `descriptionUnsupported`). The v39 → v38 upgrade behaved the same way for `vis.fields` on a gauge, bullet, bar gauge, bar chart or
@@ -1856,7 +1900,9 @@ version, SRF-017, #888; gates `unit:board-spec-all-listed`, `itest:board-spec-ol
 [05](../../designs/product/05-visualisation-catalogue.md); board spec v41 (the legend-table version, T22-019, §6.4.1, #888; gates
 `unit:board-spec-legend`, `itest:board-spec-old-binary`) in
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md); board spec v42 (the field-colour version, T28-004, §6, #888; gates
-`unit:board-spec-colour`, `itest:board-spec-old-binary`) and v43 (the field-mappings version, T28-005, §6, #423; gates `unit:board-spec-mappings`,
+`unit:board-spec-colour`, `itest:board-spec-old-binary`), v43 (the field-mappings version, T28-005, §6, #423; gates `unit:board-spec-mappings`,
+`itest:board-spec-old-binary`), v44 (the field-thresholds version, T28-003, §6, #422; gates `unit:board-spec-field-thresholds`,
+`itest:board-spec-old-binary`) and v45 (the colour-by-value version, T28-004, §6, #422; gates `unit:board-spec-colour-by-value`,
 `itest:board-spec-old-binary`) in
 [T28](../../designs/technical/T28-field-configuration-and-import.md); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in

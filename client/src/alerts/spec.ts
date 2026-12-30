@@ -17,6 +17,7 @@ import type { FieldError } from '../api/types';
 import { varUses as logVarUses } from '../api/stub/logsPlan';
 import { varUses as promVarUses } from '../api/stub/plan';
 import { Tracker } from '../api/stub/vars';
+import { MAX_SELECTION_BYTES, selectionBytes } from '../api/stub/varsCore';
 import { referencedRefs } from '../boards/refRuns';
 
 /** RuleQuery: a ref A–D, its language and text, and its planning inputs. */
@@ -723,8 +724,10 @@ function validateMaps(r: AlertRuleSpec, add: Add): void {
     if (!VAR_NAME.test(k)) add(p, 'vars.name.invalid');
     if (vals.length > 200) add(p, 'vars.values.count');
     vals.forEach((v, j) => {
-      if (bytes(v) > 200) add(`${p}/${String(j)}`, 'vars.value.tooLong');
+      if (codePoints(v) > 200) add(`${p}/${String(j)}`, 'vars.value.tooLong');
     });
+    // The planners refuse a longer list, at each evaluation (Go `vars.SelectionBytes`).
+    if (selectionBytes(vals) > MAX_SELECTION_BYTES) add(p, 'vars.values.tooLong');
   }
 }
 

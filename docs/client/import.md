@@ -20,7 +20,7 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 |---|---|
 | `read.ts` | limits, then `JSON.parse`; every form of the format as one `SourceBoard`; the key and the hash |
 | `json.ts` | typed reads of own members; a member of another type is its default |
-| `variables.ts` | variables, and the questions about their values |
+| `variables.ts`, `texts.ts` | variables, and the questions about their values; what a text box is |
 | `refs.ts`, `queries.ts` | where a query text refers to variables; texts, macros, packing |
 | `promShape.ts` | the labels a PromQL result keeps, whether it is a scalar or one bare selector, by the editor's parser |
 | `legacy.ts` | the oldest panel kinds rewritten as the current ones, with their own defaults |
@@ -29,6 +29,7 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 | `links.ts` | links without users, passwords and tokens |
 | `lineStyle.ts` | the style of a time chart, of the panel and of one series, by one mapping |
 | `options.ts`, `fieldConfig.ts`, `thresholds.ts`, `units.ts`, `tables.ts` | the parts of a panel |
+| `ownSteps.ts` | thresholds of single series: which are ours, and what of them is lost |
 | `mappings.ts` | value mappings, and the steps of thresholds as ranges of them |
 | `names.ts` | the names that a panel's queries can give to its series |
 | `layout.ts` | 24 columns and rows of 38 px as 12 columns and rows of 52 px |
@@ -142,8 +143,8 @@ link), `linkCredentials`, and `descriptionCut` over 2,000 characters. Without on
 **Settings of single series.** Decimals, no-value text, names, units and limits of a series become overrides of `vis.fields` on every kind that
 takes them (`FIELD_KIND_PROPS`); a bar chart and a pie have one unit and one scale, so a unit of a series is said there (`overrideValues`) and its
 limits too (`overrideDropped`). In the source the thresholds judge a value in any unit; here they do not reach a gauge's tile of another unit
-than the panel's, which `overrideValues` says ("thresholds of another unit"). Thresholds in percent are a share of each series' own limits in the source and
-values of the panel's here: a series with a `min` or `max` of its own has them said too ("thresholds in percent of its own limits"). The fields of a bar chart over a table's rows are its columns, not
+than the panel's, which `overrideValues` says ("thresholds of another unit"). Percents stay such a tile's where it has both limits of its own; else it has them as values of the source's limits, the panel's (`sameLimits`). Thresholds in percent are a share of each series' own limits
+in both ([below](#thresholds)); on a line they are values of the panel's, so a series with a `min` or `max` of its own has them said ("thresholds in percent of its own limits"), and so has one on a stat whose unit takes the limits away. The fields of a bar chart over a table's rows are its columns, not
 its bars: only the decimals and the no-value text of all of them are carried. A heatmap, a histogram and a state timeline take no
 settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-value text and overrides are each said (`decimals`,
 `noValue`, `overrideDropped`, `overrideValues`).
@@ -152,17 +153,18 @@ settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-v
 one that the source surely shows as healthy (`colourState`, such as a yellow-green) only one that doesn't read as trouble, so green and not olive;
 white, grey and black are none. A series' colour is an override; neighbours that only colour a name are joined (`joinColours`) into one anchored,
 escaped pattern for each of our colours, or several where 200 characters don't hold them. An old graph's colours by series name go before its overrides,
-which win in the source too. One colour for a whole panel is a stat's `defaults.colour`, and on a line, bar gauge, bar chart and pie an override of all numbers; a stat whose
+which win in the source too. One colour for a whole panel is a stat's and a bar gauge's `defaults.colour`, and on a line, bar chart and pie an override of all numbers; a stat whose
 figures are in the text's colour has `colourMode: 'none'`. **One step** (converter 11): a stat coloured by thresholds of one step, in a colour that is no
 state, has that colour as a fixed one (`oneColour`), under all the rules here; one without a hue only where no override or mapping brings a colour or steps (`coloursSome`). An
-override with steps of its own takes the panel's one away. Where it isn't kept, `fixedColour` says so. Said and not written: a colour without a hue, a scheme, a red, orange or yellow on a stat, and
+override with steps of its own takes the panel's one away. Where it isn't kept, `fixedColour` says so. Said and not written: a colour without a hue, a scheme on any kind but a bar gauge, a red, orange or yellow on a stat, and
 every colour where thresholds are in force on tiles, bars or slices, since a state wins here. **What the source can paint in a state's colour never gets a
-colour here:** a field that an override puts back on thresholds or on a scale by value, one of whose value mappings a coloured one is lost, in any order, and a red, orange or yellow
+colour here:** a field that an override puts back on thresholds or, but on a bar gauge, on a scale by value, one of whose value mappings a coloured one is lost, in any order, and a red, orange or yellow
 that has no place here. Whatever may be such a field counts (`mayMeet`), the panel's one colour included, since no override here can take it back. Lost states are
 `overrideValues` (`color thresholds`, `color` for a matcher by value) or `mappings`, so the panel isn't exact. Another colour without a place here, or a scheme, takes away only what it surely covers
 (`surelyCovers`). Names are joined only where ours are the source's: on a line, or with a legend name, and never a
 name in label form. Over 32 overrides the colours go first, the earliest of them first, with any earlier colour that would come out in their place
-(`cutOverrides`), so a series has its colour or none; that is `overridesCut` too. Several colours of the source that are
+(`cutOverrides`), so a series has its colour or none; that is `overridesCut` too. **By value** (converter 16): every `continuous-*` scheme of a bar gauge, the panel's or an override's, is `{ mode: 'value' }`, our one ramp (`isScheme`), with the note `colourScale`, a look. By a matcher that nobody can place it takes every colour away, since the scheme may have a red.
+Several colours of the source that are
 one of ours are told apart (`apartColours`, converter 12): the first keeps it, but of ochre, coral and olive the one that is worst in the source, so a yellow gives ochre up to an orange in any order. Each other
 takes the nearest one that no colour of the panel has. A red, orange or yellow takes only one that reads as at least as bad and at most one step worse, so a yellow never becomes coral;
 any other colour takes none of those. How bad a colour is, its state in the source says; our colour only where that has none. Where none is left, or more overrides than 32 would come of it, they share one, said once for each panel (`coloursShared`).
@@ -278,7 +280,18 @@ get better become `below`, which here fires at `v ≤ value`. So each gets the l
 green from 1" the value 1 is healthy. An edge of 0 becomes −1e-9, approximated. If they do neither, they are kept only
 where no healthy value would get a state. A stat has ranges in these cases (above). A step at the same value as the next one is nowhere, so its colour isn't said. An old graph's `gt` and `lt` are both strict.
 
-Steps in percent become values: `min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit (`share`), so that 55 % of 0 to 100 is 55, and 99.9 % of 0 to 1 is 0.999 and not a little over it.
+**Steps in percent** (converter 15) stay percents on a stat, a gauge and a bar gauge when the limits or a unit in percent give a span (`thresholdsAssumed` where it is the unit's), so each series is judged by its own. They become values
+(`thresholdsPercent`) on another kind, outside 0 to 100, and where the state is below an edge: such a step is the largest double under it, which a percent can't be sure to be. The value is
+`min + (p × (max − min)) / 100`, rounded to 15 digits of the larger limit (`percentAt`), so that 55 % of 0 to 100 is 55, and 99.9 % of 0 to 1 is 0.999 and not a little over it. A series with limits of its own then
+has its own values.
+
+**Thresholds of a series' own** (`overrideSteps`, converter 15) become `set.thresholds` on the same kinds. In the source a series is coloured by thresholds only where the last override that says something of its colour says so, or the
+panel, and its steps are the last override's that has some. So an override that puts a series back on thresholds has the panel's as its own. They are ours only when that is sure for every field of the
+override, and no later one may give one of them a colour, since a state goes before a colour here. Else they are lost (`overrideValues`), and so are steps that ours can't say, such as red whatever the value.
+**No value may look healthier for it:** what lost steps call bad is Unknown in that override's list of mappings, wherever a set of thresholds that may be in force would call it healthy (`troubleIn`, `judgesOfLists`), under a mapping without a colour too.
+The part of steps that ours leave out (`thresholdsMixed`) is lost in this sense (`leftOut`), a column's of a table too. What a percent is of goes by the unit, min and max of all overrides together (`limitsOf`), whichever of them sets the steps. `together` looks at every combination
+of up to five other overrides that say what judges a field; past that there may be thresholds that nobody looked at (`Judges.others`), and everything that is lost is Unknown, whatever the known ones say.
+`fieldThresholds.test.ts` compares 6,000 random panels with the source's rules, series by series and value by value.
 
 ### Queries
 
@@ -325,8 +338,8 @@ here (`Value #A`, `Last #A`, a label); a name set on the column goes before one 
 share is the panel's. A date is one of `dateTime`, since the source counts milliseconds; one written in another form there is
 named, and an age ("3 hours ago") stays a number, approximated. Rows of several queries one after another share one column: names
 and differing units are named and not carried there, and only what all queries say of a column is kept. An old style's date is a
-date here too; a name made of its pattern's groups (`$1`) is named and left out. One thing a table has only once: its thresholds (kept only when every value
-column is coloured by them). A column is found by the name that the source shows: that of
+date here too; a name made of its pattern's groups (`$1`) is named and left out. The table's thresholds are kept when every value
+column is coloured by them; else, and where the table's are percents that a column's own Min, Max or unit makes other values, each coloured column has its own, or the table's as its own (converter 15), as values. Those of a label, of an old style, and of queries that share one column and differ are said (`columnThresholds`). A column is found by the name that the source shows: that of
 its calculation in an old table ("Current"). Of old styles the first that matches counts, of overrides each. One that matches no column is
 named. A range query without a calculation is a table with a row for each moment and a column for each series; hidden columns and joins
 are approximated there, order, widths, footers, sorting and the names of values named; the units and decimals go to the columns of each
@@ -353,7 +366,33 @@ A filter of the values becomes a matcher in the variable's query. One that keeps
 the custom value or the filter; else the values that the variable lists, as in the source (`allMode: "listed"`,
 [boards](boards.md#all-as-the-listed-values-888)). The note `varAllWide` is left for a custom value that is too long to carry, for a list that is
 known to be too long to send, and for an All of `.*` in a log query (above, "A kind that draws the answer").
-Constants stay. Text boxes, and more than 32 variables, are written into the queries.
+Constants stay. More than 32 variables are written into the queries.
+
+**Text boxes** (`texts.ts`, converter 17). The source writes the text into a query as it is, so in a pattern it is a pattern and elsewhere itself. A box is a
+[text variable](boards.md#text-variables-888) by its uses in all queries of the board, those of other variables too (`TextUse`, gathered as the texts are converted;
+`textKind` decides, and the board is converted again when it isn't what was assumed):
+
+| Every use | Then |
+|---|---|
+| in a pattern (`=~`, `!~`, `\|~`) | `text` with `pattern`, if the saved text is an expression of its own |
+| in a pattern with the format `regex`, which escapes the text; other uses may be bare comparisons | `text`, which is sent escaped in a pattern |
+| in a comparison (`=`, `!=`, `\|=`), or outside strings in PromQL and as a minimum step while the saved text is a number or a duration | `text` |
+| both, or a place that takes no value (a function's argument, a stage, a class, a range of a log query), or a saved text over 200 characters or with a control | the saved text is written in, `varText`, approximated |
+| one where the text wouldn't mean the same here (`textPlace`, below) | the same |
+
+The saved text is the default. The formats `pipe`, `glob` and `raw` write one text as it is, so they change nothing; any other is said (`format`).
+
+The source puts the text into the query before anything is read. Ours is one unit of the pattern, `(?:text)`, whatever is around it. The two differ, and the text is written in, when
+
+- a quantifier follows, also behind flags: `$q+` with `ab` repeats the `b` there and `ab` here;
+- the text stands in something that isn't at its end: a class, a count (`x{$q}`), an escape (`\\$q`, `\x$q`, `\p$q`, `\0$q`), `\Q…\E`, the head of a group (`(?$q:a)`), or beside a brace, where the server takes no value;
+- in a longer pattern, the saved text has alternatives or flags in no group (`x$q` with `a|b` is `xa|b` there), starts with a count, or ends in an open escape, count or brace;
+- it is escaped (`regex`) after a flag `i`, which a plain text doesn't follow, or in a comparison;
+- the saved text has the string's own quote, or in double quotes an escape that the string would read (`\\d`), or the string has a backslash of its own before it.
+
+What a variable written in beside it brings counts too. Whether a text box can stay is decided with the saved text: alternatives or flags that somebody types later into `x$q` are one unit, as in
+every text variable. `npm run text-import-fixtures -- --write` writes random patterns and texts that stayed variables to `wire/fixtures/plan/text-import.json`, and `TestImportTextPlaces` checks on
+lines of both expressions that the planned query finds what the source's does.
 
 ## Adding a rule
 

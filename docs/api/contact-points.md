@@ -12,7 +12,8 @@ api "$PULSUSIX/api/dash/v1/alerting/contact-points" |
   jq '.items[] | {uid, name, isDefault, integrations: [.integrations[].kind]}'
 ```
 
-`isDefault` marks the one that gets the alerts for which the notification policy names no other.
+`isDefault` marks the one that gets the alerts for which the notification policy names no other. Each also has its `etag`,
+[the mark that a change or a delete asks for](start-here.md#change-something-without-overwriting-others).
 
 ## Create one
 

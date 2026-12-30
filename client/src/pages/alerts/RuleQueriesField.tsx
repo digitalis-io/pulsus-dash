@@ -4,7 +4,8 @@
  * refs A–D, each a PromQL or LogQL editor (Explore's, through the panel editor's fields) or an
  * expression of the data refs (`A / B`). A query runs on Run, Mod+Enter, Shift+Enter or blur
  * (`useQueryFieldRun`), an expression on Enter or blur; the preview reads the texts that ran. A data
- * interval (#888) comes from a panel: it is kept, and shown with Remove.
+ * interval (#888) comes from a panel: it is kept, and shown with Remove. So are the values of the board variables
+ * that the queries name, in words.
  */
 import { useId, type JSX } from 'react';
 import type { DraftQuery, QueryRef, RuleDraft } from '../../alerts/draft';
@@ -12,6 +13,7 @@ import type { Diagnostic } from '../../editor/lang/types';
 import { formatSpan } from '../../i18n/span';
 import { t } from '../../i18n/t';
 import { ta } from '../../alerts/t';
+import { boundRows } from '../../alerts/typedText';
 import { Button } from '../../kit/Button';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
@@ -62,6 +64,7 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
   };
   const at = (i: number, q: DraftQuery): DraftQuery[] => qs.map((x, j) => (j === i ? q : x));
   const dataRefs = qs.filter((q) => q.kind === 'query').length;
+  const bound = boundRows(draft.keep);
   const full = nextRef(qs) === null;
   const add = (kind: 'query' | 'expression'): void => {
     const ref = nextRef(qs);
@@ -184,6 +187,11 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
           }}
         />
       </div>
+      {bound.length > 0 && (
+        <p className={cx(styles['hint'])} data-rule-bound="">
+          {ta('alerts.queries.bound', { what: bound.map((b) => b.text).join('; ') })}
+        </p>
+      )}
       <div className={cx(styles['refs'])}>
         {qs.map((q, i) => (
           <div key={q.ref} className={cx(styles['ref'])} data-target={`query:${String(i)}`}>

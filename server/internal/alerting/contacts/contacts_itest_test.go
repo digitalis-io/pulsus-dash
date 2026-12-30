@@ -689,6 +689,9 @@ func TestContactPointListProjection(t *testing.T) {
 				t.Fatalf("list: %d, %d bytes", l.status, len(l.raw))
 			}
 			items := l.body["items"].([]any)
+			if row, one := items[0].(map[string]any), e.do(t, http.MethodGet, cpRoute+"/pager", ""); row["etag"] == nil || row["etag"] != one.body["etag"] {
+				t.Errorf("etag %v in the list, %v of the contact point", row["etag"], one.body["etag"])
+			}
 			integs := items[0].(map[string]any)["integrations"].([]any)
 			b, _ := json.Marshal(integs)
 			if string(b) != `[{"disabled":false,"kind":"webhook","uid":"b1"},{"disabled":true,"kind":"webhook","uid":"a1"}]` {
