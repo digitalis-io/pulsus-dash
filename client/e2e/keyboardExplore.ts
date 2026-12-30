@@ -132,6 +132,14 @@ export async function exploreLoops(s: Script): Promise<void> {
     // The filter of a link goes; the Inspector's own way to an alert; the link of the query.
     await s.goto(`${EXPLORE_RESULT}&f=series%3D0`);
     await s.on('button "Remove filter series=0"');
+    // A scalar has a table of one row.
+    await s.goto(
+      `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent('1 + 1')}`,
+    );
+    await s.on('button "1 series"');
+    await s.on('button "Kind of chart: Auto (Stat)"');
+    await press('Escape');
+    await s.on('button "Take + out"');
     await s.goto(statUrl);
     await page.locator('[data-chart-frame][data-frame-ready="true"]').waitFor();
     await s.on('button "Inspect Query result"');
@@ -145,6 +153,30 @@ export async function exploreLoops(s: Script): Promise<void> {
     await s.goto(EXPLORE_RESULT);
     await s.menuItem('button "Save"', 0);
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
+
+    // A query with two sides: which one the lists are about, and the steps of each.
+    const ratio =
+      'sum(rate(http_requests_total[5m])) / sum(rate(http_requests_total[5m] offset 1d))';
+    await s.goto(
+      `/t/demo/query/promql?from=now-1h&to=now&refresh=off&vis=line&q=${encodeURIComponent(ratio)}`,
+    );
+    await s.focus('radio "Both sides"');
+    await press('ArrowRight');
+    await press('ArrowRight');
+    await press('ArrowLeft');
+    await s.on('button "Kind of chart: Line"');
+    await press('Escape');
+    // The later of two alike first: without it the other has its name.
+    for (const step of ['rate', 'sum']) {
+      await s.on(`button "Take ${step} out" #2`);
+      await s.goto(
+        `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(ratio)}`,
+      );
+    }
+    await s.on('button "Take offset out"');
+    await s.on('button "Take / out"');
+    // What went is said, with a way back beside the page's own.
+    await s.on('button "Undo" #2');
 
     // Before a metric: the tiles, each a query, and back. Then Clear.
     await s.goto('/t/demo/query/promql');
