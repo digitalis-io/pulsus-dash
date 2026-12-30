@@ -1535,7 +1535,7 @@ rewritten. The [dispatcher](alert-dispatcher.md#silences) reads the silences and
 | `silences` | One row per silence: `uid` (unique in the organisation), `etag`, `scope` and `schedule` as sent, `alert_keys` (rule id and labels hash of the alerts it names), `reason` (3 to 500 characters), `last_end`, who and when; `ended_at`: the whole of it was ended by hand; `wake_pending`: the leader has yet to look at the groups it mutes |
 | `silence_windows` | Its windows, from `starts_at` until before `ends_at`. `planned_end` is set only on one that was ended by hand. Gone with the silence |
 | `silenced_alerts` | Which alert which silence muted from when to when, for people to see; no decision reads it. The trigger `pulsus_silenced_alert_notify` sends the [feed's](alert-feed.md) notice when a row begins or ends |
-| `notify_alerts.muted_by`, `.unmuted_at` | What mutes the copy, and when a message told it after a mute |
+| `notify_alerts.muted_by`, `.unmuted_at` | What mutes the copy (`silence:<id>`, or `moved`: its alert was held back before it came to this group), and when a message told it after a mute |
 | `notify_groups.look_at`, `.muted_by`, `.regular_at` | When to ask whether a mute has gone, the silences that mute here, and the regular deadline meanwhile |
 | `delivery_jobs.after_mute` | The message tells only alerts that come out of a mute |
 | `nflog.reason`, `notify_digests.cause` | Also `unmuted`, and `after_mute` |

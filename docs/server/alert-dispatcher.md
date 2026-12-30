@@ -367,7 +367,7 @@ in one fenced transaction:
    whose copy is still in the group, not muted, and whose `n` is the rule's revision. Resolved:
    the eligible, non-fresh latest members (firing or carried) that ended and aren't Carried; when the alert is over,
    with the end of its last episode in the group. A latest member whose copy left the group (**withdrawn**) is Carried
-   or in none of them.
+   or in none of them. An alert whose end waits until it is told in another group ([moves](#a-silenced-alert-that-moves)) is Carried too.
 9. **Decide** (first match), then the row's firing set is Active ∪ H; cleanup as above, where
    without a new row only the latest members whose rule still notifies at the revision they were
    sent with are retained (a disabled or stale identity never keeps a group, or its contact
@@ -420,6 +420,27 @@ Whether a [silence](silences.md) covers an alert is asked when its group is deci
    opens where the alert's last one ended inherits it. The mark stays through a pause, an inhibition, a failover or a contact point without an integration, until a row is
    written with the copy among its Active alerts: then it goes and `unmuted_at` is the transaction's time.
 5. A copy that is Active, was told and still has its mark is told again: `unmuted`, once.
+6. While an alert is marked, the cleanup keeps the ended copies that lead back to the start of its run (`runCopies`, at most 50 changes of the state). So the message
+   that tells it carries `runStart`, and an alert that went from Firing to NoData and back in the silence isn't told as new.
+
+### A silenced alert that moves
+
+An alert that a silence holds back can come to another group: it changes its state and has a route by state, or a new policy places it elsewhere. That group can have its
+regular deadline hours later. **The old group tells its end only after the new one has told the alert.** Else a contact point would hear that an alert is over which is
+still bad, and nobody that it is.
+
+- **The end waits** (`await` in `mute.go`). At each decision and look, a told alert that was held back here (its copy has a mark, or was withdrawn while something was
+  muted here), runs only in other groups and isn't muted any more, is asked for there: `UntoldCopies` are its running copies that the latest row of their group's open
+  lineage doesn't have. While there is one, the alert stays Carried here: its group, its lineage and its incident stay. This is asked of the rows themselves each time, so it holds
+  whatever came first, the move, the silence or a deadline, and whoever leads.
+- **The new group is asked soon.** In the same transaction such a copy gets the mark `moved` and its group a look now, once. The old group asks again a second after the new one is
+  due, 5 s later at the least and 5 minutes at the most.
+- **A copy takes over the mark.** One that comes to a group while the alert is marked elsewhere starts with `moved` (`movedCopies` at the ingest, `applyPlan` at a switch), and its
+  group is looked at in the same pass or the next. So an alert that was never told, or that is moved away and back, is told at the end of the silence too.
+- A group that was never decided gets no look: its first deadline is near, and its GroupWait holds.
+- While the new group can tell nobody (no integration, no contact point), the old incident stays open until the alert is over.
+
+An alert that no decision found silenced moves as without silences: both groups speak at their regular deadlines.
 
 ### Looks
 
@@ -431,13 +452,14 @@ A muted alert must not change its group's rhythm, and its end must not wait for 
 - **Woken.** A change or an end of a silence sets `silences.wake_pending`. The next pass makes the groups that name it in `notify_groups.muted_by` due and clears the flag, in
   one fenced transaction.
 - **What it asks.** Whether a marked alert runs that nothing mutes any more and whose rule isn't paused; or whether a told one runs unmuted in another group, so that its end is due
-  here. One that has ended doesn't count: its end waits for the regular deadline. If there is none, only `look_at` and `muted_by` are written: no cutoff, no row, no
+  here, once it was told there ([moves](#a-silenced-alert-that-moves)). One that has ended doesn't count: its end waits for the regular deadline. If there is none, only `look_at` and `muted_by` are written, and what an end that waits asks of other groups: no cutoff, no row, no
   other change.
 - **If there is one**, the group is decided at once by the normal path, with its regular deadline kept in `regular_at` and put back by the cleanup, or by the hold of a rule
   that was paused in between. Others of the group that joined or ended go along in that message. The time of the decision is the leader's, or the newest start or end among the
   group's alerts if that is later: a leader whose clock is behind must not decide at a time at which a told alert hasn't begun.
-- **The order in a pass.** Wake, then looks, the oldest first, until 20 groups were decided or a fifth of the budget is spent. A look that fails stands back; one
-  of these is tried again per organisation and pass, in turn, and a new leader starts afresh. A group whose regular deadline is due isn't looked at. There are no looks while a
+- **The order in a pass.** Wake, then looks, the oldest first, until 20 groups were decided or a fifth of the budget is spent. A look that fails stands back. In
+  what is left of the 20 and of the time, one of these is tried again per organisation and pass, in turn; if it works, the ones after it follow until one fails, so many recover as fast as they
+  came. A new leader starts afresh. A group whose regular deadline is due isn't looked at. There are no looks while a
   policy switch is pending; they follow in the pass after it.
 
 **What isn't built yet:** tickets say nothing at the end of a silence (Jira counts only alerts it was never told as news), messages at the end of a broad silence aren't put behind new
@@ -936,9 +958,11 @@ most 1 s, the cut at most 20 s); `TestInhibitSourcesUpgradeOldBinary` and
 Silences (ADR-0098): the unit tests `TestUnmutedDecision`, `TestInterimDecidesAsBefore`, `TestLookTime`; `silence_itest_test.go`
 (`itest:silence-decisions`: `TestSilenceDecisions` on both routes, `TestSilenceDecisionsPolicy`, `TestSilenceOverdueDeadline`, `TestSilenceSaveRace`,
 `itest:silence-failover` `TestSilenceFailover`, `TestSilenceClocks`, `TestSilenceJobsArrive`, `itest:silence-not-meta` `TestSilenceNotMeta`,
-`TestFlagEventKeepsEpisode`); `look_itest_test.go` (`TestLookPausedGroup`, `TestLookFailing`, `TestLookEndedAlert`, `TestLookHeldBackStamp`); `TestSilenceNeverLoses`:
-300 random runs with silences saved, extended, narrowed, ended and expiring, pauses, nodes that inhibit, edited contact points, policy switches and leaders
-with clocks up to 30 s off, checked against a model of what a person must have been told (`DASH_SILENCE_RUNS` sets the runs per version of PostgreSQL).
+`TestFlagEventKeepsEpisode`); `look_itest_test.go` (`TestLookPausedGroup`, `TestLookFailing`, `TestLookEndedAlert`, `TestLookHeldBackStamp`, `TestLookRecovers`,
+`TestLookRetryInTime`); `silence_moves_itest_test.go` (`TestSilencedMove`, `TestSilencedMoveNeverTold`, `TestSilencedMoveUnheard`, `TestSilencedMoveFailover`,
+`TestSilencedRunStart`); `TestSilenceNeverLoses` and, with moves between groups that are decided once a minute, `TestSilenceNeverLosesMoves`:
+300 and 120 random runs with silences saved, extended, narrowed, ended and expiring, pauses, nodes that inhibit, edited contact points, policy switches and leaders
+with clocks up to 30 s off, checked against a model of what a person must have been told (`DASH_SILENCE_RUNS` sets the runs per version of PostgreSQL, `DASH_SILENCE_FIRST` the first seed).
 `TestClockBehindKeepsIngest` covers a leader whose clock is behind the last one's. `bench:silence-deadline` (`TestSilenceDeadlineBench`, with `DASH_BENCH=1`): 2,000 groups,
 200 active silences, and the end of a silence on all of them. Measured on PostgreSQL 16: a deadline takes 6.7 ms at p95 without a silence and 5.9 ms with 200, so they
 cost nothing that shows (budget 5 ms more); 2,000 firing groups are told again in 100 passes, 50 s (budget 90 s).

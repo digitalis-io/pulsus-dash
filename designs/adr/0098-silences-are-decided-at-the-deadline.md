@@ -24,7 +24,7 @@ thing: nobody is told about these alerts from then until then.
    stays open, and its end still goes out. When the mute is over and it still fires, it is told again (`unmuted`), whatever the repeat
    interval. One that began while muted is told then for the first time, with its true start.
 3. **No false all-clear.** A told alert isn't reported as over, withdrawn or moved while it still runs, in any state or group, and all its
-   running copies are muted or inhibited.
+   running copies are muted or inhibited. When it has moved to another group meanwhile, its old group tells its end only once the new one has told it.
 4. **New alerts first.** Messages that only tell alerts coming out of a mute are marked, decided at a bounded pace and claimed after all others,
    so the end of a broad silence doesn't delay a new page.
 5. **Two concepts.** A **silence** belongs to alerts and always ends. It is from now, planned, or repeating; planned work is a silence

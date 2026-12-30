@@ -1263,7 +1263,8 @@ pub struct Route {
   before its planned end; nothing is muted for more than 30 days without a break. As built so far: the tables (T11 §4.6), the matching, the
   schedules ([silences](../../docs/server/silences.md)) and the decision ([dispatcher](../../docs/server/alert-dispatcher.md#silences)); the API and the screens follow.
   At a deadline the silences are read under a lock on the database's clock. A covered alert is carried as an inhibited one is (§4.8.3), and keeps a mark until a message
-  tells it again (`unmuted`). A group with a marked alert is looked at when the mute ends, or every 5 minutes, without moving its regular deadline. A silence MAY be created from a change ticket (ALR-079, SHOULD): the
+  tells it again (`unmuted`). A group with a marked alert is looked at when the mute ends, or every 5 minutes, without moving its regular deadline. An alert that
+  was held back and has moved to another group is told there first; only then does its old group tell its end. A silence MAY be created from a change ticket (ALR-079, SHOULD): the
   ServiceNow change request's CI and slot become scope and times.
 - **Quiet hours** (ALR-076) are weekly times on a route, part of the versioned policy; a muted notification is a
   decision row with `reason = 'quiet hours <name>'`, which the List shows as "Not sent: quiet hours".

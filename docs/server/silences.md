@@ -111,6 +111,7 @@ A save that ends, narrows or shortens a silence passes `wake` to `UpdateSilence`
 | was told, and still fires at the end | the alert again (`unmuted`), once; then repeats count from it |
 | was told, and ends in the silence | the end, at the group's regular deadline |
 | was told, and changes between Firing, NoData and Error in it | nothing; at the end the new state as new and the old one as ended |
+| was told, and goes to another group in it, by its state or a new policy | nothing; at the end the new group's contact point hears the alert, and then the old one its end (or its incident closes) |
 | of the group, that no silence covers | what it always does |
 
 A message that was decided before the silence still arrives. A silenced alert still inhibits others. The heartbeat, alerts about alerting itself and test messages never
