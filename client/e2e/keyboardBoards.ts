@@ -153,6 +153,7 @@ export function boardSteps(s: Script) {
           if (s.path() !== '/t/demo/boards') await backToList();
         };
         for (const title of await rowTitles()) {
+          await s.menuItem(`button "Actions for ${title}"`, 'Open in new tab');
           // The Delete item of the menu under the title it has before the rename.
           await s.menuItem(`button "Actions for ${title}"`, 'Delete…');
           await expect(del).toBeVisible();
@@ -189,13 +190,31 @@ export function boardSteps(s: Script) {
         await s.on('button "Cancel"');
         await expect(nb).toBeHidden();
 
-        // Move and Make a copy (#877), each from the boards as they were.
+        // Move and Make a copy (#877), each from the boards as they were. Starred and Recent mark a personal
+        // board, in links that are new here and on the board's page.
+        const marked = async (): Promise<void> => {
+          for (let guard = 0; guard < 20; guard++) {
+            const key = (await s.linkKeys()).find((k) => /^link ".+ Personal"(?: #\d+)?$/.test(k));
+            if (key === undefined) break;
+            await s.on(key);
+            await s.ready();
+          }
+          await backToList();
+        };
         for (const title of ['Service overview', 'Checkout latency', EDGE]) {
           await s.goto('/t/demo/boards');
+          before = await s.linkKeys();
           await s.menuItem(`button "Actions for ${title}"`, 'Move to…');
           await s.on('tree "Move to"', 'End');
           await s.on('button "Move"');
           await expect.poll(rowTitles).not.toContain(title);
+          await s.on('button "Undo"');
+          await expect.poll(rowTitles).toContain(title);
+          await s.menuItem(`button "Actions for ${title}"`, 'Move to…');
+          await s.on('tree "Move to"', 'End');
+          await s.on('button "Move"');
+          await expect.poll(rowTitles).not.toContain(title);
+          await s.shellAfter(before, marked);
           await s.goto('/t/demo/boards');
           await s.menuItem(`button "Actions for ${title}"`, 'Make a copy…');
           await s.on('button "Make a copy"');
@@ -298,6 +317,10 @@ export function boardSteps(s: Script) {
         if (size !== null) await page.setViewportSize(size);
 
         // Move from the header, Undo, and the way to Personal.
+        await onBoard();
+        await s.menuItem('button "Move or copy this board"', 'Move to…');
+        await s.on('button "Cancel"');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
         const moved = async (): Promise<void> => {
           await onBoard();
           await s.menuItem('button "Move or copy this board"', 'Move to…');

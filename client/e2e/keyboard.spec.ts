@@ -333,6 +333,17 @@ async function shellLoops(s: Script): Promise<void> {
     await s.on('button "Boards"', 'Enter', { back: true });
     await expect(beside.getByRole('searchbox', { name: 'Filter boards' })).toBeFocused();
     await type('over');
+    await s.on('button "Clear the filter"');
+    await expect(beside.getByRole('searchbox', { name: 'Filter boards' })).toBeFocused();
+    await s.on('tree "Boards"', 'ArrowDown');
+    await s.on('button "New board or folder"');
+    await expect(page.getByRole('menu', { name: 'New board or folder' })).toBeVisible();
+    await press('Escape');
+    await s.on('link "Boards"');
+    await expect(beside).toHaveCount(0);
+    await s.on('button "Boards"', 'Enter', { back: true });
+    await expect(beside.getByRole('searchbox', { name: 'Filter boards' })).toBeFocused();
+    await type('over');
     await press('Escape');
     await press('Escape');
     await expect(beside).toHaveCount(0);
