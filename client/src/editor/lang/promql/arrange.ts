@@ -15,6 +15,7 @@ import {
   type StepNode,
 } from './read';
 import { ATOM, tightness, tightOf, type Draft, type Wrap } from './rewrite';
+import { isTwoSided } from './sense';
 import { isPercentile, needInside, setWindow } from './steps';
 import { quoteLike } from './values';
 import { hasSides, isCounterFn, onlyKid, refuse, type Work } from './work';
@@ -22,6 +23,8 @@ import { hasSides, isCounterFn, onlyKid, refuse, type Work } from './work';
 const DEFAULTS: Readonly<Record<string, string>> = { minute: '60', hour: '3600' };
 
 const stepAt = (w: Work, at: number): Step => w.reading.steps[at] ?? refuse('same');
+
+const isScalar = (n: PromNode) => n.kind === 'call' && n.fn === 'scalar';
 
 export function dropStep(w: Work, at: number): void {
   const step = stepAt(w, at);
@@ -34,8 +37,10 @@ export function dropStep(w: Work, at: number): void {
     });
     return;
   }
-  if (hasSides(n)) {
-    const gone = n.group?.many === 'right' ? n.left : n.right;
+  if (isScalar(n) && w.parents.has(n)) refuse('hand');
+  if (isTwoSided(n)) {
+    const isLeft = n.group?.many === 'right' || (!hasSides(n) && onlyKid(n) === n.right);
+    const gone = isLeft ? n.left : n.right;
     const metric = selectorsIn(gone)[0]?.metric;
     w.say('sideWent', metric == null ? {} : { metric });
   }
@@ -86,6 +91,9 @@ export function moveStep(w: Work, at: number, by: 1 | -1): void {
   const inner = by === 1 ? n : n.kind === 'range' ? n.of : onlyKid(n);
   if (outer === undefined || inner === null) refuse(hasSides(n) ? 'oneSide' : 'same');
   if (hasSides(outer) || hasSides(inner)) refuse('oneSide');
+  // What makes one number of series stays where a number is needed.
+  if (isScalar(outer) || isScalar(inner)) refuse('hand');
+  if ((outer.kind === 'range' ? outer.of : onlyKid(outer)) !== inner) refuse('oneSide');
   if (isCounterFn(inner) || isCounterFn(outer)) refuse('rateFirst');
   if (inner.kind === 'selector' || inner.kind === 'number') refuse('same');
   if (isPercentile(inner) || isPercentile(outer)) refuse('needsHistogram');

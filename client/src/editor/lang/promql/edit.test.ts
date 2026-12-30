@@ -664,6 +664,7 @@ describe('unit:prom-edit what a query means stays', () => {
     ['sum(one_total) / sum(b_total)', [not('x', '1', 0)], '! wouldEmpty'],
     ['one_total or b_total', [not('x', '1')], 'one_total{x!="1"} or b_total{x!="1"}'],
     ['a_total / b_total', [not('x', 'a')], '! wouldEmpty'],
+    ['a_total{x="a"} / b_total{x="a"}', [is('x', '1')], '! wouldEmpty'],
     ['a_total / b_total', [not('x', 'a', 0)], '! wouldEmpty'],
   ]);
   const share = 'sum(rate(a_total{x="1"}[5m])) / sum(rate(a_total[5m]))';
@@ -675,6 +676,16 @@ describe('unit:prom-edit what a query means stays', () => {
     [share, [{ do: 'clearLabel', label: 'x' }], '! sameSides'],
     [share, [is('y', 'u')], 'sum(rate(a_total{x="1",y="u"}[5m])) / sum(rate(a_total{y="u"}[5m]))'],
     ['a_total unless a_total{x="a"}', [is('x', 'a')], '! oneSide'],
+    ['a_total unless a_total{x="a"}', [is('x', 'a', 0)], '! wouldEmpty'],
+    ['a_total unless a_total{x="a"}', [is('x', 'b')], 'a_total{x="b"} unless a_total{x="a"}'],
+    ['a_total unless a_total{x="a"}', [is('x', 'b', 1)], 'a_total unless a_total{x=~"a|b"}'],
+    ['a_total{x="a"} unless a_total{x="b"}', [not('x', 'c', 1)], '! wouldEmpty'],
+    ['a_total{x="a"} unless a_total{x="b"}', [is('x', 'a', 1)], '! wouldEmpty'],
+    ['a_total{x!="a"} / a_total{x!="a"} offset 1d', [is('x', 'a', 1)], '! wouldEmpty'],
+    ['a_total{x="a"} / a_total{x="a"} offset 1d', [not('x', 'a', 1)], '! wouldEmpty'],
+    // By x each line would be divided by itself.
+    [share, [by('x')], '! sameSides'],
+    [share, [by('y')], share.replaceAll('sum(', 'sum by (y) (')],
   ]);
   list('labels that pair stay on both sides', [
     [
@@ -702,12 +713,18 @@ describe('unit:prom-edit what a query means stays', () => {
     ['max_over_time(sum(g)[1h:] offset 1d)', [add('offset')], '! hand'],
     ['max_over_time(sum(g)[1h:] offset 1d)', [add('change')], '! hand'],
     ['g - g offset 1d', [drop(0)], '! sameSides'],
+    // Which lines are chosen is a matter of now: each is compared with itself of then.
+    ['topk(3, g)', [add('change')], '(topk(3, g) / g offset 1d - 1) * 100'],
+    ['g > 5', [add('change')], '((g > 5) / g offset 1d - 1) * 100'],
+    ['count(g > 5)', [add('change')], '(count(g > 5) / count(g offset 1d > 5) - 1) * 100'],
+    ['abs(topk(3, g))', [add('change')], '! hand'],
     ['g - g offset 1d', [set(0, { window: '7d' })], 'g - g offset 7d'],
     ['rate(a_total[5m]) / rate(a_total[1h])', [add('increase')], '! hand'],
+    ['rate(a_total[5m]) / rate(a_total[1h])', [add('irate')], '! hand'],
     [
-      'rate(a_total[5m]) / rate(a_total[1h])',
+      'rate(a_total[5m]) / rate(b_total[5m])',
       [add('irate')],
-      'irate(a_total[5m]) / irate(a_total[1h])',
+      'irate(a_total[5m]) / irate(b_total[5m])',
     ],
     ['rate(a_total[5m]) / rate(a_total[1h])', [set(0, { window: '1h' })], '! sameSides'],
   ]);
@@ -739,8 +756,11 @@ describe('unit:prom-edit what a query means stays', () => {
       'sum(increase(h_sum[1h])) / sum(increase(h_count[1h]))',
     ],
     [`topk(3, ${HQ})`, [add('histogram_rate')], 'topk(3, sum(rate(h_count[w])))'],
+    [AVG, [add('histogram_share')], '! labelsUnknown'],
+    [HQ, [add('histogram_share', { text: '3' })], '! wouldEmpty'],
     [AVG, [metric('a_total')], '! oneSide'],
     [AVG, [metric('g')], '! oneSide'],
+    ['g unless g{y="u"}', [metric('h')], '! unpaired'],
     ['sum(rate(a_total{x="a"}[5m])) / sum(rate(a_total[5m]))', [metric('x_total')], '! sameSides'],
     [
       'sum(rate(a_total{x="a"}[5m])) / sum(rate(a_total[5m]))',
@@ -750,6 +770,16 @@ describe('unit:prom-edit what a query means stays', () => {
   ]);
   list('others', [
     ['g{y="u"}', [add('share_of', { metric: 'g' })], '! sameSides'],
+    ['g{a="1"} unless g{y="u"}', [{ do: 'clearLabel', label: 'y' }], '! sameSides'],
+    ['g / scalar(max(g))', [drop(0)], '! manyToMany'],
+    ['g / scalar(max(g))', [drop(1)], '! hand'],
+    ['g / scalar(max(g))', [drop(2)], 'g'],
+    ['abs(g / scalar(max(k)))', [{ do: 'move', step: 1, by: 1 }], '! hand'],
+    [
+      'clamp_max(abs(g), scalar(max(k)))',
+      [{ do: 'move', step: 0, by: 1 }],
+      'abs(clamp_max(g, scalar(max(k))))',
+    ],
     ['g{y="u"}', [add('share_of', { metric: 'g', addUp: true })], 'sum(g{y="u"}) / sum(g) * 100'],
     [
       'g',

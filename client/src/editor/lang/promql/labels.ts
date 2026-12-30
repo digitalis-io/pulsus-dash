@@ -1,7 +1,14 @@
 /** Which labels the lines of a piece have, and which two sides are paired by (T09 §4.9). `null`: not known. */
 import { unquote } from '../strings';
 import { hasLabel, type Facts } from './facts';
-import { isNumber, type Binary, type PromNode, type Selector } from './read';
+import {
+  childrenOf,
+  isNumber,
+  type Aggregate,
+  type Binary,
+  type PromNode,
+  type Selector,
+} from './read';
 import { onlyKid, PICKS } from './work';
 
 type Maybe = boolean | null;
@@ -19,8 +26,23 @@ const textOf = (n: PromNode | null | undefined): string | null =>
 export const madeLabel = (n: PromNode): string | null =>
   n.kind === 'call' && RENAMES.has(n.fn) ? textOf(n.args[1]) : null;
 
+/** The label that `count_values` writes. */
+export const countedLabel = (n: Aggregate): string | null =>
+  n.fn === 'count_values' ? textOf(n.param) : null;
+
+/** Answers by piece: an edit reads its own pieces, and its facts don't change meanwhile. */
+const known = new WeakMap<PromNode, Map<string, Maybe>>();
+
 /** Whether the lines of a piece can have a label. */
 export function outputs(n: PromNode, label: string, facts: Facts): Maybe {
+  let mine = known.get(n);
+  if (mine === undefined) known.set(n, (mine = new Map()));
+  let found = mine.get(label);
+  if (found === undefined) mine.set(label, (found = lookUp(n, label, facts)));
+  return found;
+}
+
+function lookUp(n: PromNode, label: string, facts: Facts): Maybe {
   const of = (k: PromNode | null) => (k === null ? false : outputs(k, label, facts));
   switch (n.kind) {
     case 'number':
@@ -38,7 +60,7 @@ export function outputs(n: PromNode, label: string, facts: Facts): Maybe {
       return of(onlyKid(n));
     case 'aggregate': {
       if (PICKS.has(n.fn)) return of(n.of);
-      if (n.fn === 'count_values' && textOf(n.param) === label) return true;
+      if (countedLabel(n) === label) return true;
       if (n.grouping === null) return false;
       const named = n.grouping.names.includes(label);
       return named === (n.grouping.how === 'by') ? of(n.of) : false;
@@ -68,16 +90,13 @@ export function pairedBy(n: Binary, label: string, facts: Facts): Maybe {
   return and(outputs(n.left, label, facts), outputs(n.right, label, facts));
 }
 
-export function selectorsIn(n: PromNode): Selector[] {
-  if (n.kind === 'selector') return [n];
-  if (n.kind === 'number') return [];
-  const kids =
-    n.kind === 'binary'
-      ? [n.left, n.right]
-      : n.kind === 'hand'
-        ? n.inner
-        : n.kind === 'aggregate'
-          ? [n.of]
-          : n.args;
-  return kids.flatMap(selectorsIn);
+const inside = new WeakMap<PromNode, readonly Selector[]>();
+
+export function selectorsIn(n: PromNode): readonly Selector[] {
+  let found = inside.get(n);
+  if (found === undefined) {
+    found = n.kind === 'selector' ? [n] : childrenOf(n).flatMap(selectorsIn);
+    inside.set(n, found);
+  }
+  return found;
 }

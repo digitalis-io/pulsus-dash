@@ -20,6 +20,7 @@ export function madeFacts(
   const find = (name: string): MadeMetric | undefined => metrics[name] ?? metrics[partOf(name)];
   const valuesAt = (at: number, label: string): readonly string[] | null => {
     const m = find(selectors[at]?.metric ?? '');
+    if (label === 'le' && m?.type === 'histogram') return ['0.25', '0.5', '1', '+Inf'];
     return m === undefined ? null : (m.labels?.[label] ?? []);
   };
   return {

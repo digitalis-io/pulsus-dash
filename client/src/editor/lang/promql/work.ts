@@ -29,6 +29,10 @@ export type FitReason =
   /** Nothing would be left. */
   | 'wouldEmpty'
   | 'labelsUnknown'
+  /** Both sides would be the same: what they compare would be gone. */
+  | 'sameSides'
+  /** The lines of the two sides wouldn't find each other any more. */
+  | 'unpaired'
   | 'tooLong';
 
 export type Refusal =
@@ -110,6 +114,46 @@ export const RATE_WINDOW = '$__rate_interval';
 export const COUNTER_FNS: ReadonlySet<string> = new Set(['rate', 'irate', 'increase', 'resets']);
 /** Aggregations that pick series instead of putting them together. */
 export const PICKS: ReadonlySet<string> = new Set(['topk', 'bottomk', 'limitk', 'limit_ratio']);
+
+/** Functions of the samples themselves: never of a rate that was set for the person. */
+export const OF_SAMPLES: ReadonlySet<string> = new Set([
+  'changes',
+  'count_over_time',
+  'present_over_time',
+  'absent_over_time',
+]);
+/** Calls that are about the series or their times: never of a rate that was set for the person. */
+export const OF_SERIES: ReadonlySet<string> = new Set([
+  'absent',
+  'timestamp',
+  'hour',
+  'minute',
+  'day_of_week',
+  'day_of_month',
+  'day_of_year',
+  'days_in_month',
+  'month',
+  'year',
+]);
+/** Aggregations that count series, not their values. */
+export const COUNTS: ReadonlySet<string> = new Set(['count', 'group']);
+
+/**
+ * Whether a selector is asked about itself: whether it is there, how often it changed, or how long ago its value is. No rate
+ * belongs round it then.
+ */
+export function isAskedItself(w: Work, s: Selector): boolean {
+  let p = w.parents.get(s);
+  if (p?.kind === 'aggregate' && COUNTS.has(p.fn)) return true;
+  if (p?.kind === 'range') return OF_SAMPLES.has(p.fn);
+  for (; p !== undefined; p = w.parents.get(p)) {
+    if (p.kind === 'call') return OF_SERIES.has(p.fn);
+    if (p.kind === 'binary' && p.fn === '-' && p.left.kind === 'call' && p.left.fn === 'time')
+      return true;
+    if (p.kind !== 'aggregate' && (p.kind !== 'binary' || hasSides(p))) return false;
+  }
+  return false;
+}
 
 export class Work {
   readonly facts: Facts;

@@ -13,6 +13,7 @@ const FILES = [
   'labels',
   'metric',
   'rewrite',
+  'sense',
   'steps',
   'values',
   'work',

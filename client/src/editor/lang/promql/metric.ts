@@ -1,37 +1,25 @@
 /** Choosing a metric: its name, and the steps that its type needs (T09 §4.9, "What is added for you"). */
 import { baseOf, drawnAs, hasLabel, type Drawn } from './facts';
-import { labelList, underQuantile } from './group';
+import { labelList, underQuantile, ungroup } from './group';
+import { outputs } from './labels';
+import { isTwoSided } from './sense';
 import type { PromNode, RangeFn, Selector } from './read';
 import type { Draft } from './rewrite';
 import { quoteLike, writeMatchers } from './values';
-import { hasSides, isCounterFn, onlyKid, PICKS, RATE_WINDOW, refuse, type Work } from './work';
+import {
+  hasSides,
+  isAskedItself,
+  isCounterFn,
+  onlyKid,
+  PICKS,
+  RATE_WINDOW,
+  refuse,
+  type Work,
+} from './work';
 import { quote } from '../strings';
 
 /** More series than this are put together. */
 export const MOST_LINES = 60;
-
-/** Functions of the samples themselves: never of a rate that was set for the person. */
-export const OF_SAMPLES: ReadonlySet<string> = new Set([
-  'changes',
-  'count_over_time',
-  'present_over_time',
-  'absent_over_time',
-]);
-/** Calls that are about the series or their times: never of a rate that was set for the person. */
-export const OF_SERIES: ReadonlySet<string> = new Set([
-  'absent',
-  'timestamp',
-  'hour',
-  'minute',
-  'day_of_week',
-  'day_of_month',
-  'day_of_year',
-  'days_in_month',
-  'month',
-  'year',
-]);
-/** Aggregations that count series, not their values. */
-export const COUNTS: ReadonlySet<string> = new Set(['count', 'group']);
 
 const PLAIN = /^[A-Za-z_:][\w:]*$/;
 const WORDS = new Set([
@@ -98,27 +86,21 @@ function isOneMetric(w: Work, all: readonly Selector[]): boolean {
 }
 
 /** Which selectors a metric is written into. */
-function targetsOf(w: Work, at: number | undefined): readonly Selector[] {
+function targetsOf(w: Work, name: string, at: number | undefined): readonly Selector[] {
   if (at !== undefined) return [w.selector(at)];
   const all = w.selectors;
   if (all.length < 2) return all;
   const free = all.filter((s) => s.metric === null && !s.byHand);
   if (free.length > 0) return free;
-  return isOneMetric(w, all) ? all : refuse('oneSide');
+  // The parts of a histogram differ by their names alone: any other metric would stand on both sides.
+  const isParts = new Set(all.map((s) => s.metric)).size > 1;
+  if (!isOneMetric(w, all) || (isParts && w.facts.typeOf(name) !== 'histogram'))
+    return refuse('oneSide');
+  return all;
 }
 
 /** The step directly round a selector, sides apart. */
 const above = (w: Work, n: PromNode): PromNode | undefined => w.parents.get(n);
-
-/** Whether a selector is asked about itself, so that no rate belongs round it. */
-function isAskedItself(w: Work, s: Selector): boolean {
-  const p = above(w, s);
-  if (p === undefined) return false;
-  if (p.kind === 'call') return OF_SERIES.has(p.fn);
-  if (p.kind === 'aggregate') return COUNTS.has(p.fn);
-  if (p.kind === 'range') return OF_SAMPLES.has(p.fn);
-  return p.kind === 'binary' && p.fn === '-' && p.left.kind === 'call' && p.left.fn === 'time';
-}
 
 /** The steps set for the person round a piece, from the inside out. */
 function autoRound(w: Work, s: PromNode, why: readonly string[]): PromNode[] {
@@ -200,6 +182,15 @@ export function addRate(
 
 const PERCENTILE = '0.95';
 
+/** Whether the lines of a piece themselves are paired with those of another side. */
+function isPairedAlone(w: Work, leaf: PromNode): boolean {
+  for (let n = above(w, leaf); n !== undefined; n = above(w, n)) {
+    if (n.kind === 'aggregate' && !PICKS.has(n.fn)) return false;
+    if (hasSides(n)) return true;
+  }
+  return false;
+}
+
 /** The aggregation that has `le` for a percentile, if there is one below it. */
 function addPercentile(w: Work, at: number, labels: readonly string[]): void {
   const s = w.selector(at);
@@ -220,6 +211,8 @@ function addPercentile(w: Work, at: number, labels: readonly string[]): void {
     grouped ||= under && !PICKS.has(n.fn);
     if (n.grouping?.how === 'by') names.push(...n.grouping.names.filter((x) => !names.includes(x)));
   }
+  // The sum takes away the labels by which lines of two sides find each other.
+  if (!grouped && isPairedAlone(w, leaf)) refuse('unpaired');
   if (under) {
     if (!grouped)
       w.change((d) => {
@@ -252,7 +245,7 @@ function gather(w: Work, at: number, kind: Drawn): void {
   const series = s.metric === null ? null : w.facts.seriesOf(s.metric);
   if (series === null || series <= MOST_LINES || isAskedItself(w, s) || kind === 'bucket') return;
   for (let n = above(w, s); n !== undefined; n = above(w, n))
-    if (n.kind === 'aggregate' || hasSides(n) || n.kind === 'hand') return;
+    if (n.kind === 'aggregate' || isTwoSided(n) || n.kind === 'hand') return;
   w.change((d) => {
     const p = above(w, s);
     let leaf: PromNode = s;
@@ -337,7 +330,7 @@ function nameFor(w: Work, name: string, old: Selector, several: boolean): string
 export function editMetric(w: Work, e: MetricEdit): void {
   if (e.name === '') refuse('noMetric');
   w.begin();
-  const targets = targetsOf(w, e.at).map((s) => s.index);
+  const targets = targetsOf(w, e.name, e.at).map((s) => s.index);
   if (targets.length === 0) refuse('hand');
   for (const at of targets) one(w, at, e.name, targets.length > 1);
 }
@@ -377,7 +370,24 @@ function one(w: Work, at: number, name: string, several: boolean): void {
   undress(w, at, kind);
   const labels = same ? [] : regroup(w, at, kind);
   if (!same) dress(w, at, kind, labels);
+  dropGroups(w, at, next);
   gather(w, at, kind);
+}
+
+/** The labels to group by that the new metric hasn't go. */
+function dropGroups(w: Work, at: number, name: string): void {
+  if (w.facts.labelsOf(name) === null) return;
+  const lost = new Set<string>();
+  for (let n = above(w, w.selector(at)); n !== undefined; n = above(w, n)) {
+    if (n.kind !== 'aggregate' || n.grouping?.how !== 'by') continue;
+    const { of } = n;
+    for (const l of n.grouping.names)
+      if (l !== 'le' && outputs(of, l, w.facts) === false) lost.add(l);
+  }
+  for (const l of lost) {
+    ungroup(w, l);
+    w.say('groupsWent', { label: l });
+  }
 }
 
 /** A metric that stands in a join must have the labels it is joined by. */

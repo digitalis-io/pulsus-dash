@@ -11,7 +11,8 @@ What the lists beside a PromQL text are made of ([SRF-029](../../designs/product
 | `functions.ts` | `FUNCTIONS`: what the Functions list offers, the metrics each fits, and its first value. The words are in `i18n/messages.promFunctions.ts` |
 | `facts.ts` | `Facts`: what an edit must know of the data |
 | `values.ts`, `group.ts`, `metric.ts`, `steps.ts`, `arrange.ts` | what each kind of edit writes |
-| `rewrite.ts` | brackets, comments, and the proof that nothing else changed |
+| `rewrite.ts` | brackets, comments, and the proof that nothing else in the text changed |
+| `sense.ts` | `checkSense`: what a query must still mean after any edit |
 
 Import `read.ts`, `edit.ts` and `functions.ts` only from a page that loads on demand. They need the grammar, but no part of the editor, so presses work when
 the editor can't load.
@@ -58,11 +59,13 @@ press: all or none.
 | `reason` | |
 |---|---|
 | `error`, `noMetric`, `same`, `tooLong` | The text doesn't parse; there is no metric; it is so already; over 64 KiB or 50 filters |
-| `hand` | The piece is written by hand, or has a variable: change it in the text |
+| `hand` | The piece is written by hand, has a variable, or says something that one press for all would take away (different shifts or windows, another ratio of a histogram's parts): change it in its step or in the text |
 | `needsCounter`, `needsHistogram`, `rateFirst` | The function doesn't fit the metric, or a rate must come first |
-| `oneSide` | The query has two sides or several metrics: choose one |
+| `oneSide` | The query has two sides or several metrics, or the sides are asked for different values of the label: choose one |
 | `noLabel`, `noCommonValue`, `manyToMany` | The label isn't there, or not on the lines at that point; two sides have no value of it in common; pairs wouldn't be unique |
 | `wouldEmpty` | No line would be left |
+| `sameSides` | Both sides would be the same, so what they compare would be gone: `x / x` |
+| `unpaired` | A label that pairs two sides would be on one only, so no line would find its partner |
 | `labelsUnknown` | The facts aren't read. Nothing is written on a guess when a query has several selectors |
 | `wouldChange` | Something else would change too, or a value isn't one that a query can hold |
 
@@ -70,6 +73,11 @@ press: all or none.
 
 ## Things to know
 
+- **An edit works on the whole query or on the piece it names.** A function goes round the whole; a filter goes to every side that has the value, or to the side chosen with `at`.
+  `scalar(x)` is a side too. After every edit `checkSense` compares the query with the one before; a new kind of edit needs no check of its own for that.
+- **`oneValue` may be `null` for now**: the server doesn't say yet whether a label to be brought over has one value for each line. Such edits are refused with `labelsUnknown`.
+- **A share under a limit** needs the limit, one of the histogram's own `le` values, unless the query reads its buckets already.
+- **Change since a day ago** compares lines chosen by a top or a limit with themselves of then, whether they were chosen then or not.
 - **A group goes into both sides** of `/`, `+`, `-` and comparisons, but round the whole of `*`, `%` and `^`. Pairs made by `on (p, q)` have only these labels, so
   grouping a product by another one is refused (`noLabel`): it would be one line without a name.
 - **A join whose many side is added up itself** gets the label there, and no aggregation round it.
@@ -82,7 +90,7 @@ press: all or none.
 | Gate | |
 |---|---|
 | `unit:prom-read`, `unit:prom-edit`, `unit:prom-edit-product`, `unit:prom-functions`, `unit:prom-tasks` | `read.test.ts` (with 60 query shapes of real boards, all names made up), `edit.test.ts`, `functions.test.ts`, `tasks.test.ts` |
-| `prop:prom-read`, `prop:prom-edit` | `prom.property.test.ts`, over the made-up texts of `src/test/promTexts.ts` |
+| `prop:prom-read`, `prop:prom-edit` | `prom.property.test.ts`, over the made-up texts of `src/test/promTexts.ts`; `prom.meaning.test.ts` works out what each query gives before and after (`src/test/promMeaning.ts`), so that an edit that empties a formula or makes it always the same shows |
 | `unit:prom-generic` | `generic.test.ts`: no label is known by name (T09-021) |
 | `unit:prom-reader-chunk` | `readerChunk.test.ts`: the grammar and nothing of the editor |
 | `bench:prom-edit` | `reader.perf.test.ts`: 2 kB read and changed in 4 ms |

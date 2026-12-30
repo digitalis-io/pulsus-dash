@@ -14,20 +14,25 @@ import { baseOf, drawnAs } from './facts';
 import { functionOf, type FnId } from './functions';
 import { Grouping, isGrouped, labelList, lend, underQuantile, usualWord } from './group';
 import { selectorsIn } from './labels';
-import { addRate, COUNTS, liftAuto, OF_SAMPLES, OF_SERIES, selectorText } from './metric';
+import { addRate, liftAuto, selectorText } from './metric';
 import {
+  childrenOf,
   isNumber,
   readProm,
   type Aggregate,
   type PromNode,
   type RangeFn,
   type Selector,
+  type Span,
 } from './read';
 import { ATOM, tightness, tightOf, type Draft, type Wrap } from './rewrite';
 import { labelText } from './values';
 import {
+  COUNTS,
   hasSides,
   isCounterFn,
+  OF_SAMPLES,
+  OF_SERIES,
   onlyKid,
   outerGroup,
   PICKS,
@@ -35,6 +40,8 @@ import {
   refuse,
   type Work,
 } from './work';
+
+const SETS = new Set(['and', 'or', 'unless']);
 
 const numbersOf = (id: FnId, arg: FnArg): readonly string[] =>
   (arg.numbers ?? functionOf(id).numbers ?? []).map((n) => checked(n, NUMBER));
@@ -73,17 +80,6 @@ function strip(w: Work, why?: readonly string[]): void {
   for (const a of before) if (!w.auto.some((b) => b.fn === a.fn)) w.say('stepWent', { fn: a.fn });
 }
 
-/** The piece that a top is chosen from. A top stays round everything. */
-function underPicks(w: Work): { n: PromNode; keep: readonly string[] } {
-  let n = w.root;
-  const keep: string[] = [];
-  while (n.kind === 'aggregate' && PICKS.has(n.fn)) {
-    if (n.grouping?.how === 'by') keep.push(...n.grouping.names);
-    n = n.of;
-  }
-  return { n, keep };
-}
-
 const setParam = (d: Draft, n: Aggregate, param: string | null): void => {
   if (n.param !== null) {
     if (param === null) d.own(n, n.param.outer.from, n.of.outer.from, '');
@@ -99,17 +95,23 @@ function paramOf(id: FnId, arg: FnArg): string | null {
 
 // Combine series.
 
+/** The aggregation that a press changes to another, reached through a top and signs with a number. */
+function changeable(w: Work): Aggregate | null {
+  let n: PromNode | null = w.root;
+  while (
+    n !== null &&
+    ((n.kind === 'aggregate' && PICKS.has(n.fn)) || (n.kind === 'binary' && !hasSides(n)))
+  )
+    n = onlyKid(n);
+  return n?.kind === 'aggregate' ? n : null;
+}
+
 function combine(w: Work, id: FnId, arg: FnArg): void {
   if (COUNTS.has(id)) strip(w);
   else draw(w);
-  const { n: top, keep } = underPicks(w);
-  let n = top;
-  // A comparison or a scale stays round everything, as when grouping.
-  while (n.kind === 'binary' && !hasSides(n)) n = onlyKid(n) ?? refuse('hand');
   const param = paramOf(id, arg);
-  const labels = [...new Set([...keep, ...(arg.labels ?? [])])];
-  if (n.kind === 'aggregate') {
-    const step = n;
+  const step = changeable(w);
+  if (step !== null) {
     if (step.fn === id) refuse('same');
     w.change((d) => {
       d.own(step, step.nameAt.from, step.nameAt.to, id);
@@ -118,20 +120,10 @@ function combine(w: Work, id: FnId, arg: FnArg): void {
     });
     return;
   }
-  if (n.kind === 'selector' && n.window !== null) refuse('hand');
+  // A new one goes round the whole: `max(1 - x)` isn't `1 - max(x)`.
+  const labels = arg.labels ?? [];
   const by = labels.length === 0 ? '' : ` ${arg.how ?? 'by'} ${labelList(labels)} `;
-  w.change((d) => {
-    if (n.kind === 'selector' && !COUNTS.has(id)) rawRate(w, d, n);
-    d.wrap(n, { before: `${id}${by}(${param === null ? '' : `${param}, `}`, after: ')' });
-  });
-}
-
-/** The rate of a counter that stands bare inside a step. */
-function rawRate(w: Work, d: Draft, s: Selector): void {
-  const kind = drawnAs(s.metric, w.facts);
-  if (!w.rate || (kind !== 'counter' && kind !== 'bucket')) return;
-  if (addRate(w, d, s, { fn: 'rate', window: RATE_WINDOW, why: 'kind' }))
-    w.say('stepCame', { fn: 'rate' });
+  round(w, { before: `${id}${by}(${param === null ? '' : `${param}, `}`, after: ')' });
 }
 
 function pick(w: Work, id: FnId, arg: FnArg): void {
@@ -174,6 +166,18 @@ export function needInside(w: Work, step: PromNode, labels: readonly string[]): 
 function counter(w: Work, id: FnId, arg: FnArg): void {
   const fits = w.selectors.filter((s) => drawnAs(s.metric, w.facts) !== 'gauge');
   if (fits.length === 0) refuse('needsCounter');
+  // Several windows or functions are compared with each other, so one for all would take that away.
+  const there = fits.flatMap((s) => {
+    const p = w.parents.get(s);
+    return isCounterFn(p) ? [p] : [];
+  });
+  const isAmount = (fn: string) => fn === 'increase' || fn === 'resets';
+  const windows = there.map((p) => w.text.slice(p.window.from, p.window.to));
+  const rewrites = arg.window !== undefined || there.some((p) => isAmount(p.fn) || isAmount(id));
+  // `irate` looks at the last two values of any window.
+  const isOneWindow = rewrites || id === 'irate';
+  if (new Set(there.map((p) => p.fn)).size > 1 || (isOneWindow && new Set(windows).size > 1))
+    refuse('hand');
   w.change((d) => {
     for (const s of fits) {
       const p = w.parents.get(s);
@@ -184,9 +188,7 @@ function counter(w: Work, id: FnId, arg: FnArg): void {
       if (p.fn === id) continue;
       d.own(p, p.nameAt.from, p.nameAt.to, id);
       d.theirs(p);
-      const alike =
-        p.fn !== 'increase' && p.fn !== 'resets' && id !== 'increase' && id !== 'resets';
-      if (arg.window !== undefined || !alike) setWindow(w, d, p, windowOf(id, arg));
+      if (rewrites) setWindow(w, d, p, windowOf(id, arg));
     }
   });
 }
@@ -202,7 +204,7 @@ export function setWindow(w: Work, d: Draft, n: RangeFn, window: string): void {
 function overTime(w: Work, id: FnId, arg: FnArg): void {
   if (OF_SAMPLES.has(id)) strip(w);
   else draw(w);
-  const { n } = underPicks(w);
+  const n = w.root;
   if (n.kind === 'range' && n.fn === id && arg.window === undefined) refuse('same');
   const [number] = numbersOf(id, arg);
   const window = windowOf(id, arg);
@@ -224,49 +226,99 @@ function overTime(w: Work, id: FnId, arg: FnArg): void {
 
 // Histograms.
 
-/** The steps from a histogram's selectors to its percentile or average, and what of them stays. */
+/** A histogram's percentile, average, share or rate, and what of it stays when it is read another way. */
 interface HistogramPart {
   readonly node: PromNode;
   readonly base: string;
   readonly labels: readonly string[];
   readonly from: Selector;
+  readonly fn: string;
   readonly window: string;
 }
 
-function histogramOf(w: Work): HistogramPart {
-  const [first, second, ...more] = w.selectors;
-  const base = first?.metric == null ? '' : baseOf(first.metric);
-  const isPart = (s: Selector | undefined) =>
-    s?.metric != null && w.facts.typeOf(s.metric) === 'histogram' && baseOf(s.metric) === base;
-  if (first === undefined || !isPart(first) || (second !== undefined && !isPart(second)))
-    return refuse('needsHistogram');
-  if (more.length > 0) refuse('oneSide');
-  let node: PromNode = first;
-  let labels: readonly string[] = [];
-  let found = false;
-  for (let p = w.parents.get(node); p !== undefined; p = w.parents.get(p)) {
+/** `sum by (…) (rate(x_part{…}[w]))`, with or without the sum. */
+interface HistogramSide extends HistogramPart {
+  readonly part: string;
+  readonly isSum: boolean;
+}
+
+/** The part of a histogram that a selector stands for, with the steps that belong to it. */
+function sideOf(w: Work, from: Selector): HistogramSide {
+  const name = from.metric;
+  if (name === null || w.facts.typeOf(name) !== 'histogram') return refuse('needsHistogram');
+  const base = baseOf(name);
+  let node: PromNode = from;
+  let p = w.parents.get(node);
+  let [fn, window] = ['rate', RATE_WINDOW];
+  if (isCounterFn(p)) {
     if (p.byHand) refuse('hand');
-    if (second !== undefined && !found) {
-      if (hasSides(p) && selectorsIn(p).includes(second)) {
-        if (p.fn !== '/' || !isGrouped(p)) refuse('oneSide');
-        found = true;
-      }
-    } else if (!isCounterFn(p) && !(p.kind === 'aggregate' && !PICKS.has(p.fn)) && !isPercentile(p))
-      break;
-    if (p.kind === 'aggregate') {
-      if (p.grouping?.how === 'without') refuse('hand');
-      if (labels.length === 0) labels = p.grouping?.names ?? [];
-    }
+    [fn, window] = [p.fn, w.text.slice(p.window.from, p.window.to)];
+    node = p;
+    p = w.parents.get(node);
+  } else if (p?.kind === 'range') refuse('hand');
+  let labels: readonly string[] = [];
+  let isSum = false;
+  if (p?.kind === 'aggregate' && !PICKS.has(p.fn)) {
+    isSum = true;
+    if (p.fn !== 'sum' || p.byHand || p.grouping?.how === 'without') refuse('hand');
+    labels = (p.grouping?.names ?? []).filter((l) => l !== 'le');
     node = p;
   }
-  const p = w.parents.get(first);
-  return {
-    node,
-    base,
-    labels: labels.filter((l) => l !== 'le'),
-    from: first,
-    window: isCounterFn(p) ? w.text.slice(p.window.from, p.window.to) : RATE_WINDOW,
-  };
+  return { node, base, labels, from, fn, window, part: name.slice(base.length), isSum };
+}
+
+/** What makes two parts of a histogram one form of it: all but the name and the limit. */
+const rest = (w: Work, s: HistogramSide): string => {
+  const of = (x: Span | null) => (x === null ? '' : w.text.slice(x.from, x.to));
+  const filters = s.from.matchers.filter((m) => m.label !== '__name__' && m.label !== 'le').map(of);
+  return JSON.stringify([
+    s.base,
+    s.fn,
+    s.window,
+    s.isSum,
+    s.labels.toSorted(),
+    filters.sort(),
+    of(s.from.offset),
+    of(s.from.at),
+  ]);
+};
+
+/** The histogram that the query reads, when it is one of its own forms and nothing outside depends on its lines. */
+function histogramOf(w: Work): HistogramPart {
+  const [first, second, ...more] = w.selectors;
+  if (first === undefined) return refuse('needsHistogram');
+  let side = sideOf(w, first);
+  let node = side.node;
+  if (second !== undefined) {
+    const other = sideOf(w, second);
+    const both = w.parents.get(node);
+    const limits = first.matchers.filter((m) => m.label === 'le');
+    const isForm =
+      more.length === 0 &&
+      both?.kind === 'binary' &&
+      both.fn === '/' &&
+      both.match === null &&
+      both.left === node &&
+      both.right === other.node &&
+      other.part === '_count' &&
+      (side.part === '_sum' ||
+        (side.part === '_bucket' && limits.length === 1 && limits[0]?.op === '=')) &&
+      rest(w, side) === rest(w, other);
+    // Another ratio of the same histogram says something else.
+    if (!isForm) refuse('hand');
+    node = both;
+  } else {
+    const p = w.parents.get(node);
+    if (p !== undefined && isPercentile(p)) {
+      if (p.byHand) refuse('hand');
+      node = p;
+    }
+  }
+  for (let p = w.parents.get(node); p !== undefined; p = w.parents.get(p))
+    if (p.kind === 'aggregate' && !PICKS.has(p.fn)) refuse('hand');
+  if (!side.isSum) w.say('stepCame', { fn: 'sum' });
+  side = { ...side, node };
+  return side;
 }
 
 export const isPercentile = (n: PromNode): boolean =>
@@ -288,6 +340,9 @@ function percentile(w: Work, id: FnId, arg: FnArg): void {
     replacePart(w, part, `histogram_quantile(${phi}, ${bucketText(w, part)})`, ATOM);
     return;
   }
+  const over = w.parents.get(s);
+  // The highest bucket of an hour, for one, has no percentile.
+  if (s.metric !== null && over?.kind === 'range' && !isCounterFn(over)) refuse('hand');
   draw(w);
   w.change((d) => {
     addRate(w, d, w.selector(s.index), { fn: 'rate', window: RATE_WINDOW, why: 'kind' });
@@ -333,21 +388,15 @@ function partText(
     .map((s) => ` ${w.text.slice(s.from, s.to)}`)
     .join('');
   const by = labels.length === 0 ? '' : ` by ${labelList(labels)} `;
-  return `sum${by}(rate(${selectorText(p.base + end, inside)}[${p.window}]${mods}))`;
+  return `sum${by}(${p.fn}(${selectorText(p.base + end, inside)}[${p.window}]${mods}))`;
 }
 
 const bucketText = (w: Work, p: HistogramPart) =>
   partText(w, p, '_bucket', ['le', ...p.labels], []);
 
 function replacePart(w: Work, p: HistogramPart, text: string, tight: number): void {
-  const round = w.parents.get(p.node);
   w.change((d) => {
-    if (round?.kind === 'range' && round.sub === null) {
-      // It has a window of its own, so the step round it looks at the result.
-      const window = w.text.slice(round.window.from, round.window.to);
-      d.own(round, p.node.outer.to, p.node.outer.to, `[${window}:]`);
-      d.replace(p.node, tight < ATOM ? `(${text})` : text);
-    } else d.replace(p.node, text, tight);
+    d.replace(p.node, text, tight);
   });
 }
 
@@ -359,6 +408,11 @@ function histogramForm(w: Work, id: FnId, arg: FnArg): void {
     replacePart(w, p, `${partText(w, p, '_sum', p.labels, [])} / ${count}`, tightOf('/'));
   else {
     const limit = arg.text ?? functionOf(id).text ?? '';
+    // Only a limit that the histogram has gives lines.
+    const isBucket = p.from.metric?.endsWith('_bucket') === true;
+    const found = isBucket ? w.facts.seriesWith(p.from.index, 'le', limit) : null;
+    if (found === 0) refuse('wouldEmpty');
+    if (found === null && arg.text === undefined) refuse('labelsUnknown');
     const share = partText(w, p, '_bucket', p.labels, [`le=${quote(limit)}`]);
     replacePart(w, p, `${share} / ${count}`, tightOf('/'));
   }
@@ -366,8 +420,18 @@ function histogramForm(w: Work, id: FnId, arg: FnArg): void {
 
 // Time.
 
+/** Whether a subquery is shifted as a whole, which no step shows. */
+const hasShiftedPart = (w: Work): boolean =>
+  w.reading.steps.some((s) => s.node.kind === 'range' && s.node.sub?.mods != null);
+
 function shiftAll(w: Work, id: 'offset' | 'at', arg: FnArg): void {
   if (w.selectors.length === 0) refuse('noMetric');
+  // Different shifts are a comparison, which one for all would take away.
+  const shifts = w.selectors.map((s) => {
+    const old = id === 'offset' ? s.offset : s.at;
+    return old === null ? '' : w.text.slice(old.from, old.to).replace(/\s+/g, ' ');
+  });
+  if (new Set(shifts).size > 1 || hasShiftedPart(w)) refuse('hand');
   draw(w);
   const text = id === 'offset' ? shiftText(arg) : momentText(arg);
   w.change((d) => {
@@ -382,13 +446,32 @@ function shiftAll(w: Work, id: 'offset' | 'at', arg: FnArg): void {
   });
 }
 
+/** Whether a step leaves lines out by their values. */
+const isChoice = (n: PromNode): boolean =>
+  (n.kind === 'aggregate' && PICKS.has(n.fn)) ||
+  (n.kind === 'binary' && n.bool === null && (tightOf(n.fn) === tightOf('>') || SETS.has(n.fn)));
+
+/** Whether lines are left out before anything puts them together. */
+const hasChoice = (n: PromNode): boolean =>
+  isChoice(n) ||
+  (!(n.kind === 'aggregate' && !PICKS.has(n.fn)) && childrenOf(n).some((c) => hasChoice(c)));
+
+/** The piece whose lines a query chooses from: what a line was earlier doesn't depend on whether it was chosen then. */
+function chosenFrom(root: PromNode): PromNode {
+  let n = root;
+  while (isChoice(n)) n = onlyKid(n) ?? refuse('hand');
+  if (hasChoice(n)) refuse('hand');
+  return n;
+}
+
 /** `(A / A offset 1d - 1) * 100` */
 function change(w: Work, arg: FnArg): void {
   draw(w);
   const { root, text } = w;
   if (w.selectors.length === 0) refuse('noMetric');
-  if (w.selectors.some((s) => s.offset !== null)) refuse('hand');
+  if (w.selectors.some((s) => s.offset !== null) || hasShiftedPart(w)) refuse('hand');
   const shift = ` ${shiftText(arg)}`;
+  const { outer } = chosenFrom(root);
   const cuts = [
     ...w.reading.comments.map((c) => ({ ...c, insert: '' })),
     ...w.selectors.map((s) => {
@@ -397,13 +480,13 @@ function change(w: Work, arg: FnArg): void {
     }),
   ].sort((a, b) => a.from - b.from);
   let before = '';
-  let at = root.outer.from;
+  let at = outer.from;
   for (const c of cuts) {
-    if (c.from < root.outer.from || c.to > root.outer.to) continue;
+    if (c.from < outer.from || c.to > outer.to) continue;
     before += text.slice(at, c.from) + c.insert;
     at = c.to;
   }
-  before += text.slice(at, root.outer.to);
+  before += text.slice(at, outer.to);
   w.change((d) => {
     d.wrap(root, {
       before: '(',
@@ -447,8 +530,6 @@ function relabel(w: Work, id: FnId, arg: FnArg): void {
 }
 
 // Two metrics.
-
-const SETS = new Set(['and', 'or', 'unless']);
 
 /** The second metric as it is drawn. */
 function otherText(w: Work, arg: FnArg): string {
@@ -499,7 +580,13 @@ function second(w: Work, id: FnId, arg: FnArg, join: Join | undefined): void {
   }
   const mine = [...new Set(w.selectors.map((s) => s.metric))];
   if (arg.query === undefined && mine.length === 1 && mine[0] === arg.metric) {
-    put('', other);
+    if (SETS.has(op)) put('', other);
+    // Each line would meet itself.
+    else if (arg.addUp !== true) refuse('sameSides');
+    else {
+      put('', `sum(${other})`, 'sum(');
+      w.say('bothSides');
+    }
     return;
   }
   if (join === undefined) refuse('labelsUnknown');
@@ -587,7 +674,6 @@ function labelFrom(w: Work, arg: FnArg, join: Join | undefined): void {
   const both = [...join.on, ...labels.filter((l) => !join.on.includes(l))];
   const lender = `max by ${labelList(both)} (${selectorText(name)})`;
   w.change((d) => {
-    if (leaf === s) rawRate(w, d, s);
     d.wrap(leaf, {
       before: '',
       after: ` * on ${labelList(join.on)} group_left ${labelList(labels)} ${lender}`,

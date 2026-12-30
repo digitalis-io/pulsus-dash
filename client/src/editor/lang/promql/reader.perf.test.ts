@@ -11,7 +11,7 @@ const EDITS: readonly PromEdit[] = [
   { do: 'value', label: 'x', value: 'c', not: false },
   { do: 'group', label: 'y', on: true },
   { do: 'add', fn: 'times' },
-  { do: 'drop', step: 5 },
+  { do: 'drop', step: 4 },
 ];
 const best = (f: () => void): number => {
   let least = Infinity;
@@ -30,6 +30,7 @@ describe('bench:prom-edit', () => {
     for (const e of EDITS) {
       expect(editProm(QUERY, [e], facts).ok).toBe(true);
       const ms = best(() => editProm(QUERY, [e], facts));
+
       expect(ms, JSON.stringify(e)).toBeLessThan(4);
     }
   });

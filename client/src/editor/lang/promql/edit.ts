@@ -13,6 +13,7 @@ import {
 } from './values';
 import { editGroup, type GroupEdit } from './group';
 import { clearMetric, editMetric, type MetricEdit } from './metric';
+import { checkSense } from './sense';
 import { addStep, type AddEdit } from './steps';
 import { dropStep, moveStep, setStep } from './arrange';
 import type { FnArg } from './args';
@@ -100,9 +101,11 @@ export function editProm(
     t.length > MOST_BYTES || new TextEncoder().encode(t).length > MOST_BYTES;
   if (isLong(text)) return { ok: false, reason: 'tooLong' };
   const w = new Work(text, facts, options);
-  if (w.reading.error !== null) return { ok: false, reason: 'error' };
+  const before = w.reading;
+  if (before.error !== null) return { ok: false, reason: 'error' };
   try {
     for (const e of edits) run(w, e);
+    checkSense(before, w.reading, facts);
   } catch (e) {
     if (e instanceof Refused) return { ok: false, reason: e.reason };
     if (e instanceof WouldChange) return { ok: false, reason: 'wouldChange' };

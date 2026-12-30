@@ -14,6 +14,7 @@ import { labelText } from './values';
 import {
   COUNTER_FNS,
   hasSides,
+  isAskedItself,
   onlyKid,
   outerGroup,
   PICKS,
@@ -180,8 +181,15 @@ export class Grouping {
     if (way.covered) return;
     if (n.kind === 'selector' && !this.#w.isBare(n) && n.window !== null) refuse('hand');
     const kind = n.kind === 'selector' ? drawnAs(n.metric, this.#w.facts) : 'unknown';
-    const word = way.word ?? usualWord(n, this.#w);
-    if (n.kind === 'selector' && this.#w.rate && (kind === 'counter' || kind === 'bucket'))
+    // How long ago, for one, is asked of the value itself: there a counter is a level.
+    const isLevel = n.kind === 'selector' && isAskedItself(this.#w, n);
+    const word = way.word ?? (isLevel ? 'avg' : usualWord(n, this.#w));
+    if (
+      !isLevel &&
+      n.kind === 'selector' &&
+      this.#w.rate &&
+      (kind === 'counter' || kind === 'bucket')
+    )
       wrapRate(this.#w, this.#d, n, 'kind');
     this.#round(n, way, word);
   }
@@ -463,7 +471,7 @@ export function underQuantile(w: Work, s: PromNode): boolean {
 }
 
 /** Takes the label out of every aggregation, but not out of what a join lends or is paired by. */
-function ungroup(w: Work, label: string): void {
+export function ungroup(w: Work, label: string): void {
   let places = 0;
   const walk = (d: Draft, n: PromNode): void => {
     if (n.kind === 'binary') {

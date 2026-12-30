@@ -1,8 +1,16 @@
 /** Filters: values ticked, turned round and taken off, patterns, and on which side of a query they are written (T09-020). */
 import { listPattern, quote, quoteWith } from '../strings';
 import { hasLabel, type Facts } from './facts';
-import { pairedBy, selectorsIn } from './labels';
-import type { Binary, Matcher, MatchOp, PromNode, Selector, Span } from './read';
+import { countedLabel, madeLabel, pairedBy, selectorsIn } from './labels';
+import {
+  childrenOf,
+  type Binary,
+  type Matcher,
+  type MatchOp,
+  type PromNode,
+  type Selector,
+  type Span,
+} from './read';
 import type { Draft } from './rewrite';
 import { hasSides, refuse, type Work } from './work';
 
@@ -224,19 +232,12 @@ class Placing {
     return false;
   }
 
-  /** The values asked for on a selector once the new one is there. */
-  #next(s: Selector): string[] {
-    const { values } = askedOf(s, this.#label);
-    return this.#value === null ? [] : [...values, this.#value];
-  }
-
   /** Whether anything of a selector is left without the values that are not to be. */
-  #leaves(s: Selector): boolean {
+  #leaves(s: Selector, more: readonly string[] = []): boolean {
     const { facts } = this.#w;
     const all = facts.seriesUnder(s.index, this.#label);
-    const gone = [
-      ...new Set([...askedOf(s, this.#label).not.flatMap((m) => m.values ?? []), this.#value]),
-    ];
+    const nots = askedOf(s, this.#label).not.flatMap((m) => m.values ?? []);
+    const gone = [...new Set([...nots, this.#value, ...more])];
     const counts = gone.map((v) => (v === null ? 0 : facts.seriesWith(s.index, this.#label, v)));
     if (all === null || counts.includes(null)) {
       if (this.#several && this.#value !== null) refuse('labelsUnknown');
@@ -248,16 +249,15 @@ class Placing {
   in(n: PromNode): Place {
     if (n.kind === 'selector') return this.#selector(n);
     if (n.kind === 'number') return NOWHERE;
+    if (makes(n, this.#label)) refuse('hand');
     if (hasSides(n)) return this.#sides(n);
-    const kids =
-      n.kind === 'binary'
-        ? [n.left, n.right]
-        : n.kind === 'aggregate'
-          ? [n.of]
-          : n.kind === 'hand'
-            ? n.inner
-            : n.args;
-    return kids.map((k) => this.in(k)).reduce(join, NOWHERE);
+    // Series that go in as a number (`a / scalar(b)`) are a side of their own.
+    return childrenOf(n)
+      .map((k) => ({ n: k, place: this.in(k) }))
+      .reduce((a, b) => ({ n: b.n, place: this.#unpaired(a.place, a.n, b.place, b.n) }), {
+        n,
+        place: NOWHERE,
+      }).place;
   }
 
   #selector(s: Selector): Place {
@@ -267,40 +267,149 @@ class Placing {
     return { targets: [s], label: true, value };
   }
 
+  /** Sides whose lines don't meet by the label: each is asked for itself. */
+  #unpaired(l: Place, left: PromNode, r: Place, right: PromNode): Place {
+    if (!r.label && selectorsIn(right).length === 0) return l;
+    if (!l.label && l === NOWHERE && childrenOf(left).includes(right)) return r;
+    if (!l.label && !r.label) return NOWHERE;
+    const both = l.label && r.label;
+    if (both) this.#alike(l, r);
+    if (both && (this.#not || l.value === r.value))
+      return { ...join(l, r), value: l.value && r.value };
+    const [found, side] = l.label && (l.value || !r.label) ? [l, left] : [r, right];
+    if (found.value) this.#say('valueOnlyIn', side);
+    return found;
+  }
+
   #sides(n: Binary): Place {
     const l = this.in(n.left);
     const r = this.in(n.right);
+    if (n.fn === 'unless') this.#checkUnless(n, undefined);
     if (n.fn === 'and' || n.fn === 'unless') {
-      if (n.fn === 'and' && l.label && r.label && this.#paired(n) && !r.value) refuse('wouldEmpty');
+      if (n.fn === 'and' && l.label && r.label && this.#paired(n) && !this.#meet(l, r))
+        refuse('wouldEmpty');
       return l;
     }
     if (n.fn === 'or') {
-      if (this.#not) return join(l, r);
-      if (l.value === r.value) return join(l, r);
+      if (l.label && r.label) this.#alike(l, r);
+      if (this.#not || l.value === r.value) return join(l, r);
       const [found, other] = l.value ? [l, n.right] : [r, n.left];
       this.#say('linesStay', other);
       return found;
     }
-    if (n.group !== null) {
+    if (n.group !== null) return this.#join(n, n.group, l, r);
+    if (l.label && r.label && this.#paired(n)) {
+      this.#alike(l, r);
+      return { ...join(l, r), value: this.#meet(l, r) };
+    }
+    return this.#unpaired(l, n.left, r, n.right);
+  }
+
+  #join(n: Binary, group: NonNullable<Binary['group']>, l: Place, r: Place): Place {
+    const isLeft = group.many === 'left';
+    const [many, one] = isLeft ? [l, r] : [r, l];
+    const brought = group.labels?.names.includes(this.#label) === true;
+    if (one.label && (brought || !many.label)) return one;
+    if (!many.label || !one.label) return many;
+    if (this.#paired(n)) {
+      if (!this.#meet(many, one)) refuse('wouldEmpty');
+    } else if (one.value) this.#say('valueOnlyIn', isLeft ? n.left : n.right);
+    return many;
+  }
+
+  /**
+   * Whether lines of two sides that are paired by the label still meet, where `other` keeps its filter. Without it both
+   * are asked for the same.
+   */
+  #meet(l: Place, r: Place, other?: Selector): boolean {
+    const value = this.#value;
+    if (value === null) return true;
+    const fits = (v: string) => other === undefined || passes(other, this.#label, v);
+    const both = (v: string) =>
+      fits(v) &&
+      l.targets.some((s) => this.#found(s, [v])) &&
+      r.targets.some((s) => this.#found(s, [v]));
+    if (!this.#not) return both(value);
+    if (!l.value || !r.value) return false;
+    const kept = other === undefined ? null : askedOf(other, this.#label);
+    if (kept !== null && kept.is.length > 0) return kept.values.some((v) => v !== value && both(v));
+    const [s, t] = [l.targets[0], r.targets[0]];
+    if (s === undefined || t === undefined) return true;
+    const shared = this.#w.facts.shared(this.#label, s.index, t.index) ?? refuse('labelsUnknown');
+    const nots = [s, t].flatMap((x) => askedOf(x, this.#label).not.flatMap((m) => m.values ?? []));
+    const meets = (v: string) =>
+      l.targets.some((x) => this.#found(x, [v])) && r.targets.some((x) => this.#found(x, [v]));
+    return shared.both > [...new Set([...nots, value])].filter(meets).length;
+  }
+
+  /** Whether `a unless b` still leaves a line once `s` is filtered, as far as the label alone decides it. */
+  #checkUnless(n: Binary, s: Selector | undefined): void {
+    const value = this.#value;
+    const [left, ...others] = selectorsIn(n.left);
+    const [right, ...more] = selectorsIn(n.right);
+    if (value === null || left === undefined || right === undefined) return;
+    if (others.length > 0 || more.length > 0 || !this.#has(left) || !this.#has(right)) return;
+    if (!this.#paired(n) || !this.#decides(n, left, right)) return;
+    const [mine, theirs] = [askedOf(left, this.#label), askedOf(right, this.#label)];
+    const isRight = s === right;
+    const empty = () => refuse('wouldEmpty');
+    if (isRight) {
+      // What the second side has is taken away: with Not, all but these.
+      const kept = [...theirs.not.flatMap((m) => m.values ?? []), value];
+      const stays = (v: string) => passes(left, this.#label, v) && this.#found(left, [v]);
+      if (this.#not && !kept.some(stays)) empty();
+      if (this.#not) return;
+      if (mine.is.length > 0) {
+        if (mine.values.every((v) => v === value || theirs.values.includes(v))) empty();
+      } else if (!this.#leaves(left, theirs.values)) empty();
+      return;
+    }
+    if (!this.#not) {
+      if (passes(right, this.#label, value) && this.#found(right, [value])) empty();
+    } else if (theirs.is.length > 0 && !this.#leaves(left, theirs.values)) empty();
+  }
+
+  /** Whether lines with the same value of the label always meet: it alone pairs, or both are the same series. */
+  #decides(n: Binary, left: Selector, right: Selector): boolean {
+    if (n.match?.how === 'on') return n.match.names.length === 1;
+    const others = (s: Selector) =>
+      s.matchers
+        .filter((m) => m.label !== this.#label && m.label !== '__name__')
+        .map((m) => `${m.label}${m.op}${m.value ?? ''}`);
+    return left.metric === right.metric && others(right).every((f) => others(left).includes(f));
+  }
+
+  /** Two sides that are asked for different values compare them, so no press may treat them as one. */
+  #alike(l: Place, r: Place): void {
+    const differ = (a: Selector, b: Selector) => {
+      const [x, y] = [filterOf(a, this.#label), filterOf(b, this.#label)];
+      if (x === y) return false;
+      // A side that hasn't the value was left out when it was ticked.
+      const free = x === '' ? a : y === '' ? b : null;
+      return free === null || this.#value === null || this.#found(free, [this.#value]);
+    };
+    if (l.targets.some((a) => r.targets.some((b) => differ(a, b)))) refuse('oneSide');
+  }
+
+  /** The same for a value that is taken off again: the selectors that it concerns. */
+  checkHeld(n: PromNode, held: readonly Selector[]): readonly Selector[] {
+    if (n.kind === 'selector') return this.#has(n) ? [n] : [];
+    if (n.kind !== 'binary') return childrenOf(n).flatMap((k) => this.checkHeld(k, held));
+    const [l, r] = [this.checkHeld(n.left, held), this.checkHeld(n.right, held)];
+    const isHeld = (side: readonly Selector[]) => side.some((s) => held.includes(s));
+    // The lending side of a join, and the second of a set, were left out when it was ticked.
+    if (n.fn === 'and' || n.fn === 'unless') {
+      if (l.length > 0 && !isHeld(r)) return l;
+    } else if (n.group !== null) {
       const [many, one] = n.group.many === 'left' ? [l, r] : [r, l];
       const brought = n.group.labels?.names.includes(this.#label) === true;
-      if (one.label && (brought || !many.label)) return one;
-      if (many.label && one.label && this.#paired(n) && !one.value) refuse('wouldEmpty');
-      return many;
+      if (many.length > 0 && !brought && !isHeld(one)) return many;
+      if (brought || many.length === 0) return one;
+      if (this.#paired(n)) return [...l, ...r];
     }
-    if (l.label && r.label && this.#paired(n)) {
-      if (this.#not || this.#value === null) return { ...join(l, r), value: l.value && r.value };
-      const left = l.targets.flatMap((s) => this.#next(s));
-      const meet = [...new Set(left)].some(
-        (v) =>
-          l.targets.some((s) => this.#found(s, [v])) && r.targets.some((s) => this.#found(s, [v])),
-      );
-      return { ...join(l, r), value: meet };
-    }
-    if (this.#not || l.value === r.value) return join(l, r);
-    const [found, side] = l.value ? [l, n.left] : [r, n.right];
-    this.#say('valueOnlyIn', side);
-    return found;
+    const place = (targets: readonly Selector[]) => ({ targets, label: true, value: true });
+    this.#alike(place(l), place(r));
+    return [...l, ...r];
   }
 
   #paired(n: Binary): boolean {
@@ -316,14 +425,37 @@ class Placing {
   checkPartners(s: Selector): void {
     let child: PromNode = s;
     for (let n = this.#w.parents.get(s); n !== undefined; child = n, n = this.#w.parents.get(n)) {
-      if (!hasSides(n) || n.fn === 'or' || n.fn === 'unless') continue;
-      if (this.#value === null || this.#not || !this.#paired(n)) continue;
-      const other = this.in(child === n.left ? n.right : n.left);
-      const next = this.#next(s);
-      if (other.label && !other.targets.some((t) => this.#found(t, next))) refuse('wouldEmpty');
+      if (makes(n, this.#label)) refuse('hand');
+      if (!hasSides(n) || n.fn === 'or') continue;
+      if (n.fn === 'unless') {
+        this.#checkUnless(n, s);
+        continue;
+      }
+      if (this.#value === null || !this.#paired(n)) continue;
+      const other = selectorsIn(child === n.left ? n.right : n.left).filter((x) => this.#has(x));
+      const place = (targets: readonly Selector[]) => ({ targets, label: true, value: true });
+      if (other.length > 0 && !this.#meet(place([s]), place(other), other[0])) refuse('wouldEmpty');
     }
   }
 }
+
+/** Whether a value passes the filters of a selector on its label. */
+const passes = (s: Selector, label: string, value: string): boolean =>
+  s.matchers.every(
+    (m) => m.label !== label || m.values === null || m.values.includes(value) === isPositive(m.op),
+  );
+
+/** The filter on a label, for a comparison. */
+const filterOf = (s: Selector, label: string): string =>
+  s.matchers
+    .filter((m) => m.label === label)
+    .map((m) => `${m.op.replace('~', '')}${m.values?.toSorted().join('|') ?? `~${m.value ?? ''}`}`)
+    .sort()
+    .join(' ');
+
+/** Whether a step writes a label itself, so that a filter inside means another one. */
+const makes = (n: PromNode, label: string): boolean =>
+  madeLabel(n) === label || (n.kind === 'aggregate' && countedLabel(n) === label);
 
 const join = (a: Place, b: Place): Place => ({
   targets: [...a.targets, ...b.targets],
@@ -366,6 +498,8 @@ export function editValue(w: Work, e: ValueEdit): void {
   w.begin();
   const held = scopeOf(w, e.at).filter((s) => holds(s, label, value, not));
   if (held.length > 0) {
+    if (e.at === undefined && w.selectors.length > 1)
+      new Placing(w, label, value, not).checkHeld(w.root, held);
     w.change((d) => {
       for (const s of held) writeValue(w, d, s, label, value, not, false);
     });

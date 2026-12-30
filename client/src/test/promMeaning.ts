@@ -61,9 +61,11 @@ function seriesOf(metrics: Readonly<Record<string, MadeMetric>>, name: string): 
   return all.map((labels) => {
     const { le = '', ...rest } = labels;
     const seed = hash(`${name} ${keyOf(rest)}`);
-    const rank = isBucket ? LIMITS.indexOf(le) + 1 : 1;
-    const speed = (0.2 + seed) * rank;
-    const wave = (t: number) => Math.sin(t / 700 + seed * 9);
+    // So that a high percentile falls between the limits, and moves.
+    const share = isBucket ? ([0.5, 0.98, 1][LIMITS.indexOf(le)] ?? 1) : 1;
+    const speed = (0.2 + seed) * share;
+    const phase = le === '1' ? 2 : 0;
+    const wave = (t: number) => Math.sin(t / 700 + seed * 9 + phase);
     const isCounter = m.type === 'counter' || m.type === 'histogram';
     return {
       labels,

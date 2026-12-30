@@ -538,7 +538,7 @@ value. A fact that isn't known is never guessed.
 | A counter | `rate(x[$__rate_interval])`, set for the person. So is `avg` or `sum` above 60 series, and for a histogram its percentile. These go when the metric goes, and are the person's once changed |
 | A value | ticked, `x="a"`, then `x=~"a\|b"`; a pattern on the same label stays |
 | Group by | into every aggregation on the way in; without one, an aggregation is put round the innermost piece. `topk`, percentiles and comparisons with a number stay round everything |
-| A function | round everything, but `rate` and its kind on the selectors, and an aggregation that is there changes its word and keeps its labels |
+| A function | round the whole query as it stands: `max` of `time() - x` is `max(time() - x)`. Only `rate` and its kind go on the selectors. An aggregation that is there, under a top or a sign with a number, changes its word and keeps its labels |
 
 **A bare counter** is drawn as its rate by the server, so a press that puts something round it writes the `rate` too. Not so for
 functions about the samples or the series themselves (`absent`, `changes`, `timestamp`, `count`): there a rate that was set goes.
@@ -550,7 +550,14 @@ functions about the samples or the series themselves (`absent`, `changes`, `time
   so other ones are refused there.
 - In a join (`group_left`) the aggregation goes round it, or into the many side if that is added up itself. What the other side lends, its
   `on (…)` and its aggregation stay as they are.
-- A value goes to both sides if they are paired by the label, else to each side that has it. If nothing would be left, the press is refused.
+- A value goes to both sides if they are paired by the label, else to each side that has it, and it is said where it isn't. If nothing would be left on one of them,
+  the press is refused, for *Not* too. A number made of series, `scalar(b)`, is a side like any other.
+- **What the sides differ in is a comparison.** Sides asked for different values of a label, shifted differently, over different windows, or of different parts of a
+  histogram are never treated as one: such a press names a side, or is refused.
+
+**What must hold after every press**, checked in one place on the text before and after: two sides that differed don't become the same, lines paired by a label
+included; labels that pair two sides are still on both; an aggregation still gets the labels it is by; what counts as one number stays one line. What was so before is the
+person's own and stays allowed.
 
 #### T09-013 — Builder round-trips or explains
 Withdrawn in 1.27-rc: there is no builder with a state of its own. Replaced by T09-020.
@@ -568,9 +575,9 @@ Withdrawn in 1.27-rc: there is no builder with a state of its own. Replaced by T
 5. Time macros are read by a stand-in of equal length. A variable in a filter MUST be shown and kept.
 6. Values MUST be escaped by one function. A value is a pattern only if a person chose one.
 7. No press MUST change the meaning of what stands there unsaid. What was taken away or set is said. A press that would leave nothing, or that depends on
-   facts that aren't known, MUST be refused with the reason.
+   facts that aren't known, or that would leave two sides the same or without partners, MUST be refused with the reason.
 
-Tests: `unit:prom-read`, `prop:prom-read`, `unit:prom-edit`, `unit:prom-edit-product`, `prop:prom-edit`, `unit:prom-tasks`, `unit:prom-functions`,
+Tests: `unit:prom-read`, `prop:prom-read`, `unit:prom-edit`, `unit:prom-edit-product`, `prop:prom-edit` (also on what queries give over made-up series), `unit:prom-tasks`, `unit:prom-functions`,
 `unit:prom-reader-chunk`, `bench:prom-edit` (2 kB read and changed in 4 ms).
 
 #### T09-021 — No label is known by name
