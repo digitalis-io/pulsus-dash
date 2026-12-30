@@ -156,7 +156,8 @@ integration added, removed or disabled; on the default route without a policy, a
 stops notifying), or when the group empties (its alerts moved to another group). If the lineage still held an open incident, each enabled
 PagerDuty integration of that contact point gets a resolve of it. It has the old lineage's key
 and its lane, and reason `retired` or `emptied` in delivery history. A still-firing alert then
-opens a new incident wherever it goes now.
+opens a new incident wherever it goes now. As long as a told alert is muted and no other fires, the incident
+stays open ([the retirement of a lineage](alert-dispatcher.md#the-retirement-of-a-lineage)).
 
 In an organisation with a notification policy, a rule that stops notifying retires no lineage:
 nothing more is sent, and its open incident stays open until the alert itself ends, which resolves
