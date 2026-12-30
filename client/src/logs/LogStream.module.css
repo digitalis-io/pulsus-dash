@@ -20,6 +20,16 @@
   padding-bottom: var(--space-2);
 }
 
+/* On a phone: Show and Display, and for lines the filter below them. */
+.toolbar[data-compact] {
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.toolbar[data-compact=''] > :last-child {
+  flex: 1 0 100%;
+}
+
 /* The list body: the lists, then the minimap column at the inline end (T26-001); Patterns lies
    over both (T26-040). */
 .body {
@@ -611,4 +621,58 @@
   .more {
     color: LinkText;
   }
+}
+
+/* On a phone: the level and the time, and under them the text over the whole width (`compactRow.ts`). */
+.root[data-compact] .row,
+.root[data-compact] .rowLine {
+  flex-wrap: wrap;
+}
+
+.root[data-compact] .row {
+  width: 100%;
+  padding-block: var(--space-1);
+}
+
+.root[data-compact] .rowOpen {
+  flex-wrap: nowrap;
+}
+
+.root[data-compact] :is(.gutter, .slot, .ts) {
+  height: var(--size-log-tree-row);
+  line-height: var(--size-log-tree-row);
+}
+
+.root[data-compact] .tag {
+  margin-block: calc((var(--size-log-tree-row) - var(--size-log-tag)) / 2);
+}
+
+.root[data-compact] .slot {
+  order: 1;
+  margin-inline-start: auto;
+}
+
+.root[data-compact] .labels {
+  max-width: 50%;
+  line-height: var(--size-log-tree-row);
+}
+
+.root[data-compact] .line {
+  flex: 0 0 100%;
+  order: 2;
+  line-height: var(--line-height-normal);
+}
+
+.root[data-compact='cut'] .row:not([data-pretty]) .line {
+  display: -webkit-box;
+  max-height: none;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.root[data-compact] .tree {
+  flex: none;
+  order: 3;
+  padding-inline-start: 0;
 }

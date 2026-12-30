@@ -13,6 +13,8 @@ import type { LogBuffer } from './logBuffer';
 export const MINIMAP_MAX_BINS = 2048;
 /** The shortest bar of a bin with an error, in CSS px (T26-002). */
 export const MINIMAP_MIN_BAR = 2;
+/** The longest: a third of the track, so a list of nothing but errors has a narrow strip and no red column. */
+export const MINIMAP_MAX_BAR = 4;
 
 const ERROR = LOG_LEVELS.indexOf('error');
 const CRITICAL = LOG_LEVELS.indexOf('critical');
@@ -135,11 +137,14 @@ export function minimapBins(src: MinimapSource, bins: number): Float32Array {
   return out;
 }
 
-/** A bin's bar in px (T26-002): 0 without errors, else at least `MINIMAP_MIN_BAR`, and `trackPx`
- *  at the strip's densest bin. */
-export function barLength(d: number, dmax: number, trackPx: number): number {
+/** A bin's bar in px (T26-002): 0 without errors, else at least `MINIMAP_MIN_BAR`, and
+ *  `MINIMAP_MAX_BAR` at the strip's densest bin. */
+export function barLength(d: number, dmax: number): number {
   if (!(d > 0) || !(dmax > 0)) return 0;
-  return Math.min(trackPx, Math.max(MINIMAP_MIN_BAR, Math.round((trackPx * d) / dmax)));
+  return Math.min(
+    MINIMAP_MAX_BAR,
+    Math.max(MINIMAP_MIN_BAR, Math.round((MINIMAP_MAX_BAR * d) / dmax)),
+  );
 }
 
 /** The row under `y` px of a strip `heightPx` high over `n` rows: ⌊y / h × n⌋, clamped. */

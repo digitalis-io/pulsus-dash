@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.7-rc · 2026-12-16 |
+| **Version** | 1.8-rc · 2026-12-29 |
 | **Milestone** | M-UI2 |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/225, plans/226, plans/227, plans/228 (not tracked) |
@@ -156,9 +156,9 @@ result never, and for `n = 0` as an empty track.
 **MUST** — An **error** is a row of level `error` or `critical`. The strip has `B` bins, one per
 device pixel row of its height (at most 2 048); with `n ≤ B` each row is its own bin. Bin `b` covers
 rows `[⌊b·n/B⌋, ⌊(b+1)·n/B⌋)` and its density is `d = errors / lines` over them. A bin's bar starts
-at the track's inline start with length `0` for `d = 0`, else `max(2 px, round(12 px × d / dmax))`,
+at the track's inline start with length `0` for `d = 0`, else `max(2 px, round(4 px × d / dmax))`,
 where `dmax` is the largest density of the strip, so one error never vanishes and the densest band is
-the longest. Counts come from `LogBuffer.errorsIn` (held rows) or the match list (filtered); a redraw
+the longest. A bar takes a third of the track at most: a list of nothing but errors has a narrow strip, not a red column. Counts come from `LogBuffer.errorsIn` (held rows) or the match list (filtered); a redraw
 does no per-row work for held rows.
 
 #### T26-003 — Press and drag jump
@@ -250,7 +250,9 @@ whose menu holds checkbox items **Minimap** and **Prettify JSON**. Both are cont
 `minimap=off` and `pretty=on` (defaults omitted). A board Logs panel starts from its saved
 `vis.options.minimap` and `vis.options.prettify` (§5.3) and keeps a viewer's change for the session,
 as for wrap (#298); the panel editor's log display gains **Show minimap** and **Prettify JSON**,
-writing only values that differ from the defaults.
+writing only values that differ from the defaults. On Query › LogQL narrower than 700 px the toolbar is two rows, Show and
+Display over Filter lines, and the order and Wrap lines are the menu's first items. A row there is the level and the time over two
+rows of its text, measured; a pattern has its numbers over two rows of its text. Patterns has one row of tools: Show, and Display with Baseline and Sort.
 
 #### T26-011 — Budget
 **MUST** — The error prefix array and the pretty-line count are made in the buffer's existing accept
@@ -592,7 +594,7 @@ export interface MinimapSource {
 export function heldSource(b: LogBuffer): MinimapSource;                    // i = ord − firstOrd
 export function matchSource(b: LogBuffer, ords: ArrayLike<number>, n: number): MinimapSource;
 export function minimapBins(src: MinimapSource, bins: number): Float32Array; // density per bin
-export function barLength(d: number, dmax: number, trackPx: number): number; // T26-002
+export function barLength(d: number, dmax: number): number; // T26-002
 export function rowAtY(y: number, heightPx: number, n: number): number;     // ⌊y / h × n⌋ clamped
 export function boxOf(top: number, visible: number, n: number, heightPx: number): { y: number; h: number };
 export const MINIMAP_MAX_BINS = 2048;
@@ -834,8 +836,8 @@ Written first in each issue (§11); all fail today: nothing is built. **Fixture 
 | Test | Setup | Expected | Gate |
 |---|---|---|---|
 | prefix counts | buffer of fixture J in two pages (4 + 6) | `errorsIn(0,10)` 3, `errorsIn(2,5)` 1, `nextError(2,1)` 4, `nextError(3,-1)` 1, `nextError(5,1)` 9 | `unit:log-minimap` |
-| bins and bars | fixture J, `B = 5` | densities `[0.5, 0, 0.5, 0, 0.5]`; bars 12, 0, 12, 0, 12 px; `B = 20`: each row is a bin | `unit:log-minimap` |
-| one error survives | 10⁶ rows, `B` 1 000, one error at 500 000, ten at 0–9 | the error's bin bar is 2 px, rows 0–9's bin 12 px | `unit:log-minimap` |
+| bins and bars | fixture J, `B = 5` | densities `[0.5, 0, 0.5, 0, 0.5]`; bars 4, 0, 4, 0, 4 px; `B = 20`: each row is a bin | `unit:log-minimap` |
+| one error survives | 10⁶ rows, `B` 1 000, one error at 500 000, ten at 0–9 | the error's bin bar is 2 px, rows 0–9's bin 4 px | `unit:log-minimap` |
 | match source | Filter lines matches `[1, 4, 7]` of fixture J | `length` 3, `errorsIn(0,3)` 2, `nextError(1,1)` 1 | `unit:log-minimap` |
 | box and pointer | n 1 000, visible 20, h 500 | `boxOf(100,20,…)` y 50, h 10; n 10⁶: h 4; `rowAtY(250,500,1000)` 500 | `unit:log-minimap` |
 | press, drag, buttons | `LogStream` jsdom, 10 000 rows, errors every 1 000 | press at 50 % → `scrollToOrd(5000 − visible/2)`; 3 moves in one frame → 1 jump; Next error from top 0 → row 1000 at viewport row 2, announcement "Error 2 of 10 loaded lines, …"; Previous at the first → "No earlier error"; no redraw on scroll | `unit:log-minimap` |
@@ -946,7 +948,7 @@ the sweep; if DOM rows still miss PRF-001 there, #69 replaces the row painter an
 |---|---|
 | A minimap over the slice | it would repeat the slice scrollbar's jump (Q-B1) and miss the held lines |
 | Density from the volume route | another time axis than the rows a press jumps to |
-| Opacity for density | length reads better at 12 px and does not rest on colour |
+| Opacity for density | length does not rest on colour |
 | `JSON.parse` + `JSON.stringify` | loses integers above 2⁵³, rewrites `2.50` and escapes |
 | An always-measured row for the disclosure | breaks the exact unwrapped extent; the slot is fixed |
 | Dedupe of all equal lines wherever they are | reorders the stream and hides when repeats happened |
@@ -984,4 +986,5 @@ scrollbar when on.
 | 1.4-rc | 2026-12-16 | #375: the patterns route as built: `unverified` status, `filters`, `planned` in every body, saturation, proof-only `new` (a white-space tolerant regex count over exactly `[lo, hi)`), at most 4 counts at a time, `approximation` and `pattern_coverage` (T26-042, T26-047 to T26-049, §5.5, §9) |
 | 1.5-rc | 2026-12-16 | #376: the patterns view as built: §5.5's `patterns` and `statuses` carry `approximation` and `coverage`, `LogStreamProps` adds `patternsApi` (Show needs it); T26-041 the answers live with the pager and a `pipeline` answer shows an interim note until #377; T26-049 in Patterns the notice and the badge read the patterns answer's completeness (PRF-031) |
 | 1.7-rc | 2026-12-16 | #379: L4's list as built: §5.6 adds `uniformPx`, `endPos`, `canScroll`, `FrameSample`, `useLogWindow.ts` and the handles' `scrollBy` and `position`; T26-061 one shared `ResizeObserver` per list into `measuredPx`, the next frame's layout; T26-062 and T26-063 the nested scroller first (the list from the next event) and native chaining (no `overscroll-behavior-y`); T26-064 keys from a row, Space inspecting with an Inspector host, focus to a visible row, Home and End jumping then gliding; T26-066 the signed clamp; the release velocity measured from the last move before the 100 ms window; a minimap drag at or past the strip's ends goes to the first or the last row (the strip as the scrollbar, T26-065); T26-020 `DERIVED_ROWS` 10⁶ in its text; §10 the L4 e2e rows Chromium only (#462) and the dedupe row without a cap note. No ADR, Postgres or wire change |
+| 1.8-rc | 2026-12-29 | T26-002 a bar takes a third of the track at most; T26-010 two rows of tools on a phone |
 | 1.6-rc | 2026-12-16 | #377: the loaded source as built: T26-041 a `pipeline` answer starts it (no interim note); T26-044 per-page codes `id × 64 + bin`, pruning on every pager change, slot reuse with the Other rescan, the status-call rules; T26-047 what "shown" means for the late fade; T26-049 the loaded summary; §5.5 `PatternIndex.prune`, `LogBuffer.heldPage`, `sparkPath(ArrayLike<number>)`, `LoadedPatterns`; §9 a status answer of another kind or length. No ADR, Postgres or wire change |

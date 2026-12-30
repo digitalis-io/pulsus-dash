@@ -112,8 +112,9 @@ export function run(q: LogQuery, line: MadeLine): Outcome {
       } else if (name === 'label_format') {
         for (const [, to = '', from = ''] of parts) {
           const v = labels.get(from);
+          if (v === undefined) continue;
           take(from);
-          labels.set(to, v ?? '');
+          labels.set(to, v);
           gone.delete(to);
         }
       } else if (name === 'line_format') sameLine = false;

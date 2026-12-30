@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.236-rc · 2026-12-29 |
+| **Version** | 1.237-rc · 2026-12-30 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -820,7 +820,7 @@ the merge train), nightly (release blocker).
 | `unit:log-slice` | Removed by #379 ([T26](T26-log-panel.md) L4): the list has no slice; `unit:log-viewport` and `unit:log-scroll-input` cover its position, and `unit:log-stream` that nothing writes the list's `scrollTop` |
 | `unit:log-stream` | `LogStream` in jsdom: the gutter's colour bar, three-letter glyph and screen-reader level name, the browser-zone timestamp, the line as text; wrap and order controls; ≤ 42 rows mounted of 10 000; prefetch near the end; head re-fetch; the sentinels of every state; `aria-posinset` and `aria-setsize`; nothing for a metric result; from #379 ([T26](T26-log-panel.md) L4) no list `scrollTop` write (wheel, keys, `scrollToOrd`, wrap, a filter) and all 300 000 matches of a filter listed (`DERIVED_ROWS` 10⁶), a row measured taller above the top moving nothing and one below moving the rows under it, and the top row's ordinal and offset across a head eviction, momentum carrying past the old end on a tail page |
 | `unit:log-stream-prefetch` | `LogStream`'s `prefetchRows` (#67): at 50, one page of 1 000 loads nothing after mount and the next page once row 960 is in view; without it (2 000) the next page loads at mount |
-| `unit:log-minimap` | [T26](T26-log-panel.md) L1: `errorsIn` and `nextError` over pages, the bins, bar lengths (2 px floor, 12 px at the densest), the match source, `boxOf` and `rowAtY`; in jsdom the press, drag (one jump per frame), Previous and Next error with the announcement, and no redraw on scroll (T26-001 to T26-005) |
+| `unit:log-minimap` | [T26](T26-log-panel.md) L1: `errorsIn` and `nextError` over pages, the bins, bar lengths (2 px floor, 4 px at the densest), the match source, `boxOf` and `rowAtY`; in jsdom the press, drag (one jump per frame), Previous and Next error with the announcement, and no redraw on scroll (T26-001 to T26-005) |
 | `unit:log-json` | [T26](T26-log-panel.md) L1: `structure` (JSON, logfmt, plain with its reason), tokens kept as written, `prettyJson`, `prettyLineCount` = printed lines on a 500-value seeded property run, `treeRows` with paging (T26-006, T26-007, T26-009) |
 | `unit:log-stream-json` | [T26](T26-log-panel.md) L1, `LogStream` in jsdom: the disclosure slot, open and close without inspect, the exact unmeasured height, `EXPAND_MAX`, the tree keys and roles, the Display menu items (T26-007, T26-008, T26-010) |
 | `unit:board-spec-log-view` | [T26](T26-log-panel.md) §5.3: the log-view board spec version: `minimap` and `prettify` bools, the identity upcaster, Go and TS agree on `v‹N›-log-view.json` and its canonical hash (#226) |
@@ -2163,6 +2163,7 @@ Meta-testing:
 | 1.234-rc | 2026-12-29 | #422 part D: §7.1 adds `unit:board-spec-field-thresholds`, `unit:steps-in-force`, `unit:field-thresholds`, `unit:field-judges`, `unit:import-field-thresholds`, `e2e:own-thresholds` and `golden:gauge-percent`; `itest:board-spec-old-binary` v44 |
 | 1.235-rc | 2026-12-29 | #422 part E: §7.1 adds `unit:board-spec-colour-by-value`, `unit:colour-by-value`, `e2e:colour-by-value` and `golden:bargauge-by-value`; `itest:board-spec-old-binary` v45 |
 | 1.236-rc | 2026-12-29 | #888 part D5: §7.1 adds `unit:board-spec-text-variable`, `unit:text-variable`, `unit:text-variable-plan` and `unit:import-text-places`; `e2e:board-variables` a text; `itest:board-spec-old-binary` v46 |
+| 1.237-rc | 2026-12-30 | `unit:log-minimap`: the longest bar is 4 px |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.231-rc | 2026-12-29 | #423 part B2: §7.1 `unit:import-fields` has the value mappings of a file |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |

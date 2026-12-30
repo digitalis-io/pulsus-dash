@@ -75,6 +75,7 @@ import type {
   VolumeRequest,
 } from './types';
 import type { TokensApi } from './tokens';
+import type { LogFieldsApi } from './logFields';
 import type { UsersApi } from './users';
 import type { AlertRuleSpec } from '../alerts/spec';
 
@@ -172,6 +173,8 @@ export interface Api {
     req: PatternsRequest,
     signal?: AbortSignal,
   ): Promise<PatternsResult>;
+  /** The fields of log lines and their values (T07-033); loaded with the log page. */
+  logFields(): Promise<LogFieldsApi>;
   /** The data-source check of the tenant's binding (T06-025). */
   checkDataSource(tenant: string, signal?: AbortSignal): Promise<DataSourceStatus>;
   /** Label names (`GET /prom/labels`). Unknown tenant → `ApiError('notFound')`; errors as `queryRange`. */

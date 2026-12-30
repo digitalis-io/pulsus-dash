@@ -163,6 +163,7 @@ export function firstPageError(s: LogPagerState | null): unknown {
   return s?.phase === 'failed' ? s.tail.error : null;
 }
 
+const COUNT = new Intl.NumberFormat('en-GB');
 const NONE: StatusView = { kind: 'none' };
 
 /** The status line (§3.8): the first row that applies. */
@@ -188,8 +189,11 @@ export function logsStatusView(i: {
   );
   if (s?.phase === 'streams') {
     return s.atEnd && s.total !== null
-      ? { kind: 'ok', text: t('explore.logs.status.all', { count: s.total, order }) }
-      : { kind: 'ok', text: t('explore.logs.status.streams', { order }) };
+      ? { kind: 'ok', text: t('explore.logs.status.all', { count: COUNT.format(s.total), order }) }
+      : {
+          kind: 'ok',
+          text: t('explore.logs.status.streams', { count: COUNT.format(s.endOrd), order }),
+        };
   }
   if (s?.phase === 'series' && s.series !== null) {
     const step = formatValue(s.series.stepMs, { kind: 'time', base: 'ms' });

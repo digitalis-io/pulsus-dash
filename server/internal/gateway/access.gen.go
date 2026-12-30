@@ -116,6 +116,7 @@ var operationAccess = map[string]access{
 	"POST /api/dash/v1/query/logql/field-values":                                      {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/query/logql/fields":                                            {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/query/logql/patterns":                                          {all: []core.Permission{"query.read"}, token: tokenAny},
+	"POST /api/dash/v1/query/logql/places":                                            {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/query/logql/range":                                             {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/query/logql/volume":                                            {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/query/promql/instant":                                          {all: []core.Permission{"query.read"}, token: tokenAny},

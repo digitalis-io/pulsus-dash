@@ -275,20 +275,24 @@ describe('prop:logql-reader', () => {
       const listed = lines.flatMap((l) => fieldsOf(q, l)).filter((f) => f.field.source !== 'label');
       if (listed.length === 0) continue;
       const { field, value } = pick(r, listed);
-      // A name that metadata has is the metadata's, also after a stage took it away.
-      if (field.source === 'line' && field.name === 'level') continue;
       // And whether its twin in the line is `level_extracted` depends on that name being there for each line.
       if (field.name === 'level_extracted' && /drop|keep|label_format/.test(text)) continue;
       const others = lines.filter((l) => {
         // The same name from another source is another field, which a query can't tell apart.
         const named = fieldsOf(q, l).find((f) => f.field.name === field.name);
-        return named === undefined || named.field.source === field.source;
+        // So is one that a stage of the query emptied.
+        if (named === undefined) return !run(q, l).labels.has(field.name);
+        return named.field.source === field.source;
       });
       const valueIn = (l: MadeLine) =>
         fieldsOf(q, l).find((f) => f.field.name === field.name)?.value;
       const own = chipsOf(q).filter((c) => c.field === field.name);
       for (const act of ['only', 'not'] as const) {
-        const e = editQuery(text, { do: act, field, values: [value] });
+        const e = editQuery(
+          text,
+          { do: act, field, values: [value] },
+          { labels: ['svc', 'level'] },
+        );
         if (!e.ok) {
           expect(e.reason).toBe('taken-away');
           seen.refused++;

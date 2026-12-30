@@ -21,10 +21,13 @@ export interface QueryFallbackProps {
 export function QueryFallback(p: QueryFallbackProps): JSX.Element {
   const [text, setText] = useState(p.value);
   const [seed, setSeed] = useState(p.value);
+  /** The text run last: when `value` becomes that, what was typed since stays (as in the editor). */
+  const [ran, setRan] = useState<string | null>(null);
   // Adjusted while rendering: a new `value` replaces the text.
   if (p.value !== seed) {
     setSeed(p.value);
-    setText(p.value);
+    if (p.value !== ran) setText(p.value);
+    setRan(null);
   }
   return (
     <TextArea
@@ -37,6 +40,7 @@ export function QueryFallback(p: QueryFallbackProps): JSX.Element {
       onKeyDown={(e) => {
         if (e.key === 'Enter' && (e.shiftKey || e.ctrlKey || e.metaKey)) {
           e.preventDefault();
+          setRan(text);
           p.onRun();
         } else {
           e.continuePropagation();

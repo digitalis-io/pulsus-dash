@@ -165,7 +165,9 @@ func fieldNamed(fs []api.LogField, name string) api.LogField {
 
 // unit:log-fields (T07-033).
 func TestLogFieldsSample(t *testing.T) {
-	src := &lineSource{everyMs: 1000, line: statusLine} // 3,600 lines
+	// A status that no time or id of the log can have in it.
+	line := func(ms int64) string { return strings.Replace(statusLine(ms), "502", "50277", 1) }
+	src := &lineSource{everyMs: 1000, line: line} // 3,600 lines
 	u := newLogUpstream(t, src.serve)
 	h, logs := queryGateway(t, u.URL, pulsusdb.Options{})
 	out := getJSON[api.LogqlFieldsResponse](t, postJSON(h, fieldsPath, fieldsBody(`{app="x"}`, `,"values":1`)))
@@ -195,8 +197,7 @@ func TestLogFieldsSample(t *testing.T) {
 	if len(ends) != 4 || !ends[logHi] {
 		t.Errorf("ends %v", ends)
 	}
-	// The value in quotes, since a time or an id of the log can have a bare 502 in it.
-	for _, private := range []string{`"502"`, "t1767", `app=`, "status\\\""} {
+	for _, private := range []string{"50277", "t1767", `app=`, "status\\\""} {
 		if strings.Contains(logs.String(), private) {
 			t.Errorf("the log has %q", private)
 		}

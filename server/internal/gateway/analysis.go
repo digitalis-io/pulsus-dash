@@ -18,9 +18,9 @@ import (
 )
 
 // The routes that look at data to help with a query: the fields of log lines and what differs between
-// two stretches of them (logfields.go, T07-033), and how many series there are (cardinality.go,
-// T07-034). What they share is here, and is there to keep them from taking the database from the
-// boards: their own few places in the tenant's budget, one run for identical requests, and a deadline.
+// two stretches of them (logfields.go, T07-033), how many series there are (cardinality.go, T07-034), and how
+// many lines the services have (places.go, T07-035). What they share is here, and is there to keep them from
+// taking the database from the boards: their own few places in the tenant's budget, one run for identical requests, and a deadline.
 
 const (
 	analysisDeadline = 20 * time.Second // of the whole work of a request
@@ -36,16 +36,18 @@ type analysisRoutes struct {
 	within  time.Duration // of the whole work of a run
 	flights flights
 	recent  recent
+	known   placesMemory
 }
 
 func newAnalysisRoutes(q *dataRoutes) *analysisRoutes {
-	return &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now}}
+	return &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now}, known: placesMemory{now: q.now}}
 }
 
 func (a *analysisRoutes) mount(r chi.Router) {
 	r.Post("/api/dash/v1/query/logql/fields", a.serveFields)
 	r.Post("/api/dash/v1/query/logql/field-values", a.serveFieldValues)
 	r.Post("/api/dash/v1/query/logql/compare", a.serveCompare)
+	r.Post("/api/dash/v1/query/logql/places", a.servePlaces)
 	r.Get("/api/dash/v1/prom/cardinality", a.serveCardinality)
 	r.Get("/api/dash/v1/prom/cardinality/{metric}", a.serveMetricCardinality)
 }

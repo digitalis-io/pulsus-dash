@@ -102,6 +102,35 @@ function deferred<T>() {
 }
 
 describe('MetricsPage runs', () => {
+  it('what is typed right after Run stays, and runs next', async () => {
+    const api = new StubApi();
+    const asked = vi.spyOn(api, 'queryRange');
+    const { router } = openExplore(url('up'), { api });
+    await ready();
+    const q = () => new URLSearchParams(router.state.location.search).get('q');
+    const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'PromQL query' });
+    const run = () => {
+      fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true });
+    };
+    act(() => {
+      fireEvent.input(field(), { target: { value: 'up + 1' } });
+      run();
+      fireEvent.input(field(), { target: { value: 'up + 12' } });
+    });
+    await waitFor(() => {
+      expect(q()).toBe('up + 1');
+    });
+    // The page has the new address too, not only the router.
+    await waitFor(() => {
+      expect(asked.mock.lastCall?.[1].query).toBe('up + 1');
+    });
+    expect(field()).toHaveValue('up + 12');
+    run();
+    await waitFor(() => {
+      expect(q()).toBe('up + 12');
+    });
+  });
+
   it('MetricsPage run on load', async () => {
     const api = new StubApi();
     const spy = vi.spyOn(api, 'queryRange');

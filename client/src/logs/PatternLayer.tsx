@@ -28,9 +28,18 @@ export interface PatternLayerProps {
   readonly baseline: PatternBaseline;
   readonly sort: PatternSort;
   readonly fade: boolean;
+  /** On a phone each pattern has rows of its own. */
+  readonly compact?: boolean;
 }
 
-export function PatternLayer({ pager, api, baseline, sort, fade }: PatternLayerProps): JSX.Element {
+export function PatternLayer({
+  pager,
+  api,
+  baseline,
+  sort,
+  fade,
+  compact = false,
+}: PatternLayerProps): JSX.Element {
   const list = useChunk(patternListLoader);
   const PatternList = list.kind === 'ready' ? list.value : null;
   const entry = usePatternEntry(pager, baseline);
@@ -45,11 +54,13 @@ export function PatternLayer({ pager, api, baseline, sort, fade }: PatternLayerP
     <div className={cx(styles['patternLayer'])} tabIndex={-1}>
       {PatternList !== null ? (
         <PatternList
+          key={String(compact)}
           state={entry}
           baseline={baseline}
           sort={sort}
           onRetry={onRetry}
           fade={fade}
+          compact={compact}
           pager={pager}
           api={api}
         />

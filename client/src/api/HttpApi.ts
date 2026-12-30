@@ -11,6 +11,7 @@ import { RECENT_LIMIT } from '../boards/queries';
 import { isWidgetKind } from '../widgets/spec';
 import type { Api } from './Api';
 import type { TokensApi } from './tokens';
+import type { LogFieldsApi } from './logFields';
 import type { UsersApi } from './users';
 import type { components, paths } from './gen/schema';
 import {
@@ -898,6 +899,10 @@ export class HttpApi implements Api {
       throw new ApiError('invalid', messageOf(r.error, status), { fields: fieldsOf(r.error) });
     }
     throw new ApiError('unknown', messageOf(r.error, status));
+  }
+
+  logFields(): Promise<LogFieldsApi> {
+    return import('./http/logFields').then((m) => new m.HttpLogFields(this.client));
   }
 
   users(): Promise<UsersApi> {

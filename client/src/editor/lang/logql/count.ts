@@ -34,6 +34,8 @@ export function countQuery(text: string, { range, by }: CountOptions): CountResu
   ) {
     return refused('unfinished');
   }
+  // It takes a number out of each line, so its lines are counted already.
+  if (q.stages.some((s) => s.kind === 'other' && s.name === 'unwrap')) return refused('metric');
   if (!selects(q.selector)) return refused('needs-label');
   if (numberKind(range) !== 'duration' && !RANGE.test(range)) return refused('number');
   if (by !== undefined && !NAME.test(by)) return refused('name');

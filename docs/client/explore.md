@@ -6,7 +6,7 @@ table-tested function); **Part B**, the PromQL editor chunk, a library the page 
 ([Editor chunk](#editor-chunk)); and **Part C**, the page itself ([Page](#page)). The LogQL editor
 of issue #66 Part A shares the editor chunk's host, guard, cache and diagnostics
 ([LogQL (`lang/logql`)](#logql-langlogql)); the Query › LogQL page of issue #66 Part C is in
-[Logs page](#logs-page). How to use the pages is in the user guide,
+[Logs page](#logs-page) and [The log page](log-page.md). How to use the pages is in the user guide,
 [Query: PromQL](../user/explore-metrics.md) and [Query: LogQL](../user/explore-logs.md).
 
 **Names.** The section is **Query** and its pages are **PromQL** and **LogQL**, at
@@ -1106,10 +1106,8 @@ install the fake `ResizeObserver`.
 
 ## Logs page
 
-Query › LogQL (`src/pages/explore/LogsPage.tsx`, issue #66 Part C) mirrors the Metrics page: a
-**Query** card with the LogQL editor from the lazy `editor/logqlEditor.ts` chunk, then one results
-column whose width is the run's. How to use it is in the user guide,
-[Query: LogQL](../user/explore-logs.md). It adds no server, wire or database change.
+Query › LogQL (`src/pages/explore/LogsPage.tsx`). Its box, chips, fields and states are in [The log page](log-page.md), how to use it is in the user guide,
+[Query: LogQL](../user/explore-logs.md). Here is what it shares with the Metrics page: the run, the address and the editor chunk.
 
 Requirements: [SRF-033](../../designs/product/04-surfaces.md#srf-033--log-volume-histogram) (the
 volume stacked by level; the brush sets the Context window and reruns both),
@@ -1136,9 +1134,6 @@ are sent; nothing is planned in the browser),
 | `src/explore/stepWidth.ts` | `StepWidth` `{stepMs, widthPx}`, `stepWidth(prev, window, widthPx)` and `useStepWidth`: the width sent is held per grid step (`logGrid`, the log routes' grid), so a resize within one step keeps the same object and changes no key |
 | `src/explore/useLogsVolume.ts` | `logsVolumeKey` = `['data', 'logs', 'volume', tenant, q, fromMs, toMs, stepMs]` and `useLogsVolume`: one TanStack query of `Api.queryVolume` (`retry: false`, the previous data as placeholder only from the same tenant), the last success kept per tenant (D-RUN), `rerun()` = cancel, then refetch |
 | `src/explore/logsRun.ts` | `VOLUME_STACK` (critical … unknown, bottom to top), `pagerInput`, `LastLogsResult` and `nextLast`, `layoutOf`, `volumePlan` (stacked bars, `categoryLabel: 'level'`, `counts`, unit suffix `lines`), `metricPlan` (`framePlan('line', …)`), `firstPageError`, `logsStatusView` |
-| `src/pages/explore/LogsQueryCard.tsx` | `LogQL` tag, Run hint, **Run** (disabled until ready, described by the status row), `LogQLEditor` (label `LogQL query`) or its placeholder, or `QueryFallback` when the editor chunk failed (`editorFailed`); the load-failed alert shows whenever either import failed; the status row. No metric picker |
-| `src/pages/explore/LogsVolumeCard.tsx` | `CompletenessNotice` of the volume, its alert ("The volume could not be loaded: …", with Narrow when it helps) only while the stream answered, the chart host with the shimmer and `<ChartFrame>` of `volumePlan` |
-| `src/pages/explore/LogsStreamCard.tsx` | The pager's merged `CompletenessNotice`, then `LogStream` (label `Log lines`) in `.streamHost` (`size.log-stream`, 560 px), or `Loading log lines…` until the run's pager exists |
 | `src/pages/explore/LogsMetricCard.tsx` | **Result**: `CompletenessNotice` and `<ChartFrame>` of `metricPlan(last.series)`, with the shimmer after 300 ms while a rerun is pending |
 
 ### The run flow
@@ -1155,7 +1150,7 @@ layoutOf(state.phase, last) ── Volume + Log lines | Result
 The pager and the volume start once the editor chunk, the language and the step are known (held
 back until the editor is mounted or has failed, and the language has loaded or an import failed). `pagerInput` is null
 for a blank query, a query over 128 KB (the status line then shows the refusal) or no step; the
-volume is enabled under the same conditions.
+volume is enabled under the same conditions, but not for a query that counts, nor once the lines were refused as too much.
 
 | Event | Pager | Volume |
 |---|---|---|
@@ -1169,6 +1164,8 @@ volume is enabled under the same conditions.
 | Refresh now / auto-refresh, window does not move | `refreshEpoch + 1` → new generation | the `['data']` cancel and invalidate |
 | Order control | URL `dir` replaced → new key | unchanged |
 | Wrap control | URL `wrap` replaced; no new pager | unchanged |
+| A click, a chip, the box | URL `q` pushed → new key | new key |
+| Stop | disposed; no input until the next run | cancelled (`stop()`), disabled |
 | Filter lines (#288) | none: `LogStream`'s own state, not in the URL; no new pager ([Log stream: Filter lines](logs.md#filter-lines-288)) | unchanged |
 | Drift's Run again | `runSeq + 1` | unchanged |
 | Resize within one step | unchanged | unchanged |
@@ -1190,25 +1187,24 @@ render computes `cur = nextLast(last, tenant, state, filters)` and stores it dur
 changed; the render uses `cur`, so a tenant switch shows nothing of the old tenant, not even for
 one frame.
 `layoutOf(state.phase, cur.layout)`: a `streams` or `series` phase decides; `pending`, `failed` and
-no pager keep the last layout (default `streams`). So a first metric query of a session shows the
-Volume and Log lines cards until its answer; later reruns stay on **Result** with the previous
-series (shimmer while pending; kept on failure).
+no pager keep the last layout (default `streams`). A query that counts by its text (`readQuery`) is on **Result**
+from the start; reruns keep the previous series (shimmer while pending; kept on failure).
 
 | Source | Where | Narrow |
 |---|---|---|
-| First page fails (`phase` `failed`) | the status line (`logsStatusView` row 5); the underline from `lang.diagnosticsOf` (identity mapping: the server maps positions to the raw text); `LogStream` shows its failed sentinel with Retry | when the error is `tooBroad` or `timeout` |
+| First page fails (`phase` `failed`) | the status line (`logsStatusView` row 5); the underline from `lang.diagnosticsOf` (identity mapping: the server maps positions to the raw text); `LogStream` shows its failed sentinel with Retry | `tooBroad` and `timeout` have [a view of their own](log-page.md#states) |
 | A later page fails, drift | `LogStream`'s sentinels ([Log stream](logs.md#sentinels)) | — |
 | Volume fails | the Volume card's alert, only while `phase` is `streams` (a range failure already explains it; for `series` the volume is not shown) | when it helps |
 | `truncated`, warnings, infos | `CompletenessNotice` per card: the stream's (merged by the pager), the volume's, the metric's | on `truncated` |
 
 `logsStatusView` (first match): a Run refusal; the draft over 128 KB; the URL query over 128 KB;
 `Run is available once the chart has a size.` while the editor is loaded but no step; the first
-page's error; `{count} log lines · {order}` once the whole window is read, `Log lines · {order}`
-while more pages remain; `{count} series · step {step}` for a metric answer; else nothing.
+page's error; `{count} log lines · {order}` once the whole window is read, `{count} loaded · {order}`
+while more pages remain (both in the Log lines card); `{count} series · step {step}` for a metric answer; else nothing.
 
 ### URL keys
 
-`q` (pushed by a Run of new text), `dir` (`forward` only; replaced) and `wrap` (`on` only;
+`q` (pushed by a Run of new text and by each click), `dir` (`forward` only; replaced) and `wrap` (`on` only;
 replaced) with the time Context. The `query/logql` route has a loader like `query/promql`':
 a non-canonical search (for example `wrap=yes`, a repeated key, an unsorted order) is replaced by
 `normalisedLogsSearch`.
@@ -1223,7 +1219,7 @@ a non-canonical search (for example `wrap=yes`, a repeated key, an unsorted orde
 | Refresh epoch | the app's one `Clock` (`ClockContext`) | never; monotonic |
 | `runSeq`, `last`, the draft | `LogsPage` state | unmount; `nextLast` drops `last` on a tenant change |
 
-Everything runs on the main thread (ADR-0014 §2); the page adds no timer.
+Everything runs on the main thread (ADR-0014 §2).
 
 ### e2e transcripts and gates
 
@@ -1297,6 +1293,7 @@ The gates are listed under [Gates](#gates); the benches in
 | `unit:logs-params`, `unit:use-logs-params`, `unit:router-logs-params` | `src/state/logsParams.test.ts`, `useLogsParams.test.tsx`, `src/app/router.test.tsx` |
 | `unit:clock-epoch`, `unit:refresh-epoch` | `src/state/clock.test.ts`, `src/state/useTimeContext.test.tsx` |
 | `unit:step-width`, `unit:logs-volume`, `unit:logs-run` | `src/explore/stepWidth.test.ts`, `useLogsVolume.test.tsx`, `logsRun.test.ts` (and `useLogqlModules.test.tsx`) |
+| `unit:log-page`, `e2e:log-page` | [The log page](log-page.md#tests) |
 | `unit:logs-page` | `src/pages/explore/LogsPage.test.tsx` LP1–LP23 (LP20, the editor chunk that fails to load while the language never settles, in `LogsPage.fallback.test.tsx`; LP21, the language that fails while the editor is pending, in `LogsPage.langFailed.test.tsx`; LP22, both imports failing, in `LogsPage.bothFailed.test.tsx`), over `src/test/logsPageKit.tsx` and the editor mock `src/test/fakeLogqlEditor.tsx` |
 | `unit:palette-levels` | `src/engine/canvas2d/palette.test.ts`: every Table 8-1a row by value, `unknown` → `series-3` |
 | `unit:log-transcripts` | `scripts/logTranscripts.test.ts` |

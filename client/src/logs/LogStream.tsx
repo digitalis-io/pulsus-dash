@@ -25,6 +25,7 @@ import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   type Ref,
 } from 'react';
 import type { Api } from '../api/Api';
@@ -44,6 +45,7 @@ import { useListAnnouncer } from '../widgets/lists/announce';
 import { expandOf } from './expand';
 import type { ContextLines } from './context';
 import { matchSequence, type DedupeMode } from './dedupe';
+import { compactRowPx } from './compactRow';
 import { DerivedLogList, type DerivedLogListHandle } from './DerivedLogList';
 import { lineRowsOf, type LogRow } from './logBuffer';
 import { LogToolbar } from './LogToolbar';
@@ -56,6 +58,7 @@ import {
   logRowMatch,
   logTarget,
   prettyAttr,
+  rowStep,
   selectingIn,
   tailSentinel,
 } from './logRow';
@@ -120,6 +123,8 @@ export interface LogStreamProps {
   /** `tag` (default): the level tag in the gutter; `none`: no tag, the level read only (#298). */
   readonly level?: 'tag' | 'none';
   readonly onWrapChange: (wrap: boolean) => void;
+  /** On a phone the tools take two rows (`LogToolbar`). */
+  readonly compact?: boolean;
   /** The minimap column (T26-001); default true. */
   readonly minimap?: boolean;
   /** The Display menu's Minimap item (T26-010); absent: no Minimap item. */
@@ -153,6 +158,8 @@ export interface LogStreamProps {
   /** 'bound' (default): `wrapLines`; 'row': every wrapped row estimated 24 px (the harness's E7). */
   readonly wrapEstimate?: 'bound' | 'row';
   readonly ref?: Ref<LogStreamHandle>;
+  /** What an empty list shows instead of "No data". */
+  readonly empty?: ReactNode;
   /** Each frame of the shown list's loop (#379: the harness's frames, #380's stalls). */
   readonly onFrame?: (s: FrameSample) => void;
   /** A row click or Enter/Space on a focused row (T25-005); absent without an Inspector host. */
@@ -167,10 +174,11 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const {
     pager,
     label,
-    wrap,
+    wrap: wrapLines,
     rowLabels = NO_LABELS,
     level: levelDisplay = 'tag',
     onWrapChange,
+    compact = false,
     minimap = true,
     onMinimapChange,
     prettify = false,
@@ -188,9 +196,12 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     prefetchRows = PREFETCH_ROWS,
     wrapEstimate = 'bound',
     ref,
+    empty,
     onFrame,
     onInspect,
   } = props;
+  // On a phone every row wraps; without Wrap lines two rows of the text show.
+  const wrap = wrapLines || compact;
   const selection = useSelection();
   /** The ordinal of the focused row: when its slot shows another row, focus goes to the viewport
    *  (T25 §4.2). */
@@ -215,6 +226,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const filterDone = filter?.index.complete ?? false;
   const heldCount = filter?.held ?? 0;
   const buffer = pager.buffer;
+  const rangeMs = pager.input.toMs - pager.input.fromMs;
   const minimapRef = useRef<LogMinimapHandle | null>(null);
   const scrollbarRef = useRef<LogScrollbarHandle | null>(null);
   const derivedRef = useRef<DerivedLogListHandle | null>(null);
@@ -294,7 +306,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const estimates = useMemo(
     () => new RowEstimates(),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new cache whenever the estimate rule changes
-    [buffer, wrap, prettify, wrapEstimate, perLine],
+    [buffer, wrap, wrapLines, compact, prettify, wrapEstimate, perLine],
   );
   /** The pager's open rows (T26-007), shared with the derived list; a change re-renders. */
   const expand = expandOf(pager);
@@ -315,11 +327,14 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
       const row = buffer.rowAt(ord);
       if (row === null) return ROW_PX;
       const pretty = prettify ? buffer.prettyLinesAt(ord) : 0;
-      const px = ROW_PX * lineRowsOf(row, pretty, true, perLine) + treeExtraPx(expand, pager, row);
+      const lines = lineRowsOf(row, pretty, true, perLine);
+      const px =
+        (compact ? compactRowPx(lines, wrapLines || pretty > 0) : ROW_PX * lines) +
+        treeExtraPx(expand, pager, row);
       estimates.set(ord, px);
       return px;
     },
-    [buffer, wrap, prettify, wrapEstimate, perLine, estimates, expand, pager],
+    [buffer, wrap, wrapLines, compact, prettify, wrapEstimate, perLine, estimates, expand, pager],
   );
 
   // The index space (T26-060): the head sentinel while earlier rows can load, every held row, then
@@ -386,7 +401,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     heights,
     ordAt,
     measured,
-    measureKey: `${String(run.n)}|${String(wrap)}|${String(prettify)}|${String(perLine)}|${wrapEstimate}`,
+    measureKey: `${String(run.n)}|${String(compact)}${String(wrapLines)}|${String(prettify)}|${String(perLine)}|${wrapEstimate}`,
     enabled,
     shift: held,
     onView: onPlainView,
@@ -643,8 +658,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const onRowKey = (e: ReactKeyboardEvent<HTMLDivElement>, row: LogRow, index: number): void => {
     if (e.target !== e.currentTarget) return;
     if (rowArrowKey(e, expand, pager, row)) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const step = e.key === 'ArrowDown' ? 1 : -1;
+    const step = rowStep(e);
+    if (step !== 0) {
       const next = listRef.current?.querySelector<HTMLElement>(
         `[data-ord="${String(row.ord + step)}"][data-log-row]`,
       );
@@ -765,7 +780,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           level={levelDisplay}
           rowLabels={rowLabels}
           prettify={prettify}
-          nested={wrap || prettyMark === 'long'}
+          nested={wrapLines || prettyMark === 'long'}
+          {...(compact ? { rangeMs } : {})}
         />
       </div>,
     );
@@ -776,6 +792,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     <div
       className={cx(styles['root'])}
       data-wrap={wrap ? 'true' : 'false'}
+      data-compact={compact ? (wrapLines ? 'whole' : 'cut') : undefined}
       data-log-stream=""
       data-empty={nothing ? '' : undefined}
     >
@@ -793,8 +810,9 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         scanning={filtering && !filterDone}
         direction={pager.input.direction}
         onDirectionChange={onDirectionChange}
-        wrap={wrap}
+        wrap={wrapLines}
         onWrapChange={onWrapChange}
+        compact={compact}
         display={{
           minimap,
           prettify,
@@ -864,6 +882,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
               anchorOrd={stage.anchor}
               label={filtering ? t('logs.filter.listLabel', { label, q: filterText }) : label}
               wrap={wrap}
+              compact={!compact ? null : wrapLines ? 'whole' : 'cut'}
               prettify={prettify}
               perLine={perLine}
               tz={tz}
@@ -881,9 +900,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           )}
         </div>
         {nothing && (
-          <div className={cx(styles['noData'])}>
-            <NoData detail={t('logs.empty')} />
-          </div>
+          <div className={cx(styles['noData'])}>{empty ?? <NoData detail={t('logs.empty')} />}</div>
         )}
         {minimap ? (
           <LogMinimap
@@ -911,6 +928,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
             baseline={patternBaseline}
             sort={sort}
             fade={modeFade}
+            compact={compact}
           />
         )}
       </div>

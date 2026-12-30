@@ -12,12 +12,14 @@ import type { EditorView } from '@codemirror/view';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type JSX, type Ref } from 'react';
 import type { Diagnostic } from './lang/types';
 import {
+  changeDocument,
   createQueryView,
   insertAtSelection,
   setDocument,
   setReadOnly,
   showDiagnostics,
   type CompletionTiming,
+  type TextChange,
 } from './view';
 
 export interface QueryEditorHandle {
@@ -25,10 +27,17 @@ export interface QueryEditorHandle {
   focus(): void;
   /** Replaces the selection with `text` (no-op before mount). */
   insert(text: string): void;
+  /** A change made by a click, lit up for a moment (T09 §4.10); no-op when the text isn't the one it was made for. */
+  change(c: TextChange): void;
+  /** Puts `text` in place of what was typed, one step of the undo history. */
+  reset(text: string): void;
 }
 
 export interface QueryEditorBaseProps {
-  /** When it changes and differs from the document, it replaces it. */
+  /**
+   * When it changes it replaces the document, unless it is the text that was run or changed here last: what was typed
+   * since then stays.
+   */
   readonly value: string;
   readonly onChange: (text: string) => void;
   /** Shift+Enter, Mod+Enter. */
@@ -60,6 +69,8 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
   const outer = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const latest = useRef(p);
+  /** The text of the last run, or of a change made here: `value` follows it a moment later. */
+  const own = useRef<string | null>(null);
   useLayoutEffect(() => {
     latest.current = p;
   });
@@ -87,6 +98,7 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
         latest.current.onChange(text);
       },
       onRun: () => {
+        own.current = v.state.doc.toString();
         latest.current.onRun();
       },
       onEscape: () => {
@@ -114,7 +126,9 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
   // an old text of the document, and replaced.
   useLayoutEffect(() => {
     const v = view.current;
-    if (v !== null && v.state.doc.toString() !== p.value) setDocument(v, p.value);
+    const typedOn = own.current === p.value;
+    own.current = null;
+    if (v !== null && !typedOn && v.state.doc.toString() !== p.value) setDocument(v, p.value);
   }, [p.value]);
 
   useEffect(() => {
@@ -136,6 +150,17 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
       insert: (text) => {
         const v = view.current;
         if (v !== null) insertAtSelection(v, text);
+      },
+      change: (c) => {
+        const v = view.current;
+        if (v === null) return;
+        changeDocument(v, c);
+        own.current = v.state.doc.toString();
+      },
+      reset: (text) => {
+        if (view.current === null) return;
+        setDocument(view.current, text);
+        own.current = text;
       },
     }),
     [],

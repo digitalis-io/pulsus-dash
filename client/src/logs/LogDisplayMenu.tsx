@@ -32,9 +32,16 @@ export interface LogDisplayMenuProps {
   readonly onContextChange: (n: ContextLines) => void;
   /** Filter lines has no text: the Context items are disabled. */
   readonly contextDisabled: boolean;
+  /** The order and Wrap lines, when the toolbar has no room for them. */
+  readonly lines?: {
+    readonly direction: 'backward' | 'forward';
+    readonly onDirectionChange: (d: 'backward' | 'forward') => void;
+    readonly wrap: boolean;
+    readonly onWrapChange: (wrap: boolean) => void;
+  };
 }
 
-type ItemId = 'minimap' | 'prettify';
+type ItemId = 'wrap' | 'minimap' | 'prettify';
 
 const DEDUPE_LABEL: Readonly<Record<DedupeMode, MessageId>> = {
   off: 'logs.dedupe.off',
@@ -53,14 +60,18 @@ export function LogDisplayMenu({
   context,
   onContextChange,
   contextDisabled,
+  lines,
 }: LogDisplayMenuProps): JSX.Element | null {
-  const checks = onMinimapChange !== undefined || onPrettifyChange !== undefined;
+  const checks =
+    lines !== undefined || onMinimapChange !== undefined || onPrettifyChange !== undefined;
   if (!checks && onDedupeChange === undefined) return null;
   const selected: ItemId[] = [];
+  if (lines?.wrap === true) selected.push('wrap');
   if (minimap && onMinimapChange !== undefined) selected.push('minimap');
   if (prettify && onPrettifyChange !== undefined) selected.push('prettify');
   const has = (keys: Selection, id: ItemId): boolean => keys === 'all' || keys.has(id);
   const onChecks = (keys: Selection): void => {
+    if (lines !== undefined && has(keys, 'wrap') !== lines.wrap) lines.onWrapChange(!lines.wrap);
     if (onMinimapChange !== undefined && has(keys, 'minimap') !== minimap) {
       onMinimapChange(!minimap);
     }
@@ -72,6 +83,11 @@ export function LogDisplayMenu({
     if (keys === 'all' || onDedupeChange === undefined) return;
     const next = DEDUPE_MODES.find((m) => keys.has(m));
     if (next !== undefined && next !== dedupe) onDedupeChange(next);
+  };
+  const onOrder = (keys: Selection): void => {
+    if (keys === 'all' || lines === undefined) return;
+    const next = keys.has('forward') ? 'forward' : 'backward';
+    if (next !== lines.direction) lines.onDirectionChange(next);
   };
   const onContext = (keys: Selection): void => {
     if (keys === 'all' || contextDisabled) return;
@@ -88,6 +104,19 @@ export function LogDisplayMenu({
       />
       <Popover placement="bottom end">
         <Menu aria-label={t('logs.display')}>
+          {lines !== undefined && (
+            <MenuSection
+              title={t('logs.order')}
+              aria-label={t('logs.order')}
+              selectionMode="single"
+              disallowEmptySelection
+              selectedKeys={[lines.direction]}
+              onSelectionChange={onOrder}
+            >
+              <MenuItem id="backward">{t('logs.order.backward')}</MenuItem>
+              <MenuItem id="forward">{t('logs.order.forward')}</MenuItem>
+            </MenuSection>
+          )}
           {checks && (
             <MenuSection
               aria-label={t('logs.display')}
@@ -95,6 +124,7 @@ export function LogDisplayMenu({
               selectedKeys={selected}
               onSelectionChange={onChecks}
             >
+              {lines !== undefined && <MenuItem id="wrap">{t('logs.wrap')}</MenuItem>}
               {onMinimapChange !== undefined && (
                 <MenuItem id="minimap">{t('logs.minimap')}</MenuItem>
               )}

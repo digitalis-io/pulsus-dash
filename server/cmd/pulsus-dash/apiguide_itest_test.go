@@ -225,7 +225,8 @@ func guideFake() *pulsusfake.Fake {
 	return pulsusfake.New(append(ts, pulsusfake.Default()...), pulsusfake.Options{Generate: true})
 }
 
-// guideLines answers {app="checkout"} before the fake does: a line a second, and in the last 15 minutes four of five failed.
+// guideLines answers {app="checkout"} before the fake does: a line a second, and in the last 15 minutes four of five failed. It
+// also has the places beside it.
 func guideLines(next http.Handler) http.Handler {
 	bad := time.Now().Add(-15 * time.Minute).UnixNano()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -254,6 +255,21 @@ func guideLines(next http.Handler) http.Handler {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[%s]}]}}`, strings.Join(got, ",")) // #nosec G705 -- numbers, for a test
+		case r.URL.Path == "/api/logs/v1/label/app/values":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"status":"success","data":["cart","checkout","gateway"]}`)
+		case strings.HasPrefix(q, "sum by (app, level, detected_level) ("): // gateway has too many streams to be counted
+			w.Header().Set("Content-Type", "application/json")
+			if strings.Contains(q, "gateway") {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = io.WriteString(w, `{"status":"error","errorType":"too_broad","error":"query too broad: resolved 100001 streams"}`)
+				return
+			}
+			if !strings.Contains(q, "checkout") {
+				_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"app":"checkout","detected_level":"info"},"value":[1,"3528"]},{"metric":{"app":"checkout","detected_level":"error"},"value":[1,"72"]}]}}`)
 		default:
 			next.ServeHTTP(w, r)
 		}

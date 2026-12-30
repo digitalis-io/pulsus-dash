@@ -1,0 +1,202 @@
+/**
+ * The LogQL page in a browser, on the stub (SRF-035, SRF-081, T09 §4.10): what jsdom can't show. The changed part of the
+ * text lights up and goes out, Only and Not come on hover and focus without moving anything, the fields are a sheet on a
+ * phone, and axe finds nothing in the page's states.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { animationsDone, axeSerious, LOGS_RESULT, open, searchOf } from './helpers.ts';
+
+const q = (page: Page) => searchOf(page)['q'];
+const box = (page: Page) => page.getByRole('combobox', { name: 'Search the logs' });
+const grid = (page: Page) => page.getByRole('grid', { name: 'Fields and their values' });
+const rows = (page: Page) =>
+  page.getByRole('list', { name: 'Log lines' }).locator('[data-log-row]');
+
+async function violations(page: Page): Promise<string[]> {
+  await animationsDone(page);
+  return axeSerious(page);
+}
+
+async function result(page: Page): Promise<void> {
+  await open(page, LOGS_RESULT);
+  await expect(rows(page)).toHaveCount(30);
+  await expect(grid(page)).toBeVisible();
+}
+
+test.describe('e2e:log-page', () => {
+  test('a place whose name is cut shows it whole on focus, and nothing moves', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, '/t/demo/query/logql');
+    const place = page.locator('[data-log-places] li button').first();
+    const name = place.locator('span').first();
+    await expect(place).toBeVisible();
+    const long = 'a-service-with-a-name-that-is-far-too-long-for-its-column';
+    await name.evaluate((e, long) => {
+      e.textContent = long;
+    }, long);
+    const fits = () => name.evaluate((e) => e.scrollWidth <= e.clientWidth);
+    // The card's own height: the focus may scroll the page, and the name lies over what is below.
+    const height = () => page.locator('[data-log-places]').evaluate((e) => e.clientHeight);
+    const before = await height();
+    expect(await fits()).toBe(false);
+    await page.getByRole('combobox', { name: 'Search the logs' }).focus();
+    await place.focus();
+    // The ring and the whole name are for the keyboard.
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(place).toBeFocused();
+    expect(await fits()).toBe(true);
+    expect(await height()).toBe(before);
+  });
+
+  test('a click changes the text, which lights up, and Back undoes it', async ({ page }) => {
+    await result(page);
+    const value = page.locator('[data-field="status"]').getByRole('row').filter({ hasText: '504' });
+    const only = value.getByRole('button', { name: 'Only status 504' });
+    await expect(only).toBeHidden();
+    const before = await value.boundingBox();
+    await value.hover();
+    await expect(only).toBeVisible();
+    expect(await value.boundingBox()).toEqual(before);
+    await only.click();
+    await expect(page.locator('.cm-lit').first()).toBeVisible();
+    await expect.poll(() => q(page)).toBe('{service_name="stub"} | json | status="504"');
+    await expect(page.locator('.cm-lit')).toHaveCount(0);
+    await page.goBack();
+    await expect.poll(() => q(page)).toBe('{service_name="stub"}');
+    await expect(page.getByRole('textbox', { name: 'LogQL query' })).toHaveText(
+      '{service_name="stub"}',
+    );
+  });
+
+  test('Undo in one go stays on the page, and what is typed right after Run is kept', async ({
+    page,
+  }) => {
+    await open(page, '/t/demo/boards');
+    await result(page);
+    const value = page.locator('[data-field="status"]').getByRole('row').filter({ hasText: '504' });
+    await value.hover();
+    await value.getByRole('button', { name: 'Only status 504' }).click();
+    await expect.poll(() => q(page)).toBe('{service_name="stub"} | json | status="504"');
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Control+z');
+    await expect.poll(() => q(page)).toBe('{service_name="stub"}');
+    expect(new URL(page.url()).pathname).toMatch(/\/query\/logql$/);
+    const text = page.getByRole('textbox', { name: 'LogQL query' });
+    await text.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' |= "a"');
+    await page.keyboard.press('Control+Enter');
+    await page.keyboard.type(' |~ "bcdefgh"', { delay: 15 });
+    await expect.poll(() => q(page)).toBe('{service_name="stub"} |= "a"');
+    await expect(text).toHaveText('{service_name="stub"} |= "a" |~ "bcdefgh"');
+  });
+
+  test('nothing jumps while other lines are read', async ({ page }) => {
+    await result(page);
+    const places = () =>
+      page.evaluate(() =>
+        ['[data-log-query]', '[data-logs-results]', '[data-log-stream]'].map((s) => {
+          const r = document.querySelector(s)?.getBoundingClientRect();
+          return r === undefined ? null : [r.top, r.left, r.width, r.height].map(Math.round);
+        }),
+      );
+    const before = await places();
+    await box(page).fill('timeout');
+    await box(page).press('Enter');
+    await expect.poll(() => q(page)).toBe('{service_name="stub"} |= "timeout"');
+    expect(await places()).toEqual(before);
+    await expect(rows(page)).toHaveCount(30);
+    expect(await places()).toEqual(before);
+  });
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme}: axe on the suggestions, an opened field, a filter and the places`, async ({
+      page,
+    }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      await result(page);
+      await page.keyboard.press('/');
+      await page.keyboard.type('s');
+      await page.keyboard.press('ArrowDown');
+      await expect(page.getByRole('listbox', { name: 'Suggestions' })).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: /^status 4 values/ }).click();
+      await expect(page.getByText('Counted in all 48,210 lines')).toBeVisible();
+      // Not comes with the focus on its value, two steps to the right.
+      await page
+        .locator('[data-field="status"]')
+        .getByRole('button', { name: /200/ })
+        .first()
+        .focus();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await expect(page.getByRole('button', { name: 'Not status 200' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => q(page)).toBe('{service_name="stub"} | json | status!="200"');
+      await expect(rows(page)).toHaveCount(30);
+      expect(await violations(page)).toEqual([]);
+      await open(page, '/t/demo/query/logql');
+      await expect(page.getByRole('button', { name: /^stub/ })).toContainText('48.2k');
+      // Its numbers in words, beside it.
+      await page.getByRole('button', { name: /^stub/ }).hover();
+      await expect(page.getByRole('tooltip')).toHaveText('9,160 errors in 48,210 lines');
+      expect(await violations(page)).toEqual([]);
+    });
+  }
+
+  test('on a phone the fields are a sheet with Only and Not in sight', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, LOGS_RESULT);
+    await expect(rows(page).first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    // The text of a line has the width of the list, not what the level and the time leave of it.
+    const text = await rows(page).first().locator('[data-log-line]').boundingBox();
+    expect(text?.width).toBeGreaterThan(200);
+    // Show and Display in one row, the filter in the next: the lines begin below two rows of tools.
+    const topOf = async (selector: string) =>
+      (await page.locator(selector).first().boundingBox())?.y ?? NaN;
+    const tools = await topOf('[data-log-stream] > [data-compact]');
+    expect((await topOf('[data-log-scroller]')) - tools).toBeLessThanOrEqual(80);
+    const height = async () =>
+      (await page.locator('[data-log-stream] > [data-compact]').boundingBox())?.height;
+    await page.getByRole('radio', { name: 'Patterns' }).click();
+    // Baseline and Sort are in Display: one row.
+    await expect(page.getByRole('button', { name: /Baseline/ })).toHaveCount(0);
+    await expect.poll(height).toBeLessThanOrEqual(44);
+    await page.getByRole('button', { name: 'Display' }).click();
+    await page.getByRole('menuitemradio', { name: '1 day earlier' }).click();
+    await expect.poll(() => page.url()).toContain('1d');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await page.getByRole('radio', { name: 'Lines' }).click();
+    await page.getByRole('button', { name: 'Fields', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Fields' });
+    const only = sheet.getByRole('button', { name: 'Only status 504' });
+    await expect(only).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+    await only.click();
+    await expect.poll(() => q(page)).toBe('{service_name="stub"} | json | status="504"');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    await open(page, '/t/demo/query/logql');
+    await expect(page.getByRole('button', { name: /^stub/ })).toBeVisible();
+    expect(
+      await page.evaluate(() =>
+        [...document.querySelectorAll('main *')]
+          .filter((e) => e.getBoundingClientRect().right > innerWidth)
+          .map((e) => e.tagName),
+      ),
+    ).toEqual([]);
+  });
+});

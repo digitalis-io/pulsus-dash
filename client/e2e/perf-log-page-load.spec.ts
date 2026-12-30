@@ -43,7 +43,7 @@ declare global {
 
 interface Seen {
   readonly path: string;
-  readonly body: { query?: string; cursor?: string } | null;
+  readonly body: { query?: string; cursor?: string; field?: string } | null;
 }
 
 test.describe('bench:log-page-load', () => {
@@ -194,7 +194,14 @@ test.describe('bench:log-page-load', () => {
     expect(cursorHeld, 'the gate held the tenant-scoped cursor request').toBe(1);
     const volumes = seen.filter((s) => s.path === '/api/dash/v1/query/logql/volume');
     expect(volumes.map((s) => s.body?.query)).toEqual(['{app="paging"}']);
-    expect(seen.length, 'no other /query/logql/ request').toBe(3);
+    // The fields beside the lines (T07-033) are read once the lines are there, and never more than once a run.
+    const fields = seen.filter((s) => s.path.endsWith('/fields'));
+    expect(fields.length, 'one read of the fields').toBeLessThanOrEqual(1);
+    const values = seen.filter((s) => s.path.endsWith('/field-values'));
+    expect(values.length, 'the level alone is counted').toBeLessThanOrEqual(1);
+    for (const s of [...fields, ...values]) expect(s.body?.query).toBe('{app="paging"}');
+    for (const s of values) expect(s.body?.field).toMatch(/level$/);
+    expect(seen.length - fields.length - values.length, 'no other /query/logql/ request').toBe(3);
     expect(t.ranges, 'two range responses in the windows').toHaveLength(2);
     const [first = NaN, second = NaN] = t.ranges;
     expect(first, 'page one answered after bench:start').toBeGreaterThan(t.start);

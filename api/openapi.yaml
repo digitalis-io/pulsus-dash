@@ -2048,6 +2048,18 @@ paths:
       responses:
         '200': { description: 'The differences, the largest first', content: { application/json: { schema: { $ref: '#/components/schemas/LogqlCompareResponse' } } } }
         default: { description: 'Error (400, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/query/logql/places:
+    post:
+      operationId: postLogqlPlaces
+      summary: 'How many log lines and errors each value of a label has'
+      tags: [query]
+      description: "For a label such as service_name: the lines and errors of each of its values in the time range, at most a day. A value with too many log streams to be counted is remembered as such for hours, the numbers for a minute, for everybody (T07-035). One request looks at a part only when many are too big: complete is then false, and the next one goes on. Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LogqlPlacesRequest' } } } }
+      responses:
+        '200': { description: 'The values by name', content: { application/json: { schema: { $ref: '#/components/schemas/LogqlPlacesResponse' } } } }
+        default: { description: 'Error (400, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/prom/cardinality:
     get:
       operationId: getPromCardinality
@@ -2835,6 +2847,37 @@ components:
         differences: { type: array, items: { $ref: '#/components/schemas/LogDifference' } }   # at most 20: hints from two samples, not proof; none doesn't mean that nothing changed
         more_fields: { type: boolean }                   # a side has more fields than are counted; those it lacks are not compared
         completeness: { $ref: '#/components/schemas/Completeness' }
+    LogqlPlacesRequest:
+      type: object
+      additionalProperties: false
+      required: [label, from, to]
+      properties:
+        label: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_]{0,63}$' }     # whose values are the places
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }          # at most a day after from
+    LogPlace:
+      type: object
+      additionalProperties: false
+      required: [name, state]
+      properties:
+        name: { type: string }
+        state:   # too_big: it has too many log streams to be counted, at any time. not_counted: nobody looked yet
+          type: string
+          enum: [counted, too_big, not_counted]
+        lines: { type: integer, format: int64 }        # only when counted; 0: there are none
+        errors: { type: integer, format: int64 }       # of them, those of the levels error and critical; only when counted
+    LogqlPlacesResponse:
+      type: object
+      additionalProperties: false
+      required: [from, to, as_of, places, complete, more]
+      properties:
+        from: { type: integer, format: int64 }         # the time that was counted: up to a minute off the one asked for
+        to: { type: integer, format: int64 }
+        as_of: { type: integer, format: int64 }        # when that was; up to a minute ago
+        places: { type: array, items: { $ref: '#/components/schemas/LogPlace' } }   # by name, at most 1,000; none longer than 256 bytes
+        complete: { type: boolean }                    # false: some are not_counted, or missing. Asked again, the count goes on
+        more: { type: boolean }                        # the label has more values than these: over 1,000, too long, or with a reserved name such as ALERTS in them
     SeriesTotals:
       type: object
       additionalProperties: false

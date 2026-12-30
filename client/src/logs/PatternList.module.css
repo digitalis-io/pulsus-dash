@@ -83,6 +83,32 @@
   align-items: center;
 }
 
+/* On a phone the numbers and the chart are over the pattern, which has two rows of its own. */
+.root[data-compact] .row {
+  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-rows: var(--size-log-row) auto;
+  align-content: start;
+  gap: 0 var(--space-3);
+  height: auto;
+  padding-block: var(--space-1);
+}
+
+.root[data-compact] .badgeSlot {
+  order: 1;
+  justify-self: end;
+}
+
+.root[data-compact] .template {
+  display: -webkit-box;
+  grid-column: 1 / -1;
+  order: 2;
+  overflow-wrap: anywhere;
+  line-height: var(--line-height-normal);
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 /* The NEW badge (T26-047): 11 px semibold on the accent tint (a pseudo-element at opacity.tag, as
    the level tag), 16 px high, 4 px inline padding, 3 px corners; the word is the mark (VIZ-067). */
 .badge {

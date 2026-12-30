@@ -9,8 +9,8 @@ checks that guard them, and the board list and board page (roadmap step 5, issue
 them is in [Boards](../user/boards.md)). Charts (roadmap step 2, issue #58) are in
 [Charts](charts.md); the Explore metrics data and rules (issue #63) and the Query › LogQL page
 (issue #66 Part C: `src/state/logsParams.ts`, `src/explore/useLogqlModules.ts`, `stepWidth.ts`,
-`useLogsVolume.ts`, `logsRun.ts` and the `LogsQueryCard`, `LogsVolumeCard`, `LogsStreamCard` and
-`LogsMetricCard` of `src/pages/explore/`) in [Query](explore.md#logs-page); the log buffer,
+`useLogsVolume.ts`, `logsRun.ts`, `src/explore/logs/`, and `LogsMetricCard`
+and `logs/` of `src/pages/explore/`) in [The log page](log-page.md) and [Query](explore.md#logs-page); the log buffer,
 pager and virtualised log list `src/logs/` (issue #66 Part B) in [Log stream](logs.md). Build and CI
 are in [Build, test and CI](../development/build-and-ci.md); dependencies in
 [JavaScript supply chain](supply-chain.md). The geomap's data layer (issue #231: location

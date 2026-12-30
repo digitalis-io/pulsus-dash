@@ -34,6 +34,7 @@ import { t } from '../i18n/t';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { size } from '../styles/tokens';
+import { COMPACT_PATTERN_PX } from './compactRow';
 import { useListAnnouncer } from '../widgets/lists/announce';
 import { LoadedPatterns, useLoadedPatterns } from './loadedPatterns';
 import type { LogPager } from './logPager';
@@ -59,6 +60,8 @@ export interface PatternListProps {
   readonly onRetry: () => void;
   /** A user's switch to Patterns: the list fades in (full motion only). */
   readonly fade: boolean;
+  /** On a phone: the text of a pattern has rows of its own (`compactRow.ts`). */
+  readonly compact?: boolean;
   /** The pager whose held rows the loaded source templates (#377). */
   readonly pager: LogPager;
   /** The loaded source's status calls (#377). */
@@ -200,6 +203,7 @@ function PatternRowView(p: RowProps): JSX.Element {
 }
 
 interface RowsProps {
+  readonly compact: boolean;
   /** In the shown order. */
   readonly rows: readonly ListRow[];
   readonly sort: PatternSort;
@@ -211,7 +215,15 @@ interface RowsProps {
 }
 
 /** The region and its virtualised list (T26-045, T26-048, T26-050). */
-function PatternRows({ rows, sort, badges, busy, baseline, version }: RowsProps): JSX.Element {
+function PatternRows({
+  compact,
+  rows,
+  sort,
+  badges,
+  busy,
+  baseline,
+  version,
+}: RowsProps): JSX.Element {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   /** The active pattern: the row last focused, kept across a sort or a new answer (T26-048,
@@ -232,7 +244,7 @@ function PatternRows({ rows, sort, badges, busy, baseline, version }: RowsProps)
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollerRef.current,
-    estimateSize: () => ROW_PX,
+    estimateSize: () => (compact ? COMPACT_PATTERN_PX : ROW_PX),
     getItemKey: (i) => rows[i]?.template ?? i,
     overscan: OVERSCAN,
   });
@@ -368,7 +380,7 @@ function announcement(n: number, k: number): string {
 
 /** The server source (#376): the route's rows, loading, and its failure with Retry. */
 function ServerPatternList(p: PatternListProps): JSX.Element {
-  const { state, baseline, sort, onRetry, fade } = p;
+  const { state, baseline, sort, onRetry, fade, compact = false } = p;
   const result = state.phase === 'ready' ? state.result : null;
   const list: ListResult | null = result?.kind === 'patterns' ? result : null;
   const rows = useMemo(
@@ -393,7 +405,12 @@ function ServerPatternList(p: PatternListProps): JSX.Element {
         : summaryText(list, baseline);
 
   return (
-    <div className={cx(styles['root'])} data-log-patterns="" data-fade={fade ? '' : undefined}>
+    <div
+      className={cx(styles['root'])}
+      data-log-patterns=""
+      data-fade={fade ? '' : undefined}
+      data-compact={compact ? '' : undefined}
+    >
       {summary !== null && (
         <p className={cx(styles['summary'])} data-pattern-summary="">
           {summary}
@@ -406,6 +423,7 @@ function ServerPatternList(p: PatternListProps): JSX.Element {
         </div>
       ) : (
         <PatternRows
+          compact={compact}
           rows={rows}
           sort={sort}
           badges={badges}
@@ -423,7 +441,7 @@ function ServerPatternList(p: PatternListProps): JSX.Element {
 
 /** The loaded source (#377): the held rows' templates and their statuses. */
 function LoadedPatternList(p: PatternListProps): JSX.Element {
-  const { pager, api, baseline, sort, fade } = p;
+  const { pager, api, baseline, sort, fade, compact = false } = p;
   const view = useLoadedPatterns(pager, baseline, api);
   const { status, scanning } = view;
   const rows = useMemo(() => sortPatterns(view.rows, sort), [view.rows, sort]);
@@ -460,7 +478,12 @@ function LoadedPatternList(p: PatternListProps): JSX.Element {
   };
 
   return (
-    <div className={cx(styles['root'])} data-log-patterns="" data-fade={fade ? '' : undefined}>
+    <div
+      className={cx(styles['root'])}
+      data-log-patterns=""
+      data-fade={fade ? '' : undefined}
+      data-compact={compact ? '' : undefined}
+    >
       <p className={cx(styles['summary'])} data-pattern-summary="">
         {summary}
       </p>
@@ -480,6 +503,7 @@ function LoadedPatternList(p: PatternListProps): JSX.Element {
         )
       )}
       <PatternRows
+        compact={compact}
         rows={rows}
         sort={sort}
         badges={badges}

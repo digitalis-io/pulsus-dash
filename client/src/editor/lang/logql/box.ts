@@ -27,6 +27,8 @@ export interface KnownFields {
   };
   /** Whether these are all the fields there are; a sample may have missed some. */
   readonly complete: boolean;
+  /** The query has no lines, so nobody can tell what is a field. */
+  readonly noLines?: boolean;
 }
 
 export type BoxItem = Span &
@@ -204,6 +206,8 @@ interface Word extends Span {
   /** What is before the colon; null when the word has none, or is in quotes. */
   readonly name: string | null;
   readonly values: readonly string[];
+  /** One of the values, not the first, is a comparison: which of them are alternatives nobody can tell. */
+  readonly compares: boolean;
   /** The values as typed. */
   readonly rest: string;
 }
@@ -216,7 +220,7 @@ function wordAt(s: string, at: number): Word {
   // A minus leaves something out only before a word: `-5`, `--force` and `-` are texts.
   const not = /^-["\p{L}_]/u.test(s.slice(at, at + 3));
   const from = not ? at + 1 : at;
-  const plain = { from: at, not, name: null, values: [], rest: '' };
+  const plain = { from: at, not, name: null, values: [], compares: false, rest: '' };
   if (s.charAt(from) === '"') {
     const q = quoted(s, from);
     // `"a"b` is no text in quotes; it is taken as it stands.
@@ -231,6 +235,7 @@ function wordAt(s: string, at: number): Word {
   if (m === null) return { ...plain, to: from + run.length, text: run, quoted: false };
   // The values may have spaces in quotes, so they are read from the whole text.
   const values: string[] = [];
+  let compares = false;
   const start = from + colon + 1;
   let i = start;
   while (i < s.length && !SPACE.test(s.charAt(i))) {
@@ -243,6 +248,7 @@ function wordAt(s: string, at: number): Word {
       const begin = i;
       while (i < s.length && !/[\s,]/.test(s.charAt(i))) i++;
       value = s.slice(begin, i);
+      compares ||= begin > start && /^[<>]/.test(value);
     }
     if (value !== '' || q !== null) values.push(value);
     if (s.charAt(i) === ',') i++;
@@ -255,8 +261,21 @@ function wordAt(s: string, at: number): Word {
     quoted: false,
     name: m[1] ?? '',
     values,
+    compares,
     rest: s.slice(start, i),
   };
+}
+
+/**
+ * The word after a slash that begins the box, when it reads as a filter: `/` is the key to the box, and is typed into it
+ * when the box has the focus already. Null for a path such as `/api/v1` or `/api/v1:8080`.
+ */
+function slashed(s: string, at: number): Word | null {
+  if (s.charAt(at) !== '/') return null;
+  const w = wordAt(s, at + 1);
+  return w.name === null || w.rest === '' || w.rest.startsWith(':') || w.text.includes('/')
+    ? null
+    : w;
 }
 
 /** Finds a field by its name as typed: exactly, else the only one that differs in case or marks (`http.status`). */
@@ -274,6 +293,13 @@ function finder(known: KnownFields): (name: string) => KnownField | null {
 }
 
 const refOf = (f: FieldRef): FieldRef => ({ name: f.name, source: f.source, parsers: f.parsers });
+
+/** A fraction in JSON as typed, and as the database writes it: `1.50` is `1.5` there, and `10` may be `10.0`. */
+function floatValues(v: string): string[] {
+  if (!/^-?[0-9]{1,15}(?:\.[0-9]{1,15})?$/.test(v)) return [v];
+  const short = String(Number(v));
+  return [v, short.includes('.') ? short : `${short}.0`];
+}
 
 const UNIT: Readonly<Partial<Record<KnownField['type'], string>>> = {
   int: 'number',
@@ -344,7 +370,12 @@ export function readBox(text: string, known: KnownFields | null): BoxReading {
       const instead = `${name}:${OPPOSITE[op]}${value}`;
       return { ...at, as: 'no-range', text: text.slice(w.from, w.to), name, instead };
     }
-    const values = isLevel ? w.values.flatMap(levelValues) : w.values;
+    if (w.compares) return asText('no-number');
+    const values = isLevel
+      ? w.values.flatMap(levelValues)
+      : own !== null && own.type === 'float' && own.parsers.includes('json')
+        ? w.values.flatMap(floatValues)
+        : w.values;
     return {
       ...at,
       as: 'field',
@@ -363,8 +394,16 @@ export function readBox(text: string, known: KnownFields | null): BoxReading {
       continue;
     }
     const w = wordAt(text, i);
-    i = Math.max(w.to, i + 1);
-    if (w.text !== '') items.push(take(w));
+    const after = items.length === 0 ? slashed(text, i) : null;
+    const item = after === null ? null : take(after);
+    if (item === null || item.as === 'text') {
+      i = Math.max(w.to, i + 1);
+      if (item !== null) items.push({ ...item, from: w.from, to: w.to, text: w.text, not: false });
+      else if (w.text !== '') items.push(take(w));
+    } else {
+      items.push({ ...item, from: i });
+      i = item.to;
+    }
   }
   const looksLikeOne = /^\s*(?:\{|#[^\n]*\n\s*\{)/.test(text);
   return {
