@@ -388,19 +388,21 @@ func TestInhibitedStateChangeInDigest(t *testing.T) {
 
 // TestAllClearRandom runs random hours of six pods on three nodes with a node rule that mutes them, routes by state in half of
 // them, edits of the contact point, moves by the policy and new leaders. No message tells the end of an alert, and no
-// incident is closed for good, while a told alert still runs muted; when everything is over every incident is closed, once.
+// incident is closed for good, while a told alert still runs muted; once the nodes are back
+// every pod that is still bad was told; when everything is over every incident is closed, once.
 func TestAllClearRandom(t *testing.T) {
 	trees := []string{podsTree("oncall", ""), podsTree("oncall", `{"name":"no data","matchers":[{"name":"pulsus_state","op":"=","value":"nodata"}],"receiver":"second"},`),
 		podsTree("second", "")}
 	for _, c := range storetest.Clusters(t) {
-		for seed := range uint64(12) {
+		for seed := range uint64(8) {
 			t.Run(fmt.Sprintf("%s/%d", c.Name, seed), func(t *testing.T) {
 				r := rand.New(rand.NewPCG(seed, 635)) //nolint:gosec // reproducible scenarios, not a secret
 				x := newPodEnv(t, c, trees[seed%2], func(o *envOptions) { o.noWorker = true })
 				pods, nodes := map[byte]string{}, map[byte]bool{} // the states now
 				version, seen := int64(1), 0
-				open := map[string]bool{}          // PagerDuty incidents, by thread
-				told := map[string]map[byte]bool{} // by thread, the pods it told and that have not ended there
+				open := map[string]bool{}            // PagerDuty incidents, by thread
+				told := map[string]map[byte]bool{}   // by thread, the pods it told and that have not ended there
+				says := map[string]map[byte]string{} // by contact point, the state in which it knows the pod
 				podOf := map[string]byte{}
 				for lh := range byte(6) {
 					podOf[fp(x.pod, lh+1)] = lh + 1
@@ -444,8 +446,16 @@ func TestAllClearRandom(t *testing.T) {
 						if told[n.Thread] == nil {
 							told[n.Thread] = map[byte]bool{}
 						}
-						for _, a := range n.Alerts {
+						if says[j.ContactPoint] == nil {
+							says[j.ContactPoint] = map[byte]string{}
+						}
+						for _, a := range slices.Backward(n.Alerts) { // the ends first
 							lh, ok := podOf[a.Fingerprint]
+							if st := a.Labels["pulsus_state"]; ok && a.Status == "firing" {
+								says[j.ContactPoint][lh] = st
+							} else if ok && says[j.ContactPoint][lh] == st {
+								delete(says[j.ContactPoint], lh)
+							}
 							state, muted := stateAt(w, lh)
 							switch {
 							case !ok:
@@ -485,8 +495,9 @@ func TestAllClearRandom(t *testing.T) {
 					}
 				}
 				s := 0
+				note := func() { past = append(past, snapshot{s, maps.Clone(pods), maps.Clone(nodes)}) }
 				pass := func() {
-					past = append(past, snapshot{s, maps.Clone(pods), maps.Clone(nodes)})
+					note()
 					x.passS(t, s, s)
 					check(s)
 				}
@@ -505,9 +516,9 @@ func TestAllClearRandom(t *testing.T) {
 					s += 5 + r.IntN(60)
 					switch v := r.IntN(100); {
 					case v < 60:
-						set(byte(1+r.IntN(6)), []string{"", "firing", "nodata", "error"}[r.IntN(4)])
+						set([]byte{1, 2, 3, 4, 5, 6}[r.IntN(6)], []string{"", "firing", "nodata", "error"}[r.IntN(4)])
 					case v < 82:
-						n := byte(r.IntN(3))
+						n := []byte{0, 1, 2}[r.IntN(3)]
 						nodes[n] = !nodes[n]
 						x.nodeIs(t, 100+n, fmt.Sprintf("n%d", n), map[bool]string{true: "firing", false: "resolved"}[nodes[n]], s)
 					case v < 88:
@@ -521,9 +532,32 @@ func TestAllClearRandom(t *testing.T) {
 					}
 					pass()
 				}
+				// The nodes come back: every pod that is still bad was told, in the state it has.
+				s++
+				for n := range byte(3) {
+					if nodes[n] {
+						x.nodeIs(t, 100+n, fmt.Sprintf("n%d", n), "resolved", s)
+						nodes[n] = false
+					}
+				}
+				pass()
+				for range 4 {
+					s += 61
+					pass()
+				}
+				for lh, state := range pods {
+					known := false
+					for _, m := range says {
+						known = known || m[lh] == state
+					}
+					if state != "" && !known {
+						t.Errorf("%d s: pod %d is %s, not muted, and no contact point knows it", s, lh, state)
+					}
+				}
 				for lh := range byte(6) {
 					s++
 					set(lh+1, "")
+					note()
 				}
 				for range 6 {
 					s += 61

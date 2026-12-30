@@ -183,8 +183,8 @@ type Last struct {
 	// Revs are the firing members' recorded notify revisions (n, R3-2), by Member.Bytes; a member
 	// without one was written before routing (#575) and reads as the group's notify revision.
 	Revs map[[33]byte]int64
-	// Carried are the row's members kept as sent while inhibited (#635 §4.2): sent once, not
-	// listed as firing, resolved when they end.
+	// Carried are the row's members kept as sent while their alert is inhibited (#635 §4.2): sent once, not
+	// listed as firing, resolved when the alert ends.
 	Carried []Member
 }
 
@@ -275,7 +275,7 @@ type RuleState struct {
 type RoutedWindow struct {
 	Active, Held, Resolved []Episode
 	// Inhibited are the eligible episodes running at W that an inhibition rule mutes (#635 §4.2);
-	// Carried the latest row's members among them, kept as sent.
+	// Carried the latest row's members whose alert still runs, muted: kept as sent.
 	Inhibited, Carried []Episode
 	Fresh              bool
 }
@@ -293,11 +293,14 @@ func ruleOf(k [24]byte) uuid.UUID {
 // Inhibited, never Active, H or fresh. Active is the other eligible episodes running at w; a
 // latest member (firing or carried) whose recorded notify revision n (legacyRev when it has none)
 // differs from its rule's is fresh: it is neither kept, carried nor resolved, and when it is active
-// the decision is a first. Carried is the latest members (firing or carried, held ones too) still
-// running at w and inhibited: kept as sent, not listed as firing. Held (H) is the latest members of
+// the decision is a first. Carried is the latest members (firing or carried, held ones too) whose
+// alert still runs at w, inhibited: kept as sent, not listed as firing. The alert may run on in another
+// episode (Firing became NoData) or in another group only (running: its episode at w, wherever it is; nil:
+// none is known): a receiver never hears that an alert ended while it runs muted. Held (H) is the latest members of
 // held, still-notifying rules whose copy is still in the group, not inhibited, and whose n is the
-// rule's revision. Resolved is the eligible, non-fresh latest members that ended. A latest member
-// whose copy left the group (withdrawn) is in none of them.
+// rule's revision. Resolved is the eligible, non-fresh latest members that ended, each with
+// the end of its alert's last episode in the group. A latest member whose copy left the group (withdrawn)
+// is Carried or in none of them.
 func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64, inhibited func(Episode) bool,
 	running func([24]byte) (Episode, bool)) RoutedWindow {
 	state := func(k [24]byte) RuleState {
@@ -320,9 +323,16 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 	}
 	var win RoutedWindow
 	byID := make(map[[33]byte]*Episode, len(eps))
+	runs := map[[24]byte]*Episode{}    // by alert, its episode running at w
+	ended := map[[24]byte]*time.Time{} // by alert, the end of its last episode that ended by w
 	for i := range eps {
 		e := &eps[i]
 		byID[e.Bytes()] = e
+		if e.activeAt(w) {
+			runs[e.Key] = e
+		} else if end := ended[e.Key]; e.End != nil && !e.End.After(w) && (end == nil || e.End.After(*end)) {
+			ended[e.Key] = e.End
+		}
 		rs := state(e.Key)
 		if !rs.Notify || rs.Held || !e.activeAt(w) {
 			continue
@@ -338,20 +348,31 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 	}
 	for _, m := range latest {
 		e, present := byID[m.Bytes()]
-		if !present {
-			continue // withdrawn
-		}
 		rs := state(m.Key)
+		if !rs.Notify || rev(m) != rs.Revision {
+			continue // fresh, or not to be told: neither kept, carried nor resolved
+		}
+		run := runs[m.Key]
+		if run == nil && running != nil {
+			if x, ok := running(m.Key); ok {
+				run = &x
+			}
+		}
 		switch {
-		case !rs.Notify:
-		case rev(m) != rs.Revision:
-			// fresh: neither kept, carried nor resolved
-		case e.activeAt(w) && inh(*e):
+		case run != nil && inh(*run):
+			if !present {
+				e = &Episode{Member: m, Labels: run.Labels}
+			}
 			win.Carried = append(win.Carried, *e)
+		case !present: // withdrawn
 		case rs.Held:
 			win.Held = append(win.Held, *e)
 		case !e.activeAt(w):
-			win.Resolved = append(win.Resolved, *e)
+			over := *e
+			if run == nil {
+				over.End = ended[m.Key]
+			}
+			win.Resolved = append(win.Resolved, over)
 		}
 	}
 	return win
