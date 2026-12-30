@@ -135,6 +135,16 @@ syn-func = "#7AA2D6"
 syn-string = "#8FBF8F"
 syn-number = "#D6A86B"
 syn-label = "#6FB8B8"
+# The kinds of things in a query (VL-030): the lists, the query line and the icons of the PromQL page. Metric (also a
+# counter), label, value and function each at least 4.5:1 on surface-1, surface-2, a list's tinted head and code-surface,
+# and under `query-on`, the text on a filled row; gauge and histogram are for icons and small charts, 3:1.
+query-metric = "#00B0FF"
+query-label = "#00CAC9"
+query-value = "#E9AB00"
+query-function = "#B695FE"
+query-gauge = "#35BE67"
+query-histogram = "#FF7AB8"
+query-on = "#0E1014"
 # Log levels (#66 Part B): the hues of VL-002 Table 8-1a; never state colours (VL-003).
 level-critical = "#FF8364"
 level-error = "#FF8364"
@@ -307,6 +317,13 @@ syn-func = "#2563C9"
 syn-string = "#3D7340"
 syn-number = "#7F5F2A"
 syn-label = "#2E6E6E"
+query-metric = "#0A62BA"
+query-label = "#00736F"
+query-value = "#8A5700"
+query-function = "#7440C8"
+query-gauge = "#0F7436"
+query-histogram = "#B81F66"
+query-on = "#FFFFFF"
 # Log levels (#66 Part B): the hues of VL-002 Table 8-1a; never state colours (VL-003).
 level-critical = "#CB4028"
 level-error = "#CB4028"
@@ -516,6 +533,11 @@ section-ring = 0.32
 section-ring-light = 0.3
 section-bar = 0.16
 section-bar-light = 0.08
+# The colour of a kind of thing in a query (VL-030) over its list: at the top of the head, fading to two fifths of it; the
+# ring of the card; the square behind an icon and a step.
+query-head = 0.2
+query-ring = 0.34
+query-chip = 0.16
 
 [border]
 hairline = 1

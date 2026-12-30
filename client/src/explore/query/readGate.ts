@@ -1,12 +1,11 @@
 /**
- * The log page's reads, at most four at once (T09 §4.10): the server allows a tenant 16 for everybody. Those that wait
- * start by rank, the lines before the volume and that before what is beside them, and one that is cancelled while it
- * waits never starts.
+ * The reads of a query page, at most four at once (T09 §4.9, §4.10): the server allows a tenant 16 for everybody. Those
+ * that wait start by rank, what is asked for before what is beside it, and one that is cancelled while it waits never
+ * starts.
  */
 import type { Api } from '../../api/Api';
-import type { LogFieldsApi } from '../../api/logFields';
 
-/** The reads of the log page that may run at once. */
+/** The reads of a page that may run at once. */
 export const PAGE_READS = 4;
 
 interface Waiting {
@@ -76,28 +75,8 @@ export class ReadGate {
   }
 }
 
-/** The API with the page's reads behind the gate. */
-export function gatedApi(api: Api, gate: ReadGate): Api {
-  const own: Partial<Api> = {
-    queryLogs: (tenant, req, signal) =>
-      gate.run(0, signal, () => api.queryLogs(tenant, req, signal)),
-    queryVolume: (tenant, req, signal) =>
-      gate.run(1, signal, () => api.queryVolume(tenant, req, signal)),
-    queryPatterns: (tenant, req, signal) =>
-      gate.run(1, signal, () => api.queryPatterns(tenant, req, signal)),
-    logLabels: (tenant, req, signal) =>
-      gate.run(2, signal, () => api.logLabels(tenant, req, signal)),
-    logLabelValues: (tenant, name, req, signal) =>
-      gate.run(2, signal, () => api.logLabelValues(tenant, name, req, signal)),
-    logFields: async (): Promise<LogFieldsApi> => {
-      const f = await api.logFields();
-      return {
-        fields: (tenant, req, signal) => gate.run(1, signal, () => f.fields(tenant, req, signal)),
-        values: (tenant, req, signal) => gate.run(2, signal, () => f.values(tenant, req, signal)),
-        places: (tenant, req, signal) => gate.run(2, signal, () => f.places(tenant, req, signal)),
-      };
-    },
-  };
+/** The API with the page's own methods, those behind the gate, in place of its. */
+export function withOwn(api: Api, own: Partial<Api>): Api {
   // The rest is the API's own, called on itself: it keeps state of its own.
   const bound = new Map<unknown, unknown>();
   return new Proxy(api, {

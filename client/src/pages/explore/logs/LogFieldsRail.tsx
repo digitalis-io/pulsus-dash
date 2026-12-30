@@ -19,7 +19,7 @@ import { chipsOf, type Chip } from '../../../editor/lang/logql/chips';
 import { levelValues } from '../../../editor/lang/logql/box';
 import type { Bound, Edit } from '../../../editor/lang/logql/edit';
 import { numberKind } from '../../../editor/lang/logql/literals';
-import { useDraftText, type Draft } from '../../../explore/logs/draft';
+import { useDraftText, type Draft } from '../../../explore/query/draft';
 import {
   askedOf,
   endsOf,
@@ -33,7 +33,7 @@ import {
   type RailValue,
 } from '../../../explore/logs/rail';
 import { withoutField } from '../../../explore/logs/choices';
-import { cssVar } from '../../../explore/logs/cssVar';
+import { cssVar } from '../../../explore/query/cssVar';
 import {
   isCut,
   useFieldValues,

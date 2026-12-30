@@ -52,6 +52,13 @@ pub mod colour {
         pub const OK: Rgba8 = Rgba8([0x2F, 0xB5, 0x9A, 0xFF]);
         pub const OK_TEXT: Rgba8 = Rgba8([0x2F, 0xB5, 0x9A, 0xFF]);
         pub const PATTERN_INK: Rgba8 = Rgba8([0x0B, 0x0D, 0x10, 0xA6]);
+        pub const QUERY_FUNCTION: Rgba8 = Rgba8([0xB6, 0x95, 0xFE, 0xFF]);
+        pub const QUERY_GAUGE: Rgba8 = Rgba8([0x35, 0xBE, 0x67, 0xFF]);
+        pub const QUERY_HISTOGRAM: Rgba8 = Rgba8([0xFF, 0x7A, 0xB8, 0xFF]);
+        pub const QUERY_LABEL: Rgba8 = Rgba8([0x00, 0xCA, 0xC9, 0xFF]);
+        pub const QUERY_METRIC: Rgba8 = Rgba8([0x00, 0xB0, 0xFF, 0xFF]);
+        pub const QUERY_ON: Rgba8 = Rgba8([0x0E, 0x10, 0x14, 0xFF]);
+        pub const QUERY_VALUE: Rgba8 = Rgba8([0xE9, 0xAB, 0x00, 0xFF]);
         pub const RAMP_1: Rgba8 = Rgba8([0x12, 0x30, 0x4F, 0xFF]);
         pub const RAMP_2: Rgba8 = Rgba8([0x11, 0x48, 0x77, 0xFF]);
         pub const RAMP_3: Rgba8 = Rgba8([0x11, 0x61, 0xA0, 0xFF]);
@@ -184,6 +191,13 @@ pub mod colour {
         pub const OK: Rgba8 = Rgba8([0x17, 0x80, 0x6A, 0xFF]);
         pub const OK_TEXT: Rgba8 = Rgba8([0x09, 0x7A, 0x64, 0xFF]);
         pub const PATTERN_INK: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xB3]);
+        pub const QUERY_FUNCTION: Rgba8 = Rgba8([0x74, 0x40, 0xC8, 0xFF]);
+        pub const QUERY_GAUGE: Rgba8 = Rgba8([0x0F, 0x74, 0x36, 0xFF]);
+        pub const QUERY_HISTOGRAM: Rgba8 = Rgba8([0xB8, 0x1F, 0x66, 0xFF]);
+        pub const QUERY_LABEL: Rgba8 = Rgba8([0x00, 0x73, 0x6F, 0xFF]);
+        pub const QUERY_METRIC: Rgba8 = Rgba8([0x0A, 0x62, 0xBA, 0xFF]);
+        pub const QUERY_ON: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
+        pub const QUERY_VALUE: Rgba8 = Rgba8([0x8A, 0x57, 0x00, 0xFF]);
         pub const RAMP_1: Rgba8 = Rgba8([0xDD, 0xEF, 0xFE, 0xFF]);
         pub const RAMP_2: Rgba8 = Rgba8([0xB4, 0xDB, 0xFD, 0xFF]);
         pub const RAMP_3: Rgba8 = Rgba8([0x85, 0xC3, 0xF9, 0xFF]);
@@ -384,6 +398,9 @@ pub mod opacity {
     pub const GLOW_SELECTED: f32 = 0.45;
     pub const ICON: f32 = 0.85;
     pub const PLANE: f32 = 0.22;
+    pub const QUERY_CHIP: f32 = 0.16;
+    pub const QUERY_HEAD: f32 = 0.2;
+    pub const QUERY_RING: f32 = 0.34;
     pub const SECTION_BAR: f32 = 0.16;
     pub const SECTION_BAR_LIGHT: f32 = 0.08;
     pub const SECTION_RING: f32 = 0.32;

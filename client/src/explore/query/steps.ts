@@ -1,5 +1,5 @@
 /**
- * The queries that ran on the log page, as Undo and Redo go through them (T09 §4.10). It knows at once what it is at, not
+ * The queries that ran on a query page, as Undo and Redo go through them (T09 §4.10). It knows at once what it is at, not
  * only when the address has followed, so presses in one go are steps too. The browser's Back and Forward are its own: where
  * they lead to the query before or after, that is a step back or on, any other query a new one.
  */

@@ -1,0 +1,109 @@
+/**
+ * The one query of a page whose text is the truth (T09-018, T09-020), whatever its language: in the address when it runs and
+ * in the query field as it is typed. Each run is a step for the browser's Back and for Undo, which has a list of its own
+ * (`Steps`): it changes the query alone, and never leaves the page.
+ */
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
+import { useLocation } from 'react-router';
+import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
+import type { TextChange } from '../../editor/view';
+import { Draft } from './draft';
+import { Steps } from './steps';
+
+export interface TextQuery {
+  readonly draft: Draft;
+  /** The query that runs, or is about to. */
+  readonly now: () => string;
+  /** Runs `text`, which came of this change of the draft, made by a press. */
+  readonly change: (text: string, c: TextChange) => void;
+  /** Runs a whole text. */
+  readonly run: (text: string) => void;
+  /** The step before; false without one. */
+  readonly undo: () => boolean;
+  readonly redo: () => boolean;
+  readonly canUndo: boolean;
+}
+
+export function useTextQuery(
+  q: string,
+  set: (p: { readonly q: string }, o: { readonly replace: boolean }) => void,
+  editor: RefObject<QueryEditorHandle | null>,
+  /** Whose queries Undo goes through. */
+  tenant: string,
+): TextQuery {
+  const { key } = useLocation();
+  const [draft] = useState(() => new Draft(q));
+  // Another tenant begins a list of its own, with the query it comes with.
+  const [own, setOwn] = useState(() => ({ tenant, steps: new Steps(q) }));
+  if (own.tenant !== tenant) setOwn({ tenant, steps: new Steps(q) });
+  const { steps } = own;
+  const canUndo = useSyncExternalStore(steps.subscribe, () => steps.canUndo);
+  // In the commit of an entry of the history. The text of a run of this page changes nothing here: the draft had it already,
+  // and may have gone on since.
+  const seen = useRef({ steps, q });
+  useLayoutEffect(() => {
+    const before = seen.current;
+    seen.current = { steps, q };
+    if (steps.arrived(q) || (before.steps !== steps && before.q !== q)) draft.set(q);
+  }, [draft, steps, q, key]);
+
+  const send = useCallback(
+    (text: string): boolean => {
+      draft.set(text);
+      if (!steps.run(text)) return false;
+      set({ q: text }, { replace: false });
+      return true;
+    },
+    [draft, steps, set],
+  );
+  const run = useCallback(
+    (text: string) => {
+      const typed = draft.get() !== text;
+      // The address doesn't change, so the field wouldn't follow it.
+      if (!send(text) && typed) editor.current?.reset(text);
+    },
+    [draft, editor, send],
+  );
+  const change = useCallback(
+    (text: string, c: TextChange) => {
+      editor.current?.change(c);
+      send(text);
+    },
+    [editor, send],
+  );
+
+  const go = useCallback(
+    (text: string | null): boolean => {
+      if (text === null) return false;
+      editor.current?.reset(text);
+      draft.set(text);
+      set({ q: text }, { replace: false });
+      return true;
+    },
+    [draft, set, editor],
+  );
+  const undo = useCallback(() => {
+    // Typed and never run: that goes first.
+    if (draft.get() !== steps.now && editor.current !== null) {
+      editor.current.reset(steps.now);
+      draft.set(steps.now);
+      return true;
+    }
+    return go(steps.undo());
+  }, [draft, steps, editor, go]);
+  const redo = useCallback(() => go(steps.redo()), [steps, go]);
+  const now = useCallback(() => steps.now, [steps]);
+
+  return useMemo(
+    () => ({ draft, now, change, run, undo, redo, canUndo }),
+    [draft, now, change, run, undo, redo, canUndo],
+  );
+}

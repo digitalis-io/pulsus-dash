@@ -1,7 +1,8 @@
 // unit:log-page reads: at most four at once, the lines first, none that nobody waits for.
 import { describe, expect, it, vi } from 'vitest';
 import type { Api } from '../../api/Api';
-import { gatedApi, ReadGate } from './readGate';
+import { gatedApi } from '../logs/gatedApi';
+import { ReadGate } from './readGate';
 
 /** A read that ends when told. */
 function read() {
