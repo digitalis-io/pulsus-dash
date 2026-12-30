@@ -239,7 +239,8 @@ Mechanics:
   adopted stylesheets, which `style-src 'self'` allows (ADR-0014 §9). Window-key exclusions read the
   whole `composedPath()`, so keys typed in the editor do not step the window (INT-032).
 - **v1 Explore keys (#63 Part C).** `Esc` with no popup open moves the focus to the page's **Run**
-  button, so the editor never traps focus; Shift+Enter and Mod+Enter run from the editor.
+  button, so the editor never traps focus; Enter and Mod+Enter run from the editor, and
+  Shift+Enter breaks the line. In a panel's fields Shift+Enter runs and Enter breaks the line.
 - **v1 board panel editor (#64 Part A).** The panel editor's PromQL Query field is the same editor,
   with the metric picker and a **Run query** button: Shift+Enter, Mod+Enter and Run query run the
   text for the preview and the panel behind, and so does focus leaving the field with a text that

@@ -123,6 +123,7 @@ export function LogQueryBar({
             source={p.source}
             diagnostics={p.diagnostics}
             placeholder={p.narrow ? tl('text.placeholder.short') : t('explore.logs.placeholder')}
+            enterRuns
             wrap
           />
         ) : p.modules.editorFailed ? (

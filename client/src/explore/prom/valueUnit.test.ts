@@ -36,7 +36,7 @@ describe('unit:prom-value-unit', () => {
     // After a rate.
     ['rate(a_bytes_total[5m])', BYTES_S],
     ['sum by (x) (rate(a_bytes_total{y="1"}[5m])) > 100', BYTES_S],
-    ['rate(a_seconds_total[5m])', { kind: 'suffix', suffix: 's/s' }],
+    ['rate(a_seconds_total[5m])', { kind: 'none' }],
     ['rate(a_total[5m])', PER_S],
     ['deriv(a_bytes[1h])', BYTES_S],
     ['increase(a_bytes_total[1h])', BYTES],
@@ -77,7 +77,7 @@ describe('unit:prom-value-unit', () => {
     ['increase(a_time_seconds[1h])', SECONDS],
     ['stddev(a_time_seconds)', SECONDS],
     ['sum(a_time_seconds)', null],
-    ['rate(node_disk_io_time_seconds_total[5m])', { kind: 'suffix', suffix: 's/s' }],
+    ['rate(node_disk_io_time_seconds_total[5m])', { kind: 'none' }],
     ['a_time_seconds > 5', null],
     // Two sides.
     ['a_bytes - b_bytes', BYTES],

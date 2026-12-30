@@ -461,7 +461,8 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
           </>
         )
       }
-      count={showsCount}
+      // The label's own row has the number; beside its name there is seldom room for one.
+      count={label === null ? showsCount : null}
       search={{
         value: own,
         onChange: (w) => {

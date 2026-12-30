@@ -148,9 +148,12 @@ const lends = (n: PromNode): boolean =>
     ? n.metric?.endsWith('_info') === true
     : n.kind === 'aggregate' && /^(?:max|min|avg|group)$/.test(n.fn) && lends(n.of);
 
-/** A unit for each second. Seconds of work for each second are no length of time: 80 of them aren't 1.3 minutes. */
-const eachSecond = (u: Unit): Unit =>
-  u.kind === 'time' ? { kind: 'suffix', suffix: `${unitLabel(u) ?? 's'}/s` } : rated(u);
+/** A unit for each second. Seconds of work for each second are a plain number: how many were at work, such as processors. */
+const eachSecond = (u: Unit): Unit => {
+  if (u.kind !== 'time') return rated(u);
+  const label = unitLabel(u) ?? 's';
+  return label === 's' ? NONE : { kind: 'suffix', suffix: `${label}/s` };
+};
 
 /** The unit of the values that a query gives; null: none, or nobody knows. `said`: what the source says of a metric, or ''. */
 export function valueUnit(r: PromReading, said: (metric: string) => string): Unit | null {

@@ -139,7 +139,7 @@ test.describe('e2e:explore (fake)', () => {
     // selection CodeMirror has not read yet.
     await page.keyboard.press('Backspace');
     await page.keyboard.insertText('rate(http_server_duration_bucket{service="checkout"[5m])');
-    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.press('Enter');
     await expect(page.locator('.cm-lintRange-error')).toHaveText('[');
     await expect(page.getByRole('alert')).toContainText(
       'parse error: unexpected "[" in label matching, expected string',
@@ -151,7 +151,7 @@ test.describe('e2e:explore (fake)', () => {
     // selection CodeMirror has not read yet.
     await page.keyboard.press('Backspace');
     await page.keyboard.insertText('sum(up');
-    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.press('Enter');
     await expect(page.locator('.cm-lintRange-error')).toHaveText('sum(up');
     await expect(page.getByRole('alert')).toHaveText(/\(position unknown\)$/);
   });

@@ -11,6 +11,14 @@
   min-width: 0;
 }
 
+/* The line about the chart engine takes its height from the page, not from the bottom of the chart. */
+:global(body:has([data-engine-mode-banner])) .page {
+  height: calc(
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1) -
+      var(--space-6)
+  );
+}
+
 .srOnly {
   position: absolute;
   width: var(--border-hairline);
