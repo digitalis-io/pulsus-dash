@@ -75,8 +75,8 @@ The query under the lists is an editor, coloured like them. The lists follow as 
 
 - **Completion.** Typing offers metric names (with their type, such as `counter`), label names inside `{…}` and label values after `=`. The suggestions come from the
   data source, over the time range shown. Completion pauses while you compose text with an input method.
-- **Running it.** Typed text runs with **Shift+Enter**, **Ctrl+Enter** (**⌘+Enter** on macOS) or **Run**, which shows with *Not run yet* while the text differs from what
-  is drawn. The same keys run the query again. Enter alone starts a new line. **Esc** goes to **Run**, or back to the lists.
+- **Running it.** Typed text runs with **Enter**, **Ctrl+Enter** (**⌘+Enter** on macOS) or **Run**, which shows with *Not run yet* while the text differs from what
+  is drawn. The same keys run the query again. **Shift+Enter** starts a new line. **Esc** goes to **Run**, or back to the lists.
 - **What the lists can't show** stays as you wrote it and runs. It stands in **Functions** as *Written by hand*, and what is inside it can still be filtered.
 - **A bracket missing at the end** is closed with **Close the bracket**.
 - **If the editor cannot load**, the query box is plain text with a message to reload; the lists still work. Without query support, queries are drawn over time: a

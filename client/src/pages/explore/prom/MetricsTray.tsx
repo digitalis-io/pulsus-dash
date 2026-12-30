@@ -260,7 +260,8 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
       ) : b.isCut && words === '' ? (
         <Note text={tq('metrics.cut', { n: count(total) })} />
       ) : null
-    ) : refused === 'broad' ? (
+    ) : // Of use only while a metric is still looked for.
+    refused === 'broad' && list.chosen.length > 0 && words === '' ? null : refused === 'broad' ? (
       <Note text={tq('metrics.broad')} />
     ) : (
       <Note text={tq('metrics.names')} onRetry={shown.retry} />

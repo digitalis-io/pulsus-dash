@@ -88,7 +88,7 @@ An auto-refresh doesn't change the fields. **Refresh now** does.
 | **J**, **K** | The next and the previous line; **→** opens its fields, **Enter** the Inspector |
 | **O**, **X** | Only and Not, on a value in the fields or in an opened line |
 | **Ctrl+Z**, **Ctrl+Shift+Z** (**⌘** on macOS) | Undo and redo |
-| **Shift+Enter** | In the text: run it |
+| **Enter** | In the text: run it (**Shift+Enter**: a new line) |
 | **A** | Create alert |
 | **Esc** | Closes what was opened last |
 
@@ -112,11 +112,11 @@ Letters do nothing of this while you type in a field.
   `=~` or `!~`. The suggestions come from the data source over the time range shown. After the
   selector it offers the pipeline stages (`|=`, `|~`, `| json`, `| logfmt`, `| line_format` and the
   rest), the functions of metric queries, and the durations inside `[…]`.
-- **Run keys.** **Shift+Enter**, **Ctrl+Enter** (**⌘+Enter** on macOS) or **Run** run the query.
-  Enter alone starts a new line. **Esc** leaves the editor and moves the focus to **Run** (when a
+- **Run keys.** **Enter**, **Ctrl+Enter** (**⌘+Enter** on macOS) or **Run** run the query.
+  **Shift+Enter** starts a new line. **Esc** leaves the editor and moves the focus to **Run** (when a
   completion list is open, Esc closes it first).
 - **If the editor cannot load**, the query box is plain text with a message to reload. Run and
-  Shift+Enter (or Ctrl/⌘+Enter) still run the query.
+  Shift+Enter (or Ctrl/⌘+Enter) runs the query.
 - **Running the same query again** (Run with the text unchanged) cancels the requests still in
   flight and starts the stream and the volume again.
 - **Running an empty query** clears the result.

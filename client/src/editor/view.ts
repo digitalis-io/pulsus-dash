@@ -44,6 +44,8 @@ export interface PromQLViewOptions {
   readonly onEscape: () => void;
   /** No edits by the user (default false); `setReadOnly` changes it. */
   readonly readOnly?: boolean;
+  /** Enter runs and Shift+Enter breaks the line (default false). */
+  readonly enterRuns?: boolean;
   /** Long lines soft-wrap (default false). */
   readonly wrap?: boolean;
 }
@@ -192,6 +194,8 @@ export interface QueryViewOptions {
   readonly onEscape: () => void;
   /** No edits by the user (default false); `setReadOnly` changes it (#64). */
   readonly readOnly?: boolean;
+  /** Enter runs and Shift+Enter breaks the line (the query pages); else the other way round. */
+  readonly enterRuns?: boolean;
   /** Long lines soft-wrap instead of scrolling sideways (the panel editor, 2026-12-01). */
   readonly wrap?: boolean;
 }
@@ -236,7 +240,8 @@ export function createQueryView(o: QueryViewOptions): EditorView {
       // handled and focus moves on (T09-004).
       Prec.highest(
         keymap.of([
-          { key: 'Shift-Enter', run },
+          // Where Enter runs, Shift+Enter is the new line (the default keys have it).
+          { key: o.enterRuns === true ? 'Enter' : 'Shift-Enter', run },
           { key: 'Mod-Enter', run },
           { key: 'Escape', run: escape },
           { key: 'Tab', run: g.whenFree(acceptCompletion) },

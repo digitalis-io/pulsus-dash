@@ -18,6 +18,7 @@ export interface ViewInOptions {
   readonly placeholder?: string;
   readonly onChange?: (text: string) => void;
   readonly onRun?: () => void;
+  readonly enterRuns?: boolean;
   readonly onEscape?: () => void;
   readonly wrap?: boolean;
 }
@@ -45,6 +46,7 @@ export function viewIn(o: ViewInOptions): ViewIn {
     source: o.source ?? fakePromSource(F),
     onChange: o.onChange ?? vi.fn(),
     onRun: o.onRun ?? vi.fn(),
+    enterRuns: o.enterRuns === true,
     onEscape: o.onEscape ?? vi.fn(),
     ...(o.wrap === undefined ? {} : { wrap: o.wrap }),
   });

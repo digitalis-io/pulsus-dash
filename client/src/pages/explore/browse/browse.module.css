@@ -505,13 +505,18 @@
 
 /* What is asked of a label, in the colour of values. */
 .asked {
-  flex: none;
-  max-width: 58%;
+  flex: 0 1 auto;
+  min-width: var(--space-6);
   overflow: hidden;
   color: var(--query-value);
   font-size: var(--font-size-xs);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.name:has(+ .asked) {
+  flex: 1 0 auto;
+  max-width: 72%;
 }
 
 .ofKind {

@@ -1,6 +1,6 @@
 /**
  * The query as its text, coloured by the kinds of things in it (VL-030), under the lists that write it. It runs by itself
- * after a press; typed text runs with Shift+Enter or Run, which shows while it differs. What came of the last press or run is
+ * after a press; typed text runs with Enter or Run, which shows while it differs. What came of the last press or run is
  * said below.
  */
 import { useId, type JSX, type ReactNode, type Ref } from 'react';
@@ -66,6 +66,7 @@ export function QueryLine({ editorRef, runButtonRef, ...p }: QueryLineProps): JS
             diagnostics={p.diagnostics}
             placeholder={tq(phone ? 'placeholder.short' : 'placeholder')}
             blanks
+            enterRuns
             wrap
           />
         ) : p.modules.editorFailed ? (
