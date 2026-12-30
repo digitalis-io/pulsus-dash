@@ -562,6 +562,50 @@ func (q *Queries) SharedBoardID(ctx context.Context, arg SharedBoardIDParams) (p
 	return id, err
 }
 
+const sharedBoardPromQueries = `-- name: SharedBoardPromQueries :many
+SELECT (q.query->>'text')::text AS text, count(*)::bigint AS uses
+FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
+CROSS JOIN LATERAL (
+  SELECT jsonb_path_query(v.spec, '$.panels[*].query ? (@.lang == "promql")') AS query
+  UNION ALL SELECT jsonb_path_query(v.spec, '$.panels[*].queries[*] ? (@.lang == "promql")')
+  UNION ALL SELECT jsonb_path_query(v.spec, '$.sections[*].panels[*].query ? (@.lang == "promql")')
+  UNION ALL SELECT jsonb_path_query(v.spec, '$.sections[*].panels[*].queries[*] ? (@.lang == "promql")')
+  UNION ALL SELECT jsonb_path_query(v.spec, '$.variables[*].query ? (@.lang == "promql")')) q
+WHERE b.org_id = $1 AND b.deleted_at IS NULL AND f.owner_id IS NULL
+  AND octet_length(q.query->>'text') BETWEEN 1 AND 8192
+GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5000
+`
+
+type SharedBoardPromQueriesRow struct {
+	Text string
+	Uses int64
+}
+
+// audience: shared
+// The PromQL texts of the live shared boards, of panels and variables, each with how often it is there: those used most
+// first. Which metrics and labels a page offers first is read from them (T07-036), so nothing of a personal board may
+// be here, not even for its owner. Texts over 8 KiB are left out.
+func (q *Queries) SharedBoardPromQueries(ctx context.Context, orgID pgtype.UUID) ([]SharedBoardPromQueriesRow, error) {
+	rows, err := q.db.Query(ctx, sharedBoardPromQueries, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SharedBoardPromQueriesRow
+	for rows.Next() {
+		var i SharedBoardPromQueriesRow
+		if err := rows.Scan(&i.Text, &i.Uses); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const softDeleteBoard = `-- name: SoftDeleteBoard :exec
 UPDATE boards SET deleted_at = now(), etag = etag + 1, links_gone = true WHERE org_id = $1 AND id = $2
 `

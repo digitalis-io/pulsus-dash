@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.42-rc · 2026-12-29 |
+| **Version** | 1.43-rc · 2026-12-30 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -891,6 +891,7 @@ token's data scope applies.
 | `POST /api/dash/v1/query/logql/{fields,field-values,compare}` (`?tenant=`) | JSON request → JSON | The fields of log lines with their top values, more values of one field, and what differs between two stretches of time ([T07](T07-scene-query-planner.md) §4.16, T07-033) | `api/openapi.yaml` |
 | `POST /api/dash/v1/query/logql/places` (`?tenant=`) | JSON request → JSON | The lines and errors of each value of a label, or that it is too big or not counted (T07-035) | `api/openapi.yaml` |
 | `GET /api/dash/v1/prom/cardinality`, `…/cardinality/{metric}` (`?tenant=`) | JSON | The number of series per metric, and of values per label of a metric (T07-034) | `api/openapi.yaml` |
+| `GET /api/dash/v1/prom/start`, `POST /api/dash/v1/prom/{lists,label-heads,values}` (`?tenant=`) | JSON | The lists of the PromQL page: metrics and labels by use, under matchers, the first values of labels, and values by a part of them (T07-036) | `api/openapi.yaml` |
 | `GET /api/dash/v1/datasource/check` (`?tenant=`) | JSON | The binding's `runtimeinfo` check (T06-025): `{state, checked_at}`; never part of readiness (T06-026) | `api/openapi.yaml` (`DatasourceStatus`) |
 
 The log routes accept times up to `maxLogTimeMs` = 9223372036854 ms (2262-04-11T23:47:16.854Z, the
@@ -1112,3 +1113,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.40-rc | 2026-12-29 | §5.1 rows: the log field routes and the cardinality routes (T07-033, T07-034) |
 | 1.41-rc | 2026-12-29 | §5.1 one folder with its ETag, `If-Match`, `ifEmpty`, 409 for a taken title or uid |
 | 1.42-rc | 2026-12-29 | §5.1 row: the lines and errors of each service (T07-035) |
+| 1.43-rc | 2026-12-30 | §5.1 row: the lists of the PromQL page (T07-036) |

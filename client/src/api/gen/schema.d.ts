@@ -2209,6 +2209,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/prom/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * All metrics, or all labels, those that boards use most first
+         * @description What there was in the last hour, up to 10,000 of each. uses is the number of queries on shared boards that name it; personal boards never count. Kept for ten minutes for everybody, then given as it is while it is read anew, up to an hour old (T07-036). Hand-written handler; excluded from server generation.
+         */
+        get: operations["getPromStart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/prom/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The metrics, or the labels, of the series that match
+         * @description At most 10,000, by name; kept for five minutes for everybody (T07-036). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postPromLists"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/prom/label-heads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * How many values some labels have, and their first ones
+         * @description For up to 12 labels: the number of values and the first of them by name, each with the number of metrics that have it. The matchers of a label are left out for that label itself. What can not be read in time is missing, not an error (T07-036). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postPromLabelHeads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/prom/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find values of a label, or of all labels, by a part of them
+         * @description With label: any value of it. Without: over all labels in steps, since the source has no search over all of them. The matchers of a label are left out for that label itself (T07-036). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postPromValueSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/logs/labels": {
         parameters: {
             query?: never;
@@ -3043,6 +3123,120 @@ export interface components {
             places: components["schemas"]["LogPlace"][];
             complete: boolean;
             more: boolean;
+        };
+        PromMatcher: {
+            label: string;
+            /** @enum {string} */
+            op: "=" | "!=" | "=~" | "!~";
+            value: string;
+        };
+        /** @description The matchers of a selector, ANDed; all of them together at most 16 KiB. */
+        PromMatchers: components["schemas"]["PromMatcher"][];
+        PromStartMetric: {
+            name: string;
+            /** @enum {string} */
+            type: "counter" | "gauge" | "histogram" | "summary" | "unknown";
+            help: string;
+            unit: string;
+            /** Format: int64 */
+            series: number | null;
+            /** Format: int64 */
+            uses: number;
+        };
+        PromStartMetrics: {
+            metrics: components["schemas"]["PromStartMetric"][];
+            missing: ("types" | "series" | "sample" | "uses")[];
+            /** Format: int64 */
+            as_of: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        PromStartLabel: {
+            name: string;
+            /** Format: int64 */
+            uses: number;
+            metrics: number;
+        };
+        PromStartLabels: {
+            labels: components["schemas"]["PromStartLabel"][];
+            sampled: number;
+            missing: ("types" | "series" | "sample" | "uses")[];
+            /** Format: int64 */
+            as_of: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        PromListsRequest: {
+            matchers?: components["schemas"]["PromMatchers"];
+            filters?: components["schemas"]["LabelFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @enum {string} */
+            want: "names" | "labels";
+            contains?: string;
+        };
+        PromListsResponse: {
+            names: string[];
+            /** Format: int64 */
+            as_of: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        PromLabelHeadsRequest: {
+            matchers?: components["schemas"]["PromMatchers"];
+            filters?: components["schemas"]["LabelFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            labels: string[];
+            /** @default 3 */
+            values: number;
+            only?: string[];
+        };
+        PromLabelHeadValue: {
+            value: string;
+            metrics: number | null;
+            at_least?: boolean;
+        };
+        PromLabelHead: {
+            name: string;
+            distinct: number;
+            capped: boolean;
+            items: components["schemas"]["PromLabelHeadValue"][];
+            failed?: boolean;
+        };
+        PromLabelHeadsResponse: {
+            labels: components["schemas"]["PromLabelHead"][];
+            /** Format: int64 */
+            as_of: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        PromValueSearchRequest: {
+            matchers?: components["schemas"]["PromMatchers"];
+            filters?: components["schemas"]["LabelFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            contains: string;
+            label?: string;
+            /** @default 0 */
+            after: number;
+            /** @default 100 */
+            limit: number;
+        };
+        PromFoundValue: {
+            label: string;
+            value: string;
+        };
+        PromValueSearchResponse: {
+            found: components["schemas"]["PromFoundValue"][];
+            more: boolean;
+            searched: number;
+            of: number;
+            /** Format: int64 */
+            as_of: number;
+            completeness: components["schemas"]["Completeness"];
         };
         SeriesTotals: {
             metrics: number;
@@ -14793,6 +14987,144 @@ export interface operations {
                 };
             };
             /** @description Error (400, 404, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPromStart: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+                /** @description metrics is quick; labels can take some seconds the first time */
+                want: "metrics" | "labels";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The metrics, or the labels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromStartMetrics"] | components["schemas"]["PromStartLabels"];
+                };
+            };
+            /** @description Error (400, 403, 404, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postPromLists: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromListsRequest"];
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromListsResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postPromLabelHeads: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromLabelHeadsRequest"];
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromLabelHeadsResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postPromValueSearch: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromValueSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromValueSearchResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 422, 429, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;

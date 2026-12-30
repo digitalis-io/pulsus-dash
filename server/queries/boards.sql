@@ -162,3 +162,21 @@ SELECT b.uid, b.title, (f.owner_id IS NOT NULL)::boolean AS personal
 FROM recent_views r JOIN boards b ON b.org_id = r.org_id AND b.id = r.id JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
 WHERE r.org_id = sqlc.arg(org_id) AND r.user_id = sqlc.arg(viewer)::uuid AND r.kind = 'board' AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid)
 ORDER BY r.viewed_at DESC, r.id DESC LIMIT sqlc.arg(lim)::int;
+
+-- name: SharedBoardPromQueries :many
+-- audience: shared
+-- The PromQL texts of the live shared boards, of panels and variables, each with how often it is there: those used most
+-- first. Which metrics and labels a page offers first is read from them (T07-036), so nothing of a personal board may
+-- be here, not even for its owner. Texts over 8 KiB are left out.
+SELECT (q.query->>'text')::text AS text, count(*)::bigint AS uses
+FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
+CROSS JOIN LATERAL (
+  SELECT jsonb_path_query(v.spec, '$.panels[*].query ? (@.lang == "promql")') AS query
+  UNION ALL SELECT jsonb_path_query(v.spec, '$.panels[*].queries[*] ? (@.lang == "promql")')
+  UNION ALL SELECT jsonb_path_query(v.spec, '$.sections[*].panels[*].query ? (@.lang == "promql")')
+  UNION ALL SELECT jsonb_path_query(v.spec, '$.sections[*].panels[*].queries[*] ? (@.lang == "promql")')
+  UNION ALL SELECT jsonb_path_query(v.spec, '$.variables[*].query ? (@.lang == "promql")')) q
+WHERE b.org_id = sqlc.arg(org_id) AND b.deleted_at IS NULL AND f.owner_id IS NULL
+  AND octet_length(q.query->>'text') BETWEEN 1 AND 8192
+GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5000;

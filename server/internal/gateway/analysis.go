@@ -18,8 +18,8 @@ import (
 )
 
 // The routes that look at data to help with a query: the fields of log lines and what differs between
-// two stretches of them (logfields.go, T07-033), how many series there are (cardinality.go, T07-034), and how
-// many lines the services have (places.go, T07-035). What they share is here, and is there to keep them from
+// two stretches of them (logfields.go, T07-033), how many series there are (cardinality.go, T07-034), how
+// many lines the services have (places.go, T07-035), and the lists of the PromQL page (promreads.go, T07-036). What they share is here, and is there to keep them from
 // taking the database from the boards: their own few places in the tenant's budget, one run for identical requests, and a deadline.
 
 const (
@@ -37,10 +37,13 @@ type analysisRoutes struct {
 	flights flights
 	recent  recent
 	known   placesMemory
+	prom    *promReads
 }
 
 func newAnalysisRoutes(q *dataRoutes) *analysisRoutes {
-	return &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now}, known: placesMemory{now: q.now}}
+	a := &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now}, known: placesMemory{now: q.now}}
+	a.prom = newPromReads(a)
+	return a
 }
 
 func (a *analysisRoutes) mount(r chi.Router) {
@@ -50,6 +53,10 @@ func (a *analysisRoutes) mount(r chi.Router) {
 	r.Post("/api/dash/v1/query/logql/places", a.servePlaces)
 	r.Get("/api/dash/v1/prom/cardinality", a.serveCardinality)
 	r.Get("/api/dash/v1/prom/cardinality/{metric}", a.serveMetricCardinality)
+	r.Get("/api/dash/v1/prom/start", a.prom.serveStart)
+	r.Post("/api/dash/v1/prom/lists", a.prom.serveLists)
+	r.Post("/api/dash/v1/prom/label-heads", a.prom.serveLabelHeads)
+	r.Post("/api/dash/v1/prom/values", a.prom.serveValues)
 }
 
 // budget is how many reads of these routes a tenant may have at once, whoever asks: a quarter of its calls.

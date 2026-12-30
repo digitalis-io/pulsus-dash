@@ -285,6 +285,77 @@ api "$PULSUSIX/api/dash/v1/prom/cardinality?tenant=default&prefix=http_&limit=10
 - The list has the 10,000 largest metrics. When `completeness.truncated` is `true` there are more: `total.metrics` and `matched`
   are then "at least", and a metric that isn't found may be a small one. Ask for it with `match`.
 
+## Finding metrics, labels and values
+
+These four routes are what the PromQL page asks. Their answers are kept for some minutes for everybody (`as_of` says since when), so ask as often as you like.
+
+**What is there?** `want=metrics` or `want=labels`, those first that queries on shared boards use most:
+
+```sh
+api "$PULSUSIX/api/dash/v1/prom/start?tenant=default&want=metrics" | jq '.metrics[0]'
+```
+
+```json
+{"help": "Requests served", "name": "http_requests_total", "series": 1200, "type": "counter", "unit": "", "uses": 14}
+```
+
+- It is about the last hour, and has at most 10,000 metrics or labels; with more `completeness.truncated` is `true`.
+- `uses` is the number of queries. Boards in somebody's Personal area never count.
+- `want=labels` can take some seconds. `metrics` there says how many of the `sampled` metrics have the label.
+- When something couldn't be read, `missing` names it (`types`, `series`, `sample` or `uses`), and the rest is there. Ask again after a moment.
+
+**Which of them fit?** `lists` gives the `names` of the metrics, or their `labels`, for some matchers. `contains` looks for a part of the name:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{
+  matchers: [{label: "job", op: "=", value: "api"}], from: $from, to: $to, want: "names", contains: "request"
+}' | api "$PULSUSIX/api/dash/v1/prom/lists?tenant=default" -H 'Content-Type: application/json' --data-binary @- | jq .names
+```
+
+```json
+["http_requests_total"]
+```
+
+**Which values do these labels have?** `label-heads` takes up to 12 `labels` and gives the first `values` of each (3 if you don't say), with the number of metrics that have the value:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to, labels: ["job", "pod"], values: 1}' |
+  api "$PULSUSIX/api/dash/v1/prom/label-heads?tenant=default" -H 'Content-Type: application/json' --data-binary @- | jq .labels
+```
+
+```json
+[
+  {"capped": false, "distinct": 2, "items": [{"metrics": 210, "value": "api"}], "name": "job"},
+  {"capped": true, "distinct": 1000, "items": [{"metrics": 35, "value": "api-0"}], "name": "pod"}
+]
+```
+
+- With `capped` there are more than the 1,000 values that were read. With `at_least` a number of `metrics` is a lower bound: 10,000 are counted at most.
+- Labels times values may be 36 at most. For certain values of one label send `only: ["api", "db"]`.
+- What the source refused or had no time for is missing: `failed` for a label, `null` for a number. Ask again, and what was read already is there at once.
+
+**Where is this value?** `values` looks for a part of it, in one `label` or in all:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to, contains: "checkout"}' |
+  api "$PULSUSIX/api/dash/v1/prom/values?tenant=default" -H 'Content-Type: application/json' --data-binary @- | jq '{found, more, searched, of}'
+```
+
+```json
+{"found": [{"label": "job", "value": "checkout"}], "more": false, "searched": 12, "of": 40}
+```
+
+- With `label` every value is looked at. Without it a request looks in some of the labels, 12 or more: send `searched` as `after` to go on, until it is `of`. The same value can come twice.
+- At most `limit` values come back (100 if you don't say, up to 500), and without `label` at most 10 of each label. With `more` there are others. Going on
+  with `after` never leaves out a label.
+
+For all of these:
+
+- A matcher has a `label`, an `op` (`=`, `!=`, `=~`, `!~`) and a `value`; up to 50. A pattern that takes too much work, such as many `a{999}`, is refused. `filters` are added as in a query.
+- In `label-heads` and `values` the matchers of a label don't count for its own values. So you see the others that you could choose instead.
+- `contains` is plain text in any case, not a pattern.
+- With nothing but matchers such as `!=`, a large source refuses `lists` as `too_broad`. Add one that says what a label is.
+
 ## Labels and their values
 
 What can I ask for? All of these take the time range too, and only name what has data in it:

@@ -2089,6 +2089,55 @@ paths:
       responses:
         '200': { description: 'The labels, the one with the most values first', content: { application/json: { schema: { $ref: '#/components/schemas/PromMetricCardinalityResponse' } } } }
         default: { description: 'Error (400, 404, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/prom/start:
+    get:
+      operationId: getPromStart
+      summary: 'All metrics, or all labels, those that boards use most first'
+      tags: [query]
+      description: "What there was in the last hour, up to 10,000 of each. uses is the number of queries on shared boards that name it; personal boards never count. Kept for ten minutes for everybody, then given as it is while it is read anew, up to an hour old (T07-036). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters:
+        - { $ref: '#/components/parameters/Tenant' }
+        - { name: want, in: query, required: true, description: 'metrics is quick; labels can take some seconds the first time', schema: { type: string, enum: [metrics, labels] } }
+      responses:
+        '200': { description: 'The metrics, or the labels', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/PromStartMetrics' }, { $ref: '#/components/schemas/PromStartLabels' } ] } } } }
+        default: { description: 'Error (400, 403, 404, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/prom/lists:
+    post:
+      operationId: postPromLists
+      summary: 'The metrics, or the labels, of the series that match'
+      tags: [query]
+      description: "At most 10,000, by name; kept for five minutes for everybody (T07-036). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PromListsRequest' } } } }
+      responses:
+        '200': { description: 'The answer', content: { application/json: { schema: { $ref: '#/components/schemas/PromListsResponse' } } } }
+        default: { description: 'Error (400, 403, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/prom/label-heads:
+    post:
+      operationId: postPromLabelHeads
+      summary: 'How many values some labels have, and their first ones'
+      tags: [query]
+      description: "For up to 12 labels: the number of values and the first of them by name, each with the number of metrics that have it. The matchers of a label are left out for that label itself. What can not be read in time is missing, not an error (T07-036). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PromLabelHeadsRequest' } } } }
+      responses:
+        '200': { description: 'The answer', content: { application/json: { schema: { $ref: '#/components/schemas/PromLabelHeadsResponse' } } } }
+        default: { description: 'Error (400, 403, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/prom/values:
+    post:
+      operationId: postPromValueSearch
+      summary: 'Find values of a label, or of all labels, by a part of them'
+      tags: [query]
+      description: "With label: any value of it. Without: over all labels in steps, since the source has no search over all of them. The matchers of a label are left out for that label itself (T07-036). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PromValueSearchRequest' } } } }
+      responses:
+        '200': { description: 'The answer', content: { application/json: { schema: { $ref: '#/components/schemas/PromValueSearchResponse' } } } }
+        default: { description: 'Error (400, 403, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/logs/labels:
     get:
       operationId: getLogsLabels
@@ -2878,6 +2927,145 @@ components:
         places: { type: array, items: { $ref: '#/components/schemas/LogPlace' } }   # by name, at most 1,000; none longer than 256 bytes
         complete: { type: boolean }                    # false: some are not_counted, or missing. Asked again, the count goes on
         more: { type: boolean }                        # the label has more values than these: over 1,000, too long, or with a reserved name such as ALERTS in them
+    PromMatcher:
+      type: object
+      additionalProperties: false
+      required: [label, op, value]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 256 }                  # bytes
+        op: { type: string, enum: ['=', '!=', '=~', '!~'] }
+        value: { type: string, maxLength: 4096 }                               # bytes; at most 256 with = and !=. A pattern that is dear to work out, such as (a{999}){9}, is refused
+    PromMatchers:
+      description: 'The matchers of a selector, ANDed; all of them together at most 16 KiB.'
+      type: array
+      maxItems: 50
+      items: { $ref: '#/components/schemas/PromMatcher' }
+    PromStartMetric:
+      type: object
+      additionalProperties: false
+      required: [name, type, help, unit, series, uses]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [counter, gauge, histogram, summary, unknown] }   # its own, or that of its family; without either _total is a counter and _bucket a histogram
+        help: { type: string }                         # at most 300 bytes; empty: not known
+        unit: { type: string }
+        series: { type: [integer, 'null'], format: int64 }   # now; null: not known
+        uses: { type: integer, format: int64 }         # queries on shared boards that name it
+    PromStartMetrics:
+      type: object
+      additionalProperties: false
+      required: [metrics, missing, as_of, completeness]
+      properties:
+        metrics: { type: array, items: { $ref: '#/components/schemas/PromStartMetric' } }   # by uses, then by name
+        missing: { type: array, items: { type: string, enum: [types, series, sample, uses] } }   # what couldn't be read; asked again soon it may be there
+        as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    PromStartLabel:
+      type: object
+      additionalProperties: false
+      required: [name, uses, metrics]
+      properties:
+        name: { type: string }
+        uses: { type: integer, format: int64 }         # queries on shared boards with it in a matcher, by or on
+        metrics: { type: integer }                     # of the sampled metrics, those that have it
+    PromStartLabels:
+      type: object
+      additionalProperties: false
+      required: [labels, sampled, missing, as_of, completeness]
+      properties:
+        labels: { type: array, items: { $ref: '#/components/schemas/PromStartLabel' } }   # by uses, then metrics, then name
+        sampled: { type: integer }                     # metrics in the sample: at most 150, each of at most 20 series
+        missing: { type: array, items: { type: string, enum: [types, series, sample, uses] } }   # what couldn't be read; asked again soon it may be there
+        as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    PromListsRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to, want]
+      properties:
+        matchers: { $ref: '#/components/schemas/PromMatchers' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        from: { type: integer, format: int64, minimum: 0 }                     # read on a grid: from earlier and to later by up to 5 minutes, 30 over 6 hours, an hour over a day
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        want: { type: string, enum: [names, labels] }
+        contains: { type: string, minLength: 1, maxLength: 256 }               # bytes; plain text, any case
+    PromListsResponse:
+      type: object
+      additionalProperties: false
+      required: [names, as_of, completeness]
+      properties:
+        names: { type: array, maxItems: 10000, items: { type: string } }
+        as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    PromLabelHeadsRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to, labels]
+      properties:
+        matchers: { $ref: '#/components/schemas/PromMatchers' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        from: { type: integer, format: int64, minimum: 0 }                     # read on a grid: from earlier and to later by up to 5 minutes, 30 over 6 hours, an hour over a day
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        labels: { type: array, minItems: 1, maxItems: 12, items: { type: string, minLength: 1, maxLength: 256 } }   # labels times values at most 36
+        values: { type: integer, minimum: 0, maximum: 20, default: 3 }
+        only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 } }     # these values instead of the first ones; with one label
+    PromLabelHeadValue:
+      type: object
+      additionalProperties: false
+      required: [value, metrics]
+      properties:
+        value: { type: string }
+        metrics: { type: [integer, 'null'] }           # that have it; null: not read in time, or refused by the source
+        at_least: { type: boolean }                    # true: there may be more metrics than that; absent otherwise
+    PromLabelHead:
+      type: object
+      additionalProperties: false
+      required: [name, distinct, capped, items]
+      properties:
+        name: { type: string }
+        distinct: { type: integer }                    # values; with capped, at least so many
+        capped: { type: boolean }
+        items: { type: array, items: { $ref: '#/components/schemas/PromLabelHeadValue' } }
+        failed: { type: boolean }                      # true: its values couldn't be read; absent otherwise
+    PromLabelHeadsResponse:
+      type: object
+      additionalProperties: false
+      required: [labels, as_of, completeness]
+      properties:
+        labels: { type: array, items: { $ref: '#/components/schemas/PromLabelHead' } }
+        as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    PromValueSearchRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to, contains]
+      properties:
+        matchers: { $ref: '#/components/schemas/PromMatchers' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        from: { type: integer, format: int64, minimum: 0 }                     # read on a grid: from earlier and to later by up to 5 minutes, 30 over 6 hours, an hour over a day
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        contains: { type: string, minLength: 1, maxLength: 256 }               # bytes; plain text, any case
+        label: { type: string, minLength: 1, maxLength: 256 }
+        after: { type: integer, minimum: 0, default: 0 }                       # searched of the answer before, to go on; not with label
+        limit: { type: integer, minimum: 1, maximum: 500, default: 100 }
+    PromFoundValue:
+      type: object
+      additionalProperties: false
+      required: [label, value]
+      properties:
+        label: { type: string }
+        value: { type: string }
+    PromValueSearchResponse:
+      type: object
+      additionalProperties: false
+      required: [found, more, searched, of, as_of, completeness]
+      properties:
+        found: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/PromFoundValue' } }   # without label: at most 10 of each label, by label
+        more: { type: boolean }                        # there are more than these: in the labels looked in, or in the next one, which had no room
+        searched: { type: integer }                    # labels looked in, this step and those before; with label 1
+        of: { type: integer }                          # labels there are; with label 1
+        as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read
+        completeness: { $ref: '#/components/schemas/Completeness' }
     SeriesTotals:
       type: object
       additionalProperties: false
