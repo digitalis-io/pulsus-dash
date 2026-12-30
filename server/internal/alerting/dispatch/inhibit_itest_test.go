@@ -569,3 +569,33 @@ func TestCarriedResolve(t *testing.T) {
 		})
 	}
 }
+
+// TestClockBehindKeepsIngest: an alert fires, ends and is forgotten before its first deadline; then a leader whose clock is 30 s
+// behind sees it fire at a time before that end. The event is folded and the alert told, and so are the others: the ended source
+// version gives way.
+func TestClockBehindKeepsIngest(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+			e.route(t, d, w, e.org, `{"groupBy":["alertname"],"groupWait":"5s","groupInterval":"5s","routes":[]}`)
+			e.emitL(t, e.org, a, 1, "firing", at(60), nil)
+			e.passAt(t, d, w, at(60))
+			e.emitL(t, e.org, a, 1, "resolved", at(62), nil)
+			e.passTimes(t, d, w, t0, 62*time.Second, 66*time.Second)
+			d2, _ := e.dispatcher(t, tt)
+			w2 := e.leader(t)
+			e.emitL(t, e.org, a, 1, "firing", at(40), nil)
+			e.emitL(t, e.org, b, 1, "firing", at(41), nil)
+			e.passTimes(t, d2, w2, t0, 41*time.Second, 50*time.Second)
+			if js := e.sent(t, e.org); len(js) != 2 || js[0].N.Reason != "first" || js[1].N.Reason != "first" {
+				t.Errorf("sent %s, want a first of each alert", summary(js))
+			}
+		})
+	}
+}

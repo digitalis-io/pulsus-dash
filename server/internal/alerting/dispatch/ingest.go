@@ -327,7 +327,8 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 }
 
 func episodeFromRow(r store.EpisodeRow) (Episode, error) {
-	e := Episode{Member: Member{Key: r.Key, State: r.State, Start: r.Start.UTC()}, End: r.End, EventID: r.EventID, Origin: r.Origin}
+	e := Episode{Member: Member{Key: r.Key, State: r.State, Start: r.Start.UTC()}, End: r.End, EventID: r.EventID, Origin: r.Origin,
+		MutedBy: r.MutedBy, UnmutedAt: r.UnmutedAt}
 	if e.End != nil {
 		end := e.End.UTC()
 		e.End = &end

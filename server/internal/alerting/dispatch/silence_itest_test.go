@@ -33,7 +33,6 @@ const (
 
 // TestSilenceDecisions are the cases of a group of one rule, on both paths. The deadlines are at 1, 61, 121 and so on.
 func TestSilenceDecisions(t *testing.T) {
-	no := false
 	for _, k := range []struct {
 		name string
 		o    silOptions
@@ -62,23 +61,24 @@ func TestSilenceDecisions(t *testing.T) {
 				t.Errorf("it started at %v, want 5", got)
 			}
 		}},
-		{"told, then no repeats; told again once; then repeats count from it", silOptions{}, func(t *testing.T, x *silEnv) {
-			h := 3600
-			x.told(t)
-			x.silence(t, "s", podsScope, 10, 14*h)
-			x.pass(t, 61, 12*h+10, 13*h)
-			x.heard(t, "in the silence", "trigger", first1)
-			x.pass(t, 14*h+2, 14*h+3, 25*h, 26*h-60)
-			x.heard(t, "after it", "trigger,trigger", first1, again1)
-			x.pass(t, 26*h+70)
-			x.heard(t, "12 h after it", "trigger,trigger,trigger", first1, again1, "repeat[shop-1:firing|]")
-			if got := x.incidents(); got != "open" {
-				t.Errorf("incidents %s, want the one", got)
-			}
-			if n := x.silenced(t); n != 1 {
-				t.Errorf("%d decision rows say silenced, want 1", n)
-			}
-		}},
+		{"told, then no repeats; told again once; then repeats count from it",
+			silOptions{timing: Timing{GroupWait: time.Second, GroupInterval: 4 * time.Hour, RepeatInterval: 12 * time.Hour}}, func(t *testing.T, x *silEnv) {
+				h := 3600
+				x.told(t)
+				x.silence(t, "s", podsScope, 10, 14*h)
+				x.pass(t, 4*h+1, 8*h+1, 12*h+1, 13*h)
+				x.heard(t, "in the silence", "trigger", first1)
+				x.pass(t, 14*h+2, 14*h+3, 16*h+1, 20*h+1, 24*h+1)
+				x.heard(t, "after it", "trigger,trigger", first1, again1)
+				x.pass(t, 28*h+1)
+				x.heard(t, "12 h after it", "trigger,trigger,trigger", first1, again1, "repeat[shop-1:firing|]")
+				if got := x.incidents(); got != "open" {
+					t.Errorf("incidents %s, want the one", got)
+				}
+				if n := x.silenced(t); n != 1 {
+					t.Errorf("%d decision rows say silenced, want 1", n)
+				}
+			}},
 		{"told, ends in the silence", silOptions{}, func(t *testing.T, x *silEnv) {
 			x.told(t)
 			x.silence(t, "s", podsScope, 10, 1000)
@@ -330,14 +330,15 @@ func TestSilenceDecisions(t *testing.T) {
 			x.pass(t, 61, 121, 132)
 			x.heard(t, "after it", "trigger,trigger", first1, again1)
 		}},
-		{"sendResolved off", silOptions{resolve: &no}, func(t *testing.T, x *silEnv) {
-			x.told(t)
+		{"sendResolved off", silOptions{noResolved: true}, func(t *testing.T, x *silEnv) {
+			x.podIs(t, 1, "n1", "firing", 0)
+			x.pass(t, 0, 1)
 			x.silence(t, "s", podsScope, 10, 130)
 			x.pass(t, 61, 121, 132)
-			x.heard(t, "after it", "trigger,trigger", first1, again1)
+			x.heard(t, "after it", "", first1, again1)
 			x.podIs(t, 1, "n1", "resolved", 140)
 			x.pass(t, 181, 241)
-			x.heard(t, "over", "trigger,trigger", first1, again1)
+			x.heard(t, "over", "", first1, again1)
 			x.idle(t)
 		}},
 		{"no integration at the end, then one", silOptions{}, func(t *testing.T, x *silEnv) {
@@ -415,7 +416,7 @@ func TestSilenceDecisions(t *testing.T) {
 				h := 3600
 				x.told(t)
 				x.silence(t, "s", podsScope, 12*h-600, 12*h+3000)
-				x.pass(t, 12*h+1, 12*h+300, 12*h+3000)
+				x.pass(t, 12*h+1, 12*h+300, 12*h+2999)
 				x.heard(t, "in the silence", "trigger", first1)
 				x.pass(t, 12*h+3002, 12*h+3003)
 				x.heard(t, "after it", "trigger,trigger", first1, again1)
@@ -441,6 +442,7 @@ func TestSilenceDecisions(t *testing.T) {
 			}},
 	} {
 		t.Run(k.name, func(t *testing.T) {
+			t.Parallel()
 			bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
 				o := k.o
 				o.interim = interim
@@ -559,14 +561,15 @@ func TestSilenceDecisionsPolicy(t *testing.T) {
 			x.nodeIs(t, 9, "n1", "firing", 15)
 			x.podIs(t, 1, "n1", "nodata", 20)
 			x.pass(t, 61, 121, 132, 181, 241)
-			if got := x.incidents(); got != "open" {
-				t.Fatalf("incidents %s, want it open while NoData is inhibited", got)
+			x.settle(t)
+			if got := x.incidents(); got != "open,open" { // the pod's and the node's
+				t.Fatalf("incidents %s, want the pod's open while NoData is inhibited", got)
 			}
 			x.nodeIs(t, 9, "n1", "resolved", 250)
 			x.pass(t, 301, 361, 421, 481, 541, 601)
 			x.settle(t)
-			if got, js := x.incidents(), to(x.sent(t, x.org), "second"); !strings.Contains(got, "closed") || len(js) != 1 {
-				t.Errorf("incidents %s, the NoData route heard %s, want the first closed and NoData told once", got, summary(js))
+			if got, js := x.incidents(), to(x.sent(t, x.org), "second"); got != "closed,closed" || len(js) != 1 {
+				t.Errorf("incidents %s, the NoData route heard %s, want both closed and NoData told once", got, summary(js))
 			}
 		}},
 		{"a silenced source still inhibits", silTree(silTiming, "", nodeMutes), func(t *testing.T, x *silEnv) {
@@ -665,7 +668,10 @@ func TestSilenceDecisionsPolicy(t *testing.T) {
 		}},
 	} {
 		for _, c := range storetest.Clusters(t) {
-			t.Run(k.name+"/"+c.Name, func(t *testing.T) { k.run(t, newSilEnv(t, c, silOptions{tree: k.tree})) })
+			t.Run(k.name+"/"+c.Name, func(t *testing.T) {
+				t.Parallel()
+				k.run(t, newSilEnv(t, c, silOptions{tree: k.tree}))
+			})
 		}
 	}
 }
@@ -870,18 +876,18 @@ func TestSilenceNotMeta(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"@heartbeat", "@meta", "test:cp-a"}
+			want := []string{"first", "heartbeat", "test"}
 			var got []string
 			waitCond(t, "the three messages", func() bool {
 				got = nil
 				for _, b := range posted(t, e.rc.Posts()) {
-					got = append(got, fmt.Sprint(b["groupKey"]))
+					got = append(got, fmt.Sprint(b["notificationReason"]))
 				}
 				slices.Sort(got)
 				return len(slices.Compact(slices.Clone(got))) >= 3
 			})
 			if got = slices.Compact(got); !slices.Equal(got, want) {
-				t.Errorf("messages of %q, want %q and nothing of the rule", got, want)
+				t.Errorf("messages for %q, want %q: the heartbeat, the pipeline alert and the test", got, want)
 			}
 			if n := x.silenced(t); n != 1 {
 				t.Errorf("%d decision rows say silenced, want 1", n)

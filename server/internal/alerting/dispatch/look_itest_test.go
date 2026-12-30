@@ -5,12 +5,14 @@ package dispatch
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -32,7 +34,18 @@ func (x *silEnv) many(t *testing.T, n, until int) []uuid.UUID {
 	return rules
 }
 
-// told again counts, per rule, the messages that told its alert again.
+// keys are the group keys of the rules that many made.
+func (x *silEnv) keys(rules []uuid.UUID) []string {
+	out := make([]string, len(rules))
+	for i, r := range rules {
+		if out[i] = GroupKey(r); x.routed {
+			out[i] = policy.GroupKey("oncall", map[string]string{"app": fmt.Sprintf("a%02d", i)})
+		}
+	}
+	return out
+}
+
+// again counts, per rule, the messages that told its alert again.
 func (x *silEnv) again(t *testing.T, rules []uuid.UUID) []int {
 	t.Helper()
 	out := make([]int, len(rules))
@@ -66,10 +79,8 @@ func TestLookPausedGroup(t *testing.T) {
 							return nil
 						}
 						done[key] = true
-						for i, r := range paused {
-							if key == GroupKey(r) || strings.Contains(key, fmt.Sprintf("a%02d", i)) {
-								x.pauseAt(t, r, x.at(12*h+100))
-							}
+						if i := slices.Index(x.keys(rules), key); i < 25 {
+							x.pauseAt(t, rules[i], x.at(12*h+100))
 						}
 						return nil
 					})
@@ -127,9 +138,9 @@ func TestLookFailing(t *testing.T) {
 		x := newSilEnv(t, c, silOptions{interim: interim, timing: longTiming, env: []func(*envOptions){func(o *envOptions) { o.noWorker = true }}})
 		rules := x.many(t, 26, 13*h)
 		x.pass(t, 12*h+1)
-		tried := map[string]int{}
+		tried, other := map[string]int{}, x.keys(rules)[25]
 		x.d.withHook(func(_ context.Context, p hookPoint, key string) error {
-			if p != hookLookFree || key == GroupKey(rules[25]) || strings.Contains(key, "a25") {
+			if p != hookLookFree || key == other {
 				return nil
 			}
 			tried[key]++
@@ -190,13 +201,16 @@ func TestLookHeldBackStamp(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			x := newSilEnv(t, c, silOptions{timing: longTiming, env: []func(*envOptions){func(o *envOptions) { o.noWorker = true }}})
 			x.many(t, 1, 13*h)
-			x.pass(t, 12*h+1)
+			for s := 12*h + 1; s < 13*h; s += 299 {
+				x.pass(t, s)
+			}
 			x.d.withHook(func(_ context.Context, p hookPoint, _ string) error {
 				if p == hookLookFree {
 					return errCrash
 				}
 				return nil
 			})
+			x.markWriter()
 			stamped := func(s int) bool {
 				x.super.String("UPDATE dispatch_state SET flush_progress_at = 'epoch' WHERE org_id = $1 RETURNING 1", uuid.UUID(x.org))
 				clear(x.d.stampedAt)

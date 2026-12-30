@@ -308,14 +308,37 @@ var errKeys = errors.New("silences: the stored alert keys don't fit the scope")
 
 // Load reads the active silences row by row. One that can't be read is left out and reported, and never stops the others.
 func Load(rows []store.ActiveSilence) (active []Active, bad []Unreadable) {
+	return new(Cache).Load(rows)
+}
+
+// Cache keeps the silences of an organisation as they were read last, by id and version, so that a silence is read once and not at
+// each decision. The zero value is ready. It is not for use by several goroutines.
+type Cache struct{ read map[uuid.UUID]cached }
+
+type cached struct {
+	Active
+	err error
+}
+
+// Load is the package's Load. What isn't among rows is forgotten.
+func (c *Cache) Load(rows []store.ActiveSilence) (active []Active, bad []Unreadable) {
+	read := make(map[uuid.UUID]cached, len(rows))
 	for _, r := range rows {
-		a, err := load(r)
-		if err != nil {
-			bad = append(bad, Unreadable{ID: r.ID, UID: r.UID, Etag: r.Etag, Err: err})
+		e, ok := c.read[r.ID]
+		if !ok || e.Etag != r.Etag {
+			e.Active, e.err = load(r)
+			e.Etag = r.Etag
+		}
+		read[r.ID] = e
+		if e.err != nil {
+			bad = append(bad, Unreadable{ID: r.ID, UID: r.UID, Etag: r.Etag, Err: e.err})
 			continue
 		}
+		a := e.Active
+		a.End = r.End
 		active = append(active, a)
 	}
+	c.read = read
 	return active, bad
 }
 

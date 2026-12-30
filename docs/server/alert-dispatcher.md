@@ -395,7 +395,7 @@ episode's instance labels and state to `inhibit_sources` over `[effective_from, 
 | An episode opens | a version `[t, ∞)` (upserted by its key) |
 | Its labels or state change | in the version's own tick (a same-tick restatement, as `Fold`) the version is updated in place; else it is closed at t and a version `[t, ∞)` opens |
 | It ends (an event, a deleted rule's close at a deadline or at a switch) | the open version is closed; a zero-length one is deleted; a replay finds none open |
-| A new version | refused (the transaction rolls back) when it overlaps another version of its alert key |
+| A new version | cuts back an ended version of its alert key that it overlaps (the events of a leader whose clock is behind the last one's); refused (the transaction rolls back) when it overlaps the open one |
 
 **At a deadline W**, after the group's and the lineages' locks: the versions in effect at W are
 read, their rules' rows (and the targets') are held `FOR SHARE` in uid order, then the rules

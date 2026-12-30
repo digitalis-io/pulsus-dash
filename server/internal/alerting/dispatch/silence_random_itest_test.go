@@ -74,6 +74,7 @@ type silenceModel struct {
 	pods   map[byte]string // the state, "" when over
 	nodes  map[byte]bool
 	paused bool
+	since  time.Time // of the pause
 	seen   int
 	open   map[string]map[byte]bool // by contact point, the pods that the webhook was told and that have not ended there
 	says   map[string]map[byte]string
@@ -246,13 +247,14 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 	resume := func() {
 		m.logf("resumed")
 		m.paused = false
-		m.resumeAt(t, m.pod, m.clock.Now())
+		now := maxTime(m.clock.Now(), m.since) // the clock of this leader may be behind
+		m.resumeAt(t, m.pod, now)
 		for lh, st := range m.pods {
 			if st != "" {
 				emit(lh, st)
 			}
 		}
-		m.settleAt(t, m.pod, m.clock.Now())
+		m.settleAt(t, m.pod, now)
 	}
 	pick := func() (string, bool) {
 		var live []string
@@ -331,7 +333,7 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 					continue
 				}
 				m.logf("paused")
-				m.paused = true
+				m.paused, m.since = true, m.clock.Now()
 				m.pauseAt(t, m.pod, m.clock.Now())
 				for lh, st := range m.pods {
 					if st != "" {

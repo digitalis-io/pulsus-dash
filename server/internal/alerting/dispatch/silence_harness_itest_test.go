@@ -38,8 +38,9 @@ type silOptions struct {
 	interim bool
 	timing  Timing
 	tree    string // of a routed organisation; "" silTree
-	resolve *bool  // sendResolved
-	env     []func(*envOptions)
+	// noResolved: the contact point is a webhook that doesn't want resolved messages.
+	noResolved bool
+	env        []func(*envOptions)
 }
 
 // silTree groups by app and sends all to oncall; more are routes and members of the root.
@@ -59,11 +60,11 @@ func newSilEnv(t *testing.T, c storetest.Cluster, o silOptions) *silEnv {
 	}
 	x := &silEnv{podEnv: &podEnv{henv: newEnv(t, c, o.env...)}, routed: !o.interim, timing: o.timing}
 	x.pd = notifytest.PagerDutyEvents().NewRoute(t, nil)
-	var dl map[string]any
-	if o.resolve != nil {
-		dl = map[string]any{"sendResolved": *o.resolve}
+	if o.noResolved { // a contact point with an on-call tool must send them
+		x.pdCreate(t, x.pdContacts(), "oncall", true, map[string]any{"sendResolved": false}, x.hook())
+	} else {
+		x.pdCreate(t, x.pdContacts(), "oncall", true, nil, pdInteg("pd", x.pd.Key), x.hook())
 	}
-	x.pdCreate(t, x.pdContacts(), "oncall", true, dl, pdInteg("pd", x.pd.Key), x.hook())
 	x.cp(t, x.org, "second", false)
 	x.node, x.pod = x.ruleT(t, x.org, "node-down", "NodeDown"), x.ruleT(t, x.org, "pod-not-ready", "PodNotReady")
 	x.takeOver(t)
@@ -88,10 +89,15 @@ func (x *silEnv) takeOver(t *testing.T) {
 // dbNow is the database's time, by which silences begin and end.
 func (x *silEnv) dbNow() time.Time { return pgTime(x.clock.Now().Add(-x.skew)) }
 
-// pass runs passes at the seconds ss.
+// pass runs passes at the seconds ss and lets the worker send what each decided, else the next message would replace it.
 func (x *silEnv) pass(t *testing.T, ss ...int) {
 	t.Helper()
-	x.passS(t, ss...)
+	for _, s := range ss {
+		x.passS(t, s)
+		if x.worker != nil {
+			waitCond(t, "no pending job", func() bool { return x.pendingJobs(t) == 0 })
+		}
+	}
 }
 
 // silence saves a silence of scope from until until, in seconds, at the database's time.
@@ -257,7 +263,10 @@ func (x *silEnv) idle(t *testing.T) {
 func bothPaths(t *testing.T, fn func(t *testing.T, c storetest.Cluster, interim bool)) {
 	for _, c := range storetest.Clusters(t) {
 		for _, interim := range []bool{true, false} {
-			t.Run(c.Name+"/"+map[bool]string{true: "interim", false: "policy"}[interim], func(t *testing.T) { fn(t, c, interim) })
+			t.Run(c.Name+"/"+map[bool]string{true: "interim", false: "policy"}[interim], func(t *testing.T) {
+				t.Parallel()
+				fn(t, c, interim)
+			})
 		}
 	}
 }
