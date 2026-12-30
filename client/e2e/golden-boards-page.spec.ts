@@ -1,6 +1,6 @@
 /**
  * `golden:boards-page` (#877 parts 3 and 4), on the stub in both themes: the Boards page at the top level, in a
- * folder and with a search, a board's way in the header, the dialog for a copy, and the boards beside the
+ * folder, for a folder that isn't there and with a search, a board's way in the header, the dialog for a copy, and the boards beside the
  * collapsed menu. Chromium only (T05-005).
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -12,6 +12,8 @@ interface Scene {
   readonly act: (page: Page) => Promise<void>;
   readonly of: 'page' | 'header' | 'dialog' | 'corner';
   readonly phone?: true;
+  /** A window of 768 px. */
+  readonly narrow?: true;
   readonly rail?: true;
 }
 const ready = (name: string) => async (page: Page) => {
@@ -41,6 +43,12 @@ const SCENES: Readonly<Record<string, Scene>> = {
   'phone-search': { url: 'boards', act: found, of: 'page', phone: true },
   way: { url: 'board/eu-0-1', act: way, of: 'header' },
   'phone-way': { url: 'board/eu-0-1', act: way, of: 'header', phone: true },
+  'narrow-way': { url: 'board/eu-0-1', act: way, of: 'header', narrow: true },
+  gone: {
+    url: 'boards?folder=nope',
+    act: (page) => page.getByText('This folder can’t be opened').waitFor(),
+    of: 'page',
+  },
   copy: {
     url: 'board/eu-0-1',
     act: async (page) => {
@@ -66,6 +74,7 @@ for (const [name, scene] of Object.entries(SCENES))
   for (const theme of ['dark', 'light'] as const)
     test(`golden:boards-page ${name} ${theme}`, async ({ page }) => {
       if (scene.phone) await page.setViewportSize({ width: 390, height: 844 });
+      if (scene.narrow) await page.setViewportSize({ width: 768, height: 900 });
       await seedTree(page, many(), [], theme);
       if (scene.rail)
         await page.addInitScript(() => {
