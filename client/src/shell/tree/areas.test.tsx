@@ -111,6 +111,25 @@ describe('unit:tree-areas', () => {
     ]);
   });
 
+  it.each([
+    ['Escape', (user: Awaited<ReturnType<typeof show>>['user']) => user.keyboard('{Escape}')],
+    [
+      'a press elsewhere',
+      (user: Awaited<ReturnType<typeof show>>['user']) =>
+        user.click(screen.getByRole('heading', { level: 1 })),
+    ],
+  ])('the notice of Personal at the lower edge goes with %s', async (_, end) => {
+    const { user } = await show('/t/demo/admin', [], personalApi());
+    const about = document.querySelector('[data-pin-about]');
+    if (about === null) throw new Error('no row at the lower edge');
+    await user.click(about);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Not private yet.');
+    await end(user);
+    await waitFor(() => {
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+  });
+
   it('a new folder: both areas to choose from, and a notice for Personal', async () => {
     const { user, api: a } = await show('/t/demo/admin', [], personalApi());
     slowTree(a);

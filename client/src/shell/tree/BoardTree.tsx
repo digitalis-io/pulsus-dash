@@ -387,6 +387,17 @@ export function BoardTree(p: BoardTreeProps) {
     setHint(null);
   }, []);
   useEffect(() => endHint, [endHint]);
+  // Personal's row at the lower edge has no focus to lose: a press or a key anywhere ends its notice.
+  const hinted = hint !== null;
+  useEffect(() => {
+    if (!hinted) return undefined;
+    window.addEventListener('pointerdown', endHint, true);
+    window.addEventListener('keydown', endHint, true);
+    return () => {
+      window.removeEventListener('pointerdown', endHint, true);
+      window.removeEventListener('keydown', endHint, true);
+    };
+  }, [hinted, endHint]);
   const startHint = (node: RowNode | null): void => {
     if (node?.key === hintKey.current) return;
     endHint();
@@ -655,6 +666,7 @@ export function BoardTree(p: BoardTreeProps) {
       data-open={personalOpen ? '' : undefined}
       data-drop={personalDrop ? '' : undefined}
       {...drag.target(personal)}
+      onPointerLeave={endHint}
       onMouseDown={(e) => {
         // It is hidden from assistive technology, so it never takes the focus.
         e.preventDefault();
