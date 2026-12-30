@@ -43,7 +43,8 @@ ORDER BY a.alert_key, a.starts_at FOR UPDATE OF a;
 
 -- name: GroupEpisodes :many
 SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin,
-  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids, coalesce(inhibited_by, '')::text AS inhibited_by
+  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids, coalesce(inhibited_by, '')::text AS inhibited_by,
+  coalesce(muted_by, '')::text AS muted_by, unmuted_at
 FROM notify_alerts WHERE org_id = $1 AND group_hash = $2
 ORDER BY alert_key, starts_at FOR UPDATE;
 
@@ -102,7 +103,7 @@ ORDER BY next_flush_at LIMIT sqlc.arg(n)::int;
 -- name: LockNotifyGroup :one
 SELECT group_hash, route_id, group_key, rule_id, next_flush_at, cutoff_event_id, receiver, notify_revision, route_revision,
   created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided,
-  effective_ref, routing_entity_key
+  effective_ref, routing_entity_key, look_at, muted_by, regular_at
 FROM notify_groups WHERE org_id = $1 AND group_hash = $2 FOR UPDATE;
 
 -- name: UpdateNotifyGroup :exec
@@ -110,7 +111,8 @@ UPDATE notify_groups SET next_flush_at = sqlc.arg(next_flush_at), cutoff_event_i
   receiver = sqlc.narg(receiver), notify_revision = sqlc.narg(notify_revision), route_revision = sqlc.narg(route_revision),
   fencing = sqlc.arg(fencing), receiver_revision = sqlc.narg(receiver_revision), cutoff_holds = sqlc.narg(cutoff_holds)::uuid[],
   cutoff_deadline = sqlc.narg(cutoff_deadline),
-  decided = sqlc.arg(decided), effective_ref = sqlc.narg(effective_ref), routing_entity_key = sqlc.narg(routing_entity_key)
+  decided = sqlc.arg(decided), effective_ref = sqlc.narg(effective_ref), routing_entity_key = sqlc.narg(routing_entity_key),
+  look_at = sqlc.narg(look_at), muted_by = sqlc.narg(muted_by)::uuid[], regular_at = sqlc.narg(regular_at)
 WHERE org_id = sqlc.arg(org_id) AND group_hash = sqlc.arg(group_hash);
 
 -- name: DeleteNotifyGroup :exec

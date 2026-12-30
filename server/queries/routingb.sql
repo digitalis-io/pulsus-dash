@@ -27,6 +27,15 @@ FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::
   unnest(sqlc.arg(states)::text[]), unnest(sqlc.arg(labels)::text[])) AS u(k, s, f, st, l)
 WHERE s.org_id = sqlc.arg(org_id) AND s.alert_key = u.k AND s.starts_at = u.s AND s.effective_from = u.f AND s.effective_to IS NULL;
 
+-- CutSources makes room for versions that begin at u.f before an ended one of their alert key does: events of a leader whose clock is
+-- behind the last one's. What began at u.f or later goes, what began before ends there. An open version is never cut.
+-- name: CutSources :exec
+WITH u AS (SELECT n.k, min(n.f) AS f FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(froms)::timestamptz[])) AS n(k, f) GROUP BY n.k),
+  gone AS (DELETE FROM inhibit_sources x USING u WHERE x.org_id = sqlc.arg(org_id) AND x.alert_key = u.k AND x.effective_to IS NOT NULL
+    AND x.effective_from >= u.f)
+UPDATE inhibit_sources x SET effective_to = u.f FROM u WHERE x.org_id = sqlc.arg(org_id) AND x.alert_key = u.k AND x.effective_from < u.f
+  AND x.effective_to > u.f;
+
 -- UpsertSources writes versions: a version whose key it is upserts in place; a new one is inserted
 -- only when no other version of its alert key overlaps it. The row count is the caller's check: a
 -- version not written overlapped another.
@@ -46,6 +55,12 @@ ON CONFLICT (org_id, alert_key, starts_at, effective_from) DO UPDATE SET state =
 -- name: SourcesAt :many
 SELECT alert_key, starts_at, effective_from, rule_id, state, labels::text AS labels FROM inhibit_sources
 WHERE org_id = sqlc.arg(org_id) AND effective_from <= sqlc.arg(w)::timestamptz
+  AND (effective_to IS NULL OR effective_to > sqlc.arg(w)::timestamptz);
+
+-- SourcesOf are the versions of the alert keys in effect at w: which of these alerts runs then, in whatever group.
+-- name: SourcesOf :many
+SELECT alert_key, starts_at, effective_from, rule_id, state, labels::text AS labels FROM inhibit_sources
+WHERE org_id = sqlc.arg(org_id) AND alert_key = ANY(sqlc.arg(alert_keys)::bytea[]) AND effective_from <= sqlc.arg(w)::timestamptz
   AND (effective_to IS NULL OR effective_to > sqlc.arg(w)::timestamptz);
 
 -- LockRulesShare holds the rules' rows FOR SHARE until COMMIT, in byte order of the uids (§4.2 1a),

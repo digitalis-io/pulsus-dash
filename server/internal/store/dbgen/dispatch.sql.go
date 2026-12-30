@@ -498,7 +498,8 @@ func (q *Queries) FirstVisibleAbove(ctx context.Context, arg FirstVisibleAbovePa
 
 const groupEpisodes = `-- name: GroupEpisodes :many
 SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin,
-  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids, coalesce(inhibited_by, '')::text AS inhibited_by
+  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids, coalesce(inhibited_by, '')::text AS inhibited_by,
+  coalesce(muted_by, '')::text AS muted_by, unmuted_at
 FROM notify_alerts WHERE org_id = $1 AND group_hash = $2
 ORDER BY alert_key, starts_at FOR UPDATE
 `
@@ -520,6 +521,8 @@ type GroupEpisodesRow struct {
 	Origin      pgtype.Timestamptz
 	RouteIds    string
 	InhibitedBy string
+	MutedBy     string
+	UnmutedAt   pgtype.Timestamptz
 }
 
 func (q *Queries) GroupEpisodes(ctx context.Context, arg GroupEpisodesParams) ([]GroupEpisodesRow, error) {
@@ -543,6 +546,8 @@ func (q *Queries) GroupEpisodes(ctx context.Context, arg GroupEpisodesParams) ([
 			&i.Origin,
 			&i.RouteIds,
 			&i.InhibitedBy,
+			&i.MutedBy,
+			&i.UnmutedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -926,7 +931,7 @@ func (q *Queries) LockGrouperState(ctx context.Context, orgID pgtype.UUID) error
 const lockNotifyGroup = `-- name: LockNotifyGroup :one
 SELECT group_hash, route_id, group_key, rule_id, next_flush_at, cutoff_event_id, receiver, notify_revision, route_revision,
   created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided,
-  effective_ref, routing_entity_key
+  effective_ref, routing_entity_key, look_at, muted_by, regular_at
 FROM notify_groups WHERE org_id = $1 AND group_hash = $2 FOR UPDATE
 `
 
@@ -954,6 +959,9 @@ type LockNotifyGroupRow struct {
 	Decided          bool
 	EffectiveRef     pgtype.Text
 	RoutingEntityKey pgtype.Text
+	LookAt           pgtype.Timestamptz
+	MutedBy          []pgtype.UUID
+	RegularAt        pgtype.Timestamptz
 }
 
 func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams) (LockNotifyGroupRow, error) {
@@ -978,6 +986,9 @@ func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams
 		&i.Decided,
 		&i.EffectiveRef,
 		&i.RoutingEntityKey,
+		&i.LookAt,
+		&i.MutedBy,
+		&i.RegularAt,
 	)
 	return i, err
 }
@@ -1857,8 +1868,9 @@ UPDATE notify_groups SET next_flush_at = $1, cutoff_event_id = $2,
   receiver = $3, notify_revision = $4, route_revision = $5,
   fencing = $6, receiver_revision = $7, cutoff_holds = $8::uuid[],
   cutoff_deadline = $9,
-  decided = $10, effective_ref = $11, routing_entity_key = $12
-WHERE org_id = $13 AND group_hash = $14
+  decided = $10, effective_ref = $11, routing_entity_key = $12,
+  look_at = $13, muted_by = $14::uuid[], regular_at = $15
+WHERE org_id = $16 AND group_hash = $17
 `
 
 type UpdateNotifyGroupParams struct {
@@ -1874,6 +1886,9 @@ type UpdateNotifyGroupParams struct {
 	Decided          bool
 	EffectiveRef     pgtype.Text
 	RoutingEntityKey pgtype.Text
+	LookAt           pgtype.Timestamptz
+	MutedBy          []pgtype.UUID
+	RegularAt        pgtype.Timestamptz
 	OrgID            pgtype.UUID
 	GroupHash        []byte
 }
@@ -1892,6 +1907,9 @@ func (q *Queries) UpdateNotifyGroup(ctx context.Context, arg UpdateNotifyGroupPa
 		arg.Decided,
 		arg.EffectiveRef,
 		arg.RoutingEntityKey,
+		arg.LookAt,
+		arg.MutedBy,
+		arg.RegularAt,
 		arg.OrgID,
 		arg.GroupHash,
 	)

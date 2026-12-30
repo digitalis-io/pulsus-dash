@@ -87,6 +87,48 @@ func (q *Queries) DropSilenceWindows(ctx context.Context, arg DropSilenceWindows
 	return err
 }
 
+const dueLooks = `-- name: DueLooks :many
+SELECT group_hash FROM notify_groups
+WHERE org_id = $1 AND look_at <= coalesce($2::timestamptz, clock_timestamp()) AND next_flush_at > $3::timestamptz
+  AND NOT (group_hash = ANY($4::bytea[]))
+ORDER BY look_at LIMIT $5::int
+`
+
+type DueLooksParams struct {
+	OrgID   pgtype.UUID
+	TestNow pgtype.Timestamptz
+	Due     pgtype.Timestamptz
+	Skip    [][]byte
+	N       int32
+}
+
+// DueLooks are the groups to look at, the oldest first, but those whose regular deadline is due.
+func (q *Queries) DueLooks(ctx context.Context, arg DueLooksParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, dueLooks,
+		arg.OrgID,
+		arg.TestNow,
+		arg.Due,
+		arg.Skip,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var group_hash []byte
+		if err := rows.Scan(&group_hash); err != nil {
+			return nil, err
+		}
+		items = append(items, group_hash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertSilence = `-- name: InsertSilence :execrows
 INSERT INTO silences (org_id, id, uid, scope, schedule, alert_keys, reason, last_end, created_at, created_by_kind, created_by,
   updated_at, updated_by_kind, updated_by)
@@ -151,6 +193,33 @@ SELECT pg_advisory_xact_lock_shared(hashtextextended('pulsus.silences:' || $1::u
 func (q *Queries) LockSilencesShared(ctx context.Context, orgID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, lockSilencesShared, orgID)
 	return err
+}
+
+const lookState = `-- name: LookState :one
+SELECT EXISTS (SELECT 1 FROM silences s WHERE s.org_id = $1 AND s.wake_pending)::boolean AS wake,
+  coalesce((SELECT extract(epoch FROM coalesce($2::timestamptz, clock_timestamp()) - min(g.look_at)) FROM notify_groups g
+    WHERE g.org_id = $1 AND g.look_at <= coalesce($2::timestamptz, clock_timestamp())
+      AND g.next_flush_at > $3::timestamptz), -1)::float8 AS late
+`
+
+type LookStateParams struct {
+	OrgID   pgtype.UUID
+	TestNow pgtype.Timestamptz
+	Due     pgtype.Timestamptz
+}
+
+type LookStateRow struct {
+	Wake bool
+	Late float64
+}
+
+// LookState is whether a silence wishes a wake, and by how many seconds the oldest look is late (-1: none is due). A group whose regular
+// deadline is due needs no look.
+func (q *Queries) LookState(ctx context.Context, arg LookStateParams) (LookStateRow, error) {
+	row := q.db.QueryRow(ctx, lookState, arg.OrgID, arg.TestNow, arg.Due)
+	var i LookStateRow
+	err := row.Scan(&i.Wake, &i.Late)
+	return i, err
 }
 
 const putSilenceWindows = `-- name: PutSilenceWindows :exec
@@ -229,6 +298,61 @@ func (q *Queries) RuleScopeFacts(ctx context.Context, arg RuleScopeFactsParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const setLook = `-- name: SetLook :exec
+UPDATE notify_groups SET look_at = $1, muted_by = $2::uuid[]
+WHERE org_id = $3 AND group_hash = $4
+`
+
+type SetLookParams struct {
+	LookAt    pgtype.Timestamptz
+	MutedBy   []pgtype.UUID
+	OrgID     pgtype.UUID
+	GroupHash []byte
+}
+
+// SetLook is all that a look writes when no mute has gone.
+func (q *Queries) SetLook(ctx context.Context, arg SetLookParams) error {
+	_, err := q.db.Exec(ctx, setLook,
+		arg.LookAt,
+		arg.MutedBy,
+		arg.OrgID,
+		arg.GroupHash,
+	)
+	return err
+}
+
+const setMutedBy = `-- name: SetMutedBy :exec
+
+UPDATE notify_alerts a SET muted_by = nullif(u.v, ''), unmuted_at = coalesce(u.t, a.unmuted_at)
+FROM ROWS FROM (unnest($3::bytea[]), unnest($4::timestamptz[]), unnest($5::text[]),
+  unnest($6::timestamptz[])) AS u(k, s, v, t)
+WHERE a.org_id = $1 AND a.group_hash = $2 AND a.alert_key = u.k AND a.starts_at = u.s
+`
+
+type SetMutedByParams struct {
+	OrgID     pgtype.UUID
+	GroupHash []byte
+	AlertKeys [][]byte
+	Starts    []pgtype.Timestamptz
+	Vals      []string
+	Unmuted   []pgtype.Timestamptz
+}
+
+// The dispatcher's (ADR-0098, T16 §4.8). test_now, in tests only, stands for the database's clock.
+// SetMutedBy records what mutes each copy of the group (” nothing), and when it was told after an earlier mute, for a copy that
+// takes over from the alert's last one.
+func (q *Queries) SetMutedBy(ctx context.Context, arg SetMutedByParams) error {
+	_, err := q.db.Exec(ctx, setMutedBy,
+		arg.OrgID,
+		arg.GroupHash,
+		arg.AlertKeys,
+		arg.Starts,
+		arg.Vals,
+		arg.Unmuted,
+	)
+	return err
 }
 
 const silenceClock = `-- name: SilenceClock :one
@@ -345,6 +469,30 @@ func (q *Queries) SilenceWindows(ctx context.Context, arg SilenceWindowsParams) 
 	return items, nil
 }
 
+const toldAfterMute = `-- name: ToldAfterMute :exec
+UPDATE notify_alerts a SET muted_by = NULL, unmuted_at = now()
+FROM ROWS FROM (unnest($3::bytea[]), unnest($4::timestamptz[])) AS u(k, s)
+WHERE a.org_id = $1 AND a.group_hash = $2 AND a.alert_key = u.k AND a.starts_at = u.s
+`
+
+type ToldAfterMuteParams struct {
+	OrgID     pgtype.UUID
+	GroupHash []byte
+	AlertKeys [][]byte
+	Starts    []pgtype.Timestamptz
+}
+
+// ToldAfterMute clears the mark of the copies that a message of this transaction tells, and keeps its time, which is that of its jobs.
+func (q *Queries) ToldAfterMute(ctx context.Context, arg ToldAfterMuteParams) error {
+	_, err := q.db.Exec(ctx, toldAfterMute,
+		arg.OrgID,
+		arg.GroupHash,
+		arg.AlertKeys,
+		arg.Starts,
+	)
+	return err
+}
+
 const updateSilence = `-- name: UpdateSilence :one
 UPDATE silences SET etag = etag + 1, scope = $1::text::jsonb, schedule = $2::text::jsonb,
   alert_keys = $3::bytea[], reason = $4, last_end = $5,
@@ -393,4 +541,27 @@ func (q *Queries) UpdateSilence(ctx context.Context, arg UpdateSilenceParams) (i
 	var etag int64
 	err := row.Scan(&etag)
 	return etag, err
+}
+
+const wakeSilenced = `-- name: WakeSilenced :one
+WITH w AS (UPDATE silences s SET wake_pending = false WHERE s.org_id = $1 AND s.id IN (
+    SELECT x.id FROM silences x WHERE x.org_id = $1 AND x.wake_pending FOR UPDATE SKIP LOCKED) RETURNING s.id),
+  g AS (UPDATE notify_groups n SET look_at = coalesce($2::timestamptz, clock_timestamp())
+    WHERE n.org_id = $1 AND n.muted_by && (SELECT coalesce(array_agg(w.id), '{}') FROM w)
+      AND n.look_at > coalesce($2::timestamptz, clock_timestamp()) RETURNING 1)
+SELECT (SELECT count(*) FROM g)::bigint AS groups
+`
+
+type WakeSilencedParams struct {
+	OrgID   pgtype.UUID
+	TestNow pgtype.Timestamptz
+}
+
+// WakeSilenced makes the groups that a changed or ended silence mutes due for a look, and takes back the silences' wish. A silence
+// that is being saved is left for the next time.
+func (q *Queries) WakeSilenced(ctx context.Context, arg WakeSilencedParams) (int64, error) {
+	row := q.db.QueryRow(ctx, wakeSilenced, arg.OrgID, arg.TestNow)
+	var groups int64
+	err := row.Scan(&groups)
+	return groups, err
 }
