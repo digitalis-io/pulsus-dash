@@ -2,10 +2,11 @@
  * `unit:boards-page-sources` (#877 part 3): the search says only what it knows: the server is always asked
  * too, "Nothing here" waits for every answer, and an answer goes with its question.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
 import { ApiError, type BoardPage } from '../../api/types';
+import { createQueryClient } from '../../app/queryClient';
 import { api, board, dialog, noDialog, settle } from '../../test/boardTree';
 import { renderApp } from '../../test/renderApp';
 import { seedWith } from '../../test/seeds';
@@ -108,12 +109,15 @@ describe('unit:boards-page-sources, a search', () => {
     const read = a.listBoards.bind(a);
     // The server gets to know the tags of all boards in the meantime.
     let stale = 1;
+    const queryClient = createQueryClient();
     a.listBoards = async (...x: Read) => ({ ...(await read(...x)), tagsStale: stale });
-    const { user } = renderApp('/t/demo/boards?q=shop', { api: a });
+    const { user } = renderApp('/t/demo/boards?q=shop', { api: a, queryClient });
     expect(await rows()).toEqual(['Basket']);
+    await settle();
+    stale = 0;
+    await act(() => queryClient.invalidateQueries({ queryKey: ['boards', 'demo'], exact: true }));
     await user.click((await main()).getByRole('button', { name: 'Actions for Basket' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
-    stale = 0;
     await user.click(within(await dialog()).getByRole('button', { name: 'Delete' }));
     await noDialog();
     expect(await (await main()).findByText('Nothing here is called “shop”')).toBeVisible();
