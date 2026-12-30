@@ -93,7 +93,7 @@ describe('unit:log-page truth: counts have their own sample', () => {
 
   it('all lines counted, but not how many: no number is made up for them', async () => {
     const s = await open('{app="a"} | json | status="200"');
-    await press(/^status ?2 values$/, grid());
+    await press(/^status ?$/, grid());
     await waitFor(() => {
       expect(s.values.some((v) => v.req.field === 'status')).toBe(true);
     });
@@ -115,18 +115,19 @@ describe('unit:log-page truth: counts have their own sample', () => {
 describe('unit:log-page truth: what is of another question is marked', () => {
   it('the counts of the level, until those of the new query are there', async () => {
     const s = await open(Q);
+    const calls = () => s.values.filter((v) => v.req.field === 'detected_level');
     await waitFor(() => {
-      expect(s.values).toHaveLength(1);
+      expect(calls()).toHaveLength(1);
     });
-    await s.values[0]?.resolve(values({ exact: true, lines: 952 }));
+    await calls()[0]?.resolve(values({ exact: true, lines: 952 }));
     expect(old(rowOf(/^level ?info/))).toBe(false);
     await press('Only status 502', grid());
     await answer(s);
     await waitFor(() => {
-      expect(s.values).toHaveLength(2);
+      expect(calls()).toHaveLength(2);
     });
     expect(old(rowOf(/^level ?info/))).toBe(true);
-    await s.values[1]?.resolve(values({ exact: true, lines: 20 }));
+    await calls()[1]?.resolve(values({ exact: true, lines: 20 }));
     expect(old(rowOf(/^level ?info/))).toBe(false);
   });
 
