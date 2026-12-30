@@ -302,6 +302,16 @@ describe('unit:prom-page-keys', () => {
     await waitText(p, '');
   });
 
+  it('into a list a second time, at the row it was left at', async () => {
+    await openProm();
+    const find = screen.getByRole('textbox', { name: 'Find a metric' });
+    for (let i = 0; i < 2; i++) {
+      find.focus();
+      key('ArrowDown');
+      expect(at()).toBe('http_requests_total');
+    }
+  });
+
   it('a list has one stop, and says what it is', async () => {
     await openProm('http_requests_in_flight{service="checkout"}');
     await row('value', /^service checkout, \d/);

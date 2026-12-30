@@ -103,11 +103,11 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
     if (scroller.current !== null) scroller.current.scrollTop = 0;
   }, [about]);
 
-  const find = (key: string): HTMLElement | null => {
+  const find = useCallback((key: string): HTMLElement | null => {
     for (const el of grid.current?.querySelectorAll<HTMLElement>('[data-key]') ?? [])
       if (el.dataset['key'] === key) return el.querySelector<HTMLElement>('[data-main]');
     return null;
-  };
+  }, []);
   /** Goes to a row, which may not be drawn yet. */
   const goTo = useCallback(
     (key: string) => {
@@ -122,8 +122,14 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
       wants.current = key;
       held.current = true;
       setActive(key);
+      // It may be the row that the list was left at: then nothing is drawn anew.
+      const row = find(key);
+      if (row !== null) {
+        wants.current = null;
+        row.focus({ preventScroll: true });
+      }
     },
-    [items, offsets],
+    [items, offsets, find],
   );
   useLayoutEffect(() => {
     const now = document.activeElement;
