@@ -142,14 +142,14 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
   const { rested, metrics } = b;
   // The charts go by the filters of the first selector; what the query filters in another way has none.
   const others = useMemo(() => {
+    const nameOf = (metric: string | null) => metrics.listed(metric ?? '')?.name ?? metric;
     const lead = canon(matchersOf(rested[0]));
-    return new Set(
-      rested.flatMap((s) =>
-        s.metric === null || canon(matchersOf(s)) === lead
-          ? []
-          : [metrics.listed(s.metric)?.name ?? s.metric],
-      ),
+    const names = new Set(
+      rested.flatMap((s) => (canon(matchersOf(s)) === lead ? [] : [nameOf(s.metric)])),
     );
+    // One metric on both sides, as in a share of errors, has the chart of the first.
+    names.delete(nameOf(rested[0]?.metric ?? null));
+    return names;
   }, [rested, metrics]);
   useWant(
     previews,
