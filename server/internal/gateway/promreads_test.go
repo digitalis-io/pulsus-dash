@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +17,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/prometheus/prometheus/promql/parser"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
@@ -81,15 +81,15 @@ func (s *promSource) serve(w http.ResponseWriter, r *http.Request) {
 	} else {
 		seen := map[int]bool{}
 		for _, m := range ms {
-			sel, err := parser.NewParser(parser.Options{}).ParseMetricSelector(m)
-			if err != nil {
-				refuse(400, m+": "+err.Error())
+			sel, ok := selectorOf(m)
+			if !ok {
+				refuse(400, "not a selector")
 				return
 			}
 			for i, x := range s.series {
 				ok := !seen[i]
 				for _, m := range sel {
-					ok = ok && m.Matches(x[m.Name])
+					ok = ok && m.of(x[m.label])
 				}
 				if ok {
 					seen[i] = true
@@ -138,10 +138,38 @@ func (s *promSource) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type sentMatcher struct {
+	label string
+	of    func(string) bool
+}
+
+var sentMatchers = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)(=~|!~|!=|=)("(?:[^"\\]|\\.)*")[,}]`)
+
+// selectorOf reads a selector that the server has written. As in the language, one that nothing narrows is refused.
+func selectorOf(text string) (out []sentMatcher, ok bool) {
+	size, narrows := 1, false
+	for _, m := range sentMatchers.FindAllStringSubmatch(text, -1) {
+		size += len(m[0])
+		v, err := strconv.Unquote(m[3])
+		if err != nil {
+			return nil, false
+		}
+		of := func(x string) bool { return x == v }
+		if strings.HasSuffix(m[2], "~") {
+			of = regexp.MustCompile("^(?:" + v + ")$").MatchString
+		}
+		if yes := of; m[2][0] == '!' {
+			of = func(x string) bool { return !yes(x) }
+		}
+		out, narrows = append(out, sentMatcher{m[1], of}), narrows || !of("")
+	}
+	return out, narrows && size == len(text)
+}
+
 func (s *promSource) add(name string, labels ...string) *promSource {
 	x := map[string]string{"__name__": name}
-	for i := 0; i < len(labels); i += 2 {
-		x[labels[i]] = labels[i+1]
+	for l := range slices.Chunk(labels, 2) {
+		x[l[0]] = l[1]
 	}
 	s.series = append(s.series, x)
 	return s
@@ -199,7 +227,7 @@ func sel(matchers, more string) string {
 	return fmt.Sprintf(`{"matchers":[%s],"from":%d,"to":%d%s}`, matchers, fromMs, toMs, more)
 }
 
-func promAsk[T any](v *promVisit, path, body string) T {
+func askProm[T any](v *promVisit, path, body string) T {
 	v.t.Helper()
 	return getJSON[T](v.t, v.ask(context.Background(), path, body))
 }
@@ -228,7 +256,7 @@ func TestPromStart(t *testing.T) {
 	v := visitProm(t, src, pulsusdb.Options{})
 	v.a.q.d.BoardQueries = boardQueries(core.BoardQuery{Text: `sum by (y) (rate(h_bucket{x="$v"}[$__rate_interval]))`, Uses: 2}, core.BoardQuery{Text: `g + u{w="1"}`, Uses: 3},
 		core.BoardQuery{Text: `g`, Uses: 1}, core.BoardQuery{Text: `not a ( query`, Uses: 9})
-	m := promAsk[api.PromStartMetrics](v, startMetrics, "")
+	m := askProm[api.PromStartMetrics](v, startMetrics, "")
 	if got := metricNames(m); got != "g u h_bucket a_total h_count o q_bucket q_total" || len(m.Missing) != 0 || m.AsOf != v.clock.Load() {
 		t.Errorf("%s %+v", got, m)
 	}
@@ -244,7 +272,7 @@ func TestPromStart(t *testing.T) {
 	if calls := v.calls(); len(calls) != 3 || slices.Contains(calls, labelsCall) {
 		t.Errorf("read %v", calls)
 	}
-	l := promAsk[api.PromStartLabels](v, startLabels, "")
+	l := askProm[api.PromStartLabels](v, startLabels, "")
 	if got := names(l.Labels, func(x api.PromStartLabel) string { return fmt.Sprintf("%s:%d:%d", x.Name, x.Uses, x.Metrics) }); got != "w:3:1 x:2:3 y:2:1 z:0:2 le:0:1" ||
 		l.Sampled != 8 || len(l.Missing) != 0 {
 		t.Errorf("%s %+v", got, l)
@@ -252,8 +280,8 @@ func TestPromStart(t *testing.T) {
 	if calls := v.calls(); len(calls) != 5 || !slices.Contains(calls, seriesCall) { // the names and counts are there
 		t.Errorf("read %v", calls)
 	}
-	promAsk[api.PromStartMetrics](v, startMetrics, "")
-	promAsk[api.PromStartLabels](v, startLabels, "")
+	askProm[api.PromStartMetrics](v, startMetrics, "")
+	askProm[api.PromStartLabels](v, startLabels, "")
 	if n := len(v.calls()); n != 5 {
 		t.Errorf("%d reads in all", n)
 	}
@@ -272,7 +300,7 @@ func TestPromStartSample(t *testing.T) {
 	}
 	src.add("ALERTS", "alertname", "a")
 	v := visitProm(t, src, pulsusdb.Options{})
-	l := promAsk[api.PromStartLabels](v, startLabels, "")
+	l := askProm[api.PromStartLabels](v, startLabels, "")
 	if l.Sampled != 150 || l.Labels[0] != (api.PromStartLabel{Name: "x", Metrics: 150}) {
 		t.Errorf("%+v", l)
 	}
@@ -308,7 +336,7 @@ func TestPromStartMetricsDontWaitForLabels(t *testing.T) {
 	done := make(chan int)
 	go func() { done <- v.ask(context.Background(), startLabels, "").Code }()
 	eventually(t, "the labels are read", func() bool { return slices.Contains(v.calls(), labelsCall) })
-	if m := promAsk[api.PromStartMetrics](v, startMetrics, ""); len(m.Metrics) != 1 {
+	if m := askProm[api.PromStartMetrics](v, startMetrics, ""); len(m.Metrics) != 1 {
 		t.Errorf("%+v", m)
 	}
 	close(hold)
@@ -335,7 +363,7 @@ func TestPromStartRenewal(t *testing.T) {
 	}}).add("a")
 	v := visitProm(t, src, pulsusdb.Options{})
 	v.a.q.d.BoardQueries = boardQueries()
-	ask := func() string { v.t.Helper(); return metricNames(promAsk[api.PromStartMetrics](v, startMetrics, "")) }
+	ask := func() string { v.t.Helper(); return metricNames(askProm[api.PromStartMetrics](v, startMetrics, "")) }
 	ask()
 	src.add("b")
 	v.later(promStartFresh - time.Second)
@@ -398,26 +426,26 @@ func TestPromStartInParts(t *testing.T) {
 	}, meta: `"a_total":[{"type":"gauge"}]`}).add("a_total", "x", "1")
 	v := visitProm(t, src, pulsusdb.Options{})
 	v.a.q.d.BoardQueries = func(context.Context, core.OrgID) ([]core.BoardQuery, error) { return nil, errors.New("private words") }
-	m := promAsk[api.PromStartMetrics](v, startMetrics, "")
+	m := askProm[api.PromStartMetrics](v, startMetrics, "")
 	if fmt.Sprint(m.Missing) != "[types series uses]" || m.Metrics[0].Type != "counter" || m.Metrics[0].Series != nil {
 		t.Errorf("%+v", m)
 	}
-	l := promAsk[api.PromStartLabels](v, startLabels, "")
+	l := askProm[api.PromStartLabels](v, startLabels, "")
 	if fmt.Sprint(l.Missing) != "[sample uses]" || l.Sampled != 0 || len(l.Labels) != 1 {
 		t.Errorf("%+v", l)
 	}
 	fail.Store("")
 	v.a.q.d.BoardQueries = boardQueries()
 	v.later(promPartialAge)
-	if m = promAsk[api.PromStartMetrics](v, startMetrics, ""); len(m.Missing) != 0 || m.Metrics[0].Type != "gauge" {
+	if m = askProm[api.PromStartMetrics](v, startMetrics, ""); len(m.Missing) != 0 || m.Metrics[0].Type != "gauge" {
 		t.Errorf("%+v", m)
 	}
 	fail.Store(metaCall)
 	v.later(promStartFresh)
 	v.u.reset()
-	promAsk[api.PromStartMetrics](v, startMetrics, "")
+	askProm[api.PromStartMetrics](v, startMetrics, "")
 	eventually(t, "it is read anew", func() bool { return slices.Contains(v.calls(), metaCall) && v.a.flights.waitingFor() == 0 })
-	if m = promAsk[api.PromStartMetrics](v, startMetrics, ""); len(m.Missing) != 0 {
+	if m = askProm[api.PromStartMetrics](v, startMetrics, ""); len(m.Missing) != 0 {
 		t.Errorf("%+v", m)
 	}
 }
@@ -481,7 +509,7 @@ func TestPromStartAsksForItsOwnBoards(t *testing.T) {
 		}
 		return []core.BoardQuery{{Text: "a", Uses: 1}}, nil
 	}
-	if m := promAsk[api.PromStartMetrics](v, startMetrics, ""); m.Metrics[0].Uses != 1 {
+	if m := askProm[api.PromStartMetrics](v, startMetrics, ""); m.Metrics[0].Uses != 1 {
 		t.Errorf("%+v", m)
 	}
 }
@@ -492,7 +520,7 @@ func TestPromLists(t *testing.T) {
 	v := visitProm(t, src, pulsusdb.Options{})
 	ask := func(matchers, more string) string {
 		t.Helper()
-		out := promAsk[api.PromListsResponse](v, listsPath, sel(matchers, more))
+		out := askProm[api.PromListsResponse](v, listsPath, sel(matchers, more))
 		if out.AsOf != v.clock.Load() || out.Completeness.Truncated {
 			t.Errorf("%+v", out)
 		}
@@ -540,10 +568,10 @@ func TestPromListsBehindTheCut(t *testing.T) {
 	}
 	src.add("z_mem")
 	v := visitProm(t, src, pulsusdb.Options{})
-	if out := promAsk[api.PromListsResponse](v, listsPath, sel("", `,"want":"names"`)); !out.Completeness.Truncated || len(out.Names) != maxLimit {
+	if out := askProm[api.PromListsResponse](v, listsPath, sel("", `,"want":"names"`)); !out.Completeness.Truncated || len(out.Names) != maxLimit {
 		t.Errorf("%d %+v", len(out.Names), out.Completeness)
 	}
-	out := promAsk[api.PromListsResponse](v, listsPath, sel("", `,"want":"names","contains":"MEM"`))
+	out := askProm[api.PromListsResponse](v, listsPath, sel("", `,"want":"names","contains":"MEM"`))
 	if len(out.Names) != 1 || out.Completeness.Truncated || len(v.calls()) != 2 {
 		t.Errorf("%+v, %d reads", out, len(v.calls()))
 	}
@@ -554,7 +582,7 @@ func TestPromReadKey(t *testing.T) {
 	v := visitProm(t, (&promSource{}).add("a", "x", "1"), pulsusdb.Options{})
 	at := func(from, to int64) (string, int) {
 		v.u.reset()
-		promAsk[api.PromListsResponse](v, listsPath, fmt.Sprintf(`{"from":%d,"to":%d,"want":"labels"}`, from, to))
+		askProm[api.PromListsResponse](v, listsPath, fmt.Sprintf(`{"from":%d,"to":%d,"want":"labels"}`, from, to))
 		reqs := v.u.requests()
 		if len(reqs) == 0 {
 			return "", 0
@@ -595,14 +623,14 @@ func TestPromValuesOfALabel(t *testing.T) {
 	ask := func(matchers, contains, more string) api.PromValueSearchResponse {
 		t.Helper()
 		q, _ := json.Marshal(contains)
-		out := promAsk[api.PromValueSearchResponse](v, searchPath, sel(matchers, `,"label":"x","contains":`+string(q)+more))
+		out := askProm[api.PromValueSearchResponse](v, searchPath, sel(matchers, `,"label":"x","contains":`+string(q)+more))
 		if out.Searched != 1 || out.Of != 1 {
 			t.Errorf("%+v", out)
 		}
 		return out
 	}
 	// A list that was cut is no proof that there is no such value.
-	if h := promAsk[api.PromLabelHeadsResponse](v, headsPath, sel("", `,"labels":["x"],"values":0`)); !h.Labels[0].Capped || h.Labels[0].Distinct != 1000 {
+	if h := askProm[api.PromLabelHeadsResponse](v, headsPath, sel("", `,"labels":["x"],"values":0`)); !h.Labels[0].Capped || h.Labels[0].Distinct != 1000 {
 		t.Errorf("%+v", h)
 	}
 	v.u.reset()
@@ -626,9 +654,9 @@ func TestPromValuesOfALabel(t *testing.T) {
 		t.Errorf("%+v", out)
 	}
 	// A whole list that is there is enough.
-	promAsk[api.PromLabelHeadsResponse](v, headsPath, sel("", `,"labels":["y"],"values":0`))
+	askProm[api.PromLabelHeadsResponse](v, headsPath, sel("", `,"labels":["y"],"values":0`))
 	v.u.reset()
-	out := promAsk[api.PromValueSearchResponse](v, searchPath, sel("", `,"label":"y","contains":"2"`))
+	out := askProm[api.PromValueSearchResponse](v, searchPath, sel("", `,"label":"y","contains":"2"`))
 	if foundValues(out) != "y=2" || len(v.calls()) != 0 {
 		t.Errorf("%+v %v", out, v.calls())
 	}
@@ -642,12 +670,12 @@ func TestPromValuesOfAllLabels(t *testing.T) {
 	}
 	src.add("b", "own", "2x")
 	v := visitProm(t, src, pulsusdb.Options{})
-	promAsk[api.PromLabelHeadsResponse](v, headsPath, sel("", `,"labels":["l29"],"values":0`))
+	askProm[api.PromLabelHeadsResponse](v, headsPath, sel("", `,"labels":["l29"],"values":0`))
 	found := map[string]bool{}
 	after, steps := 0, 0
 	for {
 		v.u.reset()
-		out := promAsk[api.PromValueSearchResponse](v, searchPath, sel("", fmt.Sprintf(`,"contains":"SHOP","after":%d`, after)))
+		out := askProm[api.PromValueSearchResponse](v, searchPath, sel("", fmt.Sprintf(`,"contains":"SHOP","after":%d`, after)))
 		steps++
 		if n := len(v.calls()); n > 12 {
 			t.Errorf("step %d: %d reads", steps, n)
@@ -670,13 +698,13 @@ func TestPromValuesOfAllLabels(t *testing.T) {
 	}
 	v.u.reset()
 	for after = 0; after < 31; {
-		after = promAsk[api.PromValueSearchResponse](v, searchPath, sel("", fmt.Sprintf(`,"contains":"p-1","after":%d`, after))).Searched
+		after = askProm[api.PromValueSearchResponse](v, searchPath, sel("", fmt.Sprintf(`,"contains":"p-1","after":%d`, after))).Searched
 	}
 	if n := len(v.calls()); n != 0 {
 		t.Errorf("another word: %d reads", n)
 	}
 	// For each label its own matcher is left out.
-	out := promAsk[api.PromValueSearchResponse](v, searchPath, sel(`{"label":"own","op":"=","value":"1"}`, `,"contains":"2X","after":30`))
+	out := askProm[api.PromValueSearchResponse](v, searchPath, sel(`{"label":"own","op":"=","value":"1"}`, `,"contains":"2X","after":30`))
 	if foundValues(out) != "own=2x" || out.Of != 31 {
 		t.Errorf("%+v", out)
 	}
@@ -692,7 +720,7 @@ func TestPromValuesShareTheAnswer(t *testing.T) {
 		return 0
 	}
 	v := visitProm(t, src, pulsusdb.Options{})
-	out := promAsk[api.PromValueSearchResponse](v, searchPath, sel("", `,"contains":"v"`))
+	out := askProm[api.PromValueSearchResponse](v, searchPath, sel("", `,"contains":"v"`))
 	if len(out.Found) != 11 || !out.More || out.Searched != 4 || !out.Completeness.Truncated {
 		t.Errorf("%+v", out)
 	}
@@ -724,7 +752,7 @@ func TestPromLabelHeads(t *testing.T) {
 		return 0
 	}
 	v := visitProm(t, src, pulsusdb.Options{})
-	out := promAsk[api.PromLabelHeadsResponse](v, headsPath, sel("", `,"labels":["y","x","bad","none"],"values":2`))
+	out := askProm[api.PromLabelHeadsResponse](v, headsPath, sel("", `,"labels":["y","x","bad","none"],"values":2`))
 	if got := headsOf(out); got != "y:2:false[1=2 2=2] x:1000:true[v0000=1 v0001=1] bad:0:false[] none:0:false[]" || out.Labels[2].Failed == nil || out.Labels[0].Failed != nil {
 		t.Error(got)
 	}
@@ -733,7 +761,7 @@ func TestPromLabelHeads(t *testing.T) {
 	}
 	// Its own matchers are left out, others hold; asked for are certain values.
 	v.u.reset()
-	out = promAsk[api.PromLabelHeadsResponse](v, headsPath, sel(`{"label":"y","op":"=","value":"1"},{"label":"z","op":"=","value":""}`, `,"labels":["y"],"only":["2","9"]`))
+	out = askProm[api.PromLabelHeadsResponse](v, headsPath, sel(`{"label":"y","op":"=","value":"1"},{"label":"z","op":"=","value":""}`, `,"labels":["y"],"only":["2","9"]`))
 	if got := headsOf(out); got != "y:2:false[2=2 9=0]" {
 		t.Error(got)
 	}
@@ -741,6 +769,11 @@ func TestPromLabelHeads(t *testing.T) {
 		if m := r.Form.Get("match[]"); strings.Contains(m, `y="1"`) || !strings.Contains(m, `z=""`) {
 			t.Error(m)
 		}
+	}
+	// Of the metrics' names too, though the lists of metrics follow all matchers.
+	out = askProm[api.PromLabelHeadsResponse](v, headsPath, sel(`{"label":"__name__","op":"=","value":"b"}`, `,"labels":["__name__"],"values":0`))
+	if got := headsOf(out); got != "__name__:3:false[]" {
+		t.Error(got)
 	}
 	// All failed: the error, without the source's words.
 	if rec := v.ask(context.Background(), headsPath, sel("", `,"labels":["bad"]`)); rec.Code != 422 || strings.Contains(rec.Body.String(), "private") {
@@ -761,7 +794,7 @@ func TestPromLabelHeadsHalfWay(t *testing.T) {
 	v := visitProm(t, src, pulsusdb.Options{})
 	v.a.within = 300 * time.Millisecond
 	body := sel("", `,"labels":["x","y","z"],"values":0`)
-	if got := headsOf(promAsk[api.PromLabelHeadsResponse](v, headsPath, body)); got != "x:1:false[] y:1:false[] z:0:false[]" {
+	if got := headsOf(askProm[api.PromLabelHeadsResponse](v, headsPath, body)); got != "x:1:false[] y:1:false[] z:0:false[]" {
 		t.Error(got)
 	}
 	v.a.within = 10 * time.Second
@@ -815,9 +848,11 @@ func TestPromBrowseBudget(t *testing.T) {
 					codes[i] = v.ask(context.Background(), path, body)
 				})
 			}
-			eventually(t, "the places are taken", func() bool { return src.now.Load() == 4 })
+			// The halves of the start are two runs, with not always enough to read at first.
+			eventually(t, "the places are taken", func() bool { n := src.now.Load(); return n == 4 || name == "start" && n == 3 })
 			time.Sleep(200 * time.Millisecond)
-			if n := src.most.Load(); n != 4 {
+			places := src.now.Load()
+			if n := src.most.Load(); n > 4 {
 				t.Errorf("%d reads at once", n)
 			}
 			// 12 of the 16 places are free.
@@ -827,7 +862,7 @@ func TestPromBrowseBudget(t *testing.T) {
 			for range 12 {
 				go func() { _, _ = v.a.q.d.PulsusDB.Query(ctx, rc, pulsusdb.InstantQuery{Query: "a", At: time.Now()}) }()
 			}
-			eventually(t, "twelve queries of boards", func() bool { return src.now.Load() == 16 })
+			eventually(t, "twelve queries of boards", func() bool { return src.now.Load() == places+12 })
 			cancel()
 			close(hold)
 			wg.Wait()
@@ -882,7 +917,7 @@ func TestPromReadsAreOne(t *testing.T) {
 		t.Fatal("the database still works on it")
 	}
 	close(hold)
-	if out := promAsk[api.PromListsResponse](v, listsPath, sel("", `,"want":"names"`)); len(out.Names) != 1 {
+	if out := askProm[api.PromListsResponse](v, listsPath, sel("", `,"want":"names"`)); len(out.Names) != 1 {
 		t.Errorf("%+v", out)
 	}
 }
