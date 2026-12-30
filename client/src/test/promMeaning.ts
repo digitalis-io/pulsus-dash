@@ -2,6 +2,8 @@
  * What a PromQL query gives over made-up series, so that property tests can compare results and not only texts. It follows
  * the database for what the made-up queries of `promTexts.ts` have; anything else throws.
  */
+import type { Pairing } from '../api/promBrowse';
+import { pairingOf } from '../api/stub/promJoins';
 import type { Facts } from '../editor/lang/promql/facts';
 import {
   isNumber,
@@ -392,6 +394,19 @@ export function linesOf(
     if (e instanceof NotUnique || e instanceof Unknown) return null;
     throw e;
   }
+}
+
+/** How two selectors pair, as the source would answer. */
+export function trueJoin(
+  metrics: Readonly<Record<string, MadeMetric>>,
+  left: Selector,
+  right: string,
+  on?: readonly string[],
+): Pairing {
+  const one = readProm(right).selectors[0];
+  if (one === undefined) throw new Error(right);
+  const labels = (s: Selector) => matched(metrics, s).map((x) => x.labels);
+  return pairingOf(right, { all: labels(left), under: [] }, { all: labels(one), under: [] }, on);
 }
 
 /** What is true of the made-up series, for the edits of `text`. */

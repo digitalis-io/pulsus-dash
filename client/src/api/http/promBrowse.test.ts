@@ -80,13 +80,28 @@ describe('unit:prom-browse-api', () => {
     expect(await (await facets.lists).facets('demo', ask)).toEqual({ ...all, values });
     expect((await facets.sent())[1]).toEqual({ ...SENT, metric: 'm', label: 'x', only: ['a'] });
     const shared = [{ label: 'x', both: 1, left: 2, right: 3 }];
-    const joins = api(200, { ...WHOLE, joins: [{ metric: 'n', on: [], shared, differ: ['y'] }] });
-    const pair = { ...ASK, metric: 'm', with: { metric: 'n', matchers: [] } };
-    expect(await (await joins.lists).pairing('demo', pair)).toEqual({ shared, differ: ['y'] });
+    const some = { metric: 'n', on: ['x'], dropped: ['c'], shared, differ: ['y'], brings: ['v'] };
+    const numbers = { left: 6, paired: 5, many: 'left' };
+    const clash = [{ label: 'w', reason: 'twice_without_partner' }];
+    const joins = api(200, { ...WHOLE, joins: [{ ...some, ...numbers, clash }] });
+    const pair = { ...ASK, metric: 'm', with: { metric: 'n', matchers: [] }, on: ['x'] };
+    const want = { ...some, ...numbers, clash: ['w'] };
+    expect(await (await joins.lists).pairing('demo', pair)).toEqual(want);
     expect(await joins.sent()).toEqual([
       '/api/dash/v1/prom/joins?tenant=demo',
-      { ...SENT, metric: 'm', with: { metric: 'n' } },
+      { ...SENT, metric: 'm', with: { metric: 'n' }, on: ['x'] },
     ]);
+    // Without a second metric: those that can lend a label.
+    const lenders = api(200, { ...WHOLE, joins: [{ ...some, ...numbers, clash }] });
+    expect(await (await lenders.lists).lenders('demo', { ...ASK, metric: 'm' })).toEqual([want]);
+    expect((await lenders.sent())[1]).toEqual({ ...SENT, metric: 'm', limit: 50 });
+    // Of a part of the series it isn't known what could be brought.
+    const part = { ...some, ...numbers, brings: null, clash: null };
+    const cut = api(200, { ...WHOLE, joins: [part] });
+    expect(await (await cut.lists).pairing('demo', pair)).toMatchObject({
+      brings: null,
+      clash: null,
+    });
   });
 
   it('gives refusals their kind, and a broken answer none', async () => {

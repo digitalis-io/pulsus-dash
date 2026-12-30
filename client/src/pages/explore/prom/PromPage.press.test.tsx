@@ -461,3 +461,26 @@ describe('unit:prom-page-press the server’s rate', () => {
     expect(rows('function').some((r) => r.startsWith('rate, ') && r.endsWith(', on'))).toBe(false);
   });
 });
+
+describe('unit:prom-page-press the last press wins', () => {
+  const now = Q.replace('http_requests_in_flight', SLOW);
+  it('max, min, max behind a press that waits ends with max', async () => {
+    const p = await held();
+    await p.pressSlow();
+    await press('function', /^max, /);
+    await press('function', /^min, /);
+    await press('function', /^max, /);
+    await p.go();
+    await waitText(p, `max(${now})`);
+    expect(said()).not.toContain('no longer in the query');
+  });
+  it('a value turned round and back stays as it was', async () => {
+    const p = await held();
+    await p.pressSlow();
+    await press('value', 'Not checkout');
+    await press('value', /^service checkout/);
+    await p.go();
+    await waitText(p, now);
+    expect(said()).not.toContain('says so already');
+  });
+});

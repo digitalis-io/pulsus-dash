@@ -296,7 +296,7 @@ describe('unit:prom-edit group by', () => {
     ['g > on (p, q) group_left () k', [by('y')], 'avg by (y) (g > on (p, q) group_left () k)'],
   ]);
   it('takes nothing from a join whose pairs have two values of the label', () => {
-    expect(presser(M, { oneValue: () => false })(J, [by('r')]).text).toBe('! manyToMany');
+    expect(presser(M, { oneValue: () => false })(J, [by('r')]).text).toBe('! severalValues');
     expect(presser(M, { oneValue: () => null })(J, [by('r')]).text).toBe('! onlyLent');
   });
 
@@ -514,6 +514,57 @@ describe('unit:prom-edit functions', () => {
       'g and on (p, q) k',
     );
   });
+  it('narrows the metric that lends, where it would lend two values', () => {
+    const filters = [
+      { label: 'p', op: '=', value: '1' },
+      { label: 'q', op: '=~', value: '1|2' },
+    ] as const;
+    expect(
+      press('a_total{p="1"}', [add('label_from', { labels: ['n'], filters }, join({}))]).text,
+    ).toBe(
+      'rate(a_total{p="1"}[w]) * on (p, q) group_left (n) max by (p, q, n) (b_info{p="1",q=~"1|2"})',
+    );
+  });
+  it('says of lines that are added up which have no partner', () => {
+    const shared = [
+      { label: 'y', both: 1, left: 2, right: 2 },
+      { label: 'z', both: 2, left: 2, right: 2 },
+    ];
+    const b = join({ metric: 'b_total', on: ['y'], shared, left: 10, paired: 5 });
+    const some = press(`sum by (y) (${A})`, [add('divide_by', { metric: 'b_total' }, b)]);
+    expect(some.text).toBe(`sum by (y) (${A}) / sum by (y) (${B})`);
+    expect(some.said).toEqual(['onlyIn y a_total 1']);
+    const none = join({ metric: 'b_total', on: ['y'], paired: 0 });
+    expect(press(`sum by (y) (${A})`, [add('divide_by', { metric: 'b_total' }, none)]).text).toBe(
+      '! noCommonValue',
+    );
+    // A percentile’s lines have no limit to pair by.
+    expect(
+      press(HQ.replace('(le)', '(le, y)'), [add('divide_by', { metric: 'b_total' })]).text,
+    ).toBe(`${HQ.replace('(le)', '(le, y)')} / sum by (y) (${B})`);
+  });
+  const ONE = `sum by (p, y) (${A}) / on (p) group_left () sum by (p) (${B})`;
+  rows('the one side of a join keeps one line for each', [
+    [ONE, [{ do: 'set', step: 3, arg: { labels: ['p', 'y'] } }], '! manyToMany'],
+    [ONE, [{ do: 'set', step: 3, arg: { how: 'without', labels: ['x'] } }], '! manyToMany'],
+    [ONE, [{ do: 'drop', step: 3 }], '! manyToMany'],
+    [ONE, [{ do: 'set', step: 4, arg: { labels: ['y'] } }], '! wouldChange'],
+    [ONE, [{ do: 'set', step: 1, arg: { labels: ['p'] } }], ONE.replace('(p, y)', '(p)')],
+    ['sum by (a) (g)', [add('unless', { metric: 'k' })], '! noCommonValue'],
+  ]);
+  it('leaves nothing out that would leave nothing', () => {
+    const all = join({ metric: 'k' });
+    expect(press('g', [add('unless', { metric: 'k' }, all)]).text).toBe('! wouldEmpty');
+    expect(press('g', [add('unless', { metric: 'k' }, { ...all, paired: 5 })]).text).toBe(
+      'g unless on (p, q) k',
+    );
+  });
+  it('puts one more round what is added up already', () => {
+    expect(press(`sum by (y) (${A})`, [add('max', { again: true })]).text).toBe(
+      `max(sum by (y) (${A}))`,
+    );
+    expect(press('sum(g)', [add('sum', { again: true })]).text).toBe('sum(sum(g))');
+  });
 });
 
 describe('unit:prom-edit steps', () => {
@@ -578,6 +629,22 @@ describe('unit:prom-edit steps', () => {
     ['count_values("v", g)', [set(0, { text: 'w' })], 'count_values("w", g)'],
     ['topk($n, g)', [set(0, { numbers: ['3'] })], '! hand'],
   ]);
+  const BOTH = J.replace('(n)', '(n, r)').replace('q, n)', 'q, n, r)');
+  rows('labels that a join brings over', [
+    [BOTH, [set(2, { labels: ['r'] })], J.replace('(n)', '(r)').replace('q, n)', 'q, r)')],
+    [J, [set(2, { labels: ['n', 'r'] })], BOTH],
+    [J, [set(2, { labels: [] })], '! wouldChange'],
+    [
+      'g * on (p, q) group_left (n, r) b_info',
+      [set(0, { labels: ['n'] })],
+      'g * on (p, q) group_left (n) b_info',
+    ],
+    [`sum by (n) (${BOTH})`, [set(2, { labels: ['r'] })], '! noLabel'],
+  ]);
+  it('says nothing of a side that was the same metric', () => {
+    expect(press('g / g offset 1d', [drop(1)]).said).toEqual([]);
+    expect(press('g / k', [drop(0)]).said).toEqual(['sideWent k']);
+  });
   it('makes a step the person’s once it is changed', () => {
     const { auto } = press('', [metric('h'), set(2, { numbers: ['0.5'] })]);
     expect(auto).toEqual(['sum', 'rate']);
@@ -792,7 +859,7 @@ describe('unit:prom-edit what a query means stays', () => {
     ['g{y="u"}', [add('share_of', { metric: 'g', addUp: true })], 'sum(g{y="u"}) / sum(g) * 100'],
     [
       'g',
-      [add('unless', { metric: 'g', filters: [{ label: 'y', values: ['u'], not: false }] })],
+      [add('unless', { metric: 'g', filters: [{ label: 'y', op: '=', value: 'u' }] })],
       'g unless g{y="u"}',
     ],
     ['label_replace(u, "x", "$1", "y", "(.*)")', [is('x', 'a')], '! hand'],

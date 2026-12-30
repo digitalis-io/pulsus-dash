@@ -1,0 +1,510 @@
+// unit:applied-steps, unit:pattern-form, unit:two-metrics: the values and the order of the functions, two metrics together, a
+// label of another metric, patterns, and the Inspector's Only and Not (T09 §4.9, SRF-029).
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubPromBrowse } from '../../../api/stub/promBrowse';
+import { range, ready, ser, spyRange } from '../../../test/exploreTestKit';
+import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
+import {
+  card,
+  listApi,
+  openProm,
+  press,
+  row,
+  rows,
+  said,
+  search,
+  waitText,
+} from '../../../test/promPageKit';
+
+vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
+
+beforeEach(() => {
+  installResizeObserver();
+});
+afterEach(() => {
+  cleanup();
+});
+
+const R = 'rate(http_requests_total[w])';
+const G = 'http_requests_in_flight';
+const steps = () => screen.findByRole('list', { name: /^Functions of the query/ });
+const field = async (name: string | RegExp) => within(await steps()).findByRole('button', { name });
+const input = async (name: string) => within(await steps()).findByRole('textbox', { name });
+const long = (s: string) => s.replaceAll('[w]', '[$__rate_interval]');
+
+/** Opens a field, and chooses in it. */
+async function choose(name: string | RegExp, option: string | RegExp): Promise<void> {
+  const user = userEvent.setup();
+  await user.click(await field(name));
+  await user.click(
+    await within(await screen.findByRole('dialog')).findByRole('option', { name: option }),
+  );
+}
+async function type(name: string, text: string): Promise<void> {
+  const el = await input(name);
+  fireEvent.change(el, { target: { value: text } });
+  fireEvent.keyDown(el, { key: 'Enter' });
+}
+
+describe('unit:applied-steps values', () => {
+  it.each<readonly [string, string | RegExp, string | RegExp, string]>([
+    [R, 'Time of rate: auto', '5m', 'rate(http_requests_total[5m])'],
+    [R, 'Unit of rate: per second', 'per minute', `${R} * 60`],
+    [`sum(${R} * 60)`, 'Unit of rate: per minute', 'per second', `sum(${R})`],
+    [`sum(${R})`, 'Labels of sum: all together', 'route', `sum by (route) (${R})`],
+    [`topk(3, ${G})`, 'Labels of topk: of all', 'service', `topk by (service) (3, ${G})`],
+    [`${G} > 5`, 'What > gives: only these', '1 or 0', `${G} > bool 5`],
+    [`${G} offset 1d`, 'How far offset goes back: 1d', '7d', `${G} offset 7d`],
+    [`${G} @ end()`, 'Moment: the end', 'the start', `${G} @ start()`],
+    [
+      `max_over_time(sum(${G})[1h:])`,
+      'How often max_over_time looks: by itself',
+      '1m',
+      `max_over_time(sum(${G})[1h:1m])`,
+    ],
+    [
+      `predict_linear(${G}[1h], 14400)`,
+      'How far predict_linear looks ahead: 4h',
+      '1d',
+      `predict_linear(${G}[1h], 86400)`,
+    ],
+    // What is compared with itself stays so.
+    [
+      `(${R} / ${R.replace(']', '] offset 1d')} - 1) * 100`,
+      'Time of rate: auto',
+      '5m',
+      '(rate(http_requests_total[5m]) / rate(http_requests_total[5m] offset 1d) - 1) * 100',
+    ],
+    [
+      `(${G} / ${G} offset 1d - 1) * 100`,
+      'How far / offset goes back: 1d',
+      '7d',
+      `(${G} / ${G} offset 7d - 1) * 100`,
+    ],
+  ])('%s, %s: %s', async (q, name, option, want) => {
+    const p = await openProm(long(q));
+    await choose(name, option);
+    await waitText(p, want);
+  });
+
+  it.each<readonly [string, string, string, string]>([
+    [`topk(10, ${G})`, 'Number of topk', '3', `topk(3, ${G})`],
+    [`quantile(0.95, ${G})`, 'Number of quantile', '0.5', `quantile(0.5, ${G})`],
+    [`${G} > 5`, 'Number of >', '1e3', `${G} > 1e3`],
+    [`clamp(${G}, 0, 100)`, 'Highest of clamp', '50', `clamp(${G}, 0, 50)`],
+    [`round(${G})`, 'Number of round', '5', `round(${G}, 5)`],
+    [`count_values("value", ${G})`, 'New label of count_values', 'n', `count_values("n", ${G})`],
+  ])('%s, %s: %s', async (q, name, text, want) => {
+    const p = await openProm(q);
+    await type(name, text);
+    await waitText(p, want);
+  });
+
+  it('takes no text that is no number, and brings back what was there', async () => {
+    const p = await openProm(`topk(10, ${G})`);
+    const el = await input('Number of topk');
+    fireEvent.change(el, { target: { value: 'ten' } });
+    expect(el).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.blur(el);
+    expect(el).toHaveValue('10');
+    fireEvent.change(el, { target: { value: '3' } });
+    fireEvent.keyDown(el, { key: 'Escape' });
+    expect(el).toHaveValue('10');
+    expect(p.text()).toBe(`topk(10, ${G})`);
+  });
+
+  it('a time and a moment of one’s own', async () => {
+    const user = userEvent.setup();
+    const p = await openProm(long(R));
+    await user.click(await field('Time of rate: auto'));
+    const own = await screen.findByRole('textbox', { name: 'Other' });
+    await user.type(own, 'soon{Enter}');
+    expect(screen.getByText('A number and s, m, h, d or w')).toBeInTheDocument();
+    await user.clear(own);
+    await user.type(own, '90s{Enter}');
+    await waitText(p, 'rate(http_requests_total[90s])');
+    search('function', 'moment');
+    await press('function', /^@, /);
+    await waitText(p, 'rate(http_requests_total[90s] @ end())');
+    await user.click(await field('Moment: the end'));
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Other' }),
+      '2026-01-31 14:00{Enter}',
+    );
+    await waitFor(() => {
+      expect(p.text()).toMatch(/@ 17698\d{5}\)$/);
+    });
+    expect(await field('Moment: 2026-01-31 14:00')).toBeInTheDocument();
+  });
+
+  it('by some labels, or by all but some; several without closing', async () => {
+    const user = userEvent.setup();
+    const p = await openProm(long(`sum by (route) (${R})`));
+    await user.click(await field('Labels of sum: by route'));
+    const list = await screen.findByRole('dialog');
+    await user.click(within(list).getByRole('option', { name: 'method' }));
+    await waitText(p, `sum by (route, method) (${R})`);
+    await user.click(within(list).getByRole('option', { name: 'route' }));
+    await waitText(p, `sum by (method) (${R})`);
+    await user.click(within(list).getByRole('radio', { name: 'All but' }));
+    await waitText(p, `sum without (method) (${R})`);
+    // Not one that the metric hasn't, and the limit of a bucket is none to split by.
+    expect(within(list).queryByRole('option', { name: 'node' })).toBeNull();
+  });
+});
+
+describe('unit:applied-steps order', () => {
+  const button = async (name: string) => within(await steps()).findByRole('button', { name });
+  it('earlier and later, by the buttons and by Alt with an arrow', async () => {
+    const p = await openProm(`abs(sum by (service) (${G}))`);
+    fireEvent.click(await button('Later: sum'));
+    await waitText(p, `sum by (service) (abs(${G}))`);
+    fireEvent.keyDown(await button('Take sum out'), { key: 'ArrowUp', altKey: true });
+    await waitText(p, `abs(sum by (service) (${G}))`);
+  });
+  it('a rate comes first, so nothing moves before it; why, is said', async () => {
+    const p = await openProm(long(`abs(sum(${R}))`));
+    const no = await button('Earlier: sum');
+    expect(no).toHaveAttribute('aria-disabled', 'true');
+    expect(no.dataset['tip']).toBe('The rate of a counter comes before anything else.');
+    fireEvent.click(no);
+    expect(p.text()).toBe(long(`abs(sum(${R}))`));
+    expect(within(await steps()).queryByRole('button', { name: 'Later: rate' })).toBeNull();
+  });
+  it('one more round the others', async () => {
+    const p = await openProm(`sum by (service) (${G})`);
+    await press('function', 'max after the others');
+    await waitText(p, `max(sum by (service) (${G}))`);
+  });
+  it('taken out goes as it came: a change, a share, a label of another metric', async () => {
+    let p = await openProm(`(${G} / ${G} offset 1d - 1) * 100`);
+    await press('function', 'Take / offset out');
+    await waitText(p, G);
+    expect(said()).toBe('');
+    cleanup();
+    p = await openProm(
+      'sum by (version) (cache_hits_total * on (service) group_left (version) max by (service, version) (app_build_info))',
+    );
+    search('function', 'group_left');
+    await press('function', /^group_left, .*, on$/);
+    await waitText(p, 'sum(cache_hits_total)');
+  });
+});
+
+describe('unit:applied-steps histograms', () => {
+  const H = 'http_request_duration_seconds';
+  const part = (name: string, more = '') => `sum by (route) (rate(${H}_${name}${more}[w]))`;
+  it('average, share under one of its own limits, how many, and back to the percentile', async () => {
+    const user = userEvent.setup();
+    const p = await openProm(
+      long(`histogram_quantile(0.95, sum by (le, route) (rate(${H}_bucket[w])))`),
+    );
+    search('function', '_count');
+    await press('function', /^_sum \/ _count, /);
+    await waitText(p, `${part('sum')} / ${part('count')}`);
+    // One row for both sides: the time goes for both.
+    await choose('Time of rate: auto', '5m');
+    await waitText(p, `${part('sum')} / ${part('count')}`.replaceAll('[w]', '[5m]'));
+    await user.click(await row('function', /^_bucket \/ _count, /));
+    const list = await screen.findByRole('listbox', { name: 'Share of those up to' });
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['0.1', '0.25', '0.5', '1']);
+    await user.click(within(list).getByRole('option', { name: '0.25' }));
+    await waitText(
+      p,
+      `${part('bucket', '{le="0.25"}')} / ${part('count')}`.replaceAll('[w]', '[5m]'),
+    );
+    await choose('Limit: 0.25', '0.5');
+    await waitText(
+      p,
+      `${part('bucket', '{le="0.5"}')} / ${part('count')}`.replaceAll('[w]', '[5m]'),
+    );
+    await press('function', /^_count, /);
+    await waitText(p, part('count').replaceAll('[w]', '[5m]'));
+  });
+});
+
+/** Opens what a function asks for. */
+async function ask(words: string, name: RegExp) {
+  const user = userEvent.setup();
+  search('function', words);
+  await user.click(await row('function', name));
+  return { user, dialog: await screen.findByRole('dialog') };
+}
+
+describe('unit:two-metrics', () => {
+  it('nothing to say: one press on the metric writes it', async () => {
+    const p = await openProm(long('rate(cache_hits_total[w])'));
+    const { user, dialog } = await ask('ratio share', /^\/ … /);
+    await user.type(within(dialog).getByRole('searchbox'), 'cache misses');
+    await user.click(await within(dialog).findByRole('option', { name: /^cache_misses_total/ }));
+    await waitText(p, 'rate(cache_hits_total[w]) / rate(cache_misses_total[w]) * 100');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await field('How they pair: 9 of 9 series')).toBeInTheDocument();
+  });
+
+  it('says before the press how many have a partner, and after it', async () => {
+    const part = async (...a: Parameters<typeof stubPromBrowse.pairing>) => ({
+      ...(await stubPromBrowse.pairing(...a)),
+      left: 683,
+      paired: 612,
+    });
+    const { api } = listApi({ pairing: part });
+    const p = await openProm(long('rate(cache_hits_total[w])'), { api });
+    const { user, dialog } = await ask('divided', /^\/, divided by another/);
+    await user.type(within(dialog).getByRole('searchbox'), 'cache misses');
+    await user.click(await within(dialog).findByRole('option', { name: /^cache_misses_total/ }));
+    expect(
+      await screen.findByText('612 of 683 series have a partner. The other 71 don’t show.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Paired by service')).toBeInTheDocument();
+    expect(p.text()).toBe(long('rate(cache_hits_total[w])'));
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitText(p, 'rate(cache_hits_total[w]) / rate(cache_misses_total[w])');
+    expect(said()).toContain('71 series have no partner in cache_misses_total.');
+  });
+
+  it('the filters go along, and any can be left out', async () => {
+    const q = 'http_requests_total{service="checkout",code="500"}';
+    const p = await openProm(`sum by (service) (rate(${q}[5m]))`);
+    const { user, dialog } = await ask('ratio share', /^\/ … /);
+    // The metric itself, but for one of its filters.
+    await user.click(within(dialog).getByRole('option', { name: /without code/ }));
+    expect(await screen.findByRole('checkbox', { name: 'service checkout' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'code 500' })).not.toBeChecked();
+    await user.click(await screen.findByRole('button', { name: 'Add' }));
+    await waitText(
+      p,
+      `sum by (service) (rate(${q}[5m])) / sum by (service) (rate(http_requests_total{service="checkout"}[w])) * 100`,
+    );
+  });
+
+  it('several on both sides: each is added up, and it says so first', async () => {
+    const p = await openProm(G);
+    const { user, dialog } = await ask('divided', /^\/, divided by another/);
+    await user.type(within(dialog).getByRole('searchbox'), 'gateway client');
+    await user.click(await within(dialog).findByRole('option', { name: /^gateway_client/ }));
+    const add = await screen.findByRole('button', { name: 'Add up both' });
+    expect(screen.getByText(/each side is added up by job, service/)).toBeInTheDocument();
+    await user.click(add);
+    await waitText(
+      p,
+      `sum by (job, service) (${G}) / sum by (job, service) (rate(gateway_client_requests_total[w]))`,
+    );
+  });
+
+  it('no value in common: it can’t be added, and it says why', async () => {
+    const p = await openProm(G);
+    const { user, dialog } = await ask('divided', /^\/, divided by another/);
+    await user.type(within(dialog).getByRole('searchbox'), 'node memory free');
+    await user.click(await within(dialog).findByRole('option', { name: /^node_memory_free/ }));
+    expect(await screen.findByText('No series has a partner there.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Another metric' }));
+    expect(await screen.findByRole('searchbox')).toBeInTheDocument();
+    expect(p.text()).toBe(G);
+  });
+
+  it('without a metric there is nothing to put together', async () => {
+    await openProm('');
+    search('function', 'divided');
+    await press('function', /^\/, divided by another/);
+    await waitFor(() => {
+      expect(said()).toBe('Choose a metric first.');
+    });
+  });
+});
+
+describe('unit:two-metrics a label of another metric', () => {
+  const LENT = 'group_left (firmware) max by (press, firmware) (press_firmware_info)';
+  it.each(['Labels', 'Functions'])('found under %s, in any source', async (where) => {
+    const p = await openProm(long('rate(press_strokes_total[w])'), { tenant: 'sandbox' });
+    await screen.findByText('By joining another metric');
+    if (where === 'Labels') await press('label', /^firmware from press_firmware_info/);
+    else {
+      const { user, dialog } = await ask('group_left', /^group_left, /);
+      await user.click(await within(dialog).findByRole('option', { name: /^firmware/ }));
+    }
+    await waitText(p, `rate(press_strokes_total[w]) * on (press) ${LENT}`);
+    expect(await field('Labels of group_left: firmware')).toBeInTheDocument();
+    search('function', 'group_left');
+    expect(rows('function')).toEqual(['group_left, a label from another metric, on']);
+  });
+  it('group by it in one press', async () => {
+    const p = await openProm(long('rate(press_strokes_total[w])'), { tenant: 'sandbox' });
+    await press('label', 'Group by firmware');
+    await waitText(p, `sum by (firmware) (rate(press_strokes_total[w]) * on (press) ${LENT})`);
+  });
+  it('some have no partner: the row says so before, the page after', async () => {
+    const { api } = listApi({
+      lenders: async (...a) =>
+        (await stubPromBrowse.lenders(...a)).map((x) => ({ ...x, left: 683, paired: 612 })),
+    });
+    await openProm(long('rate(press_strokes_total[w])'), { tenant: 'sandbox', api });
+    const offer = await row('label', 'firmware from press_firmware_info, 612 of 683');
+    expect(offer.dataset['tip']).toBe(
+      'From press_firmware_info. 71 of 683 series have no partner there and won’t show.',
+    );
+    fireEvent.click(offer);
+    await waitFor(() => {
+      expect(said()).toContain('71 series have no partner in press_firmware_info.');
+    });
+  });
+  it('a label that would clash is narrowed by the filters, and that is said', async () => {
+    const { api } = listApi({
+      pairing: async (t, a, s) => {
+        const x = await stubPromBrowse.pairing(t, a, s);
+        return a.with.matchers.length > 0 ? x : { ...x, brings: [], clash: ['firmware'] };
+      },
+    });
+    const q = 'press_strokes_total{press="press-1"}';
+    const p = await openProm(long(`rate(${q}[w])`), { tenant: 'sandbox', api });
+    const { user, dialog } = await ask('group_left', /^group_left, /);
+    await user.type(within(dialog).getByRole('searchbox'), 'firmware info');
+    await user.click(
+      await within(dialog).findByRole('option', { name: 'Labels of press_firmware_info' }),
+    );
+    const label = await screen.findByRole('option', { name: 'firmware' });
+    expect(screen.getByText(/press_firmware_info is filtered by press too\./)).toBeInTheDocument();
+    await user.click(label);
+    await waitText(
+      p,
+      `rate(${q}[w]) * on (press) ${LENT.replace('_info)', '_info{press="press-1"})')}`,
+    );
+  });
+});
+
+describe('unit:applied-steps labels made of others', () => {
+  it('a part of one, with what it gives', async () => {
+    const p = await openProm('node_memory_free_bytes');
+    const { user, dialog } = await ask('label_replace', /^label_replace, /);
+    await user.click(within(dialog).getByRole('button', { name: /^From: / }));
+    await user.click(await screen.findByRole('option', { name: 'instance' }));
+    await user.click(await screen.findByRole('button', { name: /^Part: / }));
+    await user.click(await screen.findByRole('option', { name: 'up to the :' }));
+    expect(await screen.findByText(/^(10\.0\.\d\.\d+):9100 gives \1$/)).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'New label' }), 'host{Enter}');
+    const text = 'label_replace(node_memory_free_bytes, "host", "$1", "instance", "([^:]*).*")';
+    await waitText(p, text);
+    await user.click(await field('Values of label_replace: host from instance'));
+    const name = await screen.findByRole('textbox', { name: 'New label' });
+    await user.clear(name);
+    await user.type(name, 'cluster');
+    expect(screen.getByText('Takes the place of cluster.')).toBeInTheDocument();
+    await user.clear(name);
+    await user.type(name, 'box{Enter}');
+    await waitText(p, text.replace('host', 'box'));
+  });
+  it('several joined', async () => {
+    const p = await openProm(G);
+    const { user, dialog } = await ask('label_join', /^label_join, /);
+    for (const l of ['service', 'namespace'])
+      await user.click(within(dialog).getByRole('option', { name: l }));
+    await user.type(within(dialog).getByRole('textbox', { name: 'New label' }), 'both{Enter}');
+    await waitText(p, `label_join(${G}, "both", "-", "service", "namespace")`);
+  });
+});
+
+describe('unit:pattern-form', () => {
+  const open = async (q = G) => {
+    const p = await openProm(q);
+    await press('label', /^service/);
+    await press('value', 'Pattern');
+    return { p, text: await screen.findByRole('textbox', { name: 'Text to look for in service' }) };
+  };
+  it.each<readonly [string, string, string]>([
+    ['contains', 'c.h', '=~".*c\\\\.h.*"'],
+    ['starts with', 'c', '=~"c.*"'],
+    ['ends with', 't', '=~".*t"'],
+    ['matches', 'c(art|heckout)', '=~"c(art|heckout)"'],
+  ])('%s', async (how, words, want) => {
+    const user = userEvent.setup();
+    const { p, text } = await open();
+    if (how !== 'contains') {
+      await user.click(screen.getByRole('button', { name: 'How it fits: contains' }));
+      await user.click(await screen.findByRole('option', { name: how }));
+    }
+    fireEvent.change(text, { target: { value: words } });
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitText(p, `${G}{service${want}}`);
+  });
+  it('says how much fits, and is changed where it stands', async () => {
+    const user = userEvent.setup();
+    const { p, text } = await open(`${G}{namespace="shop",service=~"ca.*"}`);
+    fireEvent.change(text, { target: { value: 'rt' } });
+    expect(await screen.findByText(/^Fits \d+ of \d+ series$/)).toBeInTheDocument();
+    fireEvent.keyDown(text, { key: 'Escape' });
+    expect(screen.queryByRole('textbox', { name: /^Text to look for/ })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Change: starts with ca' }));
+    const old = await screen.findByRole('textbox', { name: /^Text to look for/ });
+    expect(old).toHaveValue('ca');
+    fireEvent.change(old, { target: { value: 'ch' } });
+    await user.click(screen.getByRole('button', { name: 'Not' }));
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await waitText(p, `${G}{namespace="shop",service!~"ch.*"}`);
+  });
+  it('all that a search finds', async () => {
+    const p = await openProm(G);
+    await press('label', /^service/);
+    await row('value', /^service checkout/);
+    search('value', 'ca');
+    await press('value', 'All with “ca”');
+    await waitText(p, `${G}{service=~".*ca.*"}`);
+  });
+  it('opens by P', async () => {
+    await openProm(G);
+    const service = await row('label', /^service/);
+    act(() => {
+      service.focus();
+    });
+    fireEvent.keyDown(service, { key: 'p' });
+    expect(
+      await screen.findByRole('textbox', { name: 'Text to look for in service' }),
+    ).toHaveFocus();
+  });
+});
+
+describe('unit:prom-page-line the Inspector', () => {
+  const LINE = ser(1, { service: 'cart', namespace: 'shop' }, [1, 2]);
+  const inspect = async (q: string) => {
+    const { api } = listApi();
+    spyRange(api, [range([LINE])]);
+    const p = await openProm(q, { api });
+    await ready();
+    await waitFor(() => {
+      act(() => {
+        resizeAll(1000, 240);
+      });
+      expect(p.engine.frames.length).toBeGreaterThan(0);
+    });
+    act(() => {
+      p.engine.frames.at(-1)?.emit('select', {
+        source: 'pointer',
+        item: { kind: 'point', key: LINE.key, tMs: LINE.timestamps[0] ?? 0, value: 1 },
+      });
+    });
+    return {
+      ...p,
+      sheet: await waitFor(() => {
+        const el = document.querySelector<HTMLElement>('[data-inspector]');
+        if (el === null) throw new Error('no Inspector');
+        return el;
+      }),
+    };
+  };
+  it('Only leaves just this value of the label', async () => {
+    const { sheet, ...p } = await inspect(`${G}{service=~"cart|checkout"}`);
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Only service cart' }));
+    await waitText(p, `${G}{service="cart"}`);
+  });
+  it('Not leaves it out', async () => {
+    const { sheet, ...p } = await inspect(G);
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Not service cart' }));
+    await waitText(p, `${G}{service!="cart"}`);
+  });
+});

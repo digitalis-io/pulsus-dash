@@ -170,7 +170,7 @@ describe('unit:prom-tasks part 4', () => {
     ],
     [
       'C5 only where it isn’t',
-      [m, add('unless', { metric: 'pod_info' }, info)],
+      [m, add('unless', { metric: 'pod_info' }, { ...info, paired: 30 })],
       'memory_bytes unless on (pod) pod_info',
     ],
     [

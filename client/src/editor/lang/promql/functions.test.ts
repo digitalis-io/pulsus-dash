@@ -13,7 +13,7 @@ const JOIN: Join = {
   on: ['p', 'q'],
   dropped: [],
   left: 4,
-  paired: 4,
+  paired: 3,
   many: 'left',
 };
 const ARGS: Partial<Record<FnId, FnArg>> = {
