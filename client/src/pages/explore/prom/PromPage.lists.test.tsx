@@ -10,6 +10,7 @@ import {
   listApi,
   openProm,
   press,
+  row,
   rows,
   said,
   search,
@@ -148,6 +149,30 @@ describe('unit:prom-page-sync', () => {
     await waitFor(() => {
       expect(calls).toHaveLength(1);
     });
+  });
+
+  it('two presses in a row: the second builds on the first, and what it says stays', async () => {
+    const p = await openProm('sum by (route) (rate(http_requests_total[5m]))');
+    await row('function', /^max, /);
+    // What the second needs has been read before.
+    await press('metric', /^http_requests_in_flight, /);
+    await waitFor(() => {
+      expect(said()).toContain('no longer grouped by route');
+    });
+    fireEvent.click(
+      within(document.querySelector<HTMLElement>('[data-prom-notice]') as HTMLElement).getByRole(
+        'button',
+      ),
+    );
+    await waitText(p, 'sum by (route) (rate(http_requests_total[5m]))');
+    act(() => {
+      fireEvent.click(within(card('function')).getByRole('button', { name: /^max, / }));
+      fireEvent.click(
+        within(card('metric')).getByRole('button', { name: /^http_requests_in_flight, / }),
+      );
+    });
+    await waitText(p, 'max(http_requests_in_flight)');
+    expect(said()).toContain('no longer grouped by route');
   });
 
   it('Clear begins anew: nothing is in hand', async () => {

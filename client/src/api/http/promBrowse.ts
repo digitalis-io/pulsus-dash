@@ -1,7 +1,7 @@
 /** The list routes of the PromQL page (T07-036, T07-037) for `HttpApi`, loaded with the page. */
 import type { Client } from 'openapi-fetch';
 import { kindOfType } from '../../explore/metricKind';
-import type { paths } from '../gen/schema';
+import type { components, paths } from '../gen/schema';
 import type {
   Facets,
   FacetsAsk,
@@ -21,8 +21,17 @@ import type {
 } from '../promBrowse';
 import { answer, bad, isCount, isObj, type Obj } from './answer';
 
-/** The routes of this module: all are posts but the start. */
-type Post = 'lists' | 'label-heads' | 'values' | 'facets' | 'joins';
+type S = components['schemas'];
+/** What has a default needn't be sent, though the schema's types ask for it. */
+type With<T, Default extends keyof T> = Omit<T, Default> & Partial<Pick<T, Default>>;
+/** The posts of this module, each with its body. */
+interface Bodies {
+  readonly lists: S['PromListsRequest'];
+  readonly 'label-heads': With<S['PromLabelHeadsRequest'], 'values'>;
+  readonly values: With<S['PromValueSearchRequest'], 'after' | 'limit'>;
+  readonly facets: With<S['PromFacetsRequest'], 'limit'>;
+  readonly joins: With<S['PromJoinsRequest'], 'limit'>;
+}
 
 const isText = (v: unknown): v is string => typeof v === 'string';
 
@@ -63,8 +72,10 @@ const askOf = (a: PromAsk) => ({
 });
 
 /** `o` without what is undefined. */
-const given = (o: Obj): Obj =>
-  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+const given = <T extends object>(o: T) =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as {
+    [K in keyof T]?: Exclude<T[K], undefined>;
+  };
 
 export class HttpPromBrowse implements PromBrowseApi {
   constructor(private readonly client: Client<paths>) {}
@@ -78,13 +89,18 @@ export class HttpPromBrowse implements PromBrowseApi {
     );
   }
 
-  private post(route: Post, tenant: string, body: Obj, signal?: AbortSignal): Promise<Obj> {
-    // Each body is made here, by the ask of its route.
+  private post<R extends keyof Bodies>(
+    route: R,
+    tenant: string,
+    body: Bodies[R],
+    signal?: AbortSignal,
+  ): Promise<Obj> {
+    // The paths differ in their last part alone, and `Bodies` says what each takes.
     const path = `/api/dash/v1/prom/${route}` as '/api/dash/v1/prom/lists';
     return answer(() =>
       this.client.POST(path, {
         params: { query: { tenant } },
-        body: body as never,
+        body: body as Bodies['lists'],
         ...(signal === undefined ? {} : { signal }),
       }),
     );
@@ -124,8 +140,8 @@ export class HttpPromBrowse implements PromBrowseApi {
     ask: Parameters<PromBrowseApi['heads']>[1],
     signal?: AbortSignal,
   ): Promise<readonly LabelHead[]> {
-    const more = given({ values: ask.values, only: ask.only });
-    const body = { ...askOf(ask), labels: ask.labels, ...more };
+    const more = given({ values: ask.values, only: ask.only && [...ask.only] });
+    const body = { ...askOf(ask), labels: [...ask.labels], ...more };
     const b = await this.post('label-heads', tenant, body, signal);
     return items<LabelHead>(
       b,
@@ -153,7 +169,11 @@ export class HttpPromBrowse implements PromBrowseApi {
 
   async facets(tenant: string, ask: FacetsAsk, signal?: AbortSignal): Promise<Facets> {
     const { metric, label, contains, only, limit } = ask;
-    const body = { ...askOf(ask), metric, ...given({ label, contains, only, limit }) };
+    const body = {
+      ...askOf(ask),
+      metric,
+      ...given({ label, contains, only: only && [...only], limit }),
+    };
     const b = await this.post('facets', tenant, body, signal);
     if (!isCount(b['series']) || !isCount(b['matched'])) throw bad('/series');
     const { values } = b;

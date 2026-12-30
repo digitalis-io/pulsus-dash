@@ -144,7 +144,7 @@ function PromView(): JSX.Element {
     [set],
   );
   const query = useTextQuery(q, setQuery, editorRef, tenant);
-  const { draft } = query;
+  const { draft, now } = query;
 
   // The window the reads are asked for, kept current: they read it when they begin, never while rendering.
   const winRef = useRef(win);
@@ -217,11 +217,13 @@ function PromView(): JSX.Element {
   const { clear } = press;
   const onDraft = useCallback(
     (text: string) => {
-      if (text !== draft.get()) clear();
+      // The address of a run comes to the field a moment later. Another press may have gone on by then.
+      if (text === q && now() !== q) return;
+      if (text !== q && text !== draft.get()) clear();
       draft.set(text);
       setRunRefusal(null);
     },
-    [draft, clear],
+    [draft, now, q, clear],
   );
   const { run: runText, undo, redo } = query;
   const onRun = useCallback(() => {
