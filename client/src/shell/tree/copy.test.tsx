@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STUB_FOLDERS_KEY, StubApi } from '../../api/StubApi';
 import { ApiError } from '../../api/types';
 import { api, board, dialog, noDialog, personalApi, pick, show } from '../../test/boardTree';
-import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { installResizeObserver, resizeOf } from '../../test/fakeResizeObserver';
 import { renderApp } from '../../test/renderApp';
 import { seedWith } from '../../test/seeds';
 
@@ -75,6 +75,36 @@ describe('unit:breadcrumb-folders', () => {
     await user.click(screen.getByRole('menuitem', { name: 'three' }));
     expect(await screen.findByRole('table', { name: 'Boards in three' })).toBeInTheDocument();
     expect(router.state.location.search).toContain('folder=three');
+  });
+
+  it('gives way to the board’s name: the folders fold into "…", at last with Boards', async () => {
+    const { user } = renderApp('/t/demo/board/deep', { api: deepApi() });
+    await place();
+    await waitFor(async () => {
+      expect(await crumbs()).toHaveLength(4);
+    });
+    const left = screen.getByRole('heading', { level: 1 }).parentElement as HTMLElement;
+    const room = (width: number): void => {
+      act(() => {
+        resizeOf(left, width, 56);
+      });
+    };
+    room(360);
+    expect(await crumbs()).toEqual(['/', 'five/']);
+    room(245);
+    expect(await crumbs()).toEqual(['/']);
+    await user.click(screen.getByRole('button', { name: 'More folders' }));
+    expect((await screen.findAllByRole('menuitem')).map((x) => x.textContent)).toEqual([
+      'Boards',
+      'one',
+      'two',
+      'three',
+      'four',
+      'five',
+    ]);
+    await user.keyboard('{Escape}');
+    room(800);
+    expect(await crumbs()).toEqual(['Boards/', 'one/', '/', 'five/']);
   });
 
   it('is "Boards /" until the tree is there, and for a board past its cut', async () => {

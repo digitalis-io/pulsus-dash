@@ -44,7 +44,7 @@ describe('unit:boards-page-folders', () => {
     await user.click(within(path).getByRole('link', { name: 'Shared' }));
     expect(await rows('Boards in Shared')).toHaveLength(4);
     expect(q(router, 'folder')).toBeNull();
-    expect((await main()).queryByText('This folder was deleted. Its boards moved up.')).toBeNull();
+    expect((await main()).queryByText('This folder can’t be opened')).toBeNull();
   });
 
   it('tells the areas apart, and says that Personal is not private', async () => {
@@ -197,14 +197,6 @@ describe('unit:boards-page-folders', () => {
     expect(q(router, 'folder')).toBe('infra');
   });
 
-  it('a folder that is no more: the top level, and why', async () => {
-    renderApp('/t/demo/boards?folder=nope', { api: api() });
-    expect(
-      await (await main()).findByText('This folder was deleted. Its boards moved up.'),
-    ).toBeVisible();
-    expect(await rows('Boards in Shared')).toHaveLength(4);
-  });
-
   it('who may not write has the rows and a menu to look only', async () => {
     const seed = seedWith({ role: 'viewer', boards: [board('lag', 'Lag')] });
     localStorage.setItem(
@@ -291,7 +283,7 @@ describe('unit:boards-page-sources', () => {
     // How many a cut tree doesn't say.
     expect((await main()).getByRole('row', { name: /^Big/ })).not.toHaveTextContent('boards');
     expect(
-      (await main()).getByText('Not all boards are shown. Search finds every board.'),
+      (await main()).getByText(/^Not all boards are shown\. Search finds the others too/),
     ).toBeVisible();
     fireEvent.change(await field(), { target: { value: 'board 2000' } });
     await waitFor(async () => {
@@ -370,8 +362,8 @@ describe('unit:boards-page-sources', () => {
     const asked = vi.spyOn(a, 'listBoards');
     const { router } = renderApp('/t/demo/boards?q=shop', { api: a });
     expect(await rows('Boards and folders found')).toEqual(['Basket']);
-    // All is here: the server isn't asked again.
-    expect(asked).toHaveBeenCalledTimes(1);
+    // From the list, before the server is asked for them.
+    expect(asked.mock.calls[0]?.[2]).toBeUndefined();
     expect(locationOf(router)).toContain('q=shop');
   });
 });

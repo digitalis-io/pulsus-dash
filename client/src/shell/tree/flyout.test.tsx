@@ -76,6 +76,15 @@ describe('unit:board-tree-flyout', () => {
     expect(current()).toEqual(['']);
   });
 
+  it('its link closes it also on the Boards page itself', async () => {
+    const { user, flyout } = await open('/t/demo/boards');
+    await user.click(await within(flyout).findByRole('link', { name: 'Boards' }));
+    await noDialog();
+    await waitFor(async () => {
+      expect(await icon()).toHaveFocus();
+    });
+  });
+
   it('marks the board in it and not the icon; closed, the icon', async () => {
     const { user } = await open('/t/demo/board/lag');
     await waitFor(() => {
