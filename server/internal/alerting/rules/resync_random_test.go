@@ -53,7 +53,7 @@ func TestResyncRandom(t *testing.T) {
 
 func randomResyncs(t *testing.T, n int) []resyncCase {
 	t.Helper()
-	r := rand.New(rand.NewPCG(resyncSeed, 0))
+	r := rand.New(rand.NewPCG(resyncSeed, 0)) //nolint:gosec // a fixed seed, for the same cases each time
 	out := make([]resyncCase, 0, n)
 	for tries := 0; len(out) < n; tries++ {
 		if tries > 50*n {
