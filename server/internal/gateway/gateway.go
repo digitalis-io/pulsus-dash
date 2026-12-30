@@ -54,6 +54,9 @@ type Deps struct {
 	Types promplan.TypesSource
 	// Boards is the boards service; nil (or a zero Org) answers every board route with 503.
 	Boards core.Boards
+	// BoardQueries reads the PromQL texts of the organisation's shared boards (boards.Service.SharedPromQueries), by which
+	// GET prom/start orders its lists (T07-036); nil: it answers without them, and says so.
+	BoardQueries func(ctx context.Context, org core.OrgID) ([]core.BoardQuery, error)
 	// Folders is the folder half of the boards service (#877); nil (or a zero Org) answers every
 	// folder route, and a board create into a folder, with 503.
 	Folders core.Folders

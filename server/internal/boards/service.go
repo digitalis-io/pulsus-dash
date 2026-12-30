@@ -130,6 +130,16 @@ func (s *Service) ListBoards(ctx context.Context, rc *core.RequestCtx, f core.Bo
 	return p, nil
 }
 
+// SharedPromQueries are the PromQL texts of the organisation's shared boards. It takes no caller: a Personal board
+// never counts, not even its owner's (T07-036).
+func (s *Service) SharedPromQueries(ctx context.Context, org core.OrgID) (out []core.BoardQuery, err error) {
+	err = s.db.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+		out, err = tx.SharedPromQueries(ctx)
+		return err
+	})
+	return out, err
+}
+
 // GetBoard returns a live board, or core.ErrNotFound.
 func (s *Service) GetBoard(ctx context.Context, rc *core.RequestCtx, uid string) (core.Board, error) {
 	var b core.Board

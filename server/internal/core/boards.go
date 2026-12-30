@@ -84,6 +84,12 @@ type Boards interface {
 	RecordView(ctx context.Context, rc *RequestCtx, uid string, at *time.Time) error
 }
 
+// BoardQuery is a query text of the shared boards, and how many of their panels and variables have it.
+type BoardQuery struct {
+	Text string
+	Uses int64
+}
+
 // UIDTakenError refuses a create under a uid that is in use. UID is set when the thing that has it is live and the caller may see it;
 // otherwise the caller learns only that the uid is taken.
 type UIDTakenError struct{ UID string }
