@@ -78,6 +78,9 @@ test.describe('e2e:log-page', () => {
     await result(page);
     const pod = page.locator('[data-field="pod"]');
     const row = (name: string) => pod.getByRole('row').filter({ hasText: name });
+    // Four fields are open at first, and this is none of them.
+    await expect(pod.getByRole('checkbox')).toHaveCount(0);
+    await pod.locator('[aria-expanded]').click();
     await row('stub-1').hover();
     await row('stub-1').getByRole('button', { name: 'Only pod stub-1' }).click();
     await expect.poll(() => q(page)).toBe('{service_name="stub", pod="stub-1"}');

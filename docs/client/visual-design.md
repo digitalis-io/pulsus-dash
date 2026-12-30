@@ -397,7 +397,7 @@ The bar is 9 px (`size.scroll-bar`) with a clear track and no buttons; the thumb
 The page keeps the room on short pages too (`scrollbar-gutter: stable`), but not the sign-in page.
 
 - **Never set `scrollbar-width` or `scrollbar-color`** in another style sheet: in Chromium either one brings the
-  browser's own bar back. `unit:scroll-bars` fails on it.
+  browser's own bar back. `unit:scroll-bars` fails on it. The board tree and the values of a log field alone hide theirs.
 - **`data-scroll-fade`** on a scrolling list fades its last 22 px (`size.scroll-fade`) while there are more rows below.
   The scroll position drives it (`animation-timeline: scroll(self)`), without script; a browser without that has no
   fade. It is a mask, which ends at the element's box: do not use it on an element with a border or a

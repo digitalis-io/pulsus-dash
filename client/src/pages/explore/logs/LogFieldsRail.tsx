@@ -585,6 +585,7 @@ function Value({
         if (e.pointerType === 'mouse') hint(e);
       }}
       onPointerLeave={noHint}
+      onPointerDown={noHint}
       onFocus={(e) => {
         if (e.target.matches(':focus-visible')) hint(e);
       }}
@@ -820,7 +821,11 @@ function useGridKeys(grid: React.RefObject<HTMLDivElement | null>) {
       }
     };
     settle();
+    const onPress = () => {
+      delete el.dataset['byKeys'];
+    };
     const onFocusIn = (e: FocusEvent) => {
+      if ((e.target as Element).matches(':focus-visible')) el.dataset['byKeys'] = '';
       const row = (e.target as Element).closest<HTMLElement>('[data-rail-row]');
       if (row === null) return;
       last.current = {
@@ -830,14 +835,18 @@ function useGridKeys(grid: React.RefObject<HTMLDivElement | null>) {
       settle();
     };
     el.addEventListener('focusin', onFocusIn);
+    el.addEventListener('pointerdown', onPress);
     return () => {
       el.removeEventListener('focusin', onFocusIn);
+      el.removeEventListener('pointerdown', onPress);
     };
   });
 
   return (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const row = (e.target as Element).closest<HTMLElement>('[data-rail-row]');
     if (row === null || e.ctrlKey || e.metaKey || e.altKey) return;
+    // Before the focus moves: what isn't in sight takes none.
+    e.currentTarget.dataset['byKeys'] = '';
     const rows = rowsOf();
     const at = rows.indexOf(row);
     const cells = cellsOf(row);

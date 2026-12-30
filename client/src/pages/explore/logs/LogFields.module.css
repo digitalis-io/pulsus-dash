@@ -181,11 +181,17 @@
 
   max-height: calc((var(--size-target-min) + var(--space-0-5)) * 9.5);
   overflow: hidden auto;
-  scrollbar-width: none;
 }
 
-.values::-webkit-scrollbar {
-  display: none;
+/* Forced colours have no fade, so there the bar stays. */
+@media (forced-colors: none) {
+  .values {
+    scrollbar-width: none;
+  }
+
+  .values::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .number {
@@ -268,7 +274,7 @@
 }
 
 /* Others are taken in, not this one. */
-.value[data-out]:not(:hover, :focus-within) .words {
+.value[data-out]:not(:hover, [data-by-keys] :focus-within) .words {
   color: var(--text-muted);
 }
 
@@ -362,12 +368,13 @@
 }
 
 /* Pointed at there is less room: the same, with a shorter end. */
-.value:not(:hover, :focus-within) .shorter,
-.value:is(:hover, :focus-within) .shorter ~ .twoParts {
+.value:not(:hover, [data-by-keys] :focus-within) .shorter,
+.value:is(:hover, [data-by-keys] :focus-within) .shorter ~ .twoParts {
   display: none;
 }
 
-/* Only and Not are one control, in the place of the count: the name ends before it. */
+/* Only and Not are one control, in the place of the count: the name ends before it. A row that was pressed has the focus too,
+   and shows them only while it is pointed at (`data-by-keys`). */
 .acts {
   display: none;
   flex: none;
@@ -378,11 +385,11 @@
   border-radius: var(--radius-xs);
 }
 
-.value:is(:hover, :focus-within) > .acts {
+.value:is(:hover, [data-by-keys] :focus-within) > .acts {
   display: flex;
 }
 
-.value:is(:hover, :focus-within) .main .number {
+.value:is(:hover, [data-by-keys] :focus-within) .main .number {
   display: none;
 }
 
@@ -589,7 +596,7 @@
     margin-inline-start: var(--space-2);
   }
 
-  .value:is(:hover, :focus-within) .main .number {
+  .value:is(:hover, [data-by-keys] :focus-within) .main .number {
     display: inline;
   }
 }
