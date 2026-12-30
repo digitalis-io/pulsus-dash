@@ -160,11 +160,13 @@ function preview(set: StubSet, a: PromAsk, name: string): PromPreview {
   ).length;
   if (n === 0 || m?.type === 'unknown') return { name, points: null, reason: 'no_data' };
   const seed = Array.from(name).reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7);
+  let random = seed;
   const points = Array.from({ length: 60 }, (_, i) => {
+    random = (random * 16807) % 2147483647;
+    const noise = random / 2147483647 - 0.5;
     const slow = Math.sin(i / (6 + (seed % 7)) + seed) + 0.4 * Math.sin(i / 3.1 + seed / 3);
-    const noise = (((i * 7919 + seed * 104729) % 997) / 997 - 0.5) * 0.9;
     const step = i > 40 && i < 52 ? 4 : 0;
-    const shapes = [slow, slow + noise, step + noise / 9, step, 0];
+    const shapes = [slow, slow + 0.7 * noise, slow + 0.1 * noise, step + 0.2 * noise, noise, 0];
     return n * (5 + (shapes[seed % shapes.length] ?? 0));
   });
   return { name, points };

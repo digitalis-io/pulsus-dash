@@ -207,9 +207,7 @@ export class HttpPromBrowse implements PromBrowseApi {
       'previews',
       (p) =>
         isText(p['name']) &&
-        (p.points === null
-          ? isText(p.reason)
-          : Array.isArray(p.points) && p.points.every(isPoint)),
+        (p.points === null ? isText(p.reason) : Array.isArray(p.points) && p.points.every(isPoint)),
     );
     // The times go up to the next full five minutes: what is still to come isn't a gap.
     const past = Math.max(1, Math.floor((now - from) / step) + 1);
