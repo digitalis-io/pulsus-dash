@@ -34,7 +34,8 @@ SELECT enabled_at, policy_version FROM dispatch_state WHERE org_id = $1;
 INSERT INTO dispatch_state (org_id, enabled_at) VALUES ($1, $2);
 
 -- name: EpisodesByKeys :many
-SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin
+SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
+  coalesce(a.muted_by, '')::text AS muted_by
 FROM notify_alerts a
 JOIN ROWS FROM (unnest(sqlc.arg(group_hashes)::bytea[]), unnest(sqlc.arg(alert_keys)::bytea[])) AS u(g, k)
   ON a.group_hash = u.g AND a.alert_key = u.k

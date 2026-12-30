@@ -435,7 +435,7 @@ still bad, and nobody that it is.
   whatever came first, the move, the silence or a deadline, and whoever leads.
 - **The new group is asked soon.** In the same transaction such a copy gets the mark `moved` and its group a look now, once. The old group asks again a second after the new one is
   due, 5 s later at the least and 5 minutes at the most.
-- **A copy takes over the mark.** One that comes to a group while the alert is marked elsewhere starts with `moved` (`movedCopies` at the ingest, `applyPlan` at a switch), and its
+- **A copy takes over the mark.** One that comes to a group while the alert is marked elsewhere starts with `moved` (`heldCopies` at the ingest, `applyPlan` at a switch), and its
   group is looked at in the same pass or the next. So an alert that was never told, or that is moved away and back, is told at the end of the silence too.
 - A group that was never decided gets no look: its first deadline is near, and its GroupWait holds.
 - While the new group can tell nobody (no integration, no contact point), the old incident stays open until the alert is over.
@@ -449,6 +449,8 @@ A muted alert must not change its group's rhythm, and its end must not wait for 
 - **When.** After each decision `notify_groups.look_at` is the first end of the mutes that hold an alert of the group back, plus a second; 5 minutes on if that is
   sooner, or if something else holds a marked alert: a pause, an inhibition, no integration. A second on at the least, so that a leader whose clock is ahead asks again
   soon. NULL when no alert is marked. It is due by the database's clock.
+- **When an alert changes its state** while it is marked, its group is looked at in the same pass or the next: another silence, or none, can cover the new state. When the change comes
+  after W in the pass that decides W, the look is a second later.
 - **Woken.** A change or an end of a silence sets `silences.wake_pending`. The next pass makes the groups that name it in `notify_groups.muted_by` due and clears the flag, in
   one fenced transaction.
 - **What it asks.** Whether a marked alert runs that nothing mutes any more and whose rule isn't paused; or whether a told one runs unmuted in another group, so that its end is due
@@ -955,10 +957,10 @@ inhibition fixtures; `chunk_itest_test.go` (`TestChunkedSwitch`, `TestChunkedSwi
 most 1 s, the cut at most 20 s); `TestInhibitSourcesUpgradeOldBinary` and
 `TestChunkedSwitchOldLeaderOldBinary` (`make itest-old-binary`).
 
-Silences (ADR-0098): the unit tests `TestUnmutedDecision`, `TestInterimDecidesAsBefore`, `TestLookTime`; `silence_itest_test.go`
+Silences (ADR-0098): the unit tests `TestUnmutedDecision`, `TestInterimDecidesAsBefore`, `TestLookTime`, `TestInherit`, `TestHeldCopies`; `silence_itest_test.go`
 (`itest:silence-decisions`: `TestSilenceDecisions` on both routes, `TestSilenceDecisionsPolicy`, `TestSilenceOverdueDeadline`, `TestSilenceSaveRace`,
 `itest:silence-failover` `TestSilenceFailover`, `TestSilenceClocks`, `TestSilenceJobsArrive`, `itest:silence-not-meta` `TestSilenceNotMeta`,
-`TestFlagEventKeepsEpisode`); `look_itest_test.go` (`TestLookPausedGroup`, `TestLookFailing`, `TestLookEndedAlert`, `TestLookHeldBackStamp`, `TestLookRecovers`,
+`TestFlagEventKeepsEpisode`); `look_itest_test.go` (`TestLookPausedGroup`, `TestLookFailing`, `TestLookEndedAlert`, `TestLookHeldBackStamp`, `TestLookRecovers`, `TestLookAfterChange`,
 `TestLookRetryInTime`); `silence_moves_itest_test.go` (`TestSilencedMove`, `TestSilencedMoveNeverTold`, `TestSilencedMoveUnheard`, `TestSilencedMoveFailover`,
 `TestSilencedRunStart`); `TestSilenceNeverLoses` and, with moves between groups that are decided once a minute, `TestSilenceNeverLosesMoves`:
 300 and 120 random runs with silences saved, extended, narrowed, ended and expiring, pauses, nodes that inhibit, edited contact points, policy switches and leaders

@@ -1,12 +1,15 @@
 package dispatch
 
 import (
+	"maps"
 	"math/rand/v2"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
 // TestUnmutedDecision: an alert that was told and then muted is told again as unmuted once nothing mutes it, before a partial end or a
@@ -134,5 +137,40 @@ func TestInherit(t *testing.T) {
 	}
 	if eps[0].UnmutedAt == nil || !eps[0].UnmutedAt.Equal(told) {
 		t.Errorf("told after a mute at %v, want %v", eps[0].UnmutedAt, told)
+	}
+}
+
+// TestHeldCopies: which new copies take over a mark, and whose groups are asked, when an alert changes its state.
+func TestHeldCopies(t *testing.T) {
+	at := func(s int) time.Time { return time.Unix(int64(1_800_000_000+s), 0).UTC() }
+	a, b := Copy{Group: [32]byte{1}}, Copy{Group: [32]byte{2}}
+	ep := func(from, until int, cs ...Copy) Placed {
+		p := Placed{Episode: Episode{Member: Member{State: stateFiring, Start: at(from)}}, Copies: cs}
+		if until > 0 {
+			end := at(until)
+			p.End = &end
+		}
+		return p
+	}
+	ref := func(c Copy, from int) store.CopyRef { return store.CopyRef{Group: c.Group, Start: at(from)} }
+	for _, k := range []struct {
+		name  string
+		list  []Placed
+		marks map[store.CopyRef]string
+		want  map[store.CopyRef]bool
+	}{
+		{"to another group", []Placed{ep(0, 10, a), ep(10, 0, b)}, map[store.CopyRef]string{ref(a, 0): "silence:x"}, map[store.CopyRef]bool{ref(b, 10): true}},
+		{"in its group", []Placed{ep(0, 10, a), ep(10, 0, a)}, map[store.CopyRef]string{ref(a, 0): "silence:x"}, map[store.CopyRef]bool{ref(a, 10): false}},
+		{"to both", []Placed{ep(0, 10, a), ep(10, 0, a, b)}, map[store.CopyRef]string{ref(a, 0): movedMark}, map[store.CopyRef]bool{ref(a, 10): false, ref(b, 10): true}},
+		{"twice at once", []Placed{ep(0, 10, a), ep(10, 20, b), ep(20, 0, a)}, map[store.CopyRef]string{ref(a, 0): "silence:x"},
+			map[store.CopyRef]bool{ref(b, 10): true, ref(a, 20): true}},
+		{"not held back", []Placed{ep(0, 10, a), ep(10, 0, b)}, map[store.CopyRef]string{ref(a, 0): ""}, map[store.CopyRef]bool{}},
+		{"told since", []Placed{ep(0, 10, a), ep(10, 20, b), ep(20, 0, a)}, map[store.CopyRef]string{ref(a, 0): "silence:x", ref(b, 10): ""}, map[store.CopyRef]bool{}},
+		{"over in between", []Placed{ep(0, 10, a), ep(15, 0, b)}, map[store.CopyRef]string{ref(a, 0): "silence:x"}, map[store.CopyRef]bool{}},
+		{"nothing new", []Placed{ep(0, 0, a, b)}, map[store.CopyRef]string{ref(a, 0): "silence:x", ref(b, 0): ""}, map[store.CopyRef]bool{}},
+	} {
+		if got := heldCopies(k.list, k.marks); !maps.Equal(got, k.want) {
+			t.Errorf("%s: %v, want %v", k.name, got, k.want)
+		}
 	}
 }

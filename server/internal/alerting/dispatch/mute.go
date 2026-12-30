@@ -338,6 +338,13 @@ func (f *flusher) mark(eps []Episode, win RoutedWindow, rules map[uuid.UUID]Rule
 			}
 			e.MutedBy = m.by()
 		}
+	}
+	inherit(eps) // one that follows a copy marked just now, too
+	for i := range eps {
+		e := &eps[i]
+		if rs, ok := rules[ruleOf(e.Key)]; ok && !rs.Notify {
+			continue
+		}
 		if was := f.marks[e.Bytes()]; e.MutedBy != was.MutedBy || (e.UnmutedAt != nil) != (was.UnmutedAt != nil) {
 			rows = append(rows, store.MutedCopy{Key: e.Key, Start: e.Start, By: e.MutedBy, UnmutedAt: e.UnmutedAt})
 		}
@@ -378,7 +385,9 @@ func (f *flusher) lookNext(eps []Episode, win RoutedWindow, rules map[uuid.UUID]
 		case ok && !rs.Notify:
 		case runs && f.q.mute(*e) != nil:
 			next.add(f.q.mute(*e), f.q.t)
-		case e.MutedBy == "" || e.Start.After(f.w):
+		case e.MutedBy == "":
+		case e.Start.After(f.w): // it changed its state since: what holds it back now is asked next
+			next.due(f.q.t.Add(time.Second))
 		case runs && sent && active[e.Bytes()]:
 			told = append(told, store.MutedCopy{Key: e.Key, Start: e.Start})
 			e.MutedBy = ""

@@ -363,7 +363,8 @@ func (q *Queries) EpisodesByAlertKeys(ctx context.Context, arg EpisodesByAlertKe
 }
 
 const episodesByKeys = `-- name: EpisodesByKeys :many
-SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin
+SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
+  coalesce(a.muted_by, '')::text AS muted_by
 FROM notify_alerts a
 JOIN ROWS FROM (unnest($1::bytea[]), unnest($2::bytea[])) AS u(g, k)
   ON a.group_hash = u.g AND a.alert_key = u.k
@@ -387,6 +388,7 @@ type EpisodesByKeysRow struct {
 	EndsAt    pgtype.Timestamptz
 	EventID   int64
 	Origin    pgtype.Timestamptz
+	MutedBy   string
 }
 
 func (q *Queries) EpisodesByKeys(ctx context.Context, arg EpisodesByKeysParams) ([]EpisodesByKeysRow, error) {
@@ -408,6 +410,7 @@ func (q *Queries) EpisodesByKeys(ctx context.Context, arg EpisodesByKeysParams) 
 			&i.EndsAt,
 			&i.EventID,
 			&i.Origin,
+			&i.MutedBy,
 		); err != nil {
 			return nil, err
 		}

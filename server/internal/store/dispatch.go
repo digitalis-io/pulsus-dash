@@ -320,7 +320,9 @@ func (t *OrgTx) Episodes(ctx context.Context, keys []EpisodeKey) ([]EpisodeRow, 
 	}
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin))
+		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
+		e.MutedBy = r.MutedBy
+		out = append(out, e)
 	}
 	return out, nil
 }
