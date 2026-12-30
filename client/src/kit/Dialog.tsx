@@ -137,6 +137,7 @@ export function ModalDialog({
   }, [onOpenChange]);
   return (
     <ModalOverlay
+      data-modal-scrim=""
       isOpen={shown}
       onOpenChange={(open) => {
         if (open) {

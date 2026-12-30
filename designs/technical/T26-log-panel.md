@@ -539,8 +539,9 @@ into view. A key stops momentum.
 
 #### T26-065 — Scrollbar
 **MUST** — With the minimap on, its strip and box (T26-001 to T26-005) are the scrollbar. With it
-off, a 12 px column at the inline end holds a 6 px track (`segment-track`, 3 px corners) and a thumb
-(`segment-thumb`, 1 px `border-control` edge, 3 px corners, at least 24 px). Both map the **row
+off, a 12 px column at the inline end holds a clear 9 px track and the thumb of every scroll bar
+([VL-029](../product/08-visual-language.md): `border-field`, at least 24 px long, seen while the pointer or the focus is in the
+list, always on touch and under increased contrast). Both map the **row
 fraction** `(index + offset / height) / n`, as the minimap maps rows, so unknown heights never move
 the thumb. A drag sets the position from the pointer at most once per frame, and at or past the
 track's or the strip's ends it goes to the first or the last row; a press on the track moves one

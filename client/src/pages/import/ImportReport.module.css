@@ -36,7 +36,6 @@
   box-shadow:
     inset 0 var(--border-hairline) var(--space-0-5) var(--section-shade),
     inset 0 0 0 var(--border-hairline) var(--hairline);
-  scrollbar-width: thin;
 }
 
 .mapFrame:focus-visible,

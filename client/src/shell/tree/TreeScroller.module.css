@@ -38,7 +38,7 @@
   top: 0;
   right: 0;
   display: none;
-  width: var(--space-2);
+  width: var(--size-scroll-bar);
   height: calc(var(--thumb-size, 0) * var(--border-hairline));
   opacity: 0;
   transform: translateY(calc(var(--thumb-at, 0) * var(--border-hairline)));
@@ -47,15 +47,15 @@
 
 .thumb::before {
   position: absolute;
-  inset: var(--space-0-5);
+  inset: var(--size-scroll-bar-inset);
   border-radius: var(--radius-tag);
-  background: var(--border-control);
-  transition: background-color var(--motion-hover) var(--motion-easing-out);
+  background: var(--border-field);
   content: '';
 }
 
 .thumb:hover::before,
 .thumb:active::before {
+  inset: var(--size-scroll-bar-inset-hover);
   background: var(--text-muted);
 }
 
@@ -65,8 +65,15 @@
 }
 
 .box:hover .thumb,
+.box:focus-within .thumb,
 .box[data-scrolling] .thumb {
   opacity: 1;
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  .box .thumb {
+    opacity: 1;
+  }
 }
 
 @media (forced-colors: active) {

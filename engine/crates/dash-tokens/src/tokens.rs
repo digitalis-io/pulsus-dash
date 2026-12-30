@@ -343,7 +343,6 @@ pub mod size {
     pub const LOG_ROW: f32 = 24.0;
     pub const LOG_SCROLLBAR: f32 = 12.0;
     pub const LOG_SCROLLBAR_THUMB_MIN: f32 = 24.0;
-    pub const LOG_SCROLLBAR_TRACK: f32 = 6.0;
     pub const LOG_SENTINEL: f32 = 40.0;
     pub const LOG_STREAM: f32 = 560.0;
     pub const LOG_TAG: f32 = 16.0;
@@ -351,6 +350,11 @@ pub mod size {
     pub const LOG_TREE_ROW: f32 = 20.0;
     pub const PAGE_PADDING: f32 = 20.0;
     pub const PAGE_PADDING_TOP: f32 = 12.0;
+    pub const SCROLL_BAR: f32 = 9.0;
+    pub const SCROLL_BAR_INSET: f32 = 3.0;
+    pub const SCROLL_BAR_INSET_HOVER: f32 = 2.0;
+    pub const SCROLL_BAR_THUMB_MIN: f32 = 36.0;
+    pub const SCROLL_FADE: f32 = 22.0;
     pub const SIDEBAR_COLLAPSED: f32 = 56.0;
     pub const SIDEBAR_EXPANDED: f32 = 212.0;
     pub const TABLE_ROW: f32 = 28.0;

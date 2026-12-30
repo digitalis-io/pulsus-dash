@@ -20,6 +20,8 @@ async function axe(page: Page): Promise<void> {
     Promise.all(
       document
         .getAnimations()
+        // A list's fade (VL-029) follows its scroll position and never finishes.
+        .filter((a) => a.timeline === document.timeline)
         .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
         .map((a) => a.finished.catch(() => undefined)),
     ).then(() => undefined),

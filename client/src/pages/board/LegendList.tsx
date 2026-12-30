@@ -40,7 +40,12 @@ export function LegendList({
       data-placement={right ? 'right' : 'bottom'}
       {...hold}
     >
-      <ul className={cx(styles['items'])} aria-label={table.caption}>
+      <ul
+        className={cx(styles['items'])}
+        aria-label={table.caption}
+        // Below the chart it is two lines high, too low to fade.
+        data-scroll-fade={right ? '' : undefined}
+      >
         {rows.map((r) => {
           const content = (
             <>

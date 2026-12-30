@@ -245,8 +245,8 @@ test.describe('golden:log-stream (log-patterns)', () => {
 test.describe('golden:log-stream (log-scrollbar)', () => {
   test.use({ viewport: { width: 1100, height: 560 } });
 
-  // #379 (T26-065): with the minimap off, the 12 px column with its 6 px track and the thumb at
-  // row 5 000 of 10 000.
+  // #379 (T26-065): with the minimap off, the 12 px column and the thumb at row 5 000 of
+  // 10 000, which shows while the pointer is in the list (VL-029).
   test('golden:log-stream log-scrollbar', async ({ page }) => {
     test.setTimeout(90_000);
     const url = `${BENCH_URL}?page=log-scrollbar`;
@@ -257,7 +257,8 @@ test.describe('golden:log-stream (log-scrollbar)', () => {
     const root = page.locator('[data-log-stream]');
     await expect(root.locator('[data-log-scrollbar-thumb]')).toBeVisible();
     await expect(root.locator('[data-log-row][data-ord="5000"]')).toBeVisible();
-    await page.mouse.move(0, 0);
+    // On the column, beside the track: no row and no thumb is pointed at.
+    await root.locator('[data-log-scrollbar]').hover({ position: { x: 0, y: 20 } });
     for (const theme of ['dark', 'light', 'forced'] as const) {
       if (theme === 'forced') await page.emulateMedia({ forcedColors: 'active' });
       else {

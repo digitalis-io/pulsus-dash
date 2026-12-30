@@ -688,7 +688,7 @@ function LogsView(): JSX.Element {
               </div>
             )}
             {!narrow && !counts && layout === 'streams' && (
-              <aside className={cx(styles['side'])} aria-label={tl('fields')}>
+              <aside className={cx(styles['side'])} aria-label={tl('fields')} data-scroll-fade="">
                 {side && !places && refused === null && !unread && rail}
               </aside>
             )}

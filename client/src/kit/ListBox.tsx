@@ -25,7 +25,7 @@ export interface ListBoxProps<T extends object> extends Omit<
 
 export function ListBox<T extends object>({ className, children, ...props }: ListBoxProps<T>) {
   return (
-    <AriaListBox {...props} className={cx(styles['list'], className)}>
+    <AriaListBox data-scroll-fade="" {...props} className={cx(styles['list'], className)}>
       {children}
     </AriaListBox>
   );
