@@ -510,7 +510,7 @@ surfaces case of `unit:autovis-table`, the 11-element key), `client/src/boards/b
 (the board and full-screen actions, the `unit:category-duplicates` selection),
 `BoardPanelsMenu.test.tsx` (the toggles), `PanelEditorKinds.test.tsx` (the editor),
 `BoardPage.test.tsx` (a stored `auto` panel stays a line), `pages/explore/ResultCard.test.tsx` and
-`MetricsPage.test.tsx` (Explore), and the e2e spec `e2e/panels-categorical.spec.ts`
+`PromPage.run.test.tsx` (Explore), and the e2e spec `e2e/panels-categorical.spec.ts`
 ([Build and CI](../development/build-and-ci.md)).
 The builders `byVersion`, `many`, `threeKeys` and the `barchart-dupes` series are in
 `client/src/dev/categorySynth.ts`, shared with the gallery and re-exported by

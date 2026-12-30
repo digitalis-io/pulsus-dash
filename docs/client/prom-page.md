@@ -1,8 +1,61 @@
-# The PromQL page: reader and edits
+# The PromQL page
 
-What the lists beside a PromQL text are made of ([SRF-029](../../designs/product/04-surfaces.md#srf-029--building-a-query-without-its-language),
-[T09 §4.9](../../designs/technical/T09-query-editors.md#49-promql-without-its-language-the-text-is-the-only-query)). It is plain TypeScript in
-`client/src/editor/lang/promql/`, without React, the editor or any request. No page uses it yet.
+Metrics, labels, values and functions beside each other, and the PromQL text that they write ([SRF-029](../../designs/product/04-surfaces.md#srf-029--building-a-query-without-its-language),
+[T09 §4.9](../../designs/technical/T09-query-editors.md#49-promql-without-its-language-the-text-is-the-only-query)). The first part of this page is about the
+page itself, the second about the reader and the edits, plain TypeScript in `client/src/editor/lang/promql/` without React, the editor or any request.
+
+## The page
+
+| Module | What it does |
+|---|---|
+| `pages/explore/prom/PromPage.tsx` | The state owner: the address, the run (`useExploreRun`), the search over all lists, keys, what is said, Save |
+| `pages/explore/prom/PromLists.tsx` | What the four lists know: the text as it reads now, the label in hand, the reads |
+| `MetricsTray`, `LabelsTray`, `ValuesTray`, `FunctionsTray`, `AppliedSteps`, `MetricTiles`, `QueryLine`, `SaveMenu` | The parts, beside it |
+| `pages/explore/browse/` | The cards themselves: sizes, tabs of a phone, lists that draw only what is in sight, keys, hints. **They know no language**; the log page can use them |
+| `explore/prom/asked.ts`, `lists.ts`, `metrics.ts`, `names.ts`, `words.ts` | Pure: what a text asks for, what stands in which list and in which order, histograms as one row, finding names by words |
+| `explore/prom/reads.ts` | The reads and their keys, the gate's order, the pause while typing |
+| `explore/prom/facts.ts`, `usePress.ts` | What has been read, for the edits; a press |
+| `explore/query/` | Shared with the log page: draft, steps of Undo, the gate of four reads, `useTextQuery` |
+| `api/promBrowse.ts` | The client of the list routes (`docs/api/queries.md`). `api/stub/promSets.ts` has two made-up sources without a label in common: tenant `demo` a shop, any other a factory |
+
+**A press** (`usePress`) is an edit of the text as it stands, typed or run. The lists have usually read what the edit must know. What it misses, `factsFor` writes down;
+the page reads that and tries again. The next press takes the place of one that waits. A metric chosen first waits for nothing, since nothing depends on its labels yet.
+
+**When it runs.** A text whose selectors all have a metric runs by itself. One without a metric is in the text and the address, but the tiles of the metrics that fit show
+instead; *Run* runs it. A selector of everything (`{}`) is never sent.
+
+**`rate=off`** in the address is about a bare metric only: the × on *rate, set by the server*. Any other query drops it.
+
+### Reads
+
+| Read | When | Kept |
+|---|---|---|
+| `prom/start`, metrics and labels, each its own | on opening | 5 min |
+| `prom/lists`, names and labels | filters without a metric; names with one too | 5 min |
+| `prom/label-heads` | before a metric, for the rows in sight that have rested 120 ms, twelve labels a read, one read after the other | for the visit |
+| `prom/values` | a search in Values: in one label, or in all in steps | 5 min |
+| `prom/facets` | the metric, with the values of the label in hand; for each side of a query | 5 min |
+| `prom/joins` | how the values of two sides compare, for a query with two | 5 min |
+
+- **At most four at once** for the page (`ReadGate`): the query, then facets and pairs, then lists and values, then label names, then heads.
+- **A press reads at once.** Typing, in the query or a search, reads 300 ms after the last key, and only if the filters or the words are new.
+- **An auto-refresh reads the query only**: a key has the range as written, not its times. A hidden tab reads nothing.
+- A read that is refused because the tenant is busy is sent again by itself, up to three times (`whenFree`).
+- `422 too_broad` of `prom/lists` means filters that only leave something out and fit over 1,000 metrics. The page says so and shows all metrics; trying again wouldn't help.
+
+### Things to know
+
+- **`Facts.seriesUnder`** is `matched` of a facets read *without* the label's own filters: the server counts under all filters as they are sent. A press on a value therefore
+  asks for the value and leaves the label out, and one answer gives both numbers.
+- **Of a part of the series** (`complete: false`) no number is a fact. Presses on one metric go on; with two sides they are refused, `labelsUnknown`.
+- **Before a press on two sides** each row in sight is tried (`Browsing.dry`) with what has been read. What would be refused is dim, with the reason.
+- **The label in hand** is the one pressed last, else the first that the text asks about.
+- **A list keeps the focus on a thing** that moves to its top, and the keys work also when its row has been scrolled out of what is drawn.
+- **Hints** are one element for all rows (`Tip`), by `data-tip` and `data-tip-title`. With `data-tip-cut` it shows only when the words are cut.
+- **Colours** are the `query-*` tokens ([VL-030](../../designs/product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query)). The page gives them to the editor on its own host only (`--syn-*`).
+- **Not here yet:** other values for a step and its order, two metrics, a label from another metric, forms for patterns; small charts; several queries; adding to a board.
+
+## Reader and edits
 
 | Module | What it does |
 |---|---|
@@ -21,7 +74,7 @@ the editor can't load.
 
 **The text is the truth.** There is no other state: read the text again after each change.
 
-## Reading
+### Reading
 
 `readProm(text).root` is a tree of selectors, functions with a window, aggregations, calls, signs with two sides, numbers, and pieces written by hand. Each piece has
 `from` and `to`, and `outer` with the brackets round it. `steps` lists them from the inside out; of two sides first the left, then the right, then the sign. A shift
@@ -32,7 +85,7 @@ the editor can't load.
 - **`error`** is the first place that doesn't parse; `closing` the brackets that would close the text, if that is all that is missing.
 - **Shifts** belong to what stands directly before them, as in the database: `a / b offset 1d` shifts `b`. The grammar of the editor says otherwise.
 
-## Edits
+### Edits
 
 ```ts
 let q = editProm('', [{ do: 'metric', name: 'a_total' }], facts);
@@ -74,7 +127,7 @@ press: all or none.
 `said` lists what else happened, such as `filterWent`, `unitWent`, `bothSides` or `onlyIn` with its label and metric. A number beside the series (`1 - x`, `topk(5, x)`,
 `x or vector(0)`) is no side, so nothing is said of it.
 
-## Things to know
+### Things to know about edits
 
 - **An edit works on the whole query or on the piece it names.** A function goes round the whole; a filter goes to every side that has the value, or to the side chosen with `at`.
   `scalar(x)` is a side too. After every edit `checkSense` compares the query with the one before; a new kind of edit needs no check of its own for that.
@@ -101,5 +154,10 @@ press: all or none.
 | `unit:prom-read`, `unit:prom-edit`, `unit:prom-edit-product`, `unit:prom-functions`, `unit:prom-tasks` | `read.test.ts` (with 60 query shapes of real boards, all names made up), `edit.test.ts`, `functions.test.ts`, `tasks.test.ts` |
 | `prop:prom-read`, `prop:prom-edit` | `prom.property.test.ts`, over the made-up texts of `src/test/promTexts.ts`; `prom.meaning.test.ts` works out what each query gives before and after (`src/test/promMeaning.ts`), so that an edit that empties a formula, or makes it always the same, a value that doesn't come through, and a reason or a message that isn't true show |
 | `unit:prom-generic` | `generic.test.ts`: no label is known by name (T09-021) |
+| `unit:prom-lists`, `unit:prom-page-sync`, `unit:prom-page-hand` | `explore/prom/*.test.ts`, `PromPage.lists.test.tsx`: the orders, all 24 orders of four presses over both sources, what is said |
+| `unit:prom-typing-reads`, `unit:prom-reads`, `unit:prom-states` | `PromPage.reads.test.tsx`: the pause, four at once, a refresh, a hidden tab, what shows when a read fails, the keys |
+| `unit:prom-browse-api` | `api/http/promBrowse.test.ts` |
+| `e2e:prom-page`, `e2e:prom-page-keyboard`, `e2e:prom-page-phone`, `golden:prom-page` | `e2e/prom-page.spec.ts`, `e2e/golden-prom-page.spec.ts` |
+| `unit:query-token-contrast` | `styles/uiTokens.test.ts` |
 | `unit:prom-reader-chunk` | `readerChunk.test.ts`: the grammar and nothing of the editor |
 | `bench:prom-edit` | `reader.perf.test.ts`: 2 kB read and changed in 4 ms |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-29 |
+| **Version** | 1.19-rc · 2026-12-30 |
 | **Requirement area** | `VL` |
 | **Source draft** | plans/08-visual-language.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [T02](../technical/T02-vis-engine.md), [T08](../technical/T08-dom-component-kit.md) |
@@ -436,6 +436,17 @@ same colours. A list that scrolls by itself ([T26-065](../technical/T26-log-pane
 and under the pointer, its thumb is drawn only under the pointer or with the focus in it, and its last rows
 fade until it is scrolled to its end; no style sheet but the shared one styles a scroll bar.
 
+#### VL-030 — A colour for each kind of thing in a query
+**MUST** · M-UI1 · Engineer, SRE
+
+A metric, a label, a value and a function MUST each have one colour on the PromQL page: in its list, in what is chosen there and in
+the query's text (`query-metric`, `query-label`, `query-value`, `query-function`). The type of a metric MUST show as a shape in a colour of its own: a counter has the metric's, a gauge
+and a histogram `query-gauge` and `query-histogram`. A chosen row MUST be filled with the colour of its kind under `query-on`. Colour is never alone: lists have titles, chosen
+rows a mark, icons a name.
+
+*Acceptance:* In both themes each of the four colours reaches 4.5:1 as text on `surface-1`, `surface-2`, `code-surface` and the head of its list, and `query-on` 4.5:1 on
+each of the six; icons reach 3:1. With forced colours cards have a border and chosen rows the system's highlight.
+
 ## 8. Iconography and glyphs
 
 The icon set is single-weight line. The glyph language is fixed across the product:
@@ -600,6 +611,7 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | VL-027 | 3D restraint | MUST | M-UI3 |
 | VL-028 | 3D shares the 2D tokens | MUST | M-UI3 |
 | VL-029 | Quiet scroll bars | MUST | M-UI1 |
+| VL-030 | A colour for each kind of thing in a query | MUST | M-UI1 |
 
 ## 12. Resolved during formalisation
 
@@ -679,3 +691,4 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | 1.16-rc | 2026-12-28 | #888, owner decision 2026-12-28: VL-002 no two series of one chart look alike by accident while there are at most eight |
 | 1.17-rc | 2026-12-29 | #883: VL-017 below 480 px the sidebar is a sheet over the page, and the header has two lines |
 | 1.18-rc | 2026-12-29 | #883: VL-017 a board on a phone is one panel a row |
+| 1.19-rc | 2026-12-30 | New VL-030: metric, label, value and function each have one colour in the lists and the text of the PromQL page |
