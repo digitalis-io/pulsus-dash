@@ -4,7 +4,6 @@
   --tray-gap: calc(var(--space-2) - var(--border-hairline));
   --tray-head: calc(var(--space-10) + var(--space-0-5));
   --row-height: var(--size-control);
-  --row-radius: var(--radius);
   --tray-tall: clamp(calc(var(--space-10) * 7), 40dvh, calc(var(--space-10) * 11));
 
   position: relative;
@@ -34,7 +33,7 @@
 .handle::before,
 .handleFlat::before {
   position: absolute;
-  border-radius: var(--border-hairline);
+  border-radius: var(--radius-tag);
   background: transparent;
   content: '';
 }
@@ -76,7 +75,7 @@
   min-height: 0;
   overflow: hidden;
   isolation: isolate;
-  border-radius: calc(var(--radius-md) + var(--border-hairline));
+  border-radius: var(--radius-md);
   background: var(--surface-1);
   box-shadow: var(--elevation-card);
 }
@@ -235,7 +234,7 @@
   display: flex;
   align-items: center;
   height: var(--row-height);
-  border-radius: var(--row-radius);
+  border-radius: var(--radius);
 }
 
 .row:hover {
@@ -345,7 +344,7 @@
   left: calc(var(--space-8) - var(--space-0-5));
   width: calc((100% - var(--space-10)) * var(--bar));
   height: calc(var(--space-0-5) + var(--border-hairline));
-  border-radius: var(--border-hairline);
+  border-radius: var(--radius-tag);
   background: linear-gradient(90deg, transparent calc(-100% + var(--space-4)), var(--kind));
   opacity: 0.8;
   content: '';
@@ -622,27 +621,27 @@
 
 .type[data-type='counter'] {
   --type: var(--query-metric);
-  --shape: url('../../../icons/metric-counter.svg');
+  --shape: url('./metric-counter.svg');
 }
 
 .type[data-type='gauge'] {
   --type: var(--query-gauge);
-  --shape: url('../../../icons/metric-gauge.svg');
+  --shape: url('./metric-gauge.svg');
 }
 
 .type[data-type='histogram'] {
   --type: var(--query-histogram);
-  --shape: url('../../../icons/metric-histogram.svg');
+  --shape: url('./metric-histogram.svg');
 }
 
 .type[data-type='summary'] {
   --type: var(--query-gauge);
-  --shape: url('../../../icons/metric-summary.svg');
+  --shape: url('./metric-summary.svg');
 }
 
 .type[data-type='unknown'] {
   --type: var(--text-muted);
-  --shape: url('../../../icons/metric-unknown.svg');
+  --shape: url('./metric-unknown.svg');
 }
 
 .type::before,

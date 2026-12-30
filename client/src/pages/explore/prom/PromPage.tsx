@@ -90,7 +90,14 @@ import { QueryLine } from './QueryLine';
 import { SaveMenu } from './SaveMenu';
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
-const NO_FIT: PromFit = { metrics: [], n: 0, total: 0, isKnown: false, narrowed: false };
+const NO_FIT: PromFit = {
+  metrics: [],
+  n: 0,
+  total: 0,
+  isKnown: false,
+  empties: null,
+  narrowed: false,
+};
 
 export function PromPage(): JSX.Element {
   const api = useApi();
@@ -491,6 +498,7 @@ function PromView(): JSX.Element {
   }, [undo, redo, goBack]);
 
   const empty = q.trim() === '';
+  const isEmpty = !dirty && shown?.result.kind === 'series' && shown.result.series.length === 0;
   const said = notice === null ? null : notice.no !== null ? whyNot(notice.no) : null;
   const canRun =
     dirty || by === 'asked'
@@ -538,6 +546,9 @@ function PromView(): JSX.Element {
             {tq('undo')}
           </button>
         </p>
+      )}
+      {isEmpty && fit.empties !== null && (
+        <p role="status">{tq('result.empties', { ...fit.empties, n: count(fit.empties.n) })}</p>
       )}
       {press.waits && (
         <p role="status" className={cx(styles['later'])}>

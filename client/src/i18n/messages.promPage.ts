@@ -112,16 +112,14 @@ export const promPageMessages = {
   'metrics.dim.filter': 'has none of these filters',
   'metrics.dim.fn': '{type}, {fn} needs another',
   'metrics.none': 'No metric has “{words}” in its name.',
-  'metrics.none.filters': '{n} have it without the filters.',
   'metrics.none.all': 'No metric fits.',
-  'metrics.clear': 'Leave out the filters',
   'metrics.empty': 'There are no metrics yet. Send some to this source, and they show here.',
   'metrics.failed': 'The metrics couldn’t be read.',
   'metrics.types': 'Types couldn’t be read.',
   'metrics.names': 'The filters couldn’t be looked up, so all metrics show.',
   'metrics.broad':
     'The filters only leave things out, and too many metrics fit. Add one that says what you want.',
-  'metrics.cut': 'The first {n}. Type to find others.',
+  'metrics.cut': 'The first {n} metrics. Type to find others.',
 
   // Labels.
   labels: 'Labels',
@@ -171,7 +169,6 @@ export const promPageMessages = {
   'values.foreign': '{metric} doesn’t have {label}.',
   'values.with': 'Show the metrics that have it',
   'values.part': 'Only a part of the series was read: the numbers are “at least”.',
-  'values.remove': 'Take this condition out',
 
   // Functions.
   functions: 'Functions',
@@ -219,7 +216,7 @@ export const promPageMessages = {
   'column.max': 'Highest',
   'series.n': '{n} series',
   'series.one': '1 series',
-  'result.empties': 'No series has {what}. Take it out to see the others.',
+  'result.empties': 'The filter on {label} leaves nothing: {words}. Take it out to see {n} series.',
 
   // Said once after a press.
   'live.fit': '{n} of {all} metrics fit',

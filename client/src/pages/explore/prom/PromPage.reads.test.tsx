@@ -6,7 +6,15 @@ import type { PromBrowseApi } from '../../../api/promBrowse';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
 import { ApiError } from '../../../api/types';
 import { REST_MS } from '../../../explore/prom/reads';
-import { openExplore, runButton, setDraft, spyRange, S1, url } from '../../../test/exploreTestKit';
+import {
+  openExplore,
+  range,
+  runButton,
+  setDraft,
+  spyRange,
+  S1,
+  url,
+} from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import {
   card,
@@ -213,6 +221,33 @@ describe('unit:prom-states', () => {
     expect(card('value').querySelector('[data-key="service=gone"]')).toContainElement(
       card('value').querySelector('[aria-selected="true"]'),
     );
+  });
+
+  it('no line is left: the filter that does it is named', async () => {
+    const { api } = listApi();
+    spyRange(api, [range([])]);
+    await openProm('http_requests_in_flight{service="gone",job="shop"}', { api });
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    expect(
+      await screen.findByText(
+        /^The filter on service leaves nothing: gone\. Take it out to see \d+ series\.$/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('a source with more metrics than are read is asked by what is typed', async () => {
+    const { api, lists } = listApi({
+      startMetrics: async (t, s) => ({ ...(await stubPromBrowse.startMetrics(t, s)), cut: true }),
+      lists: () => Promise.resolve({ names: ['far_away_total'], cut: false }),
+    });
+    const p = await openProm(undefined, { api });
+    expect(card('metric')).toHaveTextContent('Type to find others.');
+    search('metric', 'far');
+    await press('metric', 'far_away_total, counter');
+    expect(lists.lists.mock.calls[0]?.[1].contains).toBe('far');
+    await waitText(p, 'rate(far_away_total[w])');
   });
 
   it('a part of the series: the numbers are at least so many', async () => {

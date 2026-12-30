@@ -102,30 +102,6 @@
   font-size: var(--font-size-xs);
 }
 
-.editorHost,
-.editorPlaceholder {
-  border: var(--border-hairline) solid var(--border-field);
-  border-radius: var(--radius);
-  background: var(--field);
-}
-
-.editorHost:focus-within {
-  outline: var(--size-focus-ring) solid var(--focus);
-  outline-offset: var(--size-focus-offset);
-}
-
-.editorPlaceholder {
-  display: flex;
-  align-items: center;
-  min-height: calc(var(--font-size-md) * var(--line-height-normal) + 2 * var(--space-2));
-  padding: 0 var(--space-2);
-  color: var(--text-muted);
-}
-
-.editorPlaceholder p {
-  margin: 0;
-}
-
 .statusRow {
   display: flex;
   align-items: center;

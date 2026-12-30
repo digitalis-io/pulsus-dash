@@ -5,11 +5,11 @@
 import { useMemo, useState, type JSX } from 'react';
 import { isApiError } from '../../../api/types';
 import type { StartPart } from '../../../api/promBrowse';
-import { metricsList, type MetricsList } from '../../../explore/prom/lists';
+import { metricsList, unlisted, type MetricsList } from '../../../explore/prom/lists';
 import { matchersOf } from '../../../explore/prom/asked';
 import type { Metric } from '../../../explore/prom/metrics';
 import { marked } from '../../../explore/prom/names';
-import { useNames } from '../../../explore/prom/reads';
+import { useNames, useRested } from '../../../explore/prom/reads';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
@@ -32,10 +32,18 @@ export function useMetricsList(b: Browsing, own: string) {
   const need = b.named.length === 0 ? b.need : null;
   const words = b.all === '' ? own : b.all;
   const { metrics, named } = b;
-  const list = useMemo(
-    () => metricsList({ metrics, words, named, under, need }),
-    [metrics, words, named, under, need],
-  );
+  // More than were read at the start: the source is asked by what is typed.
+  const typed = useRested(words.trim(), words.trim() === '');
+  const others = useNames(b.scope, 'names', matchers, b.isCut && typed !== '', typed);
+  const found = b.isCut && typed === words.trim() && typed !== '' ? others.data?.names : undefined;
+  const list = useMemo(() => {
+    const l = metricsList({ metrics, words, named, under, need });
+    const has = new Set([...l.chosen, ...l.good, ...l.rest].map((m) => m.name));
+    const more = (found ?? []).filter((n) => metrics.listed(n) === null && !has.has(n));
+    if (more.length === 0) return l;
+    const good = [...l.good, ...more.map((n) => unlisted(n, metrics))];
+    return { ...l, good, fit: l.fit + more.length };
+  }, [metrics, words, named, under, need, found]);
   return {
     list,
     words,
@@ -236,6 +244,8 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
     refused === null ? (
       start.missing.includes('types') ? (
         <Note text={tq('metrics.types')} onRetry={start.retry} />
+      ) : b.isCut && words === '' ? (
+        <Note text={tq('metrics.cut', { n: count(total) })} />
       ) : null
     ) : refused === 'broad' ? (
       <Note text={tq('metrics.broad')} />

@@ -44,6 +44,17 @@ function candidatesOf(m: Metrics): readonly Metric[] {
   return c;
 }
 
+/** A metric that the start doesn't have: of a text, or of a search in a source with very many. */
+export const unlisted = (name: string, metrics: Metrics): Metric => ({
+  name,
+  type: metrics.typeOf(name),
+  help: '',
+  unit: '',
+  series: null,
+  uses: 0,
+  parts: [],
+});
+
 export function metricsList(a: {
   readonly metrics: Metrics;
   readonly words: string;
@@ -60,16 +71,7 @@ export function metricsList(a: {
     (under?.has(m.name) ?? true) &&
     (need === null || m.type === 'unknown' || need.types.includes(m.type));
   const chosen = [...new Set(a.named.map(listed))].map(
-    (name): Metric =>
-      metrics.byName.get(name) ?? {
-        name,
-        type: metrics.typeOf(name),
-        help: '',
-        unit: '',
-        series: null,
-        uses: 0,
-        parts: [],
-      },
+    (name): Metric => metrics.byName.get(name) ?? unlisted(name, metrics),
   );
   const isChosen = new Set(chosen.map((m) => m.name));
   const isSearch = words.trim() !== '';

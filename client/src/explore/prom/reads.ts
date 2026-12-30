@@ -185,11 +185,16 @@ export function useNames(
   want: 'names' | 'labels',
   matchers: readonly PromMatcher[],
   enabled: boolean,
+  /** Only those with this text in them. */
+  contains = '',
 ) {
   const visible = useVisible();
-  const key = keyOf(s, 'names', want, canon(matchers));
+  const key = keyOf(s, 'names', want, canon(matchers), contains);
+  const more = contains === '' ? {} : { contains };
   return useQuery({
-    ...read(s, key, (p, signal) => p.lists(s.tenant, { matchers, want, ...whenOf(s) }, signal)),
+    ...read(s, key, (p, signal) =>
+      p.lists(s.tenant, { matchers, want, ...more, ...whenOf(s) }, signal),
+    ),
     enabled: enabled && visible,
     placeholderData: keepPreviousData,
   });

@@ -33,6 +33,7 @@ import {
   type PromScope,
 } from '../../../explore/prom/reads';
 import { metricsNow, type Press } from '../../../explore/prom/usePress';
+import { askedWords } from '../../../explore/prom/words';
 import { useDraftText } from '../../../explore/query/draft';
 import type { TextQuery } from '../../../explore/query/useTextQuery';
 import { count, tq } from '../../../i18n/messages.promPage';
@@ -78,6 +79,8 @@ export interface PromFit {
   readonly total: number;
   /** Whether `n` counts the filters too. */
   readonly isKnown: boolean;
+  /** The filter that leaves nothing of the metric's series; null: there are some, or nobody knows. */
+  readonly empties: { readonly label: string; readonly words: string; readonly n: number } | null;
   /** Something was chosen that they fit. */
   readonly narrowed: boolean;
 }
@@ -301,6 +304,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
     selectors,
     rested: restedOnes,
     metrics,
+    isCut: startData?.cut === true,
     named,
     all,
   };
@@ -327,6 +331,28 @@ export function PromLists(p: PromListsProps): JSX.Element {
   };
 
   const shown = useMetricsList(b, own.metric);
+  // Nothing is left of the metric's series: which filter is it?
+  const [only] = answers;
+  const suspects = useMemo(() => {
+    if (leader?.metric == null || only?.matched !== 0 || only.series === 0) return [];
+    const { metric } = leader;
+    return [...filtersOf([leader]).values()].slice(0, MOST_SIDES).map((f) => ({
+      f,
+      ask: { metric, matchers: matchers.filter((m) => m.label !== f.label) },
+    }));
+  }, [leader, only, matchers]);
+  const without = useFacets(
+    scope,
+    suspects.map((x) => x.ask),
+  );
+  const culprit = without.findIndex((w) => (w.data?.matched ?? 0) > 0);
+  const guilty = suspects[culprit]?.f;
+  const left = without[culprit]?.data?.matched ?? 0;
+  const empties = useMemo(
+    () =>
+      guilty === undefined ? null : { label: guilty.label, words: askedWords(guilty), n: left },
+    [guilty, left],
+  );
   const { list } = shown;
   const total = metrics.list.length;
   useEffect(() => {
@@ -335,9 +361,10 @@ export function PromLists(p: PromListsProps): JSX.Element {
       n: list.fit,
       total,
       isKnown: shown.isKnown,
+      empties,
       narrowed: shown.narrowed || shown.words !== '',
     });
-  }, [onFit, list, total, shown.narrowed, shown.isKnown, shown.words]);
+  }, [onFit, list, total, shown.narrowed, shown.isKnown, shown.words, empties]);
 
   // A bare counter is drawn as its rate by the server.
   const [bare] = reading.selectors;
