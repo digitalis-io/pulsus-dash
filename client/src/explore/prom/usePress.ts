@@ -176,53 +176,47 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
     [scope, stop],
   );
 
-  /** Makes the first press that waits; false when the line has ended meanwhile. */
+  /**
+   * Makes the press on the text as it is, or gives what must be read before. `asked`: what was read for it last; null: it is
+   * made with what is known.
+   */
   const make = useCallback(
-    async (mine: Line, job: Job): Promise<boolean> => {
-      let asked = '';
-      for (let round = 1; ; round++) {
-        const { scope: about, query: q, rate: isRated } = latest.current;
-        const r = reading(mine.on);
-        const edits = job.make(r, carryOf(trail.current, job.seen, mine.on));
-        if (edits === null) {
-          mine.no = 'gone';
-          return true;
-        }
-        const needs: FactNeed[] = [];
-        const facts = factsFor(r, about.facts, metricsNow(about), needs);
-        const done = editProm(mine.on, edits, facts, {
-          auto: autos.get(mine.on) ?? [],
-          // Another metric begins anew.
-          rate: isRated || edits.some((e) => e.do === 'metric'),
-        });
-        // An answer that leaves the same open will leave it so again.
-        const open = JSON.stringify(needs);
-        if (needs.length > 0 && open !== asked && round < ROUNDS && matters(edits, r, needs)) {
-          asked = open;
-          setWaits(true);
-          const read = await readNeeds(about, needs);
-          if (line.current !== mine) return false;
-          if (read) continue;
-        }
-        if (!done.ok) {
-          mine.no = done.reason;
-          if (done.reason === 'same' && mine.on !== q.now()) q.run(mine.on); // typed, and never run
-          return true;
-        }
-        const before = mine.on;
-        const { splices, text } = done;
-        remember(autos, text, done.auto);
-        mine.on = text;
-        mine.said = [...mine.said, ...done.said];
-        trail.current = [...trail.current, { before, after: text, splices }].slice(-MOST_CHANGES);
-        isWriting.current = true;
-        try {
-          if (q.change(text, { before, splices, stretches: stretchesOf(splices) })) mine.steps++;
-        } finally {
-          isWriting.current = false;
-        }
-        return true;
+    (mine: Line, job: Job, asked: string | null): readonly FactNeed[] | null => {
+      const { scope: about, query: q, rate: isRated } = latest.current;
+      const r = reading(mine.on);
+      const edits = job.make(r, carryOf(trail.current, job.seen, mine.on));
+      if (edits === null) {
+        mine.no = 'gone';
+        return null;
       }
+      const needs: FactNeed[] = [];
+      const facts = factsFor(r, about.facts, metricsNow(about), needs);
+      const done = editProm(mine.on, edits, facts, {
+        auto: autos.get(mine.on) ?? [],
+        // Another metric begins anew.
+        rate: isRated || edits.some((e) => e.do === 'metric'),
+      });
+      // An answer that leaves the same open will leave it so again.
+      const isNew = asked !== null && JSON.stringify(needs) !== asked;
+      if (needs.length > 0 && isNew && matters(edits, r, needs)) return needs;
+      if (!done.ok) {
+        mine.no = done.reason;
+        if (done.reason === 'same' && mine.on !== q.now()) q.run(mine.on); // typed, and never run
+        return null;
+      }
+      const before = mine.on;
+      const { splices, text } = done;
+      remember(autos, text, done.auto);
+      mine.on = text;
+      mine.said = [...mine.said, ...done.said];
+      trail.current = [...trail.current, { before, after: text, splices }].slice(-MOST_CHANGES);
+      isWriting.current = true;
+      try {
+        if (q.change(text, { before, splices, stretches: stretchesOf(splices) })) mine.steps++;
+      } finally {
+        isWriting.current = false;
+      }
+      return null;
     },
     [autos],
   );
@@ -230,7 +224,16 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
     async (mine: Line): Promise<void> => {
       for (let job = mine.waiting[0]; job !== undefined; job = mine.waiting[0]) {
         try {
-          if (!(await make(mine, job))) return;
+          let asked: string | null = '';
+          for (let round = 1; ; round++) {
+            const needs = make(mine, job, asked);
+            // What needs nothing is made at once, in the event of the press.
+            if (needs === null) break;
+            setWaits(true);
+            const read = await readNeeds(latest.current.scope, needs);
+            if (line.current !== mine) return;
+            asked = read && round < ROUNDS ? JSON.stringify(needs) : null;
+          }
         } catch (e) {
           // Those that wait have nothing to do with it.
           reportCaught(e, {});

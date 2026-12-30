@@ -398,8 +398,11 @@ export function boardSteps(s: Script) {
             // The histogram panel's query in Explore: the stub's buckets are its rows, drawn as a
             // heatmap by auto-vis (the other panels' rows are Explore's, L32).
             if (title === 'Request latency') {
-              await s.on('button "Kind of chart: Auto (Heatmap)"');
-              await press('Escape');
+              // The panel hands over its kind.
+              await s.menuItem('button "Kind of chart: Heatmap"', 0);
+              await expect(
+                page.getByRole('button', { name: 'Kind of chart: Auto (Heatmap)' }),
+              ).toBeVisible();
               for (const le of STUB_BUCKETS) {
                 const esc = le.replace(/[.+]/g, (c) => `\\${c}`);
                 await s.on(new RegExp(`^button "stub_bucket\\{le="${esc}"\\}"$`));
