@@ -3204,7 +3204,7 @@ components:
         clash: { type: [array, 'null'], items: { $ref: '#/components/schemas/PromJoinClash' } }   # labels that would be in brings, but that the source would refuse to bring, and why. null as brings
         left: { type: integer }                        # series on the left
         paired: { type: integer }                      # of them, those with a partner on the right
-        many: { type: string, enum: [none, left, right, both] }   # where several series have the same values of on, whether they pair or not: with both the source refuses the join
+        many: { type: string, enum: [none, left, right, both] }   # where several series have the same values of on, whether they pair or not. It is about the two metrics as they are: with both the source refuses to join them so, but a label of brings can still be lent, through max by (on, label) on the right
     PromJoinsResponse:
       type: object
       additionalProperties: false
