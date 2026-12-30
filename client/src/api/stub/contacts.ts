@@ -137,6 +137,7 @@ export class StubContacts {
         isFallback: p.isFallback,
         isHeartbeat: p.isHeartbeat,
         version: p.version,
+        etag: p.etag,
         updatedAt: p.updatedAt,
         integrations: p.integrations.map(({ uid, kind, disabled }) => ({ uid, kind, disabled })),
         routeCount: this.usedBy(p.uid).routes.length,

@@ -429,9 +429,9 @@ export const alertsMessages = {
   'alerts.err.rule.queries.lang.mixed': 'Use one query language for every query',
   'alerts.err.rule.resync.var.unbound': 'The panel’s query uses a variable this rule doesn’t bind',
   'alerts.err.rule.resync.interval.unbound':
-    'The panel has a new query whose data interval is a variable, and this rule has no value for it. Give that query a fixed data interval on the panel, such as 1m, then re-sync',
+    'The panel’s data interval of a query is a variable, and this rule has neither a value for it nor an interval of its own: it could miss the data. Give that query a fixed data interval on the panel, such as 1m, then re-sync',
   'alerts.err.rule.resync.var.every':
-    'This rule watches every value of a variable, and the panel now uses that variable in a way where the rule would watch the wrong series. Make the alert again from the panel: it then watches the values themselves',
+    'This rule watches All of a variable as it was when the rule was made, and the panel now uses that variable in a way where the rule would watch the wrong series. Make the alert again from the panel: it then watches what the panel shows',
   'alerts.err.rule.queries.text.empty': 'Write the query',
   'alerts.err.rule.queries.text.tooLong': 'Shorten the query to 16 KiB',
   'alerts.err.rule.queries.rate.invalid': 'Rate must be on or off',
@@ -700,6 +700,12 @@ export const alertsMessages = {
   'alerts.drift.interval': 'Data interval {interval}',
   // Of an expression whose inputs have a longer one after the re-sync.
   'alerts.drift.intervalRaised': 'Data interval becomes {interval}',
+  'alerts.drift.narrower':
+    'Query {refs}: with All of {variable} the panel can now show series that this rule doesn’t watch, since the rule keeps {pattern}. To watch the same, make the alert again from the panel',
+  'alerts.drift.differs':
+    'Query {refs} of this rule uses {variable}, which has changed on the board or is gone: the rule watches other series than the panel shows. To watch the same, make the alert again from the panel',
+  'alerts.drift.keepsInterval':
+    'Query {refs}: the panel’s data interval is {interval}, and the rule keeps its own, {own}. It can miss data that arrives less often. To change it, edit the rule',
   'alerts.drift.before': 'Before · v{n}',
   'alerts.drift.after': 'After · v{n}',
   'alerts.drift.confirm': 'Re-sync to v{n}',

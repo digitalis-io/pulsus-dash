@@ -10,11 +10,15 @@ import { varUses as promVarUses } from '../api/stub/plan';
 import { Tracker } from '../api/stub/vars';
 import type { QueryLang } from '../api/types';
 
+const varUses = (lang: QueryLang, text: string, name: string) =>
+  lang === 'logql'
+    ? logVarUses(text, name, new Tracker(true))
+    : promVarUses(text, name, new Tracker(false));
+
 /** Whether every use of variable `name` in `text` is the entire value of a `=~` matcher. */
-export function wideUse(lang: QueryLang, text: string, name: string): boolean {
-  const uses =
-    lang === 'logql'
-      ? logVarUses(text, name, new Tracker(true))
-      : promVarUses(text, name, new Tracker(false));
-  return uses.every((u) => u.whole && u.op === '=~');
-}
+export const wideUse = (lang: QueryLang, text: string, name: string): boolean =>
+  varUses(lang, text, name).every((u) => u.whole && u.op === '=~');
+
+/** The number of uses of variable `name` in `text`. */
+export const usesOf = (lang: QueryLang, text: string, name: string): number =>
+  varUses(lang, text, name).length;

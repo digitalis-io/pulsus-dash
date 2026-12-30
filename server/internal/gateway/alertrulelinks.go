@@ -111,8 +111,11 @@ func (a *ruleRoutes) linkDrift(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := linkDriftJSON{Link: toLinkStatusJSON(d.Status), BoardVersion: d.BoardVersion,
-		Source: linkSourceJSON{BoardVersion: d.SourceVersion, QueryHash: d.SourceHash}, RuleHash: d.RuleHash, PanelHash: d.PanelHash, ListedVars: d.ListedVars,
+		Source: linkSourceJSON{BoardVersion: d.SourceVersion, QueryHash: d.SourceHash}, RuleHash: d.RuleHash, PanelHash: d.PanelHash,
 		Refs: make([]linkDriftRefJSON, 0, len(d.Refs))}
+	for _, v := range d.BoardVars {
+		out.BoardVars = append(out.BoardVars, linkBoardVarJSON(v))
+	}
 	side := func(q *core.LinkQuery) *linkQueryJSON {
 		if q == nil {
 			return nil

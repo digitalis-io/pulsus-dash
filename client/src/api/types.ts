@@ -542,7 +542,7 @@ export type AlertRuleListItem = Omit<AlertRuleSummary, 'links'> &
   Partial<
     Pick<
       S['AlertRuleListItem'],
-      'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus' | 'ownerTeam' | 'managedBy'
+      'state' | 'counts' | 'lastEvalAt' | 'lastEvalStatus' | 'ownerTeam' | 'managedBy' | 'etag'
     >
   > & {
     /**

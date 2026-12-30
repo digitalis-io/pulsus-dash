@@ -57,7 +57,7 @@ func ReferenceFeedRow(v *View, r store.InstanceRecord, severity string) (json.Ra
 	if err != nil {
 		return nil, errRedaction
 	}
-	i := v.rd.instance(r, labels, severity, nil)
+	i := v.rd.instance(r, labels, instanceHead{severity: severity})
 	i.Instance = instanceID(v.rd.k, r.Rule, r.LabelsHash)
 	return refFeedRow(i)
 }

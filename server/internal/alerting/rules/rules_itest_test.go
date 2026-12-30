@@ -778,6 +778,10 @@ func TestRuleListState(t *testing.T) {
 				it := x.(map[string]any)
 				title := it["title"].(string)
 				want := strings.TrimPrefix(title, "state ")
+				// The mark that a write of the rule asks for (#883): the paused one's isn't its version.
+				if one := do(t, h, http.MethodGet, rulesPath+"/"+uids[want], nil, ""); it["etag"] == nil || it["etag"] != one.body["etag"] {
+					t.Errorf("%s: etag %v in the list, %v of the rule", title, it["etag"], one.body["etag"])
+				}
 				if it["state"] != want {
 					t.Errorf("%s: state %v, want %s", title, it["state"], want)
 				}

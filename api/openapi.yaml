@@ -1082,7 +1082,7 @@ paths:
       operationId: resyncAlertRuleLink
       summary: 'Copy a panel''s queries to the rule linked to it'
       tags: [alerting]
-      description: "Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate, planStepMs and scrapeMs kept; a ref the rule lacks is appended with the panel query's data interval as its scrapeMs, and the scrapeMs that an expression has is raised to the largest of its inputs'), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), a variable bound to every value of a label (varAll .+), whose All on the board is its listed values, that a query would then use otherwise than as the whole value of a =~ matcher (400 rule.resync.var.every at /queries/<i>/text), a data interval of an added query that is a variable the rule does not bind (400 rule.resync.interval.unbound at /queries/<i>/scrapeMs), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation."
+      description: "Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate and planStepMs kept; its scrapeMs raised to the panel query's data interval when its text is replaced and that is longer; a ref the rule lacks is appended with the panel's; and the scrapeMs that an expression has is raised to the largest of its inputs', of one that the link doesn't cover too when they get slower), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), a variable bound to an All (varAll, any pattern) that a query it brings (one with a new text, or newly named by an expression with one) would use otherwise than as the whole value of a =~ matcher, unless its All on the board is that pattern itself (400 rule.resync.var.every at /queries/<i>/text), a data interval that is a variable the rule does not bind, of a query it brings that has no scrapeMs of its own (400 rule.resync.interval.unbound at /queries/<i>/scrapeMs), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation."
       x-permission: alert.rule.write
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -3894,7 +3894,7 @@ components:
     AlertRuleLinkQuery:
       type: object
       additionalProperties: false
-      description: 'One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query''s own; on the panel''s side it is what a re-sync gives a ref that the rule lacks, and what it raises the rule''s own to on an expression with a slower input, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.'
+      description: 'One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query''s own; on the panel''s side it is what a re-sync gives a ref that the rule lacks, or raises the rule''s own to, absent when the rule''s query keeps what it has, at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.'
       required: [lang, text]
       properties:
         lang: { type: string }
@@ -3912,7 +3912,17 @@ components:
         source: { type: object, additionalProperties: false, required: [boardVersion, queryHash], properties: { boardVersion: { type: integer, format: int64 }, queryHash: { type: string } } }
         ruleHash: { type: string }
         panelHash: { type: string }
-        listedVars: { type: array, items: { type: string }, description: 'The live board''s variables whose All is their listed values (allMode, board spec v38; #888); absent: none. A re-sync is refused where a query would use one that the rule binds to every value of the label otherwise than as the whole value of a =~ matcher' }
+        boardVars:
+          type: array
+          description: 'The live board''s variables; absent: none. A re-sync is refused where a query it brings would use a variable that the rule binds to an All (varAll) otherwise than as the whole value of a =~ matcher, unless all is still that pattern, or typed is set and the rule''s pattern is neither .* nor .+'
+          items:
+            type: object
+            additionalProperties: false
+            required: [name]
+            properties:
+              name: { type: string }
+              all: { type: string, description: 'The pattern that its All sends: its own, else .*. Absent: All is the values it lists, or it has none' }
+              typed: { type: boolean, description: 'What people type is the pattern (a text variable)' }
         refs:
           type: array
           items:
@@ -3987,7 +3997,7 @@ components:
       type: object
       additionalProperties: false
       description: 'A rule of the list (#576 §4.6): its summary with its state, the non-normal instance counts per state and its last evaluation. The rule read and the mutation answers stay AlertRule.'
-      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links, paused, state, counts, ownerTeam]
+      required: [uid, title, kind, severity, version, updatedAt, updatedBy, links, paused, state, counts, ownerTeam, etag]
       properties:
         uid: { type: string }
         title: { type: string }
@@ -4004,6 +4014,7 @@ components:
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
         lastEvalStatus: { type: string, enum: [ok, error, noData] }
         managedBy: { type: string, description: 'The source that manages the rule (#672): git:<repo> or terraform; absent when none' }
+        etag: { type: string, description: 'The mark that a write of the rule takes as If-Match, as the rule''s own read answers it. It isn''t the version: a pause moves it too' }
     AlertRuleImportReport:
       type: object
       additionalProperties: false
@@ -4224,9 +4235,10 @@ components:
       type: object
       additionalProperties: false
       description: 'One alert instance (#576 part A). instance is an opaque id (32 hex) under the organisation''s instance key. Labels and annotations are redacted for display: masking hides values on screen, not what can be inferred.'
-      required: [rule, instance, isPlaceholder, state, since, flags, dataStatus, severity, labels, annotations]
+      required: [rule, ruleTitle, instance, isPlaceholder, state, since, flags, dataStatus, severity, labels, annotations]
       properties:
         rule: { type: string, description: The rule uid }
+        ruleTitle: { type: string, description: 'The rule''s title as it is now, redacted as the labels are' }
         instance: { type: string, pattern: '^[0-9a-f]{32}$' }
         isPlaceholder: { type: boolean, description: 'The rule-level instance of an error or no-series answer' }
         state: { $ref: '#/components/schemas/InstanceState' }
@@ -4249,7 +4261,7 @@ components:
     AlertFeedRow:
       type: object
       additionalProperties: false
-      description: 'A feed row (#640): AlertInstance without annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode).'
+      description: 'A feed row (#640): AlertInstance without ruleTitle, annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode).'
       required: [rule, instance, isPlaceholder, state, since, flags, dataStatus, severity, labels]
       properties:
         rule: { type: string }
@@ -6334,7 +6346,7 @@ components:
     ContactPointSummary:
       type: object
       additionalProperties: false
-      required: [uid, name, isDefault, isFallback, isHeartbeat, version, updatedAt, integrations]
+      required: [uid, name, isDefault, isFallback, isHeartbeat, version, etag, updatedAt, integrations]
       properties:
         uid: { type: string }
         name: { type: string }
@@ -6342,6 +6354,7 @@ components:
         isFallback: { type: boolean }
         isHeartbeat: { type: boolean }
         version: { type: integer, format: int64 }
+        etag: { type: string, description: 'The mark that a write of the contact point takes as If-Match, as its own read answers it' }
         updatedAt: { type: string, format: date-time }
         integrations: { type: array, items: { $ref: '#/components/schemas/IntegrationSummary' } }
         managedBy: { type: string, description: 'What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here' }

@@ -158,6 +158,7 @@ describe('contact point list (#763 §4.9)', () => {
       isFallback: false,
       isHeartbeat: false,
       version: 1,
+      etag: '1',
       updatedAt: '2026-12-01T10:00:00Z',
       integrations: [],
     };

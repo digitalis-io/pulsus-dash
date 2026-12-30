@@ -1197,8 +1197,8 @@ only says "Not in rule" or "Not on panel"; an equal ref is shown once, "Unchange
 show when they differ.
 
 The previews are of the exact spec the server would save: `resyncedSpec(head.spec, drift)` (each
-panel side's language and text over the rule's query of its ref, `rate`, `planStepMs` and `scrapeMs` kept,
-missing refs appended in ref order, the link's source moved to the drift's board version and panel
+panel side's language and text over the rule's query of its ref, `rate` and `planStepMs` kept, the data
+interval raised as the drift names it, missing refs appended in ref order, the link's source moved to the drift's board version and panel
 hash). It is checked by `checkRuleSpec` first: a field error (for example
 `rule.queries.lang.mixed` when the panel's query turned LogQL and another rule query is PromQL)
 shows above the cards, Confirm is disabled and the after preview is not asked. Otherwise each card
@@ -1222,11 +1222,14 @@ version ‹n›")`, closed. `reconfirm` shows the new pair under "The panel or t
 again."; `unlinked` shows its state. Refusals: managed "Managed from its source"; a 403 on
 `board.read` "You need read access to this board", on the rule "You need edit access to this
 rule"; `scope_denied` the editor's scope text; a 400 its first field's message
-(`rule.resync.var.unbound`: "The panel’s query uses a variable this rule doesn’t bind"). A new query whose data interval is a
-variable without a value in the rule (`unboundInterval`, ADR-0092) is said before, and Confirm is off; the diff shows the data interval of a rule's query
-and of a panel's query that the rule gets, and says when an expression's own is raised ("Data interval becomes 5m"). So is a
-variable bound to every value of a label that the queries would then use otherwise (`everyValueUnfit`,
-`rule.resync.var.every`), if its All on the board is its listed values (the drift's `listedVars`). Compare and Re-sync both say it. 503
+(`rule.resync.var.unbound`: "The panel’s query uses a variable this rule doesn’t bind"). What the server
+would refuse is said before, and Confirm is off (`resyncRefusals`, the server's `resyncedRule`): a query that it brings, without an interval of its own, whose data interval on the panel is a variable without a value in the
+rule (ADR-0092), a variable of the board that the rule doesn't bind, and a variable on an All, which the board no longer sends (the drift's `boardVars`), used otherwise than as the whole
+value of `=~` (`rule.resync.var.every`). What it brings (`broughtRefs`) has a new text, or is newly named by an expression with one. That is judged against the rule's queries, not by the drift's `same`: the drift has no
+rule side of a query that the rule has outside its part of the link. The diff shows the data interval of a rule's query
+and of a panel's query that the rule gets, and says when the rule's own is raised ("Data interval becomes 5m"), also of an expression that the link doesn't cover. Below the diff `resyncNotes` says
+what refuses nothing, for a link in sync too: with All the panel can show series that the rule doesn't watch; a query that stays uses a variable that has changed or gone; the panel's data interval
+of a query is longer than what the rule reads it with, or a variable without a value in the rule. Compare and Re-sync both say it. 503
 "Saved by a newer version. Try later."; anything else "Couldn’t re-sync." with **Try again**, which
 reads the pair again (the user confirms again). Esc or Cancel closes and sends nothing.
 

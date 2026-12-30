@@ -139,6 +139,13 @@ func TestResponsesRedacted(t *testing.T) {
 				if l, _ := it["labels"].(map[string]any); l["tier"] != "[redacted]" || l["job"] == nil {
 					t.Errorf("instance labels %v, want tier masked and job kept", l)
 				}
+				// The alert names its rule (#883), in the list, alone and in an ack's answer.
+				one := rulesRoute + "/" + uid + "/instances/" + fmt.Sprint(it["instance"])
+				for name, got := range map[string]map[string]any{"the list": it, "the alert": get(t, e.h, one).body, "the ack": post(t, e.h, one+"/ack", nil).body} {
+					if got["rule"] != uid || got["ruleTitle"] != "Checkout for [redacted-email]" {
+						t.Errorf("%s has rule %v titled %v, want %s and its title with the e-mail masked", name, got["rule"], got["ruleTitle"], uid)
+					}
+				}
 			}
 			if ref, _ := hist.body["rule"].(map[string]any); !strings.Contains(ref["title"].(string), "[redacted-email]") {
 				t.Errorf("rule title %v, want the e-mail masked", ref["title"])

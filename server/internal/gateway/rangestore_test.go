@@ -58,6 +58,9 @@ func TestRangeStepMs(t *testing.T) {
 	wantError(t, "off ladder", off, 400, "invalid", "/step_ms", "field.range")
 	long := postJSON(h, rangePath, `{"query":"up","from":0,"to":180000000,"width_px":1200,"step_ms":15000}`)
 	wantError(t, "too long", long, 400, "invalid", "/from", "range.too_long")
+	if !strings.Contains(long.Body.String(), "steps of 15 s") {
+		t.Errorf("too long: %s, want the step that was asked for", long.Body.String())
+	}
 	mac := postJSON(h, rangePath, `{"query":"vector($__range_ms)","from":1767225600000,"to":1767229200000,"width_px":1200,"step_ms":15000,"range_ms":86400000}`)
 	if mac.Code != 200 {
 		t.Fatalf("%d %s", mac.Code, mac.Body.String())

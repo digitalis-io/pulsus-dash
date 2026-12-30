@@ -290,11 +290,13 @@ func dataStatus(d string) string {
 	return d
 }
 
-// instance builds the API's instance from a row, its redacted labels and its rule's head fields
-// (severity and redacted annotations, read once per rule): the id under K, and the ack only when
+// instance builds the API's instance from a row, its redacted labels and its rule's head
+// (read once per rule): the id under K, and the ack only when
 // it is effective (#640 §4.2: set, of the current episode, while firing, nodata or error).
-func (rd *reader) instance(r store.InstanceRecord, labels map[string]string, severity string, ann map[string]string) core.AlertInstance {
-	return buildInstance(r, instanceID(rd.k, r.Rule, r.LabelsHash), labels, severity, ann)
+func (rd *reader) instance(r store.InstanceRecord, labels map[string]string, h instanceHead) core.AlertInstance {
+	out := buildInstance(r, instanceID(rd.k, r.Rule, r.LabelsHash), labels, h.severity, h.ann)
+	out.RuleTitle = h.title
+	return out
 }
 
 // buildInstance is instance with the id already made (pure: no key, #670).
@@ -369,10 +371,20 @@ func (s *Service) Instances(ctx context.Context, rc *core.RequestCtx, q core.Ins
 	return out, err
 }
 
-// instanceHead is a rule head as an instance page shows it: severity and redacted annotations.
+// instanceHead is a rule head as an instance shows it: severity, and title and annotations redacted.
 type instanceHead struct {
-	severity string
-	ann      map[string]string
+	severity, title string
+	ann             map[string]string
+}
+
+// head redacts a rule's head for its instances.
+func (rd *reader) head(severity, title string, annotations []byte) (instanceHead, error) {
+	ann, err := redactMap(rd.pol, annotations)
+	if err != nil {
+		return instanceHead{}, err
+	}
+	title, err = redactText(rd.pol, title)
+	return instanceHead{severity: severity, title: title, ann: ann}, err
 }
 
 // streamInstances builds an instance page as it scans (§4.1 step 4, review r1 #4, r3 R3-1, r4
@@ -436,11 +448,10 @@ func (rd *reader) streamInstances(ctx context.Context, rc *core.RequestCtx, chec
 			return instanceHead{}, err
 		}
 		d := rows[rule]
-		ann, err := redactMap(rd.pol, d.Annotations)
+		h, err := rd.head(d.Severity, d.Title, d.Annotations)
 		if err != nil {
 			return instanceHead{}, err
 		}
-		h := instanceHead{severity: d.Severity, ann: ann}
 		heads[rule] = h
 		return h, nil
 	}
@@ -502,7 +513,7 @@ func (rd *reader) streamInstances(ctx context.Context, rc *core.RequestCtx, chec
 				if err != nil {
 					return budget{}, nil, false, err
 				}
-				b, err := EncodeInstance(rd.instance(r, m.labels, hd.severity, hd.ann))
+				b, err := EncodeInstance(rd.instance(r, m.labels, hd))
 				if err != nil {
 					return budget{}, nil, false, err
 				}
@@ -550,11 +561,11 @@ func (s *Service) Instance(ctx context.Context, rc *core.RequestCtx, ruleUID, in
 		if err != nil {
 			return err
 		}
-		ann, err := redactMap(rd.pol, r.Annotations)
+		hd, err := rd.head(r.Severity, r.RuleTitle, r.Annotations)
 		if err != nil {
 			return err
 		}
-		out = rd.instance(r, labels, r.Severity, ann)
+		out = rd.instance(r, labels, hd)
 		out.Authz = ref
 		n, ok, err := rd.tx.LastNotification(ctx, rule, lh)
 		if err != nil || !ok {

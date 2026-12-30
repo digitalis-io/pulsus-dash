@@ -12,8 +12,7 @@ import {
   resyncedSpec,
   resyncLink,
   specPreviewDraft,
-  everyValueUnfit,
-  unboundInterval,
+  resyncRefusals,
   type LinkApi,
   type LinkPair,
 } from './resync';
@@ -117,54 +116,24 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
       resyncedSpec(spec, x).queries.map((q) => [q.ref, q.scrapeMs]);
     const five = withB({ dataInterval: '5m', scrapeMs: 300_000 });
     expect(scrapes(five)).toEqual([
-      ['A', 60_000],
+      ['A', 300_000],
       ['D', undefined],
       ['B', 300_000],
     ]);
     expect(specPreviewDraft(resyncedSpec(SPEC, five)).queries[2]?.scrapeMs).toBe(300_000);
-    expect(unboundInterval(SPEC, five)).toBe(false);
+    const keys = (spec: AlertRuleSpec, x: LinkDrift) =>
+      resyncRefusals(spec, resyncedSpec(spec, x), x).map((f) => f.messageKey);
+    expect(keys(SPEC, five)).toEqual([]);
     expect(resyncedSpec(SPEC, d).queries[2]).not.toHaveProperty('scrapeMs');
     const open = withB({ dataInterval: '$res' });
-    expect(unboundInterval(SPEC, open)).toBe(true);
+    expect(keys(SPEC, open)).toEqual(['rule.resync.interval.unbound']);
     // Bound, but to no duration: the panel has none either.
-    expect(unboundInterval({ ...SPEC, vars: { res: ['auto'] } }, open)).toBe(false);
-    // Only of what is added.
-    expect(unboundInterval(SPEC, { ...open, refs: open.refs.slice(0, 1) })).toBe(false);
+    expect(keys({ ...SPEC, vars: { res: ['auto'] } }, open)).toEqual([]);
+    // Only of what is added: a replaced one keeps its own.
+    expect(keys(SPEC, { ...open, refs: open.refs.slice(0, 1) })).toEqual([]);
   });
 
-  // #888 A3f: `.+` watches other series there than the panel's values.
-  it('every value of a variable, used otherwise than whole after it, is refused', () => {
-    const d = drift();
-    const all = (over: string): AlertRuleSpec => ({
-      ...SPEC,
-      vars: { pod: [] },
-      varAll: { pod: over },
-    });
-    const to = (text: string, lang = 'promql', listedVars = ['pod']): LinkDrift => ({
-      ...d,
-      listedVars,
-      refs: d.refs.map((r) => (r.ref === 'A' ? { ...r, panel: { lang, text } } : r)),
-    });
-    const refs = (spec: AlertRuleSpec, x: LinkDrift) => everyValueUnfit(resyncedSpec(spec, x), x);
-    expect(refs(all('.+'), to('x{pod=~"$pod"}'))).toEqual([]);
-    for (const text of ['x{pod!~"$pod"}', 'x{pod="$pod"}', 'x{pod=~"$pod:1"}'])
-      expect(refs(all('.+'), to(text))).toEqual([0]);
-    expect(refs(all('.+'), to('{a="1"} |~ "$pod"', 'logql'))).toEqual([0]);
-    // In an expression, and in a query that the re-sync leaves.
-    expect(refs(all('.+'), to('A / x{pod!~"$pod"}', 'expression'))).toEqual([0]);
-    const left = all('.+');
-    const queries = left.queries.map((q) => (q.ref === 'D' ? { ...q, text: 'x{pod!~"$pod"}' } : q));
-    expect(refs({ ...left, queries }, { ...d, listedVars: ['pod'] })).toEqual([1]);
-    // Where the board's All is the pattern `.+` itself, the panel sends it too.
-    for (const vars of [[], ['job']])
-      expect(refs(all('.+'), to('x{pod=~"$pod:.*"}', 'promql', vars))).toEqual([]);
-    expect(refs(all('.+'), { ...to('{a="1"} |~ "$pod"', 'logql', []) })).toEqual([]);
-    // A pattern of its own, and values, mean the same on the panel.
-    expect(refs(all('a.*'), to('x{pod!~"$pod"}'))).toEqual([]);
-    expect(refs({ ...SPEC, vars: { pod: ['a'] } }, to('x{pod!~"$pod"}'))).toEqual([]);
-  });
-
-  it('raises the interval of an expression as the drift names it, and no data query’s', () => {
+  it('raises an interval as the drift names it, and the expressions over it that are not linked', () => {
     const d = drift();
     const spec: AlertRuleSpec = {
       ...SPEC,
@@ -189,15 +158,22 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
       scrapeMs: 300_000,
     });
     expect(after(C())?.scrapeMs).toBe(60_000);
-    // A data query that the rule has keeps its own, whatever the panel's is.
-    const a = {
+    // A data query whose text is replaced (#883), and C over it, which this link doesn't have.
+    const a = (panel: object) => ({
       ...d,
-      refs: d.refs.map((r) => ({
-        ...r,
-        panel: { lang: 'promql', text: 'z', dataInterval: '5m', scrapeMs: 300_000 },
-      })),
-    };
-    expect(resyncedSpec(SPEC, a).queries[0]?.scrapeMs).toBe(60_000);
+      refs: d.refs.map((r) => ({ ...r, panel: { lang: 'promql', text: 'z', ...panel } })),
+    });
+    const all = (x: LinkDrift, s = spec) => resyncedSpec(s, x).queries.map((q) => q.scrapeMs);
+    expect(all(a({ dataInterval: '5m', scrapeMs: 300_000 }))).toEqual([
+      300_000,
+      undefined,
+      300_000,
+      300_000,
+    ]);
+    expect(all(a({ dataInterval: '1m' }))).toEqual([60_000, undefined, 60_000, undefined]);
+    // C was set lower than its input by hand: nothing it reads is slower now.
+    const low = spec.queries.map((q) => (q.ref === 'C' ? { ...q, scrapeMs: 30_000 } : q));
+    expect(all(a({}), { ...spec, queries: low })[2]).toBe(30_000);
   });
 
   it('keeps each query its own language in the preview draft', () => {

@@ -204,8 +204,15 @@ describe('a minimum step and data intervals (ADR-0092)', () => {
       ['B', 60_000, undefined],
       ['C', 60_000, 60_000],
     ]);
-    // The setting's variable is read now, not bound: no query names it.
+    // The minimum step's variable is read now, not bound: no query names it, and a rule has none.
     expect(s.vars).toBeUndefined();
+    // A data interval's is: a re-sync of a later change reads it (#883).
+    const queries = (RATIO.queries ?? []).map((q) =>
+      q.ref === 'A' ? { ...q, dataInterval: '$res' } : q,
+    );
+    const open = { ...source({ ...RATIO, queries }, 60_000), vars };
+    const bound = linkedSpec(draftFromPanel(base(), open, seed(1)), open);
+    expect([bound.vars, bound.queries[0]?.scrapeMs]).toEqual([{ res: ['1m'] }, 60_000]);
     // A panel without data intervals makes the rule of before: no key, so version 1 (ADR-0092).
     for (const q of draftFromPanel(base(), source(CPU, 60_000), seed(1)).queries)
       expect(q).not.toHaveProperty('scrapeMs');

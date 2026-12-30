@@ -755,7 +755,7 @@ func (q *Queries) LockAckSeq(ctx context.Context, orgID pgtype.UUID) ([]int64, e
 
 const lockInstanceForAck = `-- name: LockInstanceForAck :one
 
-SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
+SELECT r.uid, r.title, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
        i.acked_by, i.acked_at, i.episode, i.acked_episode, r.head_version, coalesce(v.spec->>'severity', '')::text AS severity,
        coalesce(v.spec->'annotations', '{}'::jsonb)::text AS annotations
@@ -774,6 +774,7 @@ type LockInstanceForAckParams struct {
 
 type LockInstanceForAckRow struct {
 	Uid           string
+	Title         string
 	RuleID        pgtype.UUID
 	LabelsHash    []byte
 	Labels        string
@@ -808,6 +809,7 @@ func (q *Queries) LockInstanceForAck(ctx context.Context, arg LockInstanceForAck
 	var i LockInstanceForAckRow
 	err := row.Scan(
 		&i.Uid,
+		&i.Title,
 		&i.RuleID,
 		&i.LabelsHash,
 		&i.Labels,

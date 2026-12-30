@@ -34,6 +34,7 @@ type HistoryRule struct {
 // annotations. Labels and Annotations are JSON objects.
 type InstanceRecord struct {
 	RuleUID                string
+	RuleTitle              string // of the reads of one instance
 	Rule                   uuid.UUID
 	LabelsHash             [8]byte
 	Labels                 []byte
@@ -234,7 +235,7 @@ func (t *OrgTx) RuleAnyByUID(ctx context.Context, uid string) (HistoryRule, erro
 }
 
 func instanceRecord(r dbgen.GetInstanceRow) InstanceRecord {
-	return InstanceRecord{RuleUID: r.Uid, Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Labels: []byte(r.Labels),
+	return InstanceRecord{RuleUID: r.Uid, RuleTitle: r.Title, Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Labels: []byte(r.Labels),
 		Placeholder: r.IsPlaceholder, State: r.State, StateSince: r.StateSince.Time.UTC(), ActiveAt: tsPtr(r.ActiveAt),
 		FiredAt: tsPtr(r.FiredAt), ResolvedAt: tsPtr(r.ResolvedAt), LastEvalAt: tsPtr(r.LastEvalAt), LastValue: f8Ptr(r.LastValue),
 		Flags: r.Flags, Data: r.Data, EntityID: uuidPtr(r.EntityID), AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt),
@@ -248,8 +249,9 @@ type InstanceScanRow struct {
 	Labels     []byte
 }
 
-// RuleDisplay is a rule head's severity and annotations (JSON), read once per rule.
+// RuleDisplay is a rule's title and its head's severity and annotations (JSON), read once per rule.
 type RuleDisplay struct {
+	Title       string
 	Severity    string
 	Annotations []byte
 	// Authz is the rule as the read's snapshot saw it: its head's owner team (#530).
@@ -317,7 +319,7 @@ func (t *OrgTx) InstancesByKeys(ctx context.Context, keys []core.InstanceKey) (m
 	return t.byKey(ctx, out)
 }
 
-// RuleDisplays reads the head severity and annotations of the given rules.
+// RuleDisplays reads the title, head severity and annotations of the given rules.
 func (t *OrgTx) RuleDisplays(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]RuleDisplay, error) {
 	pids := make([]pgtype.UUID, len(ids))
 	for i, id := range ids {
@@ -329,7 +331,7 @@ func (t *OrgTx) RuleDisplays(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 	}
 	out := make(map[uuid.UUID]RuleDisplay, len(rows))
 	for _, r := range rows {
-		out[uuid.UUID(r.ID.Bytes)] = RuleDisplay{Severity: r.Severity, Annotations: []byte(r.Annotations),
+		out[uuid.UUID(r.ID.Bytes)] = RuleDisplay{Title: r.Title, Severity: r.Severity, Annotations: []byte(r.Annotations),
 			Authz: core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam, Deleted: r.Deleted}}
 	}
 	return out, nil

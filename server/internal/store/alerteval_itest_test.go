@@ -138,6 +138,51 @@ func TestEvalBatchRLS(t *testing.T) {
 	}
 }
 
+// TestMarkAfterAWait: a mark that waited for a write of its rule sees what that wrote (#682, #883): after a
+// restore, which moves the epoch, it stays where it was; after any other write it moves.
+func TestMarkAfterAWait(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			a := newOrg(t, db, "org-a")
+			d := openApp(t, db)
+			for i, tc := range []struct {
+				uid, set string
+				stale    int
+			}{{"saved", "etag = etag + 1", 0}, {"restored", "eval_epoch = eval_epoch + 1", 1}} {
+				rule := insertRule(t, db, a, tc.uid)
+				commit := storetest.InTx(t, db.SuperURL, "UPDATE alert_rules SET "+tc.set+" WHERE id = $1", rule)
+				type out struct {
+					stale []uuid.UUID
+					err   error
+				}
+				done := make(chan out, 1)
+				go func() {
+					var o out
+					o.err = d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) (err error) {
+						_, _, o.stale, err = tx.WriteEvalBatch(ctx, evalBatch(rule, time.Now().UTC().Truncate(time.Millisecond)))
+						return err
+					})
+					done <- o
+				}()
+				for storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") == 0 {
+					if t.Context().Err() != nil || len(done) > 0 {
+						t.Fatalf("%s: the mark never waited", tc.uid)
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+				commit()
+				if o := <-done; o.err != nil || len(o.stale) != tc.stale {
+					t.Errorf("%s: stale %v (%v), want %d", tc.uid, o.stale, o.err, tc.stale)
+				}
+				if n := countIn(t, d, a, "alert_instances"); n != 1 {
+					t.Errorf("after rule %d (%s): %d instances, want only the saved rule's", i, tc.uid, n)
+				}
+			}
+		})
+	}
+}
+
 // TestAckColumnsKept: a leader upsert never writes the API's ack columns (T16 §4.3).
 func TestAckColumnsKept(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {

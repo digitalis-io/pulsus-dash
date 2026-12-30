@@ -636,7 +636,7 @@ func (s *Service) LinkDrift(ctx context.Context, rc *core.RequestCtx, uid, board
 			h := "sha256:" + hex.EncodeToString(ev.res.PanelHash)
 			out.PanelHash = &h
 		}
-		out.ListedVars = ev.board.ListedVariables()
+		out.BoardVars = ev.board.Variables()
 		out.Refs, err = driftRefs(r, ev.board, l)
 		return err
 	})
@@ -678,12 +678,11 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 			}
 			d.Rule = lq
 		} else {
-			lq.DataInterval, lq.ScrapeMs, _ = panelInterval(panel, q.Ref, r)
-			// An expression has none on a panel: it is named when a re-sync raises the rule's.
-			if i := slices.IndexFunc(r.Queries, func(x rulespec.Query) bool { return x.Ref == q.Ref }); i >= 0 && q.Lang == langExpression {
-				if ms := after[i].ScrapeMs; ms != nil && (r.Queries[i].ScrapeMs == nil || *ms != *r.Queries[i].ScrapeMs) {
-					lq.ScrapeMs = ms
-				}
+			lq.DataInterval, _, _ = panelInterval(panel, q.Ref, r)
+			// Named when a re-sync gives the rule's query another than its own.
+			i := slices.IndexFunc(after, func(x rulespec.Query) bool { return x.Ref == q.Ref })
+			if ms := after[i].ScrapeMs; ms != nil && (i >= len(r.Queries) || r.Queries[i].ScrapeMs == nil || *ms != *r.Queries[i].ScrapeMs) {
+				lq.ScrapeMs = ms
 			}
 			d.Panel = lq
 		}
@@ -709,13 +708,15 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 // with board.read only; then the link on the head (else core.ErrNotFound), the link locks and its
 // evaluation: unlinked is core.ErrLinkUnlinked, a board of a newer spec spec.ErrSchemaTooNew, in
 // sync unchanged (Changed false, nothing written). Else each query of the panel's closure of the
-// link's refs replaces the language and text of the rule's query with its ref (its rate,
-// planStepMs and scrapeMs kept; a ref the rule lacks is appended with the panel query's data interval as
-// its scrapeMs, ADR-0092, and an expression's own scrapeMs is raised to the largest of its inputs') and the link's source becomes the head
+// link's refs replaces the language and text of the rule's query with its ref (its rate
+// and planStepMs kept; its scrapeMs, ADR-0092, raised to the panel query's data interval if the text is
+// new and that is longer; a ref the rule lacks is appended with the panel's; an expression's own scrapeMs
+// is raised to the largest of its inputs') and the link's source becomes the head
 // version and panel hash; vars, varAll, fanOut and filters are kept. A board variable the rule
-// does not bind used in a changed query is refused (rule.resync.var.unbound), and so is
-// one that is an appended query's data interval (rule.resync.interval.unbound), and a query that uses a variable bound to every value of a
-// label, whose All on the board is its listed values, where that watches other series (rule.resync.var.every); then the rule
+// does not bind used in a changed query is refused (rule.resync.var.unbound), and so is one that is the
+// data interval of such a query without one of its own (rule.resync.interval.unbound), and a
+// changed query, or one that a changed expression newly names, that uses a variable bound to an All where that watches other series than the panel shows
+// (misusesAll; rule.resync.var.every); then the rule
 // passes the spec's validation and the data scope (T16-036). Audit alert_rule.resync and a
 // notification at commit, so the evaluator re-plans (T16-031). With expect (#674 §3.1), a drifted
 // link whose board head version or panel hash is not expect's is core.ErrLinkPanelChanged under
@@ -782,61 +783,122 @@ func raisedInterval(qs []rulespec.Query, q rulespec.Query) *int64 {
 	if q.Lang != langExpression || q.ScrapeMs == nil {
 		return nil
 	}
-	inputs := q
-	inputs.ScrapeMs = nil
-	if ms := rulespec.DataInterval(qs, inputs); ms > *q.ScrapeMs {
+	if ms := inputsInterval(qs, q); ms > *q.ScrapeMs {
 		return &ms
 	}
 	return nil
 }
 
+// inputsInterval is the largest data interval of the inputs that the expression q has among qs.
+func inputsInterval(qs []rulespec.Query, q rulespec.Query) int64 {
+	q.ScrapeMs = nil
+	return rulespec.DataInterval(qs, q)
+}
+
 // resyncedQueries are the queries of old with those of closure, panel p's, copied in: the text and language
-// of the refs it has, the rest appended, and an expression's own data interval raised to its inputs'. changed
-// are the indices whose text is new, unbound the added ones whose data interval is a variable that old
-// doesn't bind.
-func resyncedQueries(old rulespec.Rule, p spec.Panel, closure []alertlinks.Query) (qs []rulespec.Query, changed, unbound []int) {
+// of the refs it has, the rest appended. A query whose text is new has the panel's data interval, unless its
+// own is longer: else slower data would be rated over too short a window, and the rule would stay silent.
+// An expression's own is raised to its inputs', outside closure too if they got slower. brought are the
+// indices whose text is new, and those that an expression with a new text names, itself or through others,
+// and did not before: the rule starts to depend on them. What an expression now reads faster than before
+// (readFaster) takes the panel's interval too. unbound are those of both without a data interval of their
+// own where the panel's is a variable that old doesn't bind; one with its own keeps it, which Compare says.
+func resyncedQueries(old rulespec.Rule, p spec.Panel, closure []alertlinks.Query) (qs []rulespec.Query, brought, unbound []int) {
 	qs = slices.Clone(old.Queries)
 	at := func(ref string) int {
 		return slices.IndexFunc(qs, func(q rulespec.Query) bool { return q.Ref == ref })
 	}
 	for _, q := range closure {
 		i := at(q.Ref)
-		switch {
-		case i < 0:
-			_, ms, open := panelInterval(p, q.Ref, old)
-			if open {
-				unbound = append(unbound, len(qs))
+		if i < 0 {
+			i = len(qs)
+			qs = append(qs, rulespec.Query{Ref: q.Ref})
+		} else if qs[i].Lang == q.Lang && qs[i].Text == q.Text {
+			continue
+		}
+		qs[i].Lang, qs[i].Text = q.Lang, q.Text
+		brought = append(brought, i)
+	}
+	for _, i := range slices.Clone(brought) {
+		before := namedBy(old.Queries, qs[i].Ref)
+		for _, ref := range namedBy(qs, qs[i].Ref) {
+			if j := at(ref); j >= 0 && !slices.Contains(before, ref) && !slices.Contains(brought, j) {
+				brought = append(brought, j)
 			}
-			changed = append(changed, len(qs))
-			qs = append(qs, rulespec.Query{Ref: q.Ref, Lang: q.Lang, Text: q.Text, ScrapeMs: ms})
-		case qs[i].Lang != q.Lang || qs[i].Text != q.Text:
-			qs[i].Lang, qs[i].Text = q.Lang, q.Text
-			changed = append(changed, i)
 		}
 	}
-	for _, q := range closure {
-		if ms := raisedInterval(qs, qs[at(q.Ref)]); ms != nil {
-			qs[at(q.Ref)].ScrapeMs = ms
+	slices.Sort(brought)
+	lift := func(is []int) {
+		for _, i := range is {
+			if _, ms, _ := panelInterval(p, qs[i].Ref, old); ms != nil && (qs[i].ScrapeMs == nil || *ms > *qs[i].ScrapeMs) {
+				qs[i].ScrapeMs = ms
+			}
 		}
 	}
-	slices.Sort(changed)
-	return qs, changed, unbound
+	lift(brought)
+	lift(readFaster(old.Queries, qs))
+	for range qs { // an expression may be over another, though a save refuses that
+		for i, q := range qs {
+			linked := slices.ContainsFunc(closure, func(c alertlinks.Query) bool { return c.Ref == q.Ref })
+			if ms := raisedInterval(qs, q); ms != nil && (linked || *ms > inputsInterval(old.Queries, q)) {
+				qs[i].ScrapeMs = ms
+			}
+		}
+	}
+	for _, i := range append(readFaster(old.Queries, qs), brought...) {
+		if _, _, open := panelInterval(p, qs[i].Ref, old); open && qs[i].ScrapeMs == nil && !slices.Contains(unbound, i) {
+			unbound = append(unbound, i)
+		}
+	}
+	slices.Sort(unbound)
+	return qs, brought, unbound
 }
 
-// everyValue is a rule's All of every value of a label (ALR-098), as the client stores a listed All.
-const everyValue = ".+"
+// readFaster are the indices of the queries that an expression of qs reads with a shorter data interval than
+// before, since it lost the input whose interval was the longest: they may have relied on that one.
+func readFaster(before, qs []rulespec.Query) (out []int) {
+	for _, x := range qs {
+		i := slices.IndexFunc(before, func(q rulespec.Query) bool { return q.Ref == x.Ref })
+		if x.Lang != langExpression || i < 0 || rulespec.DataInterval(qs, x) >= rulespec.DataInterval(before, before[i]) {
+			continue
+		}
+		for _, ref := range namedBy(qs, x.Ref) {
+			if j := slices.IndexFunc(qs, func(q rulespec.Query) bool { return q.Ref == ref }); j >= 0 && !slices.Contains(out, j) {
+				out = append(out, j)
+			}
+		}
+	}
+	return out
+}
 
-// misusesEvery reports whether q of r uses a variable that r binds to every value of a label where that
-// watches other series than the panel shows: not as the whole value of a =~ matcher. listed are the board's
-// variables whose All is their listed values: where All is the pattern itself, panel and rule send the same.
-// An expression's own text counts, in the language of the rule's data. The fan-out's variable has a rule of
-// its own (T16-034).
-func misusesEvery(r rulespec.Rule, q rulespec.Query, listed []string) bool {
+// namedBy are the refs that the expression ref of qs names, itself or through other expressions; none for a
+// data query or a ref that qs lacks.
+func namedBy(qs []rulespec.Query, ref string) (out []string) {
+	for todo := []string{ref}; len(todo) > 0; todo = todo[1:] {
+		i := slices.IndexFunc(qs, func(q rulespec.Query) bool { return q.Ref == todo[0] })
+		if i < 0 || qs[i].Lang != langExpression {
+			continue
+		}
+		for _, r := range alertlinks.ReferencedRefs(qs[i].Text) {
+			if !slices.Contains(out, r) {
+				out, todo = append(out, r), append(todo, r)
+			}
+		}
+	}
+	return out
+}
+
+// misusesAll reports whether q, on which r depends anew after a re-sync, uses a variable that r binds to an All where
+// that watches other series than the panel of b shows: not as the whole value of a =~ matcher, there it is
+// only more or fewer of them. Where the board still sends that pattern, panel and rule send the same. An
+// expression's own text counts, in the language of the rule's data. The fan-out's variable has a rule of its
+// own (T16-034).
+func misusesAll(r rulespec.Rule, q rulespec.Query, b linkstate.Board) bool {
 	if q.Lang == langExpression {
 		q.Lang = firstDataLang(ruleQueries(r))
 	}
-	for _, name := range listed {
-		if r.VarAll[name] != everyValue || (r.FanOut != nil && r.FanOut.Variable == name) {
+	for name, pattern := range r.VarAll {
+		if b.Sends(name, pattern) || (r.FanOut != nil && r.FanOut.Variable == name) {
 			continue
 		}
 		if slices.ContainsFunc(rulespec.VarUses(q, name), func(u vars.Use) bool { return !u.EveryValue() }) {
@@ -846,44 +908,54 @@ func misusesEvery(r rulespec.Rule, q rulespec.Query, listed []string) bool {
 	return false
 }
 
-// resynced is old with its link at re-synced from the evaluated board (ResyncLink's steps 2 to 4).
-func (s *Service) resynced(ctx context.Context, rc *core.RequestCtx, old rulespec.Rule, at int, ev evaluated) (rulespec.Rule, error) {
+// resyncedRule is old with its link at re-synced from the evaluated board (ResyncLink's steps 2 to 3c), and
+// what refuses it, in the order that the answer has. The client's resyncedSpec and resyncRefusals do the
+// same: wire/fixtures/json/alert-resync.json holds both to it.
+func resyncedRule(old rulespec.Rule, at int, ev evaluated) (next rulespec.Rule, refused []rulespec.FieldError, err error) {
 	l := old.Links[at]
 	p, ok := ev.board.Panel(l.Panel)
 	if !ok {
-		return rulespec.Rule{}, core.ErrLinkUnlinked
+		return rulespec.Rule{}, nil, core.ErrLinkUnlinked
 	}
 	closure, err := alertlinks.Closure(alertlinks.PanelQueries(p), l.Refs)
 	if err != nil {
-		return rulespec.Rule{}, core.ErrLinkUnlinked
+		return rulespec.Rule{}, nil, core.ErrLinkUnlinked
 	}
-	next := old
+	next = old
 	next.Links = slices.Clone(old.Links)
-	var changed, open []int
-	next.Queries, changed, open = resyncedQueries(old, p, closure)
-	var unbound []rulespec.FieldError
-	for _, i := range open {
-		unbound = append(unbound, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/scrapeMs", MessageKey: "rule.resync.interval.unbound"})
-	}
 	next.Links[at].Source = rulespec.LinkSource{BoardVersion: ev.lb.Version, QueryHash: "sha256:" + hex.EncodeToString(ev.res.PanelHash)}
-	for _, i := range changed {
-		for _, name := range ev.board.Variables() {
-			if _, bound := next.Vars[name]; bound {
-				continue
-			}
-			if len(rulespec.VarUses(next.Queries[i], name)) > 0 {
-				unbound = append(unbound, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/text", MessageKey: "rule.resync.var.unbound"})
-				break
-			}
+	var brought, open []int
+	next.Queries, brought, open = resyncedQueries(old, p, closure)
+	refuse := func(i int, member, key string) {
+		refused = append(refused, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/" + member, MessageKey: key})
+	}
+	for _, i := range open {
+		refuse(i, "scrapeMs", "rule.resync.interval.unbound")
+	}
+	for _, i := range brought {
+		if slices.ContainsFunc(ev.board.Variables(), func(v core.LinkBoardVar) bool {
+			_, bound := next.Vars[v.Name]
+			return !bound && len(rulespec.VarUses(next.Queries[i], v.Name)) > 0
+		}) {
+			refuse(i, "text", "rule.resync.var.unbound")
 		}
 	}
-	for i, q := range next.Queries {
-		if misusesEvery(next, q, ev.board.ListedVariables()) {
-			unbound = append(unbound, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/text", MessageKey: "rule.resync.var.every"})
+	for _, i := range brought {
+		if misusesAll(next, next.Queries[i], ev.board) {
+			refuse(i, "text", "rule.resync.var.every")
 		}
 	}
-	if len(unbound) > 0 {
-		return rulespec.Rule{}, &rulespec.ValidationError{Fields: unbound}
+	return next, refused, nil
+}
+
+// resynced is resyncedRule's rule, checked as a save is (ResyncLink's steps 3 and 4).
+func (s *Service) resynced(ctx context.Context, rc *core.RequestCtx, old rulespec.Rule, at int, ev evaluated) (rulespec.Rule, error) {
+	next, refused, err := resyncedRule(old, at, ev)
+	if err != nil {
+		return rulespec.Rule{}, err
+	}
+	if len(refused) > 0 {
+		return rulespec.Rule{}, &rulespec.ValidationError{Fields: refused}
 	}
 	canon, err := rulespec.Canonical(next)
 	if err != nil {

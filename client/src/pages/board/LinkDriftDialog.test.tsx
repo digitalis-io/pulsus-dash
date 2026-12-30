@@ -46,7 +46,7 @@ const boardSpec = (
   const [only] = queries;
   const q =
     queries.length === 1 && only !== undefined
-      ? { query: { lang: only.lang, text: only.text } }
+      ? { query: Object.fromEntries(Object.entries(only).filter(([k]) => k !== 'ref')) }
       : { queries };
   return {
     title,
@@ -270,6 +270,33 @@ describe('a data interval of an added query (ADR-0092)', () => {
     });
   });
 
+  it('a replaced query says that its interval is raised, and so does an expression over it (#883)', async () => {
+    const own = { ...E, scrapeMs: 60_000 };
+    const f = await fixture({
+      rule: [{ ...A5, scrapeMs: 60_000 }, own],
+      panel: [A5],
+      refs: ['A'],
+      next: [{ ...A1, dataInterval: '5m' } as RuleQuery],
+    });
+    const r = await renderDialog(f);
+    await waitFor(() => {
+      const row = r.dialog.querySelector('[data-ref="A"]');
+      expect(row).toHaveTextContent('Data interval 1m');
+      expect(row).toHaveTextContent('Data interval becomes 5m');
+    });
+    // C is no part of the link.
+    expect(r.dialog.querySelector('[data-ref="C"][data-same]')).toHaveTextContent(
+      'Data interval becomes 5m',
+    );
+    await r.user.click(within(r.dialog).getByRole('button', { name: 'Re-sync…' }));
+    await r.user.click(confirmOf(r.dialog));
+    await waitFor(() => {
+      expect(r.onClose).toHaveBeenCalled();
+    });
+    const saved = await f.api.getAlertRule(f.uid);
+    expect(saved.spec.queries.map((q) => q.scrapeMs)).toEqual([300_000, 300_000]);
+  });
+
   it.each([
     ['listed values: said in Compare, no Confirm', { allMode: 'listed' as const }, true],
     ['the pattern .+: nothing to say', { allValue: '.+' }, false],
@@ -296,18 +323,82 @@ describe('a data interval of an added query (ADR-0092)', () => {
     });
     const r = await renderDialog(f);
     const resync = await within(r.dialog).findByRole('button', { name: 'Re-sync…' });
-    const said = within(r.dialog).queryByText(
-      /watches every value of a variable.*Make the alert again/,
-    );
+    const said = within(r.dialog).queryByText(/watches All of a variable.*Make the alert again/);
     expect(said !== null).toBe(refused);
     await r.user.click(resync);
     expect((confirmOf(r.dialog) as HTMLButtonElement).disabled).toBe(refused);
   });
 
+  // The rule has B, but not in its part of the link: the drift has no rule side of it.
+  it('a query that the rule has already, with an interval of its own, refuses nothing (#883)', async () => {
+    const f = await fixture({
+      rule: [A5, { ...B, scrapeMs: 60_000 }, E],
+      panel: [A5, E],
+      refs: ['C'],
+      next: next('$res'),
+    });
+    const r = await renderDialog(f, { view: 'resync' });
+    await waitFor(() => {
+      expect(r.dialog.querySelector('[data-ref="B"][data-same]')).toHaveTextContent('Unchanged');
+    });
+    expect(confirmOf(r.dialog)).toBeEnabled();
+    await r.user.click(confirmOf(r.dialog));
+    await waitFor(() => {
+      expect(r.onClose).toHaveBeenCalled();
+    });
+  });
+
+  it('a replaced query whose interval the rule does not know keeps its own, and says so (#883)', async () => {
+    const f = await fixture({
+      rule: [{ ...A5, scrapeMs: 60_000 }],
+      panel: [A5],
+      refs: ['A'],
+      next: [{ ...A1, dataInterval: '$res' } as RuleQuery],
+    });
+    const r = await renderDialog(f, { view: 'resync' });
+    expect(
+      await within(r.dialog).findByText(
+        /data interval is \$res.*keeps its own, 1m\. It can miss data/,
+      ),
+    ).toBeInTheDocument();
+    expect(confirmOf(r.dialog)).toBeEnabled();
+  });
+
+  it.each([
+    ['drifted', 'x{pod=~"$pod",a="1"}'],
+    ['in sync', 'x{pod=~"$pod"}'],
+  ])('says that the rule is narrower than the panel, %s (#883)', async (_, text) => {
+    const q = (t: string): RuleQuery => ({ ref: 'A', lang: 'promql', text: t });
+    const f = await fixture({
+      rule: [q('x{pod=~"$pod"}')],
+      panel: [q('x{pod=~"$pod"}')],
+      refs: ['A'],
+      next: [q(text)],
+      vars: { vars: { pod: [] }, varAll: { pod: '.+' } },
+      variables: [
+        {
+          name: 'pod',
+          label: 'Pod',
+          kind: 'custom',
+          values: ['a'],
+          multi: true,
+          includeAll: true,
+          sort: 'none',
+        },
+      ],
+    });
+    const r = await renderDialog(f);
+    expect(await within(r.dialog).findByRole('note')).toHaveTextContent(
+      'Query A: with All of $pod the panel can now show series that this rule doesn’t watch, since the rule keeps .+',
+    );
+  });
+
   it('a variable that the rule has no value for: says what to do, and no Confirm', async () => {
     const f = await fixture({ rule: [A5, E], panel: [A5, E], refs: ['C'], next: next('$res') });
     const r = await renderDialog(f, { view: 'resync' });
-    expect(await within(r.dialog).findByText(/data interval is a variable/)).toBeInTheDocument();
+    expect(
+      await within(r.dialog).findByText(/neither a value for it nor an interval/),
+    ).toBeInTheDocument();
     expect(confirmOf(r.dialog)).toBeDisabled();
   });
 });

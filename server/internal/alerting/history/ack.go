@@ -247,11 +247,11 @@ func (rd *reader) answer(ctx context.Context, r store.InstanceRecord) (core.Aler
 	if err != nil {
 		return core.AlertInstance{}, err
 	}
-	ann, err := redactMap(rd.pol, r.Annotations)
+	hd, err := rd.head(r.Severity, r.RuleTitle, r.Annotations)
 	if err != nil {
 		return core.AlertInstance{}, err
 	}
-	out := rd.instance(r, labels, r.Severity, ann)
+	out := rd.instance(r, labels, hd)
 	n, ok, err := rd.tx.LastNotification(ctx, r.Rule, r.LabelsHash)
 	if err != nil || !ok {
 		return out, err

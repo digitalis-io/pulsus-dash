@@ -685,7 +685,7 @@ SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS 
        v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        lk.links, lk.boards, lk.drifted, lk.unlinked, lk.reason,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
-       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status, coalesce(r.managed_by, '')::text AS managed_by
+       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status, coalesce(r.managed_by, '')::text AS managed_by, r.etag
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (
   SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards,
@@ -779,6 +779,7 @@ type ListRulesRow struct {
 	LastEvalAt      pgtype.Timestamptz
 	LastEvalStatus  string
 	ManagedBy       string
+	Etag            int64
 }
 
 // audience: shared
@@ -845,6 +846,7 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]ListRul
 			&i.LastEvalAt,
 			&i.LastEvalStatus,
 			&i.ManagedBy,
+			&i.Etag,
 		); err != nil {
 			return nil, err
 		}
