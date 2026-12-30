@@ -714,11 +714,12 @@
   z-index: 90;
   display: grid;
   max-width: calc(var(--space-16) * 5);
-  padding: calc(var(--space-1) + var(--border-hairline)) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius);
-  background: var(--tooltip);
-  box-shadow: var(--elevation-3);
-  color: var(--tooltip-text);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-2);
+  color: var(--text);
   font-size: var(--font-size-sm);
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -730,7 +731,7 @@
 }
 
 .tip b + span {
-  color: var(--tooltip-text-muted);
+  color: var(--text-muted);
 }
 
 /* One card at a time, with room for a finger. */
