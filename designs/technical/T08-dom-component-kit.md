@@ -120,6 +120,7 @@ This document fixes:
 | [VL-020](../product/08-visual-language.md#vl-020--fixed-glyph-language) | §4.4 (glyph and icon set from tokens) | `ci:single-icon-set`: every icon reference resolves to the one line set; glyph meanings come from the token table |
 | [VL-021](../product/08-visual-language.md#vl-021--one-token-source-for-canvas-and-dom) | §4.7, T08-022 | `ci:hardcoded-colour`: fails on any colour literal outside generated outputs; `golden:accent-change` |
 | [VL-022](../product/08-visual-language.md#vl-022--component-and-mark-libraries-share-the-tokens) | §4.4, §4.7, T08-007 | `ci:token-usage`: kit components reference only generated token outputs |
+| [VL-029](../product/08-visual-language.md#vl-029--quiet-scroll-bars) | §4.4 | `unit:scroll-bars`: only the shared style sheet styles a scroll bar; `e2e:scroll-bars`: the thumb, its room and the fade |
 | [PRF-005](../product/09-performance-contract.md#prf-005--no-main-thread-long-tasks-during-interaction) | §4.2, §4.4.1, §7 | `bench:rooms-long-tasks`: 0 main-thread tasks > 16 ms during scripted room interactions |
 | [PRF-008](../product/09-performance-contract.md#prf-008--cold-load-to-interactive-shell) | §4.3 (shell first), §7 | `e2e:cold-load-shell` p75 < 1.0 s to `⌘K` accepted (T03 co-owns) |
 | [PRF-009](../product/09-performance-contract.md#prf-009--core-bundle-size-and-lazy-loading) | §4.1, §4.3 (lazy route chunks) | `ci:bundle-size` per chunk class ([ADR-0014](../adr/0014-typescript-react-web-client.md) §8); `e2e:lazy-load` (cold load fetches no room or workbench chunk) |

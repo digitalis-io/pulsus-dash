@@ -420,6 +420,22 @@ board panels (VL-017), the radius scale of §7 (3, 4, 6, 8 and 10 px, no capsule
 multiple of 4 px (control insets 2 px), gutters of 8 px inside dense views and 12 px between board
 panels, radii from the §7 scale (no capsule) and borders of 1 px `hairline`.
 
+#### VL-029 — Quiet scroll bars
+**MUST** · M-UI1 · NOC, SRE, Platform, Engineer, Business, Support, IC, Admin
+
+Every area that scrolls MUST have the same scroll bar: 9 px wide, without arrow buttons and on a clear
+track, with a rounded 3 px thumb (`border-field`) that shows only while the pointer is over the area
+or the focus is in it, and 5 px of `text-muted` while the pointer is on the thumb. The bar's room MUST
+be kept while the thumb is hidden, so nothing moves as it comes and goes; the page keeps it on a short
+page too. In a list of rows, the last rows SHOULD fade while there are more below, and MUST NOT when the
+list is at its end. Under increased contrast the thumb MUST always show; touch devices and forced colours
+MUST keep the system's own bar, and engines that cannot draw this one use their thin bar in the
+same colours. A list that scrolls by itself ([T26-065](../technical/T26-log-panel.md)) draws the same thumb.
+
+*Acceptance:* With scroll bars that take room, the table beside a chart has the same column widths at rest
+and under the pointer, its thumb is drawn only under the pointer or with the focus in it, and its last rows
+fade until it is scrolled to its end; no style sheet but the shared one styles a scroll bar.
+
 ## 8. Iconography and glyphs
 
 The icon set is single-weight line. The glyph language is fixed across the product:
@@ -583,6 +599,7 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | VL-026 | Contact shadows only | MUST | M-UI3 |
 | VL-027 | 3D restraint | MUST | M-UI3 |
 | VL-028 | 3D shares the 2D tokens | MUST | M-UI3 |
+| VL-029 | Quiet scroll bars | MUST | M-UI1 |
 
 ## 12. Resolved during formalisation
 

@@ -173,6 +173,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
       {/* A scrolling region must be reachable by keyboard (WCAG 2.1.1). */}
       <div
         className={cx(styles['tableWrap'], beside && styles['beside'])}
+        data-scroll-fade=""
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
         role="region"

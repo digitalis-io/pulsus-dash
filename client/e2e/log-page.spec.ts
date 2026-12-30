@@ -160,7 +160,9 @@ test.describe('e2e:log-page', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, LOGS_RESULT);
     await expect(rows(page).first()).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
     // The text of a line has the width of the list, not what the level and the time leave of it.
     const text = await rows(page).first().locator('[data-log-line]').boundingBox();
     expect(text?.width).toBeGreaterThan(200);

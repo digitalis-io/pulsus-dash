@@ -383,6 +383,31 @@ checks each `border-radius*` value: it may only be made of `0`, `50%` (dots), `i
 (`var(--radius-pill)`, `9999px`) or a corner from another scale (`var(--space-8)`) fails the test
 with its file, line and value.
 
+## Scroll bars (VL-029)
+
+`src/styles/global.css` styles every scroll bar, so a new scrolling area needs nothing but its `overflow`.
+The bar is 9 px (`size.scroll-bar`) with a clear track and no buttons; the thumb is
+`border-field` while the pointer is over the area or the focus is in it, thicker and
+`text-muted` while the pointer is on it. Only the thumb's colour changes, so the room is the same.
+The page keeps the room on short pages too (`scrollbar-gutter: stable`), but not the sign-in page.
+
+- **Never set `scrollbar-width` or `scrollbar-color`** in another style sheet: in Chromium either one brings the
+  browser's own bar back. `unit:scroll-bars` fails on it.
+- **`data-scroll-fade`** on a scrolling list fades its last 22 px (`size.scroll-fade`) while there are more rows below.
+  The scroll position drives it (`animation-timeline: scroll(self)`), without script; a browser without that has no
+  fade. It is a mask, which ends at the element's box: do not use it on an element with a border or a
+  shadow of its own, and draw its focus ring inside. Lists only a few lines high go without.
+- The board tree (`TreeScroller`) and the log list without the minimap (`LogScrollbar`) draw the same thumb themselves.
+- Under `prefers-contrast: more` the thumb always shows. Touch devices and forced colours keep the system's bar. An
+  engine without `::-webkit-scrollbar` gets its thin bar in the same colours.
+
+Playwright's `--hide-scrollbars` hides only the browser's own bars, not these: in the browser specs a page is 9 px
+narrower than its viewport, and so are the goldens. `e2e:scroll-bars` starts the browser without that flag, to be as
+a desktop is.
+
+A dialog's backdrop ends before the page's bar. `data-modal-scrim` on the kit's dialog gives that strip the backdrop's
+colour.
+
 ## The `shadow-token` lint (VL-004)
 
 `npm run token-lint` checks every `box-shadow` outside the generated files: the value is split on
@@ -416,6 +441,6 @@ same way. Only the committed goldens hold images.
 ## Tests
 
 `unit:tokens-gen`, `unit:ui-token-contrast`, `unit:shadow-token`, `unit:material-fallback`,
-`unit:radius-scale`, `ci:token-lint`, `unit:platform-face`, `e2e:font-origin` (Apple legs), `e2e:theme`,
+`unit:radius-scale`, `unit:scroll-bars`, `e2e:scroll-bars`, `ci:token-lint`, `unit:platform-face`, `e2e:font-origin` (Apple legs), `e2e:theme`,
 `e2e:kit-materials`, `e2e:kit-shapes`, `e2e:kit-focus`, `e2e:kit-motion` (`e2e/kit-chrome.spec.ts`),
 and the client and engine goldens.

@@ -202,6 +202,8 @@ async function openEditor(page: Page, o: { delayMs?: number } = {}): Promise<voi
     Promise.all(
       document
         .getAnimations()
+        // A list's fade (VL-029) follows its scroll position and never finishes.
+        .filter((a) => a.timeline === document.timeline)
         .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
         .map((a) => a.finished.catch(() => undefined)),
     ),
@@ -374,6 +376,9 @@ async function expectCachedPick(
   expect(a.f2.fp).toBe(fp);
 }
 
+/** The room of the page's bar (VL-029), beside which a dialog is centred. */
+const BAR = 9;
+
 test.describe('panel editor dialog', () => {
   test('E1 centred, fills the viewport less 24 px a side, dimmed', async ({ page }) => {
     await openEditor(page);
@@ -382,7 +387,7 @@ test.describe('panel editor dialog', () => {
     const box = await d.boundingBox();
     expect(Math.abs((box?.width ?? 0) - 1390)).toBeLessThanOrEqual(0.5);
     expect(Math.abs((box?.height ?? 0) - 850)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs((box?.x ?? 0) - 25)).toBeLessThanOrEqual(1);
+    expect(Math.abs((box?.x ?? 0) - (25 - BAR / 2))).toBeLessThanOrEqual(1);
     expect(Math.abs((box?.y ?? 0) - 25)).toBeLessThanOrEqual(1);
     const [bg, backdrop] = await page.evaluate(() => {
       const el = document.elementFromPoint(8, 450);
@@ -433,7 +438,7 @@ test.describe('panel editor dialog', () => {
       const box = await d.boundingBox();
       if (box === null) throw new Error('no box');
       expect(Math.abs(box.height - h), `${String(vw)} height`).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(box.x - (vw - w) / 2), `${String(vw)} x`).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.x - (vw - BAR - w) / 2), `${String(vw)} x`).toBeLessThanOrEqual(1);
       expect(Math.abs(box.y - (vh - h) / 2), `${String(vw)} y`).toBeLessThanOrEqual(1);
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.y).toBeGreaterThanOrEqual(0);
