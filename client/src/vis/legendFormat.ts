@@ -7,7 +7,13 @@
  * selection and sort tie-breaks stay on the series key, so two series that render one name stay
  * two series.
  */
-import { seriesName, type FrameData, type Labels, type SeriesFrame } from '../data/frames';
+import {
+  seriesName,
+  seriesNameOr,
+  type FrameData,
+  type Labels,
+  type SeriesFrame,
+} from '../data/frames';
 import type { HoverEvent } from '../engine/api';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
@@ -28,9 +34,9 @@ export function isLegendFormat(s: string): boolean {
   return s.length <= MAX_LEGEND_FORMAT || Array.from(s).length <= MAX_LEGEND_FORMAT;
 }
 
-/** `seriesName(labels)`, or "(no labels)" when every value is empty: a name to point at (#883). */
+/** `seriesNameOr` with "(no labels)"; a worker, which has no catalogue, is given the text (ADR-0042). */
 export function shownSeriesName(labels: Labels): string {
-  return Object.values(labels).some((v) => v !== '') ? seriesName(labels) : t('series.noLabels');
+  return seriesNameOr(labels, t('series.noLabels'));
 }
 
 /**

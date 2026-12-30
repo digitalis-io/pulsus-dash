@@ -541,6 +541,11 @@ export function seriesName(labels: Readonly<Record<string, string>>): string {
   return `${name}{${pairs.join(', ')}}`;
 }
 
+/** `seriesName(labels)`, or `none` when every value is empty: a name to point at (#883). */
+export function seriesNameOr(labels: Readonly<Record<string, string>>, none: string): string {
+  return Object.values(labels).some((v) => v !== '') ? seriesName(labels) : none;
+}
+
 /** The value a stat shows: the scalar, or the last finite value of the first series. */
 export function statValue(data: FrameData): number {
   if (data.kind === 'scalar') return data.scalar.value;
