@@ -71,15 +71,18 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 ### Small charts
 
 `Previews` holds them outside of React's state: a chart that comes draws its own row and tile anew, not the lists. The metrics list and the tiles each say what they show
-(`want`), and `useLookAt` what it is about: the range as written and the filters of the first selector.
+(`want`), and `useLookAt` what it is about: the range as written and the filters of the first selector. It stands in `PromLists`, since a phone draws one card at a time and the tiles go on.
 
 - **On opening** one read, or two in a tall window; the tiles are the first rows, so they need none of their own. As many where a list comes to rest, none on the way. A read ends when none of its
   metrics is in sight any more.
 - **No flicker.** With other filters or another range the lines in sight stay until their own come. After five minutes in sight they are read again, and one that then fails leaves the old line. A refresh
-  reads none.
+  reads none. What couldn't be read is tried again after a minute.
+- **While somebody types** nothing is read for the names and lists on the way: 300 ms after the last key, and for the chosen metric once the text has rested.
+- **Two metrics with other filters each:** the charts go by those of the first, so the other has none and says so.
+- **A histogram is asked for by its `_bucket` name** (`chartName`). A source may say nothing of the base name, and the server would then take it for a gauge without data.
 - **No number of series in the row.** It is in the hint at the chart with what is drawn, and in the row's description for a screen reader. It is that of the whole metric, also under filters, and the words say so.
 - **Without a chart** the place is empty and the hint says why: over 3,000 series, no data, not read. A tile then shows the description of the metric. Metrics that don't fit have no chart, and none is read.
-- **The line** goes from its lowest value to its highest, so it says how a metric went and not how much it was. One that moves by less than a thousandth is flat. A gap stays a gap. The points that the
+- **The line** goes from its lowest value to its highest, so it says how a metric went and not how much it was. One that moves by less than a thousandth is flat, in the middle; nothing but zero is at the bottom. A gap stays a gap. The points that the
   server gives for times to come are cut off, so that all lines end at the edge.
 
 ### Things to know

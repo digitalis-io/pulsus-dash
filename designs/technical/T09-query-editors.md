@@ -576,8 +576,8 @@ rate it is for each second. A moment (`_time_seconds`, `_timestamp_seconds`) has
 **Its reads** go through one gate, four at once: the query, facets and pairs, lists and values, label names, then the numbers of the rows in sight. A press reads at once; typing
 reads 300 ms after the last key, and only if the filters or the words are new. An auto-refresh reads the query alone, a hidden tab nothing.
 
-**Small charts** (T07-038) stand in the metric rows and on the tiles, in the colour of the type, under the filters of the text. They are read last of all, for what is in sight once it has rested for 200 ms, one read
-at a time; a read whose metrics have all gone out of sight ends. An answer is good for 5 minutes. A line in sight stays until the next one comes, and its room is there before it is. Without a chart the room is empty and the hint says why.
+**Small charts** (T07-038) stand in the metric rows and on the tiles, in the colour of the type, under the filters of the text (of two metrics those of the first; one with other filters has no chart). They are read last of all, for what is in sight once it has rested for 200 ms, one read
+at a time; a read whose metrics have all gone out of sight ends. An answer is good for 5 minutes, a failure for one. What never changes is a line in the middle, nothing but zero one at the bottom. A line in sight stays until the next one comes, and its room is there before it is. Without a chart the room is empty and the hint says why.
 Beside a line stands no number: the number of series and what is drawn are in the hint and the row's description. Tests: `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews`, `e2e:prom-page-reads`, `e2e:prom-page-charts`,
 `bench:prom-browse` (a key in the search over 10,000 metrics: 16 ms).
 

@@ -30,7 +30,8 @@ export const FAILED_MS = 60_000;
 const MOST = 2_000;
 
 interface Entry {
-  readonly at: number;
+  /** When it is read again if it is in sight. */
+  readonly goodTo: number;
   readonly preview: SmallChart;
 }
 
@@ -52,6 +53,8 @@ export class Previews {
   #running: { readonly names: readonly string[]; readonly stop: AbortController } | null = null;
   /** Rows come to rest, or the next line gets too old. */
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** Nothing is read before. */
+  #still = 0;
   readonly #listeners = new Set<() => void>();
 
   readonly subscribe = (l: () => void): (() => void) => {
@@ -83,15 +86,14 @@ export class Previews {
     this.#rest();
   }
 
-  /** The metrics that `who` shows now, the most wanted first. */
+  /** The metrics that `who` shows now, the most wanted first; `ms`: how long they rest before they are read. */
   want(who: string, names: readonly string[], ms = STILL_MS): void {
-    if (ms < 0) return;
     if ((this.#wants.get(who) ?? []).join('\n') === names.join('\n')) return;
     this.#wants.set(who, names);
     const wanted = new Set(this.#wanted());
     this.#stay = new Map([...this.#stay].filter(([name]) => wanted.has(name)));
     if (this.#running?.names.some((n) => wanted.has(n)) === false) this.#stop();
-    this.#rest();
+    this.#rest(ms);
   }
 
   /** A tab that nobody sees reads nothing. */
@@ -119,8 +121,11 @@ export class Previews {
     this.#running = null;
   }
 
-  #rest(): void {
-    this.#wait(STILL_MS);
+  #rest(ms = STILL_MS): void {
+    const now = Date.now();
+    // Of several that change together the longest rest counts.
+    this.#still = Math.max(this.#still, now + ms);
+    this.#wait(this.#still - now);
   }
 
   #wait(ms: number): void {
@@ -138,7 +143,7 @@ export class Previews {
     if (this.#running !== null || this.#send === null) return;
     const now = Date.now();
     const wanted = this.#wanted();
-    const goodTo = (name: string) => (this.#kept.get(this.#key(name))?.at ?? -KEEP_MS) + KEEP_MS;
+    const goodTo = (name: string) => this.#kept.get(this.#key(name))?.goodTo ?? 0;
     const names = wanted.filter((n) => goodTo(n) <= now).slice(0, BATCH);
     if (names.length === 0) {
       if (wanted.length > 0) this.#wait(Math.min(...wanted.map(goodTo)) - now);
@@ -162,9 +167,10 @@ export class Previews {
       const old = this.#kept.get(key)?.preview;
       const now = by.get(name) ?? failed(name);
       // A line isn't taken away because the next one couldn't be read.
-      const preview = now.reason === 'failed' && old?.points != null ? old : now;
+      const isFailed = now.reason === 'failed';
+      const preview = isFailed && old?.points != null ? old : now;
       this.#kept.delete(key);
-      this.#kept.set(key, { at, preview });
+      this.#kept.set(key, { goodTo: at + (isFailed ? FAILED_MS : KEEP_MS), preview });
     }
     for (const key of this.#kept.keys()) {
       if (this.#kept.size <= MOST) break;

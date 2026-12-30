@@ -1,6 +1,6 @@
 /** The first metrics that fit, large, each with its small chart, as long as the query has none (T09 §4.9). */
 import { useId, useMemo, type JSX } from 'react';
-import type { Metric } from '../../../explore/prom/metrics';
+import { chartName, type Metric } from '../../../explore/prom/metrics';
 import { usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
@@ -25,7 +25,7 @@ export function MetricTiles({ metrics, fit, previews, onChoose }: MetricTilesPro
   useWant(
     previews,
     'tiles',
-    useMemo(() => shown.map((m) => m.name), [shown]),
+    useMemo(() => shown.map(chartName), [shown]),
   );
   const tip = useTip();
   return (
@@ -62,7 +62,7 @@ function Tile({
   readonly previews: Previews;
   readonly onChoose: (m: Metric) => void;
 }): JSX.Element {
-  const chart = usePreview(previews, m.name);
+  const chart = usePreview(previews, chartName(m));
   const id = useId();
   const type = typeWords(m.type);
   const about = [m.help, chartWords(m, chart)].filter((s) => s !== '').join('\n');

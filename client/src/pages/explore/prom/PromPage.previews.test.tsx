@@ -68,7 +68,8 @@ describe('unit:prom-page-previews', () => {
   it('without a chart the place is empty and says why, quietly; a tile has its description', async () => {
     const why: Record<string, PromPreview['reason']> = {
       http_requests_total: 'too_many',
-      http_request_duration_seconds: 'no_data',
+      // As it is asked for.
+      http_request_duration_seconds_bucket: 'no_data',
       http_requests_in_flight: 'failed',
     };
     const { api } = listApi({
@@ -257,13 +258,18 @@ describe('unit:prom-page-previews', () => {
     await rested();
     await rested();
     lists.previews.mockClear();
-    for (const q of ['cache', 'cache_h', 'cache_hits', 'cache_hits_total']) {
+    for (const q of ['batch', 'batch_task', 'batch_task_0500', 'batch_task_0500_seconds']) {
       setDraft(q);
       await later(STILL_MS + 40);
     }
-    expect(lists.previews.mock.calls.flatMap((c) => c[1].names)).toEqual([]);
-    await later(REST_MS + STILL_MS);
-    expect(lists.previews.mock.calls.flatMap((c) => c[1].names)).toContain('cache_hits_total');
+    const asked = () => lists.previews.mock.calls.flatMap((c) => c[1].names);
+    // Other rows came into sight when `up` left the top.
+    expect(asked().filter((n) => !/^batch_task_00|^[^b]/.test(n))).toEqual([]);
+    await waitFor(() => {
+      expect(asked().filter((n) => !/^batch_task_00|^[^b]/.test(n))).toEqual([
+        'batch_task_0500_seconds',
+      ]);
+    });
     lists.previews.mockClear();
     for (const w of ['task_00', 'task_001', 'task_0011']) {
       search('metric', w);

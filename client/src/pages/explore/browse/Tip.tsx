@@ -4,6 +4,7 @@
  */
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -40,6 +41,18 @@ export function useTip() {
     over.current = el;
     setTip(el === null ? null : tipOf(el));
   }, []);
+  // Its words may change while it shows.
+  useEffect(() => {
+    const el = over.current;
+    if (tip === null || el === null) return undefined;
+    const watch = new MutationObserver(() => {
+      setTip(tipOf(el));
+    });
+    watch.observe(el, { attributeFilter: ['data-tip', 'data-tip-title'] });
+    return () => {
+      watch.disconnect();
+    };
+  }, [tip]);
   const on = useMemo(
     () => ({
       onPointerOver: (e: PointerEvent) => {

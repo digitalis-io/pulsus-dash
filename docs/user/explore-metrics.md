@@ -40,7 +40,7 @@ it needs.
 
 **Small charts.** Beside each metric, and on the large tiles, a line in the colour of its type shows how it went over the time range, at most the last 24 hours of it, with the filters you chose. A
 counter is drawn as its rate and a histogram as how many were measured each second, both added up over all series; anything else as the average. The line goes from the lowest value to the highest: it
-shows the shape, not the size. Point at it to read how many series the metric has and what is drawn. An empty place means that there is no chart, and says why: a metric with over 3,000 series has none, for
+shows the shape, not the size. A value that never changes is a flat line in the middle, and one that is always zero a line at the bottom. Point at it to read how many series the metric has and what is drawn. An empty place means that there is no chart, and says why: a metric with over 3,000 series has none, for
 example. The charts are read for what you see, a moment after you stop scrolling, and again after five minutes; a refresh leaves them as they are.
 
 **Numbers.** Beside a label stands its number of values; beside a value its series on the metric, or before there is a metric the

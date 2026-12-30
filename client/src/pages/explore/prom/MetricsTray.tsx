@@ -7,10 +7,11 @@ import { isApiError } from '../../../api/types';
 import type { StartPart } from '../../../api/promBrowse';
 import { metricsList, unlisted, type MetricsList } from '../../../explore/prom/lists';
 import { matchersOf } from '../../../explore/prom/asked';
-import type { Metric } from '../../../explore/prom/metrics';
+import { canon } from '../../../explore/prom/facts';
+import { chartName, type Metric } from '../../../explore/prom/metrics';
 import { findNames, marked, wordsOf } from '../../../explore/prom/names';
-import { useNames, useRested } from '../../../explore/prom/reads';
-import { useLookAt, usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
+import { REST_MS, useNames, useRested } from '../../../explore/prom/reads';
+import { STILL_MS, usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
@@ -122,7 +123,7 @@ function itemsOf(l: MetricsList, open: boolean, h: number): readonly Item[] {
 
 /** The metrics among some rows that have a small chart: those that don't fit have none. */
 const charted = (xs: readonly Item[]): readonly string[] =>
-  xs.flatMap((x) => (x.what === 'metric' && x.as !== 'dim' ? [x.m.name] : []));
+  xs.flatMap((x) => (x.what === 'metric' && x.as !== 'dim' ? [chartName(x.m)] : []));
 
 export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): JSX.Element {
   const { list, words, need, narrowed, refused } = shown;
@@ -138,19 +139,33 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
     [list.chosen, h],
   );
   const { previews } = b.scope;
-  const [first] = b.rested;
-  const matchers = useMemo(() => matchersOf(first), [first]);
-  useLookAt(b.scope, matchers);
+  const { rested, metrics } = b;
+  // The charts go by the filters of the first selector; what the query filters in another way has none.
+  const others = useMemo(() => {
+    const lead = canon(matchersOf(rested[0]));
+    return new Set(
+      rested.flatMap((s) =>
+        s.metric === null || canon(matchersOf(s)) === lead
+          ? []
+          : [metrics.listed(s.metric)?.name ?? s.metric],
+      ),
+    );
+  }, [rested, metrics]);
   useWant(
     previews,
     'chosen',
-    useMemo(() => charted(pinned), [pinned]),
+    useMemo(() => {
+      // A name that is being typed isn't one yet.
+      const names = new Set(rested.map((s) => metrics.listed(s.metric ?? '')?.name ?? s.metric));
+      return list.chosen.filter((m) => names.has(m.name) && !others.has(m.name)).map(chartName);
+    }, [list.chosen, rested, metrics, others]),
   );
+  const isTyping = useRested(words, words === '') !== words;
   const onSight = useCallback(
     (xs: readonly Item[]) => {
-      previews.want('rows', charted(xs));
+      previews.want('rows', charted(xs), isTyping ? REST_MS : STILL_MS);
     },
-    [previews],
+    [previews, isTyping],
   );
   useEffect(
     () => () => {
@@ -222,6 +237,7 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
             as={as}
             tab={tab}
             previews={previews}
+            isOther={as === 'chosen' && others.has(m.name)}
             words={words}
             why={as === 'dim' ? why(m) : null}
             onChoose={() => {
@@ -322,6 +338,8 @@ function MetricRow(p: {
   readonly as: 'chosen' | 'fits' | 'dim';
   readonly tab: Tab;
   readonly previews: Previews;
+  /** The query filters it in another way than the first metric. */
+  readonly isOther: boolean;
   /** Of the search, marked in the name. */
   readonly words: string;
   /** Why it doesn't fit. */
@@ -330,9 +348,10 @@ function MetricRow(p: {
   readonly onRemove: (() => void) | null;
 }): JSX.Element {
   const { m, as, tab, why } = p;
-  const chart = usePreview(p.previews, m.name);
+  const read = usePreview(p.previews, chartName(m));
+  const chart = p.isOther ? null : read;
   const isChosen = as === 'chosen';
-  const about = why ?? chartWords(m, chart);
+  const about = why ?? chartWords(m, chart, p.isOther);
   const label = { name: m.name, type: typeWords(m.type).name.toLowerCase() };
   return (
     <TrayRow

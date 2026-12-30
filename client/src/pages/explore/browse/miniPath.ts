@@ -17,9 +17,12 @@ export function miniPath(points: readonly (number | null)[]): MiniPath {
   if (values.length === 0) return NOTHING;
   const low = Math.min(...values);
   const span = Math.max(...values) - low;
-  const isFlat = span <= FLAT * Math.max(...values.map(Math.abs));
+  const most = Math.max(...values.map(Math.abs));
+  const isFlat = span <= FLAT * most;
   const step = SIDE / Math.max(1, points.length - 1);
-  const y = (v: number) => (isFlat ? SIDE : Math.round(SIDE - ((v - low) / span) * SIDE));
+  // What never changes stands in the middle, so that it isn't taken for nothing; nothing but zero is at the bottom.
+  const flat = most === 0 ? SIDE : SIDE / 2;
+  const y = (v: number) => (isFlat ? flat : Math.round(SIDE - ((v - low) / span) * SIDE));
 
   const runs: (readonly [x: number, y: number])[][] = [];
   let isGap = true;
