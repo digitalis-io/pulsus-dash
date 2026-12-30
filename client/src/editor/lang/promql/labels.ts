@@ -7,8 +7,6 @@ import { onlyKid, PICKS } from './work';
 type Maybe = boolean | null;
 const and = (a: Maybe, b: Maybe): Maybe =>
   a === false || b === false ? false : a === null || b === null ? null : true;
-const or = (a: Maybe, b: Maybe): Maybe =>
-  a === true || b === true ? true : a === null || b === null ? null : false;
 
 /** Functions whose lines have none of the labels they were given. */
 const BLANK = new Set(['absent', 'absent_over_time']);
@@ -49,7 +47,8 @@ export function outputs(n: PromNode, label: string, facts: Facts): Maybe {
       if (isNumber(n)) return false;
       if (isNumber(n.left)) return of(n.right);
       if (isNumber(n.right)) return of(n.left);
-      if (n.fn === 'or') return or(of(n.left), of(n.right));
+      // Only what all lines have.
+      if (n.fn === 'or') return and(of(n.left), of(n.right));
       if (n.fn === 'and' || n.fn === 'unless') return of(n.left);
       if (n.group !== null) {
         if (n.group.labels?.names.includes(label) === true) return true;

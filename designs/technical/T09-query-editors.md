@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.26-rc · 2026-12-29 |
-| **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, visual builder, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
+| **Version** | 1.27-rc · 2026-12-30 |
+| **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
 
@@ -27,7 +27,7 @@ revised below.
 | `promql-parser` `prettify()` for formatting | **Not in M-UI1.** Formatting ships with the WASM crates (M-UI2, §11). A PulsusDB format route through the BFF (Q5) MAY bring it earlier, only once PulsusDB confirms the route. T09-011 stands |
 | `nucleo-matcher` fuzzy ranking | CodeMirror autocompletion's matcher plus the ranking boosts of §4.4 |
 | `pulsus-re2` regex screen (T09-016) | T09-016 revised |
-| Visual builder over the PulsusDB AST (§4.9) | Over the Lezer PromQL tree with a TS printer and a token-sequence loss check (§4.9 and T09-013 rewritten); no PulsusDB AST or printer is needed |
+| Visual builder over the PulsusDB AST (§4.9) | No builder: controls that are read from the text by the Lezer PromQL tree and edit it (§4.9, T09-020); no PulsusDB AST or printer is needed |
 | Leptos `QueryEditor`, `QueryBuilder` | React components (§5.1) |
 | Editor-worker suggest cache | Module-level LRU in the editor chunk, same keys and TTL (T09-007, T09-014). v1: `editor/suggestCache.ts`; key `(tenant, lang, kind, label, selector, bucket)` without `scope_fp` while data scopes are deferred (D12); TTL from settle; LRU by last get; eviction never aborts; an in-flight entry is tracked by key apart from the LRU, so an evicted one is re-joined by its key; a tenant switch or clear ends a generation, aborting every tracked call (metadata included) and rejecting its callers at once; a source with an ended token sends nothing; metadata is one TanStack query per tenant. #66: `lang` is `promql` or `logql`. #107: no entry is superseded by another key in any language: an in-flight entry aborts when its last signalled caller releases it and no unsignalled caller holds it, or when its generation ends |
 
@@ -66,7 +66,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 - Native-quality IME, selection, screen-reader and mobile-keyboard behaviour.
 - One editor core for the workbenches, alert rules, Board viewport editing, ⌘K and read-only
   snippets.
-- A PromQL visual builder at M-UI1 that round-trips with the text, built on the Lezer PromQL tree (§4.9).
+- Every PromQL task by controls beside the text at M-UI1, read from the text by the Lezer PromQL tree (§4.9).
 
 **Non-goals**
 - A general code editor (multi-cursor, minimap, folding, Vim mode). Vim mode is a candidate later.
@@ -81,7 +81,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-027](../product/04-surfaces.md#srf-027--promql-editor) | §4.2, §4.3, §4.4, §4.5, T09-002, T09-009 | `e2e:editor-error-on-run`: running `rate(http_server_duration_bucket{service="checkout"[5m])` against `pulsus-fake` shows PulsusDB's parse error inline, underlined at the returned position or across the whole query when none is returned, and keeps the previous result; `itest:editor-completion-metadata` (metric, label and value completion from seeded PulsusDB metadata); `unit:hover-docs-functions` |
 | [SRF-078](../product/04-surfaces.md#srf-078--positioned-query-diagnostics-before-run) | §4.2 (WASM validator), §4.5, T09-009 | `e2e:editor-missing-brace`: typing `rate(http_server_duration_bucket{service="checkout"[5m])` underlines the missing `}` at its byte offset before run, with no request sent |
 | [SRF-028](../product/04-surfaces.md#srf-028--query-explain) | §4.5 (explain: structure + `X-Pulsus-Explain`) | `itest:explain-matches-headers` (T07 co-owns): rollup, rows read and server time match the PulsusDB response for a seeded 7-day query |
-| [SRF-029](../product/04-surfaces.md#srf-029--visual-query-builder) | §4.9, T09-013 | `prop:builder-roundtrip`: for every query in the PromQL corpus the builder can represent, text → builder → text has the same non-whitespace Lezer token sequence and builder → text → builder is identical; every other corpus query (including reject cases and queries with `#` comments) yields a named refusal and leaves the text unchanged; `e2e:builder-toggle-invalid`: toggling `rate(http_server_duration_bucket{service="checkout"[5m])` names the syntax error and stays on text |
+| [SRF-029](../product/04-surfaces.md#srf-029--building-a-query-without-its-language) | §4.9, T09-020, T09-021 | `unit:prom-read`, `prop:prom-read`: any text is read whole, and 60 query shapes of real boards without an error; `unit:prom-edit`, `prop:prom-edit`: what each press writes, and that nothing outside its stretch changes; `unit:prom-tasks`: each task by presses alone |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation) |
 | [SRF-031](../product/04-surfaces.md#srf-031--metric-browser-and-series-table) | §4.4 (metric browser source: names, type, cardinality, label value counts) | `itest:suggest-metric-browser`: `http_` lists matching metrics with type and series count; labels for the selection list value counts |
@@ -515,46 +515,67 @@ without the query (AI-031).
 - **Canvas labels** that show queries pass `HighlightRuns` to GPU text as per-glyph colour
   ([T02](T02-vis-engine.md)).
 
-### 4.9 Visual query builder (PromQL at M-UI1)
+### 4.9 PromQL without its language: the text is the only query
 
-SRF-029 requires a builder (metric → filters → operations) as a toggle that round-trips with the text
-without loss for any query it can represent. *(Rewritten 1.4-rc for M-UI1: the builder runs in the
-browser on the Lezer PromQL tree; it needs neither PulsusDB's AST nor its printer.)*
+The PromQL page has four lists beside the text: metrics, labels, values and functions (SRF-029). There is no model behind
+them and no toggle. **The lists are a reading of the text, and every press is an edit of it.** *(Rewritten 1.27-rc; it was a
+builder with a printer, which would lose comments and what is written by hand.)*
 
-- **Model.** `BuilderModel` is a projection of the Lezer PromQL tree: `metric` (with type and unit
-  from metadata), `filters: Matcher[]` in written order (label pickers backed by `/suggest`), and an
-  ordered `ops: Op[]` pipeline, where `Op` ∈ range function (`rate`, `increase`, `*_over_time` with
-  a duration), aggregation (`sum`/`avg`/`min`/`max`/`count`/`topk`/`bottomk` with `by`/`without`),
-  `histogram_quantile(φ)`, scalar arithmetic and comparison with a constant, and binary operation
-  with another builder query (`A / B`, with `on`/`ignoring`). The model also keeps each written
-  form the printer needs to reproduce the text: duration and number literals as written, the quote
-  character of each string, and whether a grouping clause precedes or follows the aggregation body.
-- **Text → builder.** `project(tree, text) → BuilderModel | Refusal` walks the Lezer tree from the
-  outermost node inwards. It refuses, with a named reason shown by the toggle, when:
-  - the tree contains an error node: "fix the syntax error at offset n first" (the text stays in the
-    editor; the builder never repairs text);
-  - the text contains a `#` comment: "comments cannot be shown in the builder";
-  - a construct is outside the model, e.g. "subquery", "nested binary operation with vector
-    matching on both sides", "`label_replace`", "offset/@ modifiers inside an aggregation".
-- **Builder → text.** `print(model) → string` is a TS printer over the model, emitting the written
-  forms kept above with single spaces between tokens. The editor is updated with one CodeMirror
-  transaction, so it is one undoable edit. A model without a metric prints an empty query.
-- **Loss check.** Before switching to the builder, the toggle checks that `print(project(q))` has
-  the **same sequence of non-whitespace Lezer tokens** as `q`. Equal tokens mean the texts differ only
-  in whitespace between tokens, which PromQL ignores (comments, the one whitespace-sensitive case,
-  are refused above). On a mismatch the toggle stays on text and names the first differing token.
-- **Validity.** The builder never decides validity (T09-002). Text it prints is validated like any
-  other text: by PulsusDB on run in M-UI1 (SRF-027), and by the WASM crates before run from M-UI2
-  (SRF-078). Lezer accepting a query PulsusDB rejects is caught by T09-017.
-- **Accessibility.** The builder is kit form controls (comboboxes, lists with reorder buttons), fully
-  keyboard-operable ([T08](T08-dom-component-kit.md)).
-- LogQL and TraceQL builders follow at M-UI5 on the same pattern.
+**Reading.** `readProm(text)` walks the Lezer PromQL tree and gives every piece with its place: selectors with their filters,
+window, shift and moment; functions; aggregations; signs with one or two sides, and how these are paired. What it has no name
+for is one step "written by hand", and the selectors inside it are read all the same. Two things differ from the grammar:
+
+- Time macros and variables, which it doesn't know, are read by a stand-in of equal length.
+- It takes `a / b offset 1d` for `(a / b) offset 1d`; the database shifts only `b`, and so does the reader. The same holds for
+  `@` and windows.
+
+**Writing.** `editProm(text, edits, facts)` gives the new text with what it replaced, the steps that were set for the person,
+and what is to be said; or it refuses with a reason. The page gives it the *facts*: types, labels, and how many series have a
+value. A fact that isn't known is never guessed.
+
+| Press | Written |
+|---|---|
+| A counter | `rate(x[$__rate_interval])`, set for the person. So is `avg` or `sum` above 60 series, and for a histogram its percentile. These go when the metric goes, and are the person's once changed |
+| A value | ticked, `x="a"`, then `x=~"a\|b"`; a pattern on the same label stays |
+| Group by | into every aggregation on the way in; without one, an aggregation is put round the innermost piece. `topk`, percentiles and comparisons with a number stay round everything |
+| A function | round everything, but `rate` and its kind on the selectors, and an aggregation that is there changes its word and keeps its labels |
+
+**A bare counter** is drawn as its rate by the server, so a press that puts something round it writes the `rate` too. Not so for
+functions about the samples or the series themselves (`absent`, `changes`, `timestamp`, `count`): there a rate that was set goes.
+
+**Two sides** are compared by the values of a label, not by its name:
+
+- *Group by* with `/`, `+`, `-` or a comparison adds up both sides first, if they share values of the label. With `*`, `%` and `^`
+  the aggregation goes round the whole: the sum of products isn't the product of sums. Pairs made by `on (…)` have only those labels,
+  so other ones are refused there.
+- In a join (`group_left`) the aggregation goes round it, or into the many side if that is added up itself. What the other side lends, its
+  `on (…)` and its aggregation stay as they are.
+- A value goes to both sides if they are paired by the label, else to each side that has it. If nothing would be left, the press is refused.
 
 #### T09-013 — Builder round-trips or explains
-**MUST** — *(Revised 1.4-rc.)* Toggling from text to the builder MUST either produce a model whose
-printed text has the same sequence of non-whitespace Lezer tokens as the original, or refuse with a
-named reason (syntax error, comment, unrepresentable construct, or token mismatch) and leave the text
-unchanged. Toggling from the builder to text and back MUST restore an identical builder state.
+Withdrawn in 1.27-rc: there is no builder with a state of its own. Replaced by T09-020.
+
+#### T09-020 — A press on a PromQL query changes that one thing
+**MUST** —
+
+1. Nothing MUST be written unless a person acts. Reading a text and leaving it keeps every byte.
+2. An edit MUST replace only its own stretch. The new text MUST be read again, and its tree MUST be the old one with that change alone; else
+   nothing happens and the page says so. Comments, spacing, brackets, quotes and the side of `by` stay. Brackets are added only where the order
+   of work would change, and go with the sign that needed them.
+3. What the controls can't show MUST stay as written and run, and MUST show as written by hand. Everything around it, and every selector inside, keeps its
+   controls.
+4. In a text that doesn't parse, the place MUST be marked and a press MUST be refused.
+5. Time macros are read by a stand-in of equal length. A variable in a filter MUST be shown and kept.
+6. Values MUST be escaped by one function. A value is a pattern only if a person chose one.
+7. No press MUST change the meaning of what stands there unsaid. What was taken away or set is said. A press that would leave nothing, or that depends on
+   facts that aren't known, MUST be refused with the reason.
+
+Tests: `unit:prom-read`, `prop:prom-read`, `unit:prom-edit`, `unit:prom-edit-product`, `prop:prom-edit`, `unit:prom-tasks`, `unit:prom-functions`,
+`unit:prom-reader-chunk`, `bench:prom-edit` (2 kB read and changed in 4 ms).
+
+#### T09-021 — No label is known by name
+**MUST** — The code of the PromQL page and its reader MUST name no label but those of the language: `__name__`, `le` and `quantile`. Which come first is read from the
+data. Test: `unit:prom-generic`.
 
 ### 4.10 Log queries by click: the text is the truth
 
@@ -580,7 +601,7 @@ go through the page's own list of these texts and put them into the address, so 
 before the address has the text that ran. The page makes at most four reads at once,
 the lines first; those of another query, range or tenant are cancelled.
 
-This is no builder (§4.9): there is no model to print, so nothing can be lost on the way back, and there is no other
+As on the PromQL page (§4.9) there is no model to print, so nothing can be lost on the way back, and there is no other
 state to come back to.
 
 #### T09-018 — An edit by click changes the smallest part of the text
@@ -747,7 +768,7 @@ budget in the editor worker, the same bound PulsusDB applies.
 | PulsusDB parser gives no position (on run or before run) | The whole query is underlined, labelled "position unknown" (T09-009) |
 | Client accepts but server rejects (version skew) | The server error is shown inline with "Dash and PulsusDB disagree: report" (telemetry counter). This is caught early by the parity CI below |
 | Query over 128 KB | Editing is allowed. Validation and completion pause, with an explanation (T09-015) |
-| Builder cannot represent the query | The toggle stays on text and names the construct (T09-013) |
+| The PromQL controls can't show a piece | It stays, runs, and shows as a step written by hand (T09-020) |
 
 ## 10. Testing
 
@@ -761,7 +782,7 @@ fail on any mismatch. The same job pins the PulsusDB git revision Dash builds ag
 | Highlighters: token boundaries equal PulsusDB's | M-UI1 |
 | Context parser: never throws, recovers on every reject case | M-UI1 |
 | Lezer PromQL tree: accepts exactly what PulsusDB accepts | M-UI1 |
-| Builder round-trip and refusals (T09-013) | M-UI1 |
+| PromQL read whole, and edits that change one thing (T09-020) | M-UI1 |
 | Formatter (T09-011) | When formatting ships: M-UI2 with the WASM crates, or earlier with a confirmed PulsusDB format route (Q5) |
 | WASM validator: errors and positions equal PulsusDB's (T09-009, SRF-078) | M-UI2 |
 
@@ -770,7 +791,7 @@ fail on any mismatch. The same job pins the PulsusDB git revision Dash builds ag
 - **Completion golden tests:** caret-annotated fixtures (`sum by (|) (rate(x{a="b"}[5m]))` →
   `GroupingLabel`) (`golden:completion-contexts`).
 - **IME and AT:** Playwright CDP composition scripts (ja, zh, ko), plus manual VoiceOver/NVDA passes
-  in the editor and the builder (`e2e:editor-ime`, `a11y:axe-editor`).
+  in the editor (`e2e:editor-ime`, `a11y:axe-editor`).
 - **Server-error parity:** a live job sends 1 000 invalid queries to a test PulsusDB and asserts the
   same message and position as the client (`itest:server-error-parity`).
 - **Scope:** `itest:suggest-scoped` for every `/suggest` kind.
@@ -779,7 +800,7 @@ fail on any mismatch. The same job pins the PulsusDB git revision Dash builds ag
 
 | Milestone | Ships |
 |---|---|
-| M-UI1 | PromQL: CodeMirror 6 editor, Lezer PromQL highlighting and context, PulsusDB validation through the BFF on run (SRF-027), metric/label/value completion via `/suggest`, metric browser and cardinality kinds, hover for functions and metrics, `VisHint`, explain (structure + `X-Pulsus-Explain`), **visual builder**, multiple editors A/B with expressions; ⌘K detection for PromQL; **LogQL validation (PulsusDB parser) and label/value completion** for LogQL panels (#49) |
+| M-UI1 | PromQL: CodeMirror 6 editor, Lezer PromQL highlighting and context, PulsusDB validation through the BFF on run (SRF-027), metric/label/value completion via `/suggest`, metric browser and cardinality kinds, hover for functions and metrics, `VisHint`, explain (structure + `X-Pulsus-Explain`), **every task by controls beside the text**, multiple editors A/B with expressions; ⌘K detection for PromQL; **LogQL validation (PulsusDB parser) and label/value completion** for LogQL panels (#49) |
 | M-UI2 | WASM validator (`dash-editor.wasm`, PulsusDB crates) for pre-run positioned diagnostics (SRF-078, [12](../product/12-roadmap.md) D11) and formatting (`⌘⇧F`, T09-011); TraceQL (incl. tags), LogQL detected fields, profile selectors, ⌘K detection for LogQL, TraceQL and profiles, history |
 | M-UI4 | Alert-rule editor integration (quick-fixes, variables), AI explain/generate, virtual-source completion and diagnostics |
 | M-UI5 | LogQL/TraceQL builders, Board variables UI |
@@ -845,3 +866,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.24-rc | 2026-12-01 | Owner decision: §4.3 (T09-004) size in the board panel editor: 3 lines at least, grows to 40 % of the column, soft-wraps, resizable |
 | 1.25-rc | 2026-12-29 | New §4.10, T09-018 and T09-019: the reader for log queries, edits by click and the search box; Satisfies row SRF-081 |
 | 1.26-rc | 2026-12-29 | §4.10 the page: a click edits the typed text, Undo and Back, four reads at once; T09-018 fields that share a label's name; T09-019 what `level` stands for, and a slash that begins the box; Undo has its own list; what is typed after Run stays |
+| 1.27-rc | 2026-12-30 | §4.9 rewritten: no builder; the lists of the PromQL page are read from the text and edit it. T09-013 withdrawn, new T09-020 and T09-021 |

@@ -96,6 +96,13 @@ export function isGrouped(n: PromNode): boolean {
   return kid !== null && isGrouped(kid);
 }
 
+/** Whether every line of a piece has just the labels that a `by (…)` names. */
+function isNamed(n: PromNode): boolean {
+  if (hasSides(n) && n.group === null) return isNamed(n.left) && isNamed(n.right);
+  const g = outerGroup(n);
+  return g !== null && g.grouping?.how !== 'without';
+}
+
 /** What an aggregation put here must keep, and the word for it. */
 interface Way {
   readonly covered: boolean;
@@ -119,7 +126,7 @@ export class Grouping {
   on(n: PromNode, way: Way): void {
     const label = this.#label;
     if (isNumber(n)) return;
-    if (way.covered && outputs(n, label, this.#w.facts) === true) return;
+    if ((way.covered || isNamed(n)) && outputs(n, label, this.#w.facts) === true) return;
     if (hasSides(n)) {
       this.#sides(n, way);
       return;
@@ -173,9 +180,8 @@ export class Grouping {
     if (way.covered) return;
     if (n.kind === 'selector' && !this.#w.isBare(n) && n.window !== null) refuse('hand');
     const kind = n.kind === 'selector' ? drawnAs(n.metric, this.#w.facts) : 'unknown';
-    const raw = n.kind === 'selector' && n.offset === null && n.at === null;
     const word = way.word ?? usualWord(n, this.#w);
-    if (raw && this.#w.rate && (kind === 'counter' || kind === 'bucket'))
+    if (n.kind === 'selector' && this.#w.rate && (kind === 'counter' || kind === 'bucket'))
       wrapRate(this.#w, this.#d, n, 'kind');
     this.#round(n, way, word);
   }
@@ -282,6 +288,8 @@ export class Grouping {
     if (isGrouped(n.left) || isGrouped(n.right)) {
       // One side is added up by the labels that pair them: the other must keep them.
       if (match?.how !== 'on') refuse('noLabel');
+      const named = isGrouped(n.left) ? n.left : n.right;
+      if (match.names.some((x) => outputs(named, x, w.facts) === false)) refuse('noLabel');
       if (w.hasVariable(match)) refuse('hand');
       const side: Way = { covered: false, keep: union(way.keep, match.names) };
       this.on(n.left, { ...side, word });
@@ -305,7 +313,8 @@ export class Grouping {
         refuse(outputs(n, this.#label, this.#w.facts) === null ? 'labelsUnknown' : 'noLabel');
     } else if (!isGrouped(n.left)) {
       if (n.fn === 'or' && isGrouped(n.right)) refuse('noLabel');
-      this.#check(n);
+      this.#check(n.left);
+      if (n.fn === 'or') this.#check(n.right);
       this.#round(n, way);
       return;
     }
@@ -352,12 +361,12 @@ export class Grouping {
    */
   split(n: PromNode, at: number | undefined): void {
     const [w, d, label] = [this.#w, this.#d, this.#label];
+    if (outerGroup(n) !== null) refuse('oneSide');
     let b = n;
     let keep: readonly string[] = [];
     while (!hasSides(b)) {
       if (b.kind === 'aggregate' && PICKS.has(b.fn)) keep = union(keep, b.grouping?.names ?? []);
       b = onlyKid(b) ?? refuse('oneSide');
-      if (b.kind === 'aggregate' && !PICKS.has(b.fn)) refuse('oneSide');
     }
     if (!LINEAR.has(b.fn) || b.group !== null) refuse('oneSide');
     const chosen = at === undefined ? null : w.selector(at);
@@ -384,8 +393,7 @@ export class Grouping {
     if (oneGroup === null) {
       const leaf = selectorsIn(one)[0] ?? refuse('hand');
       const into = one.kind === 'selector' || one.kind === 'range' ? one : refuse('hand');
-      const raw = into === leaf && leaf.offset === null && leaf.at === null;
-      if (raw && w.rate && drawnAs(leaf.metric, w.facts) === 'counter')
+      if (into === leaf && w.rate && drawnAs(leaf.metric, w.facts) === 'counter')
         wrapRate(w, d, leaf, 'kind');
       const by = on.length === 0 ? '' : ` by ${labelList(on)} `;
       d.wrap(into, { before: `${word ?? usualWord(one, w)}${by}(`, after: ')', auto: 'group' });

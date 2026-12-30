@@ -1,31 +1,30 @@
 /** Functions: put on, taken off, moved and given other values (T09 §4.9). */
 import { listPattern, quote } from '../strings';
+import {
+  checked,
+  momentText,
+  NUMBER,
+  relabelText,
+  shiftText,
+  WINDOW,
+  type FnArg,
+  type Join,
+} from './args';
 import { baseOf, drawnAs } from './facts';
 import { functionOf, type FnId } from './functions';
 import { Grouping, isGrouped, labelList, lend, underQuantile, usualWord } from './group';
-import { outputs, selectorsIn } from './labels';
-import {
-  addRate,
-  COUNTS,
-  liftAuto,
-  liftStep,
-  OF_SAMPLES,
-  OF_SERIES,
-  selectorText,
-  settle,
-} from './metric';
+import { selectorsIn } from './labels';
+import { addRate, COUNTS, liftAuto, OF_SAMPLES, OF_SERIES, selectorText } from './metric';
 import {
   isNumber,
   readProm,
   type Aggregate,
-  type Binary,
-  type Call,
   type PromNode,
   type RangeFn,
   type Selector,
-  type Step,
 } from './read';
 import { ATOM, tightness, tightOf, type Draft, type Wrap } from './rewrite';
+import { labelText } from './values';
 import {
   hasSides,
   isCounterFn,
@@ -36,62 +35,7 @@ import {
   refuse,
   type Work,
 } from './work';
-import { labelText, quoteLike } from './values';
 
-/** An entry of `prom/joins`: how two metrics pair. */
-export interface Join {
-  readonly metric: string;
-  readonly on: readonly string[];
-  readonly dropped: readonly string[];
-  readonly left: number;
-  readonly paired: number;
-  readonly many: 'none' | 'left' | 'right' | 'both';
-}
-
-export interface FnArg {
-  /** As written: `0.95`, `1e3`, `-1`. */
-  readonly numbers?: readonly string[];
-  /** `5m`, or a time macro. */
-  readonly window?: string;
-  /** How often a subquery looks; '' for by itself. */
-  readonly step?: string;
-  /** The label of `count_values`, the limit of a share, the moment of `@`. */
-  readonly text?: string;
-  /** To group by, "of each" for a top, or the labels brought over. */
-  readonly labels?: readonly string[];
-  readonly how?: 'by' | 'without';
-  readonly unit?: 'second' | 'minute' | 'hour';
-  readonly bool?: boolean;
-  /** The second of two metrics, with its filters. */
-  readonly metric?: string;
-  readonly filters?: readonly {
-    readonly label: string;
-    readonly values: readonly string[];
-    readonly not: boolean;
-  }[];
-  /** … or another query. */
-  readonly query?: string;
-  /** Both sides are added up by the labels that pair them. */
-  readonly addUp?: boolean;
-  readonly replace?: {
-    readonly from: string;
-    readonly pattern: string;
-    readonly to: string;
-    readonly with: string;
-  };
-  readonly join?: {
-    readonly from: readonly string[];
-    readonly separator: string;
-    readonly to: string;
-  };
-}
-
-const WINDOW = /^(?:(?:\d+(?:ms|[smhdwy]))+|\$__(?:interval|rate_interval|range))$/;
-const SHIFT = /^-?(?:\d+(?:ms|[smhdwy]))+$/;
-const NUMBER = /^[-+]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|[iI]nf|[nN]a[nN])$/;
-const DEFAULTS: Readonly<Record<string, string>> = { minute: '60', hour: '3600' };
-
-const checked = (v: string, rule: RegExp): string => (rule.test(v) ? v : refuse('wouldChange'));
 const numbersOf = (id: FnId, arg: FnArg): readonly string[] =>
   (arg.numbers ?? functionOf(id).numbers ?? []).map((n) => checked(n, NUMBER));
 const windowOf = (id: FnId, arg: FnArg): string =>
@@ -185,8 +129,7 @@ function combine(w: Work, id: FnId, arg: FnArg): void {
 /** The rate of a counter that stands bare inside a step. */
 function rawRate(w: Work, d: Draft, s: Selector): void {
   const kind = drawnAs(s.metric, w.facts);
-  if (!w.rate || s.offset !== null || s.at !== null || (kind !== 'counter' && kind !== 'bucket'))
-    return;
+  if (!w.rate || (kind !== 'counter' && kind !== 'bucket')) return;
   if (addRate(w, d, s, { fn: 'rate', window: RATE_WINDOW, why: 'kind' }))
     w.say('stepCame', { fn: 'rate' });
 }
@@ -214,11 +157,11 @@ function pick(w: Work, id: FnId, arg: FnArg): void {
 }
 
 /** The labels must still be there inside a step that is by them. */
-function needInside(w: Work, step: PromNode, labels: readonly string[]): void {
+export function needInside(w: Work, step: PromNode, labels: readonly string[]): void {
   const from = step.from;
   for (const label of labels) {
     w.change((d) => {
-      const n = w.reading.steps.find((s) => s.what === 'node' && s.node.from === from)?.node;
+      const n = w.reading.steps.find((s) => s.what === 'piece' && s.node.from === from)?.node;
       if (n?.kind !== 'aggregate') return;
       new Grouping(w, d, label).on(n.of, { covered: true, keep: [] });
     });
@@ -248,7 +191,7 @@ function counter(w: Work, id: FnId, arg: FnArg): void {
   });
 }
 
-function setWindow(w: Work, d: Draft, n: RangeFn, window: string): void {
+export function setWindow(w: Work, d: Draft, n: RangeFn, window: string): void {
   if (w.hasVariable(n.window)) refuse('hand');
   const at = n.sub === null && n.of.kind === 'selector' ? n.of : n;
   d.own(at, n.window.from, n.window.to, window);
@@ -326,7 +269,8 @@ function histogramOf(w: Work): HistogramPart {
   };
 }
 
-const isPercentile = (n: PromNode): boolean => n.kind === 'call' && n.fn === 'histogram_quantile';
+export const isPercentile = (n: PromNode): boolean =>
+  n.kind === 'call' && n.fn === 'histogram_quantile';
 
 function percentile(w: Work, id: FnId, arg: FnArg): void {
   const phi = numbersOf(id, arg)[0] ?? '0.95';
@@ -396,8 +340,14 @@ const bucketText = (w: Work, p: HistogramPart) =>
   partText(w, p, '_bucket', ['le', ...p.labels], []);
 
 function replacePart(w: Work, p: HistogramPart, text: string, tight: number): void {
+  const round = w.parents.get(p.node);
   w.change((d) => {
-    d.replace(p.node, text, tight);
+    if (round?.kind === 'range' && round.sub === null) {
+      // It has a window of its own, so the step round it looks at the result.
+      const window = w.text.slice(round.window.from, round.window.to);
+      d.own(round, p.node.outer.to, p.node.outer.to, `[${window}:]`);
+      d.replace(p.node, tight < ATOM ? `(${text})` : text);
+    } else d.replace(p.node, text, tight);
   });
 }
 
@@ -430,13 +380,6 @@ function shiftAll(w: Work, id: 'offset' | 'at', arg: FnArg): void {
       }
     }
   });
-}
-
-const shiftText = (arg: FnArg) => `offset ${checked(arg.window ?? '1d', SHIFT)}`;
-
-function momentText(arg: FnArg): string {
-  const text = arg.text ?? 'end';
-  return text === 'end' || text === 'start' ? `@ ${text}()` : `@ ${checked(text, NUMBER)}`;
 }
 
 /** `(A / A offset 1d - 1) * 100` */
@@ -498,20 +441,9 @@ function sign(w: Work, id: FnId, arg: FnArg): void {
   round(w, { before: '', after: ` ${name} ${arg.bool === true ? 'bool ' : ''}${n}`, need, tight });
 }
 
-const string = (v: string) => `, ${quote(v)}`;
-
 function relabel(w: Work, id: FnId, arg: FnArg): void {
   draw(w);
   round(w, { before: `${id}(`, after: `${relabelText(id, arg)})` });
-}
-
-function relabelText(id: string, arg: FnArg): string {
-  if (id === 'label_replace') {
-    const r = arg.replace ?? refuse('noLabel');
-    return string(r.to) + string(r.with) + string(r.from) + string(r.pattern);
-  }
-  const j = arg.join ?? refuse('noLabel');
-  return string(j.to) + string(j.separator) + j.from.map(string).join('');
 }
 
 // Two metrics.
@@ -725,214 +657,3 @@ export function addStep(w: Work, e: AddEdit): void {
     else refuse('hand');
   }
 }
-
-const stepAt = (w: Work, at: number): Step => w.reading.steps[at] ?? refuse('same');
-
-export function dropStep(w: Work, at: number): void {
-  const step = stepAt(w, at);
-  const n = step.node;
-  if (step.what !== 'node' && n.kind === 'selector') {
-    const span = (step.what === 'offset' ? n.offset : n.at) ?? refuse('same');
-    const before = /\s*$/.exec(w.text.slice(0, span.from))?.[0].length ?? 0;
-    w.change((d) => {
-      d.own(n, span.from - before, span.to, '');
-    });
-    return;
-  }
-  if (hasSides(n)) {
-    const gone = n.group?.many === 'right' ? n.left : n.right;
-    const metric = selectorsIn(gone)[0]?.metric;
-    w.say('sideWent', metric == null ? {} : { metric });
-  }
-  // A selector directly inside takes its window back.
-  const kid = n.kind === 'range' ? n.of : onlyKid(n);
-  w.change((d) => {
-    liftStep(d, n);
-  });
-  if (kid?.kind === 'selector') settle(w, kid.index);
-}
-
-// Order.
-
-/** A step without the piece in it, to put round another. */
-function wrapOf(w: Work, d: Draft, n: PromNode): Wrap {
-  const kid = n.kind === 'range' ? n.of : (onlyKid(n) ?? refuse('hand'));
-  // Comments stay by themselves.
-  const plain = (from: number, to: number) => {
-    let out = '';
-    let at = from;
-    for (const c of w.reading.comments) {
-      if (c.from < at || c.to > to) continue;
-      out += w.text.slice(at, c.from);
-      at = c.to;
-    }
-    return out + w.text.slice(at, to);
-  };
-  const before = plain(n.from, kid.outer.from);
-  const after = plain(kid.outer.to, n.to);
-  if (n.kind === 'range') {
-    if (n.sub !== null) return { before, after, need: ATOM };
-    if (kid.kind !== 'selector' || kid.window === null) refuse('hand');
-    d.own(kid, kid.window.from, kid.window.to, '');
-    return { before, after: `[${w.text.slice(n.window.from, n.window.to)}:]${after}`, need: ATOM };
-  }
-  const tight = tightness(n);
-  if (n.kind !== 'binary') return { before, after };
-  const isRight = kid === n.right;
-  return { before, after, need: isRight !== (n.fn === '^') ? tight + 1 : tight, tight };
-}
-
-export function moveStep(w: Work, at: number, by: 1 | -1): void {
-  const step = stepAt(w, at);
-  if (step.what !== 'node') refuse('same');
-  const n = step.node;
-  const outer = by === 1 ? w.parents.get(n) : n;
-  const inner = by === 1 ? n : n.kind === 'range' ? n.of : onlyKid(n);
-  if (outer === undefined || inner === null) refuse(hasSides(n) ? 'oneSide' : 'same');
-  if (hasSides(outer) || hasSides(inner)) refuse('oneSide');
-  if (isCounterFn(inner) || isCounterFn(outer)) refuse('rateFirst');
-  if (inner.kind === 'selector' || inner.kind === 'number') refuse('same');
-  if (isPercentile(inner) || isPercentile(outer)) refuse('needsHistogram');
-  const kid = inner.kind === 'range' ? inner.of : (onlyKid(inner) ?? refuse('hand'));
-  w.change((d) => {
-    d.lift(outer, kid);
-    d.wrap(kid, wrapOf(w, d, outer));
-    d.wrap(kid, wrapOf(w, d, inner));
-  });
-  if (kid.kind === 'selector') settle(w, kid.index);
-}
-
-// Values of a step.
-
-export function setStep(w: Work, at: number, arg: FnArg): void {
-  const step = stepAt(w, at);
-  const n = step.node;
-  if (n.kind === 'selector') {
-    const old = (step.what === 'offset' ? n.offset : n.at) ?? refuse('same');
-    w.change((d) => {
-      d.own(n, old.from, old.to, step.what === 'offset' ? shiftText(arg) : momentText(arg));
-    });
-    return;
-  }
-  if (n.kind === 'hand') refuse('hand');
-  w.change((d) => {
-    d.theirs(n);
-    if (n.kind === 'range') setRange(w, d, n, arg);
-    else if (n.kind === 'aggregate') setAggregate(w, d, n, arg);
-    else if (n.kind === 'call') setCall(w, d, n, arg);
-    else setSign(w, d, n, arg);
-  });
-  if (n.kind === 'aggregate' && arg.labels !== undefined && arg.how !== 'without') {
-    const again = w.reading.steps[at]?.node;
-    if (again !== undefined) needInside(w, again, arg.labels);
-  }
-}
-
-/** Writes numbers in the places of those that stand there. */
-function setNumbers(
-  d: Draft,
-  n: Exclude<Step['node'], Selector>,
-  places: readonly PromNode[],
-  numbers: readonly string[],
-): void {
-  if (numbers.length > places.length) refuse('wouldChange');
-  numbers.forEach((v, k) => {
-    const old = places[k];
-    if (old === undefined) return;
-    if (old.kind !== 'number') refuse('hand');
-    d.own(n, old.from, old.to, checked(v, NUMBER));
-  });
-}
-
-function setRange(w: Work, d: Draft, n: RangeFn, arg: FnArg): void {
-  if (arg.window !== undefined) setWindow(w, d, n, checked(arg.window, WINDOW));
-  if (arg.step !== undefined) {
-    const sub = n.sub ?? refuse('wouldChange');
-    if (sub.step !== null && w.hasVariable(sub.step)) refuse('hand');
-    const step = arg.step === '' ? '' : checked(arg.step, WINDOW);
-    d.own(n, sub.step?.from ?? sub.to - 1, sub.step?.to ?? sub.to - 1, step);
-  }
-  if (arg.numbers !== undefined)
-    setNumbers(
-      d,
-      n,
-      n.args.filter((a) => a !== n.of),
-      arg.numbers,
-    );
-  if (arg.unit === undefined) return;
-  if (n.fn !== 'rate' && n.fn !== 'irate') refuse('wouldChange');
-  const times = DEFAULTS[arg.unit];
-  const p = w.parents.get(n);
-  const has =
-    p?.kind === 'binary' &&
-    p.fn === '*' &&
-    p.left === n &&
-    p.right.kind === 'number' &&
-    Object.values(DEFAULTS).includes(p.right.text);
-  if (has) {
-    if (times === undefined) d.lift(p, n);
-    else d.own(p, p.right.from, p.right.to, times);
-  } else if (times !== undefined)
-    d.wrap(n, { before: '', after: ` * ${times}`, need: tightOf('*'), tight: tightOf('*') });
-}
-
-function setAggregate(w: Work, d: Draft, n: Aggregate, arg: FnArg): void {
-  if (arg.numbers !== undefined || arg.text !== undefined) {
-    const old = n.param ?? refuse('wouldChange');
-    if (old.kind !== 'number') refuse('hand');
-    const isText = n.fn === 'count_values';
-    if (isText !== (arg.text !== undefined)) refuse('wouldChange');
-    if (isText) d.own(n, old.from, old.to, quoteLike(old.text, arg.text ?? ''));
-    else setNumbers(d, n, [old], arg.numbers ?? []);
-  }
-  if (arg.labels === undefined) return;
-  const g = n.grouping;
-  if (g !== null && w.hasVariable(g)) refuse('hand');
-  const how = arg.how ?? g?.how ?? 'by';
-  const percent = underQuantile(w, n);
-  const names = percent ? arg.labels.filter((l) => l !== 'le') : [...arg.labels];
-  // A percentile needs it, so it stays unseen.
-  if (percent && how === 'by') names.unshift('le');
-  // `without ()` is all labels, `by ()` none.
-  const text = names.length === 0 && how === 'by' ? '' : `${how} ${labelList(names)}`;
-  if (g === null) {
-    if (text === '') return;
-    const gap = /^\s/.test(w.text.slice(n.nameAt.to)) ? '' : ' ';
-    d.own(n, n.nameAt.to, n.nameAt.to, ` ${text}${gap}`);
-  } else if (text !== '') d.own(n, g.from, g.to, text);
-  else if (g.after) d.own(n, n.body.to, g.to, '');
-  else d.own(n, n.nameAt.to, g.to + w.text.slice(g.to).search(/\S|$/), '');
-}
-
-function setCall(w: Work, d: Draft, n: Call, arg: FnArg): void {
-  if (arg.replace !== undefined || arg.join !== undefined) {
-    const [first, next] = n.args;
-    const last = n.args.at(-1);
-    if (first === undefined || next === undefined || last === undefined) return refuse('hand');
-    if (n.byHand) refuse('hand');
-    d.own(n, first.outer.to, last.outer.to, relabelText(n.fn, arg));
-    return;
-  }
-  const numbers = arg.numbers ?? refuse('wouldChange');
-  const places = n.args.filter(isNumber);
-  // `round(x)` has a place for one more.
-  if (places.length === 0 && n.fn === 'round' && numbers.length === 1) {
-    const to = n.args[0]?.outer.to ?? refuse('hand');
-    d.own(n, to, to, `, ${checked(numbers[0] ?? '', NUMBER)}`);
-  } else setNumbers(d, n, places, numbers);
-}
-
-function setSign(w: Work, d: Draft, n: Binary, arg: FnArg): void {
-  if (arg.numbers !== undefined) {
-    const side = isNumber(n.right) ? n.right : isNumber(n.left) ? n.left : refuse('wouldChange');
-    setNumbers(d, n, [side], arg.numbers);
-  }
-  if (arg.bool === undefined || arg.bool === (n.bool !== null)) return;
-  if (tightOf(n.fn) !== tightOf('>')) refuse('wouldChange');
-  if (n.bool !== null) d.own(n, n.nameAt.to, n.bool.to, '');
-  else d.own(n, n.nameAt.to, n.nameAt.to, ' bool');
-}
-
-/** Whether a label is on the lines of the query: for the page's own marks. */
-export const drawsLabel = (w: Work, label: string): boolean | null =>
-  w.reading.root === null ? false : outputs(w.reading.root, label, w.facts);

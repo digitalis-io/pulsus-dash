@@ -15,13 +15,13 @@ import { slimPackages } from './config/slimPackages.ts';
 
 /**
  * Modules of the editor chunk (plan #63 Part C §3.6): `src/editor/` except `lang/index.ts` and
- * `lang/types.ts` (the route imports them) and the reader for log queries (the log page's own, without
- * the editor), and the 17 packages of `dependency-policy.json`
+ * `lang/types.ts` (the route imports them) and the readers for log queries and PromQL with what both
+ * share (the pages' own, without the editor), and the 17 packages of `dependency-policy.json`
  * `runtimeClosure.query-editor`. Every chunk holding one is named `editor-*`, so `ci:bundle-size`
  * measures the editor as one closure and `e2e:lazy-load` can name its files.
  */
 const EDITOR_MODULE =
-  /\/src\/editor\/(?!lang\/(?:index|types)\.ts$|lang\/logql\/(?:box|change|chips|count|edit|literals|read)\.ts$)|\/node_modules\/(?:@codemirror|@lezer|@marijn|@prometheus-io|crelt|lru-cache|style-mod|w3c-keyname)\//;
+  /\/src\/editor\/(?!lang\/(?:change|index|strings|types)\.ts$|lang\/logql\/(?:box|chips|count|edit|literals|read)\.ts$|lang\/promql\/(?:args|arrange|edit|facts|functions|group|labels|metric|read|rewrite|steps|values|work)\.ts$)|\/node_modules\/(?:@codemirror|@lezer|@marijn|@prometheus-io|crelt|lru-cache|style-mod|w3c-keyname)\//;
 
 /**
  * #752 review r1: the query editor's UI entries (`editor.ts`, `logqlEditor.ts`) are `editor-ui-*`,

@@ -117,11 +117,13 @@ export interface Hand extends Base {
 
 export type PromNode = Selector | RangeFn | Aggregate | Call | Binary | NumberNode | Hand;
 
+export type StepNode = Exclude<PromNode, NumberNode>;
+
 /** What Functions shows as one step. A shift or a moment of a selector is a step too. */
 export interface Step {
   readonly index: number;
-  readonly what: 'node' | 'offset' | 'at';
-  readonly node: Exclude<PromNode, NumberNode>;
+  readonly what: 'piece' | 'offset' | 'at';
+  readonly node: StepNode;
   /** The name of the function, the sign, `offset` or `@`; '' for a piece written by hand. */
   readonly fn: string;
   readonly byHand: boolean;
@@ -712,7 +714,7 @@ function stepsOf(root: PromNode, variables: readonly Span[]): Step[] {
   const out: Step[] = [];
   const add = (
     what: Step['what'],
-    node: Step['node'],
+    node: StepNode,
     fn: string,
     byHand: boolean,
     sides: Step['sides'],
@@ -728,7 +730,7 @@ function stepsOf(root: PromNode, variables: readonly Span[]): Step[] {
     if (n.kind !== 'selector') {
       // `time()` beside a sign is a part of that step.
       if (n.kind === 'call' && n !== root && n.args.length === 0) return;
-      add('node', n, n.kind === 'hand' ? '' : n.fn, n.byHand, sides);
+      add('piece', n, n.kind === 'hand' ? '' : n.fn, n.byHand, sides);
       return;
     }
     if (n.offset !== null) add('offset', n, 'offset', hand(n.offset), sides);
@@ -744,11 +746,17 @@ export function readProm(text: string): PromReading {
   const { top, error, comments, variables, resolve } = parsed;
   const base = { text, comments, variables, top, resolve };
   if (error !== null || top === null) {
-    const blank =
-      error === null ||
-      comments.reduceRight((t, c) => t.slice(0, c.from) + t.slice(c.to), text).trim() === '';
-    const more = blank ? null : closers(text);
-    const closing = more === null || more === '' || parse(text + more).error !== null ? null : more;
+    let rest = '';
+    let at = 0;
+    for (const c of comments) {
+      rest += text.slice(at, c.from);
+      at = c.to;
+    }
+    const blank = error === null || (rest + text.slice(at)).trim() === '';
+    const more = blank ? '' : (closers(text) ?? '');
+    // Reading a text with very many open brackets takes long, and nobody wants them closed.
+    const closes = more !== '' && more.length < 50 && parse(text + more).error === null;
+    const closing = closes ? more : null;
     return { ...base, root: null, error: blank ? null : error, closing, selectors: [], steps: [] };
   }
   const outer = { from: top.from, to: top.to };

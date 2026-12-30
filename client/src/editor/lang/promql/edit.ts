@@ -13,7 +13,9 @@ import {
 } from './values';
 import { editGroup, type GroupEdit } from './group';
 import { clearMetric, editMetric, type MetricEdit } from './metric';
-import { addStep, dropStep, moveStep, setStep, type AddEdit, type FnArg } from './steps';
+import { addStep, type AddEdit } from './steps';
+import { dropStep, moveStep, setStep } from './arrange';
+import type { FnArg } from './args';
 import type { Facts } from './facts';
 import { WouldChange, type AutoStep } from './rewrite';
 import { Refused, Work, type EditOptions, type Refusal, type Said } from './work';
@@ -21,7 +23,7 @@ import { Refused, Work, type EditOptions, type Refusal, type Said } from './work
 export type { Splice } from '../change';
 export type { Facts, MetricKind, Shared } from './facts';
 export type { AutoStep } from './rewrite';
-export type { FnArg, Join } from './steps';
+export type { FnArg, Join } from './args';
 export type { EditOptions, FitReason, Refusal, Said, SaidKey } from './work';
 
 export type PromEdit =

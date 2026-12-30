@@ -184,7 +184,6 @@ export class Draft {
    * `drop`: brackets round it that aren't needed go.
    */
   #emit(n: PromNode, need: number, drop = false): { shape: string; tight: number } {
-    const { text } = this.reading;
     const wraps = this.#wraps.get(n) ?? [];
     const replaced = this.#replaced.get(n);
     const own = replaced?.tight ?? tightness(n);
