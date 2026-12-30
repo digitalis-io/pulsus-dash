@@ -280,7 +280,7 @@ async function shellLoops(s: Script): Promise<void> {
       await s.ready();
     }
     // The board list, in order: each board then appears first in Recent.
-    for (const [i, uid] of ['b-1', 'b-2', 'b-3'].entries()) {
+    for (const [i, uid] of ['b-2', 'b-3', 'b-1'].entries()) {
       await s.goto('/t/demo/boards?from=now-6h&to=now&refresh=30s');
       const link = page.getByRole('main').getByRole('link').nth(i);
       const title = await link.textContent();

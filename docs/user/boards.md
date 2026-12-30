@@ -1991,7 +1991,7 @@ If their version has settings of a newer version of the app, yours can't be save
   repeated panels, threshold areas,
   legend values other than the last in a list, adding or editing notes on the board, clicking a marker to
   compare before and after (INT-030), event markers on the pages under Query, the anomaly strip of a
-  collapsed section, folders, tag suggestions, viewing or restoring old versions, and permissions (everyone
+  collapsed section, tag suggestions, viewing or restoring old versions, and permissions (everyone
   can edit every board).
 
 ## Design references

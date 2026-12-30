@@ -144,6 +144,7 @@ const Row = memo(function Row(p: RowProps) {
               to={inFolder(node.parent.uid)}
               className={cx(pages['rowLink'], styles['placeLink'])}
               title={placeText(node.parent)}
+              aria-label={placeText(node.parent)}
             >
               <AreaGlyph personal={personal} />
               {/* A long one is cut in the middle: the area and the folder itself say most. */}
