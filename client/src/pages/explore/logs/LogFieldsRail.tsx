@@ -1,11 +1,15 @@
 /**
  * The fields of the lines beside them (SRF-035): the level first, then those most useful to narrow by, each with its
- * frequent values, how many lines have them, a tick to take in several, and Only and Not. The numbers are estimates from a
- * sample and say so. An opened field, and one that the query takes some values of, is counted in all lines without what is
- * asked of it, so its other values stay. The values are one grid, a single stop for Tab: arrows move, `o` is Only, `x` Not.
+ * frequent values, how many lines have them, a tick to take in several, and Only and Not. The first are open, the others
+ * closed. A number from a sample has a "~", and the hint beside its row says why. A field that is opened, and one that the query
+ * takes some values of, is counted in all lines without what is asked of it, so its other values stay. The values are one grid, a single stop for Tab: arrows move, `o` is Only, `x` Not.
  */
 import {
+  createContext,
   memo,
+  useCallback,
+  useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -14,8 +18,10 @@ import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
   type SyntheticEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react';
-import type { LogSample } from '../../../api/logFields';
+import type { LogFieldsResult, LogSample } from '../../../api/logFields';
 import { chipsOf, type Chip } from '../../../editor/lang/logql/chips';
 import { levelValues } from '../../../editor/lang/logql/box';
 import type { Bound, Edit } from '../../../editor/lang/logql/edit';
@@ -27,15 +33,18 @@ import {
   firstOf,
   countText,
   findFields,
+  inOrder,
   inPlace,
   inTwo,
   railOf,
   shortCount,
+  shownAs,
   shownCount,
   takesIn,
   withAsked,
   type RailField,
   type RailValue,
+  type Shown,
 } from '../../../explore/logs/rail';
 import { withoutField } from '../../../explore/logs/choices';
 import { cssVar } from '../../../explore/logs/cssVar';
@@ -51,6 +60,8 @@ import { tl } from '../../../i18n/messages.logPage';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
+import { AnchoredTooltip } from '../../../kit/Tooltip';
+import { motion } from '../../../styles/tokens';
 import styles from './LogFields.module.css';
 
 export interface LogFieldsRailProps {
@@ -65,49 +76,56 @@ export interface LogFieldsRailProps {
   readonly onType: (field: string) => void;
 }
 
-/** Fields of a search that show their values at once. */
-const FEW = 4;
-
 export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps): JSX.Element {
   const { answer, old, loading, failed } = p.fields;
   const [find, setFind] = useState('');
-  const [all, setAll] = useState(false);
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  /** Fields that somebody opened or closed. */
+  const [turned, setTurned] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [shown, setShown] = useState<{ readonly of: LogFieldsResult; readonly as: Shown } | null>(
+    null,
+  );
   const grid = useRef<HTMLDivElement>(null);
   const findId = useId();
 
   const text = useDraftText(p.draft);
   const chips = useMemo(() => chipsOf(text), [text]);
-  const rail = useMemo(() => (answer === null ? null : railOf(answer, chips)), [answer, chips]);
+  const all = useMemo(() => (answer === null ? null : railOf(answer, chips)), [answer, chips]);
+  let as = shown?.as ?? null;
+  if (answer !== null && all !== null && shown?.of !== answer) {
+    as = shownAs(all, as);
+    setShown({ of: answer, as });
+  }
+  const rail = useMemo(
+    () => (all === null || as === null ? null : inOrder(all, as.order)),
+    [all, as],
+  );
   const q = find.trim();
   const found = useMemo(() => (rail === null || q === '' ? null : findFields(rail, q)), [rail, q]);
 
-  const toggle = (key: string) => {
-    setOpen((before) => {
-      const next = new Set(before);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+  const block = (f: RailField): JSX.Element => {
+    const by = turned.get(f.key);
+    const open = by ?? as?.open.has(f.key) === true;
+    return (
+      <Field
+        key={f.key}
+        f={f}
+        sample={answer?.sample ?? NO_SAMPLE}
+        old={old}
+        ask={p.ask}
+        chips={chips}
+        text={text}
+        open={open}
+        counts={by === true}
+        onToggle={() => {
+          setTurned((before) => new Map(before).set(f.key, !open));
+        }}
+        onEdit={p.onEdit}
+        onType={p.onType}
+      />
+    );
   };
-  const block = (f: RailField, listed: boolean): JSX.Element => (
-    <Field
-      key={f.key}
-      f={f}
-      sample={answer?.sample ?? NO_SAMPLE}
-      old={old}
-      ask={p.ask}
-      chips={chips}
-      text={text}
-      open={open.has(f.key)}
-      listed={listed}
-      onToggle={() => {
-        toggle(f.key);
-      }}
-      onEdit={p.onEdit}
-      onType={p.onType}
-    />
-  );
 
+  const hint = useHint();
   const onKeyDown = useGridKeys(grid);
 
   if (rail === null) {
@@ -127,7 +145,7 @@ export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps):
     );
   }
   const { sample, moreFields } = answer ?? { sample: NO_SAMPLE, moreFields: false };
-  if (rail.first.length === 0 && rail.more.length === 0) {
+  if (rail.length === 0) {
     return (
       <div className={cx(styles['rail'])} data-log-fields="" aria-busy={loading}>
         <p className={cx(styles['note'])}>
@@ -136,7 +154,6 @@ export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps):
       </div>
     );
   }
-  const shown = found ?? rail.first;
   return (
     <div
       className={cx(styles['rail'])}
@@ -159,75 +176,103 @@ export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps):
           }}
         />
       </label>
-      <SampleNote sample={sample} cut={isCut(p.ask.window)} />
-      {shown.length === 0 && rail.more.length === 0 ? (
-        found !== null && <p className={cx(styles['note'])}>{tl('fields.none', { q })}</p>
-      ) : found?.length === 0 ? (
+      {found?.length === 0 ? (
         <p className={cx(styles['note'])}>{tl('fields.none', { q })}</p>
       ) : (
-        <div
-          ref={grid}
-          role="grid"
-          tabIndex={-1}
-          aria-label={tl('fields.list')}
-          className={cx(styles['grid'])}
-          onKeyDown={onKeyDown}
-        >
-          {shown.map((f) => block(f, found === null || found.length <= FEW))}
-          {found === null && rail.more.length > 0 && (
-            <div role="rowgroup">
-              <div role="row" className={cx(styles['moreRow'])} data-rail-row="">
-                <div role="gridcell">
-                  <button
-                    type="button"
-                    className={cx(styles['more'])}
-                    aria-expanded={all}
-                    tabIndex={-1}
-                    onClick={() => {
-                      setAll(!all);
-                    }}
-                  >
-                    <Icon name="chevron-right" />
-                    {tl(all ? 'fields.fewer' : 'fields.more')}
-                    <span className={cx(styles['number'])}>{countText(rail.more.length)}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          {found === null && all && rail.more.map((f) => block(f, false))}
-        </div>
+        <HintContext value={hint.on}>
+          <div
+            ref={grid}
+            role="grid"
+            tabIndex={-1}
+            aria-label={tl('fields.list')}
+            className={cx(styles['grid'])}
+            onKeyDown={onKeyDown}
+          >
+            {(found ?? rail).map(block)}
+          </div>
+          {hint.shown}
+        </HintContext>
       )}
-      {moreFields && (all || found !== null) && (
-        <p className={cx(styles['note'])}>{tl('fields.cut')}</p>
-      )}
+      {isCut(p.ask.window) && <p className={cx(styles['note'])}>{tl('fields.last31')}</p>}
+      {moreFields && <p className={cx(styles['note'])}>{tl('fields.cut')}</p>}
     </div>
   );
 });
 
 const NO_SAMPLE: LogSample = { lines: 0, exact: true, reads: 0, missed: 0, partial: 0 };
 
-/** What the numbers are about, always there: they are guesses for most queries. */
-function SampleNote({
-  sample,
-  cut,
-}: {
-  readonly sample: LogSample;
-  readonly cut: boolean;
-}): JSX.Element {
+/** Why the numbers of a sample are no exact ones; null where they are. */
+function whyAbout(sample: LogSample, reason: string | null): string | null {
+  if (sample.exact) return null;
   const lines = countText(sample.lines);
-  return (
-    <p className={cx(styles['sample'])} data-exact={sample.exact ? '' : undefined}>
-      {sample.exact
-        ? tl('fields.exact', { lines })
-        : sample.total === undefined
-          ? tl('fields.share', { lines })
-          : tl('fields.about', { lines, total: countText(sample.total) })}
-      {cut && ` ${tl('fields.last31')}`}
-      {sample.missed > 0 && ` ${tl('fields.missed')}`}
-    </p>
-  );
+  const from =
+    sample.total === undefined
+      ? tl('fields.share', { lines })
+      : tl('fields.about', { lines, total: countText(sample.total) });
+  return [from, reason, sample.missed > 0 ? tl('fields.missed') : null]
+    .filter((x) => x !== null)
+    .join(' ');
 }
+
+interface Hint {
+  /** The whole of a name that is cut. */
+  readonly name: string | null;
+  readonly why: string | null;
+}
+
+const HintContext = createContext<(el: Element | null, h?: Hint) => void>(() => undefined);
+
+/** One hint for all rows, beside that under the mouse or the keyboard's focus: a name at once, a number's reason after a rest. */
+function useHint() {
+  const [at, setAt] = useState<(Hint & { readonly el: Element }) | null>(null);
+  const timer = useRef(0);
+  const on = useCallback((el: Element | null, h?: Hint) => {
+    window.clearTimeout(timer.current);
+    if (el === null || h === undefined || (h.name === null && h.why === null)) {
+      setAt(null);
+    } else if (h.name !== null) {
+      setAt({ el, ...h });
+    } else {
+      setAt(null);
+      timer.current = window.setTimeout(() => {
+        if (el.isConnected) setAt({ el, ...h });
+      }, motion.standard * REST);
+    }
+  }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+    },
+    [],
+  );
+  // Nothing that scrolls away keeps its hint; Escape takes it away.
+  const isOn = at !== null;
+  useEffect(() => {
+    if (!isOn) return undefined;
+    const end = () => {
+      on(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') end();
+    };
+    window.addEventListener('scroll', end, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('scroll', end, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isOn, on]);
+  const text = at === null ? '' : [at.name, at.why].filter((x) => x !== null).join('\n');
+  return {
+    on,
+    shown: at?.el.isConnected === true && (
+      <AnchoredTooltip key={text} label={text} anchor={at.el} instant />
+    ),
+  };
+}
+
+/** How many times the usual delay the pointer rests before a number says why it is about. */
+const REST = 3;
 
 interface FieldProps {
   readonly f: RailField;
@@ -238,9 +283,10 @@ interface FieldProps {
   readonly chips: readonly Chip[];
   /** The query. */
   readonly text: string;
+  /** Its values show. */
   readonly open: boolean;
-  /** Its values show without opening it. */
-  readonly listed: boolean;
+  /** Somebody opened it: it is counted in all lines. */
+  readonly counts: boolean;
   readonly onToggle: () => void;
   readonly onEdit: (e: Edit) => void;
   readonly onType: (field: string) => void;
@@ -249,16 +295,8 @@ interface FieldProps {
 /** Only and Not, and a tick: this value too. */
 type Act = 'only' | 'not' | 'tick';
 
-function headOf(f: RailField): string {
-  const { distinct, min, max } = f.field;
-  // Counted apart from the sample.
-  if (f.isLevel) return '';
-  if (f.view === 'range' && min !== undefined && max !== undefined) {
-    return tl('field.values.range', { min: shortCount(min), max: shortCount(max) });
-  }
-  if (distinct > 50) return tl('field.values.many');
-  return distinct === 1 ? tl('field.values.one') : tl('field.values', { n: distinct });
-}
+/** How many values the field has. */
+const howMany = (n: number, more = false): string => (more || n > 50 ? '50+' : countText(n));
 
 function Field(p: FieldProps): JSX.Element {
   const { f, sample, chips, open, onEdit } = p;
@@ -299,68 +337,75 @@ function Field(p: FieldProps): JSX.Element {
     const same = new Set(chip.anyCase ? levelValues(v.value) : []);
     onEdit({ do: 'replace', at: chip, values: rest.filter((x) => !same.has(x.toLowerCase())) });
   };
-  const shows = open || p.listed;
+  // The level is what most people want first, and a sample can miss a burst of errors. Of a field with values taken in the
+  // lines have no others. Of others the sample has five values at most.
+  const counts =
+    open && (p.counts || f.isLevel || some || f.field.distinct > Math.max(1, f.values.length));
+  const [n, setN] = useState<string | null>(null);
+  const number = (open ? n : null) ?? (some ? '' : howMany(f.field.distinct));
   return (
-    <div role="rowgroup" className={cx(styles['field'])} data-field={ref.name}>
+    <div
+      role="rowgroup"
+      className={cx(styles['field'])}
+      data-field={ref.name}
+      data-open={open ? '' : undefined}
+    >
       <div role="row" className={cx(styles['head'])} data-rail-row="">
         <div role="gridcell" className={cx(styles['headCell'])}>
           <button
             type="button"
             className={cx(styles['open'])}
             aria-expanded={open}
-            title={tl(open ? 'field.close' : 'field.open', { field: ref.name })}
             tabIndex={-1}
             onClick={p.onToggle}
           >
             <Icon name="chevron-right" />
             <span className={cx(styles['name'])}>{name}</span>
-            <span className={cx(styles['srOnly'])}> </span>
-            <span className={cx(styles['number'])}>{some ? '' : headOf(f)}</span>
+            {number !== '' && (
+              <>
+                <span className={cx(styles['srOnly'])}>{`, ${tl('field.values')} `}</span>
+                <span className={cx(styles['number'])}>{number}</span>
+              </>
+            )}
           </button>
         </div>
-        {f.asked && (
-          <div role="gridcell">
-            <button
-              type="button"
-              className={cx(styles['all'])}
-              aria-label={tl('field.all', { field: name })}
-              tabIndex={-1}
-              onClick={() => {
-                onEdit({ do: 'only', field: ref, values: [] });
-              }}
-            >
-              {tl('field.all.short')}
-            </button>
-          </div>
-        )}
       </div>
-      {shows && f.view === 'range' && <Range f={f} chips={own} text={p.text} onEdit={onEdit} />}
-      {/* The level is what most people want first, and a sample can miss a burst of errors. Of a field with values taken in
-          the lines have no others. */}
-      {open || ((f.isLevel || some) && p.listed) ? (
-        <Counted {...p} own={own} some={some} before={before} pick={pick} />
-      ) : (
-        shows && (
-          <>
-            {f.view === 'values' &&
-              (p.old ? inPlace(before, f.values, own) : f.values).map((v) => (
-                <Value
-                  key={v.value}
-                  f={f}
-                  v={v}
-                  among={f.values}
-                  share={(v.lines ?? 0) / Math.max(1, sample.lines)}
-                  count={v.lines === null ? null : shownCount(v.lines, sample)}
-                  onPick={pick}
-                />
-              ))}
-            {f.view === 'many' && <TypeIt f={f} onType={p.onType} />}
-          </>
-        )
+      {open && (
+        <div role="none" className={cx(styles['kids'])}>
+          {f.view === 'range' && <Range f={f} chips={own} text={p.text} onEdit={onEdit} />}
+          {counts ? (
+            <Counted {...p} own={own} some={some} before={before} pick={pick} onNumber={setN} />
+          ) : (
+            <>
+              <Values>
+                {(p.old ? inPlace(before, f.values, own) : f.values).map((v) => (
+                  <Value
+                    key={v.value}
+                    f={f}
+                    v={v}
+                    among={f.values}
+                    share={(v.lines ?? 0) / Math.max(1, sample.lines)}
+                    count={v.lines === null ? null : shownCount(v.lines, sample)}
+                    why={whyAbout(sample, null)}
+                    onPick={pick}
+                  />
+                ))}
+              </Values>
+              {f.view === 'many' && <TypeIt f={f} onType={p.onType} />}
+            </>
+          )}
+        </div>
       )}
     </div>
   );
 }
+
+/** The values of a field; many of them scroll by themselves. */
+const Values = ({ children }: { readonly children: ReactNode }): JSX.Element => (
+  <div role="none" className={cx(styles['values'])} data-scroll-fade="">
+    {children}
+  </div>
+);
 
 /** The way to a value of a field that nearly each line has its own of. */
 function TypeIt({
@@ -381,7 +426,8 @@ function TypeIt({
             onType(f.name);
           }}
         >
-          {tl('field.type', { field: f.name })}
+          {tl('field.another')}
+          <span className={cx(styles['srOnly'])}> {f.name}</span>
         </button>
       </div>
     </div>
@@ -397,6 +443,8 @@ function Counted(
     /** Its values before that. */
     readonly before: readonly RailValue[];
     readonly pick: (v: RailValue, how: Act) => void;
+    /** How many values it has, for its head. */
+    readonly onNumber: (n: string | null) => void;
   },
 ): JSX.Element {
   const { f, sample, ask, own, some, before } = p;
@@ -409,12 +457,8 @@ function Counted(
   // The last label of a query can't go, so its other values can only be named.
   const sole = asks && q === ask.q && f.field.source === 'label';
   const names = useLogLabels(ask, sole ? f.field.name : null, '', sole).values;
-  const { answer, old, loading, failed } = useFieldValues(
-    { ...ask, q },
-    p.open || f.isLevel || asks ? f.field : null,
-  );
-  // Of another query, so not said to be of this one: marked, until the new ones are there.
-  const others = q !== ask.q;
+  // Of another query they are marked, until the new ones are there.
+  const { answer, old, failed } = useFieldValues({ ...ask, q }, f.field);
   const counted = answer !== null && answer.values.length > 0 ? answer : null;
   const listed: readonly RailValue[] =
     counted === null
@@ -430,63 +474,56 @@ function Counted(
         )
       : listed;
   const every = withAsked(known, own, f.isLevel);
-  const values = p.open ? firstOf(every, MOST_VALUES) : f.isLevel ? every : firstOf(every);
+  const values = firstOf(every, MOST_VALUES);
   // The counts are about the lines looked at for them: without this field's own filter these are others than the page's.
   const about = counted?.sample ?? sample;
   const all =
     counted === null
       ? sample.lines
       : (counted.lines ?? counted.values.reduce((n, v) => n + v.lines, 0));
-  const note = failed
+  const reason = failed
     ? tl('field.counted.failed')
-    : answer === null || old
-      ? tl('field.counting')
-      : answer.exact
-        ? (answer.lines === null
-            ? tl('field.counted.all')
-            : tl('field.counted', { lines: countText(answer.lines) })) +
-          (others ? tl('field.counted.others') : '')
-        : answer.reason === null
-          ? null
-          : tl(`field.estimate.${answer.reason}`, { field: f.name });
+    : answer === null || old || answer.reason === null
+      ? null
+      : tl(`field.estimate.${answer.reason}`);
+  const why = counted?.exact === true ? null : whyAbout(about, reason);
+  // Of the last label all names are known, of others the server gives the first fifty.
+  const number = sole
+    ? countText(every.length)
+    : counted === null
+      ? null
+      : howMany(every.length, counted.more);
+  const { onNumber } = p;
+  useLayoutEffect(() => {
+    onNumber(number);
+  }, [onNumber, number]);
   return (
     <>
-      {p.open && (
-        <div role="row" className={cx(styles['noteRow'])}>
-          <div role="gridcell">
-            <span role="status" aria-busy={loading}>
-              {note}
-            </span>
-          </div>
-        </div>
+      <Values>
+        {values.map((v) => (
+          <Value
+            key={v.value}
+            f={f}
+            v={v}
+            among={values}
+            old={old && counted !== null}
+            share={(v.lines ?? 0) / Math.max(1, all)}
+            count={
+              v.lines === null
+                ? null
+                : counted?.exact === true
+                  ? { kind: 'exact', text: shortCount(v.lines) }
+                  : shownCount(v.lines, about)
+            }
+            why={why}
+            isOut={some && v.asked === null}
+            onPick={p.pick}
+          />
+        ))}
+      </Values>
+      {(f.view === 'many' || counted?.more === true || every.length > values.length) && (
+        <TypeIt f={f} onType={p.onType} />
       )}
-      {(sole || (others && !p.open)) && (
-        <div role="row" className={cx(styles['noteRow'])}>
-          <div role="gridcell">
-            {tl(sole ? 'field.others.sole' : f.isLevel ? 'field.level.others' : 'field.others')}
-          </div>
-        </div>
-      )}
-      {values.map((v) => (
-        <Value
-          key={v.value}
-          f={f}
-          v={v}
-          among={values}
-          old={old && counted !== null}
-          share={(v.lines ?? 0) / Math.max(1, all)}
-          count={
-            v.lines === null
-              ? null
-              : counted?.exact === true
-                ? { kind: 'exact', text: shortCount(v.lines) }
-                : shownCount(v.lines, about)
-          }
-          isOut={some && v.asked === null}
-          onPick={p.pick}
-        />
-      ))}
-      {(f.view === 'many' || counted?.more === true) && <TypeIt f={f} onType={p.onType} />}
     </>
   );
 }
@@ -498,6 +535,7 @@ function Value({
   old = false,
   share,
   count,
+  why,
   isOut = false,
   onPick,
 }: {
@@ -509,6 +547,8 @@ function Value({
   readonly old?: boolean;
   readonly share: number;
   readonly count: ReturnType<typeof shownCount> | null;
+  /** Why the count is no exact one. */
+  readonly why: string | null;
   /** Others are taken in, so there is nothing to leave out. */
   readonly isOut?: boolean;
   readonly onPick: (v: RailValue, how: Act) => void;
@@ -520,6 +560,18 @@ function Value({
     words,
     among.map((a) => a.value),
   );
+  const setHint = useContext(HintContext);
+  const about = count !== null && count.kind !== 'exact';
+  const hint = (e: SyntheticEvent<HTMLElement>) => {
+    const row = e.currentTarget;
+    const isCut = [...row.querySelectorAll('[data-begin], [data-words]')].some(
+      (e) => e.scrollWidth > e.clientWidth,
+    );
+    setHint(row, { name: isCut ? words : null, why: about ? why : null });
+  };
+  const noHint = () => {
+    setHint(null);
+  };
   return (
     <div
       role="row"
@@ -529,7 +581,15 @@ function Value({
       data-asked={v.asked ?? undefined}
       data-out={isOut ? '' : undefined}
       data-old={old ? '' : undefined}
-      {...(parts === null ? {} : { onPointerEnter: markCut, onFocus: markCut })}
+      onPointerEnter={(e: ReactPointerEvent<HTMLElement>) => {
+        if (e.pointerType === 'mouse') hint(e);
+      }}
+      onPointerLeave={noHint}
+      onPointerDown={noHint}
+      onFocus={(e) => {
+        if (e.target.matches(':focus-visible')) hint(e);
+      }}
+      onBlur={noHint}
       // Not isn't offered then; its key says why.
       {...(isOut
         ? {
@@ -567,14 +627,26 @@ function Value({
           {/* Its name is what it says, with what the eye sees around it. */}
           <span className={cx(styles['srOnly'])}>{`${f.name} `}</span>
           {parts === null ? (
-            <span className={cx(styles['words'])}>{words}</span>
+            <span className={cx(styles['words'])} data-words="">
+              {words}
+            </span>
           ) : (
             <>
               <span className={cx(styles['srOnly'])}>{words}</span>
-              <span className={cx(styles['words'], styles['twoParts'])} aria-hidden="true">
-                <span data-begin="">{parts[0]}</span>
-                <span data-end="">{parts[1]}</span>
-              </span>
+              {/* While it is pointed at, Only and Not take some of its room. */}
+              {[styles['shorter'], null].map((shorter) => {
+                const [begin, end] = shorter === null ? parts : (inTwo(words) ?? parts);
+                return (
+                  <span
+                    key={String(shorter)}
+                    className={cx(styles['words'], styles['twoParts'], shorter)}
+                    aria-hidden="true"
+                  >
+                    <span data-begin="">{begin}</span>
+                    <span data-end="">{end}</span>
+                  </span>
+                );
+              })}
             </>
           )}
           {count !== null && (
@@ -582,42 +654,33 @@ function Value({
               {count.kind === 'about' ? tl('field.about') : ', '}
             </span>
           )}
-          <span className={cx(styles['number'])}>{count?.text}</span>
+          <span className={cx(styles['number'])}>
+            {about && <span aria-hidden="true">~</span>}
+            {count?.text}
+          </span>
           {asked !== null && <span className={cx(styles['srOnly'])}>{`, ${asked}`}</span>}
         </button>
       </div>
-      {(isOut ? (['only'] as const) : (['only', 'not'] as const)).map((how) => (
-        <div key={how} role="gridcell" className={cx(styles['actCell'])}>
-          <button
-            type="button"
-            className={cx(styles['act'])}
-            data-act={how}
-            aria-label={tl(`field.${how}.of`, what)}
-            aria-pressed={v.asked === how}
-            tabIndex={-1}
-            onClick={() => {
-              onPick(v, how);
-            }}
-          >
-            {tl(`field.${how}`)}
-          </button>
-        </div>
-      ))}
-      {parts !== null && (
-        <span className={cx(styles['whole'])} data-whole="" aria-hidden="true">
-          {words}
-        </span>
-      )}
+      <div role="none" className={cx(styles['acts'])}>
+        {(isOut ? (['only'] as const) : (['only', 'not'] as const)).map((how) => (
+          <div key={how} role="gridcell">
+            <button
+              type="button"
+              className={cx(styles['act'])}
+              data-act={how}
+              aria-label={tl(`field.${how}.of`, what)}
+              aria-pressed={v.asked === how}
+              tabIndex={-1}
+              onClick={() => {
+                onPick(v, how);
+              }}
+            >
+              {tl(`field.${how}`)}
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
-  );
-}
-
-/** Whether the name has no room now; then the whole of it shows below, under the pointer and the focus (`data-cut`). */
-function markCut(e: SyntheticEvent<HTMLElement>): void {
-  const begin = e.currentTarget.querySelector('[data-begin]');
-  e.currentTarget.toggleAttribute(
-    'data-cut',
-    begin !== null && begin.scrollWidth > begin.clientWidth,
   );
 }
 
@@ -690,7 +753,7 @@ function Range({
         <div role="gridcell">
           <button
             type="button"
-            className={cx(styles['act'])}
+            className={cx(styles['set'])}
             aria-label={tl('field.range', { field: f.name })}
             onClick={apply}
           >
@@ -758,7 +821,11 @@ function useGridKeys(grid: React.RefObject<HTMLDivElement | null>) {
       }
     };
     settle();
+    const onPress = () => {
+      delete el.dataset['byKeys'];
+    };
     const onFocusIn = (e: FocusEvent) => {
+      if ((e.target as Element).matches(':focus-visible')) el.dataset['byKeys'] = '';
       const row = (e.target as Element).closest<HTMLElement>('[data-rail-row]');
       if (row === null) return;
       last.current = {
@@ -768,14 +835,18 @@ function useGridKeys(grid: React.RefObject<HTMLDivElement | null>) {
       settle();
     };
     el.addEventListener('focusin', onFocusIn);
+    el.addEventListener('pointerdown', onPress);
     return () => {
       el.removeEventListener('focusin', onFocusIn);
+      el.removeEventListener('pointerdown', onPress);
     };
   });
 
   return (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const row = (e.target as Element).closest<HTMLElement>('[data-rail-row]');
     if (row === null || e.ctrlKey || e.metaKey || e.altKey) return;
+    // Before the focus moves: what isn't in sight takes none.
+    e.currentTarget.dataset['byKeys'] = '';
     const rows = rowsOf();
     const at = rows.indexOf(row);
     const cells = cellsOf(row);

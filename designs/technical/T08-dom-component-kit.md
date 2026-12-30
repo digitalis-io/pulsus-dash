@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-12-29 |
+| **Version** | 1.26-rc · 2026-12-30 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -351,10 +351,10 @@ and `elevation.1`, primary `accent-fill` with `text-on-accent`, ghost transparen
 `ariaLabel` names it when its label is an abbreviation, starting with the label (WCAG 2.5.3: "1h"
 is "1h (Last 1 hour)"). Text fields, select triggers and text areas are `field` with a
 `border-field` boundary (≥ 3:1, VL-009), radius 6, 28 px high (text areas at least, `rows` tall).
-The checkbox is a 16 px `xs` box, `accent-fill` when checked. Popovers, menus, listboxes,
-tooltips and the Inspector take the `material-menu` material with `elevation.2` (opaque `surface-1`
-without `backdrop-filter`, under reduced transparency or forced colours) and radius `md` (8 px;
-tooltips 6); menu and listbox rows are 28 px, radius `xs`, and the focused row is `accent-fill`
+The checkbox is a 16 px `xs` box, `accent-fill` when checked. Popovers, menus, listboxes
+and the Inspector take the `material-menu` material with `elevation.2` (opaque `surface-1`
+without `backdrop-filter`, under reduced transparency or forced colours) and radius `md` (8 px).
+Tooltips, a chart's too, are plain: `surface-2` with a hairline, `elevation.2` and radius 6. Menu and listbox rows are 28 px, radius `xs`, and the focused row is `accent-fill`
 with `text-on-accent` (forced colours: `Highlight` / `HighlightText`). Modal dialogs are
 `surface-1` sheets with `elevation.3`, radius `lg` (10 px), over an unblurred `backdrop`. Cards
 (and board panels) are `material.card` (a `card-sheen` top sheen fading within 36 px) over
@@ -1007,3 +1007,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.23-rc | 2026-12-26 | #879 part B: §4.3 the areas Shared and Personal in the sidebar's tree |
 | 1.24-rc | 2026-12-28 | #877 part 2: §4.3 dragging in the sidebar's tree, and its filter |
 | 1.25-rc | 2026-12-29 | #883: §4.3 the sidebar on a phone; Satisfies VL-017 adds `e2e:phone-shell` |
+| 1.26-rc | 2026-12-30 | §4.2: tooltips are a plain surface, no material |

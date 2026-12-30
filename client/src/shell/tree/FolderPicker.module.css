@@ -78,7 +78,7 @@
 
 .row[aria-selected='true'] {
   --folder-front: var(--text-on-row-selected);
-  --folder-back: var(--tooltip-text-muted);
+  --folder-back: var(--folder-on-row-selected);
 
   background: var(--row-selected);
   color: var(--text-on-row-selected);

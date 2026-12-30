@@ -302,6 +302,8 @@ export interface ChartFrameProps {
    * name each series by it; absent or null = the full label set.
    */
   readonly legendFormat?: string | null;
+  /** Its tooltip has the time and the rows alone (`ChartTooltip`). */
+  readonly plainTooltip?: boolean;
   /**
    * A new answer for the window is loading (default false). After a refresh's `follow` (also the
    * follow to the same window that a fixed range's refresh sends) the data shown meanwhile (the
@@ -672,6 +674,7 @@ function ChartFrameBody({
   onEmphasis,
   surface = 'chart',
   legendFormat = null,
+  plainTooltip = false,
   fetching = false,
   onView3d,
   onColourScale,
@@ -1965,6 +1968,7 @@ function ChartFrameBody({
           emphasis={ownEmphasis}
           mode={tip.mode}
           sort={tip.sort}
+          plain={plainTooltip}
         />
       )}
       {plot !== null &&

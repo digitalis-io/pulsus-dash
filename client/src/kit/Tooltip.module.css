@@ -1,24 +1,13 @@
-/* Tooltips (#282): a lifted glass, lighter than the cards in dark and dark in light, over an
-   opaque fallback, elevation 3, 12 px. */
-:global(:root[data-theme='light']) .tooltip {
-  border-color: transparent;
-}
-
+/* Tooltips: a plain surface with a hairline and the ordinary elevation, 12 px. A chart's is the same (`ChartFrame.module.css`). */
 .tooltip {
   padding: var(--space-1) var(--space-2);
-  --text: var(--tooltip-text);
-  --text-muted: var(--tooltip-text-muted);
-
   border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius);
-  background:
-    linear-gradient(var(--tooltip-sheen), var(--tooltip-sheen)) top / 100% var(--border-hairline)
-      no-repeat,
-    linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
-    var(--tooltip);
-  box-shadow: var(--elevation-3);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-2);
   color: var(--text);
   font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
 }
 
 /* A text of a sentence or more. */
@@ -33,34 +22,6 @@
 .beside {
   max-width: calc(var(--size-control) * 10);
   overflow-wrap: anywhere;
-}
-
-/* The material where the browser can blur (VL-017 as amended, #282). A browser without the
-   reduced-transparency query (Safari, Firefox) keeps it; an explicit `reduce` or forced colours
-   override it back to the opaque base below. */
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .tooltip {
-    background:
-      linear-gradient(var(--tooltip-sheen), var(--tooltip-sheen)) top / 100% var(--border-hairline)
-        no-repeat,
-      linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
-      var(--tooltip-glass);
-    /* Prefixed first: the minifier keeps the last of the pair and adds what the targets need. */
-    -webkit-backdrop-filter: var(--material-filter);
-    backdrop-filter: var(--material-filter);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .tooltip {
-    background:
-      linear-gradient(var(--tooltip-sheen), var(--tooltip-sheen)) top / 100% var(--border-hairline)
-        no-repeat,
-      linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
-      var(--tooltip);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
 }
 
 :global(:where(:root[data-motion='full'])) .tooltip:not(.instant)[data-entering] {

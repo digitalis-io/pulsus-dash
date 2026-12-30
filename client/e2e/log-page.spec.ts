@@ -78,23 +78,30 @@ test.describe('e2e:log-page', () => {
     await result(page);
     const pod = page.locator('[data-field="pod"]');
     const row = (name: string) => pod.getByRole('row').filter({ hasText: name });
+    // Four fields are open at first, and this is none of them.
+    await expect(pod.getByRole('checkbox')).toHaveCount(0);
+    await pod.locator('[aria-expanded]').click();
     await row('stub-1').hover();
     await row('stub-1').getByRole('button', { name: 'Only pod stub-1' }).click();
     await expect.poll(() => q(page)).toBe('{service_name="stub", pod="stub-1"}');
     await expect(pod.getByRole('checkbox')).toHaveCount(3);
     await pod.getByRole('checkbox', { name: 'pod stub-2' }).click();
     await expect.poll(() => q(page)).toBe('{service_name="stub", pod=~"stub-1|stub-2"}');
-    // In force, so in sight without the pointer.
+    // Only the ticks show what is in force.
     await page.mouse.move(900, 600);
-    await expect(pod.getByRole('button', { name: /^Only pod/ })).toHaveCount(2);
+    await expect(pod.getByRole('button', { name: /^Only pod/ })).toHaveCount(0);
+    await expect(pod.getByRole('checkbox', { checked: true })).toHaveCount(2);
+    await row('stub-0').hover();
     await expect(row('stub-0').getByRole('button', { name: /^Not/ })).toHaveCount(0);
     const right = async (l: Locator) => {
       const b = await l.boundingBox();
       return b === null ? NaN : b.x + b.width;
     };
-    const only = await right(row('stub-1').getByRole('button', { name: 'Only pod stub-1' }));
-    // Where the bars end.
-    expect(only).toBeLessThanOrEqual((await right(row('stub-1'))) - 8);
+    await row('stub-1').hover();
+    const only = await right(row('stub-1').getByRole('button', { name: 'Not pod stub-1' }));
+    // Where the numbers end, before the row does.
+    expect(only).toBeLessThan((await right(row('stub-1'))) - 4);
+    expect(Math.abs(only - (await right(pod.locator('[aria-expanded]'))) + 6)).toBeLessThan(1.5);
     await page.goBack();
     await expect.poll(() => q(page)).toBe('{service_name="stub", pod="stub-1"}');
   });
@@ -192,8 +199,11 @@ test.describe('e2e:log-page', () => {
       await expect(page.getByRole('listbox', { name: 'Suggestions' })).toBeVisible();
       expect(await violations(page)).toEqual([]);
       await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: /^status 4 values/ }).click();
-      await expect(page.getByText('Counted in all 48,210 lines')).toBeVisible();
+      const head = page.locator('[data-field="status"]').locator('[aria-expanded]');
+      await head.click();
+      await expect(head).toHaveAttribute('aria-expanded', 'false');
+      await head.click();
+      await expect(head).toHaveAttribute('aria-expanded', 'true');
       // Not comes with the focus on its value, two steps to the right.
       await page
         .locator('[data-field="status"]')

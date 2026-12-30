@@ -9,14 +9,13 @@ import type { Chip } from '../../editor/lang/logql/chips';
 import type { Bound } from '../../editor/lang/logql/edit';
 import { readQuery, unitsOf } from '../../editor/lang/logql/read';
 
-/** Fields in fewer of the lines, or with one value only, are under "More fields". */
+/** Fields in fewer of the lines, or with one value only, come last. */
 const LEAST_SHARE = 0.2;
-const MOST_FIRST = 12;
+/** Fields that are open before anybody opens or closes one. */
+const OPEN_FIRST = 4;
 /** A number with more values than this is a range, a text with more has no list. */
 const RANGE_FROM = 12;
 const MANY_FROM = 50;
-/** As many as the server gives of each field. */
-const FIRST_VALUES = 5;
 /** Values that are asked for and that no line has. */
 const MOST_MISSING = 5;
 
@@ -42,11 +41,6 @@ export interface RailField {
   readonly values: readonly RailValue[];
   /** The query asks something of the field. */
   readonly asked: boolean;
-}
-
-export interface Rail {
-  readonly first: readonly RailField[];
-  readonly more: readonly RailField[];
 }
 
 /** A field of the line stays the same one when a click adds its parser to the query. */
@@ -102,8 +96,8 @@ export function inPlace(
   ];
 }
 
-/** The first `most` values, and all that are asked for; of a field that isn't opened, a few. */
-export const firstOf = (values: readonly RailValue[], most = FIRST_VALUES): readonly RailValue[] =>
+/** The first `most` values, and all that are asked for. */
+export const firstOf = (values: readonly RailValue[], most: number): readonly RailValue[] =>
   values.filter((v, k) => k < most || v.asked !== null);
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -113,7 +107,8 @@ function viewOf(f: LogField): RailField['view'] {
   return f.distinct > MANY_FROM || f.values.length === 0 ? 'many' : 'values';
 }
 
-export function railOf(answer: LogFieldsResult, chips: readonly Chip[]): Rail {
+/** All fields: the level, those the query asks something of, those most useful to narrow by, the rest. */
+export function railOf(answer: LogFieldsResult, chips: readonly Chip[]): readonly RailField[] {
   const { sample, level } = answer;
   const asked = new Map<string, Chip[]>();
   for (const c of chips) {
@@ -142,28 +137,50 @@ export function railOf(answer: LogFieldsResult, chips: readonly Chip[]): Rail {
       asked: own.length > 0,
     };
   });
-  const isFirst = (f: RailField) =>
-    f.isLevel ||
-    f.asked ||
-    (!f.twin && f.field.distinct > 1 && f.field.lines >= LEAST_SHARE * Math.max(1, sample.lines));
-  const first = all
-    .filter(isFirst)
-    .sort((a, b) => Number(b.isLevel) - Number(a.isLevel) || Number(b.asked) - Number(a.asked))
-    .slice(0, MOST_FIRST);
-  const there = new Set(first.map((f) => f.key));
-  return { first, more: all.filter((f) => !there.has(f.key)) };
+  const isUseful = (f: RailField) =>
+    !f.twin && f.field.distinct > 1 && f.field.lines >= LEAST_SHARE * Math.max(1, sample.lines);
+  const rank = (f: RailField) => (f.isLevel ? 0 : f.asked ? 1 : isUseful(f) ? 2 : 3);
+  return all.sort((a, b) => rank(a) - rank(b));
+}
+
+/** The order of the fields, and which are open at first. */
+export interface Shown {
+  readonly order: readonly string[];
+  readonly open: ReadonlySet<string>;
+}
+
+/**
+ * How the fields of an answer are shown after those `before`: a field keeps its place and stays open or closed, so nothing
+ * moves under the pointer; new ones follow. When none that was open is left, it begins anew.
+ */
+export function shownAs(rail: readonly RailField[], before: Shown | null): Shown {
+  if (before !== null && rail.some((f) => !f.isLevel && before.open.has(f.key))) {
+    const there = new Set(before.order);
+    const added = rail.map((f) => f.key).filter((k) => !there.has(k));
+    return added.length === 0 ? before : { ...before, order: [...before.order, ...added] };
+  }
+  const listed = rail.filter((f) => f.view === 'values' || f.asked);
+  return {
+    order: rail.map((f) => f.key),
+    open: new Set(listed.slice(0, OPEN_FIRST).map((f) => f.key)),
+  };
+}
+
+/** The fields in the places they were first shown in. */
+export function inOrder(rail: readonly RailField[], order: readonly string[]): RailField[] {
+  const at = new Map(order.map((k, i) => [k, i]));
+  const of = (f: RailField) => at.get(f.key) ?? order.length;
+  return [...rail].sort((a, b) => of(a) - of(b));
 }
 
 /** The fields with `typed` in their names, those that begin with it first. */
-export function findFields(rail: Rail, typed: string): readonly RailField[] {
+export function findFields(rail: readonly RailField[], typed: string): readonly RailField[] {
   const t = typed.trim().toLowerCase();
   const at = (f: RailField) => {
     const [a, b] = [f.name.toLowerCase().indexOf(t), f.field.name.toLowerCase().indexOf(t)];
     return a < 0 ? b : b < 0 ? a : Math.min(a, b);
   };
-  return [...rail.first, ...rail.more]
-    .filter((f) => at(f) >= 0)
-    .sort((a, b) => Number(at(a) > 0) - Number(at(b) > 0));
+  return rail.filter((f) => at(f) >= 0).sort((a, b) => Number(at(a) > 0) - Number(at(b) > 0));
 }
 
 const COUNT = new Intl.NumberFormat('en-GB');
