@@ -411,7 +411,7 @@
   width: calc(var(--space-16) + var(--space-3));
 }
 
-/* Units such as MiB/s. */
+/* Units such as MiB/s and s/s. */
 .tableCard[data-wide] th:not(:first-child) {
   width: calc(var(--space-12) * 2);
 }

@@ -30,6 +30,7 @@ import {
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import type { ExploreRun } from '../../explore/useExploreRun';
 import { count, tq } from '../../i18n/messages.promPage';
+import { unitLabel } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import type { InspectOrigin } from '../../inspector/types';
 import { useChartInspect } from '../../inspector/useChartInspect';
@@ -410,7 +411,10 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
         </div>
       </div>
       {hasTable && (
-        <div className={cx(own['tableCard'])} data-wide={'perSecond' in tableUnit ? '' : undefined}>
+        <div
+          className={cx(own['tableCard'])}
+          data-wide={(unitLabel(tableUnit) ?? '').length > 2 ? '' : undefined}
+        >
           <SeriesTable
             beside
             rows={p.rows}
