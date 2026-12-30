@@ -91,6 +91,13 @@ describe('unit:inspect-target', () => {
   });
 
   // #204: the Inspector names a point or a stat by the legend name template; labels and key stay.
+  it('a point of a series without labels has a name to point at (#883)', () => {
+    const line: VisSpec = { kind: 'line', title: 'T', unit: NONE };
+    const at = { kind: 'point', key: K1, tMs: 0, value: 1 } as const;
+    expect(targetOf(line, series({}), at, null)).toMatchObject({ name: '(no labels)' });
+    expect(targetOf(line, series({ pod: '' }), at, null)).toMatchObject({ name: '(no labels)' });
+  });
+
   it('a legend name template names the point and the stat', () => {
     const labels = { instance: 'n1', job: 'a' };
     const names = new Map([[K1, 'n1 select']]);

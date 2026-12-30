@@ -1,5 +1,6 @@
 /** The text of a chart frame (plan #58 §3.5, §3.8): summary label, crosshair, rows, issues. */
-import { seriesName, type FrameDataIssue } from '../data/frames';
+import type { FrameDataIssue } from '../data/frames';
+import { shownSeriesName } from '../vis/legendFormat';
 import type {
   EventKind,
   EventMarker,
@@ -474,7 +475,7 @@ export function lanesText(
   if (data.kind !== 'series' || data.series.length === 0) return '';
   const names = data.series
     .slice(0, MAX_LANE_NAMES)
-    .map((s) => shown?.get(s.key) ?? seriesName(s.labels));
+    .map((s) => shown?.get(s.key) ?? shownSeriesName(s.labels));
   const more = data.series.length - names.length;
   return more > 0
     ? t('chart.lanesMore', { names: names.join(', '), count: more })

@@ -18,6 +18,7 @@ import type { Ctx2D } from './ctx';
 import type { ThemeColours } from './palette';
 import { withAlpha } from './palette';
 import {
+  bandRect,
   fillGradient,
   fillPaint,
   fillReach,
@@ -181,7 +182,7 @@ export function rampFillGradient(
 export function inBand(ctx: Ctx2D, plot: PlotRect, b: ColourBand, draw: () => void): void {
   ctx.save();
   ctx.beginPath();
-  ctx.rect(plot.x - plot.width, b.y0, 3 * plot.width, b.y1 - b.y0);
+  bandRect(ctx, plot, b);
   ctx.clip();
   draw();
   ctx.restore();

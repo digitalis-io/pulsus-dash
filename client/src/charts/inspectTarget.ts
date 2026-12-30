@@ -2,14 +2,14 @@
  * Inspector targets of the chart kinds (T25 §4.2, T25-002, plan #192 §3): the engine's `HoverItem`
  * of a keyboard row, the `InspectorTarget` an item names, and the selection an inspect writes.
  */
-import { EMPTY_COVERAGE, seriesName, statValue, type SeriesFrame } from '../data/frames';
+import { EMPTY_COVERAGE, statValue, type SeriesFrame } from '../data/frames';
 import type { FrameData, HoverItem, HoverRow, TimeHoverEvent, Unit, VisSpec } from '../engine/api';
 import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { InspectorTarget, Selection } from '../inspector/types';
 import type { GeoFrame, GeoRow, GeoRowSet } from '../vis/geo/frame';
 import { geoPlace, geoTarget, seedOrdered, worstState } from '../vis/geo/targets';
-import type { SeriesNames } from '../vis/legendFormat';
+import { shownSeriesName, type SeriesNames } from '../vis/legendFormat';
 import { barSpanOf, type BarsDrawn } from './chartText';
 import { stateTarget } from './stateTarget';
 
@@ -86,8 +86,8 @@ export function targetOf(
   const name =
     names?.get(item.key) ??
     (spec.kind === 'bars'
-      ? (labels[spec.categoryLabel] ?? seriesName(labels))
-      : seriesName(labels));
+      ? (labels[spec.categoryLabel] ?? shownSeriesName(labels))
+      : shownSeriesName(labels));
   const span = barSpanOf(spec, item.tMs, drawn);
   return {
     type: 'point',
@@ -147,7 +147,7 @@ export function statTarget(
       s === undefined
         ? spec.title
         : (names?.get(s.key) ??
-          (tile !== undefined && tile.name !== '' ? tile.name : seriesName(s.labels))),
+          (tile !== undefined && tile.name !== '' ? tile.name : shownSeriesName(s.labels))),
     value: statValue(data),
     tMs,
     state: tile?.state ?? null,

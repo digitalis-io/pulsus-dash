@@ -265,7 +265,7 @@ const aboutTexts = (m: readonly FieldMapping[] | undefined): readonly FieldMappi
  * Every field's resolved properties (T28-001): the panel unit (`panelUnits`, rated per the field's
  * own ref, T22-017), a stat's `options.min`/`max`, then `defaults` (min and max on a line only),
  * then each matching override in order; an override's unit is rated when its field's ref was; a
- * display name renders its `{{label}}`s on the field's labels; the axis placement is a line's, as is
+ * display name renders its `{{label}}`s on the field's labels, and is the shown name when nothing comes of them; the axis placement is a line's, as is
  * the style, whose keys merge one by one (T28 §6, #565); the colour is a stat's or a bar gauge's default one, then the last override's
  * (T28-004), and none on a table, a gauge or a bullet; the value mappings are the last override's whole, else the
  * defaults', of which a column of texts takes those about texts alone (T28-005); the thresholds are the last override's.
@@ -327,7 +327,8 @@ export function resolveFields(
         if (s.min !== undefined) min = s.min;
         if (s.max !== undefined) max = s.max;
         if (s.noValue !== undefined) noValue = s.noValue;
-        if (s.displayName !== undefined) displayName = renderLegendFormat(s.displayName, f.labels);
+        if (s.displayName !== undefined)
+          displayName = renderLegendFormat(s.displayName, f.labels, f.shownName);
         if (line && s.axisPlacement !== undefined) {
           axisPlacement = s.axisPlacement;
           placementSet = true;

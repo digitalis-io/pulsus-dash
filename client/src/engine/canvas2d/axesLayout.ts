@@ -49,7 +49,7 @@ import type {
   VisSpec,
 } from '../api';
 import type { Ctx2D } from './ctx';
-import { AXIS_FONT, LABEL_HEIGHT, layoutPlot } from './layout';
+import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, MIN_PLOT_WIDTH } from './layout';
 import { lineStats, lowerBound } from './summary';
 import { tickY, valueTicks } from './valueTicks';
 
@@ -308,7 +308,13 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
   }
   const leftW = primaryRight || !shown ? 0 : labelW;
   const plot0 = layoutPlot('line', a.cssW, a.cssH, leftW, topBand, a.laneBand);
-  let plot: PlotRect = { ...plot0, width: Math.max(plot0.width - rightTake, 0) };
+  // A band of labels on the right that leaves no plot isn't taken either (`MIN_PLOT_WIDTH`).
+  if (rightTake > 0 && plot0.width - rightTake < MIN_PLOT_WIDTH) {
+    texts = texts.map((x) => ({ ...x, text: '' }));
+    labelW = 0;
+    rightTake = 0;
+  }
+  let plot: PlotRect = { ...plot0, width: plot0.width - rightTake };
 
   // The second axis: its own ticks over its group's data; the plot gives up its band.
   let second: GroupScale | null = null;
@@ -353,16 +359,14 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
     if (visible(secondSpec)) {
       const sd = secondSpec?.decimals ?? null;
       const sTexts = tickTexts(sTicks, a.rightUnit, sd);
-      const band = a.measure(sTexts);
-      plot = {
-        ...plot,
-        width: Math.max(plot.width - band - size['chart-tick'] - space['1'], 0),
-      };
+      const beside = plot.width - a.measure(sTexts) - size['chart-tick'] - space['1'];
+      const fits = beside >= MIN_PLOT_WIDTH;
+      if (fits) plot = { ...plot, width: beside };
       const g = second;
       const p = plot;
       secondLabels = sAt.map((u, k) => ({
         y: tickY(u, g.lo, g.hi, p.y, p.height),
-        label: sTexts[k] ?? '',
+        label: fits ? (sTexts[k] ?? '') : '',
         chip: false,
       }));
     }
@@ -470,9 +474,16 @@ export function scaledFrame(st: StackedFrame, ax: LineAxes): StackedFrame {
     const own = (v: number): number => toScale(v, p.scale);
     const other = s === null ? own : (v: number): number => onPrimary(p, s, toScale(v, s.scale));
     const mapOf = (k: number): ((v: number) => number) => (ax.groups[k] === 1 ? other : own);
+    // A log axis has no 0: the first pile of a stack stands on the axis's floor (T27-004, #883). The
+    // second axis's floor is the primary's: both are the plot's bottom.
+    const baseOf = (k: number): ((v: number) => number) => {
+      const map = mapOf(k);
+      const log = (ax.groups[k] === 1 && s !== null ? s : p).scale.kind === 'log';
+      return log ? (v) => (v <= 0 ? p.lo : map(v)) : map;
+    };
     out = {
       series: st.series.map((sf, k) => ({ ...sf, values: sf.values.map(mapOf(k)) })),
-      bases: st.bases.map((b, k) => (b === null ? null : b.map(mapOf(k)))),
+      bases: st.bases.map((b, k) => (b === null ? null : b.map(baseOf(k)))),
       raw: st.raw,
       percent: st.percent,
     };

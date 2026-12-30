@@ -15,7 +15,7 @@
  */
 import type { SeriesFrame } from '../../data/frames';
 import type { LineStyle, PlotRect, ValueRange, VisSpec } from '../api';
-import { replacesStroke, drawOf, strokeOf } from '../../vis/drawStyle';
+import { drawOf, marksReach, replacesStroke, strokeOf } from '../../vis/drawStyle';
 import { interpolationOf } from '../../vis/interpolation';
 import { styleGroups, type StackedFrame, type StyleGroup } from '../../vis/style';
 import { size } from '../../styles/tokens';
@@ -37,6 +37,7 @@ import { drawStyledSeries, type StyledParts } from './drawStyle';
 import { drawEdgeSegments } from './edgeSegments';
 import {
   bandPolygons,
+  bandRect,
   drawFills,
   fillFloor,
   schemeBands,
@@ -211,7 +212,9 @@ const POINTS_ONLY: StyledParts = { strokes: false, points: true };
 
 /**
  * The series of `st` in the draw style of `style` (T27-001, `drawStyle.ts`), each at `alphaOf` of its
- * colour, clipped to the plot. `floor`: where bars stand, if not on `domain`'s own.
+ * colour, clipped to the plot's sides, and over and under it as far as they stand out from a value at
+ * the edge of the axis (#883); at the plot where a pin or a hard limit fixes an axis (`valueRange`).
+ * `floor`: where bars stand, if not on `domain`'s own.
  */
 function styledMarks(
   i: LayerInput,
@@ -225,9 +228,10 @@ function styledMarks(
   floor: number | undefined,
 ): void {
   const { ctx } = i;
+  const reach = i.valueRange === null ? marksReach(style) : 0;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(plot.x, plot.y, plot.width, plot.height);
+  ctx.rect(plot.x, plot.y - reach, plot.width, plot.height + 2 * reach);
   ctx.clip();
   st.series.forEach((s, k) => {
     const ss = {
@@ -418,7 +422,7 @@ export function drawLineMarks(i: LayerInput, m: LineMarks): void {
       for (const b of bands) {
         ctx.save();
         ctx.beginPath();
-        ctx.rect(plot.x - plot.width, b.y0, 3 * plot.width, b.y1 - b.y0);
+        bandRect(ctx, plot, b);
         ctx.clip();
         const c = b.state === null ? null : i.colours.state[b.state];
         draw(c === null ? colourOf : () => c);

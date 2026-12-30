@@ -1254,8 +1254,14 @@
 .queryHeader {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
   min-height: var(--size-control);
+}
+
+/* A label is never wider than its button: a line that is too long breaks instead. */
+.queryHeader > button {
+  flex: none;
 }
 
 .querySpacer {
@@ -1265,6 +1271,13 @@
 .queryHint {
   color: var(--text-muted);
   font-size: var(--font-size-xs);
+}
+
+/* A phone has no Shift+Enter. */
+@media (width < 480px) {
+  .queryHint {
+    display: none;
+  }
 }
 
 /*

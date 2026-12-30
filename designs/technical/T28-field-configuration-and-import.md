@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-29 |
+| **Version** | 1.18-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md), [ADR-0096](../adr/0096-mapped-texts-in-the-format-looks-on-the-marks.md) |
 | **Source draft** | plans (not tracked) |
@@ -309,7 +309,7 @@ format…**, which goes to the column's card or to a new one. All of them store 
 A value set on a column MUST be what shows: one that a later override would replace goes after that override.
 
 **Colour (#888, v42)**: one row of the kind's swatches, 24 px each, one tab stop, the arrows choose; each has a name true in both themes, and the chosen one
-a ring and a tick (VIZ-067). In Edit mode and in the preview a time chart's legend swatches are buttons that open the same row at the series, with Automatic and Undo.
+a ring and a tick (VIZ-067). In Edit mode and in the preview the legend swatches of a time chart and a pie are buttons that open the same row at the series or slice, with Automatic and Undo.
 The button is a sibling of the row's own, at least 24 px, moves nothing, and is reached from the row with the left arrow, so a series stays one tab stop. The choice is
 one override by the shown name, or by the label text where two series share the name; where neither names the series alone, fits a matcher or has room, it says which
 and stores nothing.
@@ -517,3 +517,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.15-rc | 2026-12-29 | #423 part C: §4.2 the editor of value mappings: one field for what matches, the states worst first, the values of now, what it warns about |
 | 1.16-rc | 2026-12-29 | #422 part D: T28-003 thresholds of a field's own and in percent, what a percent is of, nothing in force without limits; §4.2 Steps in, the property Thresholds; §4.3 percents stay, an override's and a column's thresholds, what is lost of them, units and limits by all overrides together; §6 v44 and its rules; §10 F4b |
 | 1.17-rc | 2026-12-29 | #422 part E: T28-004 the mode `value` of a bar gauge, a bar gauge's default colour, one ramp and no schemes, and what isn't a mode; §4.2 By value; §4.3 the schemes of a file; §5; §6 v45 and its rules |
+| 1.18-rc | 2026-12-29 | #883: §4.2 a pie's legend sets its slices' colours too |

@@ -367,7 +367,7 @@ describe('unit:workspace-3d', () => {
       ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
     });
     await waitFor(() => {
-      expect(canvas()).toContain('Lanes: {}.');
+      expect(canvas()).toContain('Lanes: (no labels).');
     });
   });
 

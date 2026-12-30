@@ -214,6 +214,29 @@ pub fn min_value_band(kind: VisKind, unit: &Unit) -> f64 {
     label_width(&dash_units::compact_samples(unit))
 }
 
+/// TS `MIN_PLOT_WIDTH` (layout.ts): a band of value labels that would leave the plot less than this, CSS
+/// px, isn't taken: a chart that small is drawn without them (#883).
+pub const MIN_PLOT_W: f64 = 8.0;
+
+/// The band of `texts`, 0 (and the texts out) when it leaves a plot in `css_w` too little room.
+pub fn band_or_none(kind: VisKind, css_w: f64, band_w: f64, texts: &mut [String]) -> f64 {
+    if layout_plot(kind, css_w, 0.0, band_w, 0.0, 0.0).width >= MIN_PLOT_W {
+        return band_w;
+    }
+    texts.iter_mut().for_each(String::clear);
+    0.0
+}
+
+/// What is left of a plot `width` wide beside a second axis's band, which needs `take`: None, and the
+/// texts out, when that is too little ([`MIN_PLOT_W`]).
+pub fn plot_beside(width: f64, take: f64, texts: &mut [String]) -> Option<f64> {
+    if width - take >= MIN_PLOT_W {
+        return Some(width - take);
+    }
+    texts.iter_mut().for_each(String::clear);
+    None
+}
+
 /// The value axis. Auto (`manual = None`): port of draw.ts `valueAxis`: the height from
 /// `layout_plot(.., 0, event_band)`, ticks over [min(0, data_min), data_max], base 1024 for bytes else 1000,
 /// labels by `format_value`, domain (vt.min, vt.max). Manual (`Some(r)`): ticks inside r, domain
@@ -237,12 +260,15 @@ pub fn value_axis(
     let (domain, ticks) = ticks_of(
         kind, css_w, css_h, data_min, data_max, manual, unit, event_band, lane_band,
     );
-    let texts: Vec<String> = ticks
+    let mut texts: Vec<String> = ticks
         .iter()
         .map(|t| dash_units::format_value(*t, unit))
         .collect();
     let band_w = match band {
-        Band::Measure => label_width(&texts).max(min_value_band(kind, unit)),
+        Band::Measure => {
+            let w = label_width(&texts).max(min_value_band(kind, unit));
+            band_or_none(kind, css_w, w, &mut texts)
+        }
         Band::Fixed(w) => w,
     };
     let plot = layout_plot(kind, css_w, css_h, band_w, event_band, lane_band);
@@ -285,9 +311,10 @@ pub fn measure_value_band(
     let (_, ticks) = ticks_of(
         kind, css_w, css_h, data_min, data_max, manual, unit, event_band, 0.0,
     );
-    let texts: Vec<String> = ticks
+    let mut texts: Vec<String> = ticks
         .iter()
         .map(|t| dash_units::format_value(*t, unit))
         .collect();
-    label_width(&texts).max(min_value_band(kind, unit))
+    let w = label_width(&texts).max(min_value_band(kind, unit));
+    band_or_none(kind, css_w, w, &mut texts)
 }

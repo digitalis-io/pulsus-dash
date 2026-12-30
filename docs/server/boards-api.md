@@ -336,7 +336,7 @@ error (`board.json.unknownKey`, `board.json.required`, `board.json.type`) as any
 `vis.legendFormat` is a text template that names each series the panel shows (T22-018): every
 `{{label}}` is replaced by that series' value of `label`, and by nothing when the series has no
 such label. The server stores the text as it is and checks only its length; the rendering is the
-client's ([legend names](../client/boards.md#legend-names-204)).
+client's, which shows the series' labels instead of an empty name ([legend names](../client/boards.md#legend-names-204)).
 
 ```json
 { "kind": "line", "legendFormat": "{{instance}} select" }

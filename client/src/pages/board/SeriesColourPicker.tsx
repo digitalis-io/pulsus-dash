@@ -12,7 +12,7 @@ import { tp } from '../../boards/t';
 import { colourName } from '../../i18n/colourNames';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
-import { resolveFields } from '../../vis/fields';
+import { fieldsKindOf, resolveFields } from '../../vis/fields';
 import { ColourField } from './ColourField';
 import { colourNote } from './colourNote';
 import type { ColourProblem, LegendSwatchProps } from './LegendSwatch';
@@ -47,7 +47,7 @@ export function SeriesColourPicker({
   };
   // The arrow keys choose as soon as it is open.
   useEffect(toColours, []);
-  const at = resolveFields(vis, 'line', all)[all.indexOf(series)]?.colour;
+  const at = resolveFields(vis, fieldsKindOf(vis.kind), all)[all.indexOf(series)]?.colour;
   // One that a pattern gives it isn't its own to take away.
   const to = seriesTarget(series, all);
   const own = typeof to !== 'string' && ownFormat(vis.fields, series, to).colour !== undefined;

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { FrameData } from '../data/frames';
 import type { HoverEvent } from '../engine/api';
 import { EMPTY_COMPLETENESS, fixture, fkey } from '../test/histogramFixtures';
+import { laneNames } from './laneNames';
 import {
   displayName,
   isLegendFormat,
@@ -29,7 +30,37 @@ describe('unit:legend-format', () => {
 
   it('a missing label renders empty', () => {
     expect(renderLegendFormat('{{pod}} select', L)).toBe(' select');
-    expect(renderLegendFormat('{{pod}}', {})).toBe('');
+  });
+
+  it('a name that comes out empty is the labels there are, else "(no labels)" (#883)', () => {
+    expect(renderLegendFormat('{{pod}}', { job: 'api' })).toBe('{job="api"}');
+    expect(renderLegendFormat('{{pod}} {{node}}', { job: 'api', pod: '' })).toBe(
+      '{job="api", pod=""}',
+    );
+    expect(renderLegendFormat('{{pod}}', {})).toBe('(no labels)');
+    expect(renderLegendFormat('{{pod}}', {}, 'CPU')).toBe('CPU');
+    // A name of spaces that somebody wrote stays.
+    expect(renderLegendFormat(' ', L)).toBe(' ');
+    expect(displayName({}, null)).toBe('(no labels)');
+    expect(displayName({ pod: '', node: '' }, null)).toBe('(no labels)');
+    expect(displayName({ __name__: 'up' }, null)).toBe('up{}');
+  });
+
+  it('only series without labels are renamed when there is no template (#883)', () => {
+    const data: FrameData = {
+      kind: 'series',
+      series: fixture([
+        { labels: {}, values: [1] },
+        { labels: { pod: '' }, values: [2] },
+        { labels: { pod: 'a' }, values: [3] },
+      ]),
+    };
+    expect([...(seriesNames(data, null) ?? [])]).toEqual([
+      [fkey(0), '(no labels)'],
+      [fkey(1), '(no labels)'],
+    ]);
+    // The 3D lanes keep their short names beside it.
+    expect(laneNames(data, seriesNames(data, null))?.get(fkey(2))).not.toBe('(no labels)');
   });
 
   it('a repeated label is replaced each time', () => {

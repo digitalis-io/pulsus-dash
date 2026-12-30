@@ -29,9 +29,11 @@ fn chunk(series: &[(u64, &[f64])]) -> dash_wire::Chunk {
 }
 
 fn viewport(extra: &str, series: &[(u64, &[f64])]) -> Viewport {
-    let json = format!(
-        r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}},"style":{{"fill":"auto","stack":null}}{extra}}}"#
-    );
+    viewport_in(r#","style":{"fill":"auto","stack":null}"#, extra, series)
+}
+
+fn viewport_in(style: &str, extra: &str, series: &[(u64, &[f64])]) -> Viewport {
+    let json = format!(r#"{{"kind":"line","title":"T","unit":{{"kind":"none"}}{style}{extra}}}"#);
     let Ok(spec) = VisSpec::from_json(&json) else {
         panic!("spec {extra}")
     };
@@ -125,6 +127,79 @@ fn a_log_axis_draws_scale_units_and_counts_values_at_or_below_0() {
     assert!(drawn[0].is_nan() && drawn[1].is_nan());
     assert_eq!(&drawn[2..6], &[0.0, 1.0, 2.0, 3.0]);
     assert_eq!((pick.axis.domain.lo, pick.axis.domain.hi), (0.0, 4.0));
+}
+
+/// #883: a log axis has no 0, so the first pile of a stack stands on the axis's floor.
+#[test]
+fn the_first_pile_of_a_stack_stands_on_a_log_axis_floor() {
+    let bars = r#","style":{"fill":{"opacity":100,"gradient":"none"},"stack":{"mode":"normal","group":"A"},"draw":"bars"}"#;
+    let built = build_frame(&viewport_in(
+        bars,
+        LOG10,
+        &[(1, &[20.0; 10]), (2, &[200.0; 10])],
+    ));
+    let Some(plot) = built.pick.as_ref().map(|p| p.axis.plot) else {
+        panic!("no pick")
+    };
+    let rects: Vec<[f32; 4]> = built
+        .list
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            dash_marks::MarkItem::Marks { shapes, .. } => Some(shapes),
+            _ => None,
+        })
+        .flat_map(|shapes| shapes.iter())
+        .filter_map(|s| match s {
+            dash_marks::OverlayShape::Rect { css, .. } => Some(*css),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rects.len(), 20);
+    let foot = |r: [f32; 4]| r[1] + r[3];
+    assert!((foot(rects[0]) - (plot.y + plot.height) as f32).abs() < 1e-3);
+    assert!((foot(rects[10]) - rects[0][1]).abs() < 1e-3);
+}
+
+/// #883: a chart too small for its value labels is drawn without them.
+#[test]
+fn a_chart_without_room_for_its_labels_is_drawn_without_them() {
+    let right = r#""axes":[{"side":"left"},{"side":"right"}]"#;
+    let cases = [
+        String::new(),
+        LOG10.to_owned(),
+        format!(
+            r#",{right},"seriesStyle":{{"0000000000000001":{{"axis":"right"}},"0000000000000002":{{"axis":"right"}}}}"#
+        ),
+        format!(r#",{right},"seriesStyle":{{"0000000000000002":{{"axis":"right"}}}}"#),
+    ];
+    for extra in &cases {
+        let mut v = viewport(extra, &[(1, &[250.0; 10]), (2, &[330.0; 10])]);
+        if let VisSpec::Line(s) = &mut v.spec {
+            s.unit = dash_units::Unit::Time {
+                base: dash_units::TimeBase::Ms,
+            };
+        }
+        let labels = |b: &dash_scene::Built| {
+            value_labels(b)
+                .iter()
+                .filter(|(t, _)| t.contains("ms"))
+                .count()
+        };
+        let usual = build_frame(&v);
+        assert!(labels(&usual) > 0, "{extra}");
+        v.css.w = 64.0;
+        let small = build_frame(&v);
+        let Some(stage) = &small.stage else {
+            panic!("not drawn: {extra}")
+        };
+        assert_eq!(stage.plot.width, 44.0, "{extra}");
+        assert_eq!(labels(&small), 0, "{extra}");
+        assert!(small.summary.is_some());
+        // The same while a drag holds the band.
+        v.band = Band::Fixed(stage.band_w);
+        assert_eq!(labels(&build_frame(&v)), 0, "{extra}: held");
+    }
 }
 
 #[test]

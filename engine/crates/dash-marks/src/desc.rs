@@ -454,7 +454,7 @@ pub enum MarkItem {
     Sweep,
     /// A line's draw-style shapes (T27-001; #406): its dashes, dots, bars or points, in CSS px,
     /// drawn in item order (after the fills and strokes before it) by the shape pipeline, clipped
-    /// to `clip` (the plot, x, y, w, h). With `reveal_x_css`, only left of that x. `series` is how
+    /// to `clip` (the plot, with room over and under it for a line at its edge: x, y, w, h). With `reveal_x_css`, only left of that x. `series` is how
     /// many series it draws in place of a Line item's strokes (0 for points over a line).
     Marks {
         series: u32,

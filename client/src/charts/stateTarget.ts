@@ -3,11 +3,11 @@
  * member lists (T25-011): the Inspector's "+k more" resolves a run id through the panel's resolver,
  * which knows only the ids its own inspects named (so ids stay unique per panel, F17).
  */
-import { seriesName, type SeriesFrame } from '../data/frames';
+import type { SeriesFrame } from '../data/frames';
 import type { HoverItem, RunMemberList } from '../engine/api';
 import type { MemberList } from '../inspector/members';
 import type { InspectorTarget } from '../inspector/types';
-import type { SeriesNames } from '../vis/legendFormat';
+import { shownSeriesName, type SeriesNames } from '../vis/legendFormat';
 
 export type SegmentItem = Extract<HoverItem, { kind: 'segment' }>;
 
@@ -27,7 +27,7 @@ export function stateTarget(
       panelId,
       seriesKey: item.key,
       labels,
-      name: names?.get(item.key) ?? s?.name ?? seriesName(labels),
+      name: names?.get(item.key) ?? s?.name ?? shownSeriesName(labels),
       query: null,
       atMs: item.atMs,
       selected: item.part,
