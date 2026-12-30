@@ -9,7 +9,7 @@ const ALIKE = [
   'processor cpu cores compute',
   'disk disks filesystem volume storage',
   'network net traffic bandwidth',
-  'latency duration seconds slow response time',
+  'latency duration seconds slow',
   'errors error failed failures failure',
   'requests request req calls hits',
   'free available left avail',

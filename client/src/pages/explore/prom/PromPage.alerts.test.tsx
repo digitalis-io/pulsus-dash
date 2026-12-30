@@ -7,10 +7,10 @@
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { StubApi } from '../../api/StubApi';
-import { ApiError, type AlertRuleOverlay, type ExploreAlertOverlays } from '../../api/types';
-import { exploreHashes } from '../../alerts/exploreAlerts';
-import type { FrameSummary } from '../../engine/api';
+import { StubApi } from '../../../api/StubApi';
+import { ApiError, type AlertRuleOverlay, type ExploreAlertOverlays } from '../../../api/types';
+import { exploreHashes } from '../../../alerts/exploreAlerts';
+import type { FrameSummary } from '../../../engine/api';
 import {
   bodyRows,
   HOLD,
@@ -21,6 +21,8 @@ import {
   range,
   ready,
   runButton,
+  runKey,
+  sized,
   S1,
   S2,
   ser,
@@ -29,12 +31,12 @@ import {
   url,
   W0,
   type Engine,
-} from '../../test/exploreTestKit';
-import { installResizeObserver } from '../../test/fakeResizeObserver';
-import { fkey } from '../../test/histogramFixtures';
-import { overlayRule } from '../../test/overlayFixtures';
+} from '../../../test/exploreTestKit';
+import { installResizeObserver } from '../../../test/fakeResizeObserver';
+import { fkey } from '../../../test/histogramFixtures';
+import { overlayRule } from '../../../test/overlayFixtures';
 
-vi.mock('../../editor/editor', () => Promise.reject(new Error('stub: chunk failed')));
+vi.mock('../../../editor/editor', () => Promise.reject(new Error('stub: chunk failed')));
 
 beforeEach(() => {
   installResizeObserver();
@@ -135,6 +137,7 @@ describe('Explore › Metrics alerts', () => {
     // (b) Run T: one read with T's hashes; the badge, the layer and the ⚠ row.
     setDraft(T);
     fireEvent.click(runButton());
+    await sized();
     await waitFor(() => {
       expect(calls).toHaveLength(1);
     });
@@ -210,7 +213,7 @@ describe('Explore › Metrics alerts', () => {
       expect(badge()).not.toBeNull();
     });
     // Run, the text unchanged: a rerun of the same key, held.
-    fireEvent.click(runButton());
+    runKey();
     await waitFor(() => {
       expect(calls).toHaveLength(2);
     });
@@ -225,7 +228,7 @@ describe('Explore › Metrics alerts', () => {
       expect(badge()).not.toBeNull();
     });
     // Run again: it fails, the old chart stays, the overlays do not.
-    fireEvent.click(runButton());
+    runKey();
     await waitFor(() => {
       expect(calls).toHaveLength(3);
     });

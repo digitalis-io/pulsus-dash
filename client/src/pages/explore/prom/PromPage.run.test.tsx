@@ -1,13 +1,12 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { StubApi } from '../../api/StubApi';
-import { STUB_PROM_METRIC_NAMES } from '../../api/stubData';
-import { ApiError } from '../../api/types';
-import type { InstantResult, PromMetadata, RangeResult } from '../../data/decode';
-import { seriesName } from '../../data/frames';
-import type { FrameSummary } from '../../engine/api';
-import { queryBytes } from '../../explore/querySize';
+import { StubApi } from '../../../api/StubApi';
+import { ApiError } from '../../../api/types';
+import type { InstantResult, PromMetadata, RangeResult } from '../../../data/decode';
+import { seriesName } from '../../../data/frames';
+import type { FrameSummary } from '../../../engine/api';
+import { queryBytes } from '../../../explore/querySize';
 import {
   ABS,
   alertText,
@@ -18,12 +17,14 @@ import {
   flush,
   HOLD,
   HOUR,
+  kindMenu,
   lastData,
   lastSpec,
   openExplore,
   P1,
   P2,
   P3,
+  pickKind,
   plannedAs,
   range,
   ready,
@@ -40,19 +41,19 @@ import {
   url,
   W0,
   windowKey,
-} from '../../test/exploreTestKit';
-import { fakeEditorSource } from '../../test/fakeEditor';
-import { F } from '../../test/fakePromSource';
-import { installResizeObserver, resizeAll, resizeOf } from '../../test/fakeResizeObserver';
-import { fkey } from '../../test/categoryFixtures';
-import { BARS_Q, BY_VERSION_RANGE } from '../../test/exploreBarsKit';
-import { G2, H1 } from '../../test/histogramFixtures';
-import { locationOf } from '../../test/renderApp';
-import { fromRange } from '../../vis/autovis';
-import { framePlan } from '../../vis/framePlan';
-import { panelUnits } from '../../vis/units';
+} from '../../../test/exploreTestKit';
+import { fakeEditorSource } from '../../../test/fakeEditor';
+import { F } from '../../../test/fakePromSource';
+import { installResizeObserver, resizeAll, resizeOf } from '../../../test/fakeResizeObserver';
+import { fkey } from '../../../test/categoryFixtures';
+import { BARS_Q, BY_VERSION_RANGE } from '../../../test/exploreBarsKit';
+import { G2, H1 } from '../../../test/histogramFixtures';
+import { locationOf } from '../../../test/renderApp';
+import { fromRange } from '../../../vis/autovis';
+import { framePlan } from '../../../vis/framePlan';
+import { panelUnits } from '../../../vis/units';
 
-vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
+vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
 
 beforeEach(() => {
   installResizeObserver();
@@ -68,7 +69,6 @@ const QUERY_TOO_LARGE =
   'This query is over 128 KB. Completion is paused, and it cannot be run until it is shorter.';
 const TOO_LONG =
   'The query to send, with any rate applied, is over 64 KiB, the most the server accepts. Shorten it.';
-const WAITING = 'Run is available once the chart has a size.';
 /** `prom.WarnTypesUnavailable`, the server's text (only StubApi may import the mirror). */
 const WARN_TYPES_UNAVAILABLE =
   'pulsus-dash: metric types unavailable, so only names ending in _total are rated (metric_types_unavailable)';
@@ -101,7 +101,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-describe('MetricsPage runs', () => {
+describe('PromPage runs', () => {
   it('what is typed right after Run stays, and runs next', async () => {
     const api = new StubApi();
     const asked = vi.spyOn(api, 'queryRange');
@@ -131,7 +131,7 @@ describe('MetricsPage runs', () => {
     });
   });
 
-  it('MetricsPage run on load', async () => {
+  it('PromPage run on load', async () => {
     const api = new StubApi();
     const spy = vi.spyOn(api, 'queryRange');
     openExplore(url('http_requests_total'), { api });
@@ -141,11 +141,10 @@ describe('MetricsPage runs', () => {
     });
     const req = spy.mock.calls[0]?.[1];
     expect(req).toMatchObject({ query: 'http_requests_total', rate: true, widthPx: 1000 });
-    expect(await screen.findByRole('radio', { name: 'Auto (Line)' })).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Rate applied' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(await kindMenu()).toHaveAccessibleName('Kind of chart: Auto (Line)');
+    // The rate that the server draws is a step like any other.
+    expect(await screen.findByRole('button', { name: 'Take rate out' })).toBeInTheDocument();
+    expect(screen.getByText('set by the server')).toBeInTheDocument();
     expect(screen.getByText('Sent query: rate(http_requests_total[1m])')).toBeInTheDocument();
   });
 
@@ -162,7 +161,7 @@ describe('MetricsPage runs', () => {
     await waitFor(() => {
       expect(steps()).toEqual([15_000]);
     });
-    await user.click(await screen.findByRole('radio', { name: 'Bars' }));
+    await pickKind(user, 'Bars');
     await waitFor(() => {
       expect(lastSpec(engine)?.kind).toBe('bars');
       expect(steps()).toEqual(want);
@@ -174,7 +173,7 @@ describe('MetricsPage runs', () => {
   it('the note of merged bars stands in the toolbar, not over the chart (#849)', async () => {
     const { engine, user } = openExplore(url('node_memory_free_bytes'));
     await ready();
-    await user.click(await screen.findByRole('radio', { name: 'Bars' }));
+    await pickKind(user, 'Bars');
     await waitFor(() => {
       expect(lastSpec(engine)?.kind).toBe('bars');
     });
@@ -186,7 +185,7 @@ describe('MetricsPage runs', () => {
     expect(note.closest('[data-bars-note-slot]')).not.toBeNull();
   });
 
-  it('MetricsPage does not wait for metadata', async () => {
+  it('PromPage does not wait for metadata', async () => {
     const api = new StubApi();
     vi.spyOn(api, 'promMetadata').mockReturnValue(new Promise<PromMetadata>(() => undefined));
     const spy = vi.spyOn(api, 'queryRange');
@@ -200,7 +199,7 @@ describe('MetricsPage runs', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it('MetricsPage scalar', async () => {
+  it('PromPage scalar', async () => {
     const api = new StubApi();
     const scalar: InstantResult = {
       kind: 'scalar',
@@ -223,16 +222,16 @@ describe('MetricsPage runs', () => {
       rangeMs: HOUR,
     });
     expect(rng).toHaveLength(0);
-    expect(await screen.findByRole('radio', { name: 'Auto (Stat)' })).toBeChecked();
+    expect(await kindMenu()).toHaveAccessibleName('Kind of chart: Auto (Stat)');
   });
 
-  it('MetricsPage histogram', async () => {
+  it('PromPage histogram', async () => {
     const api = new StubApi();
     const q = 'sum by (le) (rate(http_request_duration_seconds_bucket[5m]))';
     spyRange(api, [range(H1(), EMPTY_COMPLETENESS, plannedAs(q, { histogram: true }))]);
     const { engine } = openExplore(url(q), { api });
     await ready();
-    expect(await screen.findByRole('radio', { name: 'Auto (Heatmap)' })).toBeChecked();
+    expect(await kindMenu()).toHaveAccessibleName('Kind of chart: Auto (Heatmap)');
     await waitFor(() => {
       expect(lastSpec(engine)?.kind).toBe('heatmap');
     });
@@ -240,7 +239,7 @@ describe('MetricsPage runs', () => {
     expect(document.querySelectorAll('[data-swatch]')).toHaveLength(0);
   });
 
-  it('MetricsPage string result', async () => {
+  it('PromPage string result', async () => {
     for (const extra of ['', '&vis=line']) {
       const api = new StubApi();
       const str: InstantResult = {
@@ -262,14 +261,14 @@ describe('MetricsPage runs', () => {
       expect(screen.queryByRole('table')).toBeNull();
       expect(screen.getByText(/^String · \d+ (ms|s)$/)).toBeInTheDocument();
       const checked = extra === '' ? 'Auto' : 'Line';
-      expect(screen.getByRole('radio', { name: checked })).toBeChecked();
+      expect(await kindMenu()).toHaveAccessibleName(`Kind of chart: ${checked}`);
       cleanup();
     }
   });
 });
 
-describe('MetricsPage time and refresh', () => {
-  it('MetricsPage supersede', async () => {
+describe('PromPage time and refresh', () => {
+  it('PromPage supersede', async () => {
     const api = new StubApi();
     const rng = spyRange(api, [HOLD, S2]);
     const { engine } = openExplore(url('up'), { api });
@@ -289,7 +288,7 @@ describe('MetricsPage time and refresh', () => {
     });
   });
 
-  it('MetricsPage frame kept across a window change', async () => {
+  it('PromPage frame kept across a window change', async () => {
     const api = new StubApi();
     const rng = spyRange(api, [S1, S2]);
     const { engine } = openExplore(url('up'), { api });
@@ -308,7 +307,7 @@ describe('MetricsPage time and refresh', () => {
     expect(engine.frames[0]?.disposed).toBe(0);
   });
 
-  it('MetricsPage refresh', async () => {
+  it('PromPage refresh', async () => {
     const api = new StubApi();
     const rng = spyRange(api, [S1, S2]);
     const { user } = openExplore(url('up'), { api });
@@ -362,7 +361,7 @@ describe('MetricsPage time and refresh', () => {
     },
   );
 
-  it('MetricsPage interval refresh', async () => {
+  it('PromPage interval refresh', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const api = new StubApi();
     const rng = spyRange(api, [S1, S2, S3]);
@@ -404,7 +403,7 @@ describe('MetricsPage time and refresh', () => {
     expect(rng).toHaveLength(2);
   });
 
-  it('MetricsPage refresh during the first fetch', async () => {
+  it('PromPage refresh during the first fetch', async () => {
     for (const how of ['button', 'interval'] as const) {
       if (how === 'interval') vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
       const api = new StubApi();
@@ -449,7 +448,7 @@ describe('MetricsPage time and refresh', () => {
     }
   });
 
-  it('MetricsPage shimmer', async () => {
+  it('PromPage shimmer', async () => {
     const api = new StubApi();
     const rng = spyRange(api, [HOLD]);
     openExplore(url('up'), { api });
@@ -480,8 +479,8 @@ describe('MetricsPage time and refresh', () => {
   });
 });
 
-describe('MetricsPage errors and notices', () => {
-  it('MetricsPage errors', async () => {
+describe('PromPage errors and notices', () => {
+  it('PromPage errors', async () => {
     const api = new StubApi();
     const rng = spyRange(api, [
       S1,
@@ -522,7 +521,7 @@ describe('MetricsPage errors and notices', () => {
     expect(drawn(engine)).toEqual([{ key: S1.series[0]?.key, values: [1, 2] }]);
   });
 
-  it('MetricsPage partial data', async () => {
+  it('PromPage partial data', async () => {
     const api = new StubApi();
     const completeness = {
       ...EMPTY_COMPLETENESS,
@@ -538,7 +537,7 @@ describe('MetricsPage errors and notices', () => {
     expect(within(box).getByRole('button', { name: NARROW })).toBeVisible();
   });
 
-  it('MetricsPage warnings only', async () => {
+  it('PromPage warnings only', async () => {
     const api = new StubApi();
     const completeness = {
       ...EMPTY_COMPLETENESS,
@@ -563,8 +562,8 @@ describe('MetricsPage errors and notices', () => {
   });
 });
 
-describe('MetricsPage keys and controls', () => {
-  it('MetricsPage rerun during the first fetch', async () => {
+describe('PromPage keys and controls', () => {
+  it('PromPage rerun during the first fetch', async () => {
     const api = new StubApi();
     const rng = spyRange(api, [HOLD, S1]);
     const { router } = openExplore(url('up'), { api });
@@ -589,7 +588,7 @@ describe('MetricsPage keys and controls', () => {
     expect(router.state.historyAction).toBe(action);
   });
 
-  it('MetricsPage rerun during a refetch', async () => {
+  it('PromPage rerun during a refetch', async () => {
     const api = new StubApi();
     const rng = spyRange(api, [S1, HOLD, S2]);
     openExplore(url('up'), { api });
@@ -611,7 +610,7 @@ describe('MetricsPage keys and controls', () => {
     });
   });
 
-  it('MetricsPage rate and vis', async () => {
+  it('PromPage rate and vis', async () => {
     const api = new StubApi();
     const spy = vi.spyOn(api, 'queryRange');
     const { router, engine, user } = openExplore(url('http_requests_total'), { api });
@@ -619,7 +618,7 @@ describe('MetricsPage keys and controls', () => {
     await waitFor(() => {
       expect(spy).toHaveBeenCalledTimes(1);
     });
-    await user.click(await screen.findByRole('button', { name: 'Rate applied' }));
+    await user.click(await screen.findByRole('button', { name: 'Take rate out' }));
     await waitFor(() => {
       expect(router.state.location.search).toContain('rate=off');
     });
@@ -632,7 +631,7 @@ describe('MetricsPage keys and controls', () => {
     await waitFor(() => {
       expect(engine.frames.length).toBeGreaterThan(0);
     });
-    await user.click(screen.getByRole('radio', { name: 'Bars' }));
+    await pickKind(user, 'Bars');
     await waitFor(() => {
       expect(router.state.location.search).toContain('vis=bars');
     });
@@ -643,13 +642,14 @@ describe('MetricsPage keys and controls', () => {
     expect(spy).toHaveBeenCalledTimes(2);
   });
 
-  it('MetricsPage run keys', async () => {
+  it('PromPage run keys', async () => {
     const api = new StubApi();
     const rng = spyRange(api, [S1]);
     const { router } = openExplore(url(), { api });
     await ready();
     setDraft('up');
     runKey();
+    await sized();
     await waitFor(() => {
       expect(router.state.location.search).toContain('q=up');
     });
@@ -669,38 +669,24 @@ describe('MetricsPage keys and controls', () => {
     });
   });
 
-  it('MetricsPage escape', async () => {
+  it('PromPage escape', async () => {
     openExplore(url('up'));
-    const run = await ready();
+    await ready();
     const box = await screen.findByRole('textbox', { name: 'PromQL query' });
+    // To Run while there is something to run, else back to the lists.
+    await screen.findByRole('button', { name: /^http_requests_total, counter/ });
     box.focus();
     fireEvent.keyDown(box, { key: 'Escape' });
-    expect(run).toHaveFocus();
-  });
-
-  it('MetricsPage picker inserts', async () => {
-    fakeEditorSource.data = { ...F, names: STUB_PROM_METRIC_NAMES };
-    const { user } = openExplore(url());
-    await ready();
-    const picker = screen.getByRole('combobox', { name: 'Metric' });
-    await waitFor(() => {
-      expect(picker).toBeEnabled();
-    });
-    await user.click(picker);
-    await screen.findByRole('listbox');
-    await user.keyboard('memory');
-    await screen.findByRole('option', { name: /^node_memory_free_bytes/ });
-    await user.keyboard('{Enter}');
-    await waitFor(() => {
-      expect(textbox().value).toBe('node_memory_free_bytes');
-    });
-    expect(textbox()).toHaveFocus();
-    expect(picker).toHaveValue('');
+    expect(document.activeElement?.closest('[data-tray]')).toHaveAttribute('data-tray', 'metric');
+    setDraft('up + 1');
+    box.focus();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(runButton()).toHaveFocus();
   });
 });
 
-describe('MetricsPage state across views', () => {
-  it('MetricsPage away and back', async () => {
+describe('PromPage state across views', () => {
+  it('PromPage away and back', async () => {
     for (const variant of ['window', 'refetch'] as const) {
       const api = new StubApi();
       const steps =
@@ -750,7 +736,7 @@ describe('MetricsPage state across views', () => {
     }
   });
 
-  it('MetricsPage empty query hides the result', async () => {
+  it('PromPage empty query hides the result', async () => {
     const api = new StubApi();
     const rng = spyRange(api, [S1, HOLD]);
     const queryClient = new QueryClient({
@@ -768,16 +754,16 @@ describe('MetricsPage state across views', () => {
       expect(router.state.location.search).not.toContain('q=');
     });
     expect(router.state.historyAction).toBe('PUSH');
-    expect(await screen.findByText('Run a query to see a chart')).toBeInTheDocument();
+    expect(await screen.findByText(/^Start anywhere/)).toBeInTheDocument();
     expect(document.querySelector('[data-chart-frame]')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.queryByRole('radiogroup', { name: 'Visualisation' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Rate applied' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Kind of chart/ })).toBeNull();
     expect(screen.queryByText(/^1 series/)).toBeNull();
     expect(rng).toHaveLength(1);
     await act(async () => {
       await router.navigate(-1);
     });
+    await sized();
     await waitFor(() => {
       expect(bodyRows()).toHaveLength(1);
     });
@@ -788,7 +774,7 @@ describe('MetricsPage state across views', () => {
     expect(bodyRows()).toHaveLength(1);
   });
 
-  it('MetricsPage isolation kept across new results', async () => {
+  it('PromPage isolation kept across new results', async () => {
     const api = new StubApi();
     const rng = spyRange(api, [P1, P2, P2, P3]);
     const { engine, user } = openExplore(url('up'), { api });
@@ -823,7 +809,7 @@ describe('MetricsPage state across views', () => {
     expect(document.querySelector('tr[data-dimmed]')).toBeNull();
   });
 
-  it('MetricsPage tenant switch', async () => {
+  it('PromPage tenant switch', async () => {
     const api = new StubApi();
     const rng = vi.spyOn(api, 'queryRange').mockImplementation((tenant, _req, signal) =>
       tenant === 'demo'
@@ -849,7 +835,7 @@ describe('MetricsPage state across views', () => {
     expect(bodyRows()).toHaveLength(0);
   });
 
-  it('MetricsPage heatmap row isolation', async () => {
+  it('PromPage heatmap row isolation', async () => {
     const api = new StubApi();
     const g2 = range(G2());
     spyRange(api, [g2]);
@@ -886,7 +872,7 @@ describe('MetricsPage state across views', () => {
       expect(lastData(engine)).toEqual(full);
     });
     expect(button).toHaveAttribute('aria-pressed', 'false');
-    await user.click(screen.getByRole('radio', { name: 'Line' }));
+    await pickKind(user, 'Line');
     await user.click(screen.getByRole('button', { name: seriesName(target.labels) }));
     await waitFor(() => {
       expect(drawn(engine)).toHaveLength(1);
@@ -917,14 +903,13 @@ describe('unit:explore-run-size', () => {
   it('R1 a URL query over 128 KB', async () => {
     const api = new StubApi();
     const spies = spyBoth(api);
-    const { user } = openExplore(url(docOf(131_073)), { api });
-    const run = await ready();
+    openExplore(url(docOf(131_073)), { api });
+    await ready();
     await waitFor(() => {
       expect(alertText()).toBe(QUERY_TOO_LARGE);
     });
     await flush();
     noCall(spies);
-    await user.click(run);
     runKey();
     runKey({ ctrlKey: true });
     await flush();
@@ -936,10 +921,10 @@ describe('unit:explore-run-size', () => {
     const api = new StubApi();
     const spies = spyBoth(api);
     const { router } = openExplore(url(), { api });
-    const run = await ready();
+    await ready();
     setDraft(docOf(131_073));
     expect(screen.getByText(QUERY_TOO_LARGE).closest('[role]')).toHaveAttribute('role', 'status');
-    fireEvent.click(run);
+    fireEvent.click(runButton());
     await waitFor(() => {
       expect(alertText()).toBe(QUERY_TOO_LARGE);
     });
@@ -952,10 +937,11 @@ describe('unit:explore-run-size', () => {
     const api = new StubApi();
     const spies = spyBoth(api);
     const { router } = openExplore(url(), { api });
-    const run = await ready();
+    await ready();
     setDraft(docOf(131_072));
     expect(screen.queryByText(QUERY_TOO_LARGE)).toBeNull();
-    fireEvent.click(run);
+    fireEvent.click(runButton());
+    await sized();
     await waitFor(() => {
       expect(alertText()).toBe(TOO_LONG);
     });
@@ -973,6 +959,7 @@ describe('unit:explore-run-size', () => {
     const raw = 'x_total{a="' + 'b'.repeat(65_513) + '"}';
     setDraft(raw);
     runKey();
+    await sized();
     await waitFor(() => {
       expect(spy).toHaveBeenCalledTimes(1);
     });
@@ -994,6 +981,7 @@ describe('unit:explore-run-size', () => {
     await ready();
     setDraft(R4);
     runKey();
+    await sized();
     await waitFor(() => {
       expect(alertText()).toBe(TOO_LONG);
     });
@@ -1011,6 +999,7 @@ describe('unit:explore-run-size', () => {
     await ready();
     setDraft(R4);
     runKey();
+    await sized();
     await waitFor(() => {
       expect(spy).toHaveBeenCalledTimes(1);
     });
@@ -1029,6 +1018,7 @@ describe('unit:explore-run-size', () => {
     setDraft(docOf(131_071));
     expect(screen.queryByText(QUERY_TOO_LARGE)).toBeNull();
     runKey();
+    await sized();
     await waitFor(() => {
       expect(alertText()).toBe(TOO_LONG);
     });
@@ -1036,36 +1026,27 @@ describe('unit:explore-run-size', () => {
     expect(spies.range).toHaveBeenCalledTimes(1);
   });
 
-  it('R7 the width arrives after the draft', async () => {
+  it('R7 the width arrives after the run', async () => {
     const api = new StubApi();
     const spies = spyBoth(api);
     const { router } = openExplore(url(), { api });
-    await screen.findByRole('heading', { level: 2, name: 'Result' });
-    await screen.findByRole('textbox', { name: 'PromQL query' });
-    await flush();
+    await ready();
     setDraft(R4);
-    expect(runButton()).toBeDisabled();
-    expect(screen.getByText(WAITING).closest('[role]')).toHaveAttribute('role', 'status');
     runKey();
+    await screen.findByRole('heading', { level: 2, name: 'Result' });
     await flush();
     noCall(spies);
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(router.state.location.search).not.toContain('q=');
+    expect(router.state.location.search).toContain('q=');
+    expect(router.state.historyAction).toBe('PUSH');
     act(() => {
       resizeAll(1000, 240);
     });
-    await waitFor(() => {
-      expect(runButton()).toBeEnabled();
-    });
-    expect(screen.queryByText(WAITING)).toBeNull();
-    runKey();
     await waitFor(() => {
       expect(alertText()).toBe(TOO_LONG);
     });
     await flush();
     expect(spies.range).toHaveBeenCalledTimes(1);
-    expect(router.state.location.search).toContain('q=');
-    expect(router.state.historyAction).toBe('PUSH');
   });
 
   it("R8 metric types are the stub's, not a gate", async () => {
@@ -1077,10 +1058,10 @@ describe('unit:explore-run-size', () => {
       vi.spyOn(api, 'promMetadata').mockReturnValue(meta.promise);
       const spy = vi.spyOn(api, 'queryRange');
       openExplore(url(), { api });
-      const run = await ready();
-      expect(run).toBeEnabled();
+      await ready();
       setDraft(XC);
       runKey();
+      await sized();
       await waitFor(() => {
         expect(spy).toHaveBeenCalledTimes(1);
       });
@@ -1136,9 +1117,15 @@ describe('unit:explore-tenant-canvas (T25 §8)', () => {
     await waitFor(() => {
       expect(bodyRows()).toHaveLength(1);
     });
-    // A selection drawn in sandbox: the table row's Select toggle.
-    fireEvent.click(screen.getByRole('button', { name: /^Select up/ }));
+    // A selection drawn in sandbox: a point of the line.
     const before = engine.frames.at(-1);
+    const [line] = S1.series;
+    act(() => {
+      before?.emit('select', {
+        source: 'pointer',
+        item: { kind: 'point', key: line?.key ?? fkey(1), tMs: line?.timestamps[0] ?? 0, value: 1 },
+      });
+    });
     const oldCanvas = document.querySelector('[data-chart-frame] canvas');
     expect(before?.last('setSelection')?.[0]).not.toBeNull();
     expect(oldCanvas).not.toBeNull();
@@ -1230,12 +1217,12 @@ describe('Explore bar chart (#173 Part 3b §4.4)', () => {
       expect(lastSpec(engine)?.kind).toBe('line');
     });
     expect(document.querySelector('[data-category-chart]')).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Auto (Line)' })).toBeInTheDocument();
+    expect(await kindMenu()).toHaveAccessibleName('Kind of chart: Auto (Line)');
   });
 });
 
 // unit:explore-filters (#193, T25-010): Explore reads the board's `f=` and the server applies them.
-describe('MetricsPage label filters', () => {
+describe('PromPage label filters', () => {
   it('sends f= as filters, shows them, and a removal reruns without it', async () => {
     const api = new StubApi();
     const spy = vi.spyOn(api, 'queryRange');
@@ -1279,7 +1266,7 @@ describe('MetricsPage label filters', () => {
 });
 
 // Code review r1 (#193): a result is never shown under a filter set other than the one it ran with.
-describe('MetricsPage results per filter set', () => {
+describe('PromPage results per filter set', () => {
   it('an unfiltered result is not shown while a filtered run is pending, nor after it fails', async () => {
     const api = new StubApi();
     const pending = deferred<RangeResult>();

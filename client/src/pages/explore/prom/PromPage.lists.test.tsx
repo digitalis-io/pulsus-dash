@@ -1,0 +1,364 @@
+// unit:prom-page-sync, unit:prom-page-hand, unit:prom-lists: the four lists beside each other, over the stub's two sources,
+// which have no label in common (SRF-082, T09-020, T09-021).
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runKey, setDraft, spyRange, S1 } from '../../../test/exploreTestKit';
+import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
+import {
+  card,
+  keys,
+  listApi,
+  openProm,
+  press,
+  rows,
+  said,
+  search,
+  waitText,
+} from '../../../test/promPageKit';
+
+vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
+
+beforeEach(() => {
+  installResizeObserver();
+});
+afterEach(() => {
+  cleanup();
+});
+
+/** All orders of a list. */
+const orders = <T,>(all: readonly T[]): readonly (readonly T[])[] =>
+  all.length < 2
+    ? [all]
+    : all.flatMap((x, i) => orders(all.filter((_, k) => k !== i)).map((rest) => [x, ...rest]));
+
+const CHOICES = [
+  {
+    tenant: 'demo',
+    metric: 'http_requests_in_flight',
+    label: 'service',
+    value: 'checkout',
+    by: 'namespace',
+    text: 'max by (namespace) (http_requests_in_flight{service="checkout"})',
+  },
+  {
+    tenant: 'sandbox',
+    metric: 'paint_level_ratio',
+    label: 'hall',
+    value: 'north',
+    by: 'alloy',
+    text: 'max by (alloy) (paint_level_ratio{hall="north"})',
+  },
+] as const;
+
+describe('unit:prom-page-sync', () => {
+  it.each(CHOICES)(
+    'any order gives one query: $tenant',
+    async (c) => {
+      const steps = {
+        metric: () => press('metric', new RegExp(`^${c.metric}, `)),
+        value: async () => {
+          await press('label', new RegExp(`^${c.label},`));
+          await press('value', new RegExp(`^${c.label} ${c.value}`));
+        },
+        group: () => press('label', `Group by ${c.by}`),
+        function: () => press('function', /^max, /),
+      };
+      for (const order of orders(Object.keys(steps) as (keyof typeof steps)[])) {
+        const p = await openProm(undefined, { tenant: c.tenant });
+        for (const name of order) {
+          const before = p.text();
+          await steps[name]();
+          await waitFor(() => {
+            expect(p.text(), order.join(' ')).not.toBe(before);
+          });
+        }
+        expect(p.text(), order.join(' ')).toBe(c.text);
+        cleanup();
+      }
+    },
+    60_000,
+  );
+
+  it('the lists follow the typed text, nothing runs; a press edits that text and runs it', async () => {
+    const { api } = listApi();
+    const calls = spyRange(api, [S1]);
+    const p = await openProm('up', { api });
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    setDraft('http_requests_in_flight # mine');
+    await waitFor(() => {
+      expect(rows('metric')[0]).toBe('http_requests_in_flight, gauge, chosen');
+    });
+    expect(screen.getByText('Not run yet')).toBeInTheDocument();
+    expect(p.text()).toBe('up');
+    await press('function', /^max, /);
+    await waitText(p, 'max(http_requests_in_flight) # mine');
+    await waitFor(() => {
+      expect(calls.at(-1)?.req.query).toBe('max(http_requests_in_flight) # mine');
+    });
+    expect(calls).toHaveLength(2);
+    // One step back takes one press back, and the browser's Back too.
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitText(p, 'up');
+    await act(async () => {
+      await p.router.navigate(-1);
+    });
+    await waitText(p, 'max(http_requests_in_flight) # mine');
+  });
+
+  it('a text that isn’t finished: no press, the text stays, and the bracket is closed for the asking', async () => {
+    const p = await openProm();
+    setDraft('sum(up');
+    await press('function', /^max, /);
+    expect(said()).toBe('The query isn’t finished. Complete its text first.');
+    expect(p.text()).toBe('');
+    fireEvent.click(await screen.findByRole('button', { name: 'Close the bracket' }));
+    await waitText(p, 'sum(up)');
+  });
+
+  it('a query without a metric doesn’t run by itself, and one of everything never', async () => {
+    const { api } = listApi();
+    const calls = spyRange(api, [S1]);
+    const p = await openProm(undefined, { api });
+    await press('function', /^rate, /);
+    await waitText(p, 'rate({}[w])');
+    // Only what goes up has a rate.
+    await waitFor(() => {
+      expect(rows('metric').some((r) => r.endsWith(' gauge'))).toBe(false);
+    });
+    expect(document.querySelector('[data-prom-result]')).toBeNull();
+    runKey();
+    expect(await screen.findByRole('alert')).toHaveTextContent('would read everything');
+    await press('label', /^service,/);
+    await press('value', /^service checkout/);
+    await waitText(p, 'rate({service="checkout"}[w])');
+    expect(calls).toHaveLength(0);
+    // Asked for, it runs.
+    fireEvent.click(await screen.findByRole('button', { name: /^Run on \d+ metrics$/ }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-prom-result]')).not.toBeNull();
+    });
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+  });
+
+  it('Clear begins anew: nothing is in hand', async () => {
+    const p = await openProm('http_requests_in_flight{service="checkout"}');
+    await waitFor(() => {
+      expect(card('value')).toHaveTextContent(/^service/);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitText(p, '');
+    await waitFor(() => {
+      expect(card('value')).toHaveTextContent(/^Values/);
+    });
+    expect(await screen.findByText(/^Start anywhere/)).toBeInTheDocument();
+  });
+});
+
+describe('unit:prom-page-hand', () => {
+  it('a piece nobody has a name for stays, and what is inside it can be changed', async () => {
+    const q = 'max_over_time(up[$w])';
+    const p = await openProm(q);
+    expect(
+      within(card('function')).getByRole('button', { name: 'Change in the text' }),
+    ).toBeVisible();
+    expect(p.text()).toBe(q);
+    cleanup();
+    const inside = await openProm(
+      'label_replace((http_requests_in_flight), "x", "$1", "job", "(.*)")',
+    );
+    await press('label', /^service,/);
+    await press('value', /^service checkout/);
+    await waitText(
+      inside,
+      'label_replace((http_requests_in_flight{service="checkout"}), "x", "$1", "job", "(.*)")',
+    );
+  });
+
+  it('why a press can’t be done is said, and nothing changes', async () => {
+    const q =
+      'label_replace(http_requests_in_flight{service="checkout"}, "service", "$1", "job", "(.*)")';
+    const p = await openProm(q);
+    await press('value', /^service checkout/);
+    await waitFor(() => {
+      expect(said()).toBe('This part is written by hand. Change it in the text.');
+    });
+    expect(p.text()).toBe(q);
+  });
+
+  it('what else a press did is said, with a way back', async () => {
+    const q = 'sum by (route) (rate(http_requests_total[5m]))';
+    const p = await openProm(q);
+    await press('metric', /^http_requests_in_flight, /);
+    await waitFor(() => {
+      expect(p.text()).not.toContain('route');
+    });
+    expect(said()).toContain('It is no longer grouped by route.');
+    expect(said()).toContain('rate went: it doesn’t fit here.');
+    fireEvent.click(
+      within(document.querySelector<HTMLElement>('[data-prom-notice]') as HTMLElement).getByRole(
+        'button',
+        { name: 'Undo' },
+      ),
+    );
+    await waitText(p, q);
+    expect(said()).toBe('');
+  });
+});
+
+describe('unit:prom-lists', () => {
+  it('metrics: the most used first, a histogram as one row, its parts when they are looked for', async () => {
+    await openProm();
+    expect(rows('metric').slice(0, 2)).toEqual([
+      'http_requests_total, counter',
+      'http_request_duration_seconds, histogram',
+    ]);
+    search('metric', 'duration bucket');
+    expect(rows('metric')).toEqual(['http_request_duration_seconds_bucket, histogram']);
+    search('metric', 'latency');
+    expect(rows('metric')[0]).toBe('http_request_duration_seconds, histogram');
+    search('metric', 'nothing like this');
+    expect(card('metric')).toHaveTextContent('No metric has “nothing like this” in its name.');
+  });
+
+  it('the chosen metric is on top with what is known of it, then its family', async () => {
+    await openProm('http_requests_total');
+    expect(rows('metric')[0]).toBe('http_requests_total, counter, chosen');
+    await screen.findByText(/320 series/);
+    expect(card('metric')).toHaveTextContent('Counter · 320 series · Total HTTP requests.');
+    expect(keys('metric')[1]).toBe('http_requests_in_flight');
+    expect(card('metric')).toHaveTextContent('Same family');
+  });
+
+  it('labels: before a metric by their use; of a metric those with one value last', async () => {
+    await openProm();
+    await waitFor(() => {
+      expect(keys('label').slice(0, 4)).toEqual(['cluster', 'namespace', 'pod', 'service']);
+    });
+    cleanup();
+    await openProm('http_requests_total');
+    await waitFor(() => {
+      expect(keys('label')[0]).toBe('service');
+    });
+    const names = rows('label').filter((r) => / values?$/.test(r));
+    const single = names.map((r) => r.endsWith(' 1 value'));
+    expect(single).toContain(true);
+    expect(single).toEqual(single.toSorted((a, b) => Number(a) - Number(b)));
+  });
+
+  it('a label that the metric doesn’t have leads to those that do', async () => {
+    const p = await openProm('http_requests_total');
+    await press('label', /that this metric doesn’t have$/);
+    await press('label', /^device/);
+    expect(card('value')).toHaveTextContent('http_requests_total doesn’t have device.');
+    await press('value', 'Show the metrics that have it');
+    await waitText(p, '{device!=""}');
+    await waitFor(() => {
+      expect(rows('metric')).not.toContain('up, gauge');
+    });
+    expect(rows('metric')).toContain('node_disk_io_time_seconds_total, counter');
+  });
+
+  it('values: ticked on top with their series, a second tick, and Not', async () => {
+    const p = await openProm('http_requests_in_flight');
+    await press('label', /^service,/);
+    await press('value', /^service checkout, /);
+    await waitText(p, 'http_requests_in_flight{service="checkout"}');
+    await press('value', /^service cart, /);
+    await waitText(p, 'http_requests_in_flight{service=~"checkout|cart"}');
+    await waitFor(() => {
+      expect(keys('value').slice(0, 2)).toEqual(['service=checkout', 'service=cart']);
+    });
+    await press('value', 'Not search');
+    await waitText(p, 'http_requests_in_flight{service!="search"}');
+    await waitFor(() => {
+      expect(said()).toContain('What was asked of service before went.');
+    });
+    await press('value', 'Is there');
+    await waitText(p, 'http_requests_in_flight{service!="search",service!=""}');
+    await waitFor(() => {
+      const there = within(card('value')).getByRole('button', { name: 'Is there' });
+      expect(there).toHaveAttribute('aria-pressed', 'true');
+    });
+  });
+
+  it('any value of any label is found by a part of it, step by step', async () => {
+    const { api, lists } = listApi();
+    const p = await openProm(undefined, { api });
+    search('value', 'node-3');
+    await waitFor(() => {
+      expect(card('value')).toHaveTextContent('Looked in 6 of 14 labels.');
+    });
+    await press('value', 'Look further');
+    await press('value', /^node node-3/);
+    await waitText(p, '{node="node-3"}');
+    expect(lists.values.mock.calls.map((c) => c[1].after)).toEqual([0, 6]);
+  });
+
+  it('functions that don’t fit are dim and say why, behind those that do', async () => {
+    await openProm('http_requests_in_flight');
+    await waitFor(() => {
+      expect(rows('function')[0]).toMatch(/^sum,/);
+    });
+    search('function', 'rate');
+    expect(rows('function')).toContain('rate, needs a counter, this is a gauge');
+    search('function', 'yesterday');
+    expect(rows('function')).toEqual(['offset, as it was earlier']);
+  });
+
+  it('a function goes on and off, a limit begins at the last value', async () => {
+    const { api } = listApi();
+    spyRange(api, [S1]);
+    const p = await openProm('up', { api });
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await screen.findByRole('table');
+    search('function', 'only above');
+    await press('function', /^>, only above/);
+    await waitText(p, 'up > 2');
+    await press('function', /^>, only above/);
+    await waitText(p, 'up');
+  });
+
+  it('the type of a metric shows at once on pointing at its icon', async () => {
+    await openProm();
+    const icon = card('metric').querySelector('[data-type="histogram"]');
+    fireEvent.pointerOver(icon as Element, { pointerType: 'mouse' });
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'HistogramCounts in buckets. Use it for percentiles.',
+    );
+    fireEvent.pointerOver(card('label'), { pointerType: 'mouse' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('the tiles are the metrics that fit', async () => {
+    const p = await openProm('{device="sda"}');
+    expect(await screen.findByText('1 metric')).toBeInTheDocument();
+    const tile = screen.getByText('Seconds spent on disk work.').closest('button');
+    fireEvent.click(tile as Element);
+    await waitText(p, 'sum(rate(node_disk_io_time_seconds_total{device="sda"}[w]))');
+  });
+
+  it('two sides: a side can be chosen, and what one side lacks is said before the press', async () => {
+    const q = 'http_requests_in_flight / gateway_client_requests_total';
+    const p = await openProm(q);
+    await press('label', /^service,/);
+    fireEvent.click(await screen.findByRole('radio', { name: /^2: / }));
+    await waitFor(() => {
+      expect(rows('label')).toContain('code, 4 values');
+    });
+    await press('label', /^code,/);
+    await press('value', /^code 500/);
+    await waitText(p, 'http_requests_in_flight / gateway_client_requests_total{code="500"}');
+  });
+});

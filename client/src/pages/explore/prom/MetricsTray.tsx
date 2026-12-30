@@ -41,6 +41,8 @@ export function useMetricsList(b: Browsing, own: string) {
     words,
     need,
     narrowed: under !== null || need !== null,
+    /** The filters have been looked up, or there are none. */
+    isKnown: !narrows || under !== null,
     /** Which filters nobody can look up. */
     refused: names.isError ? (isApiError(names.error, 'tooBroad') ? 'broad' : 'failed') : null,
     retry: () => {

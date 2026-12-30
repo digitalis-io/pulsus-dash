@@ -92,7 +92,11 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
           const r = readProm(before);
           const needs: FactNeed[] = [];
           const facts = factsFor(r, scope.facts, metricsNow(scope), needs);
-          const done = editProm(before, edits, facts, { auto: autos.get(before) ?? [], rate });
+          const done = editProm(before, edits, facts, {
+            auto: autos.get(before) ?? [],
+            // Another metric begins anew.
+            rate: rate || edits.some((e) => e.do === 'metric'),
+          });
           // An answer that leaves the same open will leave it so again.
           const open = JSON.stringify([before, needs]);
           if (needs.length > 0 && open !== asked && round < ROUNDS && matters(edits, r)) {

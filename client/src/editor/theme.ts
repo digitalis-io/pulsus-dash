@@ -78,5 +78,5 @@ export const promqlTheme = EditorView.theme({
     color: 'var(--text)',
   },
   '.cm-completionDetail': { color: 'var(--text-muted)', marginLeft: 'var(--space-2)' },
-  '.cm-matchingBracket': { background: 'var(--brush)' },
+  '.cm-matchingBracket': { background: 'var(--query-editor-bracket, var(--brush))' },
 });

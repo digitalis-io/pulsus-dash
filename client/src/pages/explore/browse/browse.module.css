@@ -176,8 +176,8 @@
   font-size: var(--font-size-sm);
 }
 
-.tray[data-kind='value'] .search {
-  width: 38%;
+.tray:is([data-kind='label'], [data-kind='value']) .search {
+  width: 37%;
 }
 
 .search::placeholder {

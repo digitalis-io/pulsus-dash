@@ -5,7 +5,8 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
-import type { FacetValues, LabelHead } from '../../../api/promBrowse';
+import { isApiError } from '../../../api/types';
+import type { Facets, FacetValues, LabelHead } from '../../../api/promBrowse';
 import type { FnId } from '../../../editor/lang/promql/functions';
 import { readProm } from '../../../editor/lang/promql/read';
 import {
@@ -75,6 +76,8 @@ export interface PromFit {
   readonly metrics: readonly Metric[];
   readonly n: number;
   readonly total: number;
+  /** Whether `n` counts the filters too. */
+  readonly isKnown: boolean;
   /** Something was chosen that they fit. */
   readonly narrowed: boolean;
 }
@@ -182,19 +185,29 @@ export function PromLists(p: PromListsProps): JSX.Element {
     [allLabels.data],
   );
   const answers = facets.map((f) => f.data);
+  // The labels of a metric stay while its numbers are counted anew, for another label in hand or another filter.
+  const [before, setBefore] = useState<ReadonlyMap<string, Facets>>(new Map());
+  const fresh = asks.flatMap((a, i): (readonly [string, Facets])[] => {
+    const f = answers[i];
+    return f === undefined || before.get(a.metric) === f ? [] : [[a.metric, f]];
+  });
+  // Two sides of one metric have the same labels.
+  const mayKeep = new Set(asks.map((a) => a.metric)).size === asks.length;
+  if (mayKeep && fresh.length > 0) setBefore(new Map(fresh));
   const stamp = facets.map((f) => f.dataUpdatedAt).join(' ');
   const ofMetric = useMemo(() => {
     if (!isMetric) return null;
     const by = new Map<string, number>();
-    for (const f of answers)
+    const known = asks.map((a, i) => answers[i] ?? before.get(a.metric));
+    for (const f of known)
       for (const l of f?.labels ?? []) by.set(l.name, Math.max(by.get(l.name) ?? 0, l.distinct));
-    if (by.size === 0 && answers.some((f) => f === undefined)) return null;
+    if (by.size === 0 && known.some((f) => f === undefined)) return null;
     return labelsOfMetric(
       [...by].map(([name, distinct]) => ({ name, distinct })),
       uses,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `answers` is new each time; `stamp` says when one is
-  }, [isMetric, stamp, uses]);
+  }, [isMetric, stamp, uses, asks, before]);
 
   // Before a metric: those of the series that match, in the same order.
   const matchers = useMemo(() => matchersOf(leader), [leader]);
@@ -248,9 +261,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
     of: new Map(),
   });
   const about = JSON.stringify([scope.range, leader?.metric, matchers]);
-  const news = groups.flatMap((g) =>
-    g.data?.values === undefined || g.isPlaceholderData ? [] : [g.data.values],
-  );
+  const news = groups.flatMap((g) => (g.data?.values === undefined ? [] : [g.data.values]));
   if (kept.about !== about || news.some((v) => kept.of.get(v.label) !== v))
     setKept({
       about,
@@ -303,7 +314,11 @@ export function PromLists(p: PromListsProps): JSX.Element {
     press: (...edits) => {
       const [e] = edits;
       // What was pressed is in hand from there.
-      if (e?.do === 'value') setPicked(e.label);
+      if (e?.do === 'value') {
+        setPicked(e.label);
+        // It was found among all labels; its own are looked at now.
+        if (e.label !== hand) setOwn((o) => ({ ...o, value: '' }));
+      }
       if (e?.do === 'metric' || e?.do === 'noMetric') setOwn((o) => ({ ...o, metric: '' }));
       if (all !== '') onAll('');
       press(edits);
@@ -319,9 +334,10 @@ export function PromLists(p: PromListsProps): JSX.Element {
       metrics: [...list.family, ...list.good].slice(0, 8),
       n: list.fit,
       total,
+      isKnown: shown.isKnown,
       narrowed: shown.narrowed || shown.words !== '',
     });
-  }, [onFit, list, total, shown.narrowed, shown.words]);
+  }, [onFit, list, total, shown.narrowed, shown.isKnown, shown.words]);
 
   // A bare counter is drawn as its rate by the server.
   const [bare] = reading.selectors;
@@ -351,6 +367,8 @@ export function PromLists(p: PromListsProps): JSX.Element {
   };
 
   const [tab, setTab] = useState('metric');
+  // Said beside the metrics; trying again wouldn't help.
+  const isBroad = isApiError(under.error, 'tooBroad');
   const failedFacets = isMetric && facets[0]?.isError === true;
   const retryFacets = () => {
     for (const f of facets) if (f.isError) void f.refetch();
@@ -407,7 +425,11 @@ export function PromLists(p: PromListsProps): JSX.Element {
               total={isMetric ? 0 : (everyLabel?.length ?? 0)}
               heads={heads}
               onSight={onLabels}
-              failed={isMetric ? failedFacets : allLabels.isError || under.isError || some.failed}
+              failed={
+                isMetric
+                  ? failedFacets
+                  : allLabels.isError || (under.isError && !isBroad) || some.failed
+              }
               onRetry={() => {
                 if (isMetric) {
                   retryFacets();

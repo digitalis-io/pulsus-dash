@@ -243,11 +243,18 @@
   --syn-label: var(--query-label);
   --syn-string: var(--query-value);
   --syn-number: var(--text-muted);
+  --query-editor-bracket: transparent;
 
   flex: 1;
   min-width: 0;
   padding: var(--space-0-5) 0;
   outline: none;
+  /* Signs as they are typed. */
+  font-variant-ligatures: none;
+}
+
+.editor:focus-within {
+  --query-editor-bracket: var(--brush);
 }
 
 .waiting {

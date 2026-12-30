@@ -12,7 +12,7 @@ import {
 } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Api } from '../../api/Api';
-import type { Facets, LabelHead, PromBrowseApi, PromMatcher } from '../../api/promBrowse';
+import type { LabelHead, PromBrowseApi, PromMatcher } from '../../api/promBrowse';
 import type { LabelFilter } from '../../api/types';
 import { whenFree } from '../../data/whenFree';
 import { withOwn, type ReadGate } from '../query/readGate';
@@ -199,15 +199,7 @@ export function useNames(
 export function useFacets(s: PromScope, asks: readonly FacetsNeed[]) {
   const visible = useVisible();
   return useQueries({
-    queries: asks.map((ask) => ({
-      ...facetsQuery(s, ask),
-      enabled: visible,
-      // Of the same metric: its labels stay while the numbers are counted anew.
-      placeholderData: (
-        prev: Facets | undefined,
-        before: { queryKey: readonly unknown[] } | undefined,
-      ) => (before?.queryKey[5] === ask.metric ? prev : undefined),
-    })),
+    queries: asks.map((ask) => ({ ...facetsQuery(s, ask), enabled: visible })),
   });
 }
 

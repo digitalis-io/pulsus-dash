@@ -3,7 +3,7 @@
 // mocks hold for every test here.
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { StubApi } from '../../api/StubApi';
+import { StubApi } from '../../../api/StubApi';
 import {
   flush,
   openExplore,
@@ -16,10 +16,10 @@ import {
   spyRange,
   textbox,
   url,
-} from '../../test/exploreTestKit';
-import { fakeEditorSource } from '../../test/fakeEditor';
-import { F } from '../../test/fakePromSource';
-import { installResizeObserver } from '../../test/fakeResizeObserver';
+} from '../../../test/exploreTestKit';
+import { fakeEditorSource } from '../../../test/fakeEditor';
+import { F } from '../../../test/fakePromSource';
+import { installResizeObserver } from '../../../test/fakeResizeObserver';
 
 const gate = vi.hoisted(() => {
   let resolve: () => void = () => undefined;
@@ -29,12 +29,12 @@ const gate = vi.hoisted(() => {
   return { promise, resolve };
 });
 
-vi.mock('../../editor/editor', async () => {
+vi.mock('../../../editor/editor', async () => {
   await gate.promise;
-  return import('../../test/fakeEditor');
+  return import('../../../test/fakeEditor');
 });
-vi.mock('../../editor/lang/index', async (importOriginal) => {
-  const m = await importOriginal<typeof import('../../editor/lang/index')>();
+vi.mock('../../../editor/lang/index', async (importOriginal) => {
+  const m = await importOriginal<typeof import('../../../editor/lang/index')>();
   return {
     ...m,
     LANGUAGES: Object.freeze({
@@ -62,7 +62,8 @@ describe('Explore › Metrics, the language rejects', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(LOAD_FAILED);
     });
     expect(screen.queryByRole('textbox', { name: 'PromQL query' })).toBeNull();
-    expect(runButton()).toBeDisabled();
+    const query = document.querySelector('[data-prom-query]');
+    expect(query).not.toHaveAttribute('data-run-ready');
     await flush();
     expect(calls).toHaveLength(0);
 
@@ -73,7 +74,7 @@ describe('Explore › Metrics, the language rejects', () => {
     expect(textbox().closest('[data-editor-host]')).not.toBeNull();
     expect(textbox()).toHaveValue('up');
     await waitFor(() => {
-      expect(runButton()).toBeEnabled();
+      expect(query).toHaveAttribute('data-run-ready');
     });
     await waitFor(() => {
       expect(calls).toHaveLength(1);

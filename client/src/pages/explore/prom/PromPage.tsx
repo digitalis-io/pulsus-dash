@@ -90,7 +90,7 @@ import { QueryLine } from './QueryLine';
 import { SaveMenu } from './SaveMenu';
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
-const NO_FIT: PromFit = { metrics: [], n: 0, total: 0, narrowed: false };
+const NO_FIT: PromFit = { metrics: [], n: 0, total: 0, isKnown: false, narrowed: false };
 
 export function PromPage(): JSX.Element {
   const api = useApi();
@@ -129,10 +129,10 @@ function PromView(): JSX.Element {
   const control = useCallback((c: TraysControl) => {
     trays.current = c;
   }, []);
-  // Without its rate is one bare counter; another query is drawn as always.
+  // `rate=off` is about a bare metric; in the address of another query it would say nothing.
   const setQuery = useCallback(
     (p: { readonly q: string }, o: { readonly replace: boolean }) => {
-      set({ q: p.q, rate: 'auto' }, o);
+      set({ q: p.q, ...(readProm(p.q).root?.kind === 'selector' ? {} : { rate: 'auto' }) }, o);
     },
     [set],
   );
@@ -399,7 +399,7 @@ function PromView(): JSX.Element {
   const { notice } = press;
   const seenFit = useRef('');
   useEffect(() => {
-    const words = fit.total === 0 ? '' : fitWords(fit);
+    const words = fit.total === 0 || !fit.isKnown ? '' : fitWords(fit);
     // The first list isn't news.
     if (seenFit.current !== '' && seenFit.current !== words && words !== '') announce(words);
     seenFit.current = words;
@@ -496,7 +496,7 @@ function PromView(): JSX.Element {
     dirty || by === 'asked'
       ? {
           label:
-            draftBy === 'asked' && fit.total > 0
+            draftBy === 'asked' && fit.isKnown && fit.total > 0
               ? fit.n === 1
                 ? tq('run.metrics.one')
                 : tq('run.metrics', { n: count(fit.n) })
@@ -504,7 +504,8 @@ function PromView(): JSX.Element {
           note: dirty ? tq('notRun') : null,
         }
       : null;
-  const hasStatus = view.kind !== 'none' && view.kind !== 'ok';
+  // Waiting for the chart's size takes no time that anybody sees.
+  const hasStatus = !['none', 'ok', 'waiting'].includes(view.kind);
   const status = (
     <>
       {hasStatus && <QueryStatus view={view} onNarrow={onNarrow} />}

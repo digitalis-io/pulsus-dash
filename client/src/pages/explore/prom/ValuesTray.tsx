@@ -354,7 +354,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
                 {tq('values.onlyIn', { metric: half.metric })}
               </span>
             )}
-            <span className={cx(styles['number'])}>{n}</span>
+            {(v.n !== null || words === '') && <span className={cx(styles['number'])}>{n}</span>}
           </TrayRow>
         );
       }

@@ -4,8 +4,8 @@
 // for every test here.
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { StubApi } from '../../api/StubApi';
-import type { InstantResult } from '../../data/decode';
+import { StubApi } from '../../../api/StubApi';
+import type { InstantResult } from '../../../data/decode';
 import {
   EMPTY_COMPLETENESS,
   HOUR,
@@ -23,9 +23,9 @@ import {
   textbox,
   url,
   W0,
-} from '../../test/exploreTestKit';
-import { installResizeObserver } from '../../test/fakeResizeObserver';
-import { locationOf } from '../../test/renderApp';
+} from '../../../test/exploreTestKit';
+import { installResizeObserver } from '../../../test/fakeResizeObserver';
+import { locationOf } from '../../../test/renderApp';
 
 const gate = vi.hoisted(() => {
   let resolve: () => void = () => undefined;
@@ -35,9 +35,9 @@ const gate = vi.hoisted(() => {
   return { promise, resolve };
 });
 
-vi.mock('../../editor/editor', () => Promise.reject(new Error('stub: chunk failed')));
-vi.mock('../../editor/lang/index', async (importOriginal) => {
-  const m = await importOriginal<typeof import('../../editor/lang/index')>();
+vi.mock('../../../editor/editor', () => Promise.reject(new Error('stub: chunk failed')));
+vi.mock('../../../editor/lang/index', async (importOriginal) => {
+  const m = await importOriginal<typeof import('../../../editor/lang/index')>();
   return {
     ...m,
     LANGUAGES: Object.freeze({
@@ -67,17 +67,16 @@ describe('Explore › Metrics fallback', () => {
     const calls = spyRange(api, [S1, S2, S3, S1, S2, S3]);
     const inst = spyInstant(api, [I1]);
     const { router } = openExplore(url('up'), { api });
-    const run = await ready();
+    await ready();
     expect(screen.getByRole('alert')).toHaveTextContent(LOAD_FAILED);
     expect(textbox().tagName).toBe('TEXTAREA');
     expect(textbox()).toHaveValue('up');
-    expect(run).toBeEnabled();
     await waitFor(() => {
       expect(calls).toHaveLength(1);
     });
     expect(calls[0]?.req.query).toBe('up');
 
-    fireEvent.click(runButton());
+    runKey();
     await waitFor(() => {
       expect(calls).toHaveLength(2);
     });
@@ -120,7 +119,7 @@ describe('Explore › Metrics fallback', () => {
     expect(inst[0]?.req.query).toBe('1 + 1');
 
     // Run again: the language wins, so the instant route reruns it.
-    fireEvent.click(runButton());
+    runKey();
     await waitFor(() => {
       expect(inst).toHaveLength(2);
     });

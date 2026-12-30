@@ -1,11 +1,19 @@
 /** unit:distinct-colours on the query page (#888; T02-005, ADR-0095): its chart and its table tell the series apart. */
 import { waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { seriesColourOf } from '../../engine/canvas2d/seriesColour';
-import { lastSpec, openExplore, range, ready, ser, spyRange, url } from '../../test/exploreTestKit';
-import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { seriesColourOf } from '../../../engine/canvas2d/seriesColour';
+import {
+  lastSpec,
+  openExplore,
+  range,
+  ready,
+  ser,
+  spyRange,
+  url,
+} from '../../../test/exploreTestKit';
+import { installResizeObserver } from '../../../test/fakeResizeObserver';
 
-vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
+vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
 
 beforeEach(() => {
   installResizeObserver();
