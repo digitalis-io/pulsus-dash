@@ -37,12 +37,12 @@ const QUERIES = [
 
 const PARTS = 3;
 
-async function typed(page: Page, text: string): Promise<void> {
+async function typed(page: Page, text: string, delay = 12): Promise<void> {
   const field = page.getByRole('textbox', { name: 'PromQL query' });
   await field.click();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Delete');
-  await page.keyboard.type(text, { delay: 12 });
+  await page.keyboard.type(text, { delay });
   await page.keyboard.press('Control+Enter');
 }
 
@@ -62,6 +62,19 @@ for (let part = 0; part < PARTS; part++) {
     }
   });
 }
+
+test('e2e:prom-typing at the speed of a person, while completion offers its own', async ({
+  page,
+}) => {
+  await open(page, '/t/demo/query/promql?from=now-1h&to=now&refresh=off');
+  for (const text of [
+    'sum by (service) (rate(http_requests_total{service="cart"}[5m]))',
+    '{service="checkout"}',
+  ]) {
+    await typed(page, text, 130);
+    await expect.poll(() => searchOf(page)['q'], { message: text }).toBe(text);
+  }
+});
 
 test('e2e:prom-typing after a press: "…" gives way to what is typed in it', async ({ page }) => {
   await open(page, '/t/demo/query/promql?from=now-1h&to=now&refresh=off');

@@ -5,9 +5,11 @@
 import type { Splice } from '../change';
 import {
   clearLabel,
+  dropCondition,
   editPattern,
   editValue,
   type ClearEdit,
+  type ConditionEdit,
   type PatternEdit,
   type ValueEdit,
 } from './values';
@@ -33,6 +35,7 @@ export type PromEdit =
   | ValueEdit
   | PatternEdit
   | ClearEdit
+  | ConditionEdit
   | GroupEdit
   | AddEdit
   | { readonly do: 'drop'; readonly step: number }
@@ -71,6 +74,9 @@ function run(w: Work, e: PromEdit): void {
       return;
     case 'clearLabel':
       clearLabel(w, e);
+      return;
+    case 'condition':
+      dropCondition(w, e);
       return;
     case 'group':
       w.begin();
