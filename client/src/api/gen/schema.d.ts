@@ -3360,6 +3360,11 @@ export interface components {
             left: number;
             right: number;
         };
+        PromJoinClash: {
+            label: string;
+            /** @enum {string} */
+            reason: "twice_without_partner";
+        };
         PromJoin: {
             metric: string;
             on: string[];
@@ -3367,6 +3372,7 @@ export interface components {
             differ: string[];
             shared: components["schemas"]["PromJoinShared"][];
             brings: string[] | null;
+            clash: components["schemas"]["PromJoinClash"][] | null;
             left: number;
             paired: number;
             /** @enum {string} */

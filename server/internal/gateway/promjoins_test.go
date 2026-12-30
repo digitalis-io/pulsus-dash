@@ -16,8 +16,12 @@ func joinOf(j api.PromJoin) string {
 	if j.Brings != nil {
 		brings = strings.Join(*j.Brings, ",")
 	}
+	clash := ""
+	if j.Clash != nil && len(*j.Clash) > 0 {
+		clash = " clash(" + names(*j.Clash, func(c api.PromJoinClash) string { return c.Label + ":" + string(c.Reason) }) + ")"
+	}
 	return fmt.Sprintf("%s on(%s) %d/%d %s dropped(%s) differ(%s) brings(%s)", j.Metric, strings.Join(j.On, ","), j.Paired, j.Left, j.Many, strings.Join(j.Dropped, ","),
-		strings.Join(j.Differ, ","), brings)
+		strings.Join(j.Differ, ","), brings) + clash
 }
 
 func (v *promVisit) joins(matchers, more string) string {
@@ -162,7 +166,7 @@ func TestPromJoinsWithAlwaysAnswers(t *testing.T) {
 		{"no label in common", "", `,"with":{"metric":"b"}`, "b on() 0/1 none dropped() differ() brings()", (&promSource{}).add("a", "p", "1").add("b", "q", "2")},
 		{"there is no such metric", "", `,"with":{"metric":"b"}`, "b on() 0/1 none dropped() differ() brings()", (&promSource{}).add("a", "p", "1")},
 		{"nor the one on the left", "", `,"with":{"metric":"b"}`, "b on() 0/0 none dropped() differ() brings()", (&promSource{}).add("b", "p", "1")},
-		{"matchers leave nothing", `{"label":"p","op":"=","value":"3"}`, `,"with":{"metric":"b"}`, "b on() 0/0 none dropped() differ() brings()", (&promSource{}).add("a", "p", "1").add("b", "p", "1")},
+		{"matchers leave nothing", `{"label":"p","op":"=","value":"3"}`, `,"with":{"metric":"b"}`, "b on(p) 0/0 none dropped() differ() brings()", (&promSource{}).add("a", "p", "1").add("b", "p", "1")},
 		{"the metric itself", "", `,"with":{"metric":"a"}`, "a on(p) 1/1 none dropped() differ() brings()", (&promSource{}).add("a", "p", "1")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -244,13 +248,115 @@ func TestPromJoinsOn(t *testing.T) {
 		`,"on":["p","p"]`:    "b_info on(p,p) 2/3 left dropped() differ() brings(n,q)",
 		`,"on":["q"]`:        "b_info on(q) 2/3 both dropped() differ() brings()",
 		`,"on":[]`:           "b_info on() 3/3 both dropped() differ() brings(q)",
-		`,"on":["n"]`:        "b_info on(n) 0/3 none dropped() differ() brings()", // a has none, b always
+		`,"on":["n"]`:        "b_info on(n) 0/3 left dropped() differ() brings()", // a has none, b always
 		`,"on":["none"]`:     "b_info on(none) 3/3 both dropped() differ() brings(q)",
 		`,"on":["none","p"]`: "b_info on(none,p) 2/3 left dropped() differ() brings(n,q)",
 	} {
 		if got := v.joins("", withB+on); got != want {
 			t.Errorf("%s: %s, want\n%s", on, got, want)
 		}
+	}
+}
+
+// itest:prom-joins-matchers, a case of real data: a lender about four jobs of two namespaces, and a page that looks at another one, where
+// none of them is. All labels that tell series apart then have no value in common, and those that are left, one of them with two
+// values, would give the jobs' runtime to whatever is scraped by the same names.
+func TestPromJoinsMatchersNeverChangeTheLabels(t *testing.T) {
+	src := &promSource{}
+	add := func(metric, space, name string, more ...string) {
+		port := []string{"http", "metrics"}[len(name)%2]
+		src.add(metric, append([]string{"space", space, "unit", name, "address", name + ":1", "task", space + "/" + name, "port", port, "collector", "c"}, more...)...)
+	}
+	for i := range 4 {
+		name := "job" + strings.Repeat("x", i)
+		space := "batch-" + strconv.Itoa(i%2)
+		add("a", space, name, "team", "one")
+		add("runtime_info", space, name, "runtime", "r1")
+	}
+	for i := range 30 {
+		add("a", "watch", "agent"+strings.Repeat("y", i), "team", "two")
+	}
+	for i := range 20 {
+		add("a", "shop", "web"+strings.Repeat("z", i), "team", "two")
+	}
+	v := visitProm(t, src, pulsusdb.Options{})
+	sorted := []string{"address", "collector", "port", "space", "task", "unit"}
+	want := func(paired, left int) string {
+		return fmt.Sprintf("runtime_info on(%s) %d/%d none dropped() differ() brings(runtime)", strings.Join(sorted, ","), paired, left)
+	}
+	if got := v.joins("", ""); got != want(4, 54) {
+		t.Errorf("%s, want\n%s", got, want(4, 54))
+	}
+	watch := `{"label":"space","op":"=","value":"watch"}`
+	if got := v.joins(watch, ""); got != "" {
+		t.Errorf("offered where none is: %s", got)
+	}
+	if got := v.joins("", `,"filters":[{"name":"space","value":"watch"}]`); got != "" {
+		t.Errorf("offered under a filter: %s", got)
+	}
+	named := `,"with":{"metric":"runtime_info"`
+	for _, c := range []struct{ matchers, more string }{
+		{watch, named + `}`}, {`{"label":"team","op":"=","value":"two"}`, named + `}`}, {`{"label":"address","op":"=","value":"job:1"}`, named + `}`},
+		{`{"label":"port","op":"=","value":"http"}`, named + `}`}, {"", named + `,"matchers":[` + watch + `]}`}, {"", named + `,"matchers":[{"label":"unit","op":"=","value":"job"}]}`},
+		{"", named + `},"filters":[{"name":"space","value":"shop"}]`},
+	} {
+		j := askProm[api.PromJoinsResponse](v, joinsPath, sel(c.matchers, `,"metric":"a"`+c.more)).Joins[0]
+		if !slices.Equal(j.On, sorted) || len(j.Differ) != 0 || len(j.Shared) != len(sorted) {
+			t.Errorf("%s %s: %s, %v", c.matchers, c.more, joinOf(j), j.Shared)
+		}
+	}
+	j := askProm[api.PromJoinsResponse](v, joinsPath, sel(watch, `,"metric":"a"`+named+`}`)).Joins[0]
+	if j.Paired != 0 || j.Left != 30 || !slices.Contains(j.Shared, api.PromJoinShared{Label: "space", Both: 0, Left: 1, Right: 2}) {
+		t.Errorf("%s %v", joinOf(j), j.Shared)
+	}
+}
+
+// Nor do they make a label go that stays without them, or stay one that goes.
+func TestPromJoinsMatchersDropNothing(t *testing.T) {
+	for _, matchers := range []string{"", `{"label":"p","op":"=","value":"p0"}`, `{"label":"p","op":"=","value":"p7"}`, `{"label":"c","op":"!=","value":"c0"}`} {
+		j := askProm[api.PromJoinsResponse](visitProm(t, lender(), pulsusdb.Options{}), joinsPath, sel(matchers, `,"metric":"a"`+withB)).Joins[0]
+		if got := strings.Join(j.On, ",") + " " + strings.Join(j.Dropped, ","); got != "p c" || j.Paired != j.Left {
+			t.Errorf("%s: %s", matchers, joinOf(j))
+		}
+		src := lender()
+		src.add("b_info", "p", "p7", "c", "c0", "n", "other") // so c has to stay
+		j = askProm[api.PromJoinsResponse](visitProm(t, src, pulsusdb.Options{}), joinsPath, sel(matchers, `,"metric":"a"`+withB)).Joins[0]
+		if got := strings.Join(j.On, ",") + " " + strings.Join(j.Dropped, ","); got != "c,p " {
+			t.Errorf("%s: %s", matchers, joinOf(j))
+		}
+	}
+}
+
+// itest:prom-joins-clash: the source refuses a join when the right side has the same on twice, even where the left has no such
+// series. A label that is so is not brought, and it is said why; matchers on the right side help.
+func TestPromJoinsClash(t *testing.T) {
+	src := &promSource{}
+	for i := range 4 {
+		p := strconv.Itoa(i)
+		src.add("a", "space", "s"+strconv.Itoa(i%2), "p", p).
+			add("b_info", "space", "s"+strconv.Itoa(i%2), "p", p, "image", "i"+p, "node", "n", "start", "1")
+	}
+	// Twice in s1 only, with another image and no start: neither has two values for a pair of s0.
+	src.add("b_info", "space", "s1", "p", "3", "image", "older", "node", "n")
+	v := visitProm(t, src, pulsusdb.Options{})
+	s0 := `{"label":"space","op":"=","value":"s0"}`
+	const clash = "b_info on(p,space) 2/2 right dropped() differ() brings(node) clash(image:twice_without_partner start:twice_without_partner)"
+	for _, more := range []string{"", withB, withB + `,"on":["p","space"]`} {
+		if got := v.joins(s0, more); got != clash {
+			t.Errorf("%s, want\n%s", got, clash)
+		}
+	}
+	if got, want := v.joins(s0, `,"with":{"metric":"b_info","matchers":[`+s0+`]}`), "b_info on(p,space) 2/2 none dropped() differ() brings(image,node,start)"; got != want {
+		t.Errorf("%s, want\n%s", got, want)
+	}
+	// With two values for a pair it is neither.
+	if got, want := v.joins("", withB), "b_info on(p,space) 4/4 right dropped() differ() brings(node)"; got != want {
+		t.Errorf("%s, want\n%s", got, want)
+	}
+	// Also when the left has no such value at all.
+	src.add("b_info", "space", "far", "p", "0", "node", "n1").add("b_info", "space", "far", "p", "0", "node", "n2")
+	if got := visitProm(t, src, pulsusdb.Options{}).joins(s0, withB); !strings.Contains(got, "brings() clash(image:twice_without_partner node:twice_without_partner") {
+		t.Error(got)
 	}
 }
 
@@ -268,8 +374,9 @@ func TestPromJoinsBrings(t *testing.T) {
 		add("b_info", "p", "2", "r", "1", "n", "2", "m", "1", "k", "1").add("b_info", "p", "3", "r", "1", "n", "1").add("b_info", "p", "3", "r", "2", "n", "2")
 	v := visitProm(t, src, pulsusdb.Options{})
 	for _, c := range []struct{ matchers, more, want string }{
-		{"", withB, "b_info on(p) 2/2 right dropped() differ() brings(n)"},
-		{`{"label":"p","op":"=","value":"2"}`, withB, "b_info on(p) 1/1 none dropped() differ() brings(k,m,n,r)"},
+		{"", withB, "b_info on(p) 2/2 right dropped() differ() brings() clash(n:twice_without_partner)"},
+		// Of the labels that p=1 or p=3 has twice, each has one value for the pair.
+		{`{"label":"p","op":"=","value":"2"}`, withB, "b_info on(p) 1/1 right dropped() differ() brings() clash(k:twice_without_partner m:twice_without_partner n:twice_without_partner r:twice_without_partner)"},
 		{"", `,"with":{"metric":"b_info","matchers":[{"label":"r","op":"=","value":"1"}]}`, "b_info on(p) 2/2 none dropped() differ() brings(k,m,n,r)"},
 	} {
 		if got := v.joins(c.matchers, c.more); got != c.want {

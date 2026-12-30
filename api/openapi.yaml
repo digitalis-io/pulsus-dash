@@ -3178,23 +3178,33 @@ components:
       required: [label, both, left, right]
       properties:
         label: { type: string }
-        both: { type: integer }                        # values that both metrics have
+        both: { type: integer }                        # values that both metrics have; 0: the matchers leave none, so nothing pairs by this label
         left: { type: integer }                        # values on the left
         right: { type: integer }
+    PromJoinClash:
+      type: object
+      additionalProperties: false
+      required: [label, reason]
+      properties:
+        label: { type: string }
+        # twice_without_partner: it has one value for every pair, but several for the same values of on among series on the right that have no
+        # partner on the left. The source refuses the whole query then. Narrow the right side by matchers in with, such as those of the left on labels of on.
+        reason: { type: string, enum: [twice_without_partner] }
     PromJoin:
       type: object
       additionalProperties: false
-      required: [metric, on, dropped, differ, shared, brings, left, paired, many]
+      required: [metric, on, dropped, differ, shared, brings, clash, left, paired, many]
       properties:
         metric: { type: string }                       # the one on the right
-        on: { type: array, items: { type: string } }
+        on: { type: array, items: { type: string } }        # chosen from all series of both metrics, so matchers and filters never change it
         dropped: { type: array, items: { type: string } }   # labels with values in common that are not in on, since they only name the address of the metric on the right: say so
-        differ: { type: array, items: { type: string } }    # labels that both have, without a value in common
-        shared: { type: array, items: { $ref: '#/components/schemas/PromJoinShared' } }   # labels that both have, with a value in common
-        brings: { type: [array, 'null'], items: { type: string } }   # labels of the right, not in on, that have one value for every pair; missing on some counts as another. It may be one that the left has too, with other values. null: not known, since only a part of the series was read
+        differ: { type: array, items: { type: string } }    # labels that both have, without a value in common in all their series, whatever the matchers
+        shared: { type: array, items: { $ref: '#/components/schemas/PromJoinShared' } }   # labels that both have, with a value in common; the numbers are under the matchers
+        brings: { type: [array, 'null'], items: { type: string } }   # labels of the right, not in on, that have one value wherever on is the same, also where nothing on the left pairs; missing on some counts as another. It may be one that the left has too, with other values. null: not known, since only a part of the series was read
+        clash: { type: [array, 'null'], items: { $ref: '#/components/schemas/PromJoinClash' } }   # labels that would be in brings, but that the source would refuse to bring, and why. null as brings
         left: { type: integer }                        # series on the left
         paired: { type: integer }                      # of them, those with a partner on the right
-        many: { type: string, enum: [none, left, right, both] }   # where several series have the same values of on, among those that pair
+        many: { type: string, enum: [none, left, right, both] }   # where several series have the same values of on, whether they pair or not: with both the source refuses the join
     PromJoinsResponse:
       type: object
       additionalProperties: false

@@ -3215,6 +3215,21 @@ func (e PromJoinMany) Valid() bool {
 	}
 }
 
+// Defines values for PromJoinClashReason.
+const (
+	TwiceWithoutPartner PromJoinClashReason = "twice_without_partner"
+)
+
+// Valid indicates whether the value is a known member of the PromJoinClashReason enum.
+func (e PromJoinClashReason) Valid() bool {
+	switch e {
+	case TwiceWithoutPartner:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PromListsRequestWant.
 const (
 	Labels PromListsRequestWant = "labels"
@@ -9927,6 +9942,7 @@ type PromInstantResponseResultType string
 // PromJoin defines model for PromJoin.
 type PromJoin struct {
 	Brings  *[]string        `json:"brings"`
+	Clash   *[]PromJoinClash `json:"clash"`
 	Differ  []string         `json:"differ"`
 	Dropped []string         `json:"dropped"`
 	Left    int              `json:"left"`
@@ -9939,6 +9955,15 @@ type PromJoin struct {
 
 // PromJoinMany defines model for PromJoin.Many.
 type PromJoinMany string
+
+// PromJoinClash defines model for PromJoinClash.
+type PromJoinClash struct {
+	Label  string              `json:"label"`
+	Reason PromJoinClashReason `json:"reason"`
+}
+
+// PromJoinClashReason defines model for PromJoinClash.Reason.
+type PromJoinClashReason string
 
 // PromJoinShared defines model for PromJoinShared.
 type PromJoinShared struct {
