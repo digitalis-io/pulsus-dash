@@ -63,7 +63,7 @@
   }
 }
 
-:global(:where(:root[data-motion='full'])) .tooltip[data-entering] {
+:global(:where(:root[data-motion='full'])) .tooltip:not(.instant)[data-entering] {
   animation: fade var(--motion-quick) var(--motion-easing-out);
 }
 

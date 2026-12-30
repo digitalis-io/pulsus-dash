@@ -50,8 +50,17 @@ const OPEN = {
   close: () => undefined,
 };
 
-/** A label beside `anchor`, shown while it is rendered: for a list that times its own hints (#877). */
-export function AnchoredTooltip({ label, anchor }: { label: string; anchor: Element }) {
+/** A label beside `anchor`, shown while it is rendered: for a list that times its own hints (#877).
+ * `instant` leaves out the fade, for hints that follow the pointer from row to row. */
+export function AnchoredTooltip({
+  label,
+  anchor,
+  instant = false,
+}: {
+  label: string;
+  anchor: Element;
+  instant?: boolean;
+}) {
   const ref = useRef<Element>(anchor);
   return (
     <TooltipTriggerStateContext value={OPEN}>
@@ -59,7 +68,7 @@ export function AnchoredTooltip({ label, anchor }: { label: string; anchor: Elem
         triggerRef={ref}
         placement="end"
         offset={space['4']}
-        className={cx(styles['tooltip'], styles['beside'])}
+        className={cx(styles['tooltip'], styles['beside'], instant && styles['instant'])}
       >
         {label}
       </AriaTooltip>
