@@ -2,10 +2,12 @@ package silences
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strconv"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 )
 
@@ -93,7 +95,25 @@ var weekdays = map[string]time.Weekday{"mon": time.Monday, "tue": time.Tuesday, 
 // ParseSchedule reads a schedule as it is sent, and as it is stored: its form alone. The rules that depend on the time
 // now and on the zones are those of Windows and Change.
 func ParseSchedule(raw []byte) (Schedule, error) {
-	return Schedule{}, nil
+	var s Schedule
+	if err := decode(raw, scheduleShape, &s); err != nil {
+		return Schedule{}, err
+	}
+	once := s.From != nil || s.Until != nil
+	switch {
+	case s.Minutes != nil && (once || s.Repeat != nil), once && s.Repeat != nil:
+		return Schedule{}, refuse(CodeSchema, "")
+	case s.Minutes != nil && *s.Minutes < 1:
+		return Schedule{}, refuse(CodeSchema, "/minutes")
+	case s.Minutes == nil && s.Until == nil && s.Repeat == nil:
+		return Schedule{}, refuse(CodeEndMissing, "")
+	}
+	if s.Repeat != nil {
+		if code, p := s.Repeat.form(); code != "" {
+			return Schedule{}, refuse(code, "/repeat/"+p)
+		}
+	}
+	return s, nil
 }
 
 // form is the first member of r that isn't well formed.
@@ -177,16 +197,89 @@ func day(s string) (time.Time, bool) {
 
 // Same is whether both mean the same: a change that keeps the schedule touches no window.
 func (s Schedule) Same(o Schedule) bool {
-	return false
+	norm := func(x Schedule) Schedule {
+		if x.Repeat != nil {
+			r := *x.Repeat
+			r.Weekdays = slices.Clone(r.Weekdays)
+			slices.Sort(r.Weekdays)
+			x.Repeat = &r
+		}
+		return x
+	}
+	return reflect.DeepEqual(norm(s), norm(o))
 }
 
 // occurrences are the windows of s, sorted, not joined and not yet cut to now. One that is long over is left out.
 func (s Schedule) occurrences(now time.Time) ([]Window, error) {
-	return nil, nil
+	if s.Repeat != nil {
+		return s.Repeat.occurrences(now)
+	}
+	if s.Minutes != nil {
+		if *s.Minutes < 1 {
+			return nil, refuse(CodeSchema, "/minutes")
+		}
+		if *s.Minutes > int64(MaxMute/time.Minute) {
+			return nil, refuse(CodeTooLong, "/minutes")
+		}
+		return []Window{{Start: now, End: now.Add(time.Duration(*s.Minutes) * time.Minute)}}, nil
+	}
+	if s.Until == nil {
+		return nil, refuse(CodeEndMissing, "")
+	}
+	from, until := now, time.UnixMilli(*s.Until).UTC()
+	if s.From != nil {
+		from = time.UnixMilli(*s.From).UTC()
+		if *s.From == *s.Until {
+			return nil, refuse(CodeTimesEqual, "/until")
+		}
+	}
+	if from.After(now.AddDate(0, 0, MaxAheadDays)) {
+		return nil, refuse(CodeTooFar, "/from")
+	}
+	if !until.After(from) {
+		return nil, refuse(CodeNoWindow, "/until")
+	}
+	return []Window{{Start: from, End: until}}, nil
 }
 
 func (r *Repeat) occurrences(now time.Time) ([]Window, error) {
-	return nil, nil
+	if code, p := r.form(); code != "" {
+		return nil, refuse(code, "/repeat/"+p)
+	}
+	loc, err := gotmpl.Zone(r.Zone)
+	if err != nil {
+		return nil, refuse(CodeZone, "/repeat/zone")
+	}
+	first, _ := day(r.FirstDay)
+	last, _ := day(r.LastDay)
+	y, m, d := now.In(loc).Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	if last.After(today.AddDate(0, 0, MaxAheadDays)) {
+		return nil, refuse(CodeTooFar, "/repeat/lastDay")
+	}
+	start, _ := clock(r.Start)
+	end, _ := clock(r.End)
+	end += r.EndDay * dayMinutes
+	if end < start {
+		end += dayMinutes
+	}
+	// No occurrence is longer than 7 days, so what began more than 8 days ago is over.
+	from := today.AddDate(0, 0, -8)
+	if from.Before(first) {
+		from = first
+	}
+	var out []Window
+	for t := from; !t.After(last); t = t.AddDate(0, 0, 1) {
+		if !r.on(t, first) {
+			continue
+		}
+		w := Window{Start: instant(t.Add(time.Duration(start)*time.Minute), loc, false), End: instant(t.Add(time.Duration(end)*time.Minute), loc, true)}
+		// Both times can be inside the hour that a clock change leaves out.
+		if w.End.After(w.Start) {
+			out = append(out, w)
+		}
+	}
+	return out, nil
 }
 
 // on is whether an occurrence starts on t, which isn't before first.

@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,7 +89,61 @@ var scopeShape = &redact.Shape{Keys: map[string]*redact.Shape{
 // ParseScope reads a scope as it is sent, and as it is stored. A scope without a part is refused, and so is a part without
 // an entry: neither is ever read as "all".
 func ParseScope(raw []byte) (Scope, error) {
-	return Scope{}, nil
+	var s Scope
+	if err := decode(raw, scopeShape, &s); err != nil {
+		return Scope{}, err
+	}
+	parts := []struct {
+		name  string
+		n, at int  // its entries, and the most there may be
+		given bool // false: absent
+	}{
+		{"alerts", len(s.Alerts), MaxEntries, s.Alerts != nil}, {"rules", len(s.Rules), MaxEntries, s.Rules != nil},
+		{"folders", len(s.Folders), MaxEntries, s.Folders != nil}, {"boards", len(s.Boards), MaxEntries, s.Boards != nil},
+		{"conditions", len(s.Conditions), MaxConditions, s.Conditions != nil},
+	}
+	any := s.Everything
+	for _, p := range parts {
+		if !p.given {
+			continue
+		}
+		switch {
+		case s.Everything:
+			return Scope{}, refuse(CodeSchema, "/"+p.name)
+		case p.n == 0:
+			return Scope{}, refuse(CodeEmpty, "/"+p.name)
+		case p.n > p.at:
+			return Scope{}, refuse(CodeSchema, "/"+p.name)
+		}
+		any = true
+	}
+	if !any {
+		return Scope{}, refuse(CodeEmpty, "")
+	}
+	for name, uids := range map[string][]string{"rules": s.Rules, "folders": s.Folders, "boards": s.Boards} {
+		if i := slices.Index(uids, ""); i >= 0 {
+			return Scope{}, refuse(CodeSchema, "/"+name+"/"+strconv.Itoa(i))
+		}
+	}
+	for i, a := range s.Alerts {
+		if _, ok := a.hash(); !ok || a.Rule == "" {
+			return Scope{}, refuse(CodeSchema, "/alerts/"+strconv.Itoa(i))
+		}
+	}
+	for i, c := range s.Conditions {
+		p := "/conditions/" + strconv.Itoa(i)
+		switch {
+		case c.Label == "":
+			return Scope{}, refuse(CodeSchema, p+"/label")
+		case c.Op != OpIs && c.Op != OpIsNot && c.Op != OpStartsWith:
+			return Scope{}, refuse(CodeSchema, p+"/op")
+		case len(c.Values) == 0:
+			return Scope{}, refuse(CodeEmpty, p+"/values")
+		case len(c.Values) > MaxValues || slices.Contains(c.Values, ""):
+			return Scope{}, refuse(CodeSchema, p+"/values")
+		}
+	}
+	return s, nil
 }
 
 // hash is the labels hash that the instance names.
@@ -105,6 +160,37 @@ func (a AlertRef) hash() (h [8]byte, ok bool) {
 // of the condition. Otherwise the count of a preview would tell, letter by letter, what the mask hides. alerts are the
 // labels of the live alerts. Such an alert is silenced by naming it.
 func (s Scope) CheckMasked(alerts []map[string]string, p redact.Policy) error {
+	for i, c := range s.Conditions {
+		check := func(key, v string) error {
+			out, err := p.Apply(key, v)
+			if err != nil {
+				return err
+			}
+			if out != v {
+				return refuse(CodeMasked, "/conditions/"+strconv.Itoa(i)+"/label")
+			}
+			return nil
+		}
+		if err := check("", c.Label); err != nil {
+			return err
+		}
+		for _, v := range c.Values {
+			if err := check(c.Label, v); err != nil {
+				return err
+			}
+		}
+		seen := map[string]bool{}
+		for _, labels := range alerts {
+			v, ok := labels[c.Label]
+			if !ok || seen[v] {
+				continue
+			}
+			seen[v] = true
+			if err := check(c.Label, v); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -133,13 +219,41 @@ func (s Scope) Matcher(keys []Key) Matcher {
 }
 
 // NeedsPlaces is whether the scope asks for the rule's folder or boards.
-func (m Matcher) NeedsPlaces() bool {
-	return false
-}
+func (m Matcher) NeedsPlaces() bool { return len(m.folders) > 0 || len(m.boards) > 0 }
 
 // Match is whether the scope covers a. In doubt it doesn't, and the alert is sent.
 func (m Matcher) Match(a Alert) bool {
-	return false
+	s := m.scope
+	if s.Everything {
+		return true
+	}
+	given := false
+	if len(s.Alerts) > 0 {
+		if given = true; !m.keys[a.Key] {
+			return false
+		}
+	}
+	if len(s.Rules) > 0 {
+		if given = true; !m.rules[a.RuleUID] {
+			return false
+		}
+	}
+	if len(s.Folders) > 0 {
+		if given = true; !m.inFolder(a.FolderPath) {
+			return false
+		}
+	}
+	if len(s.Boards) > 0 {
+		if given = true; !slices.ContainsFunc(a.Boards, func(b string) bool { return m.boards[b] }) {
+			return false
+		}
+	}
+	for _, c := range s.Conditions {
+		if given = true; !c.holds(a.Labels) {
+			return false
+		}
+	}
+	return given
 }
 
 // inFolder is whether path is one of the folders or below it. Every rule is below the root, which no path names.
@@ -206,10 +320,36 @@ func Load(rows []store.ActiveSilence) (active []Active, bad []Unreadable) {
 }
 
 func load(r store.ActiveSilence) (Active, error) {
-	return Active{}, nil
+	s, err := ParseScope(r.Scope)
+	if err != nil {
+		return Active{}, err
+	}
+	if _, err := ParseSchedule(r.Schedule); err != nil {
+		return Active{}, err
+	}
+	if (len(s.Alerts) > 0) != (len(r.AlertKeys) > 0) {
+		return Active{}, errKeys
+	}
+	keys := make([]Key, 0, len(r.AlertKeys))
+	for _, b := range r.AlertKeys {
+		var k Key
+		if len(b) != len(k) {
+			return Active{}, errKeys
+		}
+		copy(k[:], b)
+		keys = append(keys, k)
+	}
+	return Active{ID: r.ID, UID: r.UID, Etag: r.Etag, Reason: r.Reason, By: r.By, End: r.End, Matcher: s.Matcher(keys)}, nil
 }
 
 // Covering is the silence that mutes a: of those that match, the one whose window ends last, then the lowest uid.
 func Covering(active []Active, a Alert) (Active, bool) {
-	return Active{}, false
+	var best Active
+	found := false
+	for _, s := range active {
+		if s.Match(a) && (!found || s.End.After(best.End) || (s.End.Equal(best.End) && s.UID < best.UID)) {
+			best, found = s, true
+		}
+	}
+	return best, found
 }
