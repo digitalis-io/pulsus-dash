@@ -24,6 +24,8 @@ const ready = (name: string) => async (page: Page) => {
 const found = async (page: Page): Promise<void> => {
   await page.getByRole('searchbox', { name: 'Search boards' }).fill('consumers');
   await page.getByRole('table', { name: 'Boards and folders found' }).waitFor();
+  // The server has answered too: the number is there.
+  await expect(page.locator('main [data-tree-filter]')).toContainText(/\d/);
 };
 const way = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Move or copy this board' }).waitFor();
