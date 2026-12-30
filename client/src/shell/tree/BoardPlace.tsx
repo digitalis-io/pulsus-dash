@@ -1,0 +1,185 @@
+/**
+ * Where a board is, in the header of its own page (#877, IA-016): the folders around it as steps of the
+ * breadcrumb, and a button beside the star that moves the board or makes a copy. Loaded as the menu's tree
+ * is (`useQuiet`); until then, and for a board the tree doesn't list, the breadcrumb is "Boards /".
+ */
+import { useQuery } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { MenuTrigger } from 'react-aria-components';
+import { Link, useNavigate } from 'react-router';
+import { useCan } from '../../app/can';
+import { useApi } from '../../app/providers';
+import { Button } from '../../kit/Button';
+import { cx } from '../../kit/cx';
+import { Icon, type IconName } from '../../kit/Icon';
+import { Menu, MenuItem, MenuSection } from '../../kit/Menu';
+import { Popover } from '../../kit/Popover';
+import { Tooltip } from '../../kit/Tooltip';
+import { folderSearch } from '../../state/useBoardsParams';
+import { useTimeContext } from '../../state/useTimeContext';
+import header from '../Header.module.css';
+import { useBoardTree } from '../SidebarBoards';
+import type { TreeAsk } from './asks';
+import { preloadTreeDialogs } from './dialogs';
+import { AreaGlyph, FolderGlyph } from './FolderGlyph';
+import { areaOf, around, boardNode, buildModel, EMPTY_MODEL, isPlaced, placeText } from './model';
+import { tt } from './text';
+import { TreeActions } from './TreeActions';
+import styles from './BoardPlace.module.css';
+
+interface OfBoard {
+  readonly tenant: string;
+  readonly uid: string;
+}
+
+function useModel(tenant: string) {
+  const mayWrite = useCan('board.write');
+  const tree = useBoardTree(tenant).data;
+  const model = useMemo(
+    () => (tree === undefined ? EMPTY_MODEL : buildModel(tree, mayWrite)),
+    [tree, mayWrite],
+  );
+  return { model, tree, mayWrite };
+}
+
+/** More folders than this fold into "…" between the first and the last. */
+const STEPS_MAX = 2;
+
+export function FolderCrumbs({ tenant, uid }: OfBoard) {
+  const { search } = useTimeContext();
+  const navigate = useNavigate();
+  const { model } = useModel(tenant);
+  const board = model.boards.get(uid);
+  if (board === undefined) return null;
+  // Shared goes without saying, as in the menu's hints.
+  const steps = around(board).filter((n) => n.kind === 'folder' || n.personal);
+  const to = (folder: string) => ({
+    pathname: `/t/${tenant}/boards`,
+    search: folderSearch(search, folder),
+  });
+  const folds = steps.length > STEPS_MAX;
+  const slash = (
+    <span className={cx(header['separator'])} aria-hidden="true">
+      /
+    </span>
+  );
+  return steps.map((n, i) => {
+    const last = i === steps.length - 1;
+    if (folds && i > 0 && !last)
+      return i > 1 ? null : (
+        <li key="more" className={cx(header['crumb'])}>
+          <MenuTrigger>
+            <Button variant="ghost" aria-label={tt('place.more')} className={cx(styles['more'])}>
+              <Icon name="ellipsis" />
+            </Button>
+            <Popover placement="bottom start">
+              <Menu aria-label={tt('place.more')}>
+                {steps.slice(1, -1).map((f) => (
+                  <MenuItem
+                    key={f.key}
+                    id={f.key}
+                    textValue={f.title}
+                    icon={<FolderGlyph personal={areaOf(f).personal} />}
+                    onAction={() => {
+                      void navigate(to(f.uid));
+                    }}
+                  >
+                    {f.title}
+                  </MenuItem>
+                ))}
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+          {slash}
+        </li>
+      );
+    return (
+      <li key={n.key} className={cx(header['crumb'])} data-place={last ? '' : undefined}>
+        <Link to={to(n.uid)} title={n.title} className={cx(header['crumbLink'], styles['step'])}>
+          {n.title}
+        </Link>
+        {slash}
+      </li>
+    );
+  });
+}
+
+const icon = (name: IconName) => <Icon name={name} className={cx(styles['icon'])} />;
+
+export function FolderButton({ tenant, uid }: OfBoard) {
+  const api = useApi();
+  const { search } = useTimeContext();
+  const navigate = useNavigate();
+  const { model, tree, mayWrite } = useModel(tenant);
+  const [ask, setAsk] = useState<TreeAsk | null>(null);
+  // Only looks: the page reads it.
+  const board = useQuery({
+    queryKey: ['board', tenant, uid],
+    queryFn: ({ signal }) => api.getBoard(tenant, uid, signal),
+    enabled: false,
+  }).data;
+  if (board === undefined || tree === undefined || !mayWrite) return null;
+  const node = boardNode(model, board);
+  const at = node.parent;
+  const placed = isPlaced(node);
+  return (
+    <>
+      <MenuTrigger
+        onOpenChange={(open) => {
+          if (open) preloadTreeDialogs();
+        }}
+      >
+        <Tooltip
+          label={placed ? tt('place.in', { path: placeText(at) }) : tt('page.lost')}
+          placement="bottom end"
+        >
+          <Button variant="ghost" aria-label={tt('place')} className={cx(styles['button'])}>
+            {at.kind === 'folder' ? (
+              <FolderGlyph personal={areaOf(at).personal} />
+            ) : (
+              <AreaGlyph personal={at.personal} />
+            )}
+          </Button>
+        </Tooltip>
+        <Popover placement="bottom start">
+          <Menu aria-label={tt('place')}>
+            <MenuSection aria-label={tt('place')}>
+              <MenuItem
+                icon={icon('move')}
+                onAction={() => {
+                  setAsk({ kind: 'move', node });
+                }}
+              >
+                {tt('move')}
+              </MenuItem>
+              <MenuItem
+                icon={icon('copy')}
+                onAction={() => {
+                  setAsk({ kind: 'copyBoard', node });
+                }}
+              >
+                {tt('copy')}
+              </MenuItem>
+            </MenuSection>
+            {placed && (
+              <MenuSection aria-label={tt('page.show')}>
+                <MenuItem
+                  icon={icon('list')}
+                  onAction={() => {
+                    void navigate({
+                      pathname: `/t/${tenant}/boards`,
+                      search: folderSearch(search, at.uid),
+                    });
+                  }}
+                >
+                  {tt('page.show')}
+                </MenuItem>
+              </MenuSection>
+            )}
+          </Menu>
+        </Popover>
+      </MenuTrigger>
+      <TreeActions tenant={tenant} model={model} whole={!tree.truncated} ask={ask} onAsk={setAsk} />
+    </>
+  );
+}

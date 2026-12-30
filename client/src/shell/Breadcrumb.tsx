@@ -1,8 +1,9 @@
 /**
- * Ancestors of the page title (IA-016): `Boards` on a board page, `Explore` on Explore pages,
+ * Ancestors of the page title (IA-016): `Boards` on a board page, and the folders it is in (`BoardPlace`), `Explore` on Explore pages,
  * `Alerts` on History, Rules, Routing and Contact points, and `Alerts / Rules` or `Alerts / Contact points` on their
  * editors (#528, #763), and `Admin` on Users (#60).
  */
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { t, type MessageId } from '../i18n/t';
 import { contextSearchString } from '../state/contextSearch';
@@ -19,7 +20,16 @@ const ALERT_EDITORS: Readonly<Record<string, readonly [string, MessageId]>> = {
   contactPoint: ['contact-points', 'nav.contactPoints'],
 };
 
-export function Breadcrumb({ routeId, tenant }: { routeId: string | undefined; tenant: string }) {
+export function Breadcrumb({
+  routeId,
+  tenant,
+  folders,
+}: {
+  routeId: string | undefined;
+  tenant: string;
+  /** Steps after the first: the folders around a board. */
+  folders?: ReactNode;
+}) {
   const { search } = useTimeContext();
   let crumb;
   const editor = ALERT_EDITORS[routeId ?? ''];
@@ -75,6 +85,7 @@ export function Breadcrumb({ routeId, tenant }: { routeId: string | undefined; t
             /
           </span>
         </li>
+        {folders}
       </ol>
     </nav>
   );

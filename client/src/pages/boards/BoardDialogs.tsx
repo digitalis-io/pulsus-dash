@@ -28,7 +28,7 @@ import type { ImportDialogProps } from '../import/ImportDialog';
 import type { BoardReportDialogProps } from '../import/BoardReportDialog';
 import { LazyDialog, dialogLoader } from '../board/lazyDialog';
 import { cx } from '../../kit/cx';
-import styles from './BoardsPage.module.css';
+import styles from './BoardDialogs.module.css';
 import { invalidateBoardFolders, invalidateBoardLists } from '../../boards/queries';
 import { useBoardTree } from '../../shell/SidebarBoards';
 import { NotPrivate } from '../../shell/NotPrivate';

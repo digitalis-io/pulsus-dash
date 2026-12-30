@@ -1,5 +1,12 @@
-/** The filter's field (#877): over the Boards row in the menu, and in Move to…. Its count is announced. */
-import { useCallback, useEffect, type KeyboardEvent } from 'react';
+/** The filter's field (#877): over the Boards row in the menu, in Move to… and on the Boards page. Its count is announced. */
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type Ref,
+} from 'react';
 import { usePoliteAnnouncer } from '../../kit/announce';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
@@ -11,6 +18,9 @@ export function FilterField({
   text,
   count,
   over = false,
+  focused = over,
+  hint = label,
+  ref,
   onText,
   onClear,
   onDown,
@@ -21,8 +31,13 @@ export function FilterField({
   text: string;
   /** What was found; null: nothing is looked for. */
   count: number | null;
-  /** It lies over the Boards row, and takes the focus as it opens. */
+  /** It lies over the Boards row. */
   over?: boolean;
+  /** It takes the focus as it opens. */
+  focused?: boolean;
+  /** What the empty field says. */
+  hint?: string;
+  ref?: Ref<HTMLInputElement>;
   onText: (text: string) => void;
   /** By Escape or its button. */
   onClear: () => void;
@@ -37,12 +52,11 @@ export function FilterField({
   useEffect(() => {
     announce(now);
   }, [announce, now]);
-  const focus = useCallback(
-    (el: HTMLInputElement | null): void => {
-      if (over) el?.focus();
-    },
-    [over],
-  );
+  const field = useRef<HTMLInputElement>(null);
+  useImperativeHandle(ref, () => field.current as HTMLInputElement);
+  useLayoutEffect(() => {
+    if (focused) field.current?.focus();
+  }, [focused]);
   const onKeyDown = (e: KeyboardEvent): void => {
     // Keys that choose among an input method's words are not for the list.
     if (e.nativeEvent.isComposing) return;
@@ -64,11 +78,11 @@ export function FilterField({
     >
       <span className={cx(styles['glass'])} aria-hidden="true" />
       <input
-        ref={focus}
+        ref={field}
         type="text"
         role="searchbox"
         aria-label={label}
-        placeholder={label}
+        placeholder={hint}
         autoComplete="off"
         spellCheck={false}
         className={cx(styles['input'])}

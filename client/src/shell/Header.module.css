@@ -180,7 +180,9 @@
     min-width: 0;
   }
 
-  .breadcrumb {
+  /* Of the way here, only the folder that a board is in. */
+  .breadcrumb:not(:has([data-place])),
+  .crumb:not([data-place]) {
     display: none;
   }
 }

@@ -1,0 +1,38 @@
+/* The folder's button beside the star, as high as it. */
+.button {
+  flex: none;
+  width: var(--size-target-min);
+  min-width: 0;
+  height: var(--size-target-min);
+  min-height: 0;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.more {
+  min-width: var(--size-target-min);
+  min-height: var(--size-target-min);
+  height: var(--size-target-min);
+  padding: 0;
+  color: var(--text-muted);
+}
+
+/* As text, not as a box around one: so a long name ends in "…". */
+.step.step {
+  display: block;
+  line-height: var(--size-target-min);
+}
+
+.icon {
+  color: var(--accent);
+}
+
+[data-focused] .icon {
+  color: inherit;
+}
+
+@media (width < 480px) {
+  .step.step {
+    max-width: 32vw;
+  }
+}

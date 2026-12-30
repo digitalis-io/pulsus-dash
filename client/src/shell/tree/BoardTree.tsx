@@ -20,15 +20,14 @@ import {
   type PointerEvent,
 } from 'react';
 import { useCan } from '../../app/can';
-import { useHref, useNavigate } from 'react-router';
+import { Link, useHref, useNavigate } from 'react-router';
 import { preloadRoute } from '../../app/routeModules';
 import type { BoardTree as BoardTreeData } from '../../api/types';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { AnchoredTooltip } from '../../kit/Tooltip';
-import { t } from '../../i18n/t';
-import { LazyDialog } from '../../pages/board/lazyDialog';
 import { contextSearchString } from '../../state/contextSearch';
+import { folderSearch } from '../../state/useBoardsParams';
 import { useTimeContext } from '../../state/useTimeContext';
 import { size, space } from '../../styles/tokens';
 import { reducedMotion } from '../../theme/motion';
@@ -36,17 +35,20 @@ import { safeStorage } from '../../theme/theme';
 import { BOARD_LINK_STATE } from '../SidebarBoards';
 import { useShellRoute } from '../useShellRoute';
 import { rowOf, type TreeAsk } from './asks';
-import { preloadTreeDialogs, treeDialogsLoader } from './dialogs';
+import { AskDialog } from './AskDialog';
+import { preloadTreeDialogs } from './dialogs';
 import { findIn, fold, treeFilter } from './filter';
 import { FilterField } from './FilterField';
+import { focusLost, useAfterDialog } from './focusLost';
 import { AreaGlyph } from './FolderGlyph';
 import { around, buildModel, parentAt, pathText, type RowNode } from './model';
 import type { Moved } from './moves';
 import { TreeView } from './openState';
 import { tt } from './text';
 import { TreeMenu, type MenuFor } from './TreeMenu';
-import { TreeNote, type Note } from './TreeNote';
+import { NO_NOTE, TreeNote, unfinished, type Note } from './TreeNote';
 import { rowId, TreeContext, TreeRows } from './TreeRows';
+import { FlyoutHead } from './TreeTools';
 import { TreeScroller } from './TreeScroller';
 import { useDrag } from './useDrag';
 import { useDrop } from './useDrop';
@@ -63,8 +65,6 @@ const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 8;
 /** Letters typed within this time are one search. */
 const TYPED_MS = 700;
-/** How often to look whether a menu or dialog on its way out has gone. */
-const EXIT_POLL_MS = 16;
 
 function sessionStore(): Storage | null {
   try {
@@ -72,36 +72,6 @@ function sessionStore(): Storage | null {
   } catch {
     return null;
   }
-}
-
-/** The dialog's title, while its chunk loads. */
-function dialogTitle(ask: TreeAsk): string {
-  switch (ask.kind) {
-    case 'newFolder':
-      return tt('folder.new');
-    case 'renameFolder':
-      return tt('folder.rename');
-    case 'deleteFolder':
-      return tt('folder.delete');
-    case 'move':
-      return tt('move.title', { title: ask.node.title });
-    case 'newBoard':
-      return t('boards.newTitle');
-    case 'import':
-      return tt('import.title');
-    case 'importReport':
-      return tt('import.report');
-    case 'renameBoard':
-      return t('boards.renameTitle');
-    case 'deleteBoard':
-      return t('boards.deleteTitle');
-  }
-}
-
-/** Nothing has the focus: what had it is gone. */
-function focusLost(): boolean {
-  const now = document.activeElement;
-  return now === null || now === document.body || !now.isConnected;
 }
 
 /**
@@ -126,14 +96,6 @@ const keysFrom = (node: RowNode): string[] => [
     .map((f) => f.key),
 ];
 
-const NO_NOTE: Note = { text: '' };
-
-/** An Undo that waits for an answer nobody was asked for: it is offered again. */
-const unfinished = (undo: Moved): Note => ({
-  text: tt('did.undoLater', { title: undo.node.title }),
-  undo,
-});
-
 /** What an Undo said once the menu was collapsed: the tree says it when it is back. */
 let unsaid: { readonly tenant: string; readonly note: Note } | null = null;
 
@@ -153,10 +115,12 @@ export interface BoardTreeProps {
   readonly onShow: () => void;
   /** Focuses the Boards row: where the focus goes when no row is left for it. */
   readonly focusBoards: () => void;
+  /** Beside the collapsed menu: with a head of its own, and the filter always there. */
+  readonly flyout?: boolean;
 }
 
 export function BoardTree(p: BoardTreeProps) {
-  const { tenant, shown, ask, onAsk, onMarked, onShow, focusBoards } = p;
+  const { tenant, shown, ask, onAsk, onMarked, onShow, focusBoards, flyout = false } = p;
   const { routeId, uid } = useShellRoute();
   const { search } = useTimeContext();
   const navigate = useNavigate();
@@ -588,7 +552,7 @@ export function BoardTree(p: BoardTreeProps) {
     const enter = key === 'Enter' || (key === ' ' && !typing);
     // The button and the link inside a row keep their own keys.
     if (enter && e.target instanceof HTMLButtonElement) return;
-    if (key === 'Escape' && text !== null) {
+    if (key === 'Escape' && text !== null && (text !== '' || !flyout)) {
       e.preventDefault();
       e.stopPropagation();
       treeFilter.set(null);
@@ -651,37 +615,21 @@ export function BoardTree(p: BoardTreeProps) {
     if (document.activeElement !== e.target) held.current = [];
   };
 
-  const refocus = useRef(0);
-  const restored = useRef(0);
-  useEffect(
-    () => () => {
-      cancelAnimationFrame(restored.current);
-      window.clearTimeout(refocus.current);
-    },
-    [],
-  );
+  const afterDialog = useAfterDialog();
   /** After a dialog: the focus goes back to its row, else the folder around it, else Boards. */
   const closeAsk = (): void => {
     const from = ask === null ? null : rowOf(ask);
     undoing.current = null;
     onAsk(null);
-    const settle = (): void => {
-      // A menu or dialog that is on its way out still holds the focus, and then gives it back.
-      if (document.querySelector('[data-exiting]') !== null) {
-        refocus.current = window.setTimeout(settle, EXIT_POLL_MS);
-        return;
-      }
+    afterDialog(() => {
       if (asked.current !== null) return;
-      if (focusLost()) focusFirst(from === null ? [] : keysFrom(from));
+      const out = document.activeElement?.closest('[data-boards]') === null;
+      // Beside the rail the dialog gives the focus back to the icon, which is behind.
+      if (focusLost() || (flyout && out)) focusFirst(from === null ? [] : keysFrom(from));
       // On the way here someone may have gone out of the menu's boards.
-      else if (document.activeElement?.closest('[data-boards]') === null) wanted.current = null;
+      else if (out) wanted.current = null;
       rest.current = document.activeElement;
       focusMade();
-    };
-    // After the dialog's own restore, which is in an animation frame.
-    restored.current = requestAnimationFrame(() => {
-      window.clearTimeout(refocus.current);
-      refocus.current = window.setTimeout(settle, 0);
     });
   };
 
@@ -753,7 +701,10 @@ export function BoardTree(p: BoardTreeProps) {
   /** To the first match of what is typed: now, or as its rows come. */
   const goFirst = (): void => {
     const query = fold(text?.trim() ?? '');
-    if (query === '') return;
+    if (query === '') {
+      if (view.active !== null) focusFirst([view.active]);
+      return;
+    }
     const first = query === sought ? own.node(found?.first ?? null) : null;
     if (first !== null) focusFirst(keysFrom(first));
     else if (query !== sought) seek.current = query;
@@ -761,23 +712,25 @@ export function BoardTree(p: BoardTreeProps) {
 
   return (
     <>
-      {text !== null && (
+      {flyout && <FlyoutHead tenant={tenant} mayWrite={mayWrite} onAsk={onAsk} />}
+      {(text !== null || flyout) && (
         <FilterField
           label={tt('filter')}
-          text={text}
+          text={text ?? ''}
           count={found?.count ?? null}
-          over
+          over={!flyout}
+          focused
           onText={(next) => {
             seek.current = null;
             treeFilter.set(next);
           }}
           onClear={() => {
-            leaving.current = true;
+            leaving.current = !flyout;
             treeFilter.set(null);
           }}
           onDown={goFirst}
           onEnter={() => {
-            const query = fold(text.trim());
+            const query = fold(text?.trim() ?? '');
             const first = query === '' ? null : own.node(findIn(model, query).first);
             if (first?.kind === 'board') openBoard(first.uid);
             else goFirst();
@@ -821,7 +774,17 @@ export function BoardTree(p: BoardTreeProps) {
                 </div>
               </TreeContext>
               {found?.more && <p className={cx(styles['cut'])}>{tt('filter.more')}</p>}
-              {tree.truncated && <p className={cx(styles['cut'])}>{tt('cut')}</p>}
+              {tree.truncated && (
+                <p className={cx(styles['cut'])}>
+                  {tt('cut')}.{' '}
+                  <Link
+                    to={{ pathname: `/t/${tenant}/boards`, search: query }}
+                    className={cx(styles['cutLink'])}
+                  >
+                    {tt('page.all')}
+                  </Link>
+                </p>
+              )}
             </TreeScroller>
           </div>
         </div>
@@ -836,37 +799,31 @@ export function BoardTree(p: BoardTreeProps) {
           mayWrite={mayWrite}
           onAsk={onAsk}
           onNote={say}
+          onShow={(uid) => {
+            void navigate({ pathname: `/t/${tenant}/boards`, search: folderSearch(search, uid) });
+          }}
           onClose={() => {
             setMenu(null);
           }}
         />
       )}
       {ask !== null && (
-        <LazyDialog
-          loader={treeDialogsLoader}
-          title={dialogTitle(ask)}
-          size={
-            ask.kind === 'import' ? 'sheet' : ask.kind === 'importReport' ? 'editor' : 'default'
-          }
-          failed={t('lazy.failed')}
+        <AskDialog
+          ask={ask}
+          tenant={tenant}
+          model={model}
+          whole={!tree.truncated}
+          waiting={waiting.length > 0}
           onClose={closeAsk}
-          props={{
-            ask,
-            tenant,
-            model,
-            whole: !tree.truncated,
-            waiting: waiting.length > 0,
-            onClose: closeAsk,
-            onDone: (text, folder, undo) => {
-              setNote(undo === undefined ? { text } : { text, undo });
-              if (folder === undefined) return;
-              treeFilter.set(null);
-              // A new folder shows, and takes the focus, once the tree has it.
-              if (asked.current === ask) wanted.current = `f:${folder.uid}`;
-              const at = parentAt(model, folder.parent);
-              own.setOpen(at === undefined ? [] : [...around(at), at].map((n) => n.uid), true);
-              onShow();
-            },
+          onDone={(text, folder, undo) => {
+            setNote(undo === undefined ? { text } : { text, undo });
+            if (folder === undefined) return;
+            treeFilter.set(null);
+            // A new folder shows, and takes the focus, once the tree has it.
+            if (asked.current === ask) wanted.current = `f:${folder.uid}`;
+            const at = parentAt(model, folder.parent);
+            own.setOpen(at === undefined ? [] : [...around(at), at].map((n) => n.uid), true);
+            onShow();
           }}
         />
       )}

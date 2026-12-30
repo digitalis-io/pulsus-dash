@@ -4,6 +4,8 @@
  * menu's button comes first.
  */
 import { useQuery } from '@tanstack/react-query';
+import { useSyncExternalStore } from 'react';
+import { chunkLoader } from '../app/chunkLoader';
 import { useApi } from '../app/providers';
 import { Breadcrumb } from './Breadcrumb';
 import { usePageTitleValue } from './PageTitle';
@@ -12,6 +14,7 @@ import { RefreshControl } from './RefreshControl';
 import { StarToggle } from './StarToggle';
 import { TimeRangePicker } from './TimeRangePicker';
 import { UserMenu } from './UserMenu';
+import { useQuiet } from './useQuiet';
 import { useShellRoute } from './useShellRoute';
 import styles from './Header.module.css';
 import { cx } from '../kit/cx';
@@ -25,18 +28,36 @@ function BoardStar({ tenant, uid }: { tenant: string; uid: string }) {
   return board.isSuccess ? <StarToggle tenant={tenant} uid={uid} /> : null;
 }
 
+/** The board's folders and the button to move or copy it: loaded once the board has its data. */
+export const boardPlaceLoader = chunkLoader(() => import('./tree/BoardPlace'));
+const loadPlace = (): void => {
+  boardPlaceLoader.load().catch(() => undefined);
+};
+
 export function Header() {
   const title = usePageTitleValue();
   const { routeId, tenant, uid } = useShellRoute();
+  const place = useSyncExternalStore(boardPlaceLoader.subscribe, boardPlaceLoader.loaded);
+  const board = routeId === 'board' ? uid : undefined;
+  useQuiet(board !== undefined && place === null, tenant, board ?? null, loadPlace);
   return (
     <header className={cx(styles['header'])}>
       <div className={cx(styles['left'])}>
         <PhoneMenu />
-        <Breadcrumb routeId={routeId} tenant={tenant} />
+        <Breadcrumb
+          routeId={routeId}
+          tenant={tenant}
+          folders={
+            place && board !== undefined && <place.FolderCrumbs tenant={tenant} uid={board} />
+          }
+        />
         <h1 className={cx(styles['title'])} title={title}>
           {title}
         </h1>
-        {routeId === 'board' && uid !== undefined && <BoardStar tenant={tenant} uid={uid} />}
+        {board !== undefined && <BoardStar tenant={tenant} uid={board} />}
+        {place && board !== undefined && (
+          <place.FolderButton key={board} tenant={tenant} uid={board} />
+        )}
       </div>
       <div className={cx(styles['right'])}>
         <div className={cx(styles['timeGroup'])}>
