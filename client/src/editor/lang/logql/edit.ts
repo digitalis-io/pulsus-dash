@@ -4,7 +4,7 @@
  * is, as the server says it (T07-033): a stream label into the selector, structured metadata into a label filter, a
  * field in the text of the line after its parser; and always before a stage that takes the field away.
  */
-import { Changes, type Splice } from './change';
+import { Changes, type Splice } from '../change';
 import { ANY_CASE, listPattern, numberKind, numberText, quote } from './literals';
 import {
   isPlainLine,

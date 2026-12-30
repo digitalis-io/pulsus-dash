@@ -1,5 +1,10 @@
-/** Changes of a text as an editor takes them (T09 §4.10): what is replaced where, and what of the new text is new. */
-import type { Span } from './read';
+/** Changes of a text as an editor takes them (T09 §4.9, §4.10): what is replaced where, and what of the new text is new. */
+
+/** A stretch of a text: [from, to). */
+export interface Span {
+  readonly from: number;
+  readonly to: number;
+}
 
 /** `insert` in place of [from, to) of the text before. */
 export interface Splice extends Span {

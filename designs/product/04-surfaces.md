@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-12-29 |
+| **Version** | 1.22-rc · 2026-12-30 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -538,14 +538,17 @@ PulsusDB `X-Pulsus-Explain`.
 *Acceptance:* Given a 7-day query, when the user opens explain, then the rollup resolution, rows read
 and server time are shown and match the response headers.
 
-#### SRF-029 — Visual query builder
+#### SRF-029 — Building a query without its language
 **MUST** · M-UI1 · Engineer, Platform
 
-A visual builder (metric → filters → operations) MUST be available as a toggle and MUST round-trip
-with the text query without loss for any query it can represent.
+Every task of a metrics query MUST be possible with controls that are always there beside the text,
+without typing a sign of the language. Controls are read from the text and change it; there is no
+second copy and no mode. What they can't show MUST stay as written, run, and be marked as written by
+hand.
 
-*Acceptance:* Given a query built visually, when toggled to text and back, then the builder state is
-identical; and given a text query the builder cannot represent, the toggle explains why.
+*Acceptance:* Given any query that parses, opening it changes nothing, and a press changes only its
+piece; and given `max_over_time((a / b)[1h:1m])`, filters of `a` can be changed and the rest stays to
+the letter.
 
 #### SRF-030 — Metrics auto-vis and multiple queries
 **MUST** · M-UI1 · Engineer, SRE
@@ -1200,7 +1203,7 @@ release and in the team channel.
 | SRF-026 | Board library | MUST | M-UI5 |
 | SRF-027 | PromQL editor | MUST | M-UI1 |
 | SRF-028 | Query explain | MUST | M-UI1 |
-| SRF-029 | Visual query builder | MUST | M-UI1 |
+| SRF-029 | Building a query without its language | MUST | M-UI1 |
 | SRF-030 | Metrics auto-vis and multiple queries | MUST | M-UI1 |
 | SRF-031 | Metric browser and series table | MUST | M-UI1 |
 | SRF-032 | Cardinality explorer | MUST | M-UI1 |
@@ -1301,3 +1304,4 @@ release and in the team channel.
 | 1.19-rc | 2026-12-29 | New SRF-081: the search box of the logs workbench, and that chips and text are one query |
 | 1.20-rc | 2026-12-29 | #888 part D5: SRF-017 text variables |
 | 1.21-rc | 2026-12-29 | The logs workbench as built: §4.5 regions; SRF-035 Only and Not, honest counts, ranges; SRF-081 undo, the lit change, what is offered when a query can't be answered |
+| 1.22-rc | 2026-12-30 | SRF-029 rewritten: no builder behind a toggle, but controls beside the text for every task |
