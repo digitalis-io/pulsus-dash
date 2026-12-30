@@ -357,7 +357,9 @@ func (q *promAsk) uses(ctx context.Context) (*boardUses, error) {
 	v, _, err := q.once(ctx, key(q.rc, "prom uses"), promListAge, false, func(ctx context.Context) (any, int, error) {
 		qs, err := d.BoardQueries(ctx, q.rc.Tenant.Org)
 		if err != nil {
-			d.Logger.WarnContext(ctx, "prom_board_queries", "error", err.Error())
+			if ctx.Err() == nil {
+				d.Logger.WarnContext(ctx, "prom_board_queries", "error", err.Error())
+			}
 			return nil, 0, err
 		}
 		out, size := usesOf(ctx, qs)

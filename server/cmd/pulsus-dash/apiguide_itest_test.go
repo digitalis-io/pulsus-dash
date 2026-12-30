@@ -226,7 +226,7 @@ func guideFake() *pulsusfake.Fake {
 }
 
 // guideLines answers {app="checkout"} before the fake does: a line a second, and in the last 15 minutes four of five failed. It
-// also has the places beside it.
+// also has the places beside it, and guideMetrics.
 func guideLines(next http.Handler) http.Handler {
 	bad := time.Now().Add(-15 * time.Minute).UnixNano()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -270,10 +270,22 @@ func guideLines(next http.Handler) http.Handler {
 				return
 			}
 			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"app":"checkout","detected_level":"info"},"value":[1,"3528"]},{"metric":{"app":"checkout","detected_level":"error"},"value":[1,"72"]}]}}`)
+		case guideMetrics[r.URL.Path] != "":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"status":"success","data":`+guideMetrics[r.URL.Path]+`}`)
 		default:
 			next.ServeHTTP(w, r)
 		}
 	})
+}
+
+// guideMetrics are the metrics, labels and values of the guide, whatever the matchers.
+var guideMetrics = map[string]string{
+	"/api/v1/label/__name__/values": `["http_requests_total","up"]`,
+	"/api/v1/labels":                `["__name__","job","pod"]`,
+	"/api/v1/label/job/values":      `["api","checkout","db"]`,
+	"/api/v1/label/pod/values":      `["api-0","checkout-1"]`,
+	"/api/v1/metadata":              `{"http_requests_total":[{"type":"counter","help":"Requests served","unit":""}]}`,
 }
 
 func TestAPIGuide(t *testing.T) {
