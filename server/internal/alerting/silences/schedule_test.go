@@ -388,7 +388,7 @@ func TestEndedStaysEnded(t *testing.T) {
 	type span struct{ from, to time.Time }
 	ends, changes := 0, 0
 	for seed := range uint64(400) {
-		r := rand.New(rand.NewPCG(seed, 1))
+		r := rand.New(rand.NewPCG(seed, 1)) // #nosec G404 -- a test that can be repeated
 		now := at("2027-03-01 00:00").Add(time.Duration(r.IntN(300*24*60)) * time.Minute)
 		random := func() Schedule {
 			if r.IntN(4) == 0 {

@@ -290,7 +290,7 @@ in PostgreSQL, in tenant-scoped tables under row-level security. DDL is in
 | Identity & access | orgs, teams, users, memberships, roles, permissions, data_scopes, api_tokens, sessions, kiosks |
 | Content | folders, boards, board_versions, lens_templates, lens_overrides, perspectives, waypoints, playlists |
 | Entities | entity_overrides (names, owners, tier, runbooks), entity_schema, label_mappings, journeys |
-| Alerting | alert_rules, rule_versions, slos, contact_points, routing_trees, silences, maintenance_windows, mute_timings, alert_instances, incidents; alert transitions and notification attempts in time-partitioned tables ([07](07-alerting.md)) |
+| Alerting | alert_rules, rule_versions, slos, contact_points, routing_trees, silences, silence_windows, alert_instances, incidents; alert transitions and notification attempts in time-partitioned tables ([07](07-alerting.md)) |
 | Derived state | anomaly baselines and scores, change events, fallback pyramids (time-partitioned) |
 | Investigations | investigations, evidence, notes, hypotheses, participants, timeline_events, postmortems |
 | AI | ai_sessions, tool_call_log, feedback, incident_embeddings (pgvector), ai_policies |

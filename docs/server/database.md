@@ -1525,6 +1525,32 @@ Ids of the caller's choice ([boards and folders](boards-api.md#ids-of-the-caller
   waits while it holds one, and can't deadlock with a reader (`TestMigration52BesideWriter`).
 - There is no Down section; the reverse drops the columns.
 
+## Schema (migration 53)
+
+[Silences](silences.md) (ADR-0098). Additive: three empty tables, columns that are null or have a constant default, and one more value in two CHECKs. No row is read or
+rewritten. Nothing writes any of it yet.
+
+| Object | What it is |
+|---|---|
+| `silences` | One row per silence: `uid` (unique in the organisation), `etag`, `scope` and `schedule` as sent, `alert_keys` (rule id and labels hash of the alerts it names), `reason` (3 to 500 characters), `last_end`, who and when; `ended_at`: the whole of it was ended by hand; `wake_pending`: the leader has yet to look at the groups it mutes |
+| `silence_windows` | Its windows, from `starts_at` until before `ends_at`. `planned_end` is set only on one that was ended by hand. Gone with the silence |
+| `silenced_alerts` | Which alert which silence muted from when to when, for people to see; no decision reads it. The trigger `pulsus_silenced_alert_notify` sends the [feed's](alert-feed.md) notice when a row begins or ends |
+| `notify_alerts.muted_by`, `.unmuted_at` | What mutes the copy, and when a message told it after a mute |
+| `notify_groups.look_at`, `.muted_by`, `.regular_at` | When to ask whether a mute has gone, the silences that mute here, and the regular deadline meanwhile |
+| `delivery_jobs.after_mute` | The message tells only alerts that come out of a mute |
+| `nflog.reason`, `notify_digests.cause` | Also `unmuted`, and `after_mute` |
+
+- The three tables have the row-level security template and `SELECT, INSERT, UPDATE, DELETE` for `pulsus_app`.
+- **The migration's locks** come first and all at once: `delivery_jobs` with a wait of 1.2 s, the four tables of the dispatcher and `orgs` only if they are
+  free. Else it lets go of all, waits 0.2 s and tries again, 35 times. So it can't deadlock with a dispatcher or a worker, and holds nobody up for more than a
+  moment (`TestMigration53BesideWriter`).
+- **Afterwards** `migrate` builds `notify_alerts_open (org_id, alert_key) WHERE ends_at IS NULL`, `notify_groups_look (org_id, look_at) WHERE look_at IS NOT NULL` and
+  `delivery_jobs_claim (org_id, after_mute, coalesce(send_at, due_at)) WHERE done_at IS NULL` concurrently, and validates the two CHECKs. No writer waits for that
+  (T11-013). Beside 100 000 rows each, the migration takes about 0.1 s and this 0.2 s.
+- A schema-52 server beside it works as before: it names its columns and writes only the old values. Its claim may read `delivery_jobs_claim` in place of
+  `delivery_jobs_ready`, at the same cost (`TestClaimPlanAfter53`).
+- There is no Down section; the reverse drops the tables, the function and the columns and restores the two CHECKs.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

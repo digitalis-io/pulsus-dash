@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.70-rc · 2026-12-29 |
+| **Version** | 1.71-rc · 2026-12-30 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -66,7 +66,7 @@ conventions of §4.0.
 | [SRF-025](../product/04-surfaces.md#srf-025--legacy-dashboard-import) | §4.3 `board_imports`: recognition of a second import, the report | `itest:board-import-record`; `itest:board-import-again`; `itest:board-import-replace`; `itest:board-import-shared` |
 | [IA-010](../product/02-information-architecture.md#ia-010--entities-are-derived-from-telemetry) | §4.4 `entity_overrides` (names, owners, tiers) | `itest:entity-override-persist` |
 | [IA-011](../product/02-information-architecture.md#ia-011--configurable-entity-schema) | §4.4 `entity_schema` versioned per org | `itest:entity-schema-store` |
-| [ALR-004](../product/07-alerting.md#alr-004--evaluation-independent-of-the-pulsusdb-ruler) | §4.6 rules, contact points, routing, silences, maintenance in Postgres | `itest:alerting-ruler-disabled` |
+| [ALR-004](../product/07-alerting.md#alr-004--evaluation-independent-of-the-pulsusdb-ruler) | §4.6 rules, contact points, routing, silences in Postgres | `itest:alerting-ruler-disabled` |
 | [ALR-021](../product/07-alerting.md#alr-021--historical-replay-of-every-view) | §4.13.1 transition rows with the tick's timers, §4.13.7 carries and replay coverage, §5.3 state-at-time query (#666) | `itest:alert-replay-at-t` (the state at a time equals the stored rows' reference), `itest:alert-replay-cost` |
 | [ALR-026](../product/07-alerting.md#alr-026--perspective-default-segmentations) | §4.3 `perspectives.spec` default segmentation; §4.4 `saved_views` | `itest:saved-views-store` |
 | [ALR-038](../product/07-alerting.md#alr-038--saved-alert-views) | §4.4 `saved_views` (surface `alerts`), shipped rows seeded by provisioning | `itest:saved-views-store` |
@@ -85,7 +85,7 @@ conventions of §4.0.
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.13.2 `notification_deliveries` per attempt; §4.13.6 `notification_job_log` and `alert_notifications` (#576 part A) | `itest:delivery-attempt-record` |
 | [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.13.2 `route_id` on each delivery; 7-day aggregate (§7) | `itest:sankey-vs-deliveries` (within 1 %) |
 | [ALR-077](../product/07-alerting.md#alr-077--silences-with-preview-reason-and-audit) | §4.6 `silences` require `reason`; audit (§4.7) | `itest:silence-reason-audit` |
-| [ALR-078](../product/07-alerting.md#alr-078--maintenance-windows) | §4.6 `maintenance_windows` with RRULE and scope | `itest:maintenance-rrule` |
+| [ALR-078](../product/07-alerting.md#alr-078--planned-and-repeating-silences) | §4.6 `silence_windows`: exact instants, a window ended by hand keeps its planned end | `itest:silence-store` |
 | [ALR-082](../product/07-alerting.md#alr-082--monthly-noise-report) | §4.6 `noise_reports`, inputs from §4.13 | `itest:noise-report-sections` |
 | [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.13.1–§4.13.2 and §4.13.6 (#576 part A) monthly partitions, retention class 13 months, drop (§4.11); per-organisation classes 3–37 months, the policy floor in RLS and the converge job (T11-009, T11-010, #641) | `itest:retention-drop` (14 months seeded → oldest queryable is 13 months; per class, #641); `itest:retention-converge`; `itest:retention-old-binary`; `itest:no-pulsusdb-writes` |
 | [ALR-085](../product/07-alerting.md#alr-085--history-queryable-as-telemetry) | §4.13 indexes for the virtual sources; §5.3 read contracts | `itest:virtual-source-alerts` (query matches transition table; PulsusDB query log empty) |
@@ -141,7 +141,7 @@ accelerate a feature; every feature MUST work without them. Dash MUST NOT depend
 - **Case-insensitive email** is `text` with a unique index on `lower(email)`, not `citext`.
 - **Folder paths** are a `text` materialised path (`/payments/checkout/`) with a
   `text_pattern_ops` index for prefix queries, not `ltree`.
-- **Silence overlap** uses a plain B-tree on `(org_id, ends_at)` with `starts_at` filtered in the
+- **Silence overlap** uses a plain B-tree on `silence_windows (org_id, ends_at)` with `starts_at` filtered in the
   query, not a `btree_gist` range index.
 - **Text search** (library, incident archive) uses the built-in `tsvector`/GIN. If `pg_trgm` is
   present, a trigram index is added for fuzzy title matches.
@@ -927,14 +927,23 @@ CREATE TABLE escalation_chains (org_id uuid, id uuid, name text, steps jsonb NOT
   PRIMARY KEY (org_id, id));
 CREATE TABLE escalation_timers (org_id uuid, incident_id uuid, chain_id uuid, step smallint,
   due_at timestamptz NOT NULL, fencing bigint, PRIMARY KEY (org_id, incident_id, chain_id));
-CREATE TABLE silences (org_id uuid, id uuid, matchers jsonb NOT NULL, entity_selector jsonb,
-  starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL, reason text NOT NULL CHECK (length(reason) > 0),
-  created_by_kind text, created_by_id uuid, expired_at timestamptz, nudged_at timestamptz,
-  PRIMARY KEY (org_id, id));
-CREATE INDEX ON silences (org_id, ends_at) WHERE expired_at IS NULL;
-CREATE TABLE maintenance_windows (org_id uuid, id uuid, title text, rrule text, dtstart timestamptz,
-  duration interval, tz text, scope jsonb, source_ref text, PRIMARY KEY (org_id, id));   -- RFC 5545 RRULE; CR link
-CREATE TABLE mute_timings (org_id uuid, name text, intervals jsonb, PRIMARY KEY (org_id, name));
+CREATE TABLE silences (org_id uuid, id uuid, uid text NOT NULL, etag bigint NOT NULL DEFAULT 1,   -- migration 53, ADR-0098
+  scope jsonb NOT NULL, schedule jsonb NOT NULL,            -- as sent
+  alert_keys bytea[] NOT NULL DEFAULT '{}',                 -- the alerts of the scope: rule id ‖ labels hash
+  reason text NOT NULL CHECK (char_length(reason) BETWEEN 3 AND 500), last_end timestamptz NOT NULL,
+  created_at timestamptz NOT NULL, created_by_kind text NOT NULL, created_by uuid,
+  updated_at timestamptz NOT NULL, updated_by_kind text NOT NULL, updated_by uuid,
+  ended_at timestamptz, ended_by_kind text, ended_by uuid,  -- the whole of it, by hand
+  wake_pending boolean NOT NULL DEFAULT false, PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
+CREATE INDEX silences_last_end ON silences (org_id, last_end);
+CREATE INDEX silences_wake ON silences (org_id) WHERE wake_pending;
+CREATE TABLE silence_windows (org_id uuid, silence_id uuid, starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL,
+  planned_end timestamptz, ended_by_kind text, ended_by uuid,   -- set on a window ended by hand: the end it would have had
+  PRIMARY KEY (org_id, silence_id, starts_at));                 -- foreign key to silences, ON DELETE CASCADE
+CREATE INDEX silence_windows_ends ON silence_windows (org_id, ends_at);
+CREATE TABLE silenced_alerts (org_id uuid, rule_id uuid, labels_hash bytea, starts_at timestamptz, state text,   -- what people see
+  silence_id uuid, muted_from timestamptz, muted_to timestamptz,
+  PRIMARY KEY (org_id, rule_id, labels_hash, silence_id, starts_at, state, muted_from));
 CREATE TABLE rule_eval_stats (org_id uuid, rclass smallint NOT NULL, hour timestamptz NOT NULL, rule_id uuid,
   evals int, errors int, missed int, missed_ticks timestamptz[], dur_p50_ms int, dur_max_ms int,
   PRIMARY KEY (org_id, rclass, hour, rule_id)) PARTITION BY LIST (rclass);   -- domain 'eval_health', 30 d, daily
@@ -996,6 +1005,13 @@ CREATE TABLE nflog (org_id uuid, lineage_id uuid, seq bigint, idem_key bytea NOT
   jobs bigint NOT NULL, window_start timestamptz NOT NULL, sent_at timestamptz NOT NULL, fence bigint NOT NULL,
   PRIMARY KEY (org_id, lineage_id, seq), UNIQUE (org_id, idem_key));
 ```
+
+**Silences** (migration 53, [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md)): the three tables above, under the RLS template.
+Windows are exact instants, so "active" is `starts_at <= t AND ends_at > t` on the database's clock. The statements never rewrite or delete a
+window with a `planned_end`. A save takes the advisory lock `pulsus.silences:<org>` alone, a deadline shares it. Also `notify_alerts.muted_by` and
+`unmuted_at`; `notify_groups.look_at`, `muted_by` and `regular_at`; `delivery_jobs.after_mute`; the reason `unmuted` and the digest cause `after_mute`. The
+follow-up step (T11-013) builds `notify_alerts_open`, `notify_groups_look` and `delivery_jobs_claim` and validates the two CHECKs. Nothing writes the new columns yet. Quiet hours are part
+of the policy's `tree`, not a table.
 
 **#572 subset** (migration 11, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)):
 `contact_points` and `delivery_jobs` as above, with the CHECKs of the migration (`uid`, `name`
@@ -1727,7 +1743,7 @@ token kind.
 **Terraform provider** (M-UI6, [ADR-0011](../adr/0011-terraform-provider-in-go.md)). It is a thin
 Go client of the same public REST API, generated where possible from the OpenAPI description, with
 resources `pulsus_dash_board`, `_folder`, `_alert_rule`, `_slo`, `_contact_point`,
-`_notification_policy`, `_mute_timing`, `_silence`, `_maintenance_window`, `_team`, `_role`,
+`_notification_policy`, `_silence`, `_team`, `_role`,
 `_data_scope`, `_service_account`, `_api_token`, `_lens_template`, `_perspective` and `_journey`,
 and data sources for users, teams and entities.
 - Managed objects get `managed_by='terraform'`, which locks them in the UI like Git does.
@@ -2315,7 +2331,7 @@ repository interfaces. `depguard` bans `pgx` and the sqlc output outside `intern
 - **T14 (draft)** owns `layout_positions`.
 - **T15 (draft)** owns `ai_*`, `incident_embeddings` and `evidence` producer semantics.
 - **[T16](T16-alert-evaluator.md)** owns `alert_*`, `notification_*`, `nflog`, `delivery_jobs`,
-  `silences`, `maintenance_windows`, `mute_timings`, `escalation_*`, `rule_eval_stats`,
+  `silences`, `silence_windows`, `silenced_alerts`, `escalation_*`, `rule_eval_stats`,
   `noise_reports`, and the alerting rows of `job_leases` (`alerting/*`,
   [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)).
 - **[T06](T06-bff-architecture.md)** owns the generic `job_leases` and `members` shapes.
@@ -2623,4 +2639,5 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.67-rc | 2026-12-28 | #888: T11-016 an unknown value of a known member is a newer board's too, from board spec v40 on |
 | 1.69-rc | 2026-12-29 | #423 part B1: T11-016 the value mappings of fields on a newer board |
 | 1.70-rc | 2026-12-29 | #422 part D: T11-016 a cut panel loses the thresholds of its fields too |
+| 1.71-rc | 2026-12-30 | Migration 53, [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): §4.6 `silences`, `silence_windows` and `silenced_alerts`, the marks of a mute; no `maintenance_windows` and `mute_timings` |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |
