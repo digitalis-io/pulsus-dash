@@ -189,6 +189,25 @@ describe('unit:board-tree-keys', () => {
   });
 });
 
+describe('unit:board-tree-hint', () => {
+  it('the full path shows at once, and moves with the pointer from row to row', async () => {
+    await show('/t/demo/admin', ['infra', 'kafka']);
+    const over = (name: string) =>
+      fireEvent.pointerOver(within(row(name)).getByRole('link', { name }), {
+        pointerType: 'mouse',
+      });
+    // No waiting in between: nothing here is timed.
+    over('Lag');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Infra / Kafka / Lag');
+    over('Topics');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Infra / Kafka / Topics');
+    fireEvent.pointerLeave(await theTree());
+    await waitFor(() => {
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+  });
+});
+
 describe('unit:board-tree-current', () => {
   it('marks the board, else Boards and the folder that hides it', async () => {
     const { user, router } = await show('/t/demo/board/lag');
