@@ -13,6 +13,7 @@ import type {
   PromBrowseApi,
   PromMatcher,
   PromNames,
+  PromPreview,
   StartLabel,
   StartLabels,
   StartMetric,
@@ -30,6 +31,7 @@ interface Bodies {
   readonly 'label-heads': With<S['PromLabelHeadsRequest'], 'values'>;
   readonly values: With<S['PromValueSearchRequest'], 'after' | 'limit'>;
   readonly facets: With<S['PromFacetsRequest'], 'limit'>;
+  readonly previews: S['PromPreviewsRequest'];
   readonly joins: With<S['PromJoinsRequest'], 'limit'>;
 }
 
@@ -189,6 +191,29 @@ export class HttpPromBrowse implements PromBrowseApi {
       labels: items(b, 'labels', (l) => isText(l['name']) && isCount(l['distinct'])),
       ...(isObj(values) ? { values: values as unknown as NonNullable<Facets['values']> } : {}),
     };
+  }
+
+  async previews(
+    tenant: string,
+    ask: Parameters<PromBrowseApi['previews']>[1],
+    signal?: AbortSignal,
+  ): Promise<readonly PromPreview[]> {
+    const b = await this.post('previews', tenant, { ...askOf(ask), names: [...ask.names] }, signal);
+    const { from, step, as_of: now } = b;
+    if (!isCount(from) || !isCount(step) || step === 0 || !isCount(now)) throw bad('/step');
+    const isPoint = (v: unknown) => v === null || (typeof v === 'number' && Number.isFinite(v));
+    const previews = items<PromPreview>(
+      b,
+      'previews',
+      (p) =>
+        isText(p['name']) &&
+        (p.points === null ? isText(p.reason) : Array.isArray(p.points) && p.points.every(isPoint)),
+    );
+    // The times go up to the next full five minutes: what is still to come isn't a gap.
+    const past = Math.max(1, Math.floor((now - from) / step) + 1);
+    return previews.map((p) =>
+      p.points === null ? p : { name: p.name, points: p.points.slice(0, past) },
+    );
   }
 
   async pairing(tenant: string, ask: PairingAsk, signal?: AbortSignal): Promise<Pairing> {

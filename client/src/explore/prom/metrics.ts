@@ -17,6 +17,10 @@ export interface Metric extends Named {
   readonly parts: readonly string[];
 }
 
+/** The name to ask for its small chart by. A source may say nothing of a histogram's base name, but its buckets tell by theirs. */
+export const chartName = (m: Metric): string =>
+  m.parts.find((p) => p.endsWith('_bucket')) ?? m.name;
+
 export interface Metrics {
   /** The most used first, then by name. */
   readonly list: readonly Metric[];

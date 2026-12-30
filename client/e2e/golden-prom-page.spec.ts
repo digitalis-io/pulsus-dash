@@ -12,6 +12,8 @@ async function shown(page: Page, theme: 'dark' | 'light', q: string): Promise<vo
   await open(page, `/t/demo/query/promql?${WIN}${q === '' ? '' : `&q=${encodeURIComponent(q)}`}`);
   await expect(page.locator('[data-waiting]')).toHaveCount(0);
   await expect(page.locator('[data-editor-host]')).toBeVisible();
+  // The small charts come a moment after the rows, those in sight together.
+  await expect(page.locator('[data-tray="metric"] [data-mini-line]').nth(6)).toBeAttached();
   if (q !== '') await page.locator('[data-chart-frame][data-frame-ready="true"]').waitFor();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await page.mouse.move(2, 2);

@@ -469,7 +469,7 @@
   gap: var(--space-2);
   min-width: 0;
   min-height: 0;
-  padding: var(--space-2) calc(var(--space-2) + var(--border-hairline));
+  padding: 0;
   overflow: hidden;
   isolation: isolate;
   border: 0;
@@ -511,6 +511,16 @@
   outline-offset: 0;
 }
 
+.tileAll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-2) calc(var(--space-2) + var(--border-hairline));
+}
+
 .tileHead {
   display: flex;
   flex: none;
@@ -539,17 +549,18 @@
   -webkit-line-clamp: 3;
 }
 
-.tileFoot {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: space-between;
-  margin-top: auto;
-  color: var(--type);
-  font-size: var(--font-size-xs);
+/* What is drawn doesn't make it higher. */
+.tileChart {
+  position: relative;
+  flex: 1;
+  min-height: var(--space-10);
+  margin: var(--space-1) 0;
 }
 
-.tileFoot > span {
-  color: var(--text-muted);
+.tileChart > svg {
+  position: absolute;
+  inset: 0;
+  color: var(--type);
 }
 
 /* A narrower window, then a phone: the page scrolls. */

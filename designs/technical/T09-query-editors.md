@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.29-rc · 2026-12-30 |
+| **Version** | 1.30-rc · 2026-12-30 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -576,6 +576,11 @@ rate it is for each second. A moment (`_time_seconds`, `_timestamp_seconds`) has
 **Its reads** go through one gate, four at once: the query, facets and pairs, lists and values, label names, then the numbers of the rows in sight. A press reads at once; typing
 reads 300 ms after the last key, and only if the filters or the words are new. An auto-refresh reads the query alone, a hidden tab nothing.
 
+**Small charts** (T07-038) stand in the metric rows and on the tiles, in the colour of the type, under the filters of the text (of two metrics those of the first; one with other filters has no chart). They are read last of all, for what is in sight once it has rested for 200 ms, one read
+at a time; a read whose metrics have all gone out of sight ends. An answer is good for 5 minutes, a failure for one. What never changes is a line in the middle, nothing but zero one at the bottom. A line in sight stays until the next one comes, and its room is there before it is. Without a chart the room is empty and the hint says why.
+Beside a line stands no number: the number of series and what is drawn are in the hint and the row's description. Tests: `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews`, `e2e:prom-page-reads`, `e2e:prom-page-charts`,
+`bench:prom-browse` (a key in the search over 10,000 metrics: 16 ms).
+
 **A filter that a pattern on the same selector shuts out** is refused, as is taking off one whose label a step round it writes over (`label_replace`), in every way that a filter can be taken off.
 Tests of the page: `unit:prom-page-press`, `unit:prom-value-unit`, `unit:prom-page-result`, `unit:prom-blanks`, `e2e:prom-typing`, `unit:prom-lists`, `unit:prom-page-sync`, `unit:prom-page-hand`, `unit:prom-typing-reads`, `unit:prom-reads`, `unit:prom-states`, `unit:prom-browse-api`.
 
@@ -896,3 +901,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.27-rc | 2026-12-30 | §4.9 rewritten: no builder; the lists of the PromQL page are read from the text and edit it. T09-013 withdrawn, new T09-020 and T09-021 |
 | 1.28-rc | 2026-12-30 | §4.9 the page: presses, what runs, its reads; Satisfies rows SRF-082 and VL-030 |
 | 1.29-rc | 2026-12-30 | §4.9 the page: presses wait for each other and end with their text; units; the order of the table |
+| 1.30-rc | 2026-12-30 | §4.9 the page: small charts in the rows and on the tiles |
