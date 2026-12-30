@@ -252,6 +252,19 @@ describe('unit:prom-page-previews', () => {
     expect(place('up')?.dataset['tip']).not.toMatch(/other filters/);
   });
 
+  it('one metric on both sides with other filters has the chart of the first, as in a share of errors', async () => {
+    const { api } = listApi();
+    await openProm(
+      'sum(rate(http_requests_total{code="500"}[5m])) / sum(rate(http_requests_total[5m]))',
+      { api },
+    );
+    await rested();
+    await waitFor(() => {
+      expect(drawn(place('http_requests_total'))).not.toBeNull();
+    });
+    expect(place('http_requests_total')?.dataset['tip']).not.toMatch(/other filters/);
+  });
+
   it('half-typed names and words are not read', async () => {
     const { api, lists } = listApi();
     await openProm('up', { api });
