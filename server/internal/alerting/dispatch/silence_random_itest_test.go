@@ -208,6 +208,17 @@ func (m *silenceModel) untold(lh byte, now time.Time) bool {
 	return true
 }
 
+// toldNow is whether somebody was told of the pod's state at now, before what is being read: so nothing muted it for the leader, whose clock
+// may be behind the start of an inhibition.
+func (m *silenceModel) toldNow(lh byte, now time.Time) bool {
+	for cp := range m.says {
+		if m.says[cp][lh] == m.pods[lh] && m.at[cp][lh].Equal(now) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *silenceModel) fail(t *testing.T, seed uint64, format string, a ...any) {
 	t.Helper()
 	for _, l := range m.trace {
@@ -226,7 +237,7 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 	now := m.dbNow()
 	m.past = append(m.past, modelStep{now, maps.Clone(m.pods), maps.Clone(m.nodes)})
 	m.henv.pass(t, m.d, m.w)
-	rows, err := m.super.Rows(`SELECT contact_point_id::text, integration_kind, payload::text FROM delivery_jobs WHERE org_id = $1 AND kind = 'notification'
+	rows, err := m.super.Rows(`SELECT contact_point_id::text, integration_kind, payload::text, created_at::text FROM delivery_jobs WHERE org_id = $1 AND kind = 'notification'
 		ORDER BY created_at, id OFFSET $2`, uuid.UUID(m.org), m.seen)
 	if err != nil {
 		t.Fatal(err)
@@ -238,8 +249,25 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 		}
 	}
 	var closed []map[byte]bool
+	// What a decision closed is asked for once all of it was read: with an edited contact point it opens a new incident too, which lasts
+	// until the silenced alerts of the old one end.
+	over, decided := map[byte]bool{}, ""
+	ask := func(decision string) {
+		t.Helper()
+		if decision == decided {
+			return
+		}
+		for lh := range over {
+			if m.untold(lh, now) {
+				fail("the incident of pod %d is closed, which is %s and wasn't told anywhere since", lh, m.pods[lh])
+			}
+		}
+		clear(over)
+		decided = decision
+	}
 	for _, r := range rows {
 		cp, kind := m.cps[r[0]], r[1]
+		ask(r[3])
 		var n notify.Notification
 		if err := json.Unmarshal([]byte(r[2]), &n); err != nil {
 			t.Fatal(err)
@@ -247,6 +275,7 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 		if kind == "pagerduty" {
 			if n.Status == "firing" {
 				m.pages[n.Thread] = true
+				clear(over)
 				if m.inPage[n.Thread] == nil {
 					m.inPage[n.Thread] = map[byte]bool{}
 				}
@@ -261,11 +290,7 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 					}
 				}
 			} else {
-				for lh := range m.inPage[n.Thread] {
-					if m.untold(lh, now) {
-						fail("the incident of pod %d is closed, which is %s and wasn't told anywhere since", lh, m.pods[lh])
-					}
-				}
+				maps.Copy(over, m.inPage[n.Thread])
 				delete(m.inPage, n.Thread)
 				if m.pages[n.Thread] {
 					closed = append(closed, maps.Clone(m.open[cp]))
@@ -306,7 +331,7 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 				if state == m.pods[lh] {
 					delete(m.heldBack, lh)
 				}
-			case m.mutedRun(lh):
+			case m.mutedRun(lh) && !m.toldNow(lh, now):
 				fail("the end of pod %d is told, which is %s and muted", lh, m.pods[lh])
 			case firing[lh]:
 			case m.untold(lh, now):
@@ -320,6 +345,7 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 			}
 		}
 	}
+	ask("")
 	for _, told := range closed {
 		for lh := range told {
 			if len(m.pages) == 0 && m.mutedRun(lh) && !m.kind.moves {
@@ -339,8 +365,8 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 			continue
 		}
 		if was := m.was[lh]; was != state {
-			// A state that no silence covers, or that has a group of its own, is a new alert there: it waits for that group's deadline.
-			if m.was[lh] = state; m.kind.byState || !m.silencedNow(lh, state) {
+			// A state that no silence covers is a new alert: it may wait for the deadline of its group.
+			if m.was[lh] = state; !m.silencedNow(lh, state) {
 				delete(m.quietSince, lh)
 				delete(m.owed, lh)
 				delete(m.free, lh)
