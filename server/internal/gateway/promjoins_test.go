@@ -107,10 +107,10 @@ func TestPromJoinsDropOnlyAnAddress(t *testing.T) {
 				x["p"] = "same"
 			}
 		}, withB, "b_info on(c,p) 1/40 right dropped() differ() brings()"},
-		{"a pair gets two values of what it lends", func(s *promSource) { s.add("b_info", "p", "p7", "c", "c0", "n", "other") }, "", "b_info on(c,p) 1/40 none dropped() differ() brings(n)"},
+		{"a pair gets two values of what it lends", func(s *promSource) { s.add("b_info", "p", "p7", "c", "c0", "n", "other") }, "", "b_info on(c,p) 1/40 right dropped() differ() brings() clash(n:twice_without_partner)"},
 		{"many to one gets many to many", func(s *promSource) {
 			s.add("b_info", "p", "p7", "c", "c0", "n", "other").add("a", "p", "p7", "c", "more").add("a", "p", "p0", "c", "c0", "z", "1")
-		}, withB, "b_info on(c,p) 2/42 left dropped() differ() brings(n)"},
+		}, withB, "b_info on(c,p) 2/42 both dropped() differ() brings() clash(n:twice_without_partner)"},
 		{"one to one gets many to one", func(s *promSource) { s.add("a", "p", "p7", "c", "more") }, withB, "b_info on(c,p) 1/41 none dropped() differ() brings(n)"},
 		{"… which is as it should be for a lender", func(s *promSource) { s.add("a", "p", "p7", "c", "more") }, "", "b_info on(p) 41/41 left dropped(c) differ() brings(c,n)"},
 	} {

@@ -1253,12 +1253,12 @@ Tests: `itest:prom-start`, `itest:prom-start-private`, `itest:prom-lists`, `ites
 way of T07-036 (at most 50,000 and 32 MiB, of the last 24 hours at most) and kept within bounds of their own for each tenant binding. Other matchers MUST cost the database nothing while they are kept. What was cut MUST say so.
 Trying patterns MUST have a bounded time, and all this work MUST take a place, merge and end as a read does. A label's own matchers MUST NOT count for its values; the number of matched series MUST be under all matchers as they were sent.
 
-Two metrics MUST be paired only by labels with values in common. A label MUST NOT be left out to pair more series. It MAY be left out only when all of this holds: under 10 % of the series on the left have
+Two metrics MUST be paired only by labels with values in common. Which these are MUST be told by all series of both, so that matchers and filters never change them. A label MUST NOT be left out to pair more series. It MAY be left out only when all of this holds: under 10 % of the series on the left have
 a value of it that is on the right; it has one single value on the right; a label stays that reaches 10 % or more by at least two shared values; and nothing gets ambiguous. What was left out, what differs and how many series have no partner MUST be said.
-Labels to be brought over MUST have one value for every pair, and MUST be unknown rather than guessed when a table was cut. A metric that was named MUST be answered, whatever is wrong with the pair. Only metrics by the naming convention `_info` are proposed
+Labels to be brought over MUST have one value for the same pairing labels, also among series without a partner, since the source refuses the query otherwise; one that only fails there MUST be answered apart, with the reason. They MUST be unknown rather than guessed when a table was cut. A metric that was named MUST be answered, whatever is wrong with the pair. Only metrics by the naming convention `_info` are proposed
 to lend a label, and only where the pairing labels tell their series apart.
 
-Tests: `itest:prom-facets`, `itest:prom-joins`, `itest:prom-joins-few-lenders`, `itest:prom-joins-on`, `itest:prom-joins-brings`.
+Tests: `itest:prom-facets`, `itest:prom-joins`, `itest:prom-joins-few-lenders`, `itest:prom-joins-on`, `itest:prom-joins-brings`, `itest:prom-joins-matchers`, `itest:prom-joins-clash`.
 
 #### T07-038 — Small charts are read together, by concrete names
 **MUST** — Small charts of metrics MUST be read at most 12 in a query, each by its concrete name and never by a pattern of names, for at most the last 24 hours, once a minute for everybody, a failure included. A metric with over 3,000 series, or whose number

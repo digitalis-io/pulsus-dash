@@ -281,7 +281,8 @@ func guideLines(next http.Handler) http.Handler {
 			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"pulsus_dash_preview":"0"},"values":[%s]}]}}`, strings.Join(got, ",")) // #nosec G705 -- numbers, for a test
 		case r.URL.Path == "/api/v1/series" && strings.Contains(r.FormValue("match[]"), "app_build_info"):
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"status":"success","data":[{"job":"api","pod":"api-0","instance":"b","version":"1.4"},{"job":"checkout","pod":"checkout-1","instance":"b","version":"1.5"}]}`)
+			_, _ = io.WriteString(w, `{"status":"success","data":[{"job":"api","pod":"api-0","instance":"b","version":"1.4","image":"i4"},{"job":"checkout","pod":"checkout-1","instance":"b","version":"1.5","image":"i5"},`+
+				`{"job":"db","pod":"db-0","instance":"b","version":"1.5","image":"i5"},{"job":"db","pod":"db-0","instance":"b","version":"1.5","image":"i6"}]}`)
 		case guideMetrics[r.URL.Path] != "":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"status":"success","data":`+guideMetrics[r.URL.Path]+`}`)

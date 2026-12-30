@@ -382,16 +382,21 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to, met
 {
   "metric": "app_build_info", "on": ["job", "pod"], "dropped": [], "differ": ["instance"],
   "shared": [{"both": 2, "label": "job", "left": 2, "right": 2}, {"both": 38, "label": "pod", "left": 40, "right": 38}],
-  "brings": ["version"], "left": 1200, "paired": 1140, "many": "left"
+  "brings": ["version"], "clash": [{"label": "image", "reason": "twice_without_partner"}], "left": 1200, "paired": 1140, "many": "left"
 }
 ```
 
-- `on` are the labels to pair by: those that both have with values in common. `differ` are labels of the same name whose values have nothing in common, so they would pair nothing. 60 of the 1,200 series above have no partner.
+- `on` are the labels to pair by: those that both have with values in common. `differ` are labels of the same name whose values have nothing in common, so they would pair nothing. Both are told by all series of the two metrics, so matchers never change them, only how many series pair and the numbers in `shared`. 60 of the 1,200 series above have no partner.
 - `brings` are labels of the second metric with one value for every pair: `a * on (job, pod) group_left (version) max by (job, pod, version) (app_build_info)`. It is `null` when only a part of the series could be read. Then
   don't join: a pair may have two values.
+- `clash` are labels that you can't bring as it is, though they have one value for every pair. The `reason` is `twice_without_partner`: further series of the second metric, for which the first has no partner,
+  have several values of it for the same `on`, and then PulsusDB refuses the whole query ("found duplicate series"). Narrow the second metric too, for example by the matchers of the first that are about labels of `on`: put them
+  into `with.matchers`, ask again, and write them into its selector in the query.
 - `dropped` are labels left out of `on`. That is done only for one that is the address of the second metric itself: it has one single value there, which under a tenth of your series have. A label is never left out just to pair more.
-- With `on` you say yourself by which labels to pair. `with` always gives one entry, also when nothing pairs (`paired` is 0) or when `many` is `both`, which PulsusDB refuses to join.
+- With `on` you say yourself by which labels to pair. `with` always gives one entry, also when nothing pairs (`paired` is 0) or when `many` is `both`, which PulsusDB refuses to join. `many` is about all series under the matchers, those without a partner too.
 - Without `with` you get the metrics whose name ends in `_info` that can lend a label the first one hasn't, those that pair most first. Metrics with over 1,000 series aren't tried.
+  A metric is left out as well when each label of `on` has only one value in it, since it would give the same to everything. On a small estate that hides joins that are right: with a single node, a metric about nodes isn't
+  proposed. Name it in `with` to get its entry.
 
 **What does it look like?** `previews` draws up to 12 `names` as small charts of 60 points:
 

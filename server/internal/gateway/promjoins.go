@@ -201,18 +201,18 @@ func (q *promAsk) infoTables(ctx context.Context) (*seriesTables, time.Time, err
 
 func (q *promAsk) joins(ctx context.Context, in *joinTables, right *promplan.Matchers, req *promJoinsRequest, limit int) (api.PromJoinsResponse, error) {
 	out := api.PromJoinsResponse{Joins: []api.PromJoin{}}
-	left, err := q.sideOf(ctx, in.left.SeriesTable, q.m)
+	allLeft, left, err := q.sidesOf(ctx, in.left.SeriesTable, q.m)
 	if err != nil {
 		return out, err
 	}
 	partial := in.cut || !in.left.Complete
 	for _, t := range in.right {
-		r, err := q.sideOf(ctx, t, right)
+		allRight, r, err := q.sidesOf(ctx, t, right)
 		if err != nil {
 			return out, err
 		}
 		partial = partial || !t.Complete
-		p := pairing{ctx: ctx, left: left, right: r, named: req.With != nil, whole: in.left.Complete && t.Complete}
+		p := pairing{all: sides{ctx, allLeft, allRight}, under: sides{ctx, left, r}, named: req.With != nil, whole: in.left.Complete && t.Complete}
 		j, offered := p.join(req.On)
 		if ctx.Err() != nil {
 			return out, ctx.Err()
@@ -229,7 +229,7 @@ func (q *promAsk) joins(ctx context.Context, in *joinTables, right *promplan.Mat
 	return out, nil
 }
 
-// joinSide is one of two metrics: its series under the matchers.
+// joinSide is one of two metrics: all its series, or those under the matchers.
 type joinSide struct {
 	t      *pulsusdb.SeriesTable
 	series []int
@@ -241,6 +241,16 @@ type sideLabel struct {
 	counts   []int32 // series of each value; at 0 those without the label
 	distinct int
 	places   map[string]int // of the values that are there, once needed
+}
+
+// sidesOf is a metric as a whole and under m.
+func (q *promAsk) sidesOf(ctx context.Context, t *pulsusdb.SeriesTable, m *promplan.Matchers) (all, under *joinSide, err error) {
+	none, _ := promplan.ReadMatchers(nil, nil)
+	if all, err = q.sideOf(ctx, t, none); err != nil || len(m.Tests()) == 0 {
+		return all, all, err
+	}
+	under, err = q.sideOf(ctx, t, m)
+	return all, under, err
 }
 
 func (q *promAsk) sideOf(ctx context.Context, t *pulsusdb.SeriesTable, m *promplan.Matchers) (*joinSide, error) {
@@ -295,14 +305,21 @@ type common struct {
 	sharesSeveral bool       // reaches enough, by at least two values: it can carry a join alone
 }
 
-type pairing struct {
+type sides struct {
 	ctx         context.Context
 	left, right *joinSide
-	named       bool // the metric on the right was named; else it is looked for one that lends a label
-	whole       bool // all series of both were read
 }
 
-func (p *pairing) common(name string) common {
+// pairing works out one entry. The labels to pair by are chosen from all series of both metrics, and matchers only say which
+// series are counted. Otherwise a matcher that leaves no value in common would take away just the labels that tell series apart,
+// and the rest would give them what belongs to others.
+type pairing struct {
+	all, under sides
+	named      bool // the metric on the right was named; else it is looked for one that lends a label
+	whole      bool // all series of both were read
+}
+
+func (p *sides) common(name string) common {
 	c := common{name: name, left: p.left.labels[name], right: p.right.labels[name]}
 	if c.right == nil {
 		return c
@@ -332,74 +349,95 @@ func (p *pairing) common(name string) common {
 	return c
 }
 
-func (p *pairing) low(c common) bool {
+func (p *sides) low(c common) bool {
 	return c.reached*100 < dropReachPercent*len(p.left.series)
 }
 
-// join works out one entry. offered: the metric may be proposed to lend a label..
+// join is the entry. offered: the metric may be proposed to lend a label.
 func (p *pairing) join(given *[]string) (out api.PromJoin, offered bool) {
-	out = api.PromJoin{Metric: p.right.t.Metric, On: []string{}, Dropped: []string{}, Differ: []string{}, Shared: []api.PromJoinShared{}, Left: len(p.left.series)}
-	var on []common
-	names := make([]string, 0, len(p.right.labels))
-	for n := range p.right.labels {
-		if p.left.labels[n] != nil {
+	out = api.PromJoin{Metric: p.all.right.t.Metric, On: []string{}, Dropped: []string{}, Differ: []string{}, Shared: []api.PromJoinShared{}, Left: len(p.under.left.series)}
+	names := make([]string, 0, len(p.all.right.labels))
+	for n := range p.all.right.labels {
+		if p.all.left.labels[n] != nil {
 			names = append(names, n)
 		}
 	}
 	slices.Sort(names)
+	var on []common
 	for _, n := range names {
-		if p.ctx.Err() != nil {
+		if p.all.ctx.Err() != nil {
 			return out, false
 		}
-		c := p.common(n)
+		c := p.all.common(n)
 		if c.both == 0 {
 			out.Differ = append(out.Differ, n)
 			continue
 		}
 		on = append(on, c)
-		out.Shared = append(out.Shared, api.PromJoinShared{Label: n, Both: c.both, Left: c.left.distinct, Right: c.right.distinct})
+		u := p.under.common(n)
+		out.Shared = append(out.Shared, api.PromJoinShared{Label: n, Both: u.both, Left: u.left.values(), Right: u.right.values()})
+	}
+	apart := false
+	if given != nil {
+		out.On = append(out.On, *given...)
+	} else {
+		if p.whole {
+			on, out.Dropped = p.drop(on)
+		}
+		for _, c := range on {
+			out.On = append(out.On, c.name)
+		}
+		apart = p.tellsApart(on)
 	}
 	var x pairs
-	switch {
-	case given != nil:
-		on = on[:0:0]
-		for _, n := range *given {
-			on = append(on, p.common(n))
+	if given != nil || len(on) > 0 {
+		by := make([]common, len(out.On))
+		for i, n := range out.On {
+			by[i] = p.under.common(n)
 		}
-		x = p.pair(on)
-	case len(on) > 0:
-		x = p.pair(on)
-		for p.whole {
-			i := p.mayDrop(on, x)
-			if i < 0 {
-				break
-			}
-			out.Dropped = append(out.Dropped, on[i].name)
-			on = slices.Delete(on, i, i+1)
-			x = p.pair(on)
-		}
+		x = p.under.pair(by)
 	}
-	for _, c := range on {
-		out.On = append(out.On, c.name)
-	}
-	slices.Sort(out.Dropped)
 	out.Paired, out.Many = x.paired, x.many()
 	if p.whole {
-		brings := append([]string{}, x.brings...)
-		out.Brings = &brings
+		brings, clash := append([]string{}, x.brings...), []api.PromJoinClash{}
+		for _, n := range x.clash {
+			clash = append(clash, api.PromJoinClash{Label: n, Reason: api.TwiceWithoutPartner})
+		}
+		out.Brings, out.Clash = &brings, &clash
 	}
-	return out, given == nil && x.paired > 0 && (!p.whole || p.lends(x)) && p.tellsApart(on)
+	return out, apart && x.paired > 0 && (!p.whole || p.lends(x))
 }
 
-// tellsApart reports whether a label of on has two values or more on the right, whatever the filters. Otherwise the metric has the
-// same for everybody: labels that say who gathered the series would give all of an estate the name of one agent.
+func (l *sideLabel) values() int {
+	if l == nil {
+		return 0
+	}
+	return l.distinct
+}
+
+// tellsApart reports whether a label of on has two values or more on the right. Otherwise the metric has the same for everybody:
+// labels that say who gathered the series would give all of an estate the name of one agent.
 func (p *pairing) tellsApart(on []common) bool {
-	return slices.ContainsFunc(on, func(c common) bool { return len(p.right.t.Labels[c.right.at].Values) > 2 }) // the first is empty
+	return slices.ContainsFunc(on, func(c common) bool { return c.right.distinct > 1 })
 }
 
 // lends reports whether there is a label to be had that the left side doesn't have, with one value for every pair.
 func (p *pairing) lends(x pairs) bool {
-	return slices.ContainsFunc(x.brings, func(n string) bool { return p.left.labels[n] == nil })
+	return slices.ContainsFunc(slices.Concat(x.brings, x.clash), func(n string) bool { return p.all.left.labels[n] == nil })
+}
+
+// drop leaves out the labels that may go, one after the other.
+func (p *pairing) drop(on []common) (left []common, dropped []string) {
+	dropped = []string{}
+	for {
+		i := p.mayDrop(on)
+		if i < 0 {
+			slices.Sort(dropped)
+			return on, dropped
+		}
+		dropped = append(dropped, on[i].name)
+		on = slices.Delete(on, i, i+1)
+	}
 }
 
 // mayDrop is a label of on that only names the address of the metric on the right, so that comparing it keeps nearly all apart;
@@ -407,22 +445,29 @@ func (p *pairing) lends(x pairs) bool {
 // have a value of it that is there too; it has one single value on the right; a label stays that reaches enough by several values; and
 // nothing gets ambiguous. A label that tells few series on the right apart from each other always stays, though most on the left
 // then have no partner.
-func (p *pairing) mayDrop(on []common, now pairs) int {
+func (p *pairing) mayDrop(on []common) int {
 	var may []int
 	for i, c := range on {
 		stays := slices.IndexFunc(on, func(o common) bool { return o.sharesSeveral && o.name != c.name }) >= 0
-		if p.low(c) && c.oneAtRight && stays {
+		if p.all.low(c) && c.oneAtRight && stays {
 			may = append(may, i)
 		}
 	}
+	if len(may) == 0 {
+		return -1
+	}
+	var now pairs
+	if p.named {
+		now = p.all.pair(on)
+	}
 	slices.SortStableFunc(may, func(a, b int) int { return cmp.Compare(on[a].reached, on[b].reached) })
 	for _, i := range may {
-		if p.ctx.Err() != nil {
+		if p.all.ctx.Err() != nil {
 			return -1
 		}
-		then := p.pair(slices.Delete(slices.Clone(on), i, i+1))
+		then := p.all.pair(slices.Delete(slices.Clone(on), i, i+1))
 		if p.named {
-			if then.manyLeft && !now.manyLeft || then.manyRight && !now.manyRight {
+			if then.leftMeet && !now.leftMeet || then.rightMeet && !now.rightMeet {
 				continue
 			}
 		} else if !p.lends(then) {
@@ -435,9 +480,13 @@ func (p *pairing) mayDrop(on []common, now pairs) int {
 
 // pairs is what comes of pairing by some labels.
 type pairs struct {
-	paired              int // series on the left with a partner
+	paired int // series on the left with a partner
+	// Several series of a side have the same values of on, with a partner or without: the source refuses a join whose one side has
+	// that anywhere.
 	manyLeft, manyRight bool
-	brings              []string // by name
+	leftMeet, rightMeet bool     // the same, only of those with a partner
+	brings              []string // labels with one value wherever on is the same, by name
+	clash               []string // those with one value for every pair, but not among series without a partner
 }
 
 func (x pairs) many() api.PromJoinMany {
@@ -454,13 +503,13 @@ func (x pairs) many() api.PromJoinMany {
 
 // pair finds for each series on the left those on the right with the same values of on. A label that a series doesn't have is
 // empty, as the language has it.
-func (p *pairing) pair(on []common) (out pairs) {
+func (p *sides) pair(on []common) (out pairs) {
 	type group struct {
 		left  int
 		right []int
 	}
 	key := make([]byte, 2*len(on))
-	// keyOf writes the values of a series, by their places on the left; false: the left has no such value.
+	// keyOf writes the values of a series, by their places on its side, or on the left; false: the left has no such value.
 	keyOf := func(s *joinSide, i int, slots map[int][]int, toLeft bool) bool {
 		clear(key)
 		ok := true
@@ -488,66 +537,81 @@ func (p *pairing) pair(on []common) (out pairs) {
 		}
 		return slots
 	}
-	groups := map[string]*group{}
+	groups, partners := map[string]*group{}, map[string]*group{} // by the places on the right, and on the left
 	slots := slotsOf(func(c common) *sideLabel { return c.right })
 	for n, i := range p.right.series {
 		if n%checkEvery == 0 && p.ctx.Err() != nil {
 			return out
 		}
-		if !keyOf(p.right, i, slots, true) {
-			continue
-		}
+		keyOf(p.right, i, slots, false)
 		g := groups[string(key)]
 		if g == nil {
 			g = &group{}
 			groups[string(key)] = g
+			if keyOf(p.right, i, slots, true) {
+				partners[string(key)] = g
+			}
 		}
 		g.right = append(g.right, i)
+		out.manyRight = out.manyRight || len(g.right) > 1
 	}
 	slots = slotsOf(func(c common) *sideLabel { return c.left })
+	alone := map[string]bool{}
 	for n, i := range p.left.series {
 		if n%checkEvery == 0 && p.ctx.Err() != nil {
 			return out
 		}
 		keyOf(p.left, i, slots, false)
-		if g := groups[string(key)]; g != nil {
+		if g := partners[string(key)]; g != nil {
 			g.left++
 			out.paired++
+			out.leftMeet = out.leftMeet || g.left > 1
+			out.manyLeft = out.manyLeft || g.left > 1
+		} else if !out.manyLeft {
+			out.manyLeft = alone[string(key)]
+			alone[string(key)] = true
 		}
 	}
 	if out.paired == 0 {
 		return out
 	}
-	differs := make([]bool, len(p.right.t.Labels)) // the label, among partners of one series
-	had := make([]bool, len(differs))              // some partner has it
-	first := make([]int, len(differs))
+	// Of each label: some partner has it; it has two values among the partners of one series; and among series without one.
+	size := len(p.right.t.Labels)
+	had, differs, clashes := make([]bool, size), make([]bool, size), make([]bool, size)
+	first := make([]int, size)
 	n := 0
 	for _, g := range groups {
-		if g.left == 0 {
-			continue
+		twice := clashes
+		if g.left > 0 {
+			twice = differs
+			out.rightMeet = out.rightMeet || len(g.right) > 1
+			p.right.t.Each(g.right[0], func(label, _ int) { had[label] = true })
 		}
-		out.manyLeft, out.manyRight = out.manyLeft || g.left > 1, out.manyRight || len(g.right) > 1
-		p.right.t.Each(g.right[0], func(label, _ int) { had[label] = true })
 		for _, i := range g.right[1:] {
 			if n++; n%checkEvery == 0 && p.ctx.Err() != nil {
 				return out
 			}
 			p.right.t.Each(g.right[0], func(label, value int) { first[label] = value })
 			p.right.t.Each(i, func(label, value int) {
-				differs[label] = differs[label] || first[label] != value
+				twice[label] = twice[label] || first[label] != value
 				first[label] = 0
 			})
 			p.right.t.Each(g.right[0], func(label, _ int) {
-				differs[label] = differs[label] || first[label] != 0 // the other one hasn't it
+				twice[label] = twice[label] || first[label] != 0 // the other one hasn't it
 				first[label] = 0
 			})
 		}
 	}
 	for name, l := range p.right.labels {
-		if had[l.at] && !differs[l.at] && !slices.ContainsFunc(on, func(c common) bool { return c.name == name }) {
+		switch {
+		case !had[l.at] || differs[l.at] || slices.ContainsFunc(on, func(c common) bool { return c.name == name }):
+		case clashes[l.at]:
+			out.clash = append(out.clash, name)
+		default:
 			out.brings = append(out.brings, name)
 		}
 	}
 	slices.Sort(out.brings)
+	slices.Sort(out.clash)
 	return out
 }

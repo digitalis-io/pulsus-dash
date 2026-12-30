@@ -1751,7 +1751,8 @@ ends at 50,000 series or 32 MiB; then `complete` is `false`.
 **Matchers** are tried in memory by the language's rules, each once on each value of its label. That has 2 s of a request; more is 504 `upstream_timeout`. Counting and pairing are one run for identical requests, take a place of the
 [budget](#log-fields-t07-033) as a read does, and end when nobody waits.
 
-**Pairing.** `on` starts as the labels that both metrics have with a value in common. One is left out only if all of this holds (`pairing.mayDrop`), the one with the least reach first, looked at anew after each:
+**Pairing.** `on` is chosen from all series of both tables, without matchers and filters; these only say which series are counted. If they took part, a matcher that leaves no value in common would take away the labels that tell series apart, and the rest would pair what doesn't belong together.
+`on` starts as the labels that both metrics have with a value in common. One is left out only if all of this holds (`pairing.mayDrop`), the one with the least reach first, looked at anew after each:
 
 - under 10 % of the series on the left have a value of it that is on the right too;
 - it has one single value on the right, on every series;
@@ -1761,9 +1762,10 @@ ends at 50,000 series or 32 MiB; then `complete` is `false`.
 So a build-info metric of three agents pairs with their own three containers and no others, though all agents have the same version. Of a metric that was cut nothing is left out, and `brings` is `null`. With `on` in the request nothing is chosen.
 
 Without `with` the right side is every metric whose name ends in `_info`, with 1 to 1,000 series now: at most 200 of them and 20,000 series, the largest first, in one read. If some had to be left out, `completeness.truncated` is set. An entry is offered when something pairs,
-a label is lent that the left side hasn't, and `on` has a label with two values or more on the right. Without the last, a metric about one agent would lend that agent's name to everything it gathers.
+a label is lent that the left side hasn't, and `on` has a label with two values or more on the right. Without the last, a metric about one agent would lend that agent's name to everything it gathers. It also hides right offers where there is one of a thing only, such as a single node; `with` still answers.
 
-`brings` looks at series that pair, over the whole time range. PulsusDB refuses a join whose right side has the same values of `on` twice at a moment, also where the left side has no such series.
+PulsusDB refuses a join whose right side has the same values of `on` twice at a moment, also where the left side has no such series. So `brings` and `many` look at all series on the right under its matchers, over the whole time range.
+A label with one value for every pair, but several where nothing pairs, is in `clash` with the reason `twice_without_partner`. Matchers on the right side (`with.matchers`) can take the others away.
 
 ### Small charts (T07-038)
 
