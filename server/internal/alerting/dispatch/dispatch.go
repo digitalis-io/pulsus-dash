@@ -231,6 +231,10 @@ const (
 	hookChunkBeforeCommit                    // inside a chunk transaction of a chunked switch, after its writes; reason: the chunk number (#635)
 	hookChunkCommitted                       // after a chunk of a chunked switch committed; reason: the chunk number (#635)
 	hookPlanStep                             // a chunked cut's steps (#635 A1-3): before its recording ("begin") and after it committed ("recorded"); after the partial-plan cleanup ("cleaned"), the plan's snapshot read ("snapshot") and each plan batch ("batch")
+	hookSilencesLock                         // inside a flush or look transaction, before the lock of the silences is taken (ADR-0098)
+	hookSilencesRead                         // the same, after the active silences were read
+	hookLookFree                             // inside a look's transaction that found a mute gone, before the group is decided; reason: the group key
+	hookWakeBeforeCommit                     // inside the transaction that wakes the groups of changed silences, after its writes
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.

@@ -29,6 +29,9 @@ type Episode struct {
 	End     *time.Time
 	EventID int64
 	Origin  time.Time
+	// MutedBy is what muted the copy when its group was last decided, "silence:<id>" (ADR-0098); it stays until a message
+	// tells the alert. "": nothing did.
+	MutedBy string
 }
 
 // Event is an outbox event of a fingerprint: State is the state it is active in ("" when
@@ -277,7 +280,9 @@ type RoutedWindow struct {
 	// Inhibited are the eligible episodes running at W that an inhibition rule mutes (#635 §4.2);
 	// Carried the latest row's members whose alert still runs, muted: kept as sent.
 	Inhibited, Carried []Episode
-	Fresh              bool
+	// Unmuted are the Active ones that the latest row told and that a silence muted since: they are told again.
+	Unmuted []Episode
+	Fresh   bool
 }
 
 // ruleOf is the rule of a fingerprint (its first 16 bytes).

@@ -1,0 +1,113 @@
+package dispatch
+
+import (
+	"math/rand/v2"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// TestUnmutedDecision: an alert that was told and then muted is told again as unmuted once nothing mutes it, before a partial end or a
+// repeat, after a new alert; not while its rule is paused, nor when it was never told.
+func TestUnmutedDecision(t *testing.T) {
+	a, b := key(ruleR, 1), key(ruleS, 2)
+	on := RuleState{Notify: true}
+	muted := func(e Episode) Episode { e.MutedBy = "silence:x"; return e }
+	ea, eb := ep(a, "firing", 0, nil, 1), ep(b, "firing", 0, nil, 2)
+	ebEnd := ep(b, "firing", 0, tp(50), 3)
+	last := func(firing []Member, carried ...Member) Last {
+		revs := map[[33]byte]int64{}
+		for _, m := range append(append([]Member(nil), firing...), carried...) {
+			revs[m.Bytes()] = 0
+		}
+		return Last{Found: true, SentAt: at(10), Firing: firing, Carried: carried, Revs: revs}
+	}
+	for _, c := range []struct {
+		name    string
+		eps     []Episode
+		last    Last
+		rule    RuleState
+		sup     func(Episode) bool
+		unmuted int
+		want    Decision
+	}{
+		{"told, no mute any more", []Episode{muted(ea)}, last([]Member{ea.Member}), on, nil, 1, Decision{true, "unmuted", "firing"}},
+		{"carried, no mute any more", []Episode{muted(ea), eb}, last([]Member{eb.Member}, ea.Member), on, nil, 1, Decision{true, "unmuted", "firing"}},
+		{"never muted", []Episode{ea}, last([]Member{ea.Member}), on, nil, 0, Decision{}},
+		{"still muted", []Episode{muted(ea)}, last([]Member{ea.Member}), on, func(e Episode) bool { return e.Key == a }, 0, Decision{}},
+		{"never told", []Episode{muted(ea), eb}, last([]Member{eb.Member}), on, nil, 0, Decision{true, "new_alerts", "firing"}},
+		{"beside a new alert", []Episode{muted(ea), eb}, last([]Member{ea.Member}), on, nil, 1, Decision{true, "new_alerts", "firing"}},
+		{"beside an end", []Episode{muted(ea), ebEnd}, last([]Member{ea.Member, eb.Member}), on, nil, 1, Decision{true, "unmuted", "firing"}},
+		{"paused", []Episode{muted(ea), eb}, last([]Member{eb.Member}, ea.Member), RuleState{Notify: true, Held: true}, nil, 0, Decision{}},
+		{"set not to notify", []Episode{muted(ea), eb}, last([]Member{eb.Member}, ea.Member), RuleState{}, nil, 0, Decision{}},
+	} {
+		win := WindowRouted(c.eps, c.last, at(100), map[uuid.UUID]RuleState{ruleR: c.rule, ruleS: on}, 0, c.sup, nil)
+		if d := DecideRouted(c.last, win, at(100), 4*time.Hour, true); len(win.Unmuted) != c.unmuted || d != c.want {
+			t.Errorf("%s: %d told again, %+v; want %d, %+v", c.name, len(win.Unmuted), d, c.unmuted, c.want)
+		}
+	}
+}
+
+// TestInterimDecidesAsBefore: with no mute the interim route's window and decision by the routed functions are those of WindowAt and
+// Decide, on random episodes and rows.
+func TestInterimDecidesAsBefore(t *testing.T) {
+	states := []string{"firing", "nodata", "error"}
+	for seed := range uint64(20000) {
+		r := rand.New(rand.NewPCG(seed, 601)) //nolint:gosec // reproducible scenarios, not a secret
+		var eps []Episode
+		var last Last
+		if last.Found = r.IntN(5) > 0; last.Found {
+			last.SentAt = at(r.IntN(100))
+		}
+		for lh := range byte(3) {
+			s := 0
+			for range r.IntN(3) {
+				s += r.IntN(30)
+				var end *time.Time
+				if d := r.IntN(40); d > 0 && r.IntN(3) > 0 {
+					end = tp(s + d)
+				}
+				e := ep(key(ruleR, lh), states[r.IntN(3)], s, end, int64(s))
+				eps = append(eps, e)
+				if last.Found && r.IntN(2) == 0 {
+					last.Firing = append(last.Firing, e.Member)
+				}
+				if end == nil {
+					break
+				}
+				s = int(end.Sub(t0) / time.Second)
+			}
+		}
+		if last.Found && len(last.Firing) == 0 {
+			continue // a row without a firing alert closes its lineage
+		}
+		w := at(60 + r.IntN(60))
+		sr := r.IntN(2) == 0
+		tm := Timing{RepeatInterval: time.Duration(r.IntN(200)) * time.Second}
+		old := WindowAt(eps, last, w)
+		win := WindowRouted(eps, last, w, map[uuid.UUID]RuleState{ruleR: {Revision: 4, Notify: true}}, 4, nil, nil)
+		if !reflect.DeepEqual(membersOf(old.Active), membersOf(win.Active)) || len(win.Held)+len(win.Carried)+len(win.Unmuted) != 0 || win.Fresh {
+			t.Fatalf("seed %d: active %v, was %v", seed, win.Active, old.Active)
+		}
+		// A member that starts after W can't be in a row.
+		if !reflect.DeepEqual(membersOf(old.Resolved), membersOf(win.Resolved)) {
+			t.Fatalf("seed %d: resolved %v, was %v", seed, win.Resolved, old.Resolved)
+		}
+		if a, b := DecideRouted(last, win, w, tm.RepeatInterval, sr), Decide(last, old, w, tm, sr); a != b {
+			t.Fatalf("seed %d: %+v, was %+v", seed, a, b)
+		}
+	}
+}
+
+// TestLookTime: a look comes a second after the end of the mute, or after 5 minutes if that is sooner, and never at once.
+func TestLookTime(t *testing.T) {
+	for _, c := range []struct{ end, now, want int }{
+		{1000, 0, 300}, {100, 0, 101}, {299, 0, 300}, {300, 0, 300}, {0, 0, 1}, {5, 60, 61},
+	} {
+		if got := lookTime(at(c.end), at(c.now)); !got.Equal(at(c.want)) {
+			t.Errorf("a mute until %d, asked at %d: look at %v, want %v", c.end, c.now, got, at(c.want))
+		}
+	}
+}

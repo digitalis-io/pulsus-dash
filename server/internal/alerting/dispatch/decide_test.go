@@ -69,8 +69,8 @@ func TestFoldTable(t *testing.T) {
 	}
 }
 
-// TestParseEvent: an event is active in s when it moves to firing, nodata or error without the
-// silenced or maintenance flag; heartbeat and meta events carry no fingerprint.
+// TestParseEvent: an event is active in s when it moves to firing, nodata or error, whatever its
+// flags; heartbeat and meta events carry no fingerprint.
 func TestParseEvent(t *testing.T) {
 	body := func(to, flags string) []byte {
 		return []byte(`{"v":1,"rule":"r","ruleId":"` + ruleR.String() + `","version":1,"placeholder":false,"labels":{"job":"a"},` +
@@ -81,7 +81,7 @@ func TestParseEvent(t *testing.T) {
 		to, flags, want string
 	}{
 		{"firing", `[]`, "firing"}, {"nodata", `[]`, "nodata"}, {"error", `["flapping"]`, "error"},
-		{"firing", `["silenced"]`, ""}, {"firing", `["maintenance"]`, ""}, {"resolved", `[]`, ""}, {"normal", `[]`, ""},
+		{"firing", `["silenced"]`, "firing"}, {"firing", `["maintenance"]`, "firing"}, {"resolved", `[]`, ""}, {"normal", `[]`, ""},
 		{"pending", `[]`, ""},
 	} {
 		ev.Body = body(c.to, c.flags)
