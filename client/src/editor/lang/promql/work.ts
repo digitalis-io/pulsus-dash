@@ -26,7 +26,7 @@ export type FitReason =
   /** Both sides have the label, but no value of it in common. */
   | 'noCommonValue'
   | 'manyToMany'
-  /** Nothing would be left. */
+  /** Nothing would be left, or no line with the value that was chosen. */
   | 'wouldEmpty'
   | 'labelsUnknown'
   /** Both sides would be the same: what they compare would be gone. */
@@ -55,6 +55,8 @@ export type SaidKey =
   | 'valuesWent'
   /** A step went: `fn`. */
   | 'stepWent'
+  /** `* 60` or `* 3600` went with the rate `fn`, whose unit it was. */
+  | 'unitWent'
   /** A step was written that the chart didn't have before: `fn`. */
   | 'stepCame'
   /** `without (…)` became `by (…)`. */

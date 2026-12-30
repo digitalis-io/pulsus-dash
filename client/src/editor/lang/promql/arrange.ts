@@ -17,16 +17,18 @@ import {
 import { ATOM, tightness, tightOf, type Draft, type Wrap } from './rewrite';
 import { isTwoSided } from './sense';
 import { isPercentile, needInside, setWindow } from './steps';
+import { changeUnit, dropUnits, isRate, timesOf } from './unit';
 import { quoteLike } from './values';
 import { hasSides, isCounterFn, onlyKid, refuse, type Work } from './work';
-
-const DEFAULTS: Readonly<Record<string, string>> = { minute: '60', hour: '3600' };
 
 const stepAt = (w: Work, at: number): Step => w.reading.steps[at] ?? refuse('same');
 
 const isScalar = (n: PromNode) => n.kind === 'call' && n.fn === 'scalar';
 
 export function dropStep(w: Work, at: number): void {
+  const first = stepAt(w, at).node;
+  // The unit stands round the rate, so further on in the list.
+  if (isRate(first)) dropUnits(w, [first]);
   const step = stepAt(w, at);
   const n = step.node;
   if (step.what !== 'piece' && n.kind === 'selector') {
@@ -165,18 +167,8 @@ function setRange(w: Work, d: Draft, n: RangeFn, arg: FnArg): void {
     );
   if (arg.unit === undefined) return;
   if (n.fn !== 'rate' && n.fn !== 'irate') refuse('wouldChange');
-  const times = DEFAULTS[arg.unit];
-  const p = w.parents.get(n);
-  const has =
-    p?.kind === 'binary' &&
-    p.fn === '*' &&
-    p.left === n &&
-    p.right.kind === 'number' &&
-    Object.values(DEFAULTS).includes(p.right.text);
-  if (has) {
-    if (times === undefined) d.lift(p, n);
-    else d.own(p, p.right.from, p.right.to, times);
-  } else if (times !== undefined)
+  const times = timesOf(arg.unit);
+  if (!changeUnit(w, d, n, times) && times !== undefined)
     d.wrap(n, { before: '', after: ` * ${times}`, need: tightOf('*'), tight: tightOf('*') });
 }
 

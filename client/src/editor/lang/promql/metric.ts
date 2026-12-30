@@ -5,6 +5,7 @@ import { outputs } from './labels';
 import { isTwoSided } from './sense';
 import type { PromNode, RangeFn, Selector } from './read';
 import type { Draft } from './rewrite';
+import { dropUnits, isRate } from './unit';
 import { quoteLike, writeMatchers } from './values';
 import {
   hasSides,
@@ -115,6 +116,7 @@ function autoRound(w: Work, s: PromNode, why: readonly string[]): PromNode[] {
 
 /** Takes the steps away that were set for the person round a selector. */
 export function liftAuto(w: Work, at: number, why: readonly string[] = ['kind', 'many']): void {
+  dropUnits(w, autoRound(w, w.selector(at), why).filter(isRate));
   const round = autoRound(w, w.selector(at), why);
   if (round.length === 0) return;
   w.change((d) => {
@@ -347,8 +349,12 @@ function one(w: Work, at: number, name: string, several: boolean): void {
   const many = autoRound(w, old, ['kind', 'many']).some((n) => w.autoOf(n)?.why === 'many');
   // The same type needs the same steps.
   const same = was === kind;
-  if (!same) liftAuto(w, at);
-  else if (many && !wide) {
+  if (!same) {
+    // Neither a level nor a percentile is so much each second.
+    const rate = above(w, old);
+    if ((kind === 'gauge' || kind === 'bucket') && isRate(rate)) dropUnits(w, [rate]);
+    liftAuto(w, at);
+  } else if (many && !wide) {
     w.change((d) => {
       for (const n of autoRound(w, w.selector(at), ['kind', 'many']))
         if (w.autoOf(n)?.why === 'many') liftStep(d, n);

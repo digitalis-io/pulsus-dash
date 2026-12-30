@@ -26,6 +26,7 @@ import {
   type Span,
 } from './read';
 import { ATOM, tightness, tightOf, type Draft, type Wrap } from './rewrite';
+import { dropUnits, dropUnitsRound, isRate, unitText } from './unit';
 import { labelText } from './values';
 import {
   COUNTS,
@@ -110,6 +111,8 @@ function combine(w: Work, id: FnId, arg: FnArg): void {
   if (COUNTS.has(id)) strip(w);
   else draw(w);
   const param = paramOf(id, arg);
+  const old = changeable(w);
+  if (old !== null) dropUnitsRound(w, old, id);
   const step = changeable(w);
   if (step !== null) {
     if (step.fn === id) refuse('same');
@@ -163,8 +166,14 @@ export function needInside(w: Work, step: PromNode, labels: readonly string[]): 
 
 // Counters.
 
+/** The rates directly round some selectors. */
+const ratesOf = (w: Work, of: readonly Selector[]) =>
+  of.map((s) => w.parents.get(s)).filter(isRate);
+
 function counter(w: Work, id: FnId, arg: FnArg): void {
-  const fits = w.selectors.filter((s) => drawnAs(s.metric, w.facts) !== 'gauge');
+  const counters = () => w.selectors.filter((s) => drawnAs(s.metric, w.facts) !== 'gauge');
+  if (id !== 'rate' && id !== 'irate') dropUnits(w, ratesOf(w, counters()));
+  const fits = counters();
   if (fits.length === 0) refuse('needsCounter');
   // Several windows or functions are compared with each other, so one for all would take that away.
   const there = fits.flatMap((s) => {
@@ -327,6 +336,7 @@ export const isPercentile = (n: PromNode): boolean =>
 function percentile(w: Work, id: FnId, arg: FnArg): void {
   const phi = numbersOf(id, arg)[0] ?? '0.95';
   if (w.selectors.some((s) => underQuantile(w, s))) refuse('same');
+  if (w.selectors.length === 1) dropUnits(w, ratesOf(w, w.selectors));
   if (w.selectors.length > 1) {
     const part = histogramOf(w);
     replacePart(w, part, `histogram_quantile(${phi}, ${bucketText(w, part)})`, ATOM);
@@ -401,6 +411,8 @@ function replacePart(w: Work, p: HistogramPart, text: string, tight: number): vo
 }
 
 function histogramForm(w: Work, id: FnId, arg: FnArg): void {
+  // Only how many there are is so much each second.
+  if (id !== 'histogram_rate' && w.selectors.length === 1) dropUnits(w, ratesOf(w, w.selectors));
   const p = histogramOf(w);
   const count = partText(w, p, '_count', p.labels, []);
   if (id === 'histogram_rate') replacePart(w, p, count, ATOM);
@@ -532,7 +544,7 @@ function relabel(w: Work, id: FnId, arg: FnArg): void {
 // Two metrics.
 
 /** The second metric as it is drawn. */
-function otherText(w: Work, arg: FnArg): string {
+function otherText(w: Work, arg: FnArg, op: string): string {
   const name = arg.metric ?? refuse('noMetric');
   const kind = drawnAs(name, w.facts);
   if (kind === 'histogram' || kind === 'bucket') refuse('needsCounter');
@@ -545,7 +557,9 @@ function otherText(w: Work, arg: FnArg): string {
     })
     .join(',');
   const s = selectorText(name, inside);
-  return kind === 'counter' && w.rate ? `rate(${s}[${RATE_WINDOW}])` : s;
+  // Beside a rate for each minute stands one for each minute.
+  const unit = op === '*' || op === 'and' || op === 'unless' ? '' : unitText(w);
+  return kind === 'counter' && w.rate ? `rate(${s}[${RATE_WINDOW}])${unit}` : s;
 }
 
 function sayPairs(w: Work, join: Join): void {
@@ -572,7 +586,7 @@ function second(w: Work, id: FnId, arg: FnArg, join: Join | undefined): void {
       );
     });
   };
-  const other = arg.query ?? otherText(w, arg);
+  const other = arg.query ?? otherText(w, arg, op);
   if (isNumber(root)) refuse('noMetric');
   if (isGrouped(root)) {
     grouped(w, root, arg, other, put, SETS.has(op));
@@ -624,10 +638,11 @@ function grouped(
   if (arg.query !== undefined) {
     const theirs = readProm(arg.query).root ?? refuse('error');
     const o = outerGroup(theirs);
-    if (o === null || o.grouping?.how === 'without') refuse('labelsUnknown');
+    if (o?.grouping?.how === 'without') refuse('hand');
+    // Its lines have labels that those of the first side haven't.
+    if (o === null) refuse('unpaired');
     const list = o.grouping?.names ?? [];
-    if (list.length !== names.length || !list.every((x) => names.includes(x)))
-      refuse('noCommonValue');
+    if (list.length !== names.length || !list.every((x) => names.includes(x))) refuse('unpaired');
     put('', other);
     return;
   }

@@ -12,6 +12,8 @@ What the lists beside a PromQL text are made of ([SRF-029](../../designs/product
 | `facts.ts` | `Facts`: what an edit must know of the data |
 | `values.ts`, `group.ts`, `metric.ts`, `steps.ts`, `arrange.ts` | what each kind of edit writes |
 | `rewrite.ts` | brackets, comments, and the proof that nothing else in the text changed |
+| `meet.ts` | `Lines`: whether lines with a value still come through, past the filters of every side |
+| `unit.ts` | the unit of a rate, `* 60` or `* 3600`, which is changed and goes with it |
 | `sense.ts` | `checkSense`: what a query must still mean after any edit |
 
 Import `read.ts`, `edit.ts` and `functions.ts` only from a page that loads on demand. They need the grammar, but no part of the editor, so presses work when
@@ -59,22 +61,29 @@ press: all or none.
 | `reason` | |
 |---|---|
 | `error`, `noMetric`, `same`, `tooLong` | The text doesn't parse; there is no metric; it is so already; over 64 KiB or 50 filters |
-| `hand` | The piece is written by hand, has a variable, or says something that one press for all would take away (different shifts or windows, another ratio of a histogram's parts): change it in its step or in the text |
+| `hand` | The piece is written by hand, has a variable or a pattern of which nobody knows here what it stands for, is one line for all (`x or vector(0)`) where a group is asked for, or says something that one press for all would take away (different shifts or windows, another ratio of a histogram's parts): change it in its step or in the text |
 | `needsCounter`, `needsHistogram`, `rateFirst` | The function doesn't fit the metric, or a rate must come first |
 | `oneSide` | The query has two sides or several metrics, or the sides are asked for different values of the label: choose one |
-| `noLabel`, `noCommonValue`, `manyToMany` | The label isn't there, or not on the lines at that point; two sides have no value of it in common; pairs wouldn't be unique |
-| `wouldEmpty` | No line would be left |
+| `noLabel`, `noCommonValue`, `manyToMany` | A metric hasn't the label, or a step takes it from the lines before that point; two sides have no value of it in common; pairs wouldn't be unique |
+| `wouldEmpty` | No line would be left, or none with the value that was chosen, also because another side is asked for other values |
 | `sameSides` | Both sides would be the same, so what they compare would be gone: `x / x` |
 | `unpaired` | A label that pairs two sides would be on one only, so no line would find its partner |
 | `labelsUnknown` | The facts aren't read. Nothing is written on a guess when a query has several selectors |
 | `wouldChange` | Something else would change too, or a value isn't one that a query can hold |
 
-`said` lists what else happened, such as `filterWent`, `bothSides` or `onlyIn` with its label and metric.
+`said` lists what else happened, such as `filterWent`, `unitWent`, `bothSides` or `onlyIn` with its label and metric. A number beside the series (`1 - x`, `topk(5, x)`,
+`x or vector(0)`) is no side, so nothing is said of it.
 
 ## Things to know
 
 - **An edit works on the whole query or on the piece it names.** A function goes round the whole; a filter goes to every side that has the value, or to the side chosen with `at`.
   `scalar(x)` is a side too. After every edit `checkSense` compares the query with the one before; a new kind of edit needs no check of its own for that.
+- **A side that a value isn't written on keeps its filters, and they count.** `a * on (p) group_left (n) b_info{p="1"}` with `p="2"` is refused. The same when a value is taken off, and
+  for the values that a group by the label would share. A pattern or a variable on such a side is refused (`hand`) where it may stand for something else.
+- **A pattern on the pressed side itself stays**, also when it doesn't let the value through: it stands beside it in the text.
+- **The unit belongs to the rate.** `* 60` and `* 3600`, before or behind it, go with the rate when it becomes an `increase`, a percentile or another type of metric, or is taken out:
+  `unitWent`. It is found through steps that keep a unit, such as `sum(rate(x[5m])) * 60`, but not round one rate by another. If it belongs to other rates too, the press is refused
+  (`hand`). A second counter beside a rate for each minute is written for each minute.
 - **`oneValue` may be `null` for now**: the server doesn't say yet whether a label to be brought over has one value for each line. Such edits are refused with `labelsUnknown`.
 - **A share under a limit** needs the limit, one of the histogram's own `le` values, unless the query reads its buckets already.
 - **Change since a day ago** compares lines chosen by a top or a limit with themselves of then, whether they were chosen then or not.
@@ -90,7 +99,7 @@ press: all or none.
 | Gate | |
 |---|---|
 | `unit:prom-read`, `unit:prom-edit`, `unit:prom-edit-product`, `unit:prom-functions`, `unit:prom-tasks` | `read.test.ts` (with 60 query shapes of real boards, all names made up), `edit.test.ts`, `functions.test.ts`, `tasks.test.ts` |
-| `prop:prom-read`, `prop:prom-edit` | `prom.property.test.ts`, over the made-up texts of `src/test/promTexts.ts`; `prom.meaning.test.ts` works out what each query gives before and after (`src/test/promMeaning.ts`), so that an edit that empties a formula or makes it always the same shows |
+| `prop:prom-read`, `prop:prom-edit` | `prom.property.test.ts`, over the made-up texts of `src/test/promTexts.ts`; `prom.meaning.test.ts` works out what each query gives before and after (`src/test/promMeaning.ts`), so that an edit that empties a formula, or makes it always the same, a value that doesn't come through, and a reason or a message that isn't true show |
 | `unit:prom-generic` | `generic.test.ts`: no label is known by name (T09-021) |
 | `unit:prom-reader-chunk` | `readerChunk.test.ts`: the grammar and nothing of the editor |
 | `bench:prom-edit` | `reader.perf.test.ts`: 2 kB read and changed in 4 ms |

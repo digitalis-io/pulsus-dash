@@ -1,5 +1,6 @@
 /** Group by: where a label goes in nested steps and in queries with two sides (T09 §4.9, "Where a group goes"). */
 import { baseOf, drawnAs, hasLabel } from './facts';
+import { Lines } from './meet';
 import { madeLabel, outputs, selectorsIn } from './labels';
 import {
   isNumber,
@@ -171,7 +172,7 @@ export class Grouping {
   /** The label must be on every line that goes in. */
   #check(n: PromNode): void {
     const known = outputs(n, this.#label, this.#w.facts);
-    if (known === false) refuse('noLabel');
+    if (known === false) refuse(selectorsIn(n).length === 0 ? 'hand' : 'noLabel');
     if (known === null && this.#w.selectors.length > 1) refuse('labelsUnknown');
   }
 
@@ -257,14 +258,21 @@ export class Grouping {
     return found ?? null;
   }
 
+  /** Refuses a piece whose lines haven't the label: for want of it, or because the piece can't be split by it. */
+  #lacking(n: PromNode): never {
+    const all = selectorsIn(n);
+    const isThere = all.every((s) => hasLabel(s, this.#label, this.#w.facts) !== false);
+    return refuse(isThere ? 'hand' : 'noLabel');
+  }
+
   /** Both sides must have the label, with values in common. */
   #meet(n: Binary): void {
     const [w, label] = [this.#w, this.#label];
     const l = this.#from(n.left);
     const r = this.#from(n.right);
-    if (l === null || r === null) refuse('noLabel');
+    if (l === null || r === null) return this.#lacking(l === null ? n.left : n.right);
     if (isSame(w, l, r)) return;
-    const s = w.facts.shared(label, l.index, r.index) ?? refuse('labelsUnknown');
+    const s = new Lines(w.facts, label, 'refuse').shared(l, r) ?? refuse('labelsUnknown');
     if (s.both === 0) refuse('noCommonValue');
     const alone = (only: Selector, count: number) => {
       if (count > 0)
@@ -317,10 +325,12 @@ export class Grouping {
 
   #set(n: Binary, way: Way): void {
     if (way.covered) {
-      if (!isGrouped(n.left))
-        refuse(outputs(n, this.#label, this.#w.facts) === null ? 'labelsUnknown' : 'noLabel');
+      if (!isGrouped(n.left)) {
+        if (outputs(n, this.#label, this.#w.facts) === null) refuse('labelsUnknown');
+        this.#lacking(n);
+      }
     } else if (!isGrouped(n.left)) {
-      if (n.fn === 'or' && isGrouped(n.right)) refuse('noLabel');
+      if (n.fn === 'or' && isGrouped(n.right)) this.#lacking(n);
       this.#check(n.left);
       if (n.fn === 'or') this.#check(n.right);
       this.#round(n, way);
@@ -331,7 +341,8 @@ export class Grouping {
     // With `on (…)` the other side only says which lines stay.
     if (n.fn !== 'or' && n.match?.how === 'on') return;
     if (n.match?.names.includes(this.#label) === true && n.fn !== 'or') return;
-    if (!isGrouped(n.right)) refuse('noLabel');
+    // One line for all, such as `vector(0)`, can't be split.
+    if (!isGrouped(n.right)) this.#lacking(n.right);
     if (n.fn !== 'or') this.#meet(n);
     this.on(n.right, inner);
   }

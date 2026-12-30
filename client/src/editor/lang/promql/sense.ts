@@ -4,12 +4,14 @@
  *
  * - two sides that differed must not become the same, or the comparison is gone;
  * - two sides must still have the labels that pair them, or no line finds its partner;
+ * - they must not be asked for values of such a label that the other side is asked not to have;
  * - an aggregation must still get the labels it is by, or its lines are thrown together;
  * - what counts as one number must stay one line, or it is none.
  *
  * What was so before is the person's own, and stays allowed.
  */
 import type { Facts } from './facts';
+import { Lines } from './meet';
 import { outputs, pairedBy, selectorsIn } from './labels';
 import { childrenOf, type Binary, type PromNode, type PromReading, type Selector } from './read';
 import { hasSides, refuse } from './work';
@@ -67,6 +69,8 @@ interface Faults {
   readonly alike: readonly string[];
   /** For each sign the labels that only one side has, and those it can't bring over. */
   readonly unpaired: readonly { readonly fn: string; readonly labels: readonly string[] }[];
+  /** Labels whose filters on the two sides of a sign leave nothing, by what the text alone says. */
+  readonly apart: readonly string[];
   /** Labels to group by that no line has. */
   readonly lost: readonly string[];
   /** How many `scalar(…)` get lines with labels, so more than one. */
@@ -96,7 +100,15 @@ function faultsOf(r: PromReading, facts: Facts): Faults {
     childrenOf(n).forEach(walk);
   };
   if (r.root !== null) walk(r.root);
-  return { alike, unpaired, lost, many };
+  const filtered = new Set(
+    r.selectors.flatMap((s) => s.matchers.filter((m) => m.values !== null).map((m) => m.label)),
+  );
+  const { root } = r;
+  const apart =
+    root === null || r.selectors.length < 2
+      ? []
+      : [...filtered].filter((l) => new Lines(facts, l, 'never').isEmpty(root));
+  return { alike, unpaired, apart, lost, many };
 }
 
 /**
@@ -118,7 +130,16 @@ function isAlike(r: PromReading, n: Binary, names: ReadonlySet<string>, facts: F
     });
     return isWider && plain(r, n.left, names) === plain(r, n.right, names);
   }
-  return plain(r, n.left, without) === plain(r, n.right, without);
+  // `100 * x / x` is always 100.
+  const [left, right] = n.fn === '/' ? [bare(n.left), bare(n.right)] : [n.left, n.right];
+  return plain(r, left, without) === plain(r, right, without);
+}
+
+/** A piece without the numbers that it is multiplied or divided by. */
+function bare(n: PromNode): PromNode {
+  if (n.kind !== 'binary') return n;
+  if ((n.fn === '*' || n.fn === '/') && n.right.kind === 'number') return bare(n.left);
+  return n.fn === '*' && n.left.kind === 'number' ? bare(n.right) : n;
 }
 
 function unpairedLabels(n: Binary, names: ReadonlySet<string>, facts: Facts): string[] {
@@ -146,12 +167,14 @@ function unpairedLabels(n: Binary, names: ReadonlySet<string>, facts: Facts): st
 /** Refuses a press after which the query no longer means what it did, beside what was pressed. */
 export function checkSense(before: PromReading, after: PromReading, facts: Facts): void {
   const now = faultsOf(after, facts);
-  if (now.many === 0 && [now.alike, now.unpaired, now.lost].every((x) => x.length === 0)) return;
+  if (now.many === 0 && [now.alike, now.unpaired, now.apart, now.lost].every((x) => x.length === 0))
+    return;
   const old = faultsOf(before, facts);
   if (now.alike.some((fn) => !old.alike.includes(fn))) refuse('sameSides');
   const isOld = (x: { fn: string; labels: readonly string[] }) =>
     old.unpaired.some((o) => o.fn === x.fn && x.labels.every((l) => o.labels.includes(l)));
   if (!now.unpaired.every(isOld)) refuse('unpaired');
+  if (now.apart.length > 0 && old.apart.length === 0) refuse('wouldEmpty');
   if (now.lost.some((l) => !old.lost.includes(l))) refuse('noLabel');
   if (now.many > old.many) refuse('manyToMany');
 }

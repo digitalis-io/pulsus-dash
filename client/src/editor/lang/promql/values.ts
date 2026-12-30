@@ -1,6 +1,7 @@
 /** Filters: values ticked, turned round and taken off, patterns, and on which side of a query they are written (T09-020). */
 import { listPattern, quote, quoteWith } from '../strings';
 import { hasLabel, type Facts } from './facts';
+import { Lines } from './meet';
 import { countedLabel, madeLabel, pairedBy, selectorsIn } from './labels';
 import {
   childrenOf,
@@ -233,11 +234,11 @@ class Placing {
   }
 
   /** Whether anything of a selector is left without the values that are not to be. */
-  #leaves(s: Selector, more: readonly string[] = []): boolean {
+  #leaves(s: Selector): boolean {
     const { facts } = this.#w;
     const all = facts.seriesUnder(s.index, this.#label);
     const nots = askedOf(s, this.#label).not.flatMap((m) => m.values ?? []);
-    const gone = [...new Set([...nots, this.#value, ...more])];
+    const gone = [...new Set([...nots, this.#value])];
     const counts = gone.map((v) => (v === null ? 0 : facts.seriesWith(s.index, this.#label, v)));
     if (all === null || counts.includes(null)) {
       if (this.#several && this.#value !== null) refuse('labelsUnknown');
@@ -251,13 +252,13 @@ class Placing {
     if (n.kind === 'number') return NOWHERE;
     if (makes(n, this.#label)) refuse('hand');
     if (hasSides(n)) return this.#sides(n);
-    // Series that go in as a number (`a / scalar(b)`) are a side of their own.
-    return childrenOf(n)
-      .map((k) => ({ n: k, place: this.in(k) }))
-      .reduce((a, b) => ({ n: b.n, place: this.#unpaired(a.place, a.n, b.place, b.n) }), {
-        n,
-        place: NOWHERE,
-      }).place;
+    // Series that go in as a number (`a / scalar(b)`) are a side of their own; a number alone is none.
+    const [first, ...others] = childrenOf(n).filter(hasSeries);
+    if (first === undefined) return NOWHERE;
+    return others.reduce((a, k) => ({ n: k, place: this.#unpaired(a.place, a.n, this.in(k), k) }), {
+      n: first,
+      place: this.in(first),
+    }).place;
   }
 
   #selector(s: Selector): Place {
@@ -269,8 +270,6 @@ class Placing {
 
   /** Sides whose lines don't meet by the label: each is asked for itself. */
   #unpaired(l: Place, left: PromNode, r: Place, right: PromNode): Place {
-    if (!r.label && selectorsIn(right).length === 0) return l;
-    if (!l.label && l === NOWHERE && childrenOf(left).includes(right)) return r;
     if (!l.label && !r.label) return NOWHERE;
     const both = l.label && r.label;
     if (both) this.#alike(l, r);
@@ -282,14 +281,12 @@ class Placing {
   }
 
   #sides(n: Binary): Place {
+    // `x or vector(0)` has one side that a filter can be asked of.
+    if (!hasSeries(n.left)) return this.in(n.right);
+    if (!hasSeries(n.right)) return this.in(n.left);
     const l = this.in(n.left);
     const r = this.in(n.right);
-    if (n.fn === 'unless') this.#checkUnless(n, undefined);
-    if (n.fn === 'and' || n.fn === 'unless') {
-      if (n.fn === 'and' && l.label && r.label && this.#paired(n) && !this.#meet(l, r))
-        refuse('wouldEmpty');
-      return l;
-    }
+    if (n.fn === 'and' || n.fn === 'unless') return this.#through(n, l);
     if (n.fn === 'or') {
       if (l.label && r.label) this.#alike(l, r);
       if (this.#not || l.value === r.value) return join(l, r);
@@ -300,7 +297,7 @@ class Placing {
     if (n.group !== null) return this.#join(n, n.group, l, r);
     if (l.label && r.label && this.#paired(n)) {
       this.#alike(l, r);
-      return { ...join(l, r), value: this.#meet(l, r) };
+      return this.#through(n, { ...join(l, r), value: l.value && r.value });
     }
     return this.#unpaired(l, n.left, r, n.right);
   }
@@ -311,72 +308,20 @@ class Placing {
     const brought = group.labels?.names.includes(this.#label) === true;
     if (one.label && (brought || !many.label)) return one;
     if (!many.label || !one.label) return many;
-    if (this.#paired(n)) {
-      if (!this.#meet(many, one)) refuse('wouldEmpty');
-    } else if (one.value) this.#say('valueOnlyIn', isLeft ? n.left : n.right);
-    return many;
+    if (one.value && many.value && !this.#paired(n))
+      this.#say('valueOnlyIn', isLeft ? n.left : n.right);
+    return this.#through(n, many);
   }
 
-  /**
-   * Whether lines of two sides that are paired by the label still meet, where `other` keeps its filter. Without it both
-   * are asked for the same.
-   */
-  #meet(l: Place, r: Place, other?: Selector): boolean {
-    const value = this.#value;
-    if (value === null) return true;
-    const fits = (v: string) => other === undefined || passes(other, this.#label, v);
-    const both = (v: string) =>
-      fits(v) &&
-      l.targets.some((s) => this.#found(s, [v])) &&
-      r.targets.some((s) => this.#found(s, [v]));
-    if (!this.#not) return both(value);
-    if (!l.value || !r.value) return false;
-    const kept = other === undefined ? null : askedOf(other, this.#label);
-    if (kept !== null && kept.is.length > 0) return kept.values.some((v) => v !== value && both(v));
-    const [s, t] = [l.targets[0], r.targets[0]];
-    if (s === undefined || t === undefined) return true;
-    const shared = this.#w.facts.shared(this.#label, s.index, t.index) ?? refuse('labelsUnknown');
-    const nots = [s, t].flatMap((x) => askedOf(x, this.#label).not.flatMap((m) => m.values ?? []));
-    const meets = (v: string) =>
-      l.targets.some((x) => this.#found(x, [v])) && r.targets.some((x) => this.#found(x, [v]));
-    return shared.both > [...new Set([...nots, value])].filter(meets).length;
+  /** The place of a sign's lines, whose value must also pass the filters of a side that isn't written. */
+  #through(n: Binary, place: Place): Place {
+    return { ...place, value: place.value && this.#gives(n, place.targets) };
   }
 
-  /** Whether `a unless b` still leaves a line once `s` is filtered, as far as the label alone decides it. */
-  #checkUnless(n: Binary, s: Selector | undefined): void {
-    const value = this.#value;
-    const [left, ...others] = selectorsIn(n.left);
-    const [right, ...more] = selectorsIn(n.right);
-    if (value === null || left === undefined || right === undefined) return;
-    if (others.length > 0 || more.length > 0 || !this.#has(left) || !this.#has(right)) return;
-    if (!this.#paired(n) || !this.#decides(n, left, right)) return;
-    const [mine, theirs] = [askedOf(left, this.#label), askedOf(right, this.#label)];
-    const isRight = s === right;
-    const empty = () => refuse('wouldEmpty');
-    if (isRight) {
-      // What the second side has is taken away: with Not, all but these.
-      const kept = [...theirs.not.flatMap((m) => m.values ?? []), value];
-      const stays = (v: string) => passes(left, this.#label, v) && this.#found(left, [v]);
-      if (this.#not && !kept.some(stays)) empty();
-      if (this.#not) return;
-      if (mine.is.length > 0) {
-        if (mine.values.every((v) => v === value || theirs.values.includes(v))) empty();
-      } else if (!this.#leaves(left, theirs.values)) empty();
-      return;
-    }
-    if (!this.#not) {
-      if (passes(right, this.#label, value) && this.#found(right, [value])) empty();
-    } else if (theirs.is.length > 0 && !this.#leaves(left, theirs.values)) empty();
-  }
-
-  /** Whether lines with the same value of the label always meet: it alone pairs, or both are the same series. */
-  #decides(n: Binary, left: Selector, right: Selector): boolean {
-    if (n.match?.how === 'on') return n.match.names.length === 1;
-    const others = (s: Selector) =>
-      s.matchers
-        .filter((m) => m.label !== this.#label && m.label !== '__name__')
-        .map((m) => `${m.label}${m.op}${m.value ?? ''}`);
-    return left.metric === right.metric && others(right).every((f) => others(left).includes(f));
+  #gives(n: Binary, on: readonly Selector[]): boolean {
+    const [value, not] = [this.#value, this.#not];
+    if (value === null || on.length === 0) return true;
+    return new Lines(this.#w.facts, this.#label, 'refuse', { value, not, on }).gives(n);
   }
 
   /** Two sides that are asked for different values compare them, so no press may treat them as one. */
@@ -423,27 +368,14 @@ class Placing {
 
   /** Refuses a filter on one side whose lines would find no partner on the other. */
   checkPartners(s: Selector): void {
-    let child: PromNode = s;
-    for (let n = this.#w.parents.get(s); n !== undefined; child = n, n = this.#w.parents.get(n)) {
+    for (let n = this.#w.parents.get(s); n !== undefined; n = this.#w.parents.get(n)) {
       if (makes(n, this.#label)) refuse('hand');
-      if (!hasSides(n) || n.fn === 'or') continue;
-      if (n.fn === 'unless') {
-        this.#checkUnless(n, s);
-        continue;
-      }
-      if (this.#value === null || !this.#paired(n)) continue;
-      const other = selectorsIn(child === n.left ? n.right : n.left).filter((x) => this.#has(x));
-      const place = (targets: readonly Selector[]) => ({ targets, label: true, value: true });
-      if (other.length > 0 && !this.#meet(place([s]), place(other), other[0])) refuse('wouldEmpty');
+      if (hasSides(n) && !this.#gives(n, [s])) refuse('wouldEmpty');
     }
   }
 }
 
-/** Whether a value passes the filters of a selector on its label. */
-const passes = (s: Selector, label: string, value: string): boolean =>
-  s.matchers.every(
-    (m) => m.label !== label || m.values === null || m.values.includes(value) === isPositive(m.op),
-  );
+const hasSeries = (n: PromNode): boolean => selectorsIn(n).length > 0;
 
 /** The filter on a label, for a comparison. */
 const filterOf = (s: Selector, label: string): string =>
@@ -500,10 +432,14 @@ export function editValue(w: Work, e: ValueEdit): void {
   if (held.length > 0) {
     if (e.at === undefined && w.selectors.length > 1)
       new Placing(w, label, value, not).checkHeld(w.root, held);
+    // Once the value is off, the others must still pass the filters of the other sides.
+    const lines = new Lines(w.facts, label, 'there');
+    const wasEmpty = lines.isEmpty(w.root);
     w.change((d) => {
       for (const s of held) writeValue(w, d, s, label, value, not, false);
     });
     checkLeft(w.facts, w, label, held);
+    if (!wasEmpty && lines.isEmpty(w.root)) refuse('wouldEmpty');
     return;
   }
   const targets = placesOf(w, label, value, not, e.at);

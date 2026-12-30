@@ -551,12 +551,15 @@ functions about the samples or the series themselves (`absent`, `changes`, `time
 - In a join (`group_left`) the aggregation goes round it, or into the many side if that is added up itself. What the other side lends, its
   `on (…)` and its aggregation stay as they are.
 - A value goes to both sides if they are paired by the label, else to each side that has it, and it is said where it isn't. If nothing would be left on one of them,
-  the press is refused, for *Not* too. A number made of series, `scalar(b)`, is a side like any other.
+  the press is refused, for *Not* too. A number made of series, `scalar(b)`, is a side like any other; a plain number is none.
+- The filters of a side that isn't written count: if the value can't pass them, the press is refused.
 - **What the sides differ in is a comparison.** Sides asked for different values of a label, shifted differently, over different windows, or of different parts of a
   histogram are never treated as one: such a press names a side, or is refused.
 
+**The unit of a rate**, `* 60` or `* 3600`, belongs to the rate: it changes with it, and goes with it, which is said.
+
 **What must hold after every press**, checked in one place on the text before and after: two sides that differed don't become the same, lines paired by a label
-included; labels that pair two sides are still on both; an aggregation still gets the labels it is by; what counts as one number stays one line. What was so before is the
+included; labels that pair two sides are still on both, and not asked for values that exclude each other; an aggregation still gets the labels it is by; what counts as one number stays one line. What was so before is the
 person's own and stays allowed.
 
 #### T09-013 — Builder round-trips or explains
