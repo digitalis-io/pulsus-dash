@@ -30,7 +30,7 @@ function api(status: number, body: object) {
       return Promise.resolve(new Response(JSON.stringify(body), { status, headers }));
     },
   });
-  const sent = async () => {
+  const sent = async (): Promise<unknown[]> => {
     const [r] = requests;
     const url = new URL(r?.url ?? '');
     return [url.pathname + url.search, r?.method === 'POST' ? await r.json() : null];
