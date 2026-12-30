@@ -33,7 +33,7 @@ function api(status: number, body: object) {
   const sent = async (): Promise<unknown[]> => {
     const [r] = requests;
     const url = new URL(r?.url ?? '');
-    return [url.pathname + url.search, r?.method === 'POST' ? await r.json() : null];
+    return [url.pathname + url.search, r?.method === 'POST' ? ((await r.json()) as unknown) : null];
   };
   return { sent, lists: new HttpApi(client).promBrowse() };
 }
