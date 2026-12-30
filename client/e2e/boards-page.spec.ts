@@ -67,6 +67,7 @@ test.describe('e2e:boards-page-folders', () => {
     await seedTree(page, DEEP);
     await open(page, '/t/demo/board/k-3');
     await expect(crumbs(page).getByRole('listitem')).toHaveText([/Boards/, /Infra/, /Kafka/]);
+    await page.mouse.move(700, 500);
     await place(page).hover();
     await expect(page.getByRole('tooltip')).toHaveText('In Shared / Infrastructure / Kafka');
     await place(page).click();

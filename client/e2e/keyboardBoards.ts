@@ -154,12 +154,12 @@ export function boardSteps(s: Script) {
         };
         for (const title of await rowTitles()) {
           // The Delete item of the menu under the title it has before the rename.
-          await s.menuItem(`button "Actions for ${title}"`, 1);
+          await s.menuItem(`button "Actions for ${title}"`, 'Delete…');
           await expect(del).toBeVisible();
           await s.on('button "Cancel"');
           await expect(del).toBeHidden();
           before = await s.linkKeys();
-          await s.menuItem(`button "Actions for ${title}"`, 0);
+          await s.menuItem(`button "Actions for ${title}"`, 'Rename');
           await expect(rename).toBeVisible();
           await s.focus('textbox "Name"');
           await press('End');
@@ -168,16 +168,16 @@ export function boardSteps(s: Script) {
           await expect(rename).toBeHidden();
           await expect.poll(rowTitles).toContain(`${title} 2`);
           await s.shellAfter(before, renamedOnBoard);
-          await s.menuItem(`button "Actions for ${title} 2"`, 0);
+          await s.menuItem(`button "Actions for ${title} 2"`, 'Rename');
           await expect(rename).toBeVisible();
           await s.on('button "Cancel"');
-          await s.menuItem(`button "Actions for ${title} 2"`, 1);
+          await s.menuItem(`button "Actions for ${title} 2"`, 'Delete…');
           await expect(del).toBeVisible();
           await s.on('button "Cancel"');
           await expect(del).toBeHidden();
         }
         for (const title of await rowTitles()) {
-          await s.menuItem(`button "Actions for ${title}"`, 1);
+          await s.menuItem(`button "Actions for ${title}"`, 'Delete…');
           await s.on('button "Delete"');
           await expect.poll(rowTitles).not.toContain(title);
         }
@@ -194,13 +194,10 @@ export function boardSteps(s: Script) {
           await s.on('button "New board"');
         });
         for (const title of ['Service overview', 'Checkout latency', EDGE]) {
-          for (const [i, name] of [
-            [0, 'Rename'],
-            [1, 'Delete'],
-          ] as const) {
+          for (const name of ['Rename', 'Move to…', 'Make a copy…', 'Delete…'] as const) {
             await s.drain(`${name} ${title}`, async () => {
               await s.goto('/t/demo/boards');
-              await s.menuItem(`button "Actions for ${title}"`, i);
+              await s.menuItem(`button "Actions for ${title}"`, name);
             });
           }
           await s.drain(`Actions ${title}`, async () => {

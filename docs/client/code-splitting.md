@@ -18,8 +18,10 @@ Markdown packages).
 |---|---|---|
 | Initial | `index.html`'s static closure, one chunk (`INITIAL_GROUP`, #263): React, the router, the shell, the API client, the message catalogue | the first request |
 | Route | each page (`app/routeModules.ts`): `BoardsPage`, `BoardPage`, `MetricsPage`, `LogsPage`, `RulesPage`, `RuleEditorPage`, `AdminPage` | on navigation, or on hover and focus of a link to it (`preloadRoute`) |
-| Boards in the menu (#877) | `BoardTree` (`shell/tree/`) with its menus | when the browser is idle after the first load, on a board's page once a panel has sent its query (`shell/afterBoard.ts`: at most 2 s after the board, 10 s in all), or as the pointer or the focus reaches Boards; not in the collapsed menu |
-| The menu's dialogs (#877) | `TreeDialogs` (`shell/tree/`); `BoardDialogs`, which it shares with the Boards page; Move also from the alert dialogs of a personal board (#879) | when a row's menu or "+" opens, or F2 or Delete asks for one |
+| Boards in the menu (#877) | `BoardTree` (`shell/tree/`) with its menus | when the browser is idle after the first load, on a board's page once a panel has sent its query (`shell/afterBoard.ts`: at most 2 s after the board, 10 s in all), or as the pointer or the focus reaches Boards; in the collapsed menu only then |
+| The Boards page (#877) | `BoardsBrowser` (`pages/boards/`), which shares the tree's model, menus and dialogs | with the route, which is in the initial load |
+| A board's place in the header (#877) | `BoardPlace` (`shell/tree/`) | on a board's page, when the menu's tree may load |
+| The menu's dialogs (#877) | `TreeDialogs` (`shell/tree/`) with `BoardDialogs`, also for the Boards page and a board's header; Move also from the alert dialogs of a personal board (#879) | when a row's menu or "+" opens, or F2 or Delete asks for one |
 | Importing dashboards (#888) | `ImportDialog` with `ImportReport`, `BoardReportDialog`, and the worker `app-importer.worker` with the converter (`pages/import/`, `import/`) | when somebody asks to import, or drops files on the Boards page; the worker with the first file |
 | Board grid | `BoardGrid` (react-grid-layout) | as the board route's module arrives (#652) |
 | Panel kinds | the Text widget's Markdown (`TextMarkdown`), the geomap host (`GeoMapFrame`) and scene, the 3D workspace | as a panel of that kind mounts |

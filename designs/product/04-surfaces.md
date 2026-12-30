@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-29 |
+| **Version** | 1.21-rc · 2026-12-30 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -477,7 +477,10 @@ line has the same rules.
 
 The board library room MUST provide folders, tags, search, starred, recently viewed and owners, and
 MUST rank boards opened in investigations higher ("used during incidents"). Deleting a folder MUST move its
-boards and folders to its parent, never delete them.
+boards and folders to its parent, never delete them. The room MUST show the areas Shared and Personal
+([02](02-information-architecture.md) IA-029) one folder at a time, with the way to it, and one search over both by
+any part of a name or a whole tag, whose results say where each board is. It MUST be possible to find and open a
+board by typing, an arrow key and Enter alone, and to make a copy of a board in any folder.
 
 *Acceptance:* Given two boards matching a search, when one was opened in three investigations, then
 it ranks first and shows the "used during incidents" signal.
@@ -1290,3 +1293,4 @@ release and in the team channel.
 | 1.18-rc | 2026-12-29 | SRF-032, SRF-035: notes on the server part; SRF-035 no longer names the source of the fields |
 | 1.19-rc | 2026-12-29 | New SRF-081: the search box of the logs workbench, and that chips and text are one query |
 | 1.20-rc | 2026-12-29 | #888 part D5: SRF-017 text variables |
+| 1.21-rc | 2026-12-30 | #877 part 3: SRF-026 the room by folder and area, the search over both, and copies |

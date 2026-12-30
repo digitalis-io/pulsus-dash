@@ -218,6 +218,11 @@
   justify-content: flex-start;
 }
 
+/* Clear of the rail. */
+.beside {
+  margin-left: var(--space-2);
+}
+
 .flyout {
   --sidebar-top: var(--surface-1);
   --sidebar-bottom: var(--surface-1);

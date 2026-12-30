@@ -228,9 +228,12 @@ async function shellLoops(s: Script): Promise<void> {
       'button "Refresh now"',
       'button "Auto-refresh interval: Off"',
       'button "AA, user menu: Ada Admin"',
+      'searchbox "Search boards"',
+      'radio "Shared"',
+      'button "New folder"',
       'button "Import dashboards…"',
       'button "New board"',
-      'link "Service overview" #2',
+      'link "Checkout latency"',
     ];
     for (const [i, name] of want.entries()) {
       await press('Tab');

@@ -109,7 +109,7 @@ function RailBoards({
             <Icon name="layout-dashboard" />
           </Button>
         </Tooltip>
-        <Popover placement="right top">
+        <Popover placement="right top" className={cx(styles['beside'])}>
           <Dialog aria-label={t('nav.boards')} className={cx(styles['flyout'])}>
             <div ref={body} data-boards="">
               <Tree

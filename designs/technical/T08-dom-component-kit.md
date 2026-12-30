@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-12-29 |
+| **Version** | 1.26-rc · 2026-12-30 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -296,6 +296,10 @@ pub enum Route {
 - **Dragging in the tree** (#877 part 2) is for the mouse; Move to… is its single-pointer and keyboard way (WCAG 2.5.7). The target has a 2 px accent ring on the accent wash and its glyph
   opens; what can't take the row is faint and says why. A closed folder opens after 600 ms, for the drag. The lifted label is 28 px on `--surface-float` with `--elevation-2`.
 - **The tree's filter** is a field over the Boards row, so nothing below moves. Matches show inside their folders with the matching part in the accent.
+- **Beside the rail** (#877 part 4) the Boards icon is a button that opens the same tree in a 320 px popover on `surface-1`, with the filter focused and a link to the Boards page. Choosing a page closes it,
+  Escape returns to the icon, and while the current board has a row in it that row alone is `aria-current`.
+- **The Boards page** (#877 part 3, SRF-026) is one table on a card: a 28 px bar with the search field, the areas as a segmented control and the adders; the way to a folder; 36 px rows, folders first. Letters typed
+  anywhere on it go to the field; the row that Enter would open has the accent wash. ↑, ↓, Home and End move over the rows' links, which stay in the tab order.
 - **Space routes** (Atlas, Lens) render the scene in the page content, with the minimap and the
   40 px Time Ribbon translucent over the canvas (IA-028).
 - **Navigation** is client-side; the view left stays cached (TanStack Query cache and, for Space
@@ -1006,3 +1010,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.23-rc | 2026-12-26 | #879 part B: §4.3 the areas Shared and Personal in the sidebar's tree |
 | 1.24-rc | 2026-12-28 | #877 part 2: §4.3 dragging in the sidebar's tree, and its filter |
 | 1.25-rc | 2026-12-29 | #883: §4.3 the sidebar on a phone; Satisfies VL-017 adds `e2e:phone-shell` |
+| 1.26-rc | 2026-12-30 | #877 parts 3 and 4: §4.3 the Boards page and the tree beside the rail |

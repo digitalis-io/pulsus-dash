@@ -32,12 +32,14 @@ a row: point at the row and press **…**, right-click it, or hold it on a touch
 
 | Row | Menu |
 |---|---|
-| Shared, Personal | **New board here**, **New folder here**, **Import dashboards here…** |
-| Folder | **New board here**, **New folder here**, **Import dashboards here…**, **Rename**, **Move to…**, **Delete…** |
-| Board | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Delete…**; **Import report** if it was imported |
+| Shared, Personal | **New board here**, **New folder here**, **Import dashboards here…**, **Show on the Boards page** |
+| Folder | **New board here**, **New folder here**, **Import dashboards here…**, **Show on the Boards page**, **Rename**, **Move to…**, **Delete…** |
+| Board | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Make a copy…**, **Delete…**; **Import report** if it was imported |
 
 - **Moving** a board keeps its link, its versions, its stars and its alert rules. **Move to…** shows all folders of both areas; one that
   can't take it says why ("Too deep", "Name in use"). **Undo** shows for 8 seconds after a move, longer while you point at it.
+- **Make a copy…** asks for a name and a folder in either area, and opens the copy. The copy is of the board as it was last saved. It has
+  a link of its own, no alert rules and no stars, and doesn't follow the original.
 - **Deleting a folder deletes no board.** What is in it moves to the folder around it, and the dialog says how much
   that is. If that folder already has a folder with the same name as one inside, rename or move one of the two first.
 - Folder names have at most 100 characters and are unique within their folder, whatever the case. There can be
@@ -52,6 +54,9 @@ which does the same from the keyboard and on a touch screen. If a move is refuse
 matching boards and folders of both areas inside the folders they are in, with the matching part marked and their number in the field. **↓** goes to the first match, **Enter** opens it,
 **Escape** or **×** closes the field, and your folders are open or closed as before. A folder that matches can be opened to see what is in it. With very many matches
 only the first 100 of each area are listed; type more letters. **Move to…** has the same field when there are many folders.
+
+**With the sidebar collapsed,** press the **Boards** icon: the same tree opens beside it, ready for you to type part of a name. **Enter** opens the
+first match, **Boards ↗** at the top goes to the Boards page, and Escape goes back to the icon. Choosing a board closes it.
 
 **With the keyboard** the tree is one Tab stop:
 
@@ -70,26 +75,40 @@ only the first 100 of each area are listed; type more letters. **Move to…** ha
 
 In **Move to…**, the arrows choose a folder and **Enter** moves.
 
-## The board list
+## The Boards page
 
-**Boards** in the sidebar opens the list of all boards, most recently updated first. The table has
-the board's name (a link), when it was last updated (date and time in your time zone), who updated
-it, and an **Actions for `<name>`** menu with:
+**Boards** in the sidebar opens a page with what is in **Shared**: folders first, each with the number of boards in it and in its subfolders, then the boards, by name.
+**Shared** and **Personal** at the top switch the area. A folder opens on the same page, with the way to it above the table
+(**Shared / Infrastructure / Kafka**); each step is a link, and the address can be bookmarked or sent.
 
-- **Rename**: change the name and **Save**. The rename is saved against the latest version of the
-  board, so it never undoes someone else's change. If the board changed while the dialog was open,
-  the dialog says so; **Save** again renames the latest version.
-- **Delete**: **Delete** removes the board and its versions from the list. If the board changed
-  since you opened the dialog, the dialog asks you to confirm; **Delete** again removes it.
+For each board the table says when it was last updated (in your time zone) and by whom. **…** at the end of a row, and beside the name of the
+open folder, has the [menu of the tree](#folders-in-the-menu).
 
-**New board** (above the table) asks for a **Name** and a **Folder** in either area, and **Create**s an empty board, which opens in
-Edit mode. A name is required and can be at most 200 characters.
+**Finding a board.** Just type: the letters go to the search field, wherever you are on the page (**/** goes there too). It looks in both areas, for any part of a
+name of a board or a folder, whatever the capitals and accents, and for boards with exactly that tag. Folders come first, then the boards, the most recently updated first, each with the
+folder it is in, as a link. **Enter** opens the first row, which is highlighted; **↓** and **↑** go from row to row, **Home** and **End** to the first and the last, and **↑** on the first
+goes back to the field. **Escape** clears the search.
 
-The list shows at most the 1 000 most recently updated boards; when there are more, a note under the
-table says so. With no boards, the list shows "No boards yet".
+**New board** asks for a **Name** and a **Folder** in either area, and **Create**s an empty board, which opens in
+Edit mode. A name is required and can be at most 200 characters. **New folder** and **Import dashboards…** are beside it. All three start with the folder on the page.
+
+**Rename** in a row's menu is saved against the latest version of the board, so it never undoes someone else's change. If the board changed while the dialog was open,
+the dialog says so; **Save** again renames the latest version. **Delete…** removes the board and its versions from the list, and asks again if the board changed meanwhile.
+
+- After **Move to…**, **Undo** shows at the foot of the page for 8 seconds.
+- An address of a folder that was deleted shows the top level of Shared and says so: the boards in it moved up.
+- With more than 2 000 boards in an area the page says "Not all boards are shown"; the search finds every one. A search shows at most the 1 000 newest matches.
+- If the folders can't be read, the page lists all boards without them, and **Retry** tries again.
 
 Any dialog keeps what you typed when something fails ("The change could not be saved. Try again."),
 and its main button is disabled while the request runs.
+
+## Where a board is
+
+On a board's own page the header shows the way to it: **Boards / Infrastructure / Kafka /** before the board's name, and **Boards / Personal / Drafts /** for a personal one. Each step
+opens the Boards page there. With more than two folders those in the middle are behind **…**, and on a phone only the last one shows.
+
+The folder beside the star says where the board is when you point at it. Press it for **Move to…**, **Make a copy…** and **Show on the Boards page**.
 
 ## Shared and Personal
 
@@ -112,7 +131,7 @@ Nothing is lost and every link holds. Move what is yours from there to your own 
 Stars and recent boards start empty.
 
 - Move a board or a folder between the areas at any time with **Move to…** or by dragging. Its link and its versions stay.
-- A small person after a board's name marks a personal board in Starred, Recent, the board list and board list panels.
+- A small person after a board's name marks a personal board in Starred, Recent and board list panels.
 - Alerts link to shared boards only. When you move a board to Personal, alert rules on it go on firing but lose their
   link; it returns when you move the board back. Alert rules kept in a folder you move go to the top level of Shared, and stay
   there. You are asked first, with the number of rules; rules you can't see are mentioned without a number.

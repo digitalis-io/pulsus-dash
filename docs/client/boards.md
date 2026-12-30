@@ -28,7 +28,7 @@ widget never reaches anything on this page.
 
 ## The tree in the menu (#877)
 
-`shell/BoardsNav.tsx` is the Boards row, in the initial load: the link and the chevron. The rest is
+`shell/BoardsNav.tsx` is the Boards row, in the initial load: the link and the chevron, or the button of the collapsed menu. The rest is
 `shell/tree/`, one lazy chunk ([Code splitting](code-splitting.md)):
 
 | File | What |
@@ -38,12 +38,14 @@ widget never reaches anything on this page.
 | `BoardTree.tsx` | All events of the rows, the hint, the menu and the dialog in use |
 | `TreeRows.tsx`, `useUnfold.ts` | The rows, and a folder's opening and closing |
 | `TreeScroller.tsx` | The tree's own scrolling: a thumb over the margin, fading edges |
-| `TreeTools.tsx` | The buttons on the Boards row: the filter and "+" |
+| `TreeTools.tsx` | The buttons on the Boards row: the filter and "+"; the head of the tree beside the rail |
 | `TreeMenu.tsx` | A row's menu |
 | `useDrag.ts`, `useDrop.ts` | Dragging a row; what a drop does |
 | `filter.ts`, `FilterField.tsx` | The filter: what it finds, and its field |
 | `moves.ts`, `useUndo.ts`, `TreeNote.tsx` | A move, the server's question and its words; Undo; the status line that has it |
-| `dialogs.ts`, `TreeDialogs.tsx`, `FolderPicker.tsx` | The dialogs, a chunk of their own that loads as a menu opens; the choice of a folder |
+| `dialogs.ts`, `AskDialog.tsx`, `TreeDialogs.tsx`, `FolderPicker.tsx` | The dialogs, a chunk of their own that loads as a menu opens, and their shell until then; the choice of a folder |
+| `TreeActions.tsx` | For a page: a row's menu, the dialog it asks for, and the note with Undo |
+| `BoardPlace.tsx` | A board's place in the header: `FolderCrumbs`, `FolderButton` |
 
 - **The current row.** `settle(model, board, shown)` runs when the tree, the page or Boards' state changes.
   Another board opens the folders around it once, when its row exists; a refetch or a reload doesn't,
@@ -96,7 +98,31 @@ widget never reaches anything on this page.
   board. A board opened by its link may not be known yet: a 404 of its overlays makes the page read the tree again, and is a failure only if the board isn't in Personal then. While a board is
   personal its page reads the tree every minute, so it finds its alerts again when someone shares it. `PersonalMark` and
   `NotPrivate` are the mark and the notice; the notice depends on `private` of `GET /board-tree` alone.
+- **Beside the rail** (`RailBoards` in `BoardsNav.tsx`) Boards is a button, and the same `BoardTree` with `flyout` is in a popover: a head with the link to the Boards page, the filter always there and
+  focused, Boards always open. It loads as the pointer or the focus reaches the button. `useVisit` closes it as a page is chosen, as it does the phone's sheet. Its dialogs are inside it, so it stays
+  open behind them; `[data-boards]` marks it for the focus. While it is open and has the current board's row, the button isn't `aria-current`.
 - Strings are in `i18n/messages.boardTree.ts`, read with `tt`, so they are not in the initial load.
+
+## The Boards page (#877)
+
+`pages/boards/BoardsPage.tsx` asks for the tree and the list and loads the rest, `BoardsBrowser.tsx`, a chunk of its own.
+
+| File | What |
+|---|---|
+| `state/useBoardsParams.ts` | `folder` (absent: Shared's top level; `personal`) and `q` in the address; `folderSearch`, the address of a folder |
+| `pages/boards/boardRows.ts` | The rows: `rowsIn` a folder, `rowsFound` by a search, `flatRows` without a tree |
+| `pages/boards/useSearchText.ts` | What is typed: at once on the page, 250 ms after the last key in the address, in place of the entry it was typed on |
+| `pages/boards/BoardsBrowser.tsx` | The page: the bar, the path, the table, its keys and focus, and `TreeActions` |
+
+- **Where a row comes from.** What is where comes from `GET /board-tree`, the date and the name of who saved from `GET /boards`, joined by uid. A board past the list's 1,000 has no date. When the tree is cut, the top
+  level also has the boards of the list that it lacks ("Folder not known").
+- **The search** goes over both reads at once, so the rows follow the keys. The server is asked too (`GET /boards?q=`) only when the list can't know all: it was cut, it failed, or some boards' tags are stale.
+- **A read that fails** leaves what the other has: without the tree the flat list, where nothing can move; without the list the rows with no dates. Each has a line and Retry.
+- **Typing** on the page goes to the field, except in fields, trees, menus and dialogs, with a modifier, and the window's own keys (INT-032).
+- **The focus.** When the row that has it goes (moved, deleted, a folder entered), the one in its place takes it, else the field. A new folder on the page takes it once it has a row.
+- **A copy** (`CopyBoardDialog`) reads the head, sets the title and creates it in the folder: a new board at version 1. Rules and stars belong to the uid, so none go along.
+- **A board that the tree doesn't list** (`boardNode`, `isPlaced`) has its area only: it can move and be copied, but the way to it isn't shown and a move has no Undo.
+- **The header** loads `BoardPlace` as the menu loads the tree (`shell/useQuiet.ts`), so a board's first queries go first; until then the breadcrumb is "Boards /".
 
 ## What a panel sends (ADR-0021)
 

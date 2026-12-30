@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.236-rc · 2026-12-29 |
+| **Version** | 1.237-rc · 2026-12-30 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1122,6 +1122,14 @@ the merge train), nightly (release blocker).
 | `unit:tree-filter` | #877: Any part of a name whatever its case and accents; matches in open folders, a folder that matches, the cut and the count; the keys, the current board, the open state afterwards; the field in Move to… | PR | yes |
 | `unit:tree-drop-targets` | #877: What takes a dragged row and why not; no drag by touch; folders that open for a drag close again; a drag whose row went away | PR | yes |
 | `unit:tree-undo` | #877: A drop shows at once, stays over a read in between, and goes back with the reason; Undo | PR | yes |
+| `unit:boards-page-folders` | #877: The Boards page by area and folder with the way to it; typing anywhere, ↓, ↑ and Enter; the search over both areas and Back to it; a new folder, a move with Undo, a deleted folder, and where the focus goes; who may not write | PR | yes |
+| `unit:boards-page-sources` | #877: 1,001 and 2,001 boards: a folder lists every board the tree has in it, without a date past the list; the search finds one outside each cut and says when it is cut; the tree, the list or both failing, and Retry | PR | yes |
+| `unit:breadcrumb-folders` | #877: A board's folders in the header, those in the middle in a menu; "Boards /" for a board past the tree's cut | PR | yes |
+| `unit:board-copy` | #877: A copy of the saved board in the folder chosen, sent once, refusals by their field; what is said when it leaves a private Personal; Move from the board itself | PR | yes |
+| `unit:board-tree-flyout` | #877: The tree beside the collapsed menu: the filter focused, Escape, Enter, the one current row, a dialog in it | PR | yes |
+| `e2e:boards-page-folders` | #877: A board five folders down by typing, an arrow and Enter; a folder and a search over a reload; Move, Undo and a copy from the board; 390 px: nothing wider, targets of 24 px | PR | yes |
+| `e2e:board-tree-flyout` | #877: By mouse and by keyboard; a menu, a dialog and a drag in it leave it open; a low window | PR | yes |
+| `golden:boards-page` | #877: Both themes: the top level, a folder, Personal, a search, the header's way, the copy dialog, the tree beside the rail; the page and the header at 390 px too | PR | yes |
 | `e2e:board-tree` | #877: Open, reload, open a board by pointer and by keyboard, Back, a middle click; folders made, renamed, deleted; a row's menu and dialog by keyboard | PR | yes |
 | `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; a drop kept and one refused; link and star stay; a second browser sees it; a slow board's first query goes before the tree | PR | yes |
 | `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out in every frame of an unfold; a board in closed folders comes into view from a link, by Back and as Boards opens; a click on a row in view moves nothing | PR | yes |
@@ -2163,6 +2171,7 @@ Meta-testing:
 | 1.234-rc | 2026-12-29 | #422 part D: §7.1 adds `unit:board-spec-field-thresholds`, `unit:steps-in-force`, `unit:field-thresholds`, `unit:field-judges`, `unit:import-field-thresholds`, `e2e:own-thresholds` and `golden:gauge-percent`; `itest:board-spec-old-binary` v44 |
 | 1.235-rc | 2026-12-29 | #422 part E: §7.1 adds `unit:board-spec-colour-by-value`, `unit:colour-by-value`, `e2e:colour-by-value` and `golden:bargauge-by-value`; `itest:board-spec-old-binary` v45 |
 | 1.236-rc | 2026-12-29 | #888 part D5: §7.1 adds `unit:board-spec-text-variable`, `unit:text-variable`, `unit:text-variable-plan` and `unit:import-text-places`; `e2e:board-variables` a text; `itest:board-spec-old-binary` v46 |
+| 1.237-rc | 2026-12-30 | #877 parts 3 and 4: §7.1 adds `unit:boards-page-folders`, `unit:boards-page-sources`, `unit:breadcrumb-folders`, `unit:board-copy`, `unit:board-tree-flyout`, `e2e:boards-page-folders`, `e2e:board-tree-flyout` and `golden:boards-page` |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.231-rc | 2026-12-29 | #423 part B2: §7.1 `unit:import-fields` has the value mappings of a file |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |

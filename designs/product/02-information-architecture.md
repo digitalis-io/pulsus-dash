@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-12-29 |
+| **Version** | 1.24-rc · 2026-12-30 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -287,6 +287,9 @@ this order, the command palette entry once the palette exists, the alert count (
 toggle (IA-019) once they exist, the time range picker and refresh control (IA-020), and the user
 menu; and the page content below the header, with a minimap in Space scenes that have a camera
 extent. No other persistent chrome MAY be shown. Sizes are in [08](08-visual-language.md) VL-017.
+On a board the breadcrumb MUST show the folders the board is in, after Personal if it is there, each a link to that folder on the
+Boards page; those between the first and the last MAY fold into a menu, and on a phone only the last shows. Beside the
+star a button MUST say where the board is and offer to move it or make a copy.
 
 *Acceptance:* At 1440×900 on every page of the milestone, the sidebar is at the left edge, the page
 header spans the content column with the breadcrumb, title and (on a board) star toggle on the left
@@ -379,8 +382,8 @@ effort. Its footer holds Admin, for administrators
 only, the collapse control and, once a data-source health call exists, a data-source status line.
 The current page MUST be marked, a board by its row in the tree, and going to a board MUST open the
 folders around it. Boards and folders MUST be movable by dragging and by a dialog, and findable by any part of their name, in closed folders
-too. The groups below the tree MUST stay in reach however many boards it has. The sidebar MUST collapse to an icon rail, and its state MUST
-persist per user. On a phone it is a sheet that the page header opens (VL-017). Its width MUST be adjustable at its edge by pointer and keyboard, and one control MUST switch between
+too. The groups below the tree MUST stay in reach however many boards it has. The sidebar MUST collapse to an icon rail, from which
+the tree opens beside it, ready to filter, and its state MUST persist per user. On a phone it is a sheet that the page header opens (VL-017). Its width MUST be adjustable at its edge by pointer and keyboard, and one control MUST switch between
 that width and one that shows the names of all listed boards and folders whole, up to 640 px or half of the window. Every sidebar destination MUST also be reachable from the command palette and by
 its `g` chord (`g b` Boards, `g m` PromQL, `g l` LogQL; the full set is in
 [03](03-interaction-model.md) §4.2).
@@ -653,3 +656,4 @@ tenant table, with the acceptance unchanged.
 | 1.21-rc | 2026-12-28 | #877 part 2: IA-021 boards and folders can be dragged and filtered; IA-029 nothing private is shared without a press |
 | 1.22-rc | 2026-12-28 | The sidebar's section Explore is Query, with PromQL and LogQL in place of Metrics and Logs (owner): IA-021, §3.1, and §4 their addresses, the first ones kept as redirects. Code, message ids, API and gate names keep `explore`, and "Explore" in the technical designs is this section |
 | 1.23-rc | 2026-12-29 | #883: IA-021 on a phone the sidebar is a sheet |
+| 1.24-rc | 2026-12-30 | #877 parts 3 and 4: IA-016 the folders in a board's breadcrumb, and the button to move or copy it; IA-021 the tree opens beside the collapsed sidebar |

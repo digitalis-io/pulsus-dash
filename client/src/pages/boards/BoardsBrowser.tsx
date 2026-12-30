@@ -145,7 +145,12 @@ const Row = memo(function Row(p: RowProps) {
               className={cx(pages['rowLink'], styles['placeLink'])}
               title={placeText(node.parent)}
             >
-              {placeText(node.parent)}
+              <AreaGlyph personal={personal} />
+              {/* A long one is cut in the middle: the area and the folder itself say most. */}
+              {node.parent.kind === 'folder' && (
+                <span className={cx(styles['lead'])}>{`${placeText(node.parent.parent)} / `}</span>
+              )}
+              <span className={cx(styles['last'])}>{node.parent.title}</span>
             </Link>
           ) : (
             '—'
@@ -153,9 +158,12 @@ const Row = memo(function Row(p: RowProps) {
         </td>
       )}
       <td className={cx(styles['date'])}>
-        {row.kind === 'board' &&
-          row.ms !== null &&
-          `${formatDate(row.ms, p.timeZone)}, ${formatTime(row.ms, p.timeZone)}`}
+        {row.kind === 'board' && row.ms !== null && (
+          <>
+            {formatDate(row.ms, p.timeZone)}
+            <span className={cx(styles['time'])}>, {formatTime(row.ms, p.timeZone)}</span>
+          </>
+        )}
       </td>
       <td className={cx(styles['by'])}>{row.kind === 'board' && row.by}</td>
       <td className={cx(styles['actions'])}>

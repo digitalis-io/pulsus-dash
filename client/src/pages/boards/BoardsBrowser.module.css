@@ -195,8 +195,7 @@
 }
 
 /* As text, not as a box around one: so a long name ends in "…". */
-.link.link,
-.placeLink.placeLink {
+.link.link {
   display: block;
   line-height: var(--size-target-min);
 }
@@ -206,13 +205,35 @@
 }
 
 .placeLink.placeLink {
+  max-width: 100%;
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
 }
 
+.placeLink > :first-child {
+  margin-right: var(--space-2);
+}
+
 .placeLink:hover {
   color: var(--text);
+}
+
+.lead,
+.last {
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.lead {
+  flex: 0 1 auto;
+  min-width: calc(var(--space-16) + var(--space-2));
+}
+
+.last {
+  flex: 0 1 max-content;
+  min-width: calc(var(--space-16) + var(--space-2));
 }
 
 /* The ring stays inside the cell, which clips. */
@@ -297,6 +318,12 @@
     flex: 1 1 auto;
     min-width: 0;
     padding: 0 var(--space-2);
+  }
+
+  .adders > * > [aria-hidden='true'],
+  .time,
+  .lead {
+    display: none;
   }
 
   .by,

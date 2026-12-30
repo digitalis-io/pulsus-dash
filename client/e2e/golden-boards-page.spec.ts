@@ -16,9 +16,8 @@ interface Scene {
 }
 const ready = (name: string) => async (page: Page) => {
   await page.getByRole('table', { name }).waitFor();
-  await expect(
-    page.getByRole('main').getByRole('cell', { name: 'Ada Admin' }).first(),
-  ).toBeAttached();
+  // The dates are in: on a phone the column of the names is there, but not shown.
+  await expect(page.getByRole('main').getByText('Ada Admin').first()).toBeAttached();
 };
 const found = async (page: Page): Promise<void> => {
   await page.getByRole('searchbox', { name: 'Search boards' }).fill('consumers');
