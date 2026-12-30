@@ -297,7 +297,7 @@ var guideMetrics = map[string]string{
 	"/api/v1/labels":                `["__name__","job","pod"]`,
 	"/api/v1/label/job/values":      `["api","checkout","db"]`,
 	"/api/v1/label/pod/values":      `["api-0","checkout-1"]`,
-	"/api/v1/series":                `[{"job":"api","pod":"api-0","instance":"a"},{"job":"checkout","pod":"checkout-1","instance":"a"},{"job":"checkout","pod":"checkout-2","instance":"a"}]`,
+	"/api/v1/series":                `[{"__name__":"http_requests_total","job":"api","pod":"api-0","instance":"a"},{"job":"checkout","pod":"checkout-1","instance":"a"},{"job":"checkout","pod":"checkout-2","instance":"a"}]`,
 	"/api/v1/metadata":              `{"http_requests_total":[{"type":"counter","help":"Requests served","unit":""}]}`,
 }
 
