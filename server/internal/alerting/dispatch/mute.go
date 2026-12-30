@@ -158,15 +158,16 @@ func (q *quietness) mute(e Episode) *mute {
 // suppressed is whether nobody may be told of the episode: a silence or an inhibition mutes it.
 func (q *quietness) suppressed(e Episode) bool { return q.mute(e) != nil || q.in.of(e) != nil }
 
-// find reads where the members run at w that have no running copy among eps. The sources of the inhibitions, when there are any,
+// find reads where the members run at w that don't run here, in the group (runningAt). The sources of the inhibitions, when there are any,
 // name them already.
-func (q *quietness) find(ctx context.Context, tx *store.OrgTx, eps []Episode, members []Member) error {
+func (q *quietness) find(ctx context.Context, tx *store.OrgTx, here map[[24]byte]Episode, members []Member) error {
 	if !q.routed || q.in != nil {
 		return nil
 	}
 	var keys [][24]byte
 	for _, m := range members {
-		if _, asked := q.other[m.Key]; asked || slices.ContainsFunc(eps, func(e Episode) bool { return e.Key == m.Key && e.activeAt(q.w) }) {
+		_, asked := q.other[m.Key]
+		if _, runs := here[m.Key]; asked || runs {
 			continue
 		}
 		q.other[m.Key] = nil
@@ -202,26 +203,57 @@ func (q *quietness) runs(key [24]byte) (Episode, bool) {
 // inherit gives each copy that opened where the alert's last one ended what that copy has, once: the alert has changed its
 // state, and it is still the one that was muted.
 func inherit(eps []Episode) {
+	type end struct {
+		key [24]byte
+		at  int64
+	}
+	ended := map[end]int{}
 	for i := range eps {
-		e := &eps[i]
-		if e.MutedBy != "" || e.UnmutedAt != nil {
-			continue
+		if e := &eps[i]; e.End != nil && e.End.After(e.Start) && (e.MutedBy != "" || e.UnmutedAt != nil) {
+			ended[end{e.Key, e.End.UnixNano()}] = i
 		}
-		for j := range eps {
-			if p := &eps[j]; j != i && p.Key == e.Key && p.End != nil && p.End.Equal(e.Start) && p.Start.Before(e.Start) {
-				e.MutedBy, e.UnmutedAt = p.MutedBy, p.UnmutedAt
+	}
+	for changed := len(ended) > 0; changed; { // over several changes of the state since the last decision
+		changed = false
+		for i := range eps {
+			e := &eps[i]
+			j, ok := ended[end{e.Key, e.Start.UnixNano()}]
+			if !ok || e.MutedBy != "" || e.UnmutedAt != nil {
+				continue
+			}
+			e.MutedBy, e.UnmutedAt = eps[j].MutedBy, eps[j].UnmutedAt
+			if e.End != nil && e.End.After(e.Start) {
+				ended[end{e.Key, e.End.UnixNano()}] = i
+				changed = true
 			}
 		}
 	}
 }
 
+// runningAt are the episodes that run at w, by alert.
+func runningAt(eps []Episode, w time.Time) map[[24]byte]Episode {
+	out := make(map[[24]byte]Episode, len(eps))
+	for _, e := range eps {
+		if e.activeAt(w) {
+			out[e.Key] = e
+		}
+	}
+	return out
+}
+
+// memberSet are the identities of eps.
+func memberSet(eps []Episode) map[[33]byte]bool {
+	out := make(map[[33]byte]bool, len(eps))
+	for _, e := range eps {
+		out[e.Bytes()] = true
+	}
+	return out
+}
+
 // mark records on the group's copies what mutes them, and writes one silenced decision row for each alert that becomes muted. A told
 // copy that ended and stays carried is marked too, so that a look finds it. A mark stays until the alert is told.
 func (f *flusher) mark(eps []Episode, win RoutedWindow, rules map[uuid.UUID]RuleState, contactPoint uuid.UUID, routePath []string) error {
-	carried := map[[33]byte]bool{}
-	for _, e := range win.Carried {
-		carried[e.Bytes()] = true
-	}
+	carried := memberSet(win.Carried)
 	var rows []store.MutedCopy
 	gk := sha256.Sum256([]byte(f.g.GroupKey))
 	for i := range eps {
@@ -233,7 +265,7 @@ func (f *flusher) mark(eps []Episode, win RoutedWindow, rules map[uuid.UUID]Rule
 		runs := e.activeAt(f.w)
 		if runs {
 			m = f.q.mute(*e)
-		} else if run, ok := f.running(eps, e.Key); ok && carried[e.Bytes()] {
+		} else if run, ok := f.running(e.Key); ok && carried[e.Bytes()] {
 			m = f.q.mute(run)
 		}
 		if m != nil {
@@ -254,11 +286,9 @@ func (f *flusher) mark(eps []Episode, win RoutedWindow, rules map[uuid.UUID]Rule
 }
 
 // running is the alert's episode at w, of the group or of another one.
-func (f *flusher) running(eps []Episode, key [24]byte) (Episode, bool) {
-	for _, e := range eps {
-		if e.Key == key && e.activeAt(f.w) {
-			return e, true
-		}
+func (f *flusher) running(key [24]byte) (Episode, bool) {
+	if e, ok := f.here[key]; ok {
+		return e, true
 	}
 	return f.q.runs(key)
 }
@@ -269,14 +299,7 @@ func (f *flusher) running(eps []Episode, key [24]byte) (Episode, bool) {
 // inhibition, a contact point without an integration.
 func (f *flusher) lookNext(eps []Episode, win RoutedWindow, rules map[uuid.UUID]RuleState, sent bool) error {
 	var told, over []store.MutedCopy
-	carried := map[[33]byte]bool{}
-	for _, e := range win.Carried {
-		carried[e.Bytes()] = true
-	}
-	active := map[[33]byte]bool{}
-	for _, e := range win.Active {
-		active[e.Bytes()] = true
-	}
+	carried, active := memberSet(win.Carried), memberSet(win.Active)
 	var next look
 	for i := range eps {
 		e := &eps[i]
@@ -298,7 +321,7 @@ func (f *flusher) lookNext(eps []Episode, win RoutedWindow, rules map[uuid.UUID]
 		}
 	}
 	for _, e := range win.Carried {
-		if run, ok := f.running(nil, e.Key); ok {
+		if run, ok := f.running(e.Key); ok {
 			if m := f.q.mute(run); m != nil {
 				next.add(m, f.q.t)
 			}

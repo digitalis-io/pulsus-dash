@@ -867,6 +867,37 @@ func TestSilenceJobsArrive(t *testing.T) {
 	})
 }
 
+// TestSilenceDigestArrives: the page waits in a digest when its alert is silenced: the digest tells it, and a later one that it ended.
+func TestSilenceDigestArrives(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPPlain})
+			e.digestMail(t, srv, 100)
+			e.activate(t)
+			pod := e.ruleT(t, e.org, "pod-not-ready", "PodNotReady")
+			d, _ := e.limitDispatcher(t, nil, 0)
+			w := e.leader(t)
+			x := &silEnv{podEnv: &podEnv{henv: e, d: d, w: w, pod: pod, t0: e.clock.Now()}}
+			d.o.TestDBNow = x.dbNow
+			e.route(t, d, w, e.org, podsTree("mail", ""))
+			l := map[string]string{"severity": "SEV4", "series": "A", "app": "shop"}
+			e.emitL(t, e.org, pod, 1, "firing", x.at(0), l)
+			x.pass(t, 0, 1)
+			x.silence(t, "s", podsScope, 10, 1000)
+			e.passTimes(t, d, w, x.t0, 61*time.Second, 102*time.Second)
+			if got := e.digested(t, pod); got != "A" {
+				t.Errorf("the digest tells the pod %q, want that A fires", got)
+			}
+			e.emitL(t, e.org, pod, 1, "resolved", x.at(110), l)
+			e.passTimes(t, d, w, x.t0, 121*time.Second, 222*time.Second, 223*time.Second)
+			if got := e.digested(t, pod); got != "A | -A" && got != "-A | A" {
+				t.Errorf("the digests tell the pod %q, want one that A fires and one that it ended", got)
+			}
+		})
+	}
+}
+
 // TestSilenceNotMeta: the heartbeat, an alert about alerting itself and a test message arrive while everything is silenced.
 func TestSilenceNotMeta(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {

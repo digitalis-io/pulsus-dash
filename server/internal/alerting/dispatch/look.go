@@ -310,7 +310,8 @@ func (d *Dispatcher) lookTx(ctx context.Context, tx *store.OrgTx, org core.OrgID
 	if err != nil {
 		return none(err)
 	}
-	if err := q.find(ctx, tx, eps, members); err != nil {
+	here := runningAt(eps, at)
+	if err := q.find(ctx, tx, here, members); err != nil {
 		return none(err)
 	}
 	free := false
@@ -334,23 +335,19 @@ func (d *Dispatcher) lookTx(ctx context.Context, tx *store.OrgTx, org core.OrgID
 			free = true
 		}
 	}
-	running := false
 	copies := map[[33]byte]Episode{}
 	for _, e := range eps {
 		copies[e.Bytes()] = e
-		if e.activeAt(at) {
-			running = true
-			if e.MutedBy != "" {
-				ask(e, true)
-			}
+		if e.activeAt(at) && e.MutedBy != "" {
+			ask(e, true)
 		}
 	}
 	for _, m := range members {
-		if slices.ContainsFunc(eps, func(e Episode) bool { return e.Key == m.Key && e.activeAt(at) }) {
+		if _, runs := here[m.Key]; runs {
 			continue
 		}
 		// One that the policy moved to another group has no copy here. While others run here, nothing is told of it.
-		if c, ok := copies[m.Bytes()]; (ok && c.MutedBy == "") || (!ok && running) {
+		if c, ok := copies[m.Bytes()]; (ok && c.MutedBy == "") || (!ok && len(here) > 0) {
 			continue
 		}
 		if run, ok := q.runs(m.Key); ok {

@@ -383,7 +383,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	f.marksOf(eps)
 	window := func(last Last) (RoutedWindow, error) {
 		if len(f.q.active) > 0 { // else nothing is muted, wherever it runs
-			if err := f.q.find(ctx, tx, eps, latestMembers(last)); err != nil {
+			if err := f.q.find(ctx, tx, f.here, latestMembers(last)); err != nil {
 				return RoutedWindow{}, err
 			}
 		}

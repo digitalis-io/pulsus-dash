@@ -50,7 +50,7 @@ func TestUnmutedDecision(t *testing.T) {
 	}
 }
 
-// TestInterimDecidesAsBefore: with no mute the interim route's window and decision by the routed functions are those of WindowAt and
+// TestInterimDecidesAsBefore: with no mute the interim route's window, with the alerts' ends, and its decision are those of WindowAt and
 // Decide, on random episodes and rows.
 func TestInterimDecidesAsBefore(t *testing.T) {
 	states := []string{"firing", "nodata", "error"}
@@ -74,6 +74,9 @@ func TestInterimDecidesAsBefore(t *testing.T) {
 				if last.Found && r.IntN(2) == 0 {
 					last.Firing = append(last.Firing, e.Member)
 				}
+				if r.IntN(10) == 0 {
+					eps = eps[:len(eps)-1] // gone
+				}
 				if end == nil {
 					break
 				}
@@ -87,12 +90,11 @@ func TestInterimDecidesAsBefore(t *testing.T) {
 		sr := r.IntN(2) == 0
 		tm := Timing{RepeatInterval: time.Duration(r.IntN(200)) * time.Second}
 		old := WindowAt(eps, last, w)
-		win := WindowRouted(eps, last, w, map[uuid.UUID]RuleState{ruleR: {Revision: 4, Notify: true}}, 4, nil, nil)
-		if !reflect.DeepEqual(membersOf(old.Active), membersOf(win.Active)) || len(win.Held)+len(win.Carried)+len(win.Unmuted) != 0 || win.Fresh {
+		win := interimWindow(eps, last, w, RuleState{Revision: 4, Notify: true}, 4, &quietness{})
+		if !reflect.DeepEqual(old.Active, win.Active) || len(win.Held)+len(win.Carried)+len(win.Unmuted) != 0 || win.Fresh {
 			t.Fatalf("seed %d: active %v, was %v", seed, win.Active, old.Active)
 		}
-		// A member that starts after W can't be in a row.
-		if !reflect.DeepEqual(membersOf(old.Resolved), membersOf(win.Resolved)) {
+		if !reflect.DeepEqual(old.Resolved, win.Resolved) {
 			t.Fatalf("seed %d: resolved %v, was %v", seed, win.Resolved, old.Resolved)
 		}
 		if a, b := DecideRouted(last, win, w, tm.RepeatInterval, sr), Decide(last, old, w, tm, sr); a != b {
@@ -109,5 +111,28 @@ func TestLookTime(t *testing.T) {
 		if got := lookTime(at(c.end), at(c.now)); !got.Equal(at(c.want)) {
 			t.Errorf("a mute until %d, asked at %d: look at %v, want %v", c.end, c.now, got, at(c.want))
 		}
+	}
+}
+
+// TestInherit: a copy that opened where the alert's last one ended takes over what that has, over several changes, once.
+func TestInherit(t *testing.T) {
+	a, b := key(ruleR, 1), key(ruleR, 2)
+	told := at(5)
+	first := ep(a, "firing", 0, tp(10), 1)
+	first.MutedBy, first.UnmutedAt = "silence:x", &told
+	again := ep(a, "firing", 30, nil, 4)
+	cleared := ep(b, "nodata", 10, nil, 5)
+	cleared.UnmutedAt = &told
+	other := ep(b, "firing", 0, tp(10), 5)
+	other.MutedBy = "silence:x"
+	eps := []Episode{ep(a, "error", 20, tp(25), 3), first, ep(a, "nodata", 10, tp(20), 2), again, other, cleared}
+	inherit(eps)
+	for i, want := range []string{"silence:x", "silence:x", "silence:x", "", "silence:x", ""} {
+		if eps[i].MutedBy != want {
+			t.Errorf("episode %d is marked %q, want %q", i, eps[i].MutedBy, want)
+		}
+	}
+	if eps[0].UnmutedAt == nil || !eps[0].UnmutedAt.Equal(told) {
+		t.Errorf("told after a mute at %v, want %v", eps[0].UnmutedAt, told)
 	}
 }

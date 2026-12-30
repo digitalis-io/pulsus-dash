@@ -313,15 +313,7 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		legacyRev = *g.NotifyRevision
 	}
 	window := func(last Last) RoutedWindow {
-		all := eps
-		for _, m := range latestMembers(last) {
-			// A told episode that is gone (it never is while its identity is retained) ends at W.
-			if !slices.ContainsFunc(eps, func(e Episode) bool { return e.Bytes() == m.Bytes() }) {
-				end := wd
-				all = append(slices.Clone(all), Episode{Member: m, Labels: map[string]string{}, End: &end})
-			}
-		}
-		return WindowRouted(all, last, wd, states, legacyRev, f.q.suppressed, f.q.runs)
+		return interimWindow(eps, last, wd, states[g.Rule], legacyRev, f.q)
 	}
 
 	// Retire the recorded receiver's lineage when the route, the rule's notify revision or the
@@ -432,6 +424,35 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	return f.cleanup(eps, open, latest, len(win.Carried) > 0, enabled)
 }
 
+// interimWindow is the window of the interim route's group at w: WindowRouted with the group's one rule, whose revision its rows name
+// apart (rev). A told episode that is gone (it never is while its identity is retained) ends at w. Unless its alert was
+// muted, an ended one keeps its own end, whatever the alert did after it.
+func interimWindow(eps []Episode, last Last, w time.Time, rule RuleState, rev int64, q *quietness) RoutedWindow {
+	all := slices.Clone(eps)
+	copies := make(map[[33]byte]*Episode, len(eps))
+	for i := range eps {
+		copies[eps[i].Bytes()] = &eps[i]
+	}
+	rules := map[uuid.UUID]RuleState{}
+	for _, e := range eps {
+		rules[ruleOf(e.Key)] = rule
+	}
+	for _, m := range latestMembers(last) {
+		rules[ruleOf(m.Key)] = rule
+		if copies[m.Bytes()] == nil {
+			end := w
+			all = append(all, Episode{Member: m, Labels: map[string]string{}, End: &end})
+		}
+	}
+	win := WindowRouted(all, last, w, rules, rev, q.suppressed, q.runs)
+	for i := range win.Resolved {
+		if e := copies[win.Resolved[i].Bytes()]; e != nil && e.MutedBy == "" {
+			win.Resolved[i].End = e.End
+		}
+	}
+	return win
+}
+
 // carriedRefs name the alerts told before and still firing, but muted: the worker lists them if the message that told
 // them was passed before its delivery (#772).
 func carriedRefs(carried []Episode) []notify.AlertRef {
@@ -493,12 +514,15 @@ type flusher struct {
 	owner bool
 	lin   *uuid.UUID
 	// q is who may not be told at the deadline (ADR-0098); marks are the copies' marks as they are stored.
+	// here are the group's episodes that run at W, by alert.
 	q     *quietness
 	marks map[[33]byte]Episode
+	here  map[[24]byte]Episode
 }
 
 // marksOf keeps the stored marks of the copies and lets those that took over from an earlier one inherit its marks.
 func (f *flusher) marksOf(eps []Episode) {
+	f.here = runningAt(eps, f.w)
 	f.marks = make(map[[33]byte]Episode, len(eps))
 	for _, e := range eps {
 		f.marks[e.Bytes()] = e
