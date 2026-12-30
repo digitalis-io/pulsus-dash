@@ -479,7 +479,7 @@ describe('unit:prom-edit functions', () => {
 
     const divide = (m: string, j?: Join, more = {}) => add('divide_by', { metric: m, ...more }, j);
     const all = { on: ['p', 'q', 'y'], many: 'none' } as const;
-    expect(press('k', [divide('k')]).text).toBe('k / k');
+    expect(press('k', [divide('k')]).text).toBe('! sameSides');
     expect(press('k', [divide('g', join({ ...all, metric: 'g' }))]).text).toBe(
       'k / on (p, q, y) g',
     );
@@ -608,4 +608,160 @@ describe('unit:prom-edit the three long queries', () => {
   ])('%s %j', (before, edits, after) => {
     expect(go(before, edits).text).toBe(after);
   });
+});
+
+describe('unit:prom-edit what a query means stays', () => {
+  const own: Record<string, MadeMetric> = {
+    ...M,
+    one_total: { type: 'counter', series: 4, labels: { x: ['1'], y: ['u'] } },
+    x_total: { type: 'counter', series: 4, labels: { y: ['u'] } },
+  };
+  const go = presser(own);
+  const list = (name: string, cases: readonly Row[]) => {
+    it.each(cases)(`${name}: %s %j`, (before, edits, after) => {
+      expect(go(before, edits).text).toBe(after);
+    });
+  };
+  const drop = (step: number): PromEdit => ({ do: 'drop', step });
+  const set = (step: number, arg: Extract<PromEdit, { do: 'set' }>['arg']): PromEdit => ({
+    do: 'set',
+    step,
+    arg,
+  });
+  list('an aggregation goes round the whole', [
+    ['time() - g', [add('max')], 'max(time() - g)'],
+    ['1 - g', [add('max')], 'max(1 - g)'],
+    ['1 - g', [add('sum')], 'sum(1 - g)'],
+    ['g > 1', [add('count')], 'count(g > 1)'],
+    ['time() - a_total', [add('sum')], 'sum(time() - a_total)'],
+    ['topk(10, g)', [add('sum')], 'sum(topk(10, g))'],
+    ['topk(10, g)', [add('max_over_time')], 'max_over_time(topk(10, g)[1h:])'],
+    ['1 - sum(g)', [add('max')], '1 - max(g)'],
+    ['time() - a_total', [by('y')], 'time() - avg by (y) (a_total)'],
+    ['', [add('time_since'), add('max'), metric('a_total')], 'max(time() - a_total)'],
+  ]);
+  const S = 'rate(a_total[5m]) / scalar(sum(b_total))';
+  list('a number made of series is a side', [
+    [S, [is('x', '1')], 'rate(a_total{x="1"}[5m]) / scalar(sum(b_total))'],
+    [S, [is('x', 'a')], 'rate(a_total{x="a"}[5m]) / scalar(sum(b_total{x="a"}))'],
+    [S, [is('x', '1', 1)], '! wouldEmpty'],
+    ['sum(g) / scalar(sum(one_total))', [not('x', '1')], '! wouldEmpty'],
+    [
+      'clamp_max(a_total, scalar(sum(b_total)))',
+      [is('x', '1')],
+      'clamp_max(a_total{x="1"}, scalar(sum(b_total)))',
+    ],
+    [S, [by('y')], 'sum by (y) (rate(a_total[5m])) / scalar(sum(b_total))'],
+  ]);
+  it('says where the value isn’t', () => {
+    expect(go(S, [is('x', '1')]).said).toEqual(['valueOnlyIn x a_total']);
+    expect(go('sum(a_total) / sum(d_total)', [not('x', '1')]).said).toEqual([
+      'valueOnlyIn x a_total',
+    ]);
+  });
+  list('Not leaves something on both sides', [
+    ['sum(one_total) / sum(b_total)', [not('x', '1')], '! wouldEmpty'],
+    ['sum(one_total) / sum(b_total)', [not('x', '1', 0)], '! wouldEmpty'],
+    ['one_total or b_total', [not('x', '1')], 'one_total{x!="1"} or b_total{x!="1"}'],
+    ['a_total / b_total', [not('x', 'a')], '! wouldEmpty'],
+    ['a_total / b_total', [not('x', 'a', 0)], '! wouldEmpty'],
+  ]);
+  const share = 'sum(rate(a_total{x="1"}[5m])) / sum(rate(a_total[5m]))';
+  list('sides with other filters on the label are asked for one by one', [
+    [share, [is('x', '1')], '! oneSide'],
+    [share, [is('x', 'a')], '! oneSide'],
+    [share, [is('x', 'a', 0)], share.replace('="1"', '=~"1|a"')],
+    [share, [is('x', '1', 0)], '! sameSides'],
+    [share, [{ do: 'clearLabel', label: 'x' }], '! sameSides'],
+    [share, [is('y', 'u')], 'sum(rate(a_total{x="1",y="u"}[5m])) / sum(rate(a_total{y="u"}[5m]))'],
+    ['a_total unless a_total{x="a"}', [is('x', 'a')], '! oneSide'],
+  ]);
+  list('labels that pair stay on both sides', [
+    [
+      'sum by (z, y) (a_total) / on (z) group_left () sum by (z) (b_total)',
+      [off('z')],
+      '! unpaired',
+    ],
+    [
+      'sum by (z, y) (a_total) / on (z) group_left () sum by (z) (b_total)',
+      [off('y')],
+      'sum by (z) (a_total) / on (z) group_left () sum by (z) (b_total)',
+    ],
+    ['sum by (p, q) (a_total) * on (p, q) group_left (n) b_info', [off('p')], '! unpaired'],
+    ['sum by (y) (a_total) / on (y) b_total', [off('y')], '! unpaired'],
+    ['sum by (y) (a_total) / sum by (y) (b_total)', [set(0, { labels: ['z'] })], '! unpaired'],
+    ['sum by (y) (a_total) / sum by (y) (b_total)', [drop(1)], '! unpaired'],
+    ['sum by (y) (a_total) / sum by (y) (b_total)', [off('y')], 'sum(a_total) / sum(b_total)'],
+    [J, [set(1, { labels: ['p', 'q'] })], '! unpaired'],
+  ]);
+  list('a shift that compares stays', [
+    ['g - g offset 1d', [add('offset')], '! hand'],
+    ['g / g offset 1d', [add('offset')], '! hand'],
+    ['g - g @ end()', [add('at')], '! hand'],
+    ['g offset 1d - k offset 1d', [add('offset', { window: '7d' })], 'g offset 7d - k offset 7d'],
+    ['max_over_time(sum(g)[1h:] offset 1d)', [add('offset')], '! hand'],
+    ['max_over_time(sum(g)[1h:] offset 1d)', [add('change')], '! hand'],
+    ['g - g offset 1d', [drop(0)], '! sameSides'],
+    ['g - g offset 1d', [set(0, { window: '7d' })], 'g - g offset 7d'],
+    ['rate(a_total[5m]) / rate(a_total[1h])', [add('increase')], '! hand'],
+    [
+      'rate(a_total[5m]) / rate(a_total[1h])',
+      [add('irate')],
+      'irate(a_total[5m]) / irate(a_total[1h])',
+    ],
+    ['rate(a_total[5m]) / rate(a_total[1h])', [set(0, { window: '1h' })], '! sameSides'],
+  ]);
+  const AVG = 'sum(rate(h_sum[5m])) / sum(rate(h_count[5m]))';
+  list('only a histogram’s own forms are read another way', [
+    [
+      AVG,
+      [add('histogram_quantile')],
+      'histogram_quantile(0.95, sum by (le) (rate(h_bucket[5m])))',
+    ],
+    ['sum(rate(h_bucket{le="1"}[5m])) / sum(rate(h_count[5m]))', [add('histogram_average')], AVG],
+    [
+      'sum(rate(h_count{x="a"}[5m])) / sum(rate(h_count[5m]))',
+      [add('histogram_quantile')],
+      '! hand',
+    ],
+    [
+      'sum(rate(h_sum[5m])) / sum(rate(h_count[5m] offset 1d))',
+      [add('histogram_quantile')],
+      '! hand',
+    ],
+    ['sum(rate(h_sum[5m])) / sum(rate(h_count[1h]))', [add('histogram_quantile')], '! hand'],
+    ['sum(rate(h_count[5m])) / sum(rate(h_sum[5m]))', [add('histogram_quantile')], '! hand'],
+    [`avg by (y) (${HQ.replace('(le)', '(le, y)')})`, [add('histogram_average')], '! hand'],
+    ['max by (y) (rate(h_count[5m]))', [add('histogram_average')], '! hand'],
+    [
+      'histogram_quantile(0.9, sum by (le) (increase(h_bucket[1h])))',
+      [add('histogram_average')],
+      'sum(increase(h_sum[1h])) / sum(increase(h_count[1h]))',
+    ],
+    [`topk(3, ${HQ})`, [add('histogram_rate')], 'topk(3, sum(rate(h_count[w])))'],
+    [AVG, [metric('a_total')], '! oneSide'],
+    [AVG, [metric('g')], '! oneSide'],
+    ['sum(rate(a_total{x="a"}[5m])) / sum(rate(a_total[5m]))', [metric('x_total')], '! sameSides'],
+    [
+      'sum(rate(a_total{x="a"}[5m])) / sum(rate(a_total[5m]))',
+      [metric('b_total')],
+      'sum(rate(b_total{x="a"}[5m])) / sum(rate(b_total[5m]))',
+    ],
+  ]);
+  list('others', [
+    ['g{y="u"}', [add('share_of', { metric: 'g' })], '! sameSides'],
+    ['g{y="u"}', [add('share_of', { metric: 'g', addUp: true })], 'sum(g{y="u"}) / sum(g) * 100'],
+    [
+      'g',
+      [add('unless', { metric: 'g', filters: [{ label: 'y', values: ['u'], not: false }] })],
+      'g unless g{y="u"}',
+    ],
+    ['label_replace(u, "x", "$1", "y", "(.*)")', [is('x', 'a')], '! hand'],
+    ['label_replace(u, "x", "$1", "y", "(.*)")', [is('x', 'a', 0)], '! hand'],
+    [
+      'label_replace(u, "to", "$1", "y", "(.*)")',
+      [is('x', 'a')],
+      'label_replace(u{x="a"}, "to", "$1", "y", "(.*)")',
+    ],
+  ]);
 });

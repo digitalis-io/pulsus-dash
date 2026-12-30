@@ -14,10 +14,12 @@ export const METRICS: Readonly<Record<string, MadeMetric>> = {
   b_total: { type: 'counter', series: 24, labels: L },
   g: { type: 'gauge', series: 24, labels: L },
   k: { type: 'gauge', series: 100, labels: L },
+  // It has one value of x only.
+  one_total: { type: 'counter', series: 8, labels: { ...L, x: ['a'] } },
   h: { type: 'histogram', series: 96, labels: L },
   b_info: { type: 'gauge', series: 4, labels: { p: ['1', '2'], q: ['1', '2'], n: ['n1', 'n2'] } },
 };
-const NAMES = ['a_total', 'b_total', 'g', 'k', 'h_bucket'];
+const NAMES = ['a_total', 'b_total', 'g', 'k', 'h_bucket', 'one_total'];
 const LABELS = Object.keys(L) as (keyof typeof L)[];
 
 /** `clean`: single spaces and no comments. */
@@ -90,6 +92,53 @@ export function anyQuery(r: Random, clean = false): string {
   return gap() + query(Math.floor(r() * 4)) + (clean || r() < 0.9 ? '' : ' # end');
 }
 
+/**
+ * A formula that means something as it stands, of the kinds whose sides an edit can easily make the same, unpaired or
+ * empty: shares, changes, ages, averages, joins.
+ */
+export function anyFormula(r: Random): string {
+  const counter = () => pick(r, ['a_total', 'b_total', 'one_total']);
+  const gauge = () => pick(r, ['g', 'k']);
+  const filter = () => pick(r, ['', '', '{x="a"}', '{x=~"a|b"}', '{y!="u"}', '{p="1"}']);
+  const window = () => pick(r, ['5m', '10m', '$__rate_interval']);
+  const by = pick(r, ['', '', ' by (p) ', ' by (p, y) ', ' by (x) ']);
+  const word = pick(r, ['sum', 'sum', 'avg', 'max']);
+  const [m, n, w] = [counter(), counter(), window()];
+  const [f, e] = [filter(), filter()];
+  const query = pick<() => string>(r, [
+    () => `${word}${by}(rate(${m}${f}[${w}])) / ${word}${by}(rate(${n}${e}[${w}]))`,
+    () => `sum${by}(rate(${m}${f}[${w}])) / sum${by}(rate(${m}[${w}]))`,
+    () => `rate(${m}${f}[${w}]) / rate(${n}${f}[${w}])`,
+    () => `rate(${m}[5m]) / rate(${m}[10m])`,
+    () => `rate(${m}${f}[${w}]) / scalar(sum(rate(${n}${e}[${w}])))`,
+    () => `${gauge()}${f} / scalar(max(${gauge()}${e}))`,
+    () => `clamp_max(${gauge()}, scalar(avg(${gauge()}${e})))`,
+    () => `g${f} - g${f} offset 5m`,
+    () => `${word}${by}(k) / ${word}${by}(k offset 10m)`,
+    () => `time() - ${gauge()}${f}`,
+    () => `time() - ${m}${f}`,
+    () => `1 - ${gauge()}${f}`,
+    () => `1 - ${word}${by}(rate(${m}${f}[${w}])) / ${word}${by}(rate(${n}[${w}]))`,
+    () => `${gauge()}${f} * 2`,
+    () => `sum${by}(rate(h_sum${f}[${w}])) / sum${by}(rate(h_count${f}[${w}]))`,
+    () => `sum${by}(rate(h_count${f}[${w}])) / sum${by}(rate(h_count[${w}]))`,
+    () => `sum${by}(rate(h_sum[${w}])) / sum${by}(rate(h_count[${w}] offset 5m))`,
+    () => `sum${by}(rate(h_bucket{le="1"}[${w}])) / sum${by}(rate(h_count[${w}]))`,
+    () => `avg by (y) (histogram_quantile(0.9, sum by (le, y, p) (rate(h_bucket${f}[${w}]))))`,
+    () => `histogram_quantile(0.9, sum by (le, p) (rate(h_bucket${f}[${w}])))`,
+    () =>
+      `sum by (p, y) (rate(${m}${f}[${w}])) / on (p) group_left () sum by (p) (rate(${n}[${w}]))`,
+    () => `sum by (y) (rate(${m}${f}[${w}])) / on () group_left () sum(rate(${n}[${w}]))`,
+    () => `rate(${m}${f}[${w}]) * on (p, q) group_left (n) max by (p, q, n) (b_info)`,
+    () =>
+      `sum by (p, q) (rate(${m}${f}[${w}])) * on (p, q) group_left (n) max by (p, q, n) (b_info)`,
+    () => `label_replace(${gauge()}${f}, "x", "$1", "p", "(.*)")`,
+    () => `max_over_time(sum${by}(k${f})[10m:] offset 5m)`,
+    () => `k${f} unless k{x="b"}`,
+  ])();
+  return pick(r, [query, query, query, `(${query}) * 100`, `topk(3, ${query})`, `abs(${query})`]);
+}
+
 /** Any text at all, often a query with something wrong. */
 export function anyText(r: Random): string {
   const pieces = [
@@ -131,6 +180,46 @@ export function anyText(r: Random): string {
     q = q.slice(0, at) + (r() < 0.5 ? pick(r, pieces) : '') + q.slice(at + Math.floor(r() * 4));
   }
   return q;
+}
+
+/** A press as the lists offer it on a formula. */
+export function anyPress(r: Random, selectors: number, steps: number): PromEdit {
+  const label = pick(r, LABELS);
+  const value = pick(r, L[label]);
+  const at = r() < 0.3 ? { at: Math.floor(r() * selectors) } : {};
+  const step = Math.floor(r() * steps);
+  const fn = pick(
+    r,
+    FN_IDS.filter((f) => !/^(?:label_|absent|sgn|count_values)/.test(f)),
+  );
+  return pick<() => PromEdit>(r, [
+    () => ({ do: 'value', label, value, not: false, ...at }),
+    () => ({ do: 'value', label, value, not: true, ...at }),
+    () => ({ do: 'clearLabel', label }),
+    () => ({ do: 'group', label, on: true }),
+    () => ({ do: 'group', label, on: false }),
+    () => ({ do: 'group', label, on: true, oneForAll: true, ...at }),
+    () => ({ do: 'metric', name: pick(r, ['a_total', 'b_total', 'g', 'h']), ...at }),
+    () => ({ do: 'add', fn: pick(r, ['max', 'min', 'sum', 'avg', 'count', 'stddev']) }),
+    () => ({ do: 'add', fn: pick(r, ['offset', 'at', 'change', 'increase', 'irate']) }),
+    () => ({
+      do: 'add',
+      fn: pick(r, ['histogram_quantile', 'histogram_average', 'histogram_rate']),
+    }),
+    () => ({ do: 'add', fn }),
+    () => ({
+      do: 'add',
+      fn: pick(r, ['share_of', 'divide_by', 'minus_metric']),
+      arg: { metric: pick(r, ['a_total', 'g']) },
+    }),
+    () => ({ do: 'drop', step }),
+    () => ({ do: 'move', step, by: r() < 0.5 ? 1 : -1 }),
+    () => ({
+      do: 'set',
+      step,
+      arg: pick(r, [{ window: '5m' }, { window: '10m' }, { labels: ['y'] }]),
+    }),
+  ])();
 }
 
 /** Any press on a query with so many selectors and steps. */
