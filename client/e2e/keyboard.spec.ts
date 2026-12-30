@@ -304,6 +304,10 @@ async function shellLoops(s: Script): Promise<void> {
       .getByRole('navigation', { name: 'Breadcrumb' })
       .getByRole('link', { name: 'Boards' });
     await crumb.waitFor();
+    await page.getByRole('button', { name: 'Move or copy this board' }).waitFor();
+    await s.on('button "Move or copy this board"');
+    await expect(page.getByRole('menu', { name: 'Move or copy this board' })).toBeVisible();
+    await press('Escape');
     await s.focus('link "Boards" #2');
     await expect(crumb).toBeFocused();
     await press('Enter');
@@ -318,6 +322,15 @@ async function shellLoops(s: Script): Promise<void> {
     const toggle = page.getByRole('button', { name: 'Expand sidebar' });
     await expect(toggle).toBeFocused();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // The boards beside the rail (#877): Escape clears the filter, then closes them.
+    const beside = page.getByRole('dialog', { name: 'Boards', exact: true });
+    await s.on('button "Boards"', 'Enter', { back: true });
+    await expect(beside.getByRole('searchbox', { name: 'Filter boards' })).toBeFocused();
+    await type('over');
+    await press('Escape');
+    await press('Escape');
+    await expect(beside).toHaveCount(0);
+    await s.focus('button "Expand sidebar"');
     await press('Enter');
     await expect.poll(navWidth).toBe(212);
     const again = page.getByRole('button', { name: 'Collapse sidebar' });

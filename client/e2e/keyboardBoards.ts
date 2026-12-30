@@ -177,6 +177,7 @@ export function boardSteps(s: Script) {
           await expect(del).toBeHidden();
         }
         for (const title of await rowTitles()) {
+          await s.menuItem(`button "Actions for ${title}"`, 'Open in new tab');
           await s.menuItem(`button "Actions for ${title}"`, 'Delete…');
           await s.on('button "Delete"');
           await expect.poll(rowTitles).not.toContain(title);
@@ -187,6 +188,22 @@ export function boardSteps(s: Script) {
         await expect(nb).toBeVisible();
         await s.on('button "Cancel"');
         await expect(nb).toBeHidden();
+
+        // Move and Make a copy (#877), each from the boards as they were.
+        for (const title of ['Service overview', 'Checkout latency', EDGE]) {
+          await s.goto('/t/demo/boards');
+          await s.menuItem(`button "Actions for ${title}"`, 'Move to…');
+          await s.on('tree "Move to"', 'End');
+          await s.on('button "Move"');
+          await expect.poll(rowTitles).not.toContain(title);
+          await s.goto('/t/demo/boards');
+          await s.menuItem(`button "Actions for ${title}"`, 'Make a copy…');
+          await s.on('button "Make a copy"');
+          await expect(
+            page.getByRole('heading', { level: 1, name: `${title} (copy)` }),
+          ).toBeVisible();
+          await s.on(`link "${title} (copy)"`);
+        }
 
         await s.drain('list', () => s.goto('/t/demo/boards'));
         await s.drain('New board', async () => {
