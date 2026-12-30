@@ -218,7 +218,7 @@ func (s Schedule) occurrences(now time.Time) ([]Window, error) {
 		if *s.Minutes < 1 {
 			return nil, refuse(CodeSchema, "/minutes")
 		}
-		if *s.Minutes > int64(MaxMute/time.Minute) {
+		if *s.Minutes > MaxMinutes {
 			return nil, refuse(CodeTooLong, "/minutes")
 		}
 		return []Window{{Start: now, End: now.Add(time.Duration(*s.Minutes) * time.Minute)}}, nil

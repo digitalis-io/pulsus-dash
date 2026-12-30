@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
 )
 
 func at(s string) time.Time {
@@ -190,7 +191,7 @@ func TestWindowsMergeAndLimits(t *testing.T) {
 	}
 }
 
-// 30 days without a break are the most, on the finished windows.
+// 30 days without a break are the most, on the finished windows. The limit has two hours more, so that 30 days of the calendar fit whatever the clocks do.
 func TestWindowsLongest(t *testing.T) {
 	now := at("2027-01-01 00:00")
 	minute := int64(1)
@@ -203,7 +204,8 @@ func TestWindowsLongest(t *testing.T) {
 		want string
 	}{
 		{"one-off of 30 days", once("2027-02-01 00:00", "2027-03-03 00:00"), "<nil>"},
-		{"and a minute", once("2027-02-01 00:00", "2027-03-03 00:01"), CodeTooLong},
+		{"and two hours", once("2027-02-01 00:00", "2027-03-03 02:00"), "<nil>"},
+		{"and a minute", once("2027-02-01 00:00", "2027-03-03 02:01"), CodeTooLong},
 		{"30 days in minutes", Schedule{Minutes: &month}, "<nil>"},
 		{"and a minute more", Schedule{Minutes: &over}, CodeTooLong},
 		{"no end to speak of", Schedule{Until: &huge}, CodeTooLong},
@@ -214,7 +216,8 @@ func TestWindowsLongest(t *testing.T) {
 		{"gaps of 14 minutes", repeat(t, "UTC", "2027-02-01", "2027-03-31", "00:14", "24:00", ""), CodeTooLong},
 		{"gaps of 15 minutes", repeat(t, "UTC", "2027-02-01", "2027-12-31", "00:15", "24:00", ""), "<nil>"},
 		{"weeks that touch", repeat(t, "UTC", "2027-02-01", "2027-03-31", "00:00", "24:00", `, "endDay": 6, "unit": "week", "every": 1, "weekdays": ["mon"]`), CodeTooLong},
-		{"30 days and the hour of a clock change", repeat(t, "Europe/London", "2027-10-10", "2027-11-08", "00:00", "24:00", ""), CodeTooLong},
+		{"30 days and the hour of a clock change", repeat(t, "Europe/London", "2027-10-10", "2027-11-08", "00:00", "24:00", ""), "<nil>"},
+		{"31 days in spring", repeat(t, "Europe/London", "2027-03-10", "2027-04-09", "00:00", "24:00", ""), CodeTooLong},
 	} {
 		if _, err := Windows(c.s, now); code(err) != c.want {
 			t.Errorf("%s: %v, want %s", c.what, err, c.want)
@@ -222,7 +225,7 @@ func TestWindowsLongest(t *testing.T) {
 	}
 	// What is already over counts for the rest of an unbroken mute.
 	month30 := []Window{{Start: at("2027-01-01 00:00"), End: at("2027-01-31 00:00")}}
-	if _, err := Change(month30, once("2027-01-31 00:10", "2027-01-31 01:00"), at("2027-01-31 00:05")); code(err) != CodeTooLong {
+	if _, err := Change(month30, once("2027-01-31 00:10", "2027-01-31 03:00"), at("2027-01-31 00:05")); code(err) != CodeTooLong {
 		t.Errorf("on after 30 days: %v, want %s", err, CodeTooLong)
 	}
 	ws, err := Change(month30, once("2027-01-31 00:15", "2027-01-31 01:00"), at("2027-01-31 00:05"))
@@ -238,7 +241,7 @@ func TestWindowsLongest(t *testing.T) {
 	for _, c := range []struct {
 		n    int64
 		want string
-	}{{1, CodeTooLong}, {huge, CodeTooLong}, {0, CodeSchema}, {-5, CodeSchema}} {
+	}{{120, "<nil>"}, {121, CodeTooLong}, {huge, CodeTooLong}, {0, CodeSchema}, {-5, CodeSchema}} {
 		if _, err := Extend(s, ws, c.n, at("2027-01-10 00:00")); code(err) != c.want {
 			t.Errorf("extend by %d: %v, want %s", c.n, err, c.want)
 		}
@@ -248,6 +251,33 @@ func TestWindowsLongest(t *testing.T) {
 	}
 	if _, err := Extend(repeat(t, "UTC", "2027-01-02", "2027-01-03", "10:00", "11:00", ""), ws, 5, at("2027-01-10 00:00")); code(err) != CodeRepeats {
 		t.Errorf("extend a repeating one: %v", err)
+	}
+}
+
+// 30 days of the calendar, noon to noon, fit over every clock change, and 31 never do; also over one of half an hour and one of two hours.
+func TestWindowsCalendarDays(t *testing.T) {
+	for _, zone := range []string{"America/New_York", "Australia/Lord_Howe", "Antarctica/Troll"} {
+		loc, err := gotmpl.Zone(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lengths := map[time.Duration]bool{}
+		for d := range 365 {
+			from := time.Date(2026, 1, 1+d, 12, 0, 0, 0, loc)
+			for days, want := range map[int]string{30: "<nil>", 31: CodeTooLong} {
+				until := from.AddDate(0, 0, days)
+				if days == 30 {
+					lengths[until.Sub(from)] = true
+				}
+				f, u := from.UnixMilli(), until.UnixMilli()
+				if _, err := Windows(Schedule{From: &f, Until: &u}, from.Add(-time.Hour)); code(err) != want {
+					t.Errorf("%d days from %v: %v, want %s", days, from, err, want)
+				}
+			}
+		}
+		if len(lengths) != 3 {
+			t.Errorf("%s: 30 days last %v; both changes should be among them", zone, lengths)
+		}
 	}
 }
 

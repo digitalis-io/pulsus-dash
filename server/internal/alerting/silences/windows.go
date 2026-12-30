@@ -10,9 +10,12 @@ import (
 
 // The limits of the windows.
 const (
-	MaxMute      = 30 * 24 * time.Hour // without a break
-	MaxAheadDays = 366                 // of a start, and of a repeat's last day
-	MaxWindows   = 400                 // in progress and ahead
+	// MaxMute is the longest time without a break: 30 days, and two hours, the most that a clock change adds to 30 days of
+	// the calendar. So those always fit, and 31 never do.
+	MaxMute      = 30*24*time.Hour + 2*time.Hour
+	MaxMinutes   = 30 * 24 * 60 // of a schedule or an extension given in minutes
+	MaxAheadDays = 366          // of a start, and of a repeat's last day
+	MaxWindows   = 400          // in progress and ahead
 	// JoinGap: a shorter time between two windows is no break, and they are one.
 	JoinGap = 15 * time.Minute
 )
@@ -157,7 +160,7 @@ func Extend(s Schedule, ws []Window, minutes int64, now time.Time) ([]Window, er
 	if minutes < 1 {
 		return nil, refuse(CodeSchema, "/minutes")
 	}
-	if minutes > int64(MaxMute/time.Minute) {
+	if minutes > MaxMinutes {
 		return nil, refuse(CodeTooLong, "/minutes")
 	}
 	var kept, ahead []Window

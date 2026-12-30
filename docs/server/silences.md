@@ -73,7 +73,7 @@ update of the server.
 
 | Limit | Code |
 |---|---|
-| 30 days without a break, counted on the finished windows. Those less than 15 minutes apart are one. 30 days are 720 hours, so 30 whole days with the extra hour of autumn are too long. It holds for a change and an extension too, from the first start | `silence.too_long` |
+| 30 days without a break, counted on the finished windows. Those less than 15 minutes apart are one. The limit is 722 hours, because clock changes make 30 days of the calendar up to two hours longer: those always fit, and 31 never do. `minutes` can be 43 200 at most. It holds for a change and an extension too, from the first start | `silence.too_long` |
 | A start, and the last day of a repeat, at most 366 days ahead | `silence.too_far` |
 | An occurrence lasts at most 7 days | `silence.too_long` |
 | 400 windows in progress and ahead | `silence.limit` |

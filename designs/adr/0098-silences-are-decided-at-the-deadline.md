@@ -38,7 +38,8 @@ thing: nobody is told about these alerts from then until then.
 8. **An ended window stays ended.** One that a person ends keeps the end it would have had. No later change of that silence starts a window
    before it, and no window that has begun is written again but for its end.
 9. **30 days without a break** are the most, on the finished windows, whatever the schedule, the change or the extension. Windows less than 15 minutes
-   apart are one.
+   apart are one. The limit counts 722 hours: a clock change can make 30 days of the calendar two hours longer, and a one-off names no zone
+   by which to count them.
 10. **A silenced alert is a source** for inhibition as before: a silence stops messages, it doesn't say that the fault is gone. Else
     silencing a node would page all that runs on it.
 

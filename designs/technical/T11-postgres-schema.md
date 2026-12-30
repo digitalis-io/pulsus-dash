@@ -2073,7 +2073,7 @@ CREATE TABLE notification_deliveries (
   attempt smallint NOT NULL,                                   -- 0 for decision rows
   status text NOT NULL CHECK (status IN ('delivered','retrying','failed','rate_limited',
                                          'coalesced','muted','silenced','inhibited','test')),
-  reason text,                                                 -- e.g. 'mute timing weekends'
+  reason text,                                                 -- e.g. 'quiet hours weekends'
   response_code int, response_excerpt text,                    -- ≤ 512 B, redacted
   latency_ms int, payload_hash bytea, error text, fencing bigint NOT NULL,
   PRIMARY KEY (org_id, rclass, at, id)
