@@ -9841,6 +9841,7 @@ type PromLabelHead struct {
 
 // PromLabelHeadValue defines model for PromLabelHeadValue.
 type PromLabelHeadValue struct {
+	AtLeast *bool  `json:"at_least,omitempty"`
 	Metrics *int   `json:"metrics"`
 	Value   string `json:"value"`
 }

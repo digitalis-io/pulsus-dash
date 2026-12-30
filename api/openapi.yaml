@@ -2934,7 +2934,7 @@ components:
       properties:
         label: { type: string, minLength: 1, maxLength: 256 }                  # bytes
         op: { type: string, enum: ['=', '!=', '=~', '!~'] }
-        value: { type: string, maxLength: 4096 }                               # bytes; at most 256 with = and !=
+        value: { type: string, maxLength: 4096 }                               # bytes; at most 256 with = and !=. A pattern that is dear to work out, such as (a{999}){9}, is refused
     PromMatchers:
       description: 'The matchers of a selector, ANDed; all of them together at most 16 KiB.'
       type: array
@@ -3016,6 +3016,7 @@ components:
       properties:
         value: { type: string }
         metrics: { type: [integer, 'null'] }           # that have it; null: not read in time, or refused by the source
+        at_least: { type: boolean }                    # true: there may be more metrics than that; absent otherwise
     PromLabelHead:
       type: object
       additionalProperties: false
@@ -3059,8 +3060,8 @@ components:
       additionalProperties: false
       required: [found, more, searched, of, as_of, completeness]
       properties:
-        found: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/PromFoundValue' } }   # without label: at most 10 of each label
-        more: { type: boolean }                        # the labels looked in have more than fit
+        found: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/PromFoundValue' } }   # without label: at most 10 of each label, by label
+        more: { type: boolean }                        # there are more than these: in the labels looked in, or in the next one, which had no room
         searched: { type: integer }                    # labels looked in, this step and those before; with label 1
         of: { type: integer }                          # labels there are; with label 1
         as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read

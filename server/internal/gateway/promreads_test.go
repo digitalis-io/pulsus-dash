@@ -21,6 +21,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
+	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
 )
 
 const (
@@ -42,6 +43,7 @@ type promSource struct {
 	meta   string                              // the data of the metadata
 	fails  func(path string, match string) int // a status; nil: never
 	hold   func(path string) <-chan struct{}   // nil: at once
+	warn   atomic.Bool                         // every answer says that it is only a part
 	now    atomic.Int32
 	most   atomic.Int32
 }
@@ -73,7 +75,14 @@ func (s *promSource) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	answer := func(v any, cut bool) {
 		b, _ := json.Marshal(v)
-		_, _ = fmt.Fprintf(w, `{"status":"success","data":%s,"truncated":%v}`, b, cut)
+		warnings := "[]"
+		switch {
+		case s.warn.Load():
+			warnings = `["a part of the data is missing"]`
+		case cut:
+			warnings = `["results truncated due to limit"]`
+		}
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":%s,"truncated":%v,"warnings":%s}`, b, cut, warnings)
 	}
 	var found []map[string]string
 	if ms := r.Form["match[]"]; len(ms) == 0 {
@@ -1012,5 +1021,222 @@ func TestKeptReadsAreBounded(t *testing.T) {
 	now = now.Add(time.Hour)
 	if has("n8") {
 		t.Error("too old")
+	}
+}
+
+// searchThrough goes on with a search until it has looked in all labels.
+func (v *promVisit) searchThrough(matchers, more string) (found []api.PromFoundValue, steps int) {
+	v.t.Helper()
+	for after := 0; ; steps++ {
+		out := askProm[api.PromValueSearchResponse](v, searchPath, sel(matchers, fmt.Sprintf(`%s,"after":%d`, more, after)))
+		found = append(found, out.Found...)
+		if out.Searched == out.Of {
+			return found, steps + 1
+		}
+		if out.Searched <= after || steps > 200 {
+			v.t.Fatalf("it stands still at %d", after)
+		}
+		after = out.Searched
+	}
+}
+
+// A pattern is worked out once for a request, however many labels there are, and a dear one not at all.
+func TestPromValuesWorkOutPatternsOnce(t *testing.T) {
+	src := &promSource{}
+	for i := range 150 {
+		src.add("a", fmt.Sprintf("l%03d", i), "shop", "x", "1")
+	}
+	v := visitProm(t, src, pulsusdb.Options{})
+	ms := `{"label":"x","op":"=~","value":"1|2"},{"label":"l000","op":"!~","value":"b.*"},{"label":"l001","op":"=~","value":".*"},{"label":"y","op":"!~","value":"c+"}`
+	for _, step := range []string{"read", "kept"} {
+		before := promplan.PatternsCompiled()
+		out := askProm[api.PromValueSearchResponse](v, searchPath, sel(ms, `,"contains":"shop"`))
+		if n := promplan.PatternsCompiled() - before; n != 4 || out.Of != 151 {
+			t.Errorf("%s: %d patterns were worked out for %d labels", step, n, out.Of)
+		}
+	}
+	before := promplan.PatternsCompiled()
+	dear := fmt.Sprintf(`{"label":"x","op":"=~","value":%q}`, strings.Repeat("a{999}", 100))
+	wantError(t, "a dear pattern", v.ask(context.Background(), searchPath, sel(dear, `,"contains":"shop"`)), 400, "invalid", "/matchers/0/value", "field.range")
+	if n := promplan.PatternsCompiled() - before; n != 0 {
+		t.Errorf("it was worked out %d times", n)
+	}
+}
+
+// wideSource has n labels of 1,000 values of 200 bytes.
+func wideSource(n int) *promSource {
+	src := &promSource{}
+	for i := range 1000 {
+		var ls []string
+		for l := range n {
+			ls = append(ls, fmt.Sprintf("l%03d", l), fmt.Sprintf("%0200d", i))
+		}
+		src.add("a", ls...)
+	}
+	return src
+}
+
+// A step looks through a bounded number of texts, also when every list is there and costs no read.
+func TestPromValuesStepIsBounded(t *testing.T) {
+	v := visitProm(t, wideSource(30), pulsusdb.Options{})
+	for range 2 {
+		v.a.prom.looked.Store(0)
+		found, steps := v.searchThrough("", `,"contains":"0999"`)
+		if len(found) < 30 {
+			t.Errorf("%d found", len(found))
+		}
+		if n := v.a.prom.looked.Load() / int64(steps); n > stepBytes+headValues*promplan.MaxLabelBytes {
+			t.Errorf("%d bytes a step", n)
+		}
+	}
+	v.u.reset()
+	v.a.prom.looked.Store(0)
+	out := askProm[api.PromValueSearchResponse](v, searchPath, sel("", `,"contains":"0999"`))
+	if n := v.a.prom.looked.Load(); n > stepBytes+headValues*promplan.MaxLabelBytes || out.Searched == out.Of || len(v.calls()) != 0 {
+		t.Errorf("%d bytes, %d of %d, %d reads", n, out.Searched, out.Of, len(v.calls()))
+	}
+	src := &promSource{}
+	for i := range stepLabels + 50 {
+		src.add("a", fmt.Sprintf("l%04d", i), "shop")
+	}
+	v = visitProm(t, src, pulsusdb.Options{})
+	v.searchThrough("", `,"contains":"shop"`)
+	if out = askProm[api.PromValueSearchResponse](v, searchPath, sel("", `,"contains":"nothing"`)); out.Searched != stepLabels || len(out.Found) != 0 {
+		t.Errorf("%+v", out)
+	}
+}
+
+// Looking through what is kept takes a place as a read does, is one run for all who ask, and ends with the last of them.
+func TestPromValuesLookInAPlace(t *testing.T) {
+	v := visitProm(t, wideSource(3), pulsusdb.Options{})
+	body := sel("", `,"contains":"0999"`)
+	askProm[api.PromValueSearchResponse](v, searchPath, body)
+	once := v.a.prom.looked.Load()
+	full := make(chan struct{}, 4)
+	fill := func() {
+		for range 4 {
+			full <- struct{}{}
+		}
+	}
+	empty := func() {
+		for range 4 {
+			<-full
+		}
+	}
+	v.a.places.Store(v.binding.ID, full)
+	fill()
+	v.a.wait = 20 * time.Millisecond
+	v.a.prom.looked.Store(0)
+	if rec := v.ask(context.Background(), searchPath, body); rec.Code != 429 || rec.Header().Get("Retry-After") == "" || v.a.prom.looked.Load() != 0 {
+		t.Errorf("%d, %d bytes", rec.Code, v.a.prom.looked.Load())
+	}
+	v.a.wait = 10 * time.Second
+	var wg sync.WaitGroup
+	ask := func(ctx context.Context, n int) {
+		for range n {
+			wg.Go(func() { v.ask(ctx, searchPath, body) })
+		}
+		eventually(t, "they wait", func() bool { return v.a.flights.waitingFor() == n })
+	}
+	ctx, leave := context.WithCancel(context.Background())
+	ask(ctx, 5)
+	leave()
+	wg.Wait()
+	empty()
+	time.Sleep(20 * time.Millisecond)
+	if n := v.a.prom.looked.Load(); n != 0 {
+		t.Errorf("%d bytes for nobody", n)
+	}
+	fill()
+	ask(context.Background(), 5)
+	empty()
+	wg.Wait()
+	if n := v.a.prom.looked.Load(); n != once {
+		t.Errorf("%d bytes for five, %d for one", n, once)
+	}
+}
+
+// An answer that the source says is only a part is no proof, is kept briefly, and says what the source said.
+func TestPromPartialAnswers(t *testing.T) {
+	src := (&promSource{}).add("a", "x", "1").add("b", "x", "2")
+	src.warn.Store(true)
+	v := visitProm(t, src, pulsusdb.Options{})
+	v.a.q.d.BoardQueries = boardQueries()
+	is := func(what string, c api.Completeness, partial bool) {
+		t.Helper()
+		if c.Truncated != partial || (len(c.Warnings) == 1 && c.Warnings[0] == "a part of the data is missing") != partial {
+			t.Errorf("%s: %+v", what, c)
+		}
+	}
+	heads := func() api.PromLabelHeadsResponse {
+		return askProm[api.PromLabelHeadsResponse](v, headsPath, sel("", `,"labels":["x"],"values":1`))
+	}
+	h := heads()
+	is("heads", h.Completeness, true)
+	if x := h.Labels[0]; !x.Capped || x.Items[0].AtLeast == nil || *x.Items[0].Metrics != 1 {
+		t.Errorf("%+v", h)
+	}
+	is("names", askProm[api.PromListsResponse](v, listsPath, sel("", `,"want":"names"`)).Completeness, true)
+	is("labels", askProm[api.PromListsResponse](v, listsPath, sel("", `,"want":"labels"`)).Completeness, true)
+	is("the metrics", askProm[api.PromStartMetrics](v, startMetrics, "").Completeness, true)
+	is("the labels", askProm[api.PromStartLabels](v, startLabels, "").Completeness, true)
+	is("all labels", askProm[api.PromValueSearchResponse](v, searchPath, sel("", `,"contains":"3"`)).Completeness, true)
+	v.u.reset()
+	out := askProm[api.PromValueSearchResponse](v, searchPath, sel("", `,"label":"x","contains":"2"`))
+	is("a value", out.Completeness, true)
+	if len(v.calls()) != 1 || !out.More {
+		t.Errorf("a part was taken for the whole: %+v", out)
+	}
+	src.warn.Store(false)
+	v.later(promPartialAge)
+	h = heads()
+	is("heads, later", h.Completeness, false)
+	if h.Labels[0].Capped || h.Labels[0].Items[0].AtLeast != nil {
+		t.Errorf("%+v", h)
+	}
+	is("the metrics, later", askProm[api.PromStartMetrics](v, startMetrics, "").Completeness, false)
+	is("the labels, later", askProm[api.PromStartLabels](v, startLabels, "").Completeness, false)
+}
+
+// Going on with a search never passes over a label whose matches had no room.
+func TestPromValuesPagesPassOverNothing(t *testing.T) {
+	src := &promSource{}
+	for i := range 12 {
+		for k := range 2 + i {
+			src.add("a", fmt.Sprintf("l%02d", i), fmt.Sprintf("v%02d", k))
+		}
+	}
+	for _, limit := range []int{1, 7, 20, 100} {
+		v := visitProm(t, src, pulsusdb.Options{})
+		found, _ := v.searchThrough("", fmt.Sprintf(`,"contains":"v","limit":%d`, limit))
+		of := map[string]map[string]bool{}
+		for _, f := range found {
+			if of[f.Label] == nil {
+				of[f.Label] = map[string]bool{}
+			}
+			of[f.Label][f.Value] = true
+		}
+		for i := range 12 {
+			if n, want := len(of[fmt.Sprintf("l%02d", i)]), min(2+i, foundOfLabel, limit); n < want {
+				t.Errorf("limit %d: %d values of label %d, want %d", limit, n, i, want)
+			}
+		}
+	}
+}
+
+// A number of metrics that was cut says so.
+func TestPromLabelHeadsAtLeast(t *testing.T) {
+	src := &promSource{}
+	for i := range maxLimit + 1 {
+		src.add(fmt.Sprintf("a%05d", i), "x", "1")
+	}
+	src.add("b", "x", "2")
+	v := visitProm(t, src, pulsusdb.Options{})
+	items := askProm[api.PromLabelHeadsResponse](v, headsPath, sel("", `,"labels":["x"]`)).Labels[0].Items
+	if x := items[0]; *x.Metrics != maxLimit || x.AtLeast == nil || !*x.AtLeast {
+		t.Errorf("%+v", x)
+	}
+	if x := items[1]; *x.Metrics != 1 || x.AtLeast != nil {
+		t.Errorf("%+v", x)
 	}
 }

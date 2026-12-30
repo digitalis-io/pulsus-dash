@@ -3196,6 +3196,7 @@ export interface components {
         PromLabelHeadValue: {
             value: string;
             metrics: number | null;
+            at_least?: boolean;
         };
         PromLabelHead: {
             name: string;

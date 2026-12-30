@@ -19,9 +19,11 @@ const (
 	headValues    = 1000 // of a label are read; more are "at least"
 	maxHeads      = 12   // labels
 	maxHeadValues = 20
-	maxHeadCounts = 36 // labels times values: a read each
-	stepReads     = 12 // of a search through all labels
-	foundOfLabel  = 10 // in such a search, so that one label doesn't fill the answer
+	maxHeadCounts = 36      // labels times values: a read each
+	stepReads     = 12      // of a search through all labels
+	stepLabels    = 200     // looked in, by a read or not
+	stepBytes     = 4 << 20 // of their values, looked through
+	foundOfLabel  = 10      // in such a search, so that one label doesn't fill the answer
 )
 
 // textList is a kept list of names or values, by name. It isn't changed once made.
@@ -58,6 +60,12 @@ func (l *textList) having(text string) []string {
 		}
 	}
 	return out
+}
+
+func (p *promReads) look(l *textList) {
+	for _, t := range l.texts {
+		p.looked.Add(int64(len(t)))
+	}
 }
 
 // but are the matchers that aren't about label.
@@ -456,6 +464,7 @@ func (q *promAsk) searchAll(ctx context.Context, contains string, after, limit i
 				x.texts, x.cut = l.texts, l.cut
 			}
 		} else if ok && x.err == nil {
+			q.p.look(l)
 			x.texts = l.having(contains)
 		}
 		if !ok || x.err != nil && (ends(x.err) || ctx.Err() != nil) {
@@ -479,6 +488,7 @@ func (q *promAsk) searchAll(ctx context.Context, contains string, after, limit i
 		x := &seen[i]
 		if !x.done && after == 0 { // what is there of it, though it isn't counted as looked in
 			if l := q.keptValues(label, ""); l != nil {
+				q.p.look(l)
 				x.texts = l.having(contains)
 			}
 		}

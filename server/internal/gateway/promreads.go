@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,6 +43,8 @@ const (
 type promReads struct {
 	a    *analysisRoutes
 	kept keptReads
+
+	looked atomic.Int64 // bytes of kept lists that searches went through
 
 	mu      sync.Mutex
 	renewed map[string]time.Time // when a renewal was last begun

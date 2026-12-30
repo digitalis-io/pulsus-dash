@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/prometheus/prometheus/model/labels"
@@ -27,10 +28,18 @@ type Matcher struct {
 	Value string `json:"value"`
 }
 
+var patternsCompiled atomic.Int64
+
+// PatternsCompiled is how many patterns of matchers were worked out so far, for the tests of what a request costs.
+func PatternsCompiled() int64 { return patternsCompiled.Load() }
+
 func (m Matcher) compiled() (*labels.Matcher, bool) {
 	t := slices.Index([]string{"=", "!=", "=~", "!~"}, m.Op)
 	if t < 0 {
 		return nil, false
+	}
+	if t >= 2 {
+		patternsCompiled.Add(1)
 	}
 	c, err := labels.NewMatcher([]labels.MatchType{labels.MatchEqual, labels.MatchNotEqual, labels.MatchRegexp, labels.MatchNotRegexp}[t], m.Label, m.Value)
 	return c, err == nil
