@@ -1,0 +1,215 @@
+package silences
+
+import (
+	"encoding/hex"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+// The limits of a scope.
+const (
+	MaxConditions = 20
+	MaxValues     = 100 // of one condition
+	MaxEntries    = 200 // of every other part
+)
+
+// Op compares an alert's label with a condition's values.
+type Op string
+
+// The operators. A label that an alert lacks, or has empty, satisfies none of them.
+const (
+	OpIs         Op = "is"
+	OpIsNot      Op = "isNot"
+	OpStartsWith Op = "startsWith"
+)
+
+// Scope is what a silence matches. An alert satisfies every part that is given; in a part any entry will do, but every
+// condition must hold.
+type Scope struct {
+	Everything bool        `json:"everything,omitempty"`
+	Alerts     []AlertRef  `json:"alerts,omitempty"`
+	Rules      []string    `json:"rules,omitempty"`
+	Folders    []string    `json:"folders,omitempty"`
+	Boards     []string    `json:"boards,omitempty"`
+	Conditions []Condition `json:"conditions,omitempty"`
+}
+
+// AlertRef names one alert: its rule's uid and its instance, the labels hash in hex.
+type AlertRef struct {
+	Rule     string `json:"rule"`
+	Instance string `json:"instance"`
+}
+
+// Condition compares one label. No label name has a meaning of its own.
+type Condition struct {
+	Label  string   `json:"label"`
+	Op     Op       `json:"op"`
+	Values []string `json:"values"`
+}
+
+// Key is an alert as the dispatcher names it: rule id ‖ labels hash.
+type Key [24]byte
+
+// AlertKey is the key of the rule's alert with the labels hash.
+func AlertKey(rule uuid.UUID, hash [8]byte) Key {
+	var k Key
+	copy(k[:16], rule[:])
+	copy(k[16:], hash[:])
+	return k
+}
+
+// Alert is what a scope is compared with. FolderPath is the rule's folder and those above it, as folders.path has them
+// ("/" is the root); Boards are the boards that the rule is linked to; Labels are its routing labels, never masked ones.
+type Alert struct {
+	Key        Key
+	RuleUID    string
+	FolderPath string
+	Boards     []string
+	Labels     map[string]string
+}
+
+var scopeShape = &redact.Shape{Keys: map[string]*redact.Shape{
+	"everything": nil,
+	"alerts":     {Array: true, Elem: &redact.Shape{Keys: map[string]*redact.Shape{"rule": nil, "instance": nil}}},
+	"rules":      {Array: true},
+	"folders":    {Array: true},
+	"boards":     {Array: true},
+	"conditions": {Array: true, Elem: &redact.Shape{Keys: map[string]*redact.Shape{"label": nil, "op": nil, "values": {Array: true}}}},
+}}
+
+// ParseScope reads a scope as it is sent, and as it is stored. A scope without a part is refused, and so is a part without
+// an entry: neither is ever read as "all".
+func ParseScope(raw []byte) (Scope, error) {
+	return Scope{}, nil
+}
+
+// hash is the labels hash that the instance names.
+func (a AlertRef) hash() (h [8]byte, ok bool) {
+	b, err := hex.DecodeString(a.Instance)
+	if err != nil || len(b) != len(h) || a.Instance != strings.ToLower(a.Instance) {
+		return h, false
+	}
+	copy(h[:], b)
+	return h, true
+}
+
+// CheckMasked refuses a condition on a label that masking changes: its name, a value that an alert has now, or a value
+// of the condition. Otherwise the count of a preview would tell, letter by letter, what the mask hides. alerts are the
+// labels of the live alerts. Such an alert is silenced by naming it.
+func (s Scope) CheckMasked(alerts []map[string]string, p redact.Policy) error {
+	return nil
+}
+
+// Matcher is a scope made ready for many alerts.
+type Matcher struct {
+	scope                  Scope
+	keys                   map[Key]bool
+	rules, folders, boards map[string]bool
+}
+
+func set(ss []string) map[string]bool {
+	out := make(map[string]bool, len(ss))
+	for _, s := range ss {
+		out[s] = true
+	}
+	return out
+}
+
+// Matcher compiles the scope; keys are what its alerts stand for, resolved when the silence was saved.
+func (s Scope) Matcher(keys []Key) Matcher {
+	m := Matcher{scope: s, keys: make(map[Key]bool, len(keys)), rules: set(s.Rules), folders: set(s.Folders), boards: set(s.Boards)}
+	for _, k := range keys {
+		m.keys[k] = true
+	}
+	return m
+}
+
+// NeedsPlaces is whether the scope asks for the rule's folder or boards.
+func (m Matcher) NeedsPlaces() bool {
+	return false
+}
+
+// Match is whether the scope covers a. In doubt it doesn't, and the alert is sent.
+func (m Matcher) Match(a Alert) bool {
+	return false
+}
+
+// inFolder is whether path is one of the folders or below it. Every rule is below the root, which no path names.
+func (m Matcher) inFolder(path string) bool {
+	if m.folders[core.RootFolder] {
+		return true
+	}
+	for uid := range strings.SplitSeq(path, "/") {
+		if uid != "" && m.folders[uid] {
+			return true
+		}
+	}
+	return false
+}
+
+func (c Condition) holds(labels map[string]string) bool {
+	v := labels[c.Label]
+	if v == "" {
+		return false
+	}
+	switch c.Op {
+	case OpIs:
+		return slices.Contains(c.Values, v)
+	case OpIsNot:
+		return !slices.Contains(c.Values, v)
+	case OpStartsWith:
+		return slices.ContainsFunc(c.Values, func(p string) bool { return strings.HasPrefix(v, p) })
+	}
+	return false
+}
+
+// Active is a silence with a window now, which ends at End.
+type Active struct {
+	ID     uuid.UUID
+	UID    string
+	Etag   int64
+	Reason string
+	By     core.Actor
+	End    time.Time
+	Matcher
+}
+
+// Unreadable is a stored silence that this release can't read: it mutes nothing.
+type Unreadable struct {
+	ID   uuid.UUID
+	UID  string
+	Etag int64
+	Err  error
+}
+
+var errKeys = errors.New("silences: the stored alert keys don't fit the scope")
+
+// Load reads the active silences row by row. One that can't be read is left out and reported, and never stops the others.
+func Load(rows []store.ActiveSilence) (active []Active, bad []Unreadable) {
+	for _, r := range rows {
+		a, err := load(r)
+		if err != nil {
+			bad = append(bad, Unreadable{ID: r.ID, UID: r.UID, Etag: r.Etag, Err: err})
+			continue
+		}
+		active = append(active, a)
+	}
+	return active, bad
+}
+
+func load(r store.ActiveSilence) (Active, error) {
+	return Active{}, nil
+}
+
+// Covering is the silence that mutes a: of those that match, the one whose window ends last, then the lowest uid.
+func Covering(active []Active, a Alert) (Active, bool) {
+	return Active{}, false
+}
