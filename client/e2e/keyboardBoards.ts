@@ -329,7 +329,7 @@ export function boardSteps(s: Script) {
           await expect(crumbs.getByRole('link')).toHaveText(['Boards', 'Personal']);
         };
         await moved();
-        await s.on('button "Undo"', 'Enter', { back: true });
+        await s.on('button "Undo"');
         await expect(crumbs.getByRole('link')).toHaveText([
           'Boards',
           'Infrastructure',

@@ -102,7 +102,11 @@ export function FilterField({
           type="button"
           className={cx(styles['clear'])}
           aria-label={tt('filter.clear')}
-          onClick={onClear}
+          onClick={() => {
+            onClear();
+            // The button goes; a field that stays has the focus.
+            field.current?.focus();
+          }}
         >
           <Icon name="x" />
         </button>
