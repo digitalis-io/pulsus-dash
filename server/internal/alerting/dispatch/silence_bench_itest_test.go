@@ -75,9 +75,9 @@ func TestSilenceDeadlineBench(t *testing.T) {
 				t.Errorf("bench:silence-deadline MISS: %v more at p95 with %d silences > 5ms", more, silences)
 			}
 
-			x.silence(t, "all", `{"everything":true}`, 250, 400)
+			x.silence(t, "all", `{"everything":true}`, 250, 340)
 			flushAll(301)
-			x.clock.Set(x.at(402))
+			x.clock.Set(x.at(342)) // before the next regular deadlines, so that looks decide
 			x.d.o.Budget = defaultBudget
 			var passes int
 			var longest time.Duration

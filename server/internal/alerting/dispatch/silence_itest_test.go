@@ -834,6 +834,26 @@ func TestSilenceClocks(t *testing.T) {
 	})
 }
 
+// TestSilenceClockBehindStart: at the end of a silence the clock of a new leader is behind the start of an alert that the last one told: that
+// alert doesn't read as over.
+func TestSilenceClockBehindStart(t *testing.T) {
+	bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
+		x := newSilEnv(t, c, silOptions{interim: interim})
+		x.skew = 30 * time.Second
+		x.told(t)
+		x.silence(t, "s", podScope(1), 10, 100)
+		x.pass(t, 61)
+		x.podIs(t, 2, "n2", "firing", 95)
+		x.pass(t, 121)
+		more := "new_alerts[shop-2:firing|]"
+		x.heard(t, "another joins", "trigger,trigger", first1, more)
+		x.skew = -30 * time.Second
+		x.takeOver(t)
+		x.pass(t, 72, 73) // 102 and 103 by the database's clock
+		x.heard(t, "after the silence", "trigger,trigger,trigger", first1, more, "unmuted[shop-1:firing shop-2:firing|]")
+	})
+}
+
 // TestSilenceJobsArrive: a message that was decided before the silence still arrives: one being retried and one in a digest.
 func TestSilenceJobsArrive(t *testing.T) {
 	bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {

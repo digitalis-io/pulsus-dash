@@ -520,7 +520,7 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 	}
 	for what, sql := range map[string]string{"groups": "SELECT count(*) FROM notify_groups WHERE org_id = $1",
 		"open lineages": "SELECT count(*) FROM nflog_lineages WHERE org_id = $1 AND closed_at IS NULL"} {
-		if n := m.henv.n(t, sql, uuid.UUID(m.org)); n != 0 {
+		if n := m.n(t, sql, uuid.UUID(m.org)); n != 0 {
 			m.fail(t, seed, "all is over and there are %d %s", n, what)
 		}
 	}
