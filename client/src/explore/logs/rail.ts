@@ -15,6 +15,10 @@ const MOST_FIRST = 12;
 /** A number with more values than this is a range, a text with more has no list. */
 const RANGE_FROM = 12;
 const MANY_FROM = 50;
+/** As many as the server gives of each field. */
+const FIRST_VALUES = 5;
+/** Values that are asked for and that no line has. */
+const MOST_MISSING = 5;
 
 export type Asked = 'only' | 'not' | null;
 
@@ -45,7 +49,9 @@ export interface Rail {
   readonly more: readonly RailField[];
 }
 
-export const fieldKey = (f: Pick<LogField, 'name' | 'source'>): string => `${f.source} ${f.name}`;
+/** A field of the line stays the same one when a click adds its parser to the query. */
+export const fieldKey = (f: Pick<LogField, 'name' | 'source'>): string =>
+  `${f.source === 'query' ? 'line' : f.source} ${f.name}`;
 
 const NUMBERS: ReadonlySet<LogField['type']> = new Set(['int', 'float', 'duration', 'bytes']);
 
@@ -59,6 +65,46 @@ export function askedOf(chips: readonly Chip[], value: string): Asked {
   }
   return null;
 }
+
+/** The query takes in some values of the field, and no others. */
+export const takesIn = (chips: readonly Chip[]): boolean =>
+  chips.some((c) => !c.not && c.values !== null);
+
+/** `listed`, and after them the values that `chips` ask for and that aren't among them. */
+export function withAsked(
+  listed: readonly RailValue[],
+  chips: readonly Chip[],
+  isLevel: boolean,
+): readonly RailValue[] {
+  const missing = chips
+    .flatMap((c) => c.values ?? [])
+    .filter((v, k, them) => them.indexOf(v) === k && !listed.some((l) => same(l.value, v)))
+    // A level is asked for in all its spellings: one that is listed is enough.
+    .filter((v) => !isLevel || !listed.some((l) => levelValues(v).includes(l.value.toLowerCase())))
+    .slice(0, MOST_MISSING)
+    .map((value) => ({ value, lines: null, asked: askedOf(chips, value) }));
+  return missing.length === 0 ? listed : [...listed, ...missing];
+}
+
+/** `first`, each as `now` has it, then what else is in `now`: nothing changes its place. */
+export function inPlace(
+  first: readonly Pick<RailValue, 'value'>[],
+  now: readonly RailValue[],
+  chips: readonly Chip[],
+): readonly RailValue[] {
+  const by = new Map(now.map((v) => [v.value, v]));
+  const there = new Set(first.map((v) => v.value));
+  return [
+    ...first.map(
+      ({ value }) => by.get(value) ?? { value, lines: null, asked: askedOf(chips, value) },
+    ),
+    ...now.filter((v) => !there.has(v.value)),
+  ];
+}
+
+/** The first `most` values, and all that are asked for; of a field that isn't opened, a few. */
+export const firstOf = (values: readonly RailValue[], most = FIRST_VALUES): readonly RailValue[] =>
+  values.filter((v, k) => k < most || v.asked !== null);
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -84,16 +130,6 @@ export function railOf(answer: LogFieldsResult, chips: readonly Chip[]): Rail {
       lines: v.lines,
       asked: askedOf(own, v.value),
     }));
-    // What the query leaves out has no lines any more; it is listed all the same, to take it back.
-    const missing = own
-      .flatMap((c) => c.values ?? [])
-      .filter((v, k, them) => them.indexOf(v) === k && !listed.some((l) => same(l.value, v)))
-      // A level is asked for in all its spellings: one that is listed is enough.
-      .filter(
-        (v) => !isLevel || !listed.some((l) => levelValues(v).includes(l.value.toLowerCase())),
-      )
-      .slice(0, 5)
-      .map((value) => ({ value, lines: null, asked: askedOf(own, value) }));
     return {
       key: fieldKey(field),
       field,
@@ -101,7 +137,8 @@ export function railOf(answer: LogFieldsResult, chips: readonly Chip[]): Rail {
       isLevel,
       twin: !isLevel && level !== null && field.name === 'level',
       view: viewOf(field),
-      values: [...listed, ...missing],
+      // What the query leaves out has no lines any more; it is listed all the same, to take it back.
+      values: withAsked(listed, own, isLevel),
       asked: own.length > 0,
     };
   });

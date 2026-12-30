@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-04; amended 2026-12-16 by #635: §2 the chunked cut, new §8 inhibition; amended 2026-12-30: §8 a muted alert that runs on is never told as ended) |
+| **Status** | Proposed (2026-12-04; amended 2026-12-16 by #635: §2 the chunked cut, new §8 inhibition; §8 by [ADR-0098](0098-silences-are-decided-at-the-deadline.md): silenced alerts are sources; amended 2026-12-30: §8 a muted alert that runs on is never told as ended) |
 | **Amends** | [ADR-0076](0076-notification-episodes-and-lineages.md) §1 (an episode has a copy per group), §2 (a routed group decides once at its latest due deadline), §3 (cutoffs bounded by E_B, re-taken when the held rules change), §4 (withdrawn and held members; `all_resolved` only with an empty firing set), §6 and §8 (revision scopes, per-rule notify, the interim route as version 0) |
 | **Applies** | [ADR-0073](0073-leader-elected-alert-evaluation.md) (the fenced leader), [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery, unchanged), [ADR-0012](0012-derived-state-in-postgres.md) |
 | **Source** | #575 part A (notification policy routing and grouping) and its plan reviews r1 to r5; #635 (part B: inhibition, used-by, YAML import, the chunked cut) and its plan reviews r1 to r6 |
@@ -146,7 +146,7 @@ first inhibiting rule wins. To decide exactly as of W:
   of the group is active. With something active it is; the new lineage then takes the carried members over
   if the contact point is the same one, and else tells them when they are no longer inhibited.
 
-Silenced alerts are not sources. A simulation for a caller who does not read every rule uses only
+A silenced alert is a source like any other ([ADR-0098](0098-silences-are-decided-at-the-deadline.md) §10). A simulation for a caller who does not read every rule uses only
 the sources of the rules it reads (T16-036).
 
 ## Consequences

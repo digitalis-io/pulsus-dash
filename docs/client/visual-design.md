@@ -287,6 +287,10 @@ and logged; the page keeps Inter. Under `data-platform="apple"`, `global.css` se
 `--font-ui: var(--font-ui-apple)` and zeroes `--tracking-lg`, `--tracking-xl` and
 `--tracking-display` (the system face tracks itself).
 
+**Code has no ligatures:** `!=`, `=>` and `>=` show the signs that were typed. `styles/fonts.css` switches them off in the `@font-face` rule of JetBrains Mono, so that holds for
+everything in that face, the editors' shadow roots and canvas text too. A part in Inter that shows values as they are written (chips and fields of the log page) sets
+`font-variant-ligatures: none` itself.
+
 Canvas text keeps `font.family.ui` (Inter) and `font.family.mono` on every platform
 (`engine/canvas2d/layout.ts`), so chart text and the future glyph atlas stay Inter and JetBrains
 Mono (VL-011). On Apple systems the DOM never asks for Inter, but the Canvas 2D engine still loads

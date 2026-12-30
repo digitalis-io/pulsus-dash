@@ -112,6 +112,9 @@ describe('unit:log-page the box', () => {
     fireEvent.keyDown(document.body, { key: '/' });
     expect(box()).toHaveFocus();
     const options = () => screen.queryAllByRole('option').map((o) => o.textContent);
+    // They come with a press or a key in the box, not with the focus.
+    expect(options()).toEqual([]);
+    fireEvent.click(box());
     expect(options()).toEqual([
       'level:2 values',
       'status:number',
@@ -391,6 +394,8 @@ describe('unit:log-page the fields', () => {
     };
     key('ArrowDown');
     expect(document.activeElement).toHaveAccessibleName(/^level ?info/);
+    expect(document.activeElement).toHaveAttribute('role', 'checkbox');
+    key('ArrowRight');
     key('ArrowRight');
     expect(document.activeElement).toHaveAccessibleName('Only level info');
     key('ArrowLeft');
@@ -432,6 +437,196 @@ describe('unit:log-page the fields', () => {
       expect(s.fields).toHaveLength(2);
     });
     expect(document.querySelector('[data-old]')).toBeNull();
+  });
+});
+
+describe('unit:log-page Only and Not in every order', () => {
+  const POD = '{app="a", pod="p-1"}';
+  const PODS = fieldsAnswer({
+    fields: [logField('pod', 'label', [['p-1', 1000]]), ...fieldsAnswer().fields],
+  });
+  const values = (them: readonly (readonly [string, number])[], more = false) => ({
+    values: them.map(([value, lines]) => ({ value, lines })),
+    exact: true,
+    sample: fieldsAnswer().sample,
+    reason: null,
+    lines: them.reduce((n, [, lines]) => n + lines, 0),
+    more,
+  });
+  const ofField = (name: string) => {
+    const f = document.querySelector<HTMLElement>(`[data-field="${name}"]`);
+    if (f === null) throw new Error(`no field ${name}`);
+    return f;
+  };
+  /** The values that show, with what is asked of each. */
+  const rows = (name: string) =>
+    [...ofField(name).querySelectorAll<HTMLElement>('[data-asked], [data-rail-row]')]
+      .filter((r) => r.querySelector('[role="checkbox"]') !== null)
+      .map((r) => {
+        const tick = within(r).getByRole('checkbox');
+        const asked = r.dataset['asked'];
+        return `${tick.getAttribute('aria-label') ?? ''}${asked === undefined ? '' : ` ${asked}`}`;
+      });
+  const tick = async (name: string) => {
+    fireEvent.click(within(grid()).getByRole('checkbox', { name }));
+    await flush();
+  };
+  const counted = async (
+    s: Awaited<ReturnType<typeof open>>,
+    field: string,
+    them: readonly (readonly [string, number])[],
+    more = false,
+  ) => {
+    await waitFor(() => {
+      expect(s.values.some((v) => v.req.field === field)).toBe(true);
+    });
+    await s.values.findLast((v) => v.req.field === field)?.resolve(values(them, more));
+  };
+
+  it('after Only on a label its other values stay, counted without its filter', async () => {
+    const s = await open(POD, false);
+    await answer(s, PODS);
+    await counted(s, 'pod', [
+      ['p-0', 40],
+      ['p-1', 30],
+      ['p-2', 20],
+    ]);
+    expect(s.values.find((v) => v.req.field === 'pod')?.req.query).toBe(Q);
+    expect(rows('pod')).toEqual(['pod p-0', 'pod p-1 only', 'pod p-2']);
+    expect(within(ofField('pod')).getByText('Counted without its own filter')).toBeInTheDocument();
+    // Another one takes its place.
+    await press('Only pod p-2', grid());
+    expect(queryOf(s)).toBe('{app="a", pod="p-2"}');
+    expect(rows('pod')).toEqual(['pod p-0', 'pod p-1', 'pod p-2 only']);
+  });
+
+  it('a tick takes a second value in, and out again', async () => {
+    const s = await open(POD, false);
+    await answer(s, PODS);
+    await counted(s, 'pod', [
+      ['p-0', 40],
+      ['p-1', 30],
+      ['p-2', 20],
+    ]);
+    await tick('pod p-0');
+    expect(queryOf(s)).toBe('{app="a", pod=~"p-1|p-0"}');
+    expect(within(grid()).getByRole('checkbox', { name: 'pod p-0' })).toBeChecked();
+    expect(within(grid()).getByRole('checkbox', { name: 'pod p-2' })).not.toBeChecked();
+    await tick('pod p-1');
+    expect(queryOf(s)).toBe('{app="a", pod="p-0"}');
+    await tick('pod p-0');
+    expect(queryOf(s)).toBe(Q);
+    await undoKey();
+    expect(queryOf(s)).toBe('{app="a", pod="p-0"}');
+    await act(() => s.router.navigate(-1));
+    expect(queryOf(s)).toBe(Q);
+  });
+
+  it('only the first five show, and those that are asked for; opened, all of them', async () => {
+    const s = await open('{app="a", pod=~"p-8|p-9"}', false);
+    await answer(s, PODS);
+    await counted(
+      s,
+      'pod',
+      Array.from({ length: 9 }, (_, k) => [`p-${String(k)}`, 90 - k] as const),
+      true,
+    );
+    expect(rows('pod')).toEqual([
+      'pod p-0',
+      'pod p-1',
+      'pod p-2',
+      'pod p-3',
+      'pod p-4',
+      'pod p-8 only',
+      // Not among the counted.
+      'pod p-9 only',
+    ]);
+    await press(/^pod/, ofField('pod').firstElementChild as HTMLElement);
+    expect(rows('pod')).toHaveLength(10);
+  });
+
+  it('the values stay in their places until the new counts are there', async () => {
+    const s = await open(Q);
+    expect(rows('status')).toEqual(['status 200', 'status 502']);
+    await press('Only status 502', grid());
+    await answer(
+      s,
+      fieldsAnswer({ fields: [logField('status', 'query', [['502', 1000]])], level: null }),
+    );
+    // Not counted yet.
+    expect(rows('status')).toEqual(['status 200', 'status 502 only']);
+    // Taken back, before the fields of that query are there.
+    await press('Only status 502', grid());
+    expect(rows('status')).toEqual(['status 200', 'status 502']);
+  });
+
+  it('an opened field stays open when a click adds its parser', async () => {
+    const s = await open(Q);
+    await press(/^status ?2 values$/, grid());
+    await press('Only status 502', grid());
+    await answer(
+      s,
+      fieldsAnswer({ fields: [logField('status', 'query', [['502', 1000]])], level: null }),
+    );
+    expect(within(ofField('status')).getByRole('button', { expanded: true })).toBeInTheDocument();
+  });
+
+  it('the only label keeps its other values too, though nobody can count them', async () => {
+    const s = await open(Q, false);
+    await answer(
+      s,
+      fieldsAnswer({ fields: [logField('app', 'label', [['a', 1000]])], level: null }),
+    );
+    await waitFor(() => {
+      expect(rows('app')).toEqual(['app a only', 'app shop']);
+    });
+    expect(
+      within(ofField('app')).getByText('The others are not counted: a query needs a label'),
+    ).toBeInTheDocument();
+    await tick('app shop');
+    expect(queryOf(s)).toBe('{app=~"a|shop"}');
+    await press('Only app a', grid());
+    expect(queryOf(s)).toBe('{app="shop"}');
+  });
+
+  it('after Only, Not is there for what is taken in alone, and the key says why', async () => {
+    const s = await open('{app="a"} | detected_level="info"');
+    await counted(s, 'detected_level', [
+      ['info', 900],
+      ['error', 100],
+    ]);
+    const not = (name: string) => within(grid()).queryByRole('button', { name });
+    expect(not('Not level error')).toBeNull();
+    expect(not('Not level info')).toBeInTheDocument();
+    act(() => {
+      within(grid())
+        .getByRole('button', { name: /^level ?error/ })
+        .focus();
+    });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'x' });
+    await flush();
+    expect(queryOf(s)).toBe('{app="a"} | detected_level="info"');
+    expect(screen.getByText('The query says so already.')).toBeInTheDocument();
+    // Of two, Not leaves the other; of one, all but that.
+    await tick('level error');
+    expect(queryOf(s)).toBe('{app="a"} | detected_level=~"info|error"');
+    await press('Not level error', grid());
+    expect(queryOf(s)).toBe('{app="a"} | detected_level="info"');
+    await press('Not level info', grid());
+    expect(queryOf(s)).toBe('{app="a"} | detected_level!="info"');
+  });
+
+  it('Only after Not, and a tick on what is left out', async () => {
+    const s = await open('{app="a"} | json | status!="502"');
+    expect(rows('status')).toEqual(['status 200', 'status 502 not']);
+    await tick('status 502');
+    expect(queryOf(s)).toBe('{app="a"} | json | status="502"');
+    await undoKey();
+    await press('Not status 502', grid());
+    expect(queryOf(s)).toBe('{app="a"} | json');
+    await undoKey();
+    await press('Only status 200', grid());
+    expect(queryOf(s)).toBe('{app="a"} | json | status="200"');
   });
 });
 
@@ -507,6 +702,9 @@ describe('unit:log-page states', () => {
     expect(box()).toHaveValue('slow status:502');
     await press('shop');
     expect(queryOf(s)).toBe('{app="shop"} |= "slow"');
+    // The box is ready for more, and covers nothing.
+    expect(box()).toHaveFocus();
+    expect(box()).toHaveAttribute('aria-expanded', 'false');
     await answer(s);
     await waitFor(() => {
       expect(queryOf(s)).toBe('{app="shop"} |= "slow" | json | status="502"');
