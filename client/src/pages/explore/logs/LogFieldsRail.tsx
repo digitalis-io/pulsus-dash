@@ -247,7 +247,7 @@ interface FieldProps {
 }
 
 /** Only and Not, and a tick: this value too. */
-type Pick = 'only' | 'not' | 'tick';
+type Act = 'only' | 'not' | 'tick';
 
 function headOf(f: RailField): string {
   const { distinct, min, max } = f.field;
@@ -272,7 +272,7 @@ function Field(p: FieldProps): JSX.Element {
   if (!some && !p.old && before !== f.values) setBefore(f.values);
 
   /** Again on what is asked already takes that one back. */
-  const pick = (v: RailValue, how: Pick) => {
+  const pick = (v: RailValue, how: Act) => {
     const not = how === 'not';
     const asked = v.asked === (not ? 'not' : 'only');
     const chip = asked
@@ -396,7 +396,7 @@ function Counted(
     readonly some: boolean;
     /** Its values before that. */
     readonly before: readonly RailValue[];
-    readonly pick: (v: RailValue, how: Pick) => void;
+    readonly pick: (v: RailValue, how: Act) => void;
   },
 ): JSX.Element {
   const { f, sample, ask, own, some, before } = p;
@@ -430,11 +430,7 @@ function Counted(
         )
       : listed;
   const every = withAsked(known, own, f.isLevel);
-  const values = p.open
-    ? every.slice(0, MOST_VALUES + own.length)
-    : f.isLevel
-      ? every
-      : firstOf(every);
+  const values = p.open ? firstOf(every, MOST_VALUES) : f.isLevel ? every : firstOf(every);
   // The counts are about the lines looked at for them: without this field's own filter these are others than the page's.
   const about = counted?.sample ?? sample;
   const all =
@@ -515,7 +511,7 @@ function Value({
   readonly count: ReturnType<typeof shownCount> | null;
   /** Others are taken in, so there is nothing to leave out. */
   readonly isOut?: boolean;
-  readonly onPick: (v: RailValue, how: Pick) => void;
+  readonly onPick: (v: RailValue, how: Act) => void;
 }): JSX.Element {
   const words = v.value === '' ? tl('field.empty') : v.value;
   const what = { field: f.name, value: words };

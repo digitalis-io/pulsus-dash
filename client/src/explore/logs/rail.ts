@@ -102,9 +102,9 @@ export function inPlace(
   ];
 }
 
-/** The first values of a field that isn't opened, and all that are asked for. */
-export const firstOf = (values: readonly RailValue[]): readonly RailValue[] =>
-  values.filter((v, k) => k < FIRST_VALUES || v.asked !== null);
+/** The first `most` values, and all that are asked for; of a field that isn't opened, a few. */
+export const firstOf = (values: readonly RailValue[], most = FIRST_VALUES): readonly RailValue[] =>
+  values.filter((v, k) => k < most || v.asked !== null);
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
