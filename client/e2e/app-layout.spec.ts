@@ -7,6 +7,9 @@ async function widthOf(page: Page): Promise<number> {
   return (await nav(page).boundingBox())?.width ?? 0;
 }
 
+/** The room of the page's bar (VL-029), which the browser of the tests does not hide. */
+const BAR = 9;
+
 async function noHorizontalOverflow(page: Page, viewport: number): Promise<void> {
   const o = await page.evaluate(() => {
     const header = document.querySelector('header');
@@ -15,7 +18,7 @@ async function noHorizontalOverflow(page: Page, viewport: number): Promise<void>
       header: header === null ? 0 : header.scrollWidth - header.clientWidth,
     };
   });
-  expect(o.doc).toBe(viewport);
+  expect(o.doc).toBe(viewport - BAR);
   expect(o.header).toBe(0);
 }
 

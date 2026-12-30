@@ -401,8 +401,12 @@ The page keeps the room on short pages too (`scrollbar-gutter: stable`), but not
 - Under `prefers-contrast: more` the thumb always shows. Touch devices and forced colours keep the system's bar. An
   engine without `::-webkit-scrollbar` gets its thin bar in the same colours.
 
-Playwright hides scroll bars: a spec that needs them launches with `ignoreDefaultArgs: ['--hide-scrollbars']`, as
-`e2e:scroll-bars` does.
+Playwright's `--hide-scrollbars` hides only the browser's own bars, not these: in the browser specs a page is 9 px
+narrower than its viewport, and so are the goldens. `e2e:scroll-bars` starts the browser without that flag, to be as
+a desktop is.
+
+A dialog's backdrop ends before the page's bar. `data-modal-scrim` on the kit's dialog gives that strip the backdrop's
+colour.
 
 ## The `shadow-token` lint (VL-004)
 
