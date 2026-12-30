@@ -25,25 +25,35 @@ import (
 //
 //   - no message tells an alert that is muted when it is decided;
 //   - no message tells the end of an alert, and no incident closes for good, while the alert runs muted;
+//   - an alert that a deadline found silenced isn't told as ended in the group that it left before it was told in the one where it is;
 //   - an alert is told again only when a silence covered it since;
 //   - an alert that a contact point was told ends there once, and never without having been told;
 //   - an alert that was muted at a deadline and still fires is told within 6 s of the end of the mute, or within 5 minutes when a pause
 //     or an inhibition held it back too, and at the end of a run every alert that fires was told;
 //   - when all is over nothing is left open.
 //
-// DASH_SILENCE_RUNS sets the runs per version of PostgreSQL (150); a failure names its seed.
-func TestSilenceNeverLoses(t *testing.T) {
-	runs := 150
-	if n, err := strconv.Atoi(os.Getenv("DASH_SILENCE_RUNS")); err == nil {
-		runs = n
+// DASH_SILENCE_RUNS sets the runs per version of PostgreSQL (150), DASH_SILENCE_FIRST the first seed (0, a multiple of 5); a failure
+// names its seed, and the environment of five seeds that it belongs to.
+func TestSilenceNeverLoses(t *testing.T) { neverLoses(t, modelKinds, 150) }
+
+// TestSilenceNeverLosesMoves: the same where alerts move between groups, by their state and by the policy, that are decided once a minute:
+// so the end of a mute comes between the deadlines of both.
+func TestSilenceNeverLosesMoves(t *testing.T) { neverLoses(t, moveKinds, 60) }
+
+func neverLoses(t *testing.T, kinds []modelKind, runs int) {
+	from := 0
+	for name, v := range map[string]*int{"DASH_SILENCE_RUNS": &runs, "DASH_SILENCE_FIRST": &from} {
+		if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
+			*v = n
+		}
 	}
 	const perEnv = 5
 	for _, c := range storetest.Clusters(t) {
-		for first := 0; first < runs; first += perEnv {
+		for first := from; first < from+runs; first += perEnv {
 			t.Run(fmt.Sprintf("%s/%d", c.Name, first), func(t *testing.T) {
 				t.Parallel()
-				m := newSilenceModel(t, c, modelKinds[first/perEnv%len(modelKinds)])
-				for seed := first; seed < min(first+perEnv, runs); seed++ {
+				m := newSilenceModel(t, c, kinds[first/perEnv%len(kinds)])
+				for seed := first; seed < min(first+perEnv, from+runs); seed++ {
 					if m.run(t, uint64(seed)); t.Failed() { //nolint:gosec // small
 						return
 					}
@@ -62,6 +72,9 @@ type modelKind struct {
 // Every 5 s there is a regular deadline in every step, every minute most ends of a mute come between two.
 var modelKinds = []modelKind{{interim: true, interval: 5 * time.Second}, {nodes: true, interval: 5 * time.Second}, {byState: true, interval: 5 * time.Second},
 	{byState: true, nodes: true, moves: true, interval: 5 * time.Second}, {interim: true, interval: time.Minute}, {byState: true, interval: time.Minute}}
+
+var moveKinds = []modelKind{{byState: true, moves: true, interval: time.Minute}, {moves: true, interval: time.Minute},
+	{byState: true, nodes: true, moves: true, interval: time.Minute}}
 
 func (k modelKind) timing() Timing {
 	return Timing{GroupWait: time.Second, GroupInterval: k.interval, RepeatInterval: 10 * time.Minute}
@@ -119,6 +132,12 @@ type silenceModel struct {
 	covered          map[byte]time.Time // when a pass last found it silenced
 	slow             map[byte]bool      // a pause or a node held it back too: it is told within 5 minutes
 	settled          time.Time
+	// inPage are the pods that an incident lists, by thread. mutedSince is since when a silence covers the pod without a break, in whatever
+	// state; heldBack the pods that every group had a deadline for meanwhile, until somebody is told of them; steady since when the
+	// pod is in its state.
+	inPage             map[string]map[byte]bool
+	mutedSince, steady map[byte]time.Time
+	heldBack           map[byte]bool
 }
 
 // modelStep is the state from a time of the database on.
@@ -135,7 +154,8 @@ func newSilenceModel(t *testing.T, c storetest.Cluster, kind modelKind) *silence
 	x := newSilEnv(t, c, silOptions{interim: kind.interim, timing: kind.timing(), tree: kind.tree(0), env: []func(*envOptions){func(o *envOptions) { o.noWorker = true }}})
 	m := &silenceModel{silEnv: x, kind: kind, sils: map[string]*modelSilence{}, pods: map[byte]string{}, nodes: map[byte]bool{},
 		open: map[string]map[byte]bool{}, says: map[string]map[byte]string{}, at: map[string]map[byte]time.Time{}, pages: map[string]bool{},
-		podOf: map[string]byte{}, cps: x.cpUIDs(t), quietSince: map[byte]time.Time{}, owed: map[byte]time.Time{}, free: map[byte]time.Time{}, was: map[byte]string{}, covered: map[byte]time.Time{}, slow: map[byte]bool{}}
+		podOf: map[string]byte{}, cps: x.cpUIDs(t), quietSince: map[byte]time.Time{}, owed: map[byte]time.Time{}, free: map[byte]time.Time{}, was: map[byte]string{}, covered: map[byte]time.Time{}, slow: map[byte]bool{},
+		inPage: map[string]map[byte]bool{}, mutedSince: map[byte]time.Time{}, steady: map[byte]time.Time{}, heldBack: map[byte]bool{}}
 	for lh := byte(1); lh <= modelPods; lh++ {
 		m.podOf[x.fpOf(lh)] = lh
 	}
@@ -174,6 +194,20 @@ func (m *silenceModel) mutedRun(lh byte) bool {
 	return false
 }
 
+// untold is whether the pod runs, was held back by a silence, and nobody was told of it in the state that it is in.
+func (m *silenceModel) untold(lh byte, now time.Time) bool {
+	state := m.pods[lh]
+	if state == "" || !m.heldBack[lh] || now.Sub(m.steady[lh]) < 6*time.Second || now.Before(m.settled) {
+		return false
+	}
+	for cp := range m.says {
+		if m.says[cp][lh] == state {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *silenceModel) fail(t *testing.T, seed uint64, format string, a ...any) {
 	t.Helper()
 	for _, l := range m.trace {
@@ -198,6 +232,11 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 		t.Fatal(err)
 	}
 	m.seen += len(rows)
+	for lh := byte(1); lh <= modelPods; lh++ {
+		if state := m.pods[lh]; state != m.was[lh] || m.steady[lh].IsZero() {
+			m.steady[lh] = now
+		}
+	}
 	var closed []map[byte]bool
 	for _, r := range rows {
 		cp, kind := m.cps[r[0]], r[1]
@@ -208,7 +247,26 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 		if kind == "pagerduty" {
 			if n.Status == "firing" {
 				m.pages[n.Thread] = true
+				if m.inPage[n.Thread] == nil {
+					m.inPage[n.Thread] = map[byte]bool{}
+				}
+				for _, a := range n.Alerts {
+					if lh := m.podOf[a.Fingerprint]; lh != 0 && a.Status == "firing" {
+						m.inPage[n.Thread][lh] = true
+					}
+				}
+				for _, a := range n.Alerts { // one that changed its state is in both
+					if lh := m.podOf[a.Fingerprint]; a.Status != "firing" && m.pods[lh] == "" {
+						delete(m.inPage[n.Thread], lh)
+					}
+				}
 			} else {
+				for lh := range m.inPage[n.Thread] {
+					if m.untold(lh, now) {
+						fail("the incident of pod %d is closed, which is %s and wasn't told anywhere since", lh, m.pods[lh])
+					}
+				}
+				delete(m.inPage, n.Thread)
 				if m.pages[n.Thread] {
 					closed = append(closed, maps.Clone(m.open[cp]))
 				}
@@ -245,9 +303,14 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 					fail("pod %d (%s) is told while it is silenced", lh, state)
 				}
 				m.open[cp][lh], m.says[cp][lh], m.at[cp][lh] = true, state, now
+				if state == m.pods[lh] {
+					delete(m.heldBack, lh)
+				}
 			case m.mutedRun(lh):
 				fail("the end of pod %d is told, which is %s and muted", lh, m.pods[lh])
 			case firing[lh]:
+			case m.untold(lh, now):
+				fail("the end of pod %d is told to %s, which is %s and wasn't told anywhere since", lh, cp, m.pods[lh])
 			default:
 				if !m.open[cp][lh] {
 					fail("the end of pod %d is told to %s, which wasn't told that it fires", lh, cp)
@@ -270,6 +333,9 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 		if state == "" {
 			delete(m.quietSince, lh)
 			delete(m.owed, lh)
+			delete(m.mutedSince, lh)
+			delete(m.heldBack, lh)
+			delete(m.was, lh)
 			continue
 		}
 		if was := m.was[lh]; was != state {
@@ -283,22 +349,39 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 		if m.silencedNow(lh, state) {
 			m.covered[lh] = now
 			delete(m.free, lh)
+			if m.paused { // no deadline is decided
+				delete(m.quietSince, lh)
+				delete(m.mutedSince, lh)
+				continue
+			}
 			if m.quietSince[lh].IsZero() {
 				m.quietSince[lh] = now
 			}
-			if now.Sub(m.quietSince[lh]) > m.kind.interval+2*time.Second && now.After(m.settled) && !m.paused {
-				m.owed[lh] = now
+			if m.mutedSince[lh].IsZero() {
+				m.mutedSince[lh] = now
+			}
+			if now.After(m.settled) {
+				if now.Sub(m.quietSince[lh]) > m.kind.interval+2*time.Second {
+					m.owed[lh] = now
+				}
+				if now.Sub(m.mutedSince[lh]) > m.kind.interval+2*time.Second {
+					m.heldBack[lh] = true
+				}
 			}
 			continue
 		}
 		delete(m.quietSince, lh)
+		delete(m.mutedSince, lh)
 		last, ok := m.owed[lh]
-		if !ok || now.Before(m.settled) {
+		if !ok {
 			continue
 		}
 		if m.paused || m.kind.nodes && m.nodes[lh%2] {
 			m.slow[lh] = true
 			delete(m.free, lh)
+			continue
+		}
+		if now.Before(m.settled) {
 			continue
 		}
 		within := 5 * time.Second
@@ -359,6 +442,8 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 	resume := func() {
 		m.logf("resumed")
 		m.paused = false
+		clear(m.quietSince) // the deadlines from here on count
+		clear(m.mutedSince)
 		now := maxTime(m.clock.Now(), m.since) // the clock of this leader may be behind
 		m.resumeAt(t, m.pod, now)
 		for lh, st := range m.pods {
@@ -515,6 +600,7 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 		}
 	}
 	m.open, m.says, m.at = map[string]map[byte]bool{}, map[string]map[byte]string{}, map[string]map[byte]time.Time{}
+	clear(m.inPage)
 	if len(m.pages) != 0 {
 		m.fail(t, seed, "all is over and %d incidents are open", len(m.pages))
 	}
