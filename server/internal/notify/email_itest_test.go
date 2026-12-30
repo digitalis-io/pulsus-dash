@@ -387,6 +387,8 @@ func TestKindBackfillUIDReuse(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnvAt(t, c, storetest.AheadFS(t, 15))
+			// The audit write of this release names a column of migration 51; it is gone again before the migrations.
+			storetest.Exec(t, e.tdb.SuperURL, "ALTER TABLE audit_events ADD COLUMN token_id uuid")
 			other := e.newOrg(t)
 			slackRC, otherRC := newReceiver(t, status(200)), newReceiver(t, status(200))
 			var cpID uuid.UUID
@@ -417,6 +419,7 @@ func TestKindBackfillUIDReuse(t *testing.T) {
 					uuid.UUID(x.org), id, x.cp, id.String())
 				ids = append(ids, id)
 			}
+			storetest.Exec(t, e.tdb.SuperURL, "ALTER TABLE audit_events DROP COLUMN token_id")
 			if _, err := e.migrate(t); err != nil {
 				t.Fatalf("migrate to 16: %v", err)
 			}
