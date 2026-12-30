@@ -96,8 +96,10 @@ func TestSilenceDecisions(t *testing.T) {
 			x.pass(t, 61)
 			x.clock.Set(x.at(70))
 			x.end(t, "s")
-			x.pass(t, 72, 73, 121)
+			x.pass(t, 72, 73)
 			x.heard(t, "after the end", "trigger,trigger", first1, again1)
+			x.pass(t, 121)
+			x.heard(t, "at the regular deadline", "trigger,trigger", first1, again1)
 		}},
 		{"narrowed", silOptions{}, func(t *testing.T, x *silEnv) {
 			x.told(t)
@@ -105,7 +107,7 @@ func TestSilenceDecisions(t *testing.T) {
 			x.pass(t, 61)
 			x.clock.Set(x.at(70))
 			x.rescope(t, "s", podScope(2))
-			x.pass(t, 72, 73, 121)
+			x.pass(t, 72, 73)
 			x.heard(t, "after the change", "trigger,trigger", first1, again1)
 		}},
 		{"extended", silOptions{}, func(t *testing.T, x *silEnv) {

@@ -305,6 +305,7 @@ func (d *Dispatcher) lookTx(ctx context.Context, tx *store.OrgTx, org core.OrgID
 			}
 		}
 	}
+	inherit(eps)
 	q, err := d.quietAt(ctx, tx, org, in, snap.Rules, at, routed > 0)
 	if err != nil {
 		return none(err)

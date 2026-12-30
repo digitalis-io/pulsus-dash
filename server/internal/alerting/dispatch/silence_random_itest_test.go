@@ -26,7 +26,8 @@ import (
 //   - no message tells an alert that is muted when it is decided;
 //   - no message tells the end of an alert, and no incident closes for good, while the alert runs muted;
 //   - an alert that a contact point was told ends there once, and never without having been told;
-//   - at the end every alert that fires was told, those that came out of a mute since its end;
+//   - an alert that was muted at a deadline and still fires is told within 6 s of the end of the mute, or within 5 minutes when a pause
+//     or an inhibition held it back too, and at the end of a run every alert that fires was told;
 //   - when all is over nothing is left open.
 //
 // DASH_SILENCE_RUNS sets the runs per version of PostgreSQL (150); a failure names its seed.
@@ -35,13 +36,12 @@ func TestSilenceNeverLoses(t *testing.T) {
 	if n, err := strconv.Atoi(os.Getenv("DASH_SILENCE_RUNS")); err == nil {
 		runs = n
 	}
-	const perEnv = 10
+	const perEnv = 5
 	for _, c := range storetest.Clusters(t) {
 		for first := 0; first < runs; first += perEnv {
 			t.Run(fmt.Sprintf("%s/%d", c.Name, first), func(t *testing.T) {
 				t.Parallel()
-				kind := first / perEnv % 4
-				m := newSilenceModel(t, c, kind)
+				m := newSilenceModel(t, c, modelKinds[first/perEnv%len(modelKinds)])
 				for seed := first; seed < min(first+perEnv, runs); seed++ {
 					if m.run(t, uint64(seed)); t.Failed() { //nolint:gosec // small
 						return
@@ -52,8 +52,34 @@ func TestSilenceNeverLoses(t *testing.T) {
 	}
 }
 
-// silTimingFast has a regular deadline in every step.
-var silTimingFast = Timing{GroupWait: time.Second, GroupInterval: 5 * time.Second, RepeatInterval: 10 * time.Minute}
+// modelKind is a way to route: the interim route or a policy, with a route by state, an inhibition by nodes, moves by the policy.
+type modelKind struct {
+	interim, byState, nodes, moves bool
+	interval                       time.Duration
+}
+
+// Every 5 s there is a regular deadline in every step, every minute most ends of a mute come between two.
+var modelKinds = []modelKind{{interim: true, interval: 5 * time.Second}, {nodes: true, interval: 5 * time.Second}, {byState: true, interval: 5 * time.Second},
+	{byState: true, nodes: true, moves: true, interval: 5 * time.Second}, {interim: true, interval: time.Minute}, {byState: true, interval: time.Minute}}
+
+func (k modelKind) timing() Timing {
+	return Timing{GroupWait: time.Second, GroupInterval: k.interval, RepeatInterval: 10 * time.Minute}
+}
+
+// tree is one of the policies of the kind.
+func (k modelKind) tree(v int) string {
+	routes, more := "", ""
+	if k.byState {
+		routes = byState
+	}
+	if v%2 == 1 {
+		routes = `{"name":"moved","matchers":[{"name":"pod","op":"=","value":"shop-1"}],"receiver":"second"}`
+	}
+	if k.nodes {
+		more = nodeMutes
+	}
+	return silTree(k.timing(), routes, more)
+}
 
 // modelSilence is a silence as the model knows it: whom it covers, and until when, by the database's clock.
 type modelSilence struct {
@@ -68,7 +94,7 @@ func (s modelSilence) covers(lh byte, state string, now time.Time) bool {
 
 type silenceModel struct {
 	*silEnv
-	kind   int // 0 interim; 1 one group; 2 a route by state; 3 that, with moves by the policy
+	kind   modelKind
 	count  int
 	sils   map[string]*modelSilence
 	pods   map[byte]string // the state, "" when over
@@ -83,32 +109,35 @@ type silenceModel struct {
 	podOf  map[string]byte
 	cps    map[string]string
 	trace  []string
+	past   []modelStep
+	// quietSince is since when a silence covers the running pod without a break, by the database's clock; owed the pods that a deadline
+	// found so, and the last time they were; settled when the deadlines of a leader before, whose clock was ahead, are over.
+	quietSince, owed map[byte]time.Time
+	free             map[byte]time.Time // since when nothing holds an owed one back
+	was              map[byte]string    // the state then
+	slow             map[byte]bool      // a pause or a node held it back too: it is told within 5 minutes
+	settled          time.Time
+}
+
+// modelStep is the state from a time of the database on.
+type modelStep struct {
+	at    time.Time
+	pods  map[byte]string
+	nodes map[byte]bool
 }
 
 const modelPods = 4
 
-func newSilenceModel(t *testing.T, c storetest.Cluster, kind int) *silenceModel {
+func newSilenceModel(t *testing.T, c storetest.Cluster, kind modelKind) *silenceModel {
 	t.Helper()
-	x := newSilEnv(t, c, silOptions{interim: kind == 0, timing: silTimingFast, tree: modelTree(kind, 0), env: []func(*envOptions){func(o *envOptions) { o.noWorker = true }}})
+	x := newSilEnv(t, c, silOptions{interim: kind.interim, timing: kind.timing(), tree: kind.tree(0), env: []func(*envOptions){func(o *envOptions) { o.noWorker = true }}})
 	m := &silenceModel{silEnv: x, kind: kind, sils: map[string]*modelSilence{}, pods: map[byte]string{}, nodes: map[byte]bool{},
 		open: map[string]map[byte]bool{}, says: map[string]map[byte]string{}, at: map[string]map[byte]time.Time{}, pages: map[string]bool{},
-		podOf: map[string]byte{}, cps: x.cpUIDs(t)}
+		podOf: map[string]byte{}, cps: x.cpUIDs(t), quietSince: map[byte]time.Time{}, owed: map[byte]time.Time{}, free: map[byte]time.Time{}, was: map[byte]string{}, slow: map[byte]bool{}}
 	for lh := byte(1); lh <= modelPods; lh++ {
 		m.podOf[x.fpOf(lh)] = lh
 	}
 	return m
-}
-
-// modelTree is one of the policies of a kind.
-func modelTree(kind, v int) string {
-	routes := ""
-	if kind >= 2 {
-		routes = byState
-	}
-	if v%2 == 1 {
-		routes = `{"name":"moved","matchers":[{"name":"pod","op":"=","value":"shop-1"}],"receiver":"second"}`
-	}
-	return silTree(silTimingFast, routes, nodeMutes)
 }
 
 func (m *silenceModel) logf(format string, a ...any) {
@@ -126,25 +155,41 @@ func (m *silenceModel) silencedNow(lh byte, state string) bool {
 
 // held is whether nobody may be told of the pod in the state.
 func (m *silenceModel) held(lh byte, state string, nodes map[byte]bool) bool {
-	return m.silencedNow(lh, state) || (m.kind != 0 && nodes[lh%2])
+	return m.silencedNow(lh, state) || (m.kind.nodes && nodes[lh%2])
 }
 
-// step runs a pass now and checks what it decided; pods and nodes are as they were before the changes of this step.
-func (m *silenceModel) step(t *testing.T, seed uint64, pods map[byte]string, nodes map[byte]bool) {
+// mutedRun is whether the pod ran in every state that a deadline decided now can go by, and nobody may be told of any.
+func (m *silenceModel) mutedRun(lh byte) bool {
+	from := m.dbNow().Add(-m.kind.interval - 2*time.Second)
+	for _, p := range slices.Backward(m.past) {
+		if p.pods[lh] == "" || !m.held(lh, p.pods[lh], p.nodes) {
+			return false
+		}
+		if p.at.Before(from) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *silenceModel) fail(t *testing.T, seed uint64, format string, a ...any) {
 	t.Helper()
-	m.henv.pass(t, m.d, m.w)
+	for _, l := range m.trace {
+		t.Log(l)
+	}
+	t.Fatalf("seed %d, %.0f s: %s", seed, m.dbNow().Sub(m.t0).Seconds(), fmt.Sprintf(format, a...))
+}
+
+// step runs a pass now and checks what it decided.
+func (m *silenceModel) step(t *testing.T, seed uint64) {
+	t.Helper()
 	fail := func(format string, a ...any) {
 		t.Helper()
-		for _, l := range m.trace {
-			t.Log(l)
-		}
-		t.Fatalf("seed %d: %s", seed, fmt.Sprintf(format, a...))
+		m.fail(t, seed, format, a...)
 	}
-	// Silent throughout: it ran before this step and runs now, and nobody may be told of either.
-	mutedRun := func(lh byte) bool {
-		return pods[lh] != "" && m.pods[lh] != "" && m.held(lh, pods[lh], nodes) && m.held(lh, m.pods[lh], m.nodes) && m.held(lh, pods[lh], m.nodes) &&
-			m.held(lh, m.pods[lh], nodes)
-	}
+	now := m.dbNow()
+	m.past = append(m.past, modelStep{now, maps.Clone(m.pods), maps.Clone(m.nodes)})
+	m.henv.pass(t, m.d, m.w)
 	rows, err := m.super.Rows(`SELECT contact_point_id::text, integration_kind, payload::text FROM delivery_jobs WHERE org_id = $1 AND kind = 'notification'
 		ORDER BY created_at, id OFFSET $2`, uuid.UUID(m.org), m.seen)
 	if err != nil {
@@ -189,8 +234,8 @@ func (m *silenceModel) step(t *testing.T, seed uint64, pods map[byte]string, nod
 				if m.silencedNow(lh, state) {
 					fail("pod %d (%s) is told while it is silenced", lh, state)
 				}
-				m.open[cp][lh], m.says[cp][lh], m.at[cp][lh] = true, state, m.clock.Now()
-			case mutedRun(lh):
+				m.open[cp][lh], m.says[cp][lh], m.at[cp][lh] = true, state, now
+			case m.mutedRun(lh):
 				fail("the end of pod %d is told, which is %s and muted", lh, m.pods[lh])
 			case firing[lh]:
 			default:
@@ -204,9 +249,64 @@ func (m *silenceModel) step(t *testing.T, seed uint64, pods map[byte]string, nod
 	}
 	for _, told := range closed {
 		for lh := range told {
-			if len(m.pages) == 0 && mutedRun(lh) && m.kind != 3 {
+			if len(m.pages) == 0 && m.mutedRun(lh) && !m.kind.moves {
 				fail("the incident of pod %d, which is %s and muted, is closed", lh, m.pods[lh])
 			}
+		}
+	}
+	// What the silences held back at a deadline is told once they don't.
+	for lh := byte(1); lh <= modelPods; lh++ {
+		state := m.pods[lh]
+		if state == "" {
+			delete(m.quietSince, lh)
+			delete(m.owed, lh)
+			continue
+		}
+		if was := m.was[lh]; was != state {
+			// A state that no silence covers, or that has a group of its own, is a new alert there: it waits for that group's deadline.
+			if m.was[lh] = state; m.kind.byState || !m.silencedNow(lh, state) {
+				delete(m.quietSince, lh)
+				delete(m.owed, lh)
+				delete(m.free, lh)
+			}
+		}
+		if m.silencedNow(lh, state) {
+			delete(m.free, lh)
+			if m.quietSince[lh].IsZero() {
+				m.quietSince[lh] = now
+			}
+			if now.Sub(m.quietSince[lh]) > m.kind.interval+2*time.Second && now.After(m.settled) && !m.paused {
+				m.owed[lh] = now
+			}
+			continue
+		}
+		delete(m.quietSince, lh)
+		last, ok := m.owed[lh]
+		if !ok || now.Before(m.settled) {
+			continue
+		}
+		if m.paused || m.kind.nodes && m.nodes[lh%2] {
+			m.slow[lh] = true
+			delete(m.free, lh)
+			continue
+		}
+		within := 5 * time.Second
+		if m.slow[lh] {
+			within = maxLookWait + 5*time.Second
+		}
+		told := false
+		for cp := range m.says {
+			told = told || m.says[cp][lh] == state && m.at[cp][lh].After(last)
+		}
+		switch free := m.free[lh]; {
+		case told:
+			delete(m.owed, lh)
+			delete(m.free, lh)
+			delete(m.slow, lh)
+		case free.IsZero():
+			m.free[lh] = now
+		case now.Sub(free) >= within:
+			fail("pod %d is %s, was silenced until %.0f and nobody was told since", lh, state, last.Sub(m.t0).Seconds())
 		}
 	}
 }
@@ -214,16 +314,14 @@ func (m *silenceModel) step(t *testing.T, seed uint64, pods map[byte]string, nod
 func (m *silenceModel) run(t *testing.T, seed uint64) {
 	t.Helper()
 	r := rand.New(rand.NewPCG(seed, 98)) //nolint:gosec // reproducible scenarios, not a secret
-	m.trace = nil
-	pods, nodes := maps.Clone(m.pods), maps.Clone(m.nodes)
+	m.trace, m.past = nil, nil
 	// tick moves the time on and runs two passes: at the changes, and once the deadlines after them are due.
 	tick := func() {
 		t.Helper()
-		m.step(t, seed, pods, nodes)
+		m.step(t, seed)
 		m.clock.Add(6 * time.Second)
-		m.step(t, seed, maps.Clone(m.pods), maps.Clone(m.nodes))
+		m.step(t, seed)
 		m.clock.Add(time.Second)
-		pods, nodes = maps.Clone(m.pods), maps.Clone(m.nodes)
 	}
 	emit := func(lh byte, to string) {
 		if to == "" {
@@ -241,6 +339,9 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 	}
 	skew := func(d int) {
 		now := m.dbNow()
+		if ahead := m.skew - time.Duration(d)*time.Second; ahead > 0 {
+			m.settled = now.Add(ahead + m.kind.interval + 2*time.Second)
+		}
 		m.skew = time.Duration(d) * time.Second
 		m.clock.Set(now.Add(m.skew))
 	}
@@ -295,7 +396,7 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 				if r.IntN(3) == 0 {
 					s.from = now.Add(time.Duration(r.IntN(30)) * time.Second)
 				}
-				s.until = s.from.Add(time.Duration(1+r.IntN(90)) * time.Second)
+				s.until = s.from.Add(time.Duration(1+r.IntN(150)) * time.Second)
 				if err := m.trySilence(itestCtx(t), uid, scope, s.from, s.until); err != nil {
 					t.Fatal(err)
 				}
@@ -324,10 +425,10 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 				m.nodes[n] = !m.nodes[n]
 				m.logf("node %d is down: %v", n, m.nodes[n])
 				m.nodeIs(t, 100+n, fmt.Sprintf("n%d", n), map[bool]string{true: "firing", false: "resolved"}[m.nodes[n]], int(m.clock.Now().Sub(m.t0).Seconds()))
-			case v < 85:
+			case v < 86:
 				m.logf("the contact point is edited")
 				m.editDefault(t)
-			case v < 89:
+			case v < 90:
 				if m.paused {
 					resume()
 					continue
@@ -347,10 +448,10 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 				m.takeOver(t)
 				m.logf("a new leader, %v ahead", m.skew)
 			default:
-				if m.kind == 3 {
+				if m.kind.moves {
 					v := r.IntN(2)
 					m.logf("policy %d", v)
-					m.put(t, m.org, modelTree(m.kind, v))
+					m.put(t, m.org, m.kind.tree(v))
 				}
 			}
 		}
@@ -368,19 +469,9 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 			m.nodeIs(t, 100+n, fmt.Sprintf("n%d", n), "resolved", int(m.clock.Now().Sub(m.t0).Seconds()))
 		}
 	}
-	for range 12 {
+	for range 5 + int(2*(m.kind.interval+30*time.Second)/(7*time.Second)) {
 		tick()
 	}
-	marked := map[byte]bool{}
-	marks, err := m.super.Rows("SELECT get_byte(alert_key, 23)::text FROM notify_alerts WHERE org_id = $1 AND muted_by IS NOT NULL AND ends_at IS NULL", uuid.UUID(m.org))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range marks {
-		n, _ := strconv.Atoi(row[0])
-		marked[byte(n)] = true //nolint:gosec // a byte
-	}
-	over := m.clock.Now()
 	for uid, s := range m.sils {
 		if s.until.After(m.dbNow()) {
 			m.logf("%s is ended", uid)
@@ -389,46 +480,37 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 		}
 	}
 	tick()
+	tick()
 	for lh, state := range m.pods {
-		known, since := false, false
+		known := state == ""
 		for cp := range m.says {
 			known = known || m.says[cp][lh] == state
-			since = since || (m.says[cp][lh] == state && !m.at[cp][lh].Before(over))
 		}
-		if state != "" && (!known || marked[lh] && !since) {
-			for _, l := range m.trace {
-				t.Log(l)
-			}
-			t.Fatalf("seed %d: pod %d is %s and nobody was told (known %v, muted until now %v)", seed, lh, state, known, marked[lh])
+		if !known {
+			m.fail(t, seed, "pod %d is %s and nobody was told", lh, state)
 		}
 	}
 	for lh := byte(1); lh <= modelPods; lh++ {
 		set(lh, "")
 	}
-	for range 3 {
+	for range 3 + int(2*m.kind.interval/(7*time.Second)) {
 		tick()
 	}
-	if m.kind != 3 { // a contact point that the policy left isn't told in chat
+	if !m.kind.moves { // a contact point that the policy left isn't told in chat
 		for cp, open := range m.open {
 			if len(open) != 0 {
-				for _, l := range m.trace {
-					t.Log(l)
-				}
-				t.Fatalf("seed %d: all is over, and %s was never told the end of %v", seed, cp, open)
+				m.fail(t, seed, "all is over, and %s was never told the end of %v", cp, open)
 			}
 		}
 	}
 	m.open, m.says, m.at = map[string]map[byte]bool{}, map[string]map[byte]string{}, map[string]map[byte]time.Time{}
 	if len(m.pages) != 0 {
-		for _, l := range m.trace {
-			t.Log(l)
-		}
-		t.Fatalf("seed %d: all is over and %d incidents are open", seed, len(m.pages))
+		m.fail(t, seed, "all is over and %d incidents are open", len(m.pages))
 	}
 	for what, sql := range map[string]string{"groups": "SELECT count(*) FROM notify_groups WHERE org_id = $1",
 		"open lineages": "SELECT count(*) FROM nflog_lineages WHERE org_id = $1 AND closed_at IS NULL"} {
 		if n := m.henv.n(t, sql, uuid.UUID(m.org)); n != 0 {
-			t.Fatalf("seed %d: all is over and there are %d %s", seed, n, what)
+			m.fail(t, seed, "all is over and there are %d %s", n, what)
 		}
 	}
 	clear(m.sils)
