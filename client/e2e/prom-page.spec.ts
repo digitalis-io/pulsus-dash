@@ -59,7 +59,7 @@ test.describe('e2e:prom-page', () => {
               .click(),
         };
         let before = '';
-        for (const [i, step] of [...order].entries()) {
+        for (const [i, step] of Array.from(order).entries()) {
           before = searchOf(page)['q'] ?? '';
           await steps[step as keyof typeof steps]();
           await query(page).not.toBe(before);

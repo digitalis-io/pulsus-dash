@@ -191,6 +191,7 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
     e.stopPropagation();
   };
 
+  const count = pinned.length + items.length;
   const draw = (list: readonly T[], from: number) =>
     list.map((x, i) => (
       <div
@@ -206,11 +207,14 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
     ));
 
   return (
+    // Its keys are those of a grid, which it is as soon as it has rows.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
       ref={grid}
-      role="grid"
+      // Without rows it is no grid: what is there instead is read as text.
+      role={count === 0 ? 'group' : 'grid'}
       aria-label={p.label}
-      aria-rowcount={pinned.length + items.length}
+      aria-rowcount={count === 0 ? undefined : count}
       tabIndex={-1}
       className={cx(styles['grid'])}
       onKeyDown={onKeyDown}
@@ -233,7 +237,7 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
       <div
         ref={scroller}
         className={cx(styles['list'])}
-        role="rowgroup"
+        role={items.length === 0 ? undefined : 'rowgroup'}
         data-scroll-fade=""
         onScroll={(e) => {
           // In steps of a row or so: more needn't be drawn anew.

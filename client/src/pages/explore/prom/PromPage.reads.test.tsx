@@ -170,7 +170,7 @@ describe('unit:prom-states', () => {
       startMetrics: (t, s) => (isDown ? failing() : stubPromBrowse.startMetrics(t, s)),
     });
     openExplore(url(), { api });
-    await screen.findByRole('grid', { name: 'Metrics' });
+    await screen.findByRole('group', { name: 'Metrics' });
     await waitFor(() => {
       expect(card('metric')).toHaveTextContent('The metrics couldn’t be read.');
     });

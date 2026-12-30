@@ -74,7 +74,7 @@ chip, substitutes `$__interval` and `$__rate_interval` at the step, and refuses 
 
 | Fact | Used for |
 |---|---|
-| `planned.rateCandidate` | the Rate applied chip is shown |
+| `planned.rateCandidate` | the chip of a log query; on the PromQL page the step *rate, set by the server* |
 | `planned.rateApplied` | auto-vis rules 5 and 6, the `/s` unit, the frame plan's rate flag |
 | `planned.histogram` | auto-vis rule 5 (heatmap) |
 | `planned.query` | "Sent query: …" when it differs from the text that ran |
@@ -231,7 +231,7 @@ the PromQL series whose labels equal every filter and does not filter its log st
 rank, and `stat`, `barchart` and `pie` send none (the reducing kinds rank on boards only, #549). `exploreRunKey` holds the rank after the step
 (`['data', 'explore', tenant, q, kind, rate, from, to, step, rank]`, then the filters), and a ranked
 run bypasses the range store. The Result card shows **Rank series by** and the server's note after
-the Rate chip; "Sent query" shows `planned.query`, the inner expression or the fallback text.
+the step of the rate; "Sent query" shows `planned.query`, the inner expression or the fallback text.
 
 ## API
 

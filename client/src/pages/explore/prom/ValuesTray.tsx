@@ -255,7 +255,11 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
           </div>
         );
       case 'waits':
-        return <Waiting rows={x.height / h} />;
+        return (
+          <div role="gridcell">
+            <Waiting rows={x.height / h} />
+          </div>
+        );
       case 'note':
         return (
           <div role="gridcell" className={cx(styles['note'])}>
