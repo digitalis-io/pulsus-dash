@@ -74,6 +74,36 @@ test.describe('e2e:prom-page', () => {
     }
   }
 
+  test('Group by stands in its row: 6 px from its end, 20 px high, flat and in the middle', async ({
+    page,
+  }) => {
+    await open(page, PAGE('demo', 'http_requests_total'));
+    const row = card(page, 'label').locator('[data-key="route"]');
+    await row.hover();
+    const button = row.getByRole('button', { name: 'Group by route' });
+    const [r, b] = await Promise.all([row.boundingBox(), button.boundingBox()]);
+    if (r === null || b === null) throw new Error('not drawn');
+    const face = await button.evaluate((el) => {
+      const s = getComputedStyle(el, '::before');
+      return {
+        top: s.top,
+        height: s.height,
+        right: s.right,
+        shadow: s.boxShadow,
+        image: s.backgroundImage,
+      };
+    });
+    expect(face).toEqual({
+      top: '2px',
+      height: '20px',
+      right: '0px',
+      shadow: 'none',
+      image: 'none',
+    });
+    expect(Math.round(r.x + r.width - (b.x + b.width))).toBe(6);
+    expect(Math.abs(r.y + r.height / 2 - (b.y + b.height / 2))).toBeLessThanOrEqual(0.5);
+  });
+
   test('the type of a metric shows at once on pointing at its icon', async ({ page }) => {
     await open(page, PAGE('demo'));
     await card(page, 'metric').locator('[data-type="histogram"]').first().hover();

@@ -9,6 +9,7 @@ const SAID: Readonly<Record<string, string>> = {
   mem: 'bytes',
   odd: 'furlongs',
   took: 'milliseconds',
+  begun_time_seconds: 'seconds',
 };
 const of = (text: string) => valueUnit(readProm(text), (m) => SAID[m] ?? '');
 
@@ -64,6 +65,20 @@ describe('unit:prom-value-unit', () => {
     ['rate(a_bytes_sum[5m])', BYTES_S],
     ['sum(rate(a_bytes_sum[5m])) / sum(rate(a_bytes_count[5m]))', BYTES],
     ['sum(rate(a_seconds_sum[5m])) / sum(rate(a_seconds_count[5m]))', SECONDS],
+    // A moment is no length of time; what lies between two is.
+    ['process_start_time_seconds', null],
+    ['max by (x) (backup_last_success_timestamp_seconds)', null],
+    ['begun_time_seconds', null],
+    ['time()', null],
+    ['time() - process_start_time_seconds', SECONDS],
+    ['a_time_seconds - b_time_seconds', SECONDS],
+    ['a_time_seconds - 60', null],
+    ['a_time_seconds - a_seconds', null],
+    ['increase(a_time_seconds[1h])', SECONDS],
+    ['stddev(a_time_seconds)', SECONDS],
+    ['sum(a_time_seconds)', null],
+    ['rate(node_disk_io_time_seconds_total[5m])', { kind: 'suffix', suffix: 's/s' }],
+    ['a_time_seconds > 5', null],
     // Two sides.
     ['a_bytes - b_bytes', BYTES],
     ['a_bytes - b_seconds', null],

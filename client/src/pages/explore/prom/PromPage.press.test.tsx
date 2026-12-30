@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
+import { FactStore } from '../../../explore/prom/facts';
 import {
   plannedAs,
   range,
@@ -223,6 +224,140 @@ describe('unit:prom-page-press several presses', () => {
     expect(p.text()).toBe('jobs_done');
     go();
     await waitText(p, 'sum(rate(jobs_done[w]))');
+  });
+});
+
+describe('unit:prom-page-press a press that waits its turn means what was pressed', () => {
+  const GONE = 'What you pressed is no longer in the query.';
+  /** The page at `q`; what is read about `slow` waits. */
+  async function at(q: string, slow: string) {
+    const waiting: (() => void)[] = [];
+    const { api } = listApi({
+      facets: async (t, a, s) => {
+        if (a.metric === slow) await new Promise<void>((r) => void waiting.push(r));
+        return stubPromBrowse.facets(t, a, s);
+      },
+    });
+    spyRange(api, [S1]);
+    const p = await openProm(q, { api });
+    await later(80);
+    return {
+      ...p,
+      slow: async () => {
+        await press('metric', new RegExp(`^${slow}, `));
+        await screen.findByText(WAITS);
+      },
+      go: async () => {
+        for (let i = 0; i < 3; i++) {
+          for (const w of waiting.splice(0)) w();
+          await later(50);
+        }
+      },
+    };
+  }
+  const F = 'http_requests_in_flight{service="checkout"}';
+
+  it('× on a step takes out that step, wherever it stands by then', async () => {
+    const p = await at(`max(${F})`, 'http_requests_total');
+    await p.slow();
+    await press('function', 'Take max out');
+    await p.go();
+    await waitText(p, 'rate(http_requests_total{service="checkout"}[w])');
+  });
+
+  it('… also when a step before it went', async () => {
+    const p = await at('sum(rate(http_requests_total{service="checkout"}[5m]))', SLOW);
+    await p.slow();
+    await press('function', 'Take sum out');
+    await p.go();
+    await waitText(p, `${SLOW}{service="checkout"}`);
+  });
+
+  it('… and says so when it is gone itself', async () => {
+    const p = await at('sum(rate(http_requests_total{service="checkout"}[5m]))', SLOW);
+    await p.slow();
+    await press('function', 'Take rate out');
+    await p.go();
+    await waitText(p, `sum(${SLOW}{service="checkout"})`);
+    expect(said()).toContain(GONE);
+  });
+
+  it('a second press on a function takes back the first', async () => {
+    const p = await at(F, SLOW);
+    await p.slow();
+    await press('function', /^max, /);
+    await press('function', /^max, /);
+    await p.go();
+    await waitText(p, `${SLOW}{service="checkout"}`);
+    expect(said()).not.toContain('The query says so already');
+  });
+
+  it('a value that was taken off isn’t ticked, when its filter went before', async () => {
+    const p = await at('container_memory_cache{pod="pod-10"}', SLOW);
+    await press('label', /^pod, /);
+    const ticked = await row('value', /^pod pod-10/);
+    await p.slow();
+    fireEvent.click(ticked);
+    await p.go();
+    await waitText(p, SLOW);
+  });
+
+  it('× on a label takes off what is left of it', async () => {
+    const q =
+      'sum by (service, route) (rate(http_requests_total{route="/pay",service="checkout"}[5m]))';
+    const p = await at(q, SLOW);
+    await row('label', 'Take service out');
+    await p.slow();
+    await press('label', 'Group by service');
+    await press('label', 'Take service out');
+    await p.go();
+    await waitText(p, `sum(${SLOW})`);
+  });
+
+  it('× on a metric doesn’t take out the one that came in its place', async () => {
+    const p = await at(F, SLOW);
+    await p.slow();
+    await press('metric', 'Take http_requests_in_flight out');
+    await p.go();
+    await waitText(p, `${SLOW}{service="checkout"}`);
+    expect(said()).toContain(GONE);
+  });
+
+  it('a side is the one that was chosen, wherever it stands by then', async () => {
+    const p = await at('up / go_goroutines - http_requests_in_flight', 'checkout_orders_total');
+    fireEvent.click(await screen.findByRole('radio', { name: /^3: / }));
+    await press('label', /^service,/);
+    const checkout = await row('value', /^service checkout/);
+    // The first quotient goes while its label is looked up; the third metric is the second one then.
+    await press('function', 'Take / out');
+    fireEvent.click(checkout);
+    await p.go();
+    await waitText(p, 'up - http_requests_in_flight{service="checkout"}');
+  });
+});
+
+describe('unit:prom-page-press an error that nobody expected', () => {
+  it('is said, and the presses after it are made', async () => {
+    const shown = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const p = await held();
+    await p.pressSlow();
+    await press('function', /^max, /);
+    let once = true;
+    const real = FactStore.prototype.labelsOf;
+    vi.spyOn(FactStore.prototype, 'labelsOf').mockImplementation(function (this: FactStore, m) {
+      if (once && m === SLOW) {
+        once = false;
+        throw new Error('unexpected');
+      }
+      return real.call(this, m);
+    });
+    await p.go();
+    await waitText(p, `max(${Q})`);
+    expect(said()).toContain('This didn’t work.');
+    expect(shown.mock.calls.flat().map(String)).toContain('Error: unexpected');
+    await press('function', /^max, /);
+    await waitText(p, Q);
+    vi.restoreAllMocks();
   });
 });
 
