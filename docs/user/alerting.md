@@ -883,7 +883,8 @@ label `pulsus_state` set to `firing`, `nodata` or `error`; when it changes from 
 the new state arrives as `new_alerts` and the old one as resolved. Every alert also carries
 `alertname` (the rule's title), `pulsus_rule_uid`, `alertstate=firing` and the rule's `severity`
 (unless the series has its own), and the rule's annotations. A resolved alert carries the start
-and end of the alert you were sent, even when it later fired again.
+and end of the alert you were sent, even when it fires again by then. If it changed its state or fired
+again and is over by the time of the message, the end is the last one.
 
 **Paused rules** send nothing until they are resumed ([pausing a rule](#pausing-a-rule)).
 
@@ -1034,6 +1035,18 @@ alert fires, a *target* alert with the same values of the `equal` labels does no
   are themselves targets.
 - **Already paged?** A target that paged before its source started is not paged again and its
   later resolve still arrives, so your incident tool closes it.
+- **It is told as ended only when it is over.** A muted alert that changes from firing to NoData or Error, or back, is
+  still bad: you hear nothing, and its incident stays open. This is what happens to the pods of a node that
+  dies: their series vanish. If the alert recovers while it is muted, its resolved message goes out then, once. If the
+  source ends first, the new state arrives as `new_alerts`, with the old one as resolved, in the same incident.
+- **Moving a muted alert.** If you change its contact point or its route meanwhile, the open incident stays open until
+  the alert ends or is no longer muted; then it is resolved, and an alert that still fires is told where it goes now.
+  If other alerts of the group fire, the change takes effect at once: a contact point that you edited gets a new
+  incident, which lasts until the muted alert has ended too; another contact point hears of the muted alert when it is
+  no longer muted. A rule that is deleted closes its incident at once.
+- **A limit.** If you edit the contact point while the alert is muted and the alert then ends, only on-call and ticket
+  integrations (PagerDuty, incident.io, Jira) hear of the end. Chat, email and webhooks of the same contact point, which
+  were told that it fires, get no resolved message.
 - When the source resolves, a still-firing target pages (as a new alert, or at its next repeat if it
   had paged before).
 - The decision uses the labels and the rule names **as they were** at the notification's time, so
@@ -1340,12 +1353,13 @@ v2** integration to the service and copy its **integration key** (the routing ke
   integration cannot turn it off. PagerDuty does the grouping, routing, escalation and on-call
   schedules.
 - **Alerts that move.** If the alerts are re-routed elsewhere, the open incident is resolved and
-  the alert opens a new one where it goes now. Editing the contact point's list of integrations
+  the alert opens a new one where it goes now; for an [inhibited](#inhibition-one-root-cause-one-page)
+  alert both wait until it is no longer muted. Editing the contact point's list of integrations
   (adding one, say) does the same, so a still-firing alert pages again. A rule that stops notifying
   resolves its incident at once on the default route without a policy; with a notification policy
   the incident stays open until the alert ends.
-- **Inhibited alerts.** While an alert of the incident is inhibited (still firing), the others
-  resolving do not close the incident; it closes when the last one ends.
+- **Inhibited alerts.** While an alert of the incident is inhibited (still firing, or in NoData or
+  Error by now), the others resolving do not close the incident; it closes when the last one ends.
 - **Changing the integration itself.** If you change its routing key or region, or disable,
   remove or delete it while an incident is open, **that incident stays open in PagerDuty: resolve
   it there.** A still-firing alert reaches the new key at its next repeat.

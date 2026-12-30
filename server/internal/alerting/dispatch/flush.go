@@ -360,7 +360,7 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 			out.skipped = "no_receiver"
 		}
 	}
-	return f.cleanup(eps, open, latest, enabled)
+	return f.cleanup(eps, open, latest, false, enabled)
 }
 
 // closeDeleted ends the open episodes of a deleted rule at max(start, deleted_at).
@@ -671,11 +671,11 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 }
 
 // cleanup deletes the episodes that ended by W, except the identities the open lineage's latest
-// row still holds as firing. A group with nothing active at W and nothing retained closes its
-// open lineage (a reset row, closed at W) and is deleted; when episodes starting after W remain,
+// row still holds as firing. A group with nothing active at W, nothing retained and no carried member (carried:
+// its alert may run in another group) closes its open lineage (a reset row, closed at W) and is deleted; when episodes starting after W remain,
 // a new group is created for them, its first deadline from their earliest origin. Otherwise the
 // next deadline is W + GroupInterval, never clamped to now.
-func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, enabled time.Time) error {
+func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, carried bool, enabled time.Time) error {
 	retained := map[[33]byte]bool{}
 	if open != nil {
 		for _, m := range latest {
@@ -684,7 +684,7 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, e
 	}
 	var drop []store.EpisodeRow
 	var future []Episode
-	active, kept := false, false
+	active, kept := false, carried
 	for _, e := range eps {
 		switch {
 		case e.End != nil && !e.End.After(f.w) && !retained[e.Bytes()]:

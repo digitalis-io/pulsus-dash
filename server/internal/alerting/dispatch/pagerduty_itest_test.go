@@ -701,15 +701,22 @@ func TestPagerDutyInhibitedMemberResolves(t *testing.T) {
 	}
 }
 
-// TestPagerDutyRetiredWhileCarried (#754 code review r3 #1): the lineage is retired (the route
-// moves to cp-b) while A is carried: the retirement resolve closes the incident, once.
+// TestPagerDutyRetiredWhileCarried: the route moves to cp-b while A is carried (told, still firing, inhibited). Nobody
+// hears of A at cp-b yet, so its incident stays open; when the inhibition ends, A is told there and the
+// incident is resolved, once.
 func TestPagerDutyRetiredWhileCarried(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
-			e, d, w, pd, _, _, t0, _ := pdInhibitEnv(t, c)
+			e, d, w, pd, s, _, t0, _ := pdInhibitEnv(t, c)
 			e.clock.Set(t0.Add(90 * time.Second))
 			e.route(t, d, w, e.org, strings.Replace(inhTree("", inhR1), `"receiver":"cp-a"`, `"receiver":"cp-b"`, 1))
 			e.passTimes(t, d, w, t0, 121*time.Second, 181*time.Second)
+			e.settle(t)
+			if got := actions(pd.Events()); got != "trigger" {
+				t.Errorf("events %s while A is inhibited, want trigger only", got)
+			}
+			e.emitL(t, e.org, s, 1, "resolved", t0.Add(190*time.Second), map[string]string{"severity": "critical", "cluster": "a"})
+			e.passTimes(t, d, w, t0, 241*time.Second, 301*time.Second)
 			waitEvents(t, pd, 2, "the retirement resolve")
 			e.settle(t)
 			if got := actions(pd.Events()); got != "trigger,resolve" {
@@ -717,6 +724,9 @@ func TestPagerDutyRetiredWhileCarried(t *testing.T) {
 			}
 			if inc := pd.Incidents(); len(inc) != 1 || !inc[0].Resolved {
 				t.Errorf("incidents %+v, want one, resolved", inc)
+			}
+			if js := to(e.sent(t, e.org), "cp-b"); len(js) != 1 || js[0].N.Reason != "first" {
+				t.Errorf("cp-b heard %s, want a first with A", summary(js))
 			}
 		})
 	}

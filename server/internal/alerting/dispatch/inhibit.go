@@ -181,6 +181,8 @@ type inhibitor struct {
 	set   *policy.SourceSet
 	heads map[uuid.UUID]store.RoutingRuleHead
 	memo  map[[33]byte]*policy.Inhibition
+	// running are the episodes in effect at W by alert, in whatever group.
+	running map[[24]byte]Episode
 }
 
 // inhibitorAt reads the sources in effect at w and the rule heads in effect at w (§4.1, §4.2 step
@@ -214,6 +216,7 @@ func (d *Dispatcher) inhibitorAt(ctx context.Context, tx *store.OrgTx, comp *pol
 		return nil, err
 	}
 	src := make([]policy.Source, 0, len(vers))
+	running := make(map[[24]byte]Episode, len(vers))
 	for _, v := range vers {
 		h, ok := heads[v.Rule]
 		if !ok || gone[v.Rule] {
@@ -224,9 +227,19 @@ func (d *Dispatcher) inhibitorAt(ctx context.Context, tx *store.OrgTx, comp *pol
 			return nil, fmt.Errorf("dispatch: source labels: %w", err)
 		}
 		e := Episode{Member: Member{Key: v.Key, State: v.State, Start: v.Start}, Labels: labels}
+		running[v.Key] = e
 		src = append(src, policy.Source{Key: v.Key, Rule: v.Rule, Labels: alertLabels(infoOf(v.Rule, h), e)})
 	}
-	return &inhibitor{comp: comp, set: comp.Sources(src), heads: heads, memo: map[[33]byte]*policy.Inhibition{}}, nil
+	return &inhibitor{comp: comp, set: comp.Sources(src), heads: heads, memo: map[[33]byte]*policy.Inhibition{}, running: running}, nil
+}
+
+// runs is the alert's episode running at W, in whatever group; none of a rule deleted at W.
+func (in *inhibitor) runs(key [24]byte) (Episode, bool) {
+	if in == nil {
+		return Episode{}, false
+	}
+	e, ok := in.running[key]
+	return e, ok
 }
 
 // of is the target episode's inhibition at W (nil: not inhibited), its labels those of its rule's

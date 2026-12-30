@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.90-rc · 2026-12-30 |
+| **Version** | 1.91-rc · 2026-12-30 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1501,8 +1501,12 @@ fallback) until part 2 (#723) maps teams to contact points.
   A routed organisation's first ingest of this release (or a version-0 organisation's first
   switch) backfills one version per episode open or ended since the floor.
 - **At a deadline** with inhibition every group takes the organisation-wide cutoff. An inhibited
-  active member is neither Active, H nor fresh; a latest member still active and inhibited is
-  **carried** (`nflog.carried`), resolved when it ends; "no row" needs no firing and no carried
+  active member is neither Active, H nor fresh; a latest member whose alert runs at W, inhibited, is
+  **carried** (`nflog.carried`), also when the member itself ended or left the group: the alert may run on in another
+  state or group (its version in `inhibit_sources` says so). It is resolved when the alert ends, with the end of the
+  alert's last episode in the group; a carried member keeps the group. A member of a rule that is deleted, does not notify or
+  has another notify revision is never carried. The retirement of a lineage waits while it has a carried member
+  and nothing is active; else the new lineage of the same contact point starts with the carried members. "No row" needs no firing and no carried
   member; `all_resolved` needs Active, H and Carried empty; `some_resolved` with nothing firing
   sends status `resolved`. A copy's `inhibited_by` records the rule; when it becomes set, one
   decision row (attempt 0, `inhibited`, reason `inhibited by <name or id>`, with the alert's
@@ -1779,7 +1783,7 @@ type DeliveryError struct {
         the older job alone waits for the resume or the repeat).
       - A superseded job counts no health outcome unless it had a known failed attempt and no newer
         job of its lane was delivered; then it counts as a failure; the attempts made before still show in the contact point's health.
-    - *Inhibition:* a resolved decision that still has carried (inhibited, still firing) members
+    - *Inhibition:* a resolved decision that still has carried (inhibited, still running in some state) members
       sends nothing to an ordered integration, so the incident stays open until no member fires or
       is carried; other kinds get the resolved members as before. Silenced or maintenance members
       end their episode as they do for every kind.
@@ -1793,7 +1797,7 @@ type DeliveryError struct {
       current live row gets a resolve. The resolve has the group key and labels, no alerts, the old
       thread (so the old incident's key) and its lane. Its reason is `retired` (a receiver, route
       or legacy rule change) or `emptied` (the group emptied, for example because its alerts moved
-      to another group). In a routed organisation a rule that stops notifying retires no lineage:
+      to another group). Both wait for a told alert that runs on, inhibited (§4.8.3). In a routed organisation a rule that stops notifying retires no lineage:
       nothing is sent, and the incident stays open until the alert ends (`emptied`). The reset row counts these jobs; other kinds get nothing, as before. A
       resolve for a key PagerDuty never opened is answered 202 and is delivered.
     - *Admin edits:*
@@ -3486,6 +3490,7 @@ credentials.
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
 | 1.89-rc | 2026-12-29 | #883: §4.17 a re-sync is refused where it would misuse an All that the board no longer sends, and what holds after one, and raises a replaced query's data interval; the marks of a batch are locked in byte order of the uids; §5.1 and §5.3 the title of an alert's rule, `etag` in the list of rules |
+| 1.91-rc | 2026-12-30 | §4.8.3, §4.9 an inhibited alert that changes its state, its group or its contact point is not told as ended while it runs: carried by alert, not by episode ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) §8) |
 | 1.90-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): §4.8 silences decided at the deadline, planned work as a silence, quiet hours on a route; §4.3 the evaluator sets neither flag; §5.1 no maintenance or mute timing routes |
 | 1.87-rc | 2026-12-28 | #888 part A3f: T16-034, how an All of listed values is stored; §4.17, a re-sync that would misuse every value is refused |
 | 1.88-rc | 2026-12-28 | §4.17 every way back of a deleted rule starts from Normal, and a create under its uid is one; T16-033 a uid used again binds no old link; §4.8.4 the policy is stored as it is sent, without the new-route default; §5.1 the uid of a deleted contact point |
