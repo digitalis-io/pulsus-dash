@@ -85,6 +85,7 @@ describe('unit:breadcrumb-folders', () => {
     });
     const left = screen.getByRole('heading', { level: 1 }).parentElement as HTMLElement;
     const room = (width: number): void => {
+      Object.defineProperty(left, 'clientWidth', { configurable: true, value: width });
       act(() => {
         resizeOf(left, width, 56);
       });

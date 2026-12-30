@@ -288,7 +288,8 @@ toggle (IA-019) once they exist, the time range picker and refresh control (IA-0
 menu; and the page content below the header, with a minimap in Space scenes that have a camera
 extent. No other persistent chrome MAY be shown. Sizes are in [08](08-visual-language.md) VL-017.
 On a board the breadcrumb MUST show the folders the board is in, after Personal if it is there, each a link to that folder on the
-Boards page; those between the first and the last MAY fold into a menu, and on a phone only the last shows. Beside the
+Boards page; any of them MAY fold into a menu, and they MUST before
+the board's name, its star or this button lack room; on a phone only the last shows. Beside the
 star a button MUST say where the board is and offer to move it or make a copy.
 
 *Acceptance:* At 1440×900 on every page of the milestone, the sidebar is at the left edge, the page

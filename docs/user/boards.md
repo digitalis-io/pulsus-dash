@@ -87,7 +87,7 @@ open folder, has the [menu of the tree](#folders-in-the-menu).
 **Finding a board.** Just type: the letters go to the search field, wherever you are on the page (**/** goes there too). It looks in both areas, for any part of a
 name of a board or a folder, whatever the capitals and accents, and for boards with exactly that tag. Folders come first, then the boards, the most recently updated first, each with the
 folder it is in, as a link. **Enter** opens the first row, which is highlighted; **↓** and **↑** go from row to row, **Home** and **End** to the first and the last, and **↑** on the first
-goes back to the field. **Escape** clears the search.
+goes back to the field. **Escape** clears the search. The boards that the page knows show at once, and those that others have made since follow a moment later.
 
 **New board** asks for a **Name** and a **Folder** in either area, and **Create**s an empty board, which opens in
 Edit mode. A name is required and can be at most 200 characters. **New folder** and **Import dashboards…** are beside it. All three start with the folder on the page.
@@ -96,8 +96,9 @@ Edit mode. A name is required and can be at most 200 characters. **New folder** 
 the dialog says so; **Save** again renames the latest version. **Delete…** removes the board and its versions from the list, and asks again if the board changed meanwhile.
 
 - After **Move to…**, **Undo** shows at the foot of the page for 8 seconds.
-- An address of a folder that was deleted shows the top level of Shared and says so: the boards in it moved up.
-- With more than 2 000 boards in an area the page says "Not all boards are shown"; the search finds every one. A search shows at most the 1 000 newest matches.
+- An address of a folder that isn't there for you says **This folder can't be opened**. If it was deleted, what was in it is in the folder that was around it. Choose
+  **Shared** or **Personal** to go on; until then, and while the folders can't be read, nothing new can be made there.
+- With more than 2 000 boards in an area the page says "Not all boards are shown"; the search finds the others too. In their names an accented letter has to be typed as it is written: "cafe" doesn't find "Café". A search shows at most the 1 000 newest matches.
 - If the folders can't be read, the page lists all boards without them, and **Retry** tries again.
 
 Any dialog keeps what you typed when something fails ("The change could not be saved. Try again."),
@@ -106,7 +107,7 @@ and its main button is disabled while the request runs.
 ## Where a board is
 
 On a board's own page the header shows the way to it: **Boards / Infrastructure / Kafka /** before the board's name, and **Boards / Personal / Drafts /** for a personal one. Each step
-opens the Boards page there. With more than two folders those in the middle are behind **…**, and on a phone only the last one shows.
+opens the Boards page there. With more than two folders those in the middle are behind **…**. In a narrower window more of them go there, so that the board's name has room, and on a phone only the last one shows.
 
 The folder beside the star says where the board is when you point at it. Press it for **Move to…**, **Make a copy…** and **Show on the Boards page**.
 

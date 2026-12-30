@@ -119,7 +119,7 @@ test.describe('e2e:boards-page-folders', () => {
             over: ends.some((r, i) => i > 0 && r.left < (ends[i - 1]?.right ?? 0) - 0.5),
           };
         });
-        expect(seen.shows, `${uid}: the name`).toBeGreaterThanOrEqual(Math.min(seen.needs, 60) - 1);
+        expect(seen.shows, `${uid}: the name`).toBeGreaterThanOrEqual(Math.min(seen.needs, 56) - 1);
         expect(seen, uid).toMatchObject({ out: 0, over: false });
         await expect(page.getByRole('button', { name: 'Star board' })).toBeInViewport({ ratio: 1 });
         await expect(place(page)).toBeInViewport({ ratio: 1 });

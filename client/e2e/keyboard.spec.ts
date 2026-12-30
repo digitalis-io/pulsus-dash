@@ -1,7 +1,7 @@
 /**
  * `e2e:a11y-rooms` keyboard script (plan #57 §5.3, IA-015, T01-007, T08-008, INT-032; plan #58 L22;
  * plan #61 Part B L23–L28, Appendix B-A §A.5; Part C L29–L31, Appendix C-A §A.3; plan #63 L32;
- * plan #66 Part C L33; plan #67 L34): loops L1–L34, keyboard only, as eight independent parts,
+ * plan #66 Part C L33; plan #67 L34): loops L1–L36, keyboard only, as eight independent parts,
  * K1–K8 (#130, #411). Input goes through `press` and `type` of `keyboardCoverage.ts` (ESLint bans other input
  * here). Each part that passes writes what it collected, operated and visited (`keyboardParts.ts`);
  * the coverage check over all eight (`scripts/keyboard-coverage.ts`, run by the reporter at the end of
@@ -98,11 +98,17 @@ test.describe('e2e:a11y-rooms keyboard', () => {
       await b.viewTools('b-1', { titles: B1_FIRST, view: false });
     },
   );
-  part('K6', 'b-1 view tools 2, legend colours (L24 b-1, L27)', ['@kbd', '@kbd-b'], async (s) => {
-    const b = boardSteps(s);
-    await b.viewTools('b-1', { titles: B1_SECOND, shell: false });
-    await b.legendColours();
-  });
+  part(
+    'K6',
+    'b-1 view tools 2, legend colours, folders (L24 b-1, L27, L36)',
+    ['@kbd', '@kbd-b'],
+    async (s) => {
+      const b = boardSteps(s);
+      await b.folders();
+      await b.viewTools('b-1', { titles: B1_SECOND, shell: false });
+      await b.legendColours();
+    },
+  );
   // K4 and K7 are the two halves of the `kbd-c` shard, split at the L24/L25 boundary (plan §3.5).
   part('K4', 'b-3 and b-2 view tools (L24 b-3 b-2)', ['@kbd', '@kbd-c'], async (s) => {
     const b = boardSteps(s);

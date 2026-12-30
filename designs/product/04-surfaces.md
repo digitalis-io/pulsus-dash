@@ -479,7 +479,8 @@ The board library room MUST provide folders, tags, search, starred, recently vie
 MUST rank boards opened in investigations higher ("used during incidents"). Deleting a folder MUST move its
 boards and folders to its parent, never delete them. The room MUST show the areas Shared and Personal
 ([02](02-information-architecture.md) IA-029) one folder at a time, with the way to it, and one search over both by
-any part of a name or a whole tag, whose results say where each board is. It MUST be possible to find and open a
+any part of a name or a whole tag, whose results say where each board is. It MUST NOT say that nothing
+is found while it can't know, nor make anything in Shared for a folder that it doesn't know. It MUST be possible to find and open a
 board by typing, an arrow key and Enter alone, and to make a copy of a board in any folder.
 
 *Acceptance:* Given two boards matching a search, when one was opened in three investigations, then

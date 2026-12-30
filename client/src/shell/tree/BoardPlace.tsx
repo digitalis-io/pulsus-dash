@@ -4,7 +4,7 @@
  * is (`useQuiet`); until then, and for a board the tree doesn't list, the breadcrumb is "Boards /".
  */
 import { useQuery } from '@tanstack/react-query';
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, useNavigate } from 'react-router';
 import { useCan } from '../../app/can';
@@ -67,22 +67,23 @@ const ROOM_ONE = 300;
 /** The steps that show beside "…": 2, the first and the last; 1, the last; 0. A phone's own line has the last. */
 function useRoom(bar: HTMLElement | null): 0 | 1 | 2 {
   const phone = usePhone();
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    if (bar === null) return undefined;
-    setWidth(bar.clientWidth);
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const sizes = new ResizeObserver((entries) => {
-      setWidth(entries[0]?.contentRect.width ?? 0);
-    });
-    sizes.observe(bar);
-    return () => {
-      sizes.disconnect();
-    };
-  }, [bar]);
-  // 0: nothing is laid out.
-  if (width === 0 || width >= ROOM_TWO) return 2;
-  return phone || width >= ROOM_ONE ? 1 : 0;
+  const follow = useCallback(
+    (changed: () => void) => {
+      if (bar === null || typeof ResizeObserver === 'undefined') return () => undefined;
+      const sizes = new ResizeObserver(changed);
+      sizes.observe(bar);
+      return () => {
+        sizes.disconnect();
+      };
+    },
+    [bar],
+  );
+  return useSyncExternalStore(follow, () => {
+    const width = bar?.clientWidth ?? 0;
+    // 0: nothing is laid out.
+    if (width === 0 || width >= ROOM_TWO) return 2;
+    return phone || width >= ROOM_ONE ? 1 : 0;
+  });
 }
 
 interface Step {

@@ -111,18 +111,24 @@ widget never reaches anything on this page.
 |---|---|
 | `state/useBoardsParams.ts` | `folder` (absent: Shared's top level; `personal`) and `q` in the address; `folderSearch`, the address of a folder |
 | `pages/boards/boardRows.ts` | The rows: `rowsIn` a folder, `rowsFound` by a search, `flatRows` without a tree |
-| `pages/boards/useSearchText.ts` | What is typed: at once on the page, 250 ms after the last key in the address, in place of the entry it was typed on |
+| `pages/boards/useSearchText.ts` | What is typed: at once on the page, 250 ms after the last key or as the field is left in the address, in place of the entry it was typed on |
 | `pages/boards/BoardsBrowser.tsx` | The page: the bar, the path, the table, its keys and focus, and `TreeActions` |
 
 - **Where a row comes from.** What is where comes from `GET /board-tree`, the date and the name of who saved from `GET /boards`, joined by uid. A board past the list's 1,000 has no date. When the tree is cut, the top
   level also has the boards of the list that it lacks ("Folder not known").
-- **The search** goes over both reads at once, so the rows follow the keys. The server is asked too (`GET /boards?q=`) only when the list can't know all: it was cut, it failed, or some boards' tags are stale.
+- **The search** goes over both reads at once, so the rows follow the keys, and the server is always asked too (`GET /boards?q=`), whose answer isn't kept. Reads older than 30 s are made again. "Nothing here" waits for
+  all of them. The server folds the case of ASCII letters only, so past the cuts accents count, and the page says so.
+- **A folder that isn't known** (`there` is undefined): the tree is pending, failed, or doesn't have it. Then New board, New folder, Import and a drop do nothing, since what was meant for Personal must not land in
+  Shared, and no area is marked. The page says that the folder can't be opened, not why: the server doesn't tell a deleted folder from somebody else's.
+- **Whether Personal is private** is known from the tree only (`TreeModel.private`, `open`); without one the page says neither, except that a copy into Shared is for everyone to see.
 - **A read that fails** leaves what the other has: without the tree the flat list, where nothing can move; without the list the rows with no dates. Each has a line and Retry.
 - **Typing** on the page goes to the field, except in fields, trees, menus and dialogs, with a modifier, and the window's own keys (INT-032).
-- **The focus.** When the row that has it goes (moved, deleted, a folder entered), the one in its place takes it, else the field. A new folder on the page takes it once it has a row.
+- **The focus.** When the row that has it goes (moved, deleted, a folder entered), the one in its place takes it, else the field. A new folder on the page takes it once it has a row, unless someone has gone elsewhere since the dialog closed.
 - **A copy** (`CopyBoardDialog`) reads the head, sets the title and creates it in the folder: a new board at version 1. Rules and stars belong to the uid, so none go along.
 - **A board that the tree doesn't list** (`boardNode`, `isPlaced`) has its area only: it can move and be copied, but the way to it isn't shown and a move has no Undo.
 - **The header** loads `BoardPlace` as the menu loads the tree (`shell/useQuiet.ts`), so a board's first queries go first; until then the breadcrumb is "Boards /".
+- **The header's room** (`useRoom` in `BoardPlace.tsx`, on the width of the bar's left part): the folders' names shrink before the board's does; below 420 px all but the last folder are in "…", with Boards, below 300 px
+  that one too, and below 200 px the way isn't there. The star and the folder button stay.
 
 ## What a panel sends (ADR-0021)
 

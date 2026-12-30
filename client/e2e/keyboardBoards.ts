@@ -1,5 +1,5 @@
 /**
- * Keyboard loops L23–L31, L34 and L35 (plan #61 Part B, Appendix B-A §A.5; Part C, Appendix C-A §A.3;
+ * Keyboard loops L23–L31 and L34–L36 (plan #61 Part B, Appendix B-A §A.5; Part C, Appendix C-A §A.3;
  * plan #67 §5.3): the board list and its dialogs, the board log panels, the board in View and Edit mode, the panel tools, Share, the layout buttons, the panel editor dialog
  * and its selects, the guard and the conflict dialog. Each loop asserts its behaviours, then drains its
  * states. The keyboard parts (keyboard.spec.ts, #130) call them; coverage is checked over all parts.
@@ -222,6 +222,115 @@ export function boardSteps(s: Script) {
             await s.on(`button "Actions for ${title}"`);
           });
         }
+      });
+    },
+    /**
+     * L36 (#877 part 3): three folders, the innermost with b-1 in it. The rows of folders and their menus, the
+     * way to a folder, the steps in a board's header with "…", and the header's own menu.
+     */
+    async folders(): Promise<void> {
+      await test.step('L36 Folders', async () => {
+        const seed = (value: string | null): Promise<void> =>
+          page.evaluate((v) => {
+            if (v === null) localStorage.removeItem('pulsus-dash.stub.folders');
+            else localStorage.setItem('pulsus-dash.stub.folders', v);
+          }, value);
+        await s.goto('/t/demo/boards');
+        await seed(
+          JSON.stringify({
+            folders: [
+              { uid: 'infra', title: 'Infrastructure', parent: 'root' },
+              { uid: 'kafka', title: 'Kafka', parent: 'infra' },
+              { uid: 'prod', title: 'Production', parent: 'kafka' },
+            ],
+            boards: { 'b-1': 'prod' },
+          }),
+        );
+        const inside = (name: string) => page.getByRole('table', { name: `Boards in ${name}` });
+        await s.goto('/t/demo/boards');
+        await inside('Shared').waitFor();
+        // Down by the rows, up by the path.
+        await s.on('link "Infrastructure"');
+        await expect(inside('Infrastructure')).toBeVisible();
+        await s.on('link "Kafka"');
+        await expect(inside('Kafka')).toBeVisible();
+        await s.on('link "Production"');
+        await expect(inside('Production')).toBeVisible();
+        for (const name of ['Kafka', 'Infrastructure', 'Shared']) {
+          await s.on(`link "${name}"`);
+          await expect(inside(name)).toBeVisible();
+        }
+
+        const url = '/t/demo/board/b-1';
+        const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+        const onBoard = async (): Promise<void> => {
+          await s.goto(url);
+          await page.getByRole('button', { name: 'Move or copy this board' }).waitFor();
+        };
+        for (const name of ['Infrastructure', 'Production']) {
+          await onBoard();
+          await expect(crumbs.getByRole('link')).toHaveText([
+            'Boards',
+            'Infrastructure',
+            'Production',
+          ]);
+          await s.on(`link "${name}"`);
+          await expect(inside(name)).toBeVisible();
+        }
+        await onBoard();
+        await s.on('button "More folders"');
+        await expect(page.getByRole('menuitem')).toHaveText(['Kafka']);
+        await press('Enter');
+        await expect(inside('Kafka')).toBeVisible();
+        // In a narrow window every step is in "…".
+        const size = page.viewportSize();
+        await page.setViewportSize({ width: 800, height: 800 });
+        for (const [name, table] of [
+          ['Boards', 'Shared'],
+          ['Infrastructure', 'Infrastructure'],
+          ['Kafka', 'Kafka'],
+          ['Production', 'Production'],
+        ] as const) {
+          await onBoard();
+          await s.menuItem('button "More folders"', name);
+          await expect(inside(table)).toBeVisible();
+        }
+        if (size !== null) await page.setViewportSize(size);
+
+        // Move from the header, Undo, and the way to Personal.
+        const moved = async (): Promise<void> => {
+          await onBoard();
+          await s.menuItem('button "Move or copy this board"', 'Move to…');
+          await s.on('tree "Move to"', 'End');
+          await s.on('button "Move"');
+          await expect(crumbs.getByRole('link')).toHaveText(['Boards', 'Personal']);
+        };
+        await moved();
+        await s.on('button "Undo"', 'Enter', { back: true });
+        await expect(crumbs.getByRole('link')).toHaveText([
+          'Boards',
+          'Infrastructure',
+          'Production',
+        ]);
+        await moved();
+        await s.on('link "Personal"');
+        await expect(inside('Personal')).toBeVisible();
+
+        await s.drain('Move or copy this board', async () => {
+          await onBoard();
+          await s.on('button "Move or copy this board"');
+        });
+        for (const [name, at] of [
+          ['Infrastructure', ''],
+          ['Kafka', '?folder=infra'],
+          ['Production', '?folder=kafka'],
+        ] as const)
+          await s.drain(`Actions ${name}`, async () => {
+            await s.goto(`/t/demo/boards${at}`);
+            await s.on(`button "Actions for ${name}"`);
+          });
+        await s.drain('a folder', () => s.goto('/t/demo/boards?folder=kafka'));
+        await seed(null);
       });
     },
     /** L34 (plan #67 §5.3), in K3 between L23 and L24 as in the single test. */
