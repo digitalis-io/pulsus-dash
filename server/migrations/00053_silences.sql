@@ -98,9 +98,12 @@ ALTER TABLE notify_groups ADD COLUMN look_at timestamptz, ADD COLUMN muted_by uu
 -- after_mute: the message tells only alerts that come out of a mute, so those of new alerts go first.
 ALTER TABLE delivery_jobs ADD COLUMN after_mute boolean NOT NULL DEFAULT false;
 
+-- Each is replaced in the same transaction by one that allows more.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE notify_digests DROP CONSTRAINT notify_digests_cause_check;
 ALTER TABLE notify_digests ADD CONSTRAINT notify_digests_cause_check
   CHECK (cause IN ('rate_limit','schedule','after_mute')) NOT VALID;
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE nflog DROP CONSTRAINT nflog_reason_check;
 ALTER TABLE nflog ADD CONSTRAINT nflog_reason_check
   CHECK (reason IN ('first','new_alerts','some_resolved','all_resolved','repeat','reset','unmuted')) NOT VALID;
