@@ -1,7 +1,7 @@
 /** Filters: values ticked, turned round and taken off, patterns, and on which side of a query they are written (T09-020). */
 import { listPattern, quote, quoteWith } from '../strings';
 import { hasLabel, type Facts } from './facts';
-import { Lines } from './meet';
+import { lets, Lines } from './meet';
 import { countedLabel, madeLabel, pairedBy, selectorsIn } from './labels';
 import {
   childrenOf,
@@ -264,6 +264,8 @@ class Placing {
   #selector(s: Selector): Place {
     if (!this.#has(s)) return NOWHERE;
     if (this.#value === null) return { targets: [s], label: true, value: true };
+    if (!this.#not && isShutOut(s, this.#label, this.#value))
+      return { targets: [s], label: true, value: false };
     const value = this.#not ? this.#leaves(s) : this.#found(s, [this.#value]);
     return { targets: [s], label: true, value };
   }
@@ -375,6 +377,10 @@ class Placing {
   }
 }
 
+/** Whether a pattern of the selector, which stays beside a value, doesn't let that through. */
+const isShutOut = (s: Selector, label: string, value: string): boolean =>
+  s.matchers.some((m) => m.label === label && m.values === null && lets(m, value) === false);
+
 const hasSeries = (n: PromNode): boolean => selectorsIn(n).length > 0;
 
 /** The filter on a label, for a comparison. */
@@ -388,6 +394,13 @@ const filterOf = (s: Selector, label: string): string =>
 /** Whether a step writes a label itself, so that a filter inside means another one. */
 const makes = (n: PromNode, label: string): boolean =>
   madeLabel(n) === label || (n.kind === 'aggregate' && countedLabel(n) === label);
+
+/** Whether a step round a selector writes the label. */
+function isWrittenOver(w: Work, s: Selector, label: string): boolean {
+  for (let n = w.parents.get(s); n !== undefined; n = w.parents.get(n))
+    if (makes(n, label)) return true;
+  return false;
+}
 
 const join = (a: Place, b: Place): Place => ({
   targets: [...a.targets, ...b.targets],
@@ -430,6 +443,7 @@ export function editValue(w: Work, e: ValueEdit): void {
   w.begin();
   const held = scopeOf(w, e.at).filter((s) => holds(s, label, value, not));
   if (held.length > 0) {
+    if (held.some((s) => isWrittenOver(w, s, label))) refuse('hand');
     if (e.at === undefined && w.selectors.length > 1)
       new Placing(w, label, value, not).checkHeld(w.root, held);
     // Once the value is off, the others must still pass the filters of the other sides.

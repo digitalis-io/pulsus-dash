@@ -80,7 +80,7 @@ press: all or none.
   `scalar(x)` is a side too. After every edit `checkSense` compares the query with the one before; a new kind of edit needs no check of its own for that.
 - **A side that a value isn't written on keeps its filters, and they count.** `a * on (p) group_left (n) b_info{p="1"}` with `p="2"` is refused. The same when a value is taken off, and
   for the values that a group by the label would share. A pattern or a variable on such a side is refused (`hand`) where it may stand for something else.
-- **A pattern on the pressed side itself stays**, also when it doesn't let the value through: it stands beside it in the text.
+- **A pattern on the pressed side itself stays**: a value stands beside it in the text. One that it doesn't let through is refused (`wouldEmpty`).
 - **The unit belongs to the rate.** `* 60` and `* 3600`, before or behind it, go with the rate when it becomes an `increase`, a percentile or another type of metric, or is taken out:
   `unitWent`. It is found through steps that keep a unit, such as `sum(rate(x[5m])) * 60`, but not round one rate by another. If it belongs to other rates too, the press is refused
   (`hand`). A second counter beside a rate for each minute is written for each minute.
