@@ -2,7 +2,7 @@
 export const routeModules = {
   boards: () => import('../pages/boards/BoardsPage'),
   board: () => import('../pages/board/BoardPage'),
-  metrics: () => import('../pages/explore/MetricsPage'),
+  metrics: () => import('../pages/explore/prom/PromPage'),
   logs: () => import('../pages/explore/LogsPage'),
   admin: () => import('../pages/admin/AdminPage'),
   users: () => import('../pages/admin/UsersPage'),

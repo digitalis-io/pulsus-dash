@@ -8,7 +8,7 @@
       "src/pages/import/ImportDialog.tsx",
       "src/pages/import/BoardReportDialog.tsx",
       "src/pages/board/BoardPage.tsx",
-      "src/pages/explore/MetricsPage.tsx",
+      "src/pages/explore/prom/PromPage.tsx",
       "src/pages/explore/LogsPage.tsx",
       "src/pages/admin/AdminPage.tsx",
       "src/pages/admin/UsersPage.tsx",

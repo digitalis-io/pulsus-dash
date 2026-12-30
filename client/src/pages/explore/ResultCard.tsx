@@ -1,14 +1,11 @@
 /**
- * The Result card of Explore › Metrics (plan #63 Part C §3.3, §4.1, C.2): the vis control, the rate
- * chip and the sent query, the completeness notice, the chart host (always mounted, so its width is
- * known before the first Run) with the shimmer, and the series table. An empty query shows only
- * the empty state. With `vis=barchart` the host holds a `CategoryChart` with its meter and table
- * view (Shift+T); a click inspects and never filters (plan #173 Part 3b §4.4). The rules covering
- * the shown query (#647 §4.2) put their badge in the toolbar after Rank by, and their alert layer
- * (panel `explore`) and underlay on a line chart, as a board panel's.
+ * The result of a PromQL query: the chart and beside it the table of its series (T09 §4.9), each filling the room it has.
+ * Over the chart the kind of chart, the rules covering the query (#647 §4.2) and what the server sent; the chart's host is
+ * always mounted, so its width is known before the first run. With `vis=barchart` it holds a `CategoryChart` with its
+ * meter and table view (Shift+T); a click inspects and never filters (plan #173 Part 3b §4.4).
  */
-import { useCallback, useMemo, useState, type JSX, type RefCallback } from 'react';
-import { ToggleButton } from 'react-aria-components';
+import { useCallback, useId, useMemo, useState, type JSX, type RefCallback } from 'react';
+import { MenuTrigger } from 'react-aria-components';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { PieChart } from '../../charts/PieChart';
 import type { PieModel } from '../../vis/pie';
@@ -32,14 +29,15 @@ import {
 } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import type { ExploreRun } from '../../explore/useExploreRun';
+import { count, tq } from '../../i18n/messages.promPage';
 import { t } from '../../i18n/t';
 import type { InspectOrigin } from '../../inspector/types';
 import { useChartInspect } from '../../inspector/useChartInspect';
-import { Card } from '../../kit/Card';
+import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
-import { EmptyState } from '../../kit/EmptyState';
 import { Icon } from '../../kit/Icon';
-import { SegmentedControl, type SegmentedOption } from '../../kit/SegmentedControl';
+import { Menu, MenuItem } from '../../kit/Menu';
+import { Popover } from '../../kit/Popover';
 import type { BoardFilter } from '../../state/boardParams';
 import type { ExploreParams } from '../../state/exploreParams';
 import { useFollowing } from '../../state/followWindow';
@@ -58,12 +56,17 @@ import pageStyles from '../pages.module.css';
 import { CompletenessNotice } from './CompletenessNotice';
 import styles from './Explore.module.css';
 import { NothingToDraw } from './NothingToDraw';
+import own from './prom/PromPage.module.css';
 
 /** Explore applies no board filters (T25-010). */
 const NO_FILTERS: readonly BoardFilter[] = Object.freeze([]);
 
-/** Explore's table columns (plan #64 Part B §3.6). */
-const TABLE_COLUMNS = ['last', 'max'] as const;
+const TABLE_COLUMNS = ['last', 'mean', 'max'] as const;
+const COLUMN_NAMES = {
+  last: tq('column.last'),
+  mean: tq('column.mean'),
+  max: tq('column.max'),
+} as const;
 
 export interface ResultCardProps {
   readonly q: string;
@@ -91,11 +94,12 @@ export interface ResultCardProps {
   readonly isolatedKey: string | null;
   readonly onIsolate: ((key: string) => void) | null;
   readonly onVis: (v: VisParam) => void;
-  readonly onRate: () => void;
   /** Rank series by (#543): the URL's `rank`. */
   readonly onRank: (r: RankBy) => void;
   readonly onNarrow: () => void;
   readonly chartRef: RefCallback<HTMLDivElement>;
+  /** What came of the run; null: nothing, or an error is said elsewhere. */
+  readonly status: string | null;
 }
 
 /** The shimmer shows once a request has been running this long (issue #63). */
@@ -111,15 +115,51 @@ const VIS: readonly VisKind[] = [
   'stateTimeline',
 ];
 
-function visOptions(auto: AutoVis | null): SegmentedOption<VisParam>[] {
-  const autoLabel =
-    auto?.vis == null
+const kindName = (v: VisParam, auto: AutoVis | null): string =>
+  v !== 'auto'
+    ? t(`editor.vis.${v}`)
+    : auto?.vis == null
       ? t('explore.vis.autoNone')
       : t('explore.vis.auto', { vis: t(`editor.vis.${auto.vis}`) });
-  return [
-    { id: 'auto', label: autoLabel },
-    ...VIS.map((v) => ({ id: v, label: t(`editor.vis.${v}`) })),
-  ];
+
+/** The kind of chart: its name, and the others in a menu. */
+function KindMenu(p: {
+  readonly value: VisParam;
+  readonly auto: AutoVis | null;
+  readonly onChange: (v: VisParam) => void;
+}): JSX.Element {
+  const name = kindName(p.value, p.auto);
+  const all: readonly VisParam[] = ['auto', ...VIS];
+  return (
+    <MenuTrigger>
+      <Button
+        variant="ghost"
+        className={cx(own['kind'])}
+        aria-label={tq('kind', { kind: name })}
+        data-kind-menu=""
+      >
+        {name}
+        <Icon name="chevron-down" />
+      </Button>
+      <Popover placement="bottom end">
+        <Menu
+          aria-label={t('explore.vis.label')}
+          selectionMode="single"
+          selectedKeys={[p.value]}
+          onAction={(id) => {
+            const v = all.find((x) => x === id);
+            if (v !== undefined && v !== p.value) p.onChange(v);
+          }}
+        >
+          {all.map((v) => (
+            <MenuItem key={v} id={v}>
+              {kindName(v, p.auto)}
+            </MenuItem>
+          ))}
+        </Menu>
+      </Popover>
+    </MenuTrigger>
+  );
 }
 
 function noticeText(p: FramePlan, run: ExploreRun): string {
@@ -141,13 +181,12 @@ function noticeText(p: FramePlan, run: ExploreRun): string {
 }
 
 export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
+  const titleId = useId();
   const shown = p.run.shown;
   const { window: win } = useTimeContext();
   // A refresh over a shown result stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && shown !== null;
   const shimmer = useDelayedFlag(p.run.fetching && !quiet, SHIMMER_DELAY_MS);
-  const empty = p.q === '';
-  const rateCandidate = shown?.planned.rateCandidate === true;
   const { onRank, onView3d } = p;
   const why = shown === null || p.vis === null ? null : noDataOf(p.vis, shown.result);
   // The stable top-k note (#543): the set kept, or why the query ran per step.
@@ -239,154 +278,164 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
     },
     [model, context, onInspect, onSelect, onEmptyClick],
   );
+  const n = p.rows.length;
+  const hasTable = n > 0;
   return (
-    <Card title={t('explore.result.card')}>
-      {!empty && (
-        <>
-          <div className={cx(styles['toolbar'])}>
-            <SegmentedControl
-              label={t('explore.vis.label')}
-              options={visOptions(p.auto)}
-              value={p.params.vis}
-              onChange={p.onVis}
-            />
-            {rateCandidate && (
-              <ToggleButton
-                className={cx(styles['chip'])}
-                isSelected={p.params.rate !== 'off'}
-                onChange={p.onRate}
-              >
-                {p.params.rate !== 'off' && <Icon name="check" />}
-                {t('explore.rate.label')}
-              </ToggleButton>
-            )}
-            <RankByField
-              kind={p.params.vis}
-              text={p.q}
-              value={p.params.rank}
-              readOnly={false}
-              onChange={(rank) => {
-                onRank(rank ?? 'mean');
-              }}
-            />
-            {rankEntries.length > 0 && <PanelRankNote entries={rankEntries} />}
-            {p.alerts !== undefined && (
-              <ExploreAlertsTool
-                alerts={p.alerts}
-                unit={chartUnit}
-                isOpen={list.isOpen}
-                onOpenChange={list.onOpenChange}
-                focusRule={list.focusRule}
-              />
-            )}
-            <span
-              className={cx(
-                styles['spacer'],
-                p.params.vis === 'bars' ? styles['barsNoteSlot'] : undefined,
-              )}
-              data-bars-note-slot=""
+    <section
+      className={cx(own['result'])}
+      aria-labelledby={titleId}
+      data-prom-result=""
+      data-alone={hasTable ? undefined : ''}
+    >
+      <h2 id={titleId} className={cx(own['srOnly'])}>
+        {t('explore.result.card')}
+      </h2>
+      <div className={cx(own['chartCard'])}>
+        <div className={cx(own['tools'])}>
+          {p.status !== null && (
+            <p
+              role="status"
+              className={cx(own['outcome'])}
+              title={sent === null ? undefined : t('explore.sent', { query: sent })}
             >
-              <BarsNote store={barsNote} />
-            </span>
-            {sent !== null && (
-              <span className={cx(styles['sent'])} title={t('explore.sent', { query: sent })}>
-                {t('explore.sent', { query: sent })}
-              </span>
-            )}
-            <View3dTool entry={view3d} aria-label={t('chart.view3dOpen')} />
-          </div>
-          {shown !== null && (
-            <CompletenessNotice completeness={shown.result.completeness} onNarrow={p.onNarrow} />
+              {p.status}
+            </p>
           )}
-        </>
-      )}
-      <div ref={chartRef} className={cx(styles['chartHost'])} aria-busy={shimmer}>
-        {shimmer && <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />}
-        {empty ? (
-          <EmptyState title={t('explore.metrics.empty')}>
-            <p className={cx(pageStyles['muted'])}>{t('explore.metrics.emptyDetail')}</p>
-          </EmptyState>
-        ) : why !== null ? (
-          <NothingToDraw why={why} settled={p.run.settled} fetching={p.run.fetching} />
-        ) : p.vis === 'pie' && pie !== null ? (
-          <div className={cx(styles['bars'])}>
-            <PieChart
-              model={pie}
-              title={t('explore.result.title')}
-              onNarrow={p.onNarrow}
-              onPick={onPiePick}
-              context={context}
-              table={table}
-              onTable={setTable}
+          {sent !== null && (
+            <span className={cx(own['srOnly'])}>{t('explore.sent', { query: sent })}</span>
+          )}
+          {rankEntries.length > 0 && <PanelRankNote entries={rankEntries} />}
+          {p.alerts !== undefined && (
+            <ExploreAlertsTool
+              alerts={p.alerts}
+              unit={chartUnit}
+              isOpen={list.isOpen}
+              onOpenChange={list.onOpenChange}
+              focusRule={list.focusRule}
             />
-          </div>
-        ) : (p.vis === 'barchart' || p.vis === 'pie') && model !== null ? (
-          <div className={cx(styles['bars'])}>
-            <CategoryChart
-              model={model}
-              title={t('explore.result.title')}
-              onNarrow={p.onNarrow}
-              onPick={onPick}
-              context={context}
-              table={table}
-              onTable={setTable}
-              notice={p.notice ?? null}
-            />
-          </div>
-        ) : chartSpec?.kind === 'stateTimeline' && p.plan?.data != null && shown !== null ? (
-          <StateTimelineChart
-            spec={chartSpec}
-            data={p.plan.data}
-            {...(overlay === undefined ? {} : { overlay })}
-            completeness={shown.result.completeness}
-            query={q}
-            fetching={p.run.fetching}
-            {...(onInspect === undefined ? {} : { onInspect })}
-            {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
+          )}
+          <span
+            className={cx(
+              styles['spacer'],
+              p.params.vis === 'bars' ? styles['barsNoteSlot'] : undefined,
+            )}
+            data-bars-note-slot=""
+          >
+            <BarsNote store={barsNote} />
+          </span>
+          <RankByField
+            kind={p.params.vis}
+            text={p.q}
+            value={p.params.rank}
+            readOnly={false}
+            onChange={(rank) => {
+              onRank(rank ?? 'mean');
+            }}
           />
-        ) : p.plan === null ? null : p.plan.data !== null ? (
-          <BarsNoteContext.Provider value={barsNote}>
-            <View3dSlotContext.Provider value={view3dSlot}>
-              <ChartFrame
-                spec={chartSpec ?? p.plan.spec}
-                data={compared ?? p.plan.data}
-                {...(overlay === undefined ? {} : { overlay })}
-                onView3d={(s) => {
-                  setV3(s);
-                  onView3d?.(s);
-                }}
-                fetching={p.run.fetching}
-                onHover={onHover}
-                emphasis={rowKey}
-                onEmphasis={setChartKey}
-                {...(onInspect === undefined ? {} : { onInspect })}
-                {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
-              />
-            </View3dSlotContext.Provider>
-          </BarsNoteContext.Provider>
-        ) : (
-          <p className={cx(pageStyles['muted'])}>{noticeText(p.plan, p.run)}</p>
+          <KindMenu value={p.params.vis} auto={p.auto} onChange={p.onVis} />
+          <View3dTool entry={view3d} aria-label={t('chart.view3dOpen')} />
+        </div>
+        {shown !== null && (
+          <CompletenessNotice completeness={shown.result.completeness} onNarrow={p.onNarrow} />
         )}
+        <div
+          ref={chartRef}
+          className={cx(styles['chartHost'], own['host'])}
+          aria-busy={shimmer}
+          data-old={p.run.fetching && shown !== null && shown.text !== p.q ? '' : undefined}
+        >
+          {shimmer && <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />}
+          {why !== null ? (
+            <NothingToDraw why={why} settled={p.run.settled} fetching={p.run.fetching} />
+          ) : p.vis === 'pie' && pie !== null ? (
+            <div className={cx(own['fill'])}>
+              <PieChart
+                model={pie}
+                title={t('explore.result.title')}
+                onNarrow={p.onNarrow}
+                onPick={onPiePick}
+                context={context}
+                table={table}
+                onTable={setTable}
+              />
+            </div>
+          ) : (p.vis === 'barchart' || p.vis === 'pie') && model !== null ? (
+            <div className={cx(own['fill'])}>
+              <CategoryChart
+                model={model}
+                title={t('explore.result.title')}
+                onNarrow={p.onNarrow}
+                onPick={onPick}
+                context={context}
+                table={table}
+                onTable={setTable}
+                notice={p.notice ?? null}
+              />
+            </div>
+          ) : chartSpec?.kind === 'stateTimeline' && p.plan?.data != null && shown !== null ? (
+            <StateTimelineChart
+              spec={chartSpec}
+              data={p.plan.data}
+              {...(overlay === undefined ? {} : { overlay })}
+              completeness={shown.result.completeness}
+              query={q}
+              fetching={p.run.fetching}
+              {...(onInspect === undefined ? {} : { onInspect })}
+              {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
+            />
+          ) : p.plan === null ? null : p.plan.data !== null ? (
+            <BarsNoteContext.Provider value={barsNote}>
+              <View3dSlotContext.Provider value={view3dSlot}>
+                <ChartFrame
+                  spec={chartSpec ?? p.plan.spec}
+                  data={compared ?? p.plan.data}
+                  {...(overlay === undefined ? {} : { overlay })}
+                  onView3d={(s) => {
+                    setV3(s);
+                    onView3d?.(s);
+                  }}
+                  fetching={p.run.fetching}
+                  onHover={onHover}
+                  fill
+                  emphasis={rowKey}
+                  onEmphasis={setChartKey}
+                  {...(onInspect === undefined ? {} : { onInspect })}
+                  {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
+                />
+              </View3dSlotContext.Provider>
+            </BarsNoteContext.Provider>
+          ) : (
+            <p className={cx(pageStyles['muted'])}>{noticeText(p.plan, p.run)}</p>
+          )}
+        </div>
       </div>
-      {!empty && p.rows.length > 0 && (
-        <SeriesTable
-          rows={p.rows}
-          total={p.rows.length}
-          sort={p.sort}
-          onSort={p.onSort}
-          isolatedKey={p.isolatedKey}
-          onIsolate={p.onIsolate}
-          swatches={p.vis !== 'heatmap'}
-          unit={tableUnit}
-          caption={t('explore.table.caption')}
-          columns={TABLE_COLUMNS}
-          maxRows={TABLE_ROWS}
-          selectPanelId={null}
-          hovered={p.vis === 'heatmap' ? null : hovered}
-          emphasisKey={chartKey ?? rowKey}
-          onRowHover={setRowKey}
-        />
+      {hasTable && (
+        <div className={cx(own['tableCard'])}>
+          <SeriesTable
+            beside
+            rows={p.rows}
+            total={n}
+            sort={p.sort}
+            onSort={p.onSort}
+            isolatedKey={p.isolatedKey}
+            onIsolate={p.onIsolate}
+            swatches={p.vis !== 'heatmap'}
+            unit={tableUnit}
+            caption={t('explore.table.caption')}
+            captionDisplay="hidden"
+            labels={{
+              ...COLUMN_NAMES,
+              series: n === 1 ? tq('series.one') : tq('series.n', { n: count(n) }),
+            }}
+            columns={TABLE_COLUMNS}
+            maxRows={TABLE_ROWS}
+            selectPanelId={null}
+            hovered={p.vis === 'heatmap' ? null : hovered}
+            emphasisKey={chartKey ?? rowKey}
+            onRowHover={setRowKey}
+          />
+        </div>
       )}
-    </Card>
+    </section>
   );
 }

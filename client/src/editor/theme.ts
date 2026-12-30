@@ -19,7 +19,8 @@ export const promqlHighlight = HighlightStyle.define([
   { tag: tags.string, color: 'var(--syn-string)' },
   { tag: tags.number, color: 'var(--syn-number)' },
   { tag: tags.labelName, color: 'var(--syn-label)' },
-  { tag: tags.variableName, color: 'var(--text)' },
+  // A host that has a colour for metrics gives it (VL-030).
+  { tag: tags.variableName, color: 'var(--syn-metric, var(--text))' },
   {
     tag: [
       tags.operator,
@@ -39,7 +40,7 @@ export const promqlTheme = EditorView.theme({
   '&': {
     color: 'var(--text)',
     backgroundColor: 'transparent',
-    fontSize: 'var(--font-size-md)',
+    fontSize: 'var(--query-editor-font-size, var(--font-size-md))',
   },
   '.cm-scroller': {
     fontFamily: 'var(--font-mono)',
@@ -54,6 +55,8 @@ export const promqlTheme = EditorView.theme({
   '.cm-line': { padding: '0 var(--space-3)' },
   // The page draws the focus ring on the host with :focus-within.
   '&.cm-focused': { outline: 'none' },
+  '.cm-blank': { color: 'var(--text-muted)' },
+  '.cm-window, .cm-window span': { color: 'var(--text-muted) !important' },
   '.cm-placeholder': { color: 'var(--text-muted)' },
   // Accent, not a state colour: a query error is not an entity state (VL-003).
   '.cm-lintRange-error': {

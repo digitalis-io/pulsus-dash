@@ -225,7 +225,7 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
                 if (n !== null) throw replace(url.pathname + n + hash);
                 return null;
               },
-              lazy: () => routeModules.metrics().then((m) => ({ Component: m.MetricsPage })),
+              lazy: () => routeModules.metrics().then((m) => ({ Component: m.PromPage })),
             },
             {
               id: 'logs',

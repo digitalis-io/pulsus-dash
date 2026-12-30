@@ -1,0 +1,592 @@
+/* The PromQL page (T09 §4.9): the lists, the query under them and its result fill the window; only what is in them scrolls. */
+.page {
+  display: flex;
+  flex-direction: column;
+  height: calc(
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1)
+  );
+  /* As dense as its lists: closer to the edges of the window than other pages. */
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+  min-height: calc(var(--space-16) * 10);
+  min-width: 0;
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.top {
+  display: flex;
+  flex: none;
+  gap: calc(var(--space-1) + var(--space-0-5));
+  align-items: center;
+  margin-bottom: calc(var(--space-2) - var(--border-hairline));
+}
+
+.all {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  height: calc(var(--space-8) - var(--space-0-5));
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+}
+
+.all:focus-within {
+  box-shadow: inset 0 0 0 calc(var(--border-hairline) * 1.5) var(--focus);
+}
+
+.all > span {
+  width: calc(var(--space-3) + var(--space-0-5));
+  height: calc(var(--space-3) + var(--space-0-5));
+  color: var(--accent);
+}
+
+.all input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--font-size-md);
+}
+
+.all input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.all kbd {
+  padding: 0 calc(var(--space-1) + var(--border-hairline));
+  border-radius: var(--radius-tag);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.undo {
+  width: var(--size-control);
+  padding: 0;
+}
+
+.undoIcon {
+  width: calc(var(--space-3) + var(--space-0-5));
+  height: calc(var(--space-3) + var(--space-0-5));
+  background: currentcolor;
+  mask: url('../../../icons/undo-2.svg') center / contain no-repeat;
+}
+
+.undo[data-disabled] .undoIcon {
+  opacity: 0.45;
+}
+
+/* The functions of the query, over the list of all. */
+.steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: calc(var(--space-6) + var(--space-1));
+  padding: 0 var(--space-1) 0 var(--space-2);
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--control);
+  box-shadow: inset 0 var(--border-hairline) 0 var(--card-highlight);
+}
+
+.step::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--kind);
+  opacity: var(--opacity-query-chip);
+  content: '';
+}
+
+.step code {
+  color: var(--kind);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.side,
+.given small {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.given {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: center;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.given > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.given b {
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+/* Each group of functions has a colour, so that the eye finds it again. */
+.fn {
+  flex: 1;
+  min-width: 0;
+}
+
+.fnName {
+  flex: none;
+  min-width: calc(var(--space-12) * 2 - var(--space-2));
+  color: var(--fn, var(--kind));
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+
+.fn > [data-state='on'] :is(.fnName, .fnName mark) {
+  color: inherit;
+}
+
+.fnName mark {
+  color: inherit;
+  text-decoration: underline;
+}
+
+:global([data-fn-group='counters']) {
+  --fn: var(--series-1);
+}
+
+:global([data-fn-group='histograms']) {
+  --fn: var(--query-histogram);
+}
+
+:global([data-fn-group='overTime']) {
+  --fn: var(--query-gauge);
+}
+
+:global([data-fn-group='time']) {
+  --fn: var(--series-6);
+}
+
+:global([data-fn-group='number']) {
+  --fn: var(--series-4);
+}
+
+:global([data-fn-group='maths']) {
+  --fn: var(--query-label);
+}
+
+:global([data-fn-group='labels']) {
+  --fn: var(--query-value);
+}
+
+/* The query. */
+.query {
+  flex: none;
+  border-radius: var(--radius-md);
+  background: var(--code-surface);
+  box-shadow: var(--elevation-card);
+}
+
+.query:has([data-editor-host]:focus-within) {
+  outline: calc(var(--border-hairline) * 2) solid var(--focus);
+  outline-offset: 0;
+}
+
+.line {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding-right: var(--space-2);
+}
+
+.editor {
+  --query-editor-font-size: var(--font-size-lg);
+  --query-editor-max-height: calc(var(--space-10) * 3);
+  --syn-metric: var(--query-metric);
+  --syn-func: var(--query-function);
+  --syn-keyword: var(--query-function);
+  --syn-label: var(--query-label);
+  --syn-string: var(--query-value);
+  --syn-number: var(--text-muted);
+
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-0-5) 0;
+  outline: none;
+}
+
+.waiting {
+  padding: calc(var(--space-2) + var(--space-0-5)) var(--space-3);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.waiting[data-empty] {
+  color: var(--text-muted);
+}
+
+.fallback {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.run {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: calc(var(--space-10) + var(--space-1));
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.status:empty {
+  display: none;
+}
+
+.status p {
+  margin: 0;
+}
+
+.status [role='alert'] {
+  color: var(--text);
+}
+
+.undoWord {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.undoWord:hover {
+  text-decoration: underline;
+}
+
+/* What is said only if it takes a while. */
+.later {
+  animation: appear var(--motion-quick) linear calc(var(--motion-quick) * 4) both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The result: the chart, and the table of its series beside it. */
+.result {
+  display: grid;
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(calc(var(--space-16) * 5 + var(--space-3)), 35%);
+  gap: var(--space-2);
+  min-height: calc(var(--space-16) * 3);
+  margin-top: var(--space-2);
+}
+
+.result[data-alone] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.chartCard,
+.tableCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.chartCard {
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-1);
+}
+
+.tools {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--size-target-min);
+  padding-left: var(--space-1);
+}
+
+.outcome {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.kind {
+  gap: var(--space-1);
+  min-height: var(--size-target-min);
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.kind > span {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.host {
+  flex: 1;
+  min-height: 0;
+}
+
+/* The chart of the query before, while another one is worked out. */
+.host[data-old] > :not([data-shimmer]) {
+  opacity: 0.5;
+  transition: opacity var(--motion-hover) linear;
+}
+
+.fill {
+  height: 100%;
+}
+
+.tableCard th:not(:first-child) {
+  width: calc(var(--space-16) + var(--space-3));
+}
+
+/* Before there is a metric. */
+.tiles {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: calc(var(--space-16) * 3);
+  padding-top: var(--space-2);
+}
+
+.tiles > p {
+  flex: none;
+  padding: 0 var(--space-1) calc(var(--space-2) - var(--border-hairline));
+  color: var(--text-muted);
+}
+
+.tiles > p > b {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.tiles > ul {
+  display: grid;
+  flex: 1;
+  grid-template: 1fr 1fr / repeat(4, minmax(0, 1fr));
+  gap: calc(var(--space-2) + var(--border-hairline));
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tiles li {
+  display: grid;
+  min-height: 0;
+}
+
+.tile {
+  --type: var(--text-muted);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-2) calc(var(--space-2) + var(--border-hairline));
+  overflow: hidden;
+  isolation: isolate;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, var(--control), var(--surface-2));
+  box-shadow: var(--elevation-card);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tile::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, var(--type), transparent);
+  opacity: var(--opacity-query-chip);
+  content: '';
+}
+
+.tile[data-type='counter'] {
+  --type: var(--query-metric);
+}
+
+.tile:is([data-type='gauge'], [data-type='summary']) {
+  --type: var(--query-gauge);
+}
+
+.tile[data-type='histogram'] {
+  --type: var(--query-histogram);
+}
+
+.tile:hover {
+  box-shadow: 0 0 0 calc(var(--border-hairline) * 1.5) var(--type);
+}
+
+.tile:focus-visible {
+  outline: calc(var(--border-hairline) * 2) solid var(--focus);
+  outline-offset: 0;
+}
+
+.tileHead {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.tileName {
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tileHelp {
+  display: -webkit-box;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.tileFoot {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+  margin-top: auto;
+  color: var(--type);
+  font-size: var(--font-size-xs);
+}
+
+.tileFoot > span {
+  color: var(--text-muted);
+}
+
+/* A narrower window, then a phone: the page scrolls. */
+@media (width < 1000px) {
+  .page {
+    height: auto;
+    min-height: 0;
+  }
+
+  .result {
+    grid-template-rows: none;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chartCard {
+    height: calc(var(--size-chart) + var(--space-8));
+  }
+
+  .tableCard {
+    max-height: calc(var(--space-16) * 5);
+  }
+
+  .tableCard > * {
+    flex-basis: auto;
+  }
+}
+
+@media (width < 700px) {
+  .page {
+    margin: 0 calc(-1 * var(--space-2));
+  }
+
+  .top > .clear {
+    display: none;
+  }
+
+  .all {
+    height: calc(var(--space-8) + var(--space-0-5));
+  }
+
+  .all input {
+    font-size: var(--font-size-lg);
+  }
+
+  .all kbd {
+    display: none;
+  }
+
+  .query {
+    margin-top: var(--space-2);
+  }
+
+  .tiles > ul {
+    grid-template: none / 1fr 1fr;
+  }
+
+  .tileHelp {
+    -webkit-line-clamp: 2;
+  }
+}

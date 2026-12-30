@@ -1,0 +1,259 @@
+/**
+ * The list of one card (T09 §4.9): the chosen things on top, the others below them, of which only those in sight are drawn.
+ * It is a grid with one Tab stop: the arrows go through the rows and on to the next card, and Tab to the buttons of the row
+ * it is at. The focus stays with a thing that moves to the top.
+ */
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { cssVar } from '../../../explore/query/cssVar';
+import { cx } from '../../../kit/cx';
+import { size } from '../../../styles/tokens';
+import styles from './browse.module.css';
+import { TraysContext } from './traysContext';
+import { inSight, offsetsOf, scrollFor, sliceOf } from './trayView';
+
+export interface TrayItem {
+  /** Of the thing, wherever it stands. */
+  readonly key: string;
+  readonly height: number;
+  /** A heading or a note: the arrows pass over it. */
+  readonly still?: boolean;
+}
+
+/** Whether a row is where Tab gets to. */
+export type Tab = 0 | -1;
+
+export interface TrayListProps<T extends TrayItem> {
+  readonly id: string;
+  readonly label: string;
+  readonly pinned: readonly T[];
+  readonly items: readonly T[];
+  readonly row: (item: T, tab: Tab) => ReactNode;
+  /** A key on a row that isn't the list's own; false when it isn't the row's either. */
+  readonly onKey: (item: T, key: string) => boolean;
+  /** The items in sight, whenever that changes. */
+  readonly onSight?: (items: readonly T[]) => void;
+  /** What the list is about: another begins at the top. */
+  readonly about: string;
+  /** Instead of the items when there are none. */
+  readonly empty?: ReactNode;
+}
+
+/** Before a list has been laid out. */
+const FIRST_HEIGHT = 480;
+/** A page of rows. */
+const PAGE = 10;
+
+export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
+  const { id, pinned, items, onSight, about } = p;
+  const trays = useContext(TraysContext);
+  const grid = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, height: FIRST_HEIGHT });
+  const [active, setActive] = useState<string | null>(null);
+  /** The focus is in the list, also while its row is drawn elsewhere. */
+  const held = useRef(false);
+  /** A row that gets the focus as soon as it is drawn. */
+  const wants = useRef<string | null>(null);
+
+  const offsets = useMemo(() => offsetsOf(items), [items]);
+  const slice = useMemo(() => sliceOf(offsets, view.top, view.height), [offsets, view]);
+  const seen = useMemo(() => inSight(offsets, view.top, view.height), [offsets, view]);
+  const rows = useMemo(
+    () => [...pinned, ...items].filter((x) => x.still !== true),
+    [pinned, items],
+  );
+  const stop = rows.some((x) => x.key === active) ? active : (rows[0]?.key ?? null);
+
+  useEffect(() => {
+    onSight?.(items.slice(seen.from, seen.to));
+  }, [onSight, items, seen.from, seen.to]);
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el === null) return undefined;
+    const measure = () => {
+      const height = el.clientHeight || FIRST_HEIGHT;
+      setView((v) => (v.height === height ? v : { ...v, height }));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, []);
+  const [shown, setShown] = useState(about);
+  if (shown !== about) {
+    setShown(about);
+    setView((v) => ({ ...v, top: 0 }));
+  }
+  useLayoutEffect(() => {
+    if (scroller.current !== null) scroller.current.scrollTop = 0;
+  }, [about]);
+
+  const find = (key: string): HTMLElement | null => {
+    for (const el of grid.current?.querySelectorAll<HTMLElement>('[data-key]') ?? [])
+      if (el.dataset['key'] === key) return el.querySelector<HTMLElement>('[data-main]');
+    return null;
+  };
+  /** Goes to a row, which may not be drawn yet. */
+  const goTo = useCallback(
+    (key: string) => {
+      const i = items.findIndex((x) => x.key === key);
+      const el = scroller.current;
+      if (i >= 0 && el !== null) {
+        const height = el.clientHeight || FIRST_HEIGHT;
+        const top = scrollFor(offsets, i, el.scrollTop, height, size['scroll-fade']);
+        if (top !== el.scrollTop) el.scrollTop = top;
+        setView((v) => (v.top === top ? v : { ...v, top }));
+      }
+      wants.current = key;
+      held.current = true;
+      setActive(key);
+    },
+    [items, offsets],
+  );
+  useLayoutEffect(() => {
+    const now = document.activeElement;
+    const lost = held.current && (now === null || now === document.body);
+    const key = wants.current ?? (lost ? active : null);
+    if (key === null) return;
+    const el = find(key);
+    if (el === null) {
+      // Scrolled out of what is drawn: the keys still work.
+      if (lost) grid.current?.focus({ preventScroll: true });
+      return;
+    }
+    wants.current = null;
+    if (el !== now) el.focus({ preventScroll: true });
+    if (pinned.some((x) => x.key === key)) el.scrollIntoView({ block: 'nearest' });
+  });
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      if (!(e.target instanceof Node) || grid.current?.contains(e.target) !== true)
+        held.current = false;
+    };
+    document.addEventListener('pointerdown', away, true);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+    };
+  }, []);
+
+  const { enter } = trays;
+  useEffect(
+    () =>
+      enter(id, () => {
+        if (stop === null) return false;
+        goTo(stop);
+        return true;
+      }),
+    [enter, id, stop, goTo],
+  );
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+    const i = rows.findIndex((x) => x.key === stop);
+    const to = {
+      ArrowDown: i + 1,
+      ArrowUp: i - 1,
+      Home: 0,
+      End: rows.length - 1,
+      PageDown: Math.min(rows.length - 1, i + PAGE),
+      PageUp: Math.max(0, i - PAGE),
+    }[e.key];
+    const onMain = e.target instanceof HTMLElement && 'main' in e.target.dataset;
+    if (to !== undefined) {
+      if (to < 0) trays.search(id);
+      else {
+        const x = rows[to];
+        if (x !== undefined) goTo(x.key);
+      }
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (!trays.cross(id, e.key === 'ArrowRight' ? 1 : -1)) return;
+      held.current = false;
+    } else {
+      const x = rows[i];
+      if (x === undefined || (!onMain && e.key !== 'Delete') || !p.onKey(x, e.key)) return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const draw = (list: readonly T[], from: number) =>
+    list.map((x, i) => (
+      <div
+        key={x.key}
+        role="row"
+        aria-rowindex={from + i + 1}
+        data-key={x.key}
+        className={cx(styles['item'])}
+        ref={cssVar('--item', String(x.height))}
+      >
+        {p.row(x, x.key === stop ? 0 : -1)}
+      </div>
+    ));
+
+  return (
+    <div
+      ref={grid}
+      role="grid"
+      aria-label={p.label}
+      aria-rowcount={pinned.length + items.length}
+      tabIndex={-1}
+      className={cx(styles['grid'])}
+      onKeyDown={onKeyDown}
+      onFocus={(e) => {
+        const key = e.target.closest<HTMLElement>('[data-key]')?.dataset['key'];
+        held.current = true;
+        if (key !== undefined && key !== active) setActive(key);
+      }}
+      onBlur={(e) => {
+        const to = e.relatedTarget;
+        if (to !== null && !e.currentTarget.contains(to)) held.current = false;
+      }}
+    >
+      {pinned.length > 0 && (
+        <div className={cx(styles['pinned'])} role="rowgroup">
+          {draw(pinned, 0)}
+        </div>
+      )}
+      {/* Its rows can be reached by the keys, so it needs no stop of its own. */}
+      <div
+        ref={scroller}
+        className={cx(styles['list'])}
+        role="rowgroup"
+        data-scroll-fade=""
+        onScroll={(e) => {
+          // In steps of a row or so: more needn't be drawn anew.
+          const top = Math.floor(e.currentTarget.scrollTop / 28) * 28;
+          setView((v) => (v.top === top ? v : { ...v, top }));
+        }}
+      >
+        <div
+          role="presentation"
+          ref={cssVar('--item', String(slice.before))}
+          className={cx(styles['item'])}
+        />
+        {draw(items.slice(slice.from, slice.to), pinned.length + slice.from)}
+        <div
+          role="presentation"
+          ref={cssVar('--item', String(slice.after))}
+          className={cx(styles['item'])}
+        />
+        {items.length === 0 && p.empty}
+      </div>
+    </div>
+  );
+}

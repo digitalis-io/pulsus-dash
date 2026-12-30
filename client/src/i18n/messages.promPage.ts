@@ -1,0 +1,234 @@
+/** The words of the PromQL page: its four lists, what a press did and why one can't be done. Its own catalogue (`tq`). */
+import type { MetricKind, Refusal, SaidKey } from '../editor/lang/promql/edit';
+import { fill } from './t';
+
+const types: Readonly<Record<MetricKind, readonly [name: string, about: string]>> = {
+  counter: ['Counter', 'Only goes up. Use rate to see its speed.'],
+  gauge: ['Gauge', 'Goes up and down. Read it as it is.'],
+  histogram: ['Histogram', 'Counts in buckets. Use it for percentiles.'],
+  summary: ['Summary', 'Percentiles worked out where it was measured. Read them as they are.'],
+  unknown: ['Type not known', 'The source doesn’t say what kind of metric this is.'],
+};
+export const typeWords = (t: MetricKind) => ({ name: types[t][0], about: types[t][1] });
+
+const no: Readonly<Record<Refusal, string>> = {
+  error: 'The query isn’t finished. Complete its text first.',
+  same: 'The query says so already.',
+  hand: 'This part is written by hand. Change it in the text.',
+  noMetric: 'Choose a metric first.',
+  wouldChange: 'This would change something else too. Change it in the text.',
+  needsCounter: 'This needs a counter.',
+  needsHistogram: 'This needs a histogram.',
+  needsGauge: 'This needs a gauge.',
+  rateFirst: 'The rate of a counter comes before anything else.',
+  oneSide: 'The query has more than one side. Choose one at the top of Labels first.',
+  noLabel: 'The series don’t have this label here.',
+  noCommonValue: 'The two sides have no value of this label in common.',
+  manyToMany: 'Several series on both sides would match, so nothing could be compared.',
+  wouldEmpty: 'Nothing would be left.',
+  labelsUnknown: 'The labels couldn’t be read, so nothing was changed.',
+  sameSides: 'Both sides would be the same, so there would be nothing to compare.',
+  unpaired: 'The two sides would no longer find each other.',
+  tooLong: 'The query would be too long.',
+};
+export const whyNot = (r: Refusal): string => no[r];
+
+/** What a press did beside what it was for. */
+const said: Readonly<Record<SaidKey, string>> = {
+  filterWent: 'The filter on {label} went: this metric doesn’t have it.',
+  valuesWent: 'What was asked of {label} before went.',
+  stepWent: '{fn} went: it doesn’t fit here.',
+  unitWent: 'The unit went with {fn}.',
+  stepCame: '{fn} was added.',
+  withoutWent: 'It was grouped by all labels but some. Now it is grouped by {label}.',
+  groupsWent: 'It is no longer grouped by {label}.',
+  bothSides: 'Each side is added up first.',
+  wordsWent: 'The labels that the sides were matched by went.',
+  onlyIn: '{count} values of {label} are only in {metric} and don’t show.',
+  valueOnlyIn: 'Only {metric} is filtered by {label}.',
+  linesStay: 'The lines of {metric} stay: it doesn’t have this value.',
+  oneForAll: '{metric} is added up to one line for all.',
+  leftOut: '{count} series have no partner in {metric}.',
+  notCompared: '{label} isn’t compared.',
+  sideWent: 'The side of {metric} went.',
+  eachMoment: 'The highest are chosen anew at each moment.',
+};
+/** The same without the names that aren’t known. */
+const saidShort: Partial<Record<SaidKey, string>> = {
+  withoutWent: 'It was grouped by all labels but some.',
+  onlyIn: 'Some values are only on one side and don’t show.',
+  valueOnlyIn: 'Only one side is filtered.',
+  linesStay: 'The lines of the other side stay.',
+  leftOut: 'Some series have no partner.',
+  sideWent: 'One side went.',
+  oneForAll: 'One side is added up to one line for all.',
+};
+export function saidText(s: {
+  readonly key: SaidKey;
+  readonly label?: string;
+  readonly metric?: string;
+  readonly fn?: string;
+  readonly count?: number;
+}): string {
+  const full = said[s.key];
+  const names = [...full.matchAll(/\{(\w+)\}/g)].map((m) => m[1] as 'label');
+  const text = names.every((n) => s[n] !== undefined) ? full : (saidShort[s.key] ?? full);
+  return fill(text, {
+    label: s.label ?? '',
+    metric: s.metric ?? '',
+    fn: s.fn ?? '',
+    count: s.count ?? '',
+  });
+}
+
+export const promPageMessages = {
+  // Above the lists.
+  all: 'Search metrics, labels, values and functions at once',
+  undo: 'Undo',
+  clear: 'Clear',
+  save: 'Save',
+  'save.alert': 'Alert me',
+  'save.link': 'Copy link',
+  tabs: 'What to choose',
+  width: 'Width of {left}, beside {right}',
+  height: 'Height of the lists',
+  of: '{n} of {all}',
+  retry: 'Try again',
+  words: 'Name or plain words',
+
+  // Metrics.
+  metrics: 'Metrics',
+  'metrics.find': 'Find a metric',
+  'metrics.row': '{name}, {type}',
+  'metrics.chosen': '{name}, {type}, chosen',
+  'metrics.remove': 'Take {name} out',
+  'metrics.series': '{n} series',
+  'metrics.series.one': '1 series',
+  'metrics.series.tip': 'Series of this metric',
+  'metrics.family': 'Same family',
+  'metrics.others': 'Other metrics',
+  'metrics.rest': '{n} without these',
+  'metrics.rest.hide': 'Hide those without these',
+  'metrics.dim.filter': 'has none of these filters',
+  'metrics.dim.fn': '{type}, {fn} needs another',
+  'metrics.none': 'No metric has “{words}” in its name.',
+  'metrics.none.filters': '{n} have it without the filters.',
+  'metrics.none.all': 'No metric fits.',
+  'metrics.clear': 'Leave out the filters',
+  'metrics.empty': 'There are no metrics yet. Send some to this source, and they show here.',
+  'metrics.failed': 'The metrics couldn’t be read.',
+  'metrics.types': 'Types couldn’t be read.',
+  'metrics.names': 'The filters couldn’t be looked up, so all metrics show.',
+  'metrics.broad':
+    'The filters only leave things out, and too many metrics fit. Add one that says what you want.',
+  'metrics.cut': 'The first {n}. Type to find others.',
+
+  // Labels.
+  labels: 'Labels',
+  'labels.find': 'Find a label',
+  'labels.short': 'Label',
+  'labels.row': '{name}, {n} values',
+  'labels.row.one': '{name}, 1 value',
+  'labels.row.plain': '{name}',
+  'labels.filtered': '{name}, filtered: {words}',
+  'labels.group': 'Group by',
+  'labels.group.name': 'Group by {name}',
+  'labels.split': 'Split one side',
+  'labels.split.tip': 'One side by {name}, the other added up to one line for all',
+  'labels.remove': 'Take {name} out',
+  'labels.others': '{n} that this metric doesn’t have',
+  'labels.others.hide': 'Hide the others',
+  'labels.others.title': 'Not on this metric',
+  'labels.reading': 'Reading the labels. The first time takes a few seconds.',
+  'labels.failed': 'The labels couldn’t be read.',
+  'labels.none': 'No label by that name.',
+  'labels.sides': 'Which side of the query',
+  'labels.both': 'Both sides',
+  'labels.left': 'Left',
+  'labels.right': 'Right',
+
+  // Values.
+  values: 'Values',
+  'values.any': 'of any label',
+  'values.find': 'Find a value',
+  'values.short': 'Value',
+  'values.all': 'Values of every label',
+  'values.row': '{label} {value}, {n} series',
+  'values.row.metrics': '{label} {value}, {n} metrics',
+  'values.row.plain': '{label} {value}',
+  'values.not': 'Not',
+  'values.not.name': 'Not {value}',
+  'values.more': '{n} more',
+  'values.type': '{n} more. Type to find one.',
+  'values.there': 'Is there',
+  'values.missing': 'Is missing',
+  'values.none': 'No value has “{words}” in it.',
+  'values.nothing': 'No values.',
+  'values.looked': 'Looked in {n} of {of} labels.',
+  'values.further': 'Look further',
+  'values.onlyIn': 'only in {metric}',
+  'values.failed': 'The values couldn’t be read.',
+  'values.foreign': '{metric} doesn’t have {label}.',
+  'values.with': 'Show the metrics that have it',
+  'values.part': 'Only a part of the series was read: the numbers are “at least”.',
+  'values.remove': 'Take this condition out',
+
+  // Functions.
+  functions: 'Functions',
+  'functions.find': 'Find a function',
+  'functions.on': '{name}, {words}, on',
+  'functions.off': '{name}, {words}',
+  'functions.dim': '{name}, {why}',
+  'functions.needs.counter': 'needs a counter, this is a {type}',
+  'functions.needs.histogram': 'needs a histogram, this is a {type}',
+  'functions.needs.gauge': 'needs a gauge, this is a {type}',
+  'functions.none': 'No function by that name.',
+  'step.list': 'Functions of the query, in the order they work',
+  'step.auto': 'set for you',
+  'step.server': 'set by the server',
+  'step.remove': 'Take {name} out',
+  'step.over': 'over',
+  'step.window.auto': 'auto',
+  'step.by': 'by',
+  'step.without': 'all but',
+  'step.ago': 'ago',
+  'step.hand': 'Written by hand',
+  'step.edit': 'Change in the text',
+
+  // The query.
+  placeholder: 'PromQL, written by what you choose. You can also type here.',
+  'placeholder.short': 'Or type PromQL',
+  notRun: 'Not run yet',
+  'run.metrics': 'Run on {n} metrics',
+  'run.metrics.one': 'Run on 1 metric',
+  close: 'Close the bracket',
+  waits: 'Looking up what fits…',
+  blank: 'A query without a metric or a filter would read everything. Choose one first.',
+
+  // Before there is a result.
+  start: 'Start anywhere: a metric, a label, a value or a function.',
+  'pick.n': '{n} metrics',
+  'pick.one': '1 metric',
+  'pick.fit': 'fit what you chose. Pick one here or above.',
+  'pick.none': 'No metric fits what you chose.',
+
+  // The result.
+  kind: 'Kind of chart: {kind}',
+  'column.last': 'Now',
+  'column.mean': 'Average',
+  'column.max': 'Highest',
+  'series.n': '{n} series',
+  'series.one': '1 series',
+  'result.empties': 'No series has {what}. Take it out to see the others.',
+
+  // Said once after a press.
+  'live.fit': '{n} of {all} metrics fit',
+} as const satisfies Record<string, string>;
+
+export type PromPageMessage = keyof typeof promPageMessages;
+
+export const tq = (id: PromPageMessage, v?: Readonly<Record<string, string | number>>): string =>
+  fill(promPageMessages[id], v);
+
+const format = new Intl.NumberFormat('en-GB');
+export const count = (n: number): string => format.format(n);
