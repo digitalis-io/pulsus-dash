@@ -192,7 +192,7 @@ const sidebarEdge = (page: Page) => page.getByRole('separator', { name: 'Sidebar
 /** L1–L19, L21, L20, L22: the shell, the time controls, every page's chrome and the chart frames. */
 async function shellLoops(s: Script): Promise<void> {
   const { page, h } = s;
-  const { press } = h;
+  const { press, type } = h;
   const nav = page.getByRole('navigation', { name: 'Main' });
   const navWidth = async (): Promise<number> => (await nav.boundingBox())?.width ?? 0;
 
