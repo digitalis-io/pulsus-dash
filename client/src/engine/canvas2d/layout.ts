@@ -105,6 +105,12 @@ export function layoutPlot(
   return { x, y, width: cssW - x - space['2'], height: cssH - y - BOTTOM - laneBand };
 }
 
+/**
+ * A band of value labels that would leave the plot less than this, CSS px, isn't taken: a chart that
+ * small is drawn without them (#883; the engine's `MIN_PLOT_W`).
+ */
+export const MIN_PLOT_WIDTH = 8;
+
 /** The most alert lanes a line reserves under its plot (#526 part B §3.2). */
 export const MAX_ALERT_LANES = 4;
 

@@ -97,7 +97,8 @@ Names are compared *normalised*: line feed, carriage return, U+2028 and U+2029 r
 | `type` | its type equals `type` (`number`, `string`, `time`, `boolean`; series and tiles are `number`) |
 | `query` | the ref that produced it (`A` to `D`) equals `ref`; a one-query panel's fields are `A`, a multi-query panel's each its own part's |
 
-A display name set by an override is never matched, so overrides cannot chain.
+A display name set by an override is never matched, so overrides cannot chain. One whose `{{label}}`s leave nothing
+to read is not used: the field keeps its shown name.
 
 ### The portable regex subset
 
@@ -188,7 +189,7 @@ which kinds have it. `resolveFields` gives `ResolvedField.byValue` in place of `
 has its own. As the colour doesn't say which bar it is, the tooltip has no swatch, the Inspector no accent and the editor's card no dot, and the other bars settle their colours
 as if it weren't there (`Coloured.byValue`).
 
-**From the legend.** In Edit mode, and in the editor's preview, `LegendSwatch` lies over each swatch of a time chart's legend: 24 px to press, a sibling of the
+**From the legend.** In Edit mode, and in the editor's preview, `LegendSwatch` lies over each swatch of a time chart's or a pie's legend (not over `other (n)`, whose parts have none of their own): 24 px to press, a sibling of the
 row's button, placed by `--swatch-x`, so nothing moves between the modes. What it opens (`SeriesColourPicker`) is a chunk of its own, asked for as an edit starts. It is out of the tab order: the left arrow goes to it from its row, the right
 arrow back (`rowColourKeys`). A save leaves it and its picker where they are. Its popover changes the draft at once; Undo puts back the fields that the panel had when it opened. `seriesTarget` picks the
 name that the override is stored under: the shown name; where another series has that, the label text; else it says why there is none (too long for a
@@ -306,6 +307,7 @@ the summary.
 |---|---|
 | Side | `axisPlacement` set by an override wins. Otherwise, when no field is placed right (a stored right axis changes nothing here), the visible left fields' unit *dimensions* in field order decide: the first stays left, the unplaced fields of the second go right (a plain right axis is added), a third or later stays left |
 | Apart from the panel's stack | with no field on the right after that, the fields whose own style takes them out of the panel's percent stack, or into one, go right (`sidesOf`). The others keep their axis and look, whichever comes first. With the right axis taken they stay, and the note shows. Two units never share a percent stack through a style |
+| A percent stack | is of one unit. On an axis with fields of others in the same stack (a third unit, or fields placed there by hand), each other unit's fields pile up in a stack of their own, named by the group and the unit, and are drawn as plain lines, which cover nothing, but for what an override's style says (`strayOf`) |
 | Dimension | bytes and bits (any prefix) each split by per second; time by base; `percent`; `percentunit`; `none` and `plain` together; a suffix by its text |
 | Unit | each axis's ticks are in the unit of its first visible field when it differs from the panel's (`AxisSpec.unit`); once a series has a style, percent for a percent stack, by the first field that stacks as the panel does; both renderers draw it |
 | Limits | the least `min` and the greatest `max` of every field on the axis's scale, where `vis.axes` stores none; none when min ≥ max. A `hidden` field is drawn on the left scale and counts there. A field apart from the panel's stack counts with its own limits alone, not those of `defaults`, unless its unit is percent (`limitsOf`) |

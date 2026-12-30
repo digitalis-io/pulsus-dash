@@ -13,7 +13,7 @@ import type { SeriesFrame } from '../data/frames';
 import type { AxisSpec, VisSpec } from '../engine/api';
 import { keyHash } from '../dev/keyHash';
 import { fromRange } from '../vis/autovis';
-import { axisUnitOf, swatchShapes } from '../vis/style';
+import { axisUnitOf, drawnOf, swatchShapes } from '../vis/style';
 import { panelHealth } from '../pages/board/PanelFrame';
 import { fieldInfosOf, lineSides } from './panelFields';
 import { C0, R_A, T0 } from '../test/rangeFixtures';
@@ -189,6 +189,28 @@ describe('unit:field-config panel plan', () => {
     expect(st[K('s0')]?.axis).toBeUndefined();
     expect(st[K('tx0')]?.axis).toBe('right');
     expect(v.unitsNote).toBe(true);
+  });
+
+  it('the automatic logarithmic axis counts the left axis’s values alone (#883)', () => {
+    const over: Override[] = [
+      { match: name('bars'), set: { unit: { id: 'bytes' } } },
+      { match: name('p99'), set: { unit: { id: 's' } } },
+    ];
+    const bars = S('bars', [100, 200, 300]);
+    const scales = (v: FrameView) => lineSpec(v).axes?.map((a) => [a.side, a.scale?.kind]);
+    // A latency far below the bars, on the right: the left axis stays linear.
+    const beside = frame(vis(over), [bars, S('p99', [0.01, 0.02, 0.03])]);
+    expect(scales(beside)).toEqual([
+      ['left', 'linear'],
+      ['right', 'linear'],
+    ]);
+    // The left values themselves, whatever is on the right; a hidden series is on the left scale.
+    const wide = frame(vis(over), [S('bars', [1, 200, 9000]), S('p99', [0, 1, 2])]);
+    expect(scales(wide)?.[0]).toEqual(['left', 'log']);
+    const hide: Override = { match: name('h'), set: { axisPlacement: 'hidden' } };
+    expect(scales(frame(vis([hide]), [bars, S('h', [0.01, 0.02, 0.03])]))).toEqual([
+      ['left', 'log'],
+    ]);
   });
 
   it('sides: an explicit placement wins; a stored right axis keeps the sides', () => {
@@ -431,6 +453,64 @@ describe('a style per series', () => {
     // The axis reads as the series that stayed do.
     expect(axis(styled, 'left')?.unit).toEqual(PERCENT);
     expect(axis(styled, 'right')?.unit).toEqual(PERCENT);
+  });
+
+  it('another stack group of the panel is settled anew over the same answer (#883)', () => {
+    const over: Override[] = [
+      { match: name('c'), set: { unit: { id: 'seconds' }, axisPlacement: 'left' } },
+      { match: name('d'), set: { style: { stack: 'percent', stackGroup: 'B' } } },
+    ];
+    const all = ['a', 'b', 'c', 'd'].map((n) => S(n, [1, 1, 1]));
+    const one = outcome(all);
+    const shares = (stackGroup: string, of: typeof one) => {
+      const v = vis(over, { unit: { id: 'bytes' }, options: { stack: 'percent', stackGroup } });
+      const view = panelView({ ...BASE, outcome: of }, v, 'T');
+      if (view.kind !== 'frame') throw new Error(view.kind);
+      return JSON.stringify(lineSpec(view).seriesStyle);
+    };
+    shares('A', one);
+    expect(shares('B', one)).toBe(shares('B', outcome(all)));
+  });
+
+  it('a third unit has a percent stack of its own, as plain lines (#883)', () => {
+    const unit = (n: string, id: string): Override => ({ match: name(n), set: { unit: { id } } });
+    const over = [unit('c', 'seconds'), unit('d', 'percent'), unit('e', 'percent')];
+    const all = ['a', 'b', 'c', 'd', 'e'].map((n) => S(n, [1, 1, 1]));
+    const v = frame(
+      vis(over, { unit: { id: 'bytes' }, options: { stack: 'percent', fillOpacity: 70 } }),
+      all,
+    );
+    const spec = lineSpec(v);
+    expect(['a', 'b', 'c', 'd', 'e'].map((n) => sideOf(v, n))).toEqual([
+      'left',
+      'left',
+      'right',
+      'left',
+      'left',
+    ]);
+    // Halves of their own unit, not quarters of a pile with the bytes.
+    const drawn = drawnOf(all, spec);
+    expect(drawn.series.map((s) => s.values[0])).toEqual([50, 100, 100, 50, 100]);
+    expect(spec.seriesStyle?.[K('d')]?.own?.fill).toBeNull();
+    expect(spec.seriesStyle?.[K('a')]?.own).toBeUndefined();
+    // Both axes still show shares, and the header says that units are mixed.
+    expect(axisUnitOf(spec, 'left')).toEqual(PERCENT);
+    expect(axisUnitOf(spec, 'right')).toEqual(PERCENT);
+    expect(v.unitsNote).toBe(true);
+    // Two units placed on the right by hand are no pile either.
+    const right = (n: string, id: string): Override => ({
+      match: name(n),
+      set: { unit: { id }, axisPlacement: 'right' },
+    });
+    const byHand = lineSpec(
+      frame(
+        vis([right('b', 'seconds'), right('c', 'percent')], { options: { stack: 'percent' } }),
+        all.slice(0, 3),
+      ),
+    );
+    expect(drawnOf(all.slice(0, 3), byHand).series.map((s) => s.values[0])).toEqual([
+      100, 100, 100,
+    ]);
   });
 
   it.each(['limit', 'web', 'worker'])(

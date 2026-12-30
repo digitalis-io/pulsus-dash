@@ -6,8 +6,8 @@
  * each kept label's values lose their port, a host name's domain and the prefix and suffix every
  * lane shares, joined with " · " (each step only while the lanes stay apart). A lone lane, or lanes no labels tell apart, keep their full label sets.
  */
-import { seriesName, type FrameData, type Labels } from '../data/frames';
-import type { SeriesNames } from './legendFormat';
+import type { FrameData, Labels } from '../data/frames';
+import { shownSeriesName, type SeriesNames } from './legendFormat';
 
 /** Splits a value into tokens and the separators between them: [t0, s0, t1, …, tn]. */
 const SPLIT = /([-._/:])/;
@@ -68,7 +68,7 @@ export function stripCommon(values: readonly string[]): string[] {
 
 /** The short names of label sets (see the module): one per set, in order. */
 export function shortNames(sets: readonly Labels[]): string[] {
-  const full = sets.map((l) => seriesName(l));
+  const full = sets.map((l) => shownSeriesName(l));
   if (sets.length <= 1) return full;
   // Every label in first-seen order, with its values (absent: '').
   const keys: string[] = [];
@@ -116,7 +116,7 @@ export function shortNames(sets: readonly Labels[]): string[] {
  */
 export function laneNames(data: FrameData, names: SeriesNames | null): SeriesNames | null {
   if (data.kind !== 'series') return null;
-  if (names !== null) return names;
+  if (names !== null && names.size === data.series.length) return names;
   const short = shortNames(data.series.map((s) => s.labels));
-  return new Map(data.series.map((s, i) => [s.key, short[i] ?? seriesName(s.labels)]));
+  return new Map(data.series.map((s, i) => [s.key, short[i] ?? shownSeriesName(s.labels)]));
 }

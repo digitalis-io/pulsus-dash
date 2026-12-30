@@ -1,11 +1,14 @@
 /**
  * `e2e:phone-shell` (#883, VL-017): on a phone the page has the whole width, and the menu is a sheet over
- * it from the header's button. Nothing is wider than the screen, and nothing jumps.
+ * it from the header's button. Nothing is wider than the screen, and nothing jumps. A board shows one panel a row.
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import { BOARDS_API, deleteBoard, panelSpec, type PanelInput } from './boardApi.ts';
 import { DEEP, item, seedTree, tree } from './boardTreeKit.ts';
 import { animationsDone, EXPLORE_RESULT, LOGS_RESULT, open } from './helpers.ts';
+import { answerWith, boardUrl, drawn, panel } from './legendBeside.ts';
 
 const button = (page: Page) => page.getByRole('button', { name: 'Open menu' });
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Menu' });
@@ -221,5 +224,141 @@ test.describe('e2e:phone-shell', () => {
           (d.parentElement?.getAnimations() ?? []).length + (d.getBoundingClientRect().left || 0),
       ),
     ).toBe(0);
+  });
+});
+
+/** The panels as they lie on the page: each one's title and box, rounded, from the top. */
+const lie = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.react-grid-item')]
+      .map((e) => {
+        const b = e.getBoundingClientRect();
+        const y = Math.round(b.top + window.scrollY);
+        const [x, w, h] = [b.left, b.width, b.height].map(Math.round);
+        return { title: e.querySelector('h3')?.textContent ?? '', x, y, w, h };
+      })
+      .sort((a, b) => a.y - b.y || (a.x ?? 0) - (b.x ?? 0)),
+  );
+
+test.describe('e2e:phone-board (fake)', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF, viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  let uid: string | null = null;
+  test.afterEach(async ({ request }) => {
+    await deleteBoard(request, uid);
+    uid = null;
+  });
+
+  test('one panel a row in both modes, and the stored layout stays', async ({ page, request }) => {
+    test.setTimeout(60_000);
+    await answerWith(page, () => ({ names: ['checkout', 'cart'], scale: 1 }));
+    const p = (id: string, title: string, grid: PanelInput['grid'], kind = 'line') =>
+      panelSpec({ id, title, grid, text: 'load', vis: { kind } });
+    const spec = {
+      title: `Phone ${crypto.randomUUID()}`,
+      panels: [
+        p('p-1', 'Right', [6, 0, 6, 8]),
+        p('p-2', 'Left', [0, 0, 6, 8]),
+        p('p-3', 'Low', [0, 8, 3, 3]),
+        p('p-4', 'Number', [3, 8, 3, 3], 'stat'),
+      ],
+      sections: [
+        {
+          id: 's-1',
+          title: 'More',
+          collapsed: false,
+          panels: [p('p-5', 'First', [0, 0, 4, 6]), p('p-6', 'Second', [4, 0, 8, 6])],
+        },
+      ],
+    };
+    const made = await request.post(BOARDS_API, { data: { spec } });
+    expect(made.status()).toBe(201);
+    uid = ((await made.json()) as { uid: string }).uid;
+    await page.goto(boardUrl(uid));
+    const titles = ['Left', 'Right', 'Low', 'Number', 'First', 'Second'];
+    await expect.poll(async () => (await lie(page)).map((r) => r.title)).toEqual(titles);
+    const stacked = async (): Promise<void> => {
+      const rows = await lie(page);
+      expect(rows.map((r) => r.title)).toEqual(titles);
+      // The section's stand in from its edges.
+      for (const of of [rows.slice(0, 4), rows.slice(4)])
+        expect(new Set(of.map((r) => `${String(r.x)} ${String(r.w)}`)).size).toBe(1);
+      expect(rows[0]?.w).toBeGreaterThan(340);
+      for (const [i, r] of rows.entries()) {
+        const next = rows[i + 1];
+        if (next !== undefined) expect(next.y).toBeGreaterThan(r.y + (r.h ?? 0));
+      }
+    };
+    await stacked();
+    expect(await wide(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Edit board' }).tap();
+    await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+    await stacked();
+    await expect(page.getByRole('button', { name: /^Move or resize/ })).toHaveCount(0);
+    await expect(page.locator('.react-resizable-handle')).toHaveCount(0);
+    // Turned, the board has the layout that is stored, and nothing to save.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect
+      .poll(async () => {
+        const rows = await lie(page);
+        return rows.filter((r) => r.y === rows[0]?.y).map((r) => r.title);
+      })
+      .toEqual(['Left', 'Right']);
+    await expect(page.getByRole('button', { name: 'Move or resize: Left' })).toHaveCount(1);
+    const now = (await (await request.get(`${BOARDS_API}/${uid}`)).json()) as {
+      version: number;
+      spec: { panels: { grid: unknown }[] };
+    };
+    expect(now.version).toBe(1);
+    expect(now.spec.panels.map((x) => x.grid)).toEqual(spec.panels.map((x) => x.grid));
+    // Turned back, no frame has a panel of the screen's old width.
+    await page.evaluate(() => {
+      const wide: number[] = [];
+      Object.assign(window, { wide });
+      const look = (): void => {
+        const w = document.documentElement;
+        if (w.scrollWidth > w.clientWidth) wide.push(w.scrollWidth);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(async () => (await lie(page)).map((r) => r.title)).toEqual(titles);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as unknown as { wide: number[] }).wide)).toEqual([]);
+  });
+
+  test('the editor at 360 px: a label is never wider than its button', async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 844 });
+    await answerWith(page, () => ({ names: ['checkout'], scale: 1 }));
+    const one = panelSpec({
+      id: 'p-1',
+      title: 'Load',
+      grid: [0, 0, 6, 8],
+      text: 'load',
+      vis: { kind: 'line' },
+    });
+    const made = await request.post(BOARDS_API, {
+      data: { spec: { title: `Phone ${crypto.randomUUID()}`, panels: [one], sections: [] } },
+    });
+    uid = ((await made.json()) as { uid: string }).uid;
+    await page.goto(boardUrl(uid));
+    await drawn(page, 1);
+    await page.getByRole('button', { name: 'Edit board' }).tap();
+    await panel(page, 'Load').getByRole('button', { name: /menu/i }).tap();
+    await page.getByRole('menuitem', { name: 'Edit panel' }).tap();
+    const run = page.getByRole('dialog').getByRole('button', { name: 'Run query' });
+    await expect(run).toBeVisible();
+    const over = await run.evaluate((b) => {
+      const range = document.createRange();
+      range.selectNodeContents(b);
+      const [text, box] = [range.getBoundingClientRect(), b.getBoundingClientRect()];
+      return [box.left - text.left, text.right - box.right, box.right - window.innerWidth];
+    });
+    for (const x of over) expect(x).toBeLessThanOrEqual(0);
   });
 });

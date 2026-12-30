@@ -35,6 +35,7 @@ import { ChartFrame, type FrameSize } from './ChartFrame';
 import { CoverageMeter } from './CoverageMeter';
 import { PanelTable } from './PanelTable';
 import styles from './PieChart.module.css';
+import type { SwatchEdit } from './SeriesTable';
 import { useGlowAllowed } from './useAreaAllowed';
 import { PieWedges, percentText, wedgeColour, type PieWedgesHandle } from './PieWedges';
 
@@ -107,6 +108,7 @@ function Legend({
   hot,
   onHot,
   onPick,
+  swatchEdit,
 }: {
   title: string;
   spec: PieSpec;
@@ -116,6 +118,8 @@ function Legend({
   hot: string | null;
   onHot: (key: string | null) => void;
   onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
+  /** In Edit mode: the button over an entry's swatch that sets its colour (T28-004); `other (n)` has none. */
+  swatchEdit: SwatchEdit | undefined;
 }) {
   const l = pieLayout(rows, 1, 1, false);
   const patterns = useChartPatterns();
@@ -141,9 +145,12 @@ function Legend({
             data-hot={hot === r.key ? '' : undefined}
             data-zero={pieRowShare(r, whole) > 0 ? undefined : ''}
           >
+            {r.members === null && swatchEdit?.button(r)}
             <button
               type="button"
               className={cx(styles['entry'])}
+              {...(r.members === null ? swatchEdit?.rowKeys : {})}
+              data-row-button=""
               aria-pressed={keys.some((k) => selected.has(k))}
               data-legend-key={r.key}
               data-pattern={l.wedges[i]?.pattern}
@@ -225,6 +232,7 @@ export function PieChart({
   table = false,
   onTable,
   notice = null,
+  swatchEdit,
 }: {
   model: PieModel;
   title: string;
@@ -238,6 +246,8 @@ export function PieChart({
   onTable?: (on: boolean) => void;
   /** A line under the pie (the caller's); null for none. */
   notice?: string | null;
+  /** The legend's swatches as buttons that set their slices' colours; absent: plain swatches. */
+  swatchEdit?: SwatchEdit | undefined;
 }): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
@@ -401,6 +411,7 @@ export function PieChart({
               </div>
               {fit !== null && spec !== null && (
                 <Legend
+                  swatchEdit={swatchEdit}
                   title={title}
                   spec={spec}
                   rows={fit.data.categories}

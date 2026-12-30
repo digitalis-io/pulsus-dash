@@ -72,6 +72,40 @@ describe('Canvas 2D draw styles (T27-001)', () => {
     expect(dashed.layer().calls('stroke')).toHaveLength(plain.layer().calls('stroke').length);
   });
 
+  it('a line at the edge of its axis is whole; a fixed axis cuts at the plot (#883)', () => {
+    const styles: Partial<LineStyle>[] = [
+      { dash: [8, 4] },
+      { dash: 'dot' },
+      { interpolation: 'stepAfter' },
+      { interpolation: 'smooth' },
+      { points: 'always', pointSize: 8 },
+    ];
+    // Flat at 5: the top of its axis, [0, 5].
+    const clip = (style: LineStyle, max: number | null): number[] => {
+      const spec = line(style);
+      const axis = { side: 'left', softMin: null, softMax: null, min: null, max } as const;
+      const more = { scale: { kind: 'linear' }, label: '', decimals: null } as const;
+      const h = show(
+        max === null || spec.kind !== 'line' ? spec : { ...spec, axes: [{ ...axis, ...more }] },
+        one(10),
+      );
+      const { plot } = last(h);
+      const rects = h
+        .layer()
+        .calls('rect')
+        .map((c) => c.args as number[])
+        .filter((r) => r[0] === plot.x && r[2] === plot.width);
+      const r = rects.at(-1) ?? [];
+      return [plot.y - (r[1] ?? NaN), (r[1] ?? NaN) + (r[3] ?? NaN) - plot.y - plot.height];
+    };
+    for (const s of styles) {
+      const style = { ...BASE, width: 4, ...s };
+      // At least the line's half width and a point's radius over the plot, and under it.
+      for (const room of clip(style, null)) expect(room).toBeGreaterThanOrEqual(4);
+      expect(clip(style, 5)).toEqual([0, 0]);
+    }
+  });
+
   it('dots are discs every 3 × width + 1', () => {
     const h = show(line({ ...BASE, dash: 'dot', width: 2 }), one(10));
     const arcs = h.layer().calls('arc');

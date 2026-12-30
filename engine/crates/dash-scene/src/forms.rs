@@ -102,13 +102,17 @@ fn tok(x: f32) -> f64 {
 /// domain and ticks (manual range, thresholds and fit included); the plot gives up the label band
 /// on the right instead of the left (the left axis is built with no band).
 pub fn axis_to_right(axis: &mut ValueAxis) -> ValueAxis {
-    let texts: Vec<String> = axis.labels.iter().map(|l| l.text.clone()).collect();
-    let band = label_width(&texts);
+    let mut texts: Vec<String> = axis.labels.iter().map(|l| l.text.clone()).collect();
+    let mut band = label_width(&texts);
     let take = band + tok(dash_tokens::size::CHART_TICK) + tok(dash_tokens::space::S_1);
-    axis.plot.width = (axis.plot.width - take).max(0.0);
+    match dash_axes::plot_beside(axis.plot.width, take, &mut texts) {
+        Some(w) => axis.plot.width = w,
+        None => band = 0.0,
+    }
     let mut ra = axis.clone();
     ra.band_w = band;
-    for l in &mut ra.labels {
+    for (l, text) in ra.labels.iter_mut().zip(texts) {
+        l.text = text;
         l.fits = true;
     }
     ra
@@ -128,14 +132,17 @@ pub fn right_axis(
     let base = dash_units::tick_base(unit);
     let vt = dash_scales::value_ticks(lo, hi, height, label_height(), base)
         .unwrap_or_else(|| dash_scales::extreme_ticks(lo, hi, height, label_height()));
-    let texts: Vec<String> = vt
+    let mut texts: Vec<String> = vt
         .ticks
         .iter()
         .map(|t| dash_units::format_value(*t, unit))
         .collect();
-    let band = label_width(&texts);
+    let mut band = label_width(&texts);
     let take = band + tok(dash_tokens::size::CHART_TICK) + tok(dash_tokens::space::S_1);
-    left.plot.width = (left.plot.width - take).max(0.0);
+    match dash_axes::plot_beside(left.plot.width, take, &mut texts) {
+        Some(w) => left.plot.width = w,
+        None => band = 0.0,
+    }
     let mut ra = ValueAxis {
         plot: left.plot,
         domain: Range64 {

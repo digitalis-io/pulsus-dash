@@ -17,13 +17,13 @@
 import type { Sort } from '../boards/options';
 import {
   quoted,
-  seriesName,
   type CategoryMember,
   type CategoryRow,
   type GroupCoverage,
   type Labels,
   type State,
 } from '../data/frames';
+import { shownSeriesName } from './legendFormat';
 import type { ThresholdState, ValueRange } from '../engine/api';
 import { t } from '../i18n/t';
 import { disambiguator, shownRaw } from './reduce';
@@ -431,7 +431,7 @@ export function capGroups(
 /** A category key's display name (§4.1 step 6): its value's, or its label pairs as a series name. */
 function categoryName(key: string, label: string | null): string {
   const k = JSON.parse(key) as ['c', ValueId] | ['s', [string, string][]];
-  if (k[0] === 's') return seriesName(Object.fromEntries(k[1]));
+  if (k[0] === 's') return shownSeriesName(Object.fromEntries(k[1]));
   return label === null ? key : idName(label, k[1]);
 }
 

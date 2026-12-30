@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.45-rc · 2026-12-28 |
+| **Version** | 1.46-rc · 2026-12-29 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -65,6 +65,8 @@ is 0–10 CSS px in 0.5 steps (default the `chart-line` token); 0 draws no strok
 in screen space, the pattern continuous across columns. `showPoints` `auto` draws points only when the
 drawn mean sample spacing is ≥ 3 × `pointSize` + 4 CSS px; `always` draws them at every sample that is
 not decimated away (a decimated column draws its first, last, min and max); `pointSize` 1–40 (default 5).
+A stroke or a point at the edge of its axis is drawn whole, over the plot's edge; bars end at the plot, and so
+does everything where a pin or a hard limit fixes an axis (#883).
 
 #### T27-002 — Interpolation and missing data
 **MUST** — `interpolation` `linear` joins samples straight; `stepBefore` holds the next value from the
@@ -110,7 +112,8 @@ downward from 0 in their own pile, and so does a 0 of a negated series (T27-005)
 "stacked total" for each stack (axis, mode and group) of two or more series, in its axis's unit (a
 `percent` stack's in its series' unit): the sum of the raw values shown, a negated series' too. Its name
 has the axis only when both have a total, the group when its axis has several, and "100 %" when a
-`percent` stack shares its group's name with another. A stacked series' fill runs from its base to its top.
+`percent` stack shares its group's name with another. A stacked series' fill runs from its base to its top. On a log axis,
+which has no 0, the base of the first pile is the axis's floor, for bars and fills alike (#883).
 
 #### T27-005 — Negative-Y
 **MUST** — `transform: 'negativeY'` draws −v; tooltips, the legend's Last, the table view and the CSV
@@ -139,9 +142,10 @@ decimals, so opening the drawn axis to edit it moves no series, #565): the *dime
 and bits, any prefix, each split by per second; time by base; `percent`; `percentunit`; `none` and
 `plain` together; a suffix by its text); among the visible left fields in field order the first
 dimension stays left, the unplaced fields of the second go right, and a third or later stays left with
-the header note "Some series use other units than their axis" (any side mixing dimensions). A field
-an override placed keeps its side. It sets log when the drawn range spans more than 3 decades and the
-axis is not stored. A series' own style never changes how the others are stacked, which axis they are on
+the header note "Some series use other units than their axis" (any side mixing dimensions). In a percent
+stack those of each further dimension have a stack of their own there and are plain lines, as right-axis series are (#883). A field
+an override placed keeps its side. It sets a log left axis when what is drawn on its scale
+(never the right axis's series, #883) spans more than 3 decades and the axis is not stored. A series' own style never changes how the others are stacked, which axis they are on
 or how they look, and never puts two units into one percent stack: the sides are first those of the
 units alone. Then, with no field on the right, the unplaced fields that their own style takes out of the
 panel's percent stack, or into one, go right (those of the first one's dimension). With the right axis
@@ -643,3 +647,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.43-rc | 2026-12-27 | #565 part B: T27-005, T27-006, T27-010, T27-014 series with styles of their own: the passes, a plain right-axis series on every renderer, a series apart from a percent stack moves and the others stay, swatch shapes, the hover's dim per axis; T27-004 a total for each stack of two or more series; §5 `SeriesStyle { axis, own }`; S8 `line-mixed`; ADR-0090 |
 | 1.44-rc | 2026-12-28 | T27-014, T27-016: the tooltip's list stays while the pointer moves up and down, in up to four columns; the hovered line's row stands under it when it isn't in it; one label that names every row is said once |
 | 1.45-rc | 2026-12-28 | #888 part D1: T27-003 an unstacked fill ends at zero, with the same paint above and below; T27-004 a zero of a negated series is on the pile below |
+| 1.46-rc | 2026-12-29 | #883: T27-001 strokes at the axis's edge are whole; T27-004 the first pile on a log axis; T27-006 the automatic log axis counts the left scale's values, a further unit has a percent stack of its own |

@@ -9,7 +9,6 @@ import { settleColours } from '../settleColours';
 import { CATEGORY_PATTERNS, LINE_DASHES, OTHER_DASH, OTHER_PATTERN } from '../../engine/patterns';
 import type { Completeness } from '../../data/decode';
 import {
-  seriesName,
   type HistogramCoverage,
   type HistogramFrame,
   type HistogramGroup,
@@ -17,6 +16,7 @@ import {
   type SeriesFrame,
   type SourceGroup,
 } from '../../data/frames';
+import { shownSeriesName } from '../legendFormat';
 import { formatValue, type Unit } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { mergeKey } from '../merge';
@@ -342,7 +342,7 @@ export function histogramWith(
     }
     offsets[si + 1] = entryBins.length;
     const labels = byKey.get(key)?.[0]?.labels ?? {};
-    return { key, name: seriesName(labels), labels, sourceGroup: sg };
+    return { key, name: shownSeriesName(labels), labels, sourceGroup: sg };
   });
 
   return {

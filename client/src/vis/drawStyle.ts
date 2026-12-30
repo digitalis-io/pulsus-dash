@@ -79,6 +79,17 @@ export function strokeOf(style: LineStyle): Stroke {
 }
 
 /**
+ * How far the style's shapes stand out from a value's row, whole CSS px: a dash's or a step's half
+ * width, a dot, a lone sample's disc or a point. 0 for bars, which end at the plot.
+ */
+export function marksReach(style: LineStyle): number {
+  const s = strokeOf(style);
+  const d = drawOf(style);
+  const points = d.draw === 'points' || (d.draw === 'line' && d.points !== 'never');
+  return Math.ceil(Math.max(s.kind === 'none' ? 0 : s.width, points ? d.pointSize / 2 : 0));
+}
+
+/**
  * Whether the style replaces the line's own stroke (the plain decimated line) with the shapes
  * built here: a dash, dots, bars, points only, no stroke at all, or a solid stroke along joins
  * that are not straight (a step or smooth interpolation, T27-002, #407).

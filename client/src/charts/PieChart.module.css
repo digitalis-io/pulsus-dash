@@ -47,6 +47,13 @@
 }
 
 .item {
+  position: relative;
+  /* The swatch's centre, for its button in Edit mode, which starts at the legend's edge. */
+  --swatch-x: calc(var(--space-1) * 2 + var(--border-hairline));
+  --swatch-from: calc(0 * var(--space-1));
+  --swatch-width: calc(var(--space-2) + var(--space-0-5));
+  --swatch-height: calc(var(--space-2) + var(--space-0-5));
+
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;

@@ -9,7 +9,6 @@ import { csvCell } from '../data/csv';
 import type { Completeness } from '../data/decode';
 import {
   quoted,
-  seriesName,
   type CapCounts,
   type CategoryRow,
   type Coverage,
@@ -29,7 +28,7 @@ import { groupCoverageText } from './barGroups';
 import { formatField, formatMark, formatOf, mappedText } from './fieldFormat';
 import { isUnjudged, plainFormat } from './mappedLooks';
 import { SCALAR_KEY } from './framePlan';
-import { renderLegendFormat } from './legendFormat';
+import { renderLegendFormat, shownSeriesName } from './legendFormat';
 import { compensatedMean } from './mean';
 import { mergeKey } from './merge';
 import { deltaText } from './statDelta';
@@ -215,7 +214,7 @@ export function disambiguator(x: Labels, others: readonly Labels[]): readonly st
 
 /**
  * Display names (T22-004, T22-005), over every row before the cap. The base is the raw value of
- * `label` when it is non-empty (quoted when it could read as a marker), else `seriesName(labels)`;
+ * `label` when it is non-empty (quoted when it could read as a marker), else `shownSeriesName(labels)`;
  * rows that share a base get ` · ` and the parts of their distinguishing keys (`k="v"` or
  * `k absent`); names still equal, counting `aggregates`, get ` (1)`, ` (2)`, … in key order.
  * With a legend name template (`format`, #204) the base is the template rendered on the labels.
@@ -241,7 +240,7 @@ export function markNames(
     if (r.name !== undefined) return r.name;
     if (format !== null) return renderLegendFormat(format, r.labels);
     const raw = label === null ? undefined : r.labels[label];
-    return raw !== undefined && raw !== '' ? shownRaw(raw) : seriesName(r.labels);
+    return raw !== undefined && raw !== '' ? shownRaw(raw) : shownSeriesName(r.labels);
   });
   const names = [...bases];
   for (const [base, group] of groups(bases)) {

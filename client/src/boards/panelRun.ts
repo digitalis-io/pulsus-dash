@@ -61,7 +61,7 @@ import { histogramOptions } from './options';
 import { axisSpecs } from './axes';
 import { fieldsActive, type FieldSources } from '../vis/fields';
 import type { PlanFields } from '../vis/tileFields';
-import { defaultSources, renamedInput, withFields } from './panelFields';
+import { defaultSources, onRight, renamedInput, withFields } from './panelFields';
 
 export { withFields } from './panelFields';
 
@@ -446,18 +446,19 @@ export const AUTO_LOG_DECADES = 3;
 
 /**
  * A line panel's value axes on its spec (T27-006, #408): its stored axes (`vis.axes`, board spec
- * v24); with no left axis stored, a log 10 left axis when every finite value of `data` is > 0 and
- * they span more than 3 decades (VIZ-014's auto-configuration). The right axis from two series'
- * incompatible units waits for field units (T28, #158).
+ * v24); with no left axis stored, a log 10 left axis when every finite value of `data` on its scale is
+ * > 0 and they span more than 3 decades (VIZ-014's auto-configuration); those of the series `right`
+ * names are on the other axis's (#883).
  */
 export function withAxes(
   spec: VisSpec,
   panelVis: DataPanelSpec['vis'],
   data: FrameData | null,
+  right: (key: string) => boolean = () => false,
 ): VisSpec {
   if (spec.kind !== 'line') return spec;
   const axes = axisSpecs(panelVis.axes);
-  if (panelVis.axes?.left === undefined && data?.kind === 'series' && spansDecades(data)) {
+  if (panelVis.axes?.left === undefined && data?.kind === 'series' && spansDecades(data, right)) {
     axes.unshift({
       side: 'left',
       scale: { kind: 'log', base: 10 },
@@ -472,11 +473,15 @@ export function withAxes(
   return axes.length === 0 ? spec : { ...spec, axes };
 }
 
-/** Whether every finite value is > 0 and the largest is more than 10^3 × the smallest. */
-function spansDecades(data: Extract<FrameData, { kind: 'series' }>): boolean {
+/** Whether every finite value not on the `right` is > 0 and the largest is more than 10^3 × the smallest. */
+function spansDecades(
+  data: Extract<FrameData, { kind: 'series' }>,
+  right: (key: string) => boolean,
+): boolean {
   let min = Infinity;
   let max = -Infinity;
   for (const s of data.series) {
+    if (right(s.key)) continue;
     for (const v of s.values) {
       if (!Number.isFinite(v)) continue;
       if (!(v > 0)) return false;
@@ -788,6 +793,7 @@ function frameView(
         ),
         panelVis,
         plan.data,
+        chosen === 'line' ? onRight(panelVis, input, sources) : undefined,
       ),
       data: plan.data,
       vis: chosen,

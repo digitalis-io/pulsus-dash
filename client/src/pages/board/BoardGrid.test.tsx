@@ -78,6 +78,49 @@ afterEach(() => {
 });
 
 describe('BoardGrid', () => {
+  it('on a phone: one panel a row in both modes, and nothing can be moved (#883)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(width < 480px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    try {
+      for (const mode of ['view', 'edit'] as const) {
+        const onLayout = vi.fn();
+        const seen: PanelSpec[] = [];
+        const view = render(
+          <BoardGrid
+            mode={mode}
+            panels={PANELS}
+            readOnly={false}
+            onLayout={onLayout}
+            onBlocked={onLayout}
+            renderPanel={(p) => {
+              seen.push(p);
+              return <div data-drag-handle="">{p.id}</div>;
+            }}
+          />,
+        );
+        await act(async () => {
+          resizeAll(366, 800);
+          await new Promise((r) => requestAnimationFrame(r));
+        });
+        for (const [i, id] of ['A', 'B', 'C'].entries()) {
+          expect(offsetOf(item(id))).toEqual({ left: 0, top: i * 8 * (ROW + GAP) });
+          expect(parseFloat(item(id).style.width)).toBeCloseTo(366, 0);
+        }
+        // Each panel is rendered as it is stored.
+        expect(seen.every((p) => PANELS.includes(p))).toBe(true);
+        expect(document.querySelector('.react-resizable-handle')).toBeNull();
+        drag('A', 0, 900);
+        expect(onLayout).not.toHaveBeenCalled();
+        view.unmount();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('mounts under React 19 without errors', async () => {
     const error = vi.spyOn(console, 'error');
     const onLayout = vi.fn();

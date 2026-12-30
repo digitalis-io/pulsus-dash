@@ -16,7 +16,7 @@ widget never reaches anything on this page.
 | `src/boards/variableRefs.ts` | `referencedVariables`, `panelVars` |
 | `src/boards/boardRun.tsx`, `boardRunContext.ts` | `BoardRunProvider` and `BoardRunContext` (vars, widths, visibility, `timeReady`); the window epoch |
 | `src/boards/visibility.ts`, `panelWidths.ts` | the shared viewport tracker (and the grid's near tracker, #652); the panel width store |
-| `src/pages/board/BoardGrid.tsx` | the grid; a panel or its placeholder until it nears the viewport (#652) |
+| `src/pages/board/BoardGrid.tsx` | the grid; a panel or its placeholder until it nears the viewport (#652); on a phone (`usePhone`) `phoneLayout` of `boards/layout.ts`: one panel a row in reading order, 5 to 11 rows high (a stat or a widget as low as it is stored), with no drag, resize or Move button. The panels keep their stored `grid` |
 | `src/boards/boardTime.ts` | `boardTimeInit`, `isTimeReady` (first open) |
 | `src/boards/boardEvents.ts` | `useBoardEvents`, `BoardEventsContext`, `NO_EVENTS`, `toMarkers` (event markers) |
 | `src/boards/boardHealth.ts` | `BoardHealthContext`, `useBoardHealthStore`, `useReportHealth` (the health status line, [below](#panel-chrome-and-the-health-status-line-282-part-2a)) |
@@ -1133,9 +1133,10 @@ refused on a widget: the `legend-format-` rows of `invalid.json`, `v10-legend-fo
 
 | Function | What it does |
 |---|---|
-| `renderLegendFormat(format, labels)` | each `{{label}}` (a label name, spaces allowed inside the braces) replaced by the label's value, `''` when the series has no such label; a value is inserted as it is (never read as a template, no `$&` patterns); a repeated placeholder is replaced each time; any other brace text (`{x}`, `{{}}`, `{{ 1x }}`, a lone `}}`) stays literal |
-| `displayName(labels, format)` | the rendered template, or `seriesName(labels)` (the full label set) when `format` is null |
-| `seriesNames(data, format)` | series key → shown name of a series frame, cached per frame and template; null without a template |
+| `renderLegendFormat(format, labels)` | each `{{label}}` (a label name, spaces allowed inside the braces) replaced by the label's value, `''` when the series has no such label; a value is inserted as it is (never read as a template, no `$&` patterns); a repeated placeholder is replaced each time; any other brace text (`{x}`, `{{}}`, `{{ 1x }}`, a lone `}}`) stays literal; when the placeholders leave nothing to read, `shownSeriesName(labels)` |
+| `shownSeriesName(labels)` | `seriesName(labels)`, the full label set, or "(no labels)" when there is none or every value is empty: the one rule for the legend, bars, tiles, tables, tooltips and the Inspector |
+| `displayName(labels, format)` | the rendered template, or `shownSeriesName(labels)` when `format` is null |
+| `seriesNames(data, format)` | series key → shown name of a series frame, cached per frame and template; without a template only the series that have no labels to show, null when there are none |
 | `namedHover(hover, names)` | the hover event with its rows renamed by key |
 | `resultLabelNames(result)` | the result's label names, once each, in code unit order (the editor's hint) |
 | `isLegendFormat(s)` | 1 to 256 code points |

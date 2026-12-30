@@ -9,6 +9,10 @@
  * the server's limits and overlaps nothing; otherwise the grid is reset to the draft and
  * `onBlocked` announces it.
  *
+ * On a phone (`usePhone`, #883) both modes show one panel a row in reading order (`phoneLayout`).
+ * That is only a way of showing: nothing can be dragged or resized there, and `panels`, which each
+ * panel is rendered from, stay as they are stored.
+ *
  * Off-screen panels (#652): a panel outside the viewport renders as a placeholder (its card and
  * title, in its own grid cell, so nothing shifts) until it comes within a viewport's height of the
  * viewport (`NEAR_MARGIN`); then it renders, and stays rendered. The panels in view render with the
@@ -38,23 +42,31 @@ import 'react-grid-layout/css/styles.css';
 import { usePanelTitle } from '../../boards/useShownTitle';
 import type { PanelSpec } from '../../api/types';
 import type { LayoutItem } from '../../boards/editorState';
-import { COLS, GAP, GRID_LIMITS, gridHeightCss, placeable, ROW, rowsPx } from '../../boards/layout';
+import {
+  COLS,
+  GAP,
+  GRID_LIMITS,
+  gridHeightCss,
+  phoneLayout,
+  placeable,
+  readingOrder,
+  ROW,
+  rowsPx,
+} from '../../boards/layout';
 import { createVisibilityTracker, type VisibilityTracker } from '../../boards/visibility';
 import { contentWidth } from '../../explore/useElementWidth';
 import { cx } from '../../kit/cx';
+import { usePhone } from '../../state/usePhone';
 import styles from './Board.module.css';
-
-/** `(y, x)` order. */
-export function readingOrder(panels: readonly PanelSpec[]): PanelSpec[] {
-  return [...panels].sort((a, b) => a.grid.y - b.grid.y || a.grid.x - b.grid.x);
-}
 
 /**
  * The grid's content width (#649): measured in a layout effect before the grid mounts, so the
  * panels mount at their own widths in the same synchronous re-render, not at a default width a
  * frame earlier (none plans a query for a width it is about to lose); a `ResizeObserver` follows.
+ * Measured again as the window becomes a phone's or stops being one: the observer's report comes a
+ * frame after the new layout, which would be painted at the old width.
  */
-function useGridWidth() {
+function useGridWidth(phone: boolean) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -70,7 +82,7 @@ function useGridWidth() {
     return () => {
       ro.disconnect();
     };
-  }, []);
+  }, [phone]);
   return { width: width ?? 0, containerRef, mounted: width !== null };
 }
 
@@ -217,16 +229,18 @@ export function BoardGrid({
   renderPanel,
 }: BoardGridProps) {
   const edit = mode === 'edit';
-  const live = edit && !readOnly;
+  const phone = usePhone();
+  const live = edit && !readOnly && !phone;
+  const placed = useMemo(() => (phone ? phoneLayout(panels) : panels), [phone, panels]);
   useDraggableStyleElement(edit);
-  const { width, containerRef, mounted: measured } = useGridWidth();
+  const { width, containerRef, mounted: measured } = useGridWidth(phone);
   // #652: what the first render shows, read in the same layout pass as the width; the panels a
   // placeholder has rendered since (kept across a refused drop's fresh grid); the near observer.
   const [first, setFirst] = useState<FirstView | null>(null);
   // The grid's height from its first render (#652): every grid of the board measures its place in
   // the same layout pass, before any of them has mounted its panels, so each holds its own rows
   // (set through the CSSOM, as the CSP allows; react-grid-layout's own height matches it).
-  const height = useMemo(() => gridHeightCss(panels), [panels]);
+  const height = useMemo(() => gridHeightCss(placed), [placed]);
   useLayoutEffect(() => {
     const node = containerRef.current;
     if (node !== null) node.style.minHeight = height;
@@ -234,8 +248,8 @@ export function BoardGrid({
   useLayoutEffect(() => {
     const node = containerRef.current;
     // Read once: later panel changes keep the first answer.
-    setFirst((prev) => prev ?? (node === null ? 'all' : firstView(node, panels)));
-  }, [containerRef, panels]);
+    setFirst((prev) => prev ?? (node === null ? 'all' : firstView(node, placed)));
+  }, [containerRef, placed]);
   const [shownIds] = useState(() => new Set<string>());
   const onShown = useCallback(
     (id: string) => {
@@ -255,10 +269,13 @@ export function BoardGrid({
   // Bumped when a drop is refused: a fresh grid shows the draft again.
   const [revision, setRevision] = useState(0);
   const layout: Layout = useMemo(
-    () => panels.map((p) => ({ i: p.id, x: p.grid.x, y: p.grid.y, w: p.grid.w, h: p.grid.h })),
-    [panels],
+    () => placed.map((p) => ({ i: p.id, x: p.grid.x, y: p.grid.y, w: p.grid.w, h: p.grid.h })),
+    [placed],
   );
-  const ordered = useMemo(() => (edit ? panels : readingOrder(panels)), [edit, panels]);
+  const ordered = useMemo(
+    () => (edit && !phone ? panels : readingOrder(panels)),
+    [edit, phone, panels],
+  );
 
   const stop: EventCallback = (next, oldItem) => {
     if (oldItem === null) return;
@@ -289,7 +306,7 @@ export function BoardGrid({
             cancel: 'button, a, input, textarea, [role="menuitem"]',
             threshold: 3,
           }}
-          resizeConfig={{ enabled: live, handles: edit ? RESIZE_HANDLES : NO_HANDLES }}
+          resizeConfig={{ enabled: live, handles: edit && !phone ? RESIZE_HANDLES : NO_HANDLES }}
           compactor={COMPACTOR}
           layout={layout}
           onDragStop={stop}
