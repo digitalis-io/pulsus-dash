@@ -233,7 +233,9 @@ export function ChartTooltip({
   const timeText = (tMs: number): string => {
     if (plain) {
       const [at, step] = span === null ? [tMs, 0] : [span.fromMs, span.toMs - span.fromMs];
-      return step < 60_000 ? formatTime(at, timeZone) : formatMoment(at, Date.now(), timeZone);
+      if (step < 60_000) return formatTime(at, timeZone);
+      // Bars of half an hour and more are those of several days.
+      return formatMoment(at, step < 30 * 60_000 ? at : 0, timeZone);
     }
     const zone = formatZoneShort(timeZone, tMs);
     const day = formatDate(tMs, timeZone);

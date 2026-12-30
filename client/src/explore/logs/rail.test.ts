@@ -2,7 +2,17 @@
 import { describe, expect, it } from 'vitest';
 import type { LogField, LogFieldsResult, LogSample } from '../../api/logFields';
 import { chipsOf } from '../../editor/lang/logql/chips';
-import { countText, findFields, railOf, shortCount, shownCount, endsOf, inTwo } from './rail';
+import {
+  countText,
+  findFields,
+  inOrder,
+  railOf,
+  shortCount,
+  shownAs,
+  shownCount,
+  endsOf,
+  inTwo,
+} from './rail';
 
 const sample = (o: Partial<LogSample> = {}): LogSample => ({
   lines: 1000,
@@ -36,7 +46,7 @@ const answer = (fields: LogField[], o: Partial<LogFieldsResult> = {}): LogFields
 const names = (fs: readonly { name: string }[]) => fs.map((f) => f.name);
 
 describe('unit:log-page rail', () => {
-  it('puts the level first, then the useful fields, and the rest under more', () => {
+  it('puts the level first, then the useful fields, and the rest last', () => {
     const rail = railOf(
       answer([
         field('status'),
@@ -48,21 +58,32 @@ describe('unit:log-page rail', () => {
       [],
     );
     // The level is the field that the server names, not the one that is called so.
-    expect(rail.first.map((f) => [f.name, f.field.name])).toEqual([
-      ['level', 'detected_level'],
-      ['status', 'status'],
-    ]);
-    // Two fields called level side by side would puzzle.
-    expect(rail.more.map((f) => [f.name, f.twin])).toEqual([
-      ['rare', false],
-      ['one', false],
-      ['level', true],
+    expect(rail.map((f) => [f.name, f.field.name, f.twin])).toEqual([
+      ['level', 'detected_level', false],
+      ['status', 'status', false],
+      ['rare', 'rare', false],
+      ['one', 'one', false],
+      // Two fields called level side by side would puzzle.
+      ['level', 'level', true],
     ]);
   });
 
-  it('shows at most twelve at first', () => {
-    const rail = railOf(answer(Array.from({ length: 20 }, (_, k) => field(`f${String(k)}`))), []);
-    expect([rail.first.length, rail.more.length]).toEqual([12, 8]);
+  it('opens the first four that have a list, and every field keeps its place and state', () => {
+    const of = (names: readonly string[], text = '{app="x"}') =>
+      railOf(
+        answer(names.map((n) => field(n, n.startsWith('id') ? { distinct: 99 } : {}))),
+        chipsOf(text),
+      );
+    const first = shownAs(of(['id', 'a', 'b', 'c', 'd', 'e']), null);
+    expect([...first.open]).toEqual(['line a', 'line b', 'line c', 'line d']);
+    // Asked of, `e` would come first; `new` follows the others.
+    const next = of(['new', 'e', 'a'], '{app="x"} | json | e="1"');
+    const then = shownAs(next, first);
+    expect(names(inOrder(next, then.order))).toEqual(['a', 'e', 'new']);
+    expect(then.open).toBe(first.open);
+    expect(shownAs(next, then)).toBe(then);
+    // Nothing in common: from the start again.
+    expect(shownAs(of(['x', 'y']), then).order).toEqual(['line x', 'line y']);
   });
 
   it('numbers with many values are a range, texts with many have no list', () => {
@@ -75,7 +96,7 @@ describe('unit:log-page rail', () => {
       ]),
       [],
     );
-    expect(rail.first.map((f) => f.view)).toEqual(['values', 'range', 'many', 'many']);
+    expect(rail.map((f) => f.view)).toEqual(['values', 'range', 'many', 'many']);
   });
 
   it('marks what the query asks, and keeps what it leaves out in the list', () => {
@@ -98,9 +119,9 @@ describe('unit:log-page rail', () => {
       ]),
       chips,
     );
-    const of = (name: string) => rail.first.find((f) => f.field.name === name);
+    const of = (name: string) => rail.find((f) => f.field.name === name);
     // What is asked of comes before the others, also with one value left.
-    expect(rail.first.map((f) => f.field.name)).toEqual([
+    expect(rail.map((f) => f.field.name)).toEqual([
       'detected_level',
       'status',
       'one',

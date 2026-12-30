@@ -100,7 +100,7 @@ export function MarkTooltip({
               {l}
             </div>
           ))}
-          <CopyHint />
+          {mark.source === 'keyboard' && <CopyHint />}
         </>
       )}
     </div>

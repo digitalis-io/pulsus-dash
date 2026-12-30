@@ -174,22 +174,18 @@
   content: '';
 }
 
-/* Its scroll bar, when there is one, stands beside the list, not in it. */
+/* Many of them scroll by themselves. The last ones fade while there are more (`data-scroll-fade`): a scroll bar would stand
+   beside that of the list. */
 .values {
-  --bar-room: 0px;
+  --size-scroll-bar: 0px;
 
   max-height: calc((var(--size-target-min) + var(--space-0-5)) * 9.5);
-  margin-inline-end: calc((var(--space-2) + var(--bar-room)) * -1);
-  padding-inline-end: var(--space-2);
   overflow: hidden auto;
+  scrollbar-width: none;
 }
 
-@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
-  .values {
-    --bar-room: var(--size-scroll-bar);
-
-    scrollbar-gutter: stable;
-  }
+.values::-webkit-scrollbar {
+  display: none;
 }
 
 .number {
@@ -361,13 +357,14 @@
   white-space: pre;
 }
 
-/* The beginning gives way first, and all of it before the end does. */
-.twoParts > [data-begin] {
-  flex-shrink: 9999;
+.twoParts > [data-end] {
+  flex: none;
 }
 
-.twoParts > [data-end] {
-  min-width: 0;
+/* Pointed at there is less room: the same, with a shorter end. */
+.value:not(:hover, :focus-within) .shorter,
+.value:is(:hover, :focus-within) .shorter ~ .twoParts {
+  display: none;
 }
 
 /* Only and Not are one control, in the place of the count: the name ends before it. */

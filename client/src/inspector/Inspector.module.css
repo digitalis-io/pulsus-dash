@@ -855,11 +855,11 @@
   width: max-content;
   max-width: calc(var(--space-16) * 4);
   padding: var(--space-1) var(--space-2);
-  border: var(--border-hairline) solid transparent;
+  border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius);
-  background: var(--tooltip);
+  background: var(--surface-2);
   box-shadow: var(--elevation-2);
-  color: var(--tooltip-text);
+  color: var(--text);
   font-size: var(--font-size-xs);
   line-height: var(--line-height-tight);
   opacity: 0;

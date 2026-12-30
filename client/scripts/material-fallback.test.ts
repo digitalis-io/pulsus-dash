@@ -15,20 +15,13 @@ import { describe, expect, it } from 'vitest';
 const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 /** `opaque` is the bottom background layer of the base and override rules; `material` the token
- * prefix of the translucent layer. Tooltips (#349-#352) are their own glass, lighter than the cards
- * in dark and dark in light, over a top sheen. */
+ * prefix of the translucent layer. Tooltips have none: they are a plain surface. */
 const MATERIALS: readonly { file: string; cls: string; opaque: string; material: string }[] = [
   {
     file: 'src/kit/Popover.module.css',
     cls: '.popover',
     opaque: 'var(--surface-1)',
     material: '--material-',
-  },
-  {
-    file: 'src/kit/Tooltip.module.css',
-    cls: '.tooltip',
-    opaque: 'var(--tooltip)',
-    material: '--tooltip-glass',
   },
   {
     file: 'src/inspector/Inspector.module.css',

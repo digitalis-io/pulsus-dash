@@ -244,39 +244,14 @@
   gap: var(--space-1);
   max-width: calc(var(--size-sidebar-expanded) * 2);
   padding: var(--space-2);
-  --text: var(--tooltip-text);
-  --text-muted: var(--tooltip-text-muted);
-
   border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius);
-  background: var(--tooltip);
+  background: var(--surface-2);
   box-shadow: var(--elevation-3);
   color: var(--text);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-tight);
   pointer-events: none;
-}
-
-/* Lifted off the panel it floats over: a lighter glass than the card in dark, white with a deep
-   shadow in light. Opaque where the browser cannot blur, or the viewer reduces transparency. */
-:global(:root[data-theme='light']) .tooltip {
-  border-color: transparent;
-}
-
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .tooltip {
-    background: var(--tooltip-glass);
-    -webkit-backdrop-filter: var(--material-filter);
-    backdrop-filter: var(--material-filter);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .tooltip {
-    background: var(--tooltip);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
 }
 
 .tooltip[hidden] {
@@ -306,19 +281,10 @@
   box-shadow: var(--elevation-2);
 }
 
-/* A small chart of counts: the time, and a dot, a name and a number for each row, on the page's own surface. */
+/* A small chart of counts: the time, and a dot, a name and a number for each row. */
 .tooltip.plain {
-  --text: inherit;
-  --text-muted: inherit;
-
-  gap: var(--space-1);
   min-width: calc(var(--space-16) * 2);
   padding: var(--space-2) var(--space-3);
-  border-color: var(--border-control);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 
 .plain .time {
@@ -394,7 +360,7 @@
 .copyHint > kbd {
   padding: 0 var(--space-1);
   border-radius: var(--radius-tag);
-  background: var(--tooltip-sheen);
+  background: var(--row-hover);
   font: inherit;
 }
 
@@ -449,11 +415,9 @@
   white-space: nowrap;
 }
 
-/* The card is dark in both themes, so its row lights up in the card's own sheen, never in the
-   page's hover surface: in the light theme that is near white, under white text. */
 .row[data-selected],
 .row[data-hovered] {
-  background: var(--tooltip-sheen);
+  background: var(--row-hover);
 }
 
 /* #535: the hovered line's row reads at full weight. */

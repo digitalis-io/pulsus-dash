@@ -76,7 +76,7 @@ export const logPageMessages = {
   'field.only.of': 'Only {field} {value}',
   'field.not.of': 'Not {field} {value}',
   'field.tick.of': '{field} {value}',
-  'field.type': 'Type {field}: to find one',
+  'field.another': 'Find another…',
   'field.empty': '(empty)',
   'field.asked.only': 'asked for',
   'field.asked.not': 'left out',

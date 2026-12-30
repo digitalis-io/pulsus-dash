@@ -426,7 +426,8 @@ function TypeIt({
             onType(f.name);
           }}
         >
-          {tl('field.type', { field: f.name })}
+          {tl('field.another')}
+          <span className={cx(styles['srOnly'])}> {f.name}</span>
         </button>
       </div>
     </div>
@@ -563,8 +564,9 @@ function Value({
   const about = count !== null && count.kind !== 'exact';
   const hint = (e: SyntheticEvent<HTMLElement>) => {
     const row = e.currentTarget;
-    const begin = row.querySelector('[data-begin], [data-words]');
-    const isCut = begin !== null && begin.scrollWidth > begin.clientWidth;
+    const isCut = [...row.querySelectorAll('[data-begin], [data-words]')].some(
+      (e) => e.scrollWidth > e.clientWidth,
+    );
     setHint(row, { name: isCut ? words : null, why: about ? why : null });
   };
   const noHint = () => {
@@ -630,10 +632,20 @@ function Value({
           ) : (
             <>
               <span className={cx(styles['srOnly'])}>{words}</span>
-              <span className={cx(styles['words'], styles['twoParts'])} aria-hidden="true">
-                <span data-begin="">{parts[0]}</span>
-                <span data-end="">{parts[1]}</span>
-              </span>
+              {/* While it is pointed at, Only and Not take some of its room. */}
+              {[styles['shorter'], null].map((shorter) => {
+                const [begin, end] = shorter === null ? parts : (inTwo(words) ?? parts);
+                return (
+                  <span
+                    key={String(shorter)}
+                    className={cx(styles['words'], styles['twoParts'], shorter)}
+                    aria-hidden="true"
+                  >
+                    <span data-begin="">{begin}</span>
+                    <span data-end="">{end}</span>
+                  </span>
+                );
+              })}
             </>
           )}
           {count !== null && (
@@ -641,7 +653,10 @@ function Value({
               {count.kind === 'about' ? tl('field.about') : ', '}
             </span>
           )}
-          <span className={cx(styles['number'])}>{about ? `~${count.text}` : count?.text}</span>
+          <span className={cx(styles['number'])}>
+            {about && <span aria-hidden="true">~</span>}
+            {count?.text}
+          </span>
           {asked !== null && <span className={cx(styles['srOnly'])}>{`, ${asked}`}</span>}
         </button>
       </div>
