@@ -1748,7 +1748,7 @@ Refusals, all before any read: 400 with the place in the body (`/matchers/2/valu
 time range, at most its last 24 hours, read once by the way of the [lists](#lists-of-the-promql-page-t07-036). A value is in it once, a series is a few small numbers. The answer is taken in as it arrives and
 ends at 50,000 series or 32 MiB; then `complete` is `false`.
 
-**Matchers** are tried in memory by the language's rules, each once on each value of its label. That has 2 s of a request; more is 504 `query_timeout`. Counting and pairing are one run for identical requests, take a place of the
+**Matchers** are tried in memory by the language's rules, each once on each value of its label. That has 2 s of a request; more is 504 `upstream_timeout`. Counting and pairing are one run for identical requests, take a place of the
 [budget](#log-fields-t07-033) as a read does, and end when nobody waits.
 
 **Pairing.** `on` starts as the labels that both metrics have with a value in common. One is left out only if all of this holds (`pairing.mayDrop`), the one with the least reach first, looked at anew after each:
