@@ -1,0 +1,167 @@
+/**
+ * The PromQL page over the stub's two sources, which have no label in common (T09 §4.9, SRF-082): metrics, labels, values
+ * and functions in any order give one query (`e2e:prom-page`), by keys alone (`e2e:prom-page-keyboard`), and on a phone
+ * (`e2e:prom-page-phone`).
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { open, searchOf } from './helpers.ts';
+
+const PAGE = (tenant: string, q = '') =>
+  `/t/${tenant}/query/promql?from=now-1h&to=now&refresh=off${q === '' ? '' : `&q=${encodeURIComponent(q)}`}`;
+
+const card = (page: Page, kind: 'metric' | 'label' | 'value' | 'function') =>
+  page.locator(`[data-tray="${kind}"]`);
+const query = (page: Page) => expect.poll(() => searchOf(page)['q'] ?? '');
+const ready = (page: Page) => page.locator('[data-chart-frame][data-frame-ready="true"]');
+
+const SOURCES = [
+  {
+    tenant: 'demo',
+    metric: /^http_requests_in_flight, /,
+    label: 'service',
+    value: 'checkout',
+    by: 'namespace',
+    text: 'max by (namespace) (http_requests_in_flight{service="checkout"})',
+  },
+  {
+    tenant: 'sandbox',
+    metric: /^paint_level_ratio, /,
+    label: 'hall',
+    value: 'north',
+    by: 'alloy',
+    text: 'max by (alloy) (paint_level_ratio{hall="north"})',
+  },
+] as const;
+
+test.describe('e2e:prom-page', () => {
+  for (const s of SOURCES) {
+    for (const order of ['mvgf', 'vmfg', 'gfvm', 'fgmv'] as const) {
+      test(`${s.tenant}: ${order} gives the one query, and Back takes one press back`, async ({
+        page,
+      }) => {
+        await open(page, PAGE(s.tenant));
+        const steps = {
+          m: () => card(page, 'metric').getByRole('button', { name: s.metric }).first().click(),
+          v: async () => {
+            const name = new RegExp(`^${s.label}\\b`);
+            await card(page, 'label').getByRole('button', { name }).first().click();
+            const value = new RegExp(`^${s.label} ${s.value}\\b`);
+            await card(page, 'value').getByRole('button', { name: value }).first().click();
+          },
+          g: async () => {
+            const row = card(page, 'label').locator(`[data-key="${s.by}"]`);
+            await row.hover();
+            await row.getByRole('button', { name: `Group by ${s.by}` }).click();
+          },
+          f: () =>
+            card(page, 'function')
+              .getByRole('button', { name: /^max, / })
+              .click(),
+        };
+        let before = '';
+        for (const [i, step] of [...order].entries()) {
+          before = searchOf(page)['q'] ?? '';
+          await steps[step as keyof typeof steps]();
+          await query(page).not.toBe(before);
+          if (i === 3) await query(page).toBe(s.text);
+        }
+        await expect(ready(page)).toBeVisible();
+        await expect(page.getByRole('table').getByRole('row')).toHaveCount(4);
+        await expect(page.getByRole('textbox', { name: 'PromQL query' })).toHaveText(s.text);
+        await page.goBack();
+        await query(page).toBe(before);
+      });
+    }
+  }
+
+  test('the type of a metric shows at once on pointing at its icon', async ({ page }) => {
+    await open(page, PAGE('demo'));
+    await card(page, 'metric').locator('[data-type="histogram"]').first().hover();
+    await expect(page.getByRole('tooltip')).toContainText('Histogram', { timeout: 100 });
+  });
+
+  test('sizes stay, and a double click gives the usual ones', async ({ page }) => {
+    await open(page, PAGE('demo'));
+    const width = async () => (await card(page, 'metric').boundingBox())?.width ?? 0;
+    const usual = await width();
+    const edge = page.getByRole('separator', { name: 'Width of Metrics, beside Labels' });
+    const b = await edge.boundingBox();
+    if (b === null) throw new Error('no edge');
+    await page.mouse.move(b.x + 3, b.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(b.x - 57, b.y + 100, { steps: 4 });
+    await page.mouse.up();
+    expect(Math.abs(usual - 60 - (await width()))).toBeLessThan(3);
+    await page.reload();
+    await expect.poll(async () => Math.abs(usual - 60 - (await width()))).toBeLessThan(3);
+    await edge.dblclick();
+    await expect.poll(async () => Math.abs(usual - (await width()))).toBeLessThan(3);
+  });
+
+  test('the page fills the window and doesn’t scroll', async ({ page }) => {
+    for (const q of ['', 'http_requests_total']) {
+      await open(page, PAGE('demo', q));
+      await card(page, 'metric').getByRole('button').first().waitFor();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight),
+      ).toBeLessThanOrEqual(0);
+    }
+  });
+});
+
+test('e2e:prom-page-keyboard: the first task by keys alone', async ({ page }) => {
+  await open(page, PAGE('demo'));
+  await card(page, 'label')
+    .getByRole('button', { name: /^service, / })
+    .waitFor();
+  await page.keyboard.press('/');
+  await page.keyboard.type('in flight');
+  await page.keyboard.press('ArrowDown');
+  await expect(card(page, 'metric').locator('[data-main]').first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await query(page).toBe('http_requests_in_flight');
+  const chosen = page.getByRole('button', { name: 'http_requests_in_flight, gauge, chosen' });
+  await expect(chosen).toBeFocused();
+  await card(page, 'label')
+    .getByRole('button', { name: /^service, 9/ })
+    .waitFor();
+  await page.keyboard.press('ArrowRight');
+  // The label in hand, then a value of it.
+  const service = card(page, 'label').locator('[data-key="service"] [data-main]');
+  for (let i = 0; i < 6 && !(await service.evaluate((e) => e === document.activeElement)); i++)
+    await page.keyboard.press('ArrowDown');
+  await expect(service).toBeFocused();
+  await page.keyboard.press('g');
+  await query(page).toBe('avg by (service) (http_requests_in_flight)');
+  await expect(service).toBeFocused();
+  await page.keyboard.press('Enter');
+  await card(page, 'value')
+    .getByRole('button', { name: /^service checkout, / })
+    .waitFor();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('x');
+  await query(page).toMatch(/service!="/);
+  await page.keyboard.press('Control+z');
+  await query(page).toBe('avg by (service) (http_requests_in_flight)');
+});
+
+test('e2e:prom-page-phone: one list at a time, and nothing scrolls sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, PAGE('demo'));
+  await expect(page.locator('[data-tray]')).toHaveCount(1);
+  await card(page, 'metric')
+    .getByRole('button', { name: /^http_requests_in_flight, / })
+    .click();
+  await query(page).toBe('http_requests_in_flight');
+  await page.getByRole('radio', { name: 'Functions' }).click();
+  await card(page, 'function')
+    .getByRole('button', { name: /^max, / })
+    .click();
+  await query(page).toBe('max(http_requests_in_flight)');
+  // The tab stays.
+  await expect(card(page, 'function')).toBeVisible();
+  await expect(ready(page)).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+});

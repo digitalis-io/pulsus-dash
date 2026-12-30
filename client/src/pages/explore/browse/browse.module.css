@@ -310,9 +310,8 @@
 .tools {
   display: flex;
   flex: none;
-  gap: var(--space-0-5);
   align-items: center;
-  padding-right: var(--space-1);
+  padding-right: var(--space-0-5);
 }
 
 /* Chosen, or in hand: filled with the colour of its kind. On light no sheen, under which white would fade. */
@@ -357,25 +356,38 @@
   display: none;
 }
 
-/* Small buttons in rows and heads. */
+/* Small buttons in rows and heads: what shows is smaller than what can be pressed. */
 .small {
+  position: relative;
   display: inline-grid;
   flex: none;
   place-items: center;
-  height: calc(var(--space-5) - var(--space-0-5));
+  min-width: var(--size-target-min);
+  height: var(--size-target-min);
   padding: 0 calc(var(--space-1) + var(--border-hairline));
   border: 0;
-  border-radius: var(--radius-xs);
   background: none;
   color: var(--text-muted);
   font-size: var(--font-size-xs);
   white-space: nowrap;
   cursor: pointer;
+  isolation: isolate;
+}
+
+.small::before {
+  position: absolute;
+  inset: calc(var(--space-1) - var(--border-hairline)) 0;
+  z-index: -1;
+  border-radius: var(--radius-xs);
+  content: '';
 }
 
 .smallIcon {
-  width: calc(var(--space-5) - var(--space-0-5));
   padding: 0;
+}
+
+.smallIcon::before {
+  inset: calc(var(--space-1) - var(--border-hairline));
 }
 
 .smallIcon > span {
@@ -383,33 +395,42 @@
   height: var(--space-3);
 }
 
-.small:not(.smallIcon) {
+.small:not(.smallIcon)::before {
   box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
 }
 
 .small:hover {
-  background: var(--surface-hover);
   color: var(--text);
 }
 
+.small:hover::before {
+  background: var(--surface-hover);
+}
+
 .small[data-on] {
-  background: var(--kind);
-  box-shadow: none;
   color: var(--query-on);
 }
 
+.small[data-on]::before {
+  background: var(--kind);
+  box-shadow: none;
+}
+
 .row:is([data-state='on'], [data-state='hand']) .small[data-on] {
-  background: var(--query-on);
   color: var(--kind);
 }
 
-.row:is([data-state='on'], [data-state='hand']) .small:not([data-on]):hover {
+.row:is([data-state='on'], [data-state='hand']) .small[data-on]::before {
+  background: var(--query-on);
+}
+
+.row:is([data-state='on'], [data-state='hand']) .small:not([data-on]):hover::before {
   background: var(--accent-sheen);
 }
 
 .small:focus-visible {
   outline: calc(var(--border-hairline) * 2) solid var(--focus);
-  outline-offset: 0;
+  outline-offset: calc(var(--border-hairline) * -2);
 }
 
 /* Those that show on the row at hand only. */
@@ -468,7 +489,7 @@
   display: flex;
   flex: none;
   gap: var(--space-1);
-  padding: 0 calc(var(--space-2) + var(--space-0-5)) var(--space-1);
+  padding: 0 calc(var(--space-2) + var(--space-0-5)) var(--space-0-5);
 }
 
 .sides {
@@ -491,8 +512,7 @@
 }
 
 .heading {
-  align-items: flex-end;
-  padding-bottom: var(--space-1);
+  padding-top: var(--space-1);
   color: var(--kind);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
@@ -517,6 +537,7 @@
 }
 
 .link {
+  min-height: var(--size-target-min);
   padding: 0;
 }
 
@@ -527,6 +548,7 @@
 }
 
 .heading button {
+  min-height: var(--size-target-min);
   padding: 0;
   border: 0;
   background: none;
@@ -706,7 +728,6 @@
   .small {
     height: var(--space-8);
     min-width: var(--space-8);
-    padding: 0 var(--space-2);
   }
 
   .tick {

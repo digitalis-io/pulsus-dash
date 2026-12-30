@@ -281,7 +281,8 @@ test.describe('e2e:viewport-firing-bands (fake)', () => {
     await serve(page, s);
     await page.goto(metricsUrl(T));
     await expect(layer(page)).toHaveCount(1, { timeout: 30_000 });
-    await page.getByRole('radio', { name: 'Bars' }).click();
+    await page.getByRole('button', { name: /^Kind of chart: / }).click();
+    await page.getByRole('menuitemradio', { name: 'Bars' }).click();
     await expect(frame(page).locator('canvas').first()).toHaveAttribute('aria-label', /bar chart/);
     await expect(page.locator('[data-alert-mark="onset"]')).toHaveCount(2);
     await expect(badge(page)).toHaveText(/○ Normal/);

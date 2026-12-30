@@ -1,7 +1,7 @@
 /**
  * Keyboard loops L32 (plan #63 Part C Appendix C.7): the Explore metrics page with a result — the
- * editor's Run keys and Escape, the crosshair, the rate chip, the table's sort buttons, rows and
- * region, the vis options and the metric picker — and with a query the server refuses (plan #112);
+ * four lists with their searches, steps and edges, the editor's Run keys and Escape, the crosshair,
+ * the table's sort buttons, rows and region, and the kinds of chart — and with a query the server refuses (plan #112);
  * and L33 (plan #66 Part C §5.3): Explore › Logs with the stub's stream — the editor, Run, the
  * volume's crosshair, the order options, Wrap lines, the Display menu and Previous and Next error
  * (#368), Filter lines (#288) and the `Log lines`
@@ -13,8 +13,6 @@ import { inspectorSheet } from './keyboardInspector.ts';
 import type { Script } from './keyboardScript.ts';
 
 const ROW = (i: number): RegExp => new RegExp(`^button "stub_metric\\{series="${String(i)}"\\}"$`);
-const SELECT = (i: number): RegExp =>
-  new RegExp(`^button "Select stub_metric\\{series="${String(i)}"\\}"$`);
 const REGION = 'region "Series. Choose a series to show it alone; choose it again to show all."';
 
 export async function exploreLoops(s: Script): Promise<void> {
@@ -25,48 +23,58 @@ export async function exploreLoops(s: Script): Promise<void> {
     const table = page.getByRole('table');
     await expect(table.getByRole('row')).toHaveCount(4);
 
+    // The lists: from the search over all into the first, through the rows, across the cards and back.
+    await s.on('textbox "Search metrics, labels, values and functions at once"', '/');
+    await press('ArrowDown');
+    await expect.poll(() => h.focusName()).toBe('button "http_requests_total, counter, chosen"');
+    await press('ArrowRight');
+    await press('ArrowRight');
+    await press('ArrowRight');
+    await expect.poll(() => h.focusName()).toMatch(/^button "rate, /);
+    for (const name of ['metric', 'label', 'value', 'function'])
+      await s.on(`textbox "Find a ${name}"`, 'ArrowDown');
+
+    // The rate that the server draws is a step: out, and the function on again.
+    await s.on('button "Take rate out"');
+    await expect.poll(() => s.search()['rate']).toBe('off');
+    await s.focus('textbox "Find a function"');
+    await press('ArrowDown');
+    await press('Space');
+    await expect.poll(() => s.search()['q']).toContain('rate(');
+    await s.on('button "Undo"');
+    await expect.poll(() => s.search()['q']).toBe('http_requests_total');
+
+    // The edges of the cards.
+    for (const name of [
+      'Width of Metrics, beside Labels',
+      'Width of Labels, beside Values',
+      'Width of Values, beside Functions',
+    ])
+      await s.on(`separator "${name}"`, 'ArrowRight');
+    await s.on('separator "Height of the lists"', 'ArrowDown');
+
     await s.focus('textbox "PromQL query"');
     await press('End');
-    await press('Shift+Enter');
+    await press('Space');
     await press('Escape');
     await expect(page.getByRole('button', { name: 'Run' })).toBeFocused();
     await s.on('button "Run"');
 
     await s.on('slider "Crosshair: Query result"', 'ArrowRight');
 
-    await s.on('button "Rate applied"', 'Space');
-    await s.on('button "Rate applied"', 'Space');
-    await expect.poll(() => s.search()['rate']).toBeUndefined();
-
-    await s.on('button "Series"');
-    await s.on('button "Last"');
-    await s.on('button "Max"');
+    await s.on('button "3 series"');
+    await s.on('button "Now"');
+    await s.on('button "Average"');
+    await s.on('button "Highest"');
 
     for (const i of [0, 1, 2]) {
       await s.on(ROW(i));
       await press('Enter');
     }
-    // T25-016: each row's Select toggle selects its series on the page (and again clears it).
-    for (const i of [0, 1, 2]) {
-      await s.on(SELECT(i));
-      const toggle = page.getByRole('button', {
-        name: `Select stub_metric{series="${String(i)}"}`,
-      });
-      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    }
-    await press('Enter');
-    await expect(
-      page.getByRole('button', { name: 'Select stub_metric{series="2"}' }),
-    ).toHaveAttribute('aria-pressed', 'false');
 
     await s.focus(REGION);
 
-    await s.focus('radio "Auto (Line)"');
-    for (let i = 0; i < 4; i++) {
-      await press('Space');
-      await press('ArrowRight');
-    }
-    await press('Space');
+    await s.menuItem('button "Kind of chart: Auto (Line)"', 4);
     await expect.poll(() => s.search()['vis']).toBe('stat');
     // The stat's inspect button and the Inspector on Explore (T25, #192): no Explore pivot; Edit
     // query focuses the query editor.
@@ -87,27 +95,8 @@ export async function exploreLoops(s: Script): Promise<void> {
         await expect.poll(() => h.focusName()).toBe('textbox "PromQL query"');
       },
     });
-    await s.focus('radio "Stat"');
-    // Back to Auto with the arrows: React Aria's toolbar keys are the arrows only (no Home).
-    for (let i = 0; i < 4; i++) await press('ArrowLeft');
-    await press('Space');
+    await s.menuItem('button "Kind of chart: Stat"', 0);
     await expect.poll(() => s.search()['vis']).toBeUndefined();
-
-    for (let i = 0; i < 5; i++) {
-      await s.focus('combobox "Metric"');
-      // The list opens on focus; once, close it so the combobox itself is operated (ArrowDown
-      // reopens the list on its first option).
-      if (i === 0) await press('Escape');
-      for (let k = 0; k <= i; k++) await press('ArrowDown');
-      await press('Enter');
-    }
-    // Tab from the open list releases the inert page and moves on to the next control (C.11.1):
-    // Create alert (#637), then Run.
-    await s.focus('combobox "Metric"');
-    await press('Tab');
-    await expect(page.getByRole('button', { name: 'Create alert' })).toBeFocused();
-    await expect(page.getByRole('listbox')).toHaveCount(0);
-    await expect(page.locator('[inert]')).toHaveCount(0);
 
     // A query refused before it runs (Explore has no variables, plan #112 §10 Q1; a templated
     // panel opened in Explore, L24, gives the same): the error, and the vis options without a
@@ -116,11 +105,10 @@ export async function exploreLoops(s: Script): Promise<void> {
       `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent('up{r="$r"}')}`,
     );
     await expect(page.getByRole('alert')).toContainText('no value for variable $r');
-    await s.on('radio "Auto"', 'Space');
 
     // Create alert (#528 §3.5): a new rule with the query, handed over in navigation state.
     await s.goto(EXPLORE_RESULT);
-    await s.on('button "Create alert"');
+    await s.menuItem('button "Save"', 0);
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
 
     await s.goto('/t/demo/query/promql');
