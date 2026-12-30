@@ -1,10 +1,10 @@
 /** `prop:prom-edit`: what a query gives stays what it was, beside what was pressed (T09-020 rule 7). */
 import { describe, expect, it } from 'vitest';
-import { linesOf, NOW, TOGETHER, trueFacts, type Line } from '../../../test/promMeaning';
-import { anyFormula, anyPress, METRICS, pick } from '../../../test/promTexts';
+import { linesOf, matched, NOW, TOGETHER, trueFacts, type Line } from '../../../test/promMeaning';
+import { anyFormula, anyPress, anyUnit, METRICS, pick } from '../../../test/promTexts';
 import { mulberry32 } from '../../../test/random';
-import { editProm } from './edit';
-import { readProm } from './read';
+import { editProm, type PromEdit } from './edit';
+import { readProm, type Selector } from './read';
 
 const ROUNDS = 3000;
 
@@ -22,6 +22,31 @@ const isFlat = (all: readonly (readonly Line[])[], least = 4) => {
 };
 const isDead = (all: readonly (readonly Line[])[]) =>
   all.every((x) => x.every((l) => Number.isNaN(l.value)));
+
+/** Whether two selectors with other filters have the same series, as with all values ticked and with none. */
+function hasSameSeries(text: string): boolean {
+  const { selectors } = readProm(text);
+  const filters = (s: (typeof selectors)[number]) =>
+    s.braces === null ? '' : text.slice(s.braces.from, s.braces.to);
+  return selectors.some((a) =>
+    selectors.some(
+      (b) =>
+        a.metric === b.metric &&
+        filters(a) !== filters(b) &&
+        matched(METRICS, a).length > 0 &&
+        keysOf(a) === keysOf(b),
+    ),
+  );
+}
+const keysOf = (s: Selector) => JSON.stringify(matched(METRICS, s).map((x) => x.labels));
+
+/** Whether a value is ticked somewhere in a query. */
+const holds = (text: string, label: string, value: string) =>
+  readProm(text).selectors.some((s) =>
+    s.matchers.some(
+      (m) => m.label === label && m.op.startsWith('=') && m.values?.includes(value) === true,
+    ),
+  );
 
 describe('prop:prom-edit meaning', () => {
   /** Edits of formulas that were made, with what each query gives before and after. */
@@ -43,7 +68,7 @@ describe('prop:prom-edit meaning', () => {
 
   it('leaves no query empty, without numbers, or always the same, that wasn’t so', () => {
     let made = 0;
-    for (const { edit, after, what } of formulas(4)) {
+    for (const { edit, e, after, what } of formulas(4)) {
       // The database says itself that pairs aren't unique.
       if (after === null) continue;
       // These may give nothing, or one number, by what they are.
@@ -54,10 +79,14 @@ describe('prop:prom-edit meaning', () => {
         )
       )
         continue;
+      // A pattern on the pressed side itself stays, and may let through none of the values (T09 §4.9).
+      if (edit.do === 'value' && edit.at !== undefined && what.includes('.*')) continue;
       made++;
       expect(isDead(after), what).toBe(false);
-      // The highest of all may well be the highest of some.
-      if (!/max(?: by|\()/.test(what) && !(edit.do === 'add' && edit.fn === 'at'))
+      // The highest of all may well be the highest of some, and two filters may let the same through, or only one line
+      // that a share is worked out for.
+      const mayBeFlat = /max(?: by|\()|group_left \(\)/.test(what) || hasSameSeries(e.text);
+      if (!mayBeFlat && !(edit.do === 'add' && edit.fn === 'at'))
         expect(isFlat(after), what).toBe(false);
     }
     expect(made).toBeGreaterThan(ROUNDS / 4);
@@ -85,7 +114,7 @@ describe('prop:prom-edit meaning', () => {
 
   it('shows no value that was turned off, and only those that were ticked', () => {
     let made = 0;
-    for (const { edit, e, before, after, what } of formulas(6)) {
+    for (const { q, edit, e, before, after, what } of formulas(6)) {
       if (edit.do !== 'value' || after === null || e.said.length > 0) continue;
       // On one side of two the other may still show it.
       if (edit.at !== undefined) continue;
@@ -101,7 +130,9 @@ describe('prop:prom-edit meaning', () => {
       const on = reading.every((m) => m.op.startsWith('=') && m.values?.includes(value));
       const gone = reading.some((m) => m.op.startsWith('!') && m.values?.includes(value));
       const shown = after.flatMap((x) => x.map((l) => l.labels[label]));
-      if (on) expect(shown, what).toContain(value);
+      // Ticked anew: its lines must come through, also past the filters of a side that wasn’t written.
+      if (!q.includes('topk') && (on || (!edit.not && !holds(q, label, value))))
+        expect(shown, what).toContain(value);
       if (gone) expect(shown, what).not.toContain(value);
     }
     expect(made).toBeGreaterThan(20);
@@ -149,5 +180,111 @@ describe('prop:prom-edit meaning', () => {
       for (const l of after.flat()) expect(l.labels[edit.label], what).toBeDefined();
     }
     expect(made).toBeGreaterThan(50);
+  });
+
+  it('refuses no value whose lines the query shows, and no Not that leaves some', () => {
+    const r = mulberry32(12);
+    let made = 0;
+    for (let k = 0; k < ROUNDS; k++) {
+      const q = anyFormula(r);
+      const label = pick(r, ['p', 'x', 'y']);
+      const value = { p: '1', x: 'b', y: 'v' }[label] ?? '';
+      const edit: PromEdit = { do: 'value', label, value, not: r() < 0.5 };
+      if (/topk/.test(q) || holds(q, label, value)) continue;
+      const isLeft = (linesOf(q, METRICS) ?? []).some(
+        ({ labels: { [label]: v } }) => v !== undefined && (v === value) !== edit.not,
+      );
+      if (!isLeft) continue;
+      made++;
+      const e = editProm(q, [edit], trueFacts(METRICS, q));
+      if (!e.ok)
+        expect(e.reason, `${q}\n${JSON.stringify(edit)}`).not.toMatch(/^(?:wouldEmpty|noLabel)$/);
+    }
+    expect(made).toBeGreaterThan(200);
+  });
+
+  it('says that a value is on one side only when another side has series without it', () => {
+    const r = mulberry32(9);
+    let made = 0;
+    for (let k = 0; k < ROUNDS; k++) {
+      const q = anyFormula(r);
+      const label = pick(r, ['p', 'x', 'y']);
+      const value = { p: '1', x: 'b', y: 'v' }[label] ?? '';
+      const edit: PromEdit = { do: 'value', label, value, not: r() < 0.3 };
+      const e = editProm(q, [edit], trueFacts(METRICS, q));
+      if (!e.ok || holds(q, label, value)) continue;
+      const { selectors } = readProm(e.text);
+      const isEverywhere = selectors.every((s) =>
+        s.matchers.some((m) => m.label === label && m.values?.includes(value) === true),
+      );
+      if (selectors.length > 1 && !isEverywhere) continue;
+      made++;
+      const what = `${q}\n${JSON.stringify(edit)}\n${e.text}`;
+      expect(
+        e.said.filter((s) => s.key !== 'valuesWent'),
+        what,
+      ).toEqual([]);
+    }
+    expect(made).toBeGreaterThan(200);
+  });
+
+  it('refuses for want of a label only where a series has none', () => {
+    const r = mulberry32(10);
+    let made = 0;
+    for (let k = 0; k < ROUNDS; k++) {
+      const q = anyFormula(r);
+      if (/ on |label_replace/.test(q)) continue;
+      const label = pick(r, ['p', 'x', 'y', 'n']);
+      const edit = pick<PromEdit>(r, [
+        { do: 'group', label, on: true },
+        { do: 'value', label, value: '1', not: false },
+      ]);
+      const facts = trueFacts(METRICS, q);
+      const e = editProm(q, [edit], facts);
+      if (e.ok || e.reason !== 'noLabel') continue;
+      made++;
+      const lacks = readProm(q).selectors.some(
+        (s) => facts.labelsOf(s.metric ?? '')?.includes(label) !== true,
+      );
+      expect(lacks, `${q}\n${JSON.stringify(edit)}`).toBe(true);
+    }
+    expect(made).toBeGreaterThan(50);
+  });
+
+  it('gives the same for a rate each minute as for one each second, once the rate is gone', () => {
+    const r = mulberry32(11);
+    let made = 0;
+    for (let k = 0; k < ROUNDS; k++) {
+      const [timed, plain] = anyUnit(r);
+      const steps = readProm(timed).steps;
+      const rate = steps.findIndex((s) => s.node.kind === 'range');
+      const edit = pick<PromEdit>(r, [
+        { do: 'add', fn: 'increase' },
+        { do: 'add', fn: 'resets' },
+        { do: 'add', fn: 'histogram_quantile' },
+        { do: 'add', fn: 'histogram_average' },
+        { do: 'metric', name: 'g' },
+        { do: 'metric', name: 'h' },
+        { do: 'drop', step: rate },
+        { do: 'set', step: rate, arg: { unit: 'second' } },
+      ]);
+      // The plain text is in seconds already.
+      if (edit.do === 'set') {
+        const e = editProm(timed, [edit], trueFacts(METRICS, timed));
+        expect(e.ok ? e.text : e.reason, timed).toBe(plain);
+        made++;
+        continue;
+      }
+      const [a, b] = [timed, plain].map((q) => editProm(q, [edit], trueFacts(METRICS, q)));
+      // A histogram stays one, and its rate too.
+      if (edit.do === 'metric' && edit.name === 'h' && timed.includes('h_bucket')) continue;
+      if (a?.ok !== true || b?.ok !== true) {
+        expect(a?.ok, `${timed}\n${JSON.stringify(edit)}`).toBe(b?.ok);
+        continue;
+      }
+      made++;
+      expect(a.text, `${timed}\n${JSON.stringify(edit)}`).toBe(b.text);
+    }
+    expect(made).toBeGreaterThan(ROUNDS / 3);
   });
 });

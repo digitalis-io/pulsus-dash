@@ -278,6 +278,7 @@ class Meaning {
     if (n.fn === 'time') return t;
     const [first, second, ...more] = n.args;
     if (first === undefined) throw new Unknown(n.fn);
+    if (n.fn === 'vector') return [{ labels: {}, value: this.#number(first, t) }];
     if (n.fn === 'scalar') {
       const [one, ...rest] = this.lines(first, t);
       return one === undefined || rest.length > 0 ? NaN : one.value;

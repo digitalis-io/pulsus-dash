@@ -615,6 +615,7 @@ describe('unit:prom-edit what a query means stays', () => {
     ...M,
     one_total: { type: 'counter', series: 4, labels: { x: ['1'], y: ['u'] } },
     x_total: { type: 'counter', series: 4, labels: { y: ['u'] } },
+    level: { type: 'gauge', series: 10, labels: L },
   };
   const go = presser(own);
   const list = (name: string, cases: readonly Row[]) => {
@@ -770,6 +771,7 @@ describe('unit:prom-edit what a query means stays', () => {
   ]);
   list('others', [
     ['g{y="u"}', [add('share_of', { metric: 'g' })], '! sameSides'],
+    ['100 * g / k', [metric('g', 1)], '! sameSides'],
     ['g{a="1"} unless g{y="u"}', [{ do: 'clearLabel', label: 'y' }], '! sameSides'],
     ['g / scalar(max(g))', [drop(0)], '! manyToMany'],
     ['g / scalar(max(g))', [drop(1)], '! hand'],
@@ -793,5 +795,166 @@ describe('unit:prom-edit what a query means stays', () => {
       [is('x', 'a')],
       'label_replace(u{x="a"}, "to", "$1", "y", "(.*)")',
     ],
+  ]);
+
+  const lent = 'a_total * on (p) group_left (n) b_info{p="1"}';
+  const asked = (v: string) => lent.replace('a_total', `a_total{${v}}`);
+  list('the filters of the side that isn’t written count', [
+    [lent, [is('p', '2')], '! wouldEmpty'],
+    [lent, [is('p', '2', 0)], '! wouldEmpty'],
+    [lent, [is('p', '1', 0)], asked('p="1"')],
+    // It is ticked there already.
+    [lent, [is('p', '1')], 'a_total * on (p) group_left (n) b_info'],
+    [lent, [not('p', '1')], '! wouldEmpty'],
+    [lent, [not('p', '2')], asked('p!="2"')],
+    [lent, [is('x', 'a')], asked('x="a"')],
+    [asked('p="1"'), [is('p', '2')], '! wouldEmpty'],
+    [asked('p=~"1|2"'), [is('p', '2', 0)], asked('p="1"')],
+    [asked('p=~"1|2"'), [is('p', '1', 0)], '! wouldEmpty'],
+    [
+      'a_total * on (p) group_left (n) max by (p, n) (b_info{p="1"})',
+      [is('p', '2')],
+      '! wouldEmpty',
+    ],
+    [lent.replace('p="1"', 'p!="2"'), [is('p', '2')], '! wouldEmpty'],
+    [lent.replace('p="1"', 'p=~"1.*"'), [is('p', '2')], '! wouldEmpty'],
+    [
+      lent.replace('p="1"', 'p=~"1.*"'),
+      [is('p', '1')],
+      asked('p="1"').replace('info{p="1"', 'info{p=~"1.*"'),
+    ],
+    // It may let through nothing else, and Not says nothing of what it doesn't let through.
+    [lent.replace('p="1"', 'p=~"1.*"'), [not('p', '1')], '! hand'],
+    [
+      lent.replace('p="1"', 'p=~"1.*"'),
+      [not('p', '2')],
+      asked('p!="2"').replace('info{p="1"', 'info{p=~"1.*"'),
+    ],
+    // Nobody knows here what a variable stands for.
+    [lent.replace('p="1"', 'p="$v"'), [is('p', '1')], '! hand'],
+    ['a_total and b_total{p="1"}', [is('p', '2')], '! wouldEmpty'],
+    ['a_total and b_total{p="1"}', [not('p', '1')], '! wouldEmpty'],
+    ['a_total and b_total{p="1"}', [is('p', '1', 0)], 'a_total{p="1"} and b_total{p="1"}'],
+    [
+      'a_total and on (x) b_total{p="1"}',
+      [is('p', '2')],
+      'a_total{p="2"} and on (x) b_total{p="1"}',
+    ],
+    ['a_total{x=~"1|a"} and b_total', [is('x', 'a')], '! wouldEmpty'],
+    [
+      '(a_total and b_total{p="1"}) or u',
+      [is('p', '2')],
+      '(a_total and b_total{p="1"}) or u{p="2"}',
+    ],
+    ['sum(a_total{p="1"}) / sum(b_total{p="2"})', [by('p')], '! noCommonValue'],
+    [
+      'a_total unless b_total{x!="a"}',
+      [not('x', 'a', 0)],
+      'a_total{x!="a"} unless b_total{x!="a"}',
+    ],
+    [
+      'a_total{x="a"} unless on (x) b_total',
+      [is('x', 'b')],
+      'a_total{x=~"a|b"} unless on (x) b_total',
+    ],
+    ['a_total{x=~"a|b"} unless on (x) b_total', [is('x', 'b')], '! wouldEmpty'],
+  ]);
+
+  const R = 'rate(a_total[5m])';
+  const Q5 = 'histogram_quantile(0.95, sum by (le) (rate(h_bucket[5m])))';
+  const minute = set(0, { unit: 'minute' });
+  const sixty = add('times', { numbers: ['60'] });
+  list('per minute goes with the rate', [
+    [`${R} * 60`, [add('increase')], 'increase(a_total[1h])'],
+    [`${R} * 3600`, [add('resets')], 'resets(a_total[1h])'],
+    [`${R} * 60`, [add('irate')], 'irate(a_total[5m]) * 60'],
+    [`60 * ${R}`, [add('increase')], 'increase(a_total[1h])'],
+    [`${R} * 60 * 60`, [add('increase')], 'increase(a_total[1h])'],
+    [`${R} * 61`, [add('increase')], 'increase(a_total[1h]) * 61'],
+    [`${R} * 60`, [metric('g')], 'g'],
+    [`${R} * 60`, [metric('b_total')], 'rate(b_total[5m]) * 60'],
+    [`${R} * 60`, [metric('h')], Q5],
+    [`${R} * 3600`, [drop(0)], 'a_total'],
+    [`${R} * 60`, [drop(1)], R],
+    [`sum by (y) (${R}) * 60`, [add('increase')], 'sum by (y) (increase(a_total[1h]))'],
+    [`sum by (y) (${R} * 60)`, [add('increase')], 'sum by (y) (increase(a_total[1h]))'],
+    [
+      `count((sum by (y) (${R}) * 60) > 3)`,
+      [add('increase')],
+      'count((sum by (y) (increase(a_total[1h]))) > 3)',
+    ],
+    [`sum(${R}) * 60`, [add('max')], `max(${R}) * 60`],
+    [`sum(${R}) * 60`, [add('count')], `count(${R})`],
+    [`sum(${R}) * 60`, [set(0, { unit: 'hour' })], `sum(${R}) * 3600`],
+    [`sum(${R}) * 60`, [set(0, { unit: 'second' })], `sum(${R})`],
+    [`60 * ${R}`, [set(0, { unit: 'hour' })], `3600 * ${R}`],
+    // Both have it, so it says nothing about a unit.
+    [
+      `${R} / rate(b_total[5m]) * 60`,
+      [add('increase')],
+      'increase(a_total[1h]) / increase(b_total[1h]) * 60',
+    ],
+    [
+      `(${R} + rate(b_total[5m])) * 60`,
+      [add('increase')],
+      'increase(a_total[1h]) + increase(b_total[1h])',
+    ],
+    [`(${R} + rate(b_total[5m])) * 60`, [metric('level', 0)], '! hand'],
+    ['g * 60', [metric('k')], 'k * 60'],
+    ['', [metric('a_total'), minute, metric('g')], 'g'],
+    ['', [metric('a_total'), sixty, metric('g')], 'g'],
+    ['', [metric('a_total'), sixty, add('changes')], 'changes(a_total[1h])'],
+    ['', [metric('a_total'), sixty, { do: 'noMetric' }], ''],
+    ['rate(h_bucket[5m]) * 60', [add('histogram_quantile')], Q5],
+    ['sum(rate(h_count[5m])) * 60', [add('histogram_average')], AVG],
+    [
+      `sum(rate(a_total{x="a"}[5m]) * 60)`,
+      [add('share_of', { metric: 'a_total' })],
+      'sum(rate(a_total{x="a"}[5m]) * 60) / sum(rate(a_total[w]) * 60) * 100',
+    ],
+    [
+      `sum(${R}) * 60`,
+      [add('minus_metric', { metric: 'b_total' })],
+      `sum(${R}) * 60 - sum(rate(b_total[w]) * 60)`,
+    ],
+  ]);
+  it('says that the unit went', () => {
+    expect(go(`${R} * 60`, [add('increase')]).said).toEqual(['unitWent rate']);
+    expect(go(`${R} * 60`, [metric('g')]).said).toEqual(['unitWent rate', 'stepWent rate']);
+    expect(go(`${R} * 3600`, [drop(0)]).said).toEqual(['unitWent rate']);
+    expect(go(`${R} * 60`, [metric('b_total')]).said).toEqual([]);
+  });
+
+  it.each([
+    [HQ, is('y', 'u')],
+    ['topk(5, g)', is('y', 'u')],
+    ['quantile(0.5, g)', is('y', 'u')],
+    ['1 - g', is('y', 'u')],
+    ['g * 100', is('y', 'u')],
+    ['100 * g / k', is('y', 'u')],
+    ['time() - g', is('y', 'u')],
+    ['1 - g', not('a', '2')],
+    ['-g', is('y', 'u')],
+    ['vector(100) * g', is('y', 'u')],
+    ['sum(g) or vector(0)', is('y', 'u')],
+    ['vector(1) unless on () g', is('y', 'u')],
+    ['100 * sum(a_total) / sum(b_total)', is('x', 'a')],
+  ])('says nothing of a number beside the series: %s', (before, edit) => {
+    const e = go(before, [edit]);
+    expect(e.text).not.toMatch(/^!/);
+    expect(e.said).toEqual([]);
+  });
+
+  list('the reason is true', [
+    ['sum(a_total) or vector(0)', [by('y')], '! hand'],
+    ['vector(0) or sum(a_total)', [by('y')], '! hand'],
+    ['vector(0) or a_total', [by('y')], '! hand'],
+    ['sum(sum(a_total) or vector(0))', [by('y')], '! hand'],
+    ['vector(1) + sum(a_total)', [by('y')], '! hand'],
+    ['sum(a_total) or b_total', [by('y')], '! hand'],
+    ['a_total or sum(b_total)', [by('y')], '! hand'],
+    ['sum(a_total) or vector(0)', [by('no')], '! noLabel'],
+    ['sum(a_total) or d_total', [by('y')], '! noLabel'],
+    ['sum(a_total) or sum(b_total)', [by('y')], 'sum by (y) (a_total) or sum by (y) (b_total)'],
   ]);
 });

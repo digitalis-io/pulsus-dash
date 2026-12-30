@@ -17,7 +17,8 @@ export const METRICS: Readonly<Record<string, MadeMetric>> = {
   // It has one value of x only.
   one_total: { type: 'counter', series: 8, labels: { ...L, x: ['a'] } },
   h: { type: 'histogram', series: 96, labels: L },
-  b_info: { type: 'gauge', series: 4, labels: { p: ['1', '2'], q: ['1', '2'], n: ['n1', 'n2'] } },
+  // One value of n for each pair of p and q, or the database refuses the joins.
+  b_info: { type: 'gauge', series: 4, labels: { p: ['1', '2'], q: ['1', '2'], n: ['n1'] } },
 };
 const NAMES = ['a_total', 'b_total', 'g', 'k', 'h_bucket', 'one_total'];
 const LABELS = Object.keys(L) as (keyof typeof L)[];
@@ -100,6 +101,7 @@ export function anyFormula(r: Random): string {
   const counter = () => pick(r, ['a_total', 'b_total', 'one_total']);
   const gauge = () => pick(r, ['g', 'k']);
   const filter = () => pick(r, ['', '', '{x="a"}', '{x=~"a|b"}', '{y!="u"}', '{p="1"}']);
+  const lender = () => pick(r, ['', '{p="1"}', '{p!="2"}', '{p=~"1.*"}', '{q="2"}']);
   const window = () => pick(r, ['5m', '10m', '$__rate_interval']);
   const by = pick(r, ['', '', ' by (p) ', ' by (p, y) ', ' by (x) ']);
   const word = pick(r, ['sum', 'sum', 'avg', 'max']);
@@ -129,14 +131,36 @@ export function anyFormula(r: Random): string {
     () =>
       `sum by (p, y) (rate(${m}${f}[${w}])) / on (p) group_left () sum by (p) (rate(${n}[${w}]))`,
     () => `sum by (y) (rate(${m}${f}[${w}])) / on () group_left () sum(rate(${n}[${w}]))`,
-    () => `rate(${m}${f}[${w}]) * on (p, q) group_left (n) max by (p, q, n) (b_info)`,
+    () => `rate(${m}${f}[${w}]) * on (p, q) group_left (n) max by (p, q, n) (b_info${lender()})`,
     () =>
-      `sum by (p, q) (rate(${m}${f}[${w}])) * on (p, q) group_left (n) max by (p, q, n) (b_info)`,
+      `sum by (p, q) (rate(${m}${f}[${w}])) * on (p, q) group_left (n) max by (p, q, n) (b_info${lender()})`,
+    () => `${gauge()}${f} * on (p, q) group_left (n) max by (p, q, n) (b_info${lender()})`,
+    () => `${gauge()}${f} and ${gauge()}${pick(r, ['{x="b"}', '{p="1"}', '{y!="u"}'])}`,
+    () => `(g${f} and k{p="1"}) or rate(${m}${e}[${w}])`,
+    () => `sum${by}(g${f}) or vector(0)`,
+    () => `sum(${m}${f}) / sum(${n}{x="b"})`,
+    () => `100 * ${gauge()}${f} / k`,
     () => `label_replace(${gauge()}${f}, "x", "$1", "p", "(.*)")`,
     () => `max_over_time(sum${by}(k${f})[10m:] offset 5m)`,
     () => `k${f} unless k{x="b"}`,
   ])();
   return pick(r, [query, query, query, `(${query}) * 100`, `topk(3, ${query})`, `abs(${query})`]);
+}
+
+/** A rate in another unit, `[per minute or hour, the same each second]`: what says the unit belongs to the rate. */
+export function anyUnit(r: Random): readonly [string, string] {
+  const filter = pick(r, ['', '{x="a"}', '{y!="u"}']);
+  const metric = pick(r, ['a_total', 'b_total', 'h_count', 'h_bucket']);
+  const rate = `${pick(r, ['rate', 'irate'])}(${metric}${filter}[5m])`;
+  const by = pick(r, ['', ' by (y) ', ' by (le, p) ']);
+  const times = pick(r, ['60', '3600']);
+  return pick<() => readonly [string, string]>(r, [
+    () => [`${rate} * ${times}`, rate],
+    () => [`${times} * ${rate}`, rate],
+    () => [`sum${by}(${rate} * ${times})`, `sum${by}(${rate})`],
+    () => [`sum${by}(${rate}) * ${times}`, `sum${by}(${rate})`],
+    () => [`topk(3, sum${by}(${rate}) * ${times})`, `topk(3, sum${by}(${rate}))`],
+  ])();
 }
 
 /** Any text at all, often a query with something wrong. */
