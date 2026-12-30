@@ -28,30 +28,40 @@ import (
 // the test switches per rule, the delivery worker on and a webhook contact point "hook" whose title
 // is {{ .Incident.ID }}; the policy routes everything to it, grouped by incident.
 
-// incSource answers each rule by its title: one series {entity_id: e} while the title is switched
-// on, none otherwise.
+// incSource answers each rule by its title: one series {entity_id: e}, above the threshold once the
+// title is set and below it while it is healthy. A title with neither has no series, so its rule
+// goes to NoData and is paged for that, outside every incident.
 type incSource struct {
 	mu sync.Mutex
-	on map[string]string
+	on map[string]incSeries
 }
 
-func newIncSource() *incSource { return &incSource{on: map[string]string{}} }
+type incSeries struct {
+	entity string
+	value  float64
+}
 
-func (s *incSource) set(title, entity string) {
+func newIncSource() *incSource { return &incSource{on: map[string]incSeries{}} }
+
+func (s *incSource) set(title, entity string) { s.put(title, incSeries{entity, 1}) }
+
+func (s *incSource) healthy(title, entity string) { s.put(title, incSeries{entity, 0}) }
+
+func (s *incSource) put(title string, x incSeries) {
 	s.mu.Lock()
-	s.on[title] = entity
+	s.on[title] = x
 	s.mu.Unlock()
 }
 
 func (s *incSource) fake() *evaltest.FakeSource {
 	return &evaltest.FakeSource{Fn: func(r *eval.Rule, _ time.Time) (eval.Answer, error) {
 		s.mu.Lock()
-		e, ok := s.on[r.Spec.Title]
+		x, ok := s.on[r.Spec.Title]
 		s.mu.Unlock()
 		if !ok {
 			return eval.Answer{}, nil
 		}
-		return eval.Answer{Series: []eval.Series{{Labels: []keyhash.Label{{Name: "entity_id", Value: e}}, Value: 1}}}, nil
+		return eval.Answer{Series: []eval.Series{{Labels: []keyhash.Label{{Name: "entity_id", Value: x.entity}}, Value: x.value}}}, nil
 	}}
 }
 
@@ -143,6 +153,7 @@ func TestOnePagePerIncident(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			p := newPipelineEnv(t, c, "")
 			src := newIncSource()
+			src.healthy("r4", "e2") // not NoData, which would page
 			s := p.serve(t, src.fake())
 			defer s.stop(t)
 			p.incidentRoute(t, s.addr, `{"receiver":"hook","groupBy":["@incident"],"groupWait":"40s","routes":[]}`)
@@ -204,46 +215,54 @@ func TestOnePagePerIncidentFirstStart(t *testing.T) {
 	}
 }
 
-// TestOnePagePerIncidentGrouperStalled (#694 r1 #3, §4.5): the grouper is held for 160 s while R1..R3
-// on e1 fire: past MaxHold each is ingested into its rule's fallback group and paged there (no
-// INC-n page). Once the grouper resumes, their incident adopts the earliest fallback's key, so a
-// fourth alert on e1 joins that group.
+// TestOnePagePerIncidentGrouperStalled (#694 r1 #3, §4.5): the grouper is held while R1..R3 on e1
+// fire: past MaxHold each is ingested into its rule's fallback group and paged there, once (no INC-n
+// page). The grouper resumes when they are paged; their incident adopts the earliest fallback's key,
+// so a fourth alert on e1 joins that group. Until then R4 is healthy: without a series it would go
+// to NoData and be paged as well (#862).
 func TestOnePagePerIncidentGrouperStalled(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			p := newPipelineEnv(t, c, "")
 			src := newIncSource()
-			var heldUntil atomic.Int64
-			p.holdGrouper = func() bool { return time.Now().UnixNano() < heldUntil.Load() }
+			src.healthy("r4", "e1")
+			var held atomic.Bool
+			p.holdGrouper = held.Load
 			s := p.serve(t, src.fake())
 			defer s.stop(t)
 			p.incidentRoute(t, s.addr, `{"receiver":"hook","groupBy":["@incident"],"groupInterval":"30s","routes":[]}`)
-			var ids []uuid.UUID
-			for _, title := range []string{"r1", "r2", "r3", "r4"} {
-				_, id, _ := createRuleAt(t, s.addr, p.db.SuperURL, title, "30s", false)
-				ids = append(ids, id)
-			}
+			_, r4, _ := createRuleAt(t, s.addr, p.db.SuperURL, "r4", "30s", false)
 			waitUntil(t, 60*time.Second, "the grouper's first visit", func() bool {
 				return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM incident_grouper_state") > 0
 			})
-			heldUntil.Store(time.Now().Add(160 * time.Second).UnixNano())
+			held.Store(true)
+			var ids []uuid.UUID
 			for _, title := range []string{"r1", "r2", "r3"} {
-				src.set(title, "e1")
+				src.set(title, "e1") // before the rule exists: it fires at its first tick
+				_, id, _ := createRuleAt(t, s.addr, p.db.SuperURL, title, "30s", false)
+				ids = append(ids, id)
 			}
 			p.rc.Wait(t, 3, 160*time.Second+30*time.Second)
 			for _, pg := range pages(t, p) {
-				if strings.Contains(pg.Title, "INC-") {
-					t.Errorf("page %+v names an incident; want fallback pages only", pg)
+				if strings.Contains(pg.Title, "INC-") || pg.Alerts != 1 {
+					t.Errorf("page %+v, want fallback pages of one alert only", pg)
 				}
 			}
 			if n := len(pages(t, p)); n != 3 {
 				t.Fatalf("%d pages, want one fallback page per rule", n)
 			}
+			for _, id := range ids {
+				key := policy.RuleKey("hook", id)
+				if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM nflog WHERE group_key = $1", key); n != 1 {
+					t.Errorf("%d notifications of the fallback group %s, want 1", n, key)
+				}
+			}
+			held.Store(false)
 			waitUntil(t, 60*time.Second, "the grouper's fold after the stall", func() bool {
 				return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM incident_alerts") == 3
 			})
 			earliest, first := uuid.Nil, time.Time{}
-			for _, id := range ids[:3] {
+			for _, id := range ids {
 				if at := firingAt(t, p.db.SuperURL, id); first.IsZero() || at.Before(first) {
 					earliest, first = id, at
 				}
@@ -252,7 +271,7 @@ func TestOnePagePerIncidentGrouperStalled(t *testing.T) {
 			key := policy.RuleKey("hook", earliest)
 			waitUntil(t, 90*time.Second, "the fourth alert in the earliest fallback group", func() bool {
 				return storetest.QueryInt(t, p.db.SuperURL, `SELECT count(*) FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id
-					AND g.group_hash = a.group_hash WHERE a.rule_id = $1 AND g.group_key = $2`, ids[3], key) == 1
+					AND g.group_hash = a.group_hash WHERE a.rule_id = $1 AND g.group_key = $2`, r4, key) == 1
 			})
 			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM notify_groups WHERE group_key LIKE '%|@incident=%'"); n != 0 {
 				t.Errorf("%d incident groups, want none (the incident adopted the fallback)", n)
@@ -262,6 +281,9 @@ func TestOnePagePerIncidentGrouperStalled(t *testing.T) {
 				if strings.Contains(pg.Title, "INC-") {
 					t.Errorf("page %+v names an incident", pg)
 				}
+			}
+			if n := len(pages(t, p)); n != 4 {
+				t.Errorf("%d pages, want one per rule", n)
 			}
 		})
 	}
