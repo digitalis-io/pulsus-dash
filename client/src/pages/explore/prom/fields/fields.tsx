@@ -142,6 +142,7 @@ export function Choice({ options, value, onSet, own, ...p }: ChoiceProps): JSX.E
 
             autoFocus
             selectionMode="single"
+            escapeKeyBehavior="none"
             selectedKeys={[value]}
             className={cx(styles['list'])}
             onSelectionChange={(s: Selection) => {
@@ -254,6 +255,8 @@ export function LabelTicks({ title, labels, ticked, onSet }: LabelTicksProps): J
     <ListBox
       aria-label={title}
       selectionMode="multiple"
+      // Escape closes what is open; it unticks nothing.
+      escapeKeyBehavior="none"
       selectedKeys={ticked}
       className={cx(styles['list'])}
       renderEmptyState={() => <p className={cx(styles['note'])}>{ts('labels.empty')}</p>}

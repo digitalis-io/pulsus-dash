@@ -261,6 +261,7 @@
 /* Back stands where the text begins. */
 .foot > button:first-child:not(:last-child) {
   margin-right: auto;
+  margin-left: calc(-1 * var(--space-2));
 }
 
 /* The form for a pattern, in the card of values. */

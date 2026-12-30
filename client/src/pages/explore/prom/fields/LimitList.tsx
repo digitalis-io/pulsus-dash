@@ -45,6 +45,7 @@ export function LimitList(p: {
 
         autoFocus
         selectionMode="single"
+        escapeKeyBehavior="none"
         selectedKeys={p.value === null ? [] : [p.value]}
         className={cx(styles['list'])}
         renderEmptyState={() => <p className={cx(styles['note'])}>{tq('values.nothing')}</p>}

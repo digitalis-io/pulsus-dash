@@ -151,6 +151,13 @@ describe('unit:applied-steps values', () => {
     await waitText(p, `sum without (method) (${R})`);
     // Not one that the metric hasn't, and the limit of a bucket is none to split by.
     expect(within(list).queryByRole('option', { name: 'node' })).toBeNull();
+    // Escape closes the list, and what is ticked stays.
+    await user.click(within(list).getByRole('option', { name: 'route' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(p.text()).toBe(long(`sum without (method, route) (${R})`));
   });
 });
 
