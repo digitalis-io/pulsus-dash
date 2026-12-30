@@ -1,4 +1,4 @@
-/** The stub's lists of the PromQL page (T07-036, T07-037), worked out over one of two made-up sources. */
+/** The stub's lists and small charts of the PromQL page (T07-036 to T07-038), worked out over one of two made-up sources. */
 import type {
   Facets,
   FoundValues,
@@ -7,6 +7,7 @@ import type {
   PromAsk,
   PromBrowseApi,
   PromMatcher,
+  PromPreview,
 } from '../promBrowse';
 import { holds, pairingOf, under, type Labels } from './promJoins';
 import { setOf, type StubMetric, type StubSet } from './promSets';
@@ -155,6 +156,26 @@ function search(set: StubSet, a: Parameters<PromBrowseApi['values']>[1]): FoundV
   return { found, more: false, searched: to, of: labels.length };
 }
 
+/** A small chart of 60 points: always the same for a name, whatever the time. */
+function preview(set: StubSet, a: PromAsk, name: string): PromPreview {
+  const base = name.replace(/_bucket$/, '');
+  const m = set.metrics.find((x) => x.name === base);
+  const read = m?.type === 'histogram' ? `${base}_count` : name;
+  const n = under(seriesNamed(set, read) ?? [], matchersOf(a)).length;
+  if (n === 0 || m?.type === 'unknown') return { name, points: null, reason: 'no_data' };
+  const seed = Array.from(base).reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7);
+  let random = seed;
+  const points = Array.from({ length: 60 }, (_, i) => {
+    random = (random * 16807) % 2147483647;
+    const noise = random / 2147483647 - 0.5;
+    const slow = Math.sin(i / (6 + (seed % 7)) + seed) + 0.4 * Math.sin(i / 3.1 + seed / 3);
+    const step = i > 40 && i < 52 ? 4 : 0;
+    const shapes = [slow, slow + 0.7 * noise, slow + 0.1 * noise, step + 0.2 * noise, noise, 0];
+    return n * (5 + (shapes[seed % shapes.length] ?? 0));
+  });
+  return { name, points };
+}
+
 /** As the server: a late answer to nobody. */
 async function settled<T>(signal: AbortSignal | undefined, value: () => T): Promise<T> {
   await Promise.resolve();
@@ -235,4 +256,6 @@ export const stubPromBrowse: PromBrowseApi = {
   },
   pairing: (tenant, ask, signal) => settled(signal, () => pairing(setOf(tenant), ask)),
   lenders: (tenant, ask, signal) => settled(signal, () => lenders(setOf(tenant), ask)),
+  previews: (tenant, ask, signal) =>
+    settled(signal, () => ask.names.map((name) => preview(setOf(tenant), ask, name))),
 };

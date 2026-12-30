@@ -360,6 +360,8 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     await waitFor(() => {
       expect(said()).toContain('no longer grouped by route');
     });
+    // Nobody goes back from a page that isn't drawn yet.
+    await later(50);
     await act(async () => {
       await p.router.navigate(-1);
     });

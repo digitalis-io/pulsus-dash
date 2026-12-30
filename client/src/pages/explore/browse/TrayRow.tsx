@@ -1,5 +1,5 @@
 /** One row of a card's list: its main button, and what else can be done with it. It knows no language. */
-import type { ButtonHTMLAttributes, JSX, ReactNode } from 'react';
+import { useId, type ButtonHTMLAttributes, type JSX, type ReactNode } from 'react';
 import type { Piece } from '../../../explore/prom/names';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
@@ -22,6 +22,8 @@ export interface TrayRowProps {
   readonly tip?: string | undefined;
   /** … under this. */
   readonly title?: string;
+  /** What else is known of it, for who can't point. */
+  readonly about?: string | undefined;
   readonly ticked?: boolean | undefined;
   /** The share of the longest bar, 0 to 1. */
   readonly bar?: number | undefined;
@@ -29,6 +31,7 @@ export interface TrayRowProps {
 }
 
 export function TrayRow(p: TrayRowProps): JSX.Element {
+  const about = useId();
   return (
     <div
       className={cx(styles['row'])}
@@ -47,6 +50,7 @@ export function TrayRow(p: TrayRowProps): JSX.Element {
           className={cx(styles['main'])}
           data-tip={p.tip}
           data-tip-title={p.title}
+          aria-describedby={p.about === undefined ? undefined : about}
           onClick={p.onPress}
         >
           {/* One sentence for who doesn't see it: the parts beside each other say little. */}
@@ -57,6 +61,11 @@ export function TrayRow(p: TrayRowProps): JSX.Element {
             {p.children}
           </span>
         </button>
+        {p.about !== undefined && (
+          <span id={about} hidden>
+            {p.about}
+          </span>
+        )}
       </div>
       {p.tools !== undefined && (
         <div role="gridcell" className={cx(styles['tools'])}>

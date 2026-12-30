@@ -16,6 +16,7 @@ import type { LabelHead, PromBrowseApi, PromMatcher } from '../../api/promBrowse
 import type { LabelFilter } from '../../api/types';
 import { whenFree } from '../../data/whenFree';
 import { withOwn, type ReadGate } from '../query/readGate';
+import type { Previews } from './usePreviews';
 import {
   canon,
   FactStore,
@@ -35,6 +36,8 @@ export interface PromScope {
   readonly window: () => { readonly fromMs: number; readonly toMs: number };
   readonly filters: readonly LabelFilter[];
   readonly facts: FactStore;
+  /** The small charts. */
+  readonly previews: Previews;
 }
 
 /** The page's API: what is asked for comes before what is beside it (T09 §4.9). */
@@ -55,6 +58,9 @@ export function gatedPromApi(api: Api, gate: ReadGate): Api {
         facets: (tenant, ask, signal) => gate.run(1, signal, () => p.facets(tenant, ask, signal)),
         pairing: (tenant, ask, signal) => gate.run(1, signal, () => p.pairing(tenant, ask, signal)),
         lenders: (tenant, ask, signal) => gate.run(5, signal, () => p.lenders(tenant, ask, signal)),
+        // Nobody asked for them: after all else.
+        previews: (tenant, ask, signal) =>
+          gate.run(6, signal, () => p.previews(tenant, ask, signal)),
       };
     },
   });

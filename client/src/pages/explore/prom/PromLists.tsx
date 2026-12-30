@@ -35,6 +35,7 @@ import {
   useVisible,
   type PromScope,
 } from '../../../explore/prom/reads';
+import { useLookAt } from '../../../explore/prom/usePreviews';
 import { useMetricsNow, type Press } from '../../../explore/prom/usePress';
 import { askedWords } from '../../../explore/prom/words';
 import { isCompared, takenOut, viewOf, type Row } from '../../../explore/prom/view';
@@ -235,6 +236,8 @@ export function PromLists(p: PromListsProps): JSX.Element {
 
   // Before a metric: those of the series that match, in the same order.
   const matchers = useMemo(() => matchersOf(leader), [leader]);
+  // Here, since a phone draws one card at a time.
+  useLookAt(scope, matchers);
   const narrows = !isMetric && (matchers.length > 0 || scope.filters.length > 0);
   const under = useNames(scope, 'labels', matchers, narrows);
   const underNames = narrows ? under.data?.names : undefined;

@@ -269,7 +269,7 @@ describe('unit:prom-lists', () => {
   it('the chosen metric is on top with what is known of it, then its family', async () => {
     await openProm('http_requests_total');
     expect(rows('metric')[0]).toBe('http_requests_total, counter, chosen');
-    await screen.findByText(/320 series/);
+    await screen.findByText(/ · 320 series/);
     expect(card('metric')).toHaveTextContent('Counter · 320 series · Total HTTP requests.');
     expect(keys('metric')[1]).toBe('http_requests_in_flight');
     expect(card('metric')).toHaveTextContent('Same family');
@@ -405,9 +405,9 @@ describe('unit:prom-lists', () => {
 
   it('the tiles are the metrics that fit', async () => {
     const p = await openProm('{device="sda"}');
-    expect(await screen.findByText('1 metric')).toBeInTheDocument();
-    const tile = screen.getByText('Seconds spent on disk work.').closest('button');
-    fireEvent.click(tile as Element);
+    const tiles = (await screen.findByText('1 metric')).closest('section');
+    const name = 'node_disk_io_time_seconds_total, counter';
+    fireEvent.click(within(tiles as HTMLElement).getByRole('button', { name }));
     await waitText(p, 'sum(rate(node_disk_io_time_seconds_total{device="sda"}[w]))');
   });
 
