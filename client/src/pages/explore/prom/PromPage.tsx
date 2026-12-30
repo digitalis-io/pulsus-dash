@@ -61,6 +61,7 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { inTextField } from '../../../kit/inTextField';
+import { Tooltip } from '../../../kit/Tooltip';
 import { ContextSummary } from '../../../shell/ContextSummary';
 import { CopyResult } from '../../../shell/CopyResult';
 import { usePageTitle } from '../../../shell/PageTitle';
@@ -597,17 +598,19 @@ function PromView(): JSX.Element {
             />
             <kbd aria-hidden="true">/</kbd>
           </div>
-          <Button
-            variant="ghost"
-            className={cx(styles['undo'])}
-            aria-label={tq('undo')}
-            isDisabled={!query.canUndo && !dirty}
-            onPress={() => {
-              goBack(undo);
-            }}
-          >
-            <span className={cx(styles['undoIcon'])} aria-hidden="true" />
-          </Button>
+          <Tooltip label={tq('undo')} placement="bottom end">
+            <Button
+              variant="ghost"
+              className={cx(styles['undo'])}
+              aria-label={tq('undo')}
+              isDisabled={!query.canUndo && !dirty}
+              onPress={() => {
+                goBack(undo);
+              }}
+            >
+              <span className={cx(styles['undoIcon'])} aria-hidden="true" />
+            </Button>
+          </Tooltip>
           <Button className={cx(styles['clear'])} isDisabled={empty && !dirty} onPress={onClear}>
             {tq('clear')}
           </Button>

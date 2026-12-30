@@ -43,11 +43,16 @@ export function TrayRow(p: TrayRowProps): JSX.Element {
           data-main=""
           tabIndex={p.tab}
           className={cx(styles['main'])}
-          aria-label={p.label}
           data-tip={p.tip}
           onClick={p.onPress}
         >
-          {p.children}
+          {/* One sentence for who doesn't see it: the parts beside each other say little. */}
+          <span className={cx(styles['srOnly'])} data-label="">
+            {p.label}
+          </span>
+          <span className={cx(styles['parts'])} aria-hidden="true">
+            {p.children}
+          </span>
         </button>
       </div>
       {p.tools !== undefined && (
@@ -77,6 +82,7 @@ export function SmallButton({
       tabIndex={tab}
       className={cx(styles['small'], icon === undefined ? undefined : styles['smallIcon'])}
       data-on={on === true ? '' : undefined}
+      data-tip={icon === undefined ? undefined : rest['aria-label']}
       {...rest}
     >
       {icon === undefined ? children : <Icon name={icon} />}

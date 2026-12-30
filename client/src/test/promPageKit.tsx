@@ -17,7 +17,7 @@ export function card(kind: Card): HTMLElement {
 /** The names of the rows of a card, as a screen reader says them. */
 export const rows = (kind: Card): string[] =>
   [...card(kind).querySelectorAll('[data-main]')].map(
-    (el) => el.getAttribute('aria-label') ?? el.textContent,
+    (el) => (el.querySelector('[data-label]') ?? el).textContent,
   );
 
 /** The names of its things, chosen ones first, as they stand. */
