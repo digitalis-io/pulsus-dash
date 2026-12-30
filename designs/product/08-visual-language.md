@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.19-rc · 2026-12-30 |
+| **Version** | 1.20-rc · 2026-12-30 |
 | **Requirement area** | `VL` |
 | **Source draft** | plans/08-visual-language.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [T02](../technical/T02-vis-engine.md), [T08](../technical/T08-dom-component-kit.md) |
@@ -430,7 +430,8 @@ be kept while the thumb is hidden, so nothing moves as it comes and goes; the pa
 page too. In a list of rows, the last rows SHOULD fade while there are more below, and MUST NOT when the
 list is at its end. Under increased contrast the thumb MUST always show; touch devices and forced colours
 MUST keep the system's own bar, and engines that cannot draw this one use their thin bar in the
-same colours. A list that scrolls by itself ([T26-065](../technical/T26-log-panel.md)) draws the same thumb.
+same colours. A list that scrolls by itself ([T26-065](../technical/T26-log-panel.md)) draws the same thumb. A short
+list within one that has a bar MAY have none, if its last rows fade while there are more: two bars side by side say less than one.
 
 *Acceptance:* With scroll bars that take room, the table beside a chart has the same column widths at rest
 and under the pointer, its thumb is drawn only under the pointer or with the focus in it, and its last rows
@@ -691,4 +692,5 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | 1.16-rc | 2026-12-28 | #888, owner decision 2026-12-28: VL-002 no two series of one chart look alike by accident while there are at most eight |
 | 1.17-rc | 2026-12-29 | #883: VL-017 below 480 px the sidebar is a sheet over the page, and the header has two lines |
 | 1.18-rc | 2026-12-29 | #883: VL-017 a board on a phone is one panel a row |
-| 1.19-rc | 2026-12-30 | New VL-030: metric, label, value and function each have one colour in the lists and the text of the PromQL page |
+| 1.19-rc | 2026-12-30 | VL-029 a short list within one that has a scroll bar may have none; tooltips are a plain surface (T08 §4.2) |
+| 1.20-rc | 2026-12-30 | New VL-030: metric, label, value and function each have one colour in the lists and the text of the PromQL page |

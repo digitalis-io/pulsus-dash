@@ -56,23 +56,25 @@ language. What you type changes the chips. A part that the page can't read is a 
 
 ## The fields
 
-On the left are the fields of the lines, those most useful to narrow by first and the **level** before all. Under each are its most frequent values with a bar and the number
-of lines.
+On the left are the fields of the lines, those most useful to narrow by first and the **level** before all. The first four are open and show their values, the others
+are closed: press a field's name to open or close it. The number beside a name says how many values the field has. Behind each value a soft fill shows how many of the lines have
+it, and the number at the right says the same.
 
-- **Only** shows only lines with this value, **Not** all but those. They come when the pointer or the focus is on a value, and stay in sight while they are in force. Click again to
-  take one back, or **All** to ask nothing of the field.
+- **Only** shows only lines with this value, **Not** all but those. They come in place of the number when the pointer or the focus is on a value. A tick or a cross, and the
+  colour of the row, show what is in force. Click again to take one back; the **×** of its chip above takes back all of a field.
 - **Several values:** tick the box before each. The other values stay in the list, so you can also press **Only** on another one to change to it. While some values are ticked, the
   others have no **Not**, as they are left out already.
-- **Mind what the numbers are.** "Estimates, from 1,000 of 48,210 lines" means that 1,000 lines were looked at, and the numbers are what that means for all. They are
-  rounded, and a rare value can be missing. "Counted in all 816 lines" means they are exact. The levels are always counted in all lines where that is possible.
+- **Mind what the numbers are.** A number with **~** is an estimate from some of the lines, rounded, and a rare value can be missing. Rest on the row to see how many lines were
+  looked at and why. A number without it is exact. The levels are always counted in all lines where that is possible.
   Numbers of the query before are dimmed until the new ones are there. The counts of the level, of a field with ticked values, and of a field you have opened, leave out what the query asks of that same
-  field, so that you can choose another value; the page says so there.
-- **Click a field's name** to count it in all lines and see up to 50 values. If there are too many lines to count, the page says so.
-- **Numbers** with many values have a range instead: fill in one end or both, then **Only**. The ends are those of the query.
-- **A long name** is cut in the middle. The whole of it shows under the pointer and the focus.
+  field, so that you can choose another value.
+- **Opening a field** counts it in all lines where that is possible, up to 50 values. Many values scroll by themselves. **Find another…** puts the name into the search box, to type
+  one that isn't listed.
+- **Numbers** with many values have a range as well: fill in one end or both, then **Only**. The ends are those of the query.
+- **A long name** is cut in the middle. The whole of it shows beside the row under the pointer and the focus.
 - **Over more than 31 days** the fields are those of the last 31, and the page says so.
-- **Fields such as ids**, where nearly every line has its own value, have no list. "Type request_id: to find one" puts the name into the box.
-- **Find a field** searches all of them. **More fields** opens the rest: those in few lines, and those with a single value.
+- **Fields such as ids**, where nearly every line has its own value, may have no list. **Find another…** puts the name into the box.
+- **Find a field** searches all of them, also those in few lines and those with a single value, which come last.
 - **By keyboard**, Tab goes to the list, the arrows move, **O** is Only and **X** is Not.
 - **On a phone** or in a narrow window press **Fields**: they come from the bottom.
 

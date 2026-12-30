@@ -11,6 +11,7 @@ import {
   chips,
   enter,
   grid,
+  head,
   open,
   press,
   queryOf,
@@ -259,19 +260,32 @@ describe('unit:log-page chips and text', () => {
 });
 
 describe('unit:log-page the fields', () => {
-  it('level first, five values each with estimates that say so, the rest under More fields', async () => {
+  it('level first, the first fields open, the others closed, and estimates say so', async () => {
     await open(Q);
-    expect(screen.getByText('Estimates, from 1,000 of 5,000 lines')).toBeInTheDocument();
     const names = () =>
       [...document.querySelectorAll('[data-field]')].map(
         (f) => (f as HTMLElement).dataset['field'],
       );
-    expect(names()).toEqual(['detected_level', 'status', 'took', 'request_id']);
+    expect(names()).toEqual(['detected_level', 'status', 'took', 'request_id', 'rare']);
+    const opened = () =>
+      within(grid())
+        .getAllByRole('button', { expanded: true })
+        .map((b) => b.textContent);
+    expect(opened()).toEqual(['level, values: 2', 'status, values: 2', 'rare, values: 1']);
     expect(
       within(grid()).getByRole('button', { name: /^status ?502 ?, about ?1,000$/ }),
     ).toBeInTheDocument();
-    await press(/^More fields/);
-    expect(names()).toContain('rare');
+    // Why a number is about, beside its row.
+    const value = within(grid()).getByRole('button', { name: /^status ?502/ });
+    expect(value).toHaveTextContent(/~1,000$/);
+    fireEvent.pointerEnter(value.closest('[role="row"]') as Element, { pointerType: 'mouse' });
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'An estimate, from 1,000 of 5,000 lines.',
+    );
+    // A press on a head closes it, and the values go.
+    await press(head('status', '2'), grid());
+    expect(within(grid()).queryByRole('button', { name: /^status ?502/ })).toBeNull();
+    expect(opened()).toEqual(['level, values: 2', 'rare, values: 1']);
   });
 
   it('Only and Not change the smallest part; again takes it back', async () => {
@@ -321,12 +335,14 @@ describe('unit:log-page the fields', () => {
 
   it('an opened field is counted, or says why it is not', async () => {
     const s = await open(Q);
-    await press(/^status ?2 values$/, grid());
+    // Open at first it has the numbers of the sample; opened by hand it is counted.
+    expect(s.values.some((v) => v.req.field === 'status')).toBe(false);
+    await press(head('status', '2'), grid());
+    await press(head('status', '2'), grid());
     const call = () => s.values.find((v) => v.req.field === 'status');
     await waitFor(() => {
       expect(call()).toBeDefined();
     });
-    expect(within(grid()).getByText('Counting all lines…')).toBeInTheDocument();
     await call()?.resolve({
       values: [{ value: '200', lines: 700 }],
       exact: false,
@@ -335,18 +351,16 @@ describe('unit:log-page the fields', () => {
       lines: 1000,
       more: false,
     });
-    expect(
-      within(grid()).getByText(
-        'Still estimates: too many lines to count. A shorter time range helps.',
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(grid()).getByRole('button', { name: /^status ?200 ?, about ?3,500$/ }),
-    ).toBeInTheDocument();
+    const value = within(grid()).getByRole('button', { name: /^status ?200 ?, about ?3,500$/ });
+    fireEvent.pointerEnter(value.closest('[role="row"]') as Element, { pointerType: 'mouse' });
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'An estimate, from 1,000 of 5,000 lines. There are too many lines to count them all. A shorter time range helps.',
+    );
   });
 
   it('a range for numbers, and the box for a field with too many values', async () => {
     const s = await open(Q);
+    await press(head('took', '50+'), grid());
     fireEvent.change(screen.getByRole('textbox', { name: 'took from' }), {
       target: { value: 'fast' },
     });
@@ -362,7 +376,8 @@ describe('unit:log-page the fields', () => {
     await flush();
     expect(queryOf(s)).toBe('{app="a"} | json | took>=100 and took<=500');
     await answer(s);
-    await press('Type request_id: to find one', grid());
+    await press(head('request_id', '50+'), grid());
+    await press(/^Find another… ?request_id$/, grid());
     expect(box()).toHaveValue('request_id:');
     expect(box()).toHaveFocus();
   });
@@ -493,7 +508,6 @@ describe('unit:log-page Only and Not in every order', () => {
     ]);
     expect(s.values.find((v) => v.req.field === 'pod')?.req.query).toBe(Q);
     expect(rows('pod')).toEqual(['pod p-0', 'pod p-1 only', 'pod p-2']);
-    expect(within(ofField('pod')).getByText('Counted without its own filter')).toBeInTheDocument();
     // Another one takes its place.
     await press('Only pod p-2', grid());
     expect(queryOf(s)).toBe('{app="a", pod="p-2"}');
@@ -522,7 +536,7 @@ describe('unit:log-page Only and Not in every order', () => {
     expect(queryOf(s)).toBe(Q);
   });
 
-  it('only the first five show, and those that are asked for; opened, all of them', async () => {
+  it('all values that were counted show, and those that are asked for', async () => {
     const s = await open('{app="a", pod=~"p-8|p-9"}', false);
     await answer(s, PODS);
     await counted(
@@ -531,18 +545,13 @@ describe('unit:log-page Only and Not in every order', () => {
       Array.from({ length: 9 }, (_, k) => [`p-${String(k)}`, 90 - k] as const),
       true,
     );
-    expect(rows('pod')).toEqual([
-      'pod p-0',
-      'pod p-1',
-      'pod p-2',
-      'pod p-3',
-      'pod p-4',
-      'pod p-8 only',
-      // Not among the counted.
-      'pod p-9 only',
-    ]);
-    await press(/^pod/, ofField('pod').firstElementChild as HTMLElement);
+    // The last is not among the counted.
     expect(rows('pod')).toHaveLength(10);
+    expect(rows('pod').slice(-2)).toEqual(['pod p-8 only', 'pod p-9 only']);
+    // The server has more.
+    const pod = within(ofField('pod'));
+    expect(pod.getByRole('button', { name: head('pod', '50+') })).toBeInTheDocument();
+    expect(pod.getByRole('button', { name: /^Find another…/ })).toBeInTheDocument();
   });
 
   it('the values stay in their places until the new counts are there', async () => {
@@ -560,15 +569,29 @@ describe('unit:log-page Only and Not in every order', () => {
     expect(rows('status')).toEqual(['status 200', 'status 502']);
   });
 
-  it('an opened field stays open when a click adds its parser', async () => {
+  it('fields stay open, closed and in their places when a click adds their parser', async () => {
     const s = await open(Q);
-    await press(/^status ?2 values$/, grid());
+    await press(head('took', '50+'), grid());
+    await press(head('rare', '1'), grid());
     await press('Only status 502', grid());
     await answer(
       s,
-      fieldsAnswer({ fields: [logField('status', 'query', [['502', 1000]])], level: null }),
+      fieldsAnswer({
+        fields: [
+          logField('took', 'query', [], { type: 'int', distinct: 300, min: 1, max: 900 }),
+          logField('rare', 'query', [['x', 3]], { lines: 3 }),
+          logField('status', 'query', [['502', 1000]]),
+        ],
+        level: null,
+      }),
     );
-    expect(within(ofField('status')).getByRole('button', { expanded: true })).toBeInTheDocument();
+    // In their places too.
+    expect(
+      within(grid())
+        .getAllByRole('button', { expanded: true })
+        .map((b) => b.textContent.split(',')[0]),
+    ).toEqual(['status', 'took']);
+    expect(within(ofField('rare')).getByRole('button', { expanded: false })).toBeInTheDocument();
   });
 
   it('the only label keeps its other values too, though nobody can count them', async () => {
@@ -580,9 +603,6 @@ describe('unit:log-page Only and Not in every order', () => {
     await waitFor(() => {
       expect(rows('app')).toEqual(['app a only', 'app shop']);
     });
-    expect(
-      within(ofField('app')).getByText('The others are not counted: a query needs a label'),
-    ).toBeInTheDocument();
     await tick('app shop');
     expect(queryOf(s)).toBe('{app=~"a|shop"}');
     await press('Only app a', grid());

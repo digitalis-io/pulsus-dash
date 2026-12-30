@@ -66,6 +66,9 @@ export const press = async (name: string | RegExp, within_: HTMLElement = docume
   await flush();
 };
 export const grid = () => screen.getByRole('grid', { name: 'Fields and their values' });
+/** The head of a field with `n` values. */
+export const head = (field: string, n: string) =>
+  new RegExp(`^${field} ?, values: *${n.replace('+', '\\+')}$`);
 export const chips = () =>
   [...document.querySelectorAll('[data-log-chips] li')].map((c) => c.textContent);
 export const undoKey = async (o: KeyboardEventInit = {}) => {

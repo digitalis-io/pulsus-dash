@@ -148,7 +148,13 @@ export function LogVolumeCard({
         {shimmer && <div className={cx(explore['shimmer'])} aria-hidden="true" data-shimmer="" />}
         {none && <NothingToDraw why="series" settled={volume.settled} fetching={volume.fetching} />}
         {plan !== null && !none && (
-          <ChartFrame spec={plan.spec} data={plan.data} fetching={volume.fetching} {...inspect} />
+          <ChartFrame
+            spec={plan.spec}
+            data={plan.data}
+            fetching={volume.fetching}
+            plainTooltip
+            {...inspect}
+          />
         )}
       </div>
     </section>

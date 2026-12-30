@@ -1,4 +1,4 @@
-/** A tooltip's last line: the key that opens its values as text (`ValueGrabDialog`). */
+/** The last line of a tooltip that the keyboard opened: the key that opens its values as text (`ValueGrabDialog`). */
 import type { JSX } from 'react';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';

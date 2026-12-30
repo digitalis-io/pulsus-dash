@@ -621,10 +621,11 @@
   margin: 0;
   z-index: 4;
   padding: var(--space-1) var(--space-2);
+  border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius);
-  background: linear-gradient(180deg, var(--tooltip-sheen), transparent 70%), var(--tooltip);
+  background: var(--surface-2);
   box-shadow: var(--elevation-2);
-  color: var(--tooltip-text);
+  color: var(--text);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-tight);
   overflow-wrap: anywhere;
@@ -648,7 +649,7 @@
   min-width: 0;
   min-height: var(--size-target-min);
   padding: 0 var(--space-2);
-  color: var(--tooltip-text);
+  color: var(--text);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   text-decoration: underline;

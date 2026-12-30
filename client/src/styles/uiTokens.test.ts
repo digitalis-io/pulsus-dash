@@ -127,18 +127,15 @@ describe('unit:ui-token-contrast', () => {
       }
     });
 
-    // The tooltip is dark in both themes: its hovered row and key hint are lit by its own sheen.
-    it(`${theme}: a chart tooltip's text on the card and on its hovered row`, () => {
+    it(`${theme}: a tooltip's text on its surface, and on a chart tooltip's hovered row`, () => {
       const css = readFileSync('src/charts/ChartFrame.module.css', 'utf8');
       for (const rule of [/\.row\[data-hovered\] \{[^}]*\}/, /\.copyHint > kbd \{[^}]*\}/]) {
-        expect(rule.exec(css)?.[0]).toContain('background: var(--tooltip-sheen)');
+        expect(rule.exec(css)?.[0]).toContain('background: var(--row-hover)');
       }
-      for (const base of ['canvas', 'surface-1', 'surface-2', '#000000']) {
-        const card = [base, 'tooltip-glass', 'tooltip-sheen'];
-        for (const fg of ['tooltip-text', 'tooltip-text-muted'])
-          pair(theme, [...card, fg], card, 4.5);
-        const row = [...card, 'tooltip-sheen'];
-        pair(theme, [...row, 'tooltip-text'], row, 4.5);
+      const row = ['surface-2', 'row-hover'];
+      for (const fg of ['text', 'text-muted']) {
+        pair(theme, ['surface-2', fg], ['surface-2'], 4.5);
+        pair(theme, [...row, fg], row, 4.5);
       }
     });
 

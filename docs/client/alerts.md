@@ -1311,7 +1311,7 @@ absent only from a create replayed from an earlier release (`root` then).
 
 **Look.** The managed chip is the accent wash with the accent sheen, a hairline and elevation 1;
 Propose change is muted text with a dotted underline and a not-allowed cursor; its tooltip is the
-tooltip surface with elevation 3. The banner is a strip on `--surface-1` with the accent sheen and
+tooltip surface with elevation 2. The banner is a strip on `--surface-1` with the accent sheen and
 the card elevation; the YAML block is mono 11 px on `--code-surface` with a hairline, scrolling past
 twelve control heights. Tokens only, both themes.
 
