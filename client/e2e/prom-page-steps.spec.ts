@@ -64,7 +64,9 @@ test.describe('e2e:prom-page-steps', () => {
 
   test('two metrics by the keys alone', async ({ page }) => {
     await open(page, PAGE('demo', `rate(cache_hits_total${W})`));
-    await card(page, 'function').getByRole('textbox', { name: 'Find a function' }).fill('ratio share');
+    await card(page, 'function')
+      .getByRole('textbox', { name: 'Find a function' })
+      .fill('ratio share');
     await page.keyboard.press('Enter');
     const find = page.getByRole('searchbox', { name: 'Find the other metric' });
     await expect(find).toBeFocused();
