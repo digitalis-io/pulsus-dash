@@ -31,7 +31,8 @@ type textList struct {
 	texts    []string
 	distinct int      // of them, with those too long to be listed
 	cut      bool     // there are more
-	warnings []string // of the source, when it said that this is only a part of what it has
+	partial  bool     // the source said that this is only a part of what it has
+	warnings []string // then its words
 }
 
 // listOf is the list of a read that asked for limit texts; most of them are listed.
@@ -41,7 +42,7 @@ func listOf(r *pulsusdb.ValuesResult, most, limit int) found {
 	vs := slices.DeleteFunc(r.Values, func(v string) bool { return v == "" })
 	slices.Sort(vs)
 	vs = slices.Compact(vs)
-	out := &textList{cut: partial || r.Completeness.Truncated || n >= limit || len(vs) > most}
+	out := &textList{partial: partial, cut: partial || r.Completeness.Truncated || n >= limit || len(vs) > most}
 	if partial {
 		out.warnings = r.Completeness.Warnings
 	}
@@ -56,6 +57,9 @@ func listOf(r *pulsusdb.ValuesResult, most, limit int) found {
 	}
 	return found{out, size, partial}
 }
+
+// apart is what the source said of the list, when it is only a part.
+func (l *textList) apart() apart { return apart{l.partial, l.warnings} }
 
 // containing matches the texts with text in them, in any case, as the database would find them.
 func containing(text string) *regexp.Regexp {
@@ -405,11 +409,13 @@ func (p *promReads) serveValues(w http.ResponseWriter, r *http.Request) {
 	answerJSON(w, out)
 }
 
-// said collects the warnings of lists, each once.
+// said collects the warnings of the source, each once.
 type said struct{ said []string }
 
-func (s *said) add(l *textList) {
-	for _, w := range l.warnings {
+func (s *said) add(l *textList) { s.texts(l.warnings) }
+
+func (s *said) texts(warnings []string) {
+	for _, w := range warnings {
 		if len(s.said) < maxPatternMessages && !slices.Contains(s.said, w) {
 			s.said = append(s.said, w)
 		}

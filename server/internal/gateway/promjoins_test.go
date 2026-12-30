@@ -184,10 +184,17 @@ func TestPromJoinsOffers(t *testing.T) {
 		}
 		src.add("twice_info", "p", p, "n", "1").add("twice_info", "p", p, "n", "2").add("nothing_new_info", "p", p).add("not_one", "p", p, "n", p).add("other", "p", p)
 	}
+	// Of one agent, whose own labels nobody shares; what is left only says who gathered the series.
+	for _, x := range src.series {
+		if n := x["__name__"]; n == "a" || n == "all_info" {
+			x["job"], x["monitor"] = n, "m"
+		}
+	}
+	src.add("agent_info", "job", "agent", "monitor", "m", "pod", "agent-1").add("agent_info", "job", "agent", "monitor", "m", "pod", "agent-1", "library", "x")
 	src.add("elsewhere_info", "p", "far", "n", "1").add("unrelated_info", "z", "1")
 	src.counts = map[string]int{"large_info": 1001}
 	v := visitProm(t, src, pulsusdb.Options{})
-	const want = "all_info on(p) 6/6 none dropped() differ() brings(n)\nsome_info on(p) 4/6 none dropped() differ() brings(n)"
+	const want = "all_info on(monitor,p) 6/6 none dropped() differ(job) brings(job,n)\nsome_info on(p) 4/6 none dropped() differ() brings(n)"
 	if got := v.joins("", ""); got != want {
 		t.Errorf("%s, want\n%s", got, want)
 	}
@@ -195,7 +202,7 @@ func TestPromJoinsOffers(t *testing.T) {
 	for _, r := range v.u.requests() {
 		if ms := r.Form["match[]"]; r.Path == seriesCall && len(ms) > 1 {
 			reads++
-			if slices.Contains(ms, `{__name__="large_info"}`) || slices.Contains(ms, `{__name__="not_one"}`) || len(ms) != 6 {
+			if slices.Contains(ms, `{__name__="large_info"}`) || slices.Contains(ms, `{__name__="not_one"}`) || len(ms) != 7 {
 				t.Errorf("%v", ms)
 			}
 		}
@@ -217,10 +224,10 @@ func TestPromJoinsOffers(t *testing.T) {
 		t.Errorf("%v", v.calls())
 	}
 	// Matchers narrow the left side, filters both.
-	if got := v.joins(`{"label":"p","op":"=~","value":"4|5"}`, ""); got != "all_info on(p) 2/2 none dropped() differ() brings(n)" {
+	if got := v.joins(`{"label":"p","op":"=~","value":"4|5"}`, ""); got != "all_info on(monitor,p) 2/2 none dropped() differ(job) brings(job,n)" {
 		t.Error(got)
 	}
-	if got := v.joins("", `,"filters":[{"name":"p","value":"1"}]`); got != "all_info on(p) 1/1 none dropped() differ() brings(n)\nsome_info on(p) 1/1 none dropped() differ() brings(n)" {
+	if got := v.joins("", `,"filters":[{"name":"p","value":"1"}]`); got != "all_info on(monitor,p) 1/1 none dropped() differ(job) brings(job,n)\nsome_info on(p) 1/1 none dropped() differ() brings(n)" {
 		t.Error(got)
 	}
 }

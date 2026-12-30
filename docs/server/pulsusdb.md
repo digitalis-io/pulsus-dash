@@ -41,6 +41,9 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `POST /api/dash/v1/prom/lists?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "want", "contains"?}` | `PromListsResponse` | 20 s |
 | `POST /api/dash/v1/prom/label-heads?tenant=<slug>` | as above without `want` and `contains`; `"labels"`, `"values"?`, `"only"?` | `PromLabelHeadsResponse` | 20 s |
 | `POST /api/dash/v1/prom/values?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "contains", "label"?, "after"?, "limit"?}` | `PromValueSearchResponse` | 20 s |
+| `POST /api/dash/v1/prom/facets?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "metric", "label"?, "contains"?, "only"?, "limit"?}` | `PromFacetsResponse` ([Facets](#facets-and-joins-t07-037)) | 20 s |
+| `POST /api/dash/v1/prom/joins?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "metric", "with"?: {"metric", "matchers"?}, "on"?, "limit"?}` | `PromJoinsResponse` | 20 s |
+| `POST /api/dash/v1/prom/previews?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "names"}` | `PromPreviewsResponse` ([Small charts](#small-charts-t07-038)) | 20 s |
 | `GET /api/dash/v1/logs/labels` | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit` | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/series` | `tenant`, `from`, `to`, `match` (repeatable, at least one), `limit` | `PromSeriesResponse` | 10 s |
@@ -1645,7 +1648,7 @@ What it doesn't do is listed in [T07 §4.16](../../designs/technical/T07-scene-q
 stages; 400 `/from` `range.too_long` over 31 days, or 7 for each stretch of `compare`; 400 `/ref_to` `compare.overlap`; 422 `too_broad` with `hint.reason`
 `too_many_streams` or `lines_too_large`. The text of an error to a query the server made itself is never passed on: PulsusDB quotes labels in it.
 
-**Budget** (`internal/gateway/analysis.go`, these routes and those of the next three sections). The reads of a tenant take at most a quarter of its
+**Budget** (`internal/gateway/analysis.go`, these routes and those of the next five sections). The reads of a tenant take at most a quarter of its
 [places](#tenant-concurrency) together, 4 of 16, each beside an ordinary one, so that they can't
 keep boards waiting. One run uses at most half of those (at least one) and its own reads wait for each other as long as it lasts, so it never refuses
 itself and leaves room for a second person. For places that others hold a read waits 7 s, then the answer is 429. When the run's 20 s end, the parts not read are `missed`. Requests with the same planned text, times, tenant binding and data
@@ -1712,10 +1715,12 @@ An answer that PulsusDB calls only a part of what it has (a warning, or cut befo
 |---|---|---|
 | Lists of names, labels and values, numbers of metrics | 5 min | tenant binding, data scope, whether by access token; selector, label, times on the grid |
 | Metadata, series per metric, what the boards name | 5 min | the same without selector and times |
-| Each half of the start | 10 min, then given while it is read anew, up to 1 h | the same. 15 s only when something is `missing` from it |
+| Each half of the start | 10 min, then given while it is read anew, up to 1 h | the same. 15 s only when something is `missing` from it, or one of its reads was only a part |
+| Tables of series (T07-037) | 5 min; those of the `_info` metrics together 10 min | tenant binding, data scope, whether by access token; metric, times on the grid |
+| Small charts (T07-038) | 1 min, a failure too | the same with the matchers |
 
-All are in one store of the process (`keptReads`): 16 MiB and 4,096 answers for a tenant binding, whose own oldest goes, and 64 MiB for all, where the oldest
-of the binding with most goes. A larger answer is given but not kept.
+They are in three stores of the process (`keptReads`), so that none pushes out another: 16 MiB and 4,096 answers for a tenant binding, whose own oldest goes, and 64 MiB for all, where the oldest
+of the binding with most goes; the same again for the tables; 4 MiB, 2,048 and 16 MiB for the small charts. A larger answer is given but not kept.
 
 **The start** is two answers. The metrics are the names of the last hour (10,000 at most), the metadata and the series per metric; the labels
 are their names and a sample: the series of 150 metrics of at most 20 series each, evenly over the names, in one read. `uses` counts the PromQL queries of panels and variables of the organisation's live **shared** boards that name a metric, or a label in a matcher, `by` or `on`
@@ -1734,8 +1739,42 @@ then `!=""` of the label whose values are read is added, or of `__name__`. Pulsu
 Without `label` a request goes through the labels by name from `after` on. A step has at most 12 reads, and looks through at most 200 lists and about 4 MiB of texts, kept or not.
 Identical searches are one run, and looking through the lists takes a place of the budget as a read does. A step ends before a label whose matches have no room in the answer, and the next begins with it. The first one also looks into lists of later labels that are kept already. A label that PulsusDB refuses, or that takes too long, is passed over and `completeness.truncated` set, so that the search gets behind it.
 
-Refusals, all before any read: 400 with the place in the body (`/matchers/2/value` `query.invalid` for a pattern that can't be read), 400 `virtual_unsupported` for a
-[reserved name](#reserved-selectors-t07-0-t07-020-v1). The debug records are `prom_start`, `prom_lists`, `prom_label_heads` and `prom_values`, with numbers only.
+Refusals, all before any read: 400 with the place in the body (`/matchers/2/value` or `/with/matchers/2/value`, `query.invalid` for a pattern that can't be read), 400 `virtual_unsupported` for a
+[reserved name](#reserved-selectors-t07-0-t07-020-v1). The debug records are `prom_start`, `prom_lists`, `prom_label_heads`, `prom_values`, `prom_facets`, `prom_joins` and `prom_previews`, with numbers only.
+
+### Facets and joins (T07-037)
+
+`POST …/prom/{facets,joins}` (`internal/gateway/promfacets.go`, `promjoins.go`, `internal/pulsusdb/facets.go`). Both work on a `SeriesTable`: all series of a metric in the
+time range, at most its last 24 hours, read once by the way of the [lists](#lists-of-the-promql-page-t07-036). A value is in it once, a series is a few small numbers. The answer is taken in as it arrives and
+ends at 50,000 series or 32 MiB; then `complete` is `false`.
+
+**Matchers** are tried in memory by the language's rules, each once on each value of its label. That has 2 s of a request; more is 504 `query_timeout`. Counting and pairing are one run for identical requests, take a place of the
+[budget](#log-fields-t07-033) as a read does, and end when nobody waits.
+
+**Pairing.** `on` starts as the labels that both metrics have with a value in common. One is left out only if all of this holds (`pairing.mayDrop`), the one with the least reach first, looked at anew after each:
+
+- under 10 % of the series on the left have a value of it that is on the right too;
+- it has one single value on the right, on every series;
+- a label stays that reaches 10 % or more by at least two values in common;
+- nothing gets ambiguous: for a named metric one to one stays that, and many to one doesn't become many to many; for a lender some label is left with one value for every pair.
+
+So a build-info metric of three agents pairs with their own three containers and no others, though all agents have the same version. Of a metric that was cut nothing is left out, and `brings` is `null`. With `on` in the request nothing is chosen.
+
+Without `with` the right side is every metric whose name ends in `_info`, with 1 to 1,000 series now: at most 200 of them and 20,000 series, the largest first, in one read. If some had to be left out, `completeness.truncated` is set. An entry is offered when something pairs,
+a label is lent that the left side hasn't, and `on` has a label with two values or more on the right. Without the last, a metric about one agent would lend that agent's name to everything it gathers.
+
+`brings` looks at series that pair, over the whole time range. PulsusDB refuses a join whose right side has the same values of `on` twice at a moment, also where the left side has no such series.
+
+### Small charts (T07-038)
+
+`POST …/prom/previews` (`internal/gateway/prompreviews.go`). One query draws up to 12 metrics of together at most 5,000 series, each by its concrete name, never by a pattern of names:
+
+```promql
+label_replace(sum(rate({__name__="a_total"}[2m])), "pulsus_dash_preview", "0", "", "") or label_replace(avg({__name__="b"}), "pulsus_dash_preview", "1", "", "")
+```
+
+The type comes from the metadata as in the start. The window is that of `$__rate_interval` for the step. 60 points end at `to` on the grid; those after now are `null` and not asked for. A metric with over 3,000 series is `too_many` without a read. When the
+numbers of series can't be read, nothing is drawn. A chart is kept by its name, so lists that overlap share it. A query that PulsusDB refuses, or that takes over 10 s, gives `failed` for its metrics, kept for the minute. One that got no place in time isn't kept, and is 429 when nothing else is there.
 
 ### Completion
 

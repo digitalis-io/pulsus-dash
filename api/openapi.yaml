@@ -3191,7 +3191,7 @@ components:
         dropped: { type: array, items: { type: string } }   # labels with values in common that are not in on, since they only name the address of the metric on the right: say so
         differ: { type: array, items: { type: string } }    # labels that both have, without a value in common
         shared: { type: array, items: { $ref: '#/components/schemas/PromJoinShared' } }   # labels that both have, with a value in common
-        brings: { type: [array, 'null'], items: { type: string } }   # labels of the right, not in on, that have one value for every pair; missing on some counts as another. null: not known, since only a part of the series was read
+        brings: { type: [array, 'null'], items: { type: string } }   # labels of the right, not in on, that have one value for every pair; missing on some counts as another. It may be one that the left has too, with other values. null: not known, since only a part of the series was read
         left: { type: integer }                        # series on the left
         paired: { type: integer }                      # of them, those with a partner on the right
         many: { type: string, enum: [none, left, right, both] }   # where several series have the same values of on, among those that pair
@@ -3200,7 +3200,7 @@ components:
       additionalProperties: false
       required: [joins, as_of, completeness]
       properties:
-        joins: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/PromJoin' } }   # those that pair most first. For a metric that was named exactly one, also when nothing pairs
+        joins: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/PromJoin' } }   # those that pair most first. For a metric that was named exactly one, also when nothing pairs; else only those that lend a label the left hasn't, and not the same value to everybody
         as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read
         completeness: { $ref: '#/components/schemas/Completeness' }
     PromPreviewsRequest:

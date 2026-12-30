@@ -270,6 +270,18 @@ func guideLines(next http.Handler) http.Handler {
 				return
 			}
 			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"app":"checkout","detected_level":"info"},"value":[1,"3528"]},{"metric":{"app":"checkout","detected_level":"error"},"value":[1,"72"]}]}}`)
+		case r.URL.Path == "/api/v1/query_range" && strings.HasPrefix(q, "label_replace(sum(rate("): // a small chart
+			at, _ := strconv.ParseInt(r.FormValue("start"), 10, 64)
+			to, _ := strconv.ParseInt(r.FormValue("end"), 10, 64)
+			step, _ := strconv.ParseInt(r.FormValue("step"), 10, 64)
+			for ; at <= to && step > 0; at += step {
+				got = append(got, fmt.Sprintf(`[%d,"41.5"]`, at))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"pulsus_dash_preview":"0"},"values":[%s]}]}}`, strings.Join(got, ",")) // #nosec G705 -- numbers, for a test
+		case r.URL.Path == "/api/v1/series" && strings.Contains(r.FormValue("match[]"), "app_build_info"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"status":"success","data":[{"job":"api","pod":"api-0","instance":"b","version":"1.4"},{"job":"checkout","pod":"checkout-1","instance":"b","version":"1.5"}]}`)
 		case guideMetrics[r.URL.Path] != "":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"status":"success","data":`+guideMetrics[r.URL.Path]+`}`)
@@ -285,6 +297,7 @@ var guideMetrics = map[string]string{
 	"/api/v1/labels":                `["__name__","job","pod"]`,
 	"/api/v1/label/job/values":      `["api","checkout","db"]`,
 	"/api/v1/label/pod/values":      `["api-0","checkout-1"]`,
+	"/api/v1/series":                `[{"job":"api","pod":"api-0","instance":"a"},{"job":"checkout","pod":"checkout-1","instance":"a"},{"job":"checkout","pod":"checkout-2","instance":"a"}]`,
 	"/api/v1/metadata":              `{"http_requests_total":[{"type":"counter","help":"Requests served","unit":""}]}`,
 }
 

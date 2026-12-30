@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.34-rc · 2026-12-30 |
+| **Version** | 1.35-rc · 2026-12-30 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -148,7 +148,7 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [SRF-034](../product/04-surfaces.md#srf-034--patterns-as-the-default-for-large-results) | §4.12 (R9 pattern diff, NEW verification) | `itest:pattern-diff-verify` |
 | [SRF-035](../product/04-surfaces.md#srf-035--detected-fields) | §4.16, T07-033 (the server part) | `unit:log-fields`: made-up lines give each field its source, parser, type and values, with the sample they are of |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) (the places to begin with) | §4.16, T07-035 | `unit:log-places`: each service has its lines and errors, or is said to be too big or not counted; whatever is too big, one read is enough in the end |
-| [SRF-031](../product/04-surfaces.md#srf-031--metric-browser-and-series-table) (type, series, labels and values) | §4.16, T07-036 (the server part) | `itest:prom-start`: the metrics that shared boards use most come first, each with its type and number of series |
+| [SRF-031](../product/04-surfaces.md#srf-031--metric-browser-and-series-table) (type, series, labels and values) | §4.16, T07-036 to T07-038 (the server part) | `itest:prom-start`: the metrics that shared boards use most come first, each with its type and number of series<br>`itest:prom-facets`: the values of a label come with their numbers of series under the other labels' matchers |
 | [SRF-032](../product/04-surfaces.md#srf-032--cardinality-explorer) | §4.16, T07-034 (the server part) | `unit:cardinality`: a metric's labels come with their number of values and of series, the largest first |
 | [ALR-085](../product/07-alerting.md#alr-085--history-queryable-as-telemetry) | §4.11, T07-020, T07-021, T07-022 | `itest:vsrc-alerts-per-team`: `sum by (team) (count_over_time(ALERTS{alertstate="firing"}[1w]))` over a seeded week matches the transition table; `{source="pulsus-dash", kind="alert_transition"}` rows match; the PulsusDB query log shows neither |
 | [ALR-086](../product/07-alerting.md#alr-086--prometheus-compatible-read-api-for-history) | §4.11 (pure-virtual evaluation reused by T06 §4.13) | `itest:prom-read-alerts` (T06 co-owns) |
@@ -1248,6 +1248,24 @@ worked out once for a request. An answer that the source calls a part MUST say s
 Tests: `itest:prom-start`, `itest:prom-start-private`, `itest:prom-lists`, `itest:prom-label-heads`, `itest:prom-values`, `itest:prom-read-key`,
 `itest:prom-browse-budget`, `itest:prom-browse-checks`.
 
+#### T07-037 — A metric's series are read once and counted in memory
+**MUST** — The labels and values of one metric under matchers, their numbers of series, and which labels pair two metrics MUST be worked out from its series, read once by the
+way of T07-036 (at most 50,000 and 32 MiB, of the last 24 hours at most) and kept within bounds of their own for each tenant binding. Other matchers MUST cost the database nothing while they are kept. What was cut MUST say so.
+Trying patterns MUST have a bounded time, and all this work MUST take a place, merge and end as a read does. A label's own matchers MUST NOT count for its values; the number of matched series MUST be under all matchers as they were sent.
+
+Two metrics MUST be paired only by labels with values in common. A label MUST NOT be left out to pair more series. It MAY be left out only when all of this holds: under 10 % of the series on the left have
+a value of it that is on the right; it has one single value on the right; a label stays that reaches 10 % or more by at least two shared values; and nothing gets ambiguous. What was left out, what differs and how many series have no partner MUST be said.
+Labels to be brought over MUST have one value for every pair, and MUST be unknown rather than guessed when a table was cut. A metric that was named MUST be answered, whatever is wrong with the pair. Only metrics by the naming convention `_info` are proposed
+to lend a label, and only where the pairing labels tell their series apart.
+
+Tests: `itest:prom-facets`, `itest:prom-joins`, `itest:prom-joins-few-lenders`, `itest:prom-joins-on`, `itest:prom-joins-brings`.
+
+#### T07-038 — Small charts are read together, by concrete names
+**MUST** — Small charts of metrics MUST be read at most 12 in a query, each by its concrete name and never by a pattern of names, for at most the last 24 hours, once a minute for everybody, a failure included. A metric with over 3,000 series, or whose number
+of series can't be learned, MUST NOT be read. A chart that isn't there MUST say why.
+
+Tests: `unit:prom-preview-query`, `itest:prom-previews`.
+
 **Known limits of the comparison (2026-12-29).** Its findings are hints from two samples, and a page MUST word them so. The standard errors
 assume lines that come one by one; a burst can pass them.
 
@@ -1519,6 +1537,7 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.28-rc | 2026-12-25 | #849: §4.3 v1 note: bars over time of queries whose window grows with the step, and the log volume, ask for at most one step per 4 CSS px of plot; other queries for a line's steps |
 | 1.31-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T07-003 v1 note: a board panel's one step from its minimum and its queries' data intervals |
 | 1.30-rc | 2026-12-28 | #888 part A3c: Satisfies row SRF-080 (variables in titles) |
+| 1.35-rc | 2026-12-30 | §4.16, T07-037, T07-038: facets, joins and small charts of the PromQL page |
 | 1.34-rc | 2026-12-30 | §4.16, T07-036: one way for every list of the PromQL page; Satisfies row SRF-031 |
 | 1.33-rc | 2026-12-29 | §4.16, T07-035: the lines and errors of each service, counted once for everybody; Satisfies row SRF-081 |
 | 1.32-rc | 2026-12-29 | §4.16, T07-033, T07-034: the fields of log lines, what differs between two stretches, and the number of series; Satisfies rows SRF-032 and SRF-035 |
