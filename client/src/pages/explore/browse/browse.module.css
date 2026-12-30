@@ -330,8 +330,8 @@
 }
 
 /* Words end a little before the row does; a small icon has that room of its own. */
-.tools:has(> :last-child:not(.smallIcon)) {
-  padding-right: calc(var(--space-1) + var(--space-0-5));
+.tools > .small:last-child:not(.smallIcon) {
+  margin-right: var(--space-1);
 }
 
 /* Chosen, or in hand: filled with the colour of its kind. On light no sheen, under which white would fade. */
