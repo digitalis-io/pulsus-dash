@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-04; amended 2026-12-16 by #635: §2 the chunked cut, new §8 inhibition; §8 by [ADR-0098](0098-silences-are-decided-at-the-deadline.md): silenced alerts are sources) |
+| **Status** | Proposed (2026-12-04; amended 2026-12-16 by #635: §2 the chunked cut, new §8 inhibition; §8 by [ADR-0098](0098-silences-are-decided-at-the-deadline.md): silenced alerts are sources; amended 2026-12-30: §8 a muted alert that runs on is never told as ended) |
 | **Amends** | [ADR-0076](0076-notification-episodes-and-lineages.md) §1 (an episode has a copy per group), §2 (a routed group decides once at its latest due deadline), §3 (cutoffs bounded by E_B, re-taken when the held rules change), §4 (withdrawn and held members; `all_resolved` only with an empty firing set), §6 and §8 (revision scopes, per-rule notify, the interim route as version 0) |
 | **Applies** | [ADR-0073](0073-leader-elected-alert-evaluation.md) (the fenced leader), [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery, unchanged), [ADR-0012](0012-derived-state-in-postgres.md) |
 | **Source** | #575 part A (notification policy routing and grouping) and its plan reviews r1 to r5; #635 (part B: inhibition, used-by, YAML import, the chunked cut) and its plan reviews r1 to r6 |
@@ -137,8 +137,14 @@ first inhibiting rule wins. To decide exactly as of W:
   drops rules deleted at W and labels each source with its rule's head in effect at W (row
   triggers stamp a version's `effective_at`, a deletion and a restore after the rule row's lock, so
   a racing edit is seen or stamped after W);
-- an inhibited sent member is **carried** in `nflog` (kept as sent, not listed as firing) until it
-  ends, when it resolves; `all_resolved` needs nothing carried.
+- a sent member whose alert (rule and labels) runs at W, inhibited, is **carried** in `nflog` (kept as sent,
+  not listed as firing) until the alert ends, when it resolves; `all_resolved` needs nothing carried. The
+  alert may run on in another episode (Firing became NoData or Error) and in another group (a route by
+  state, a policy save): `inhibit_sources` names it. So the group stays, and no receiver
+  hears of an end before there is one. A rule that was deleted, or set not to notify, is a person's word and carries nothing;
+- a lineage whose contact point or revision changed is not retired while it has such a member and nothing else
+  of the group is active. With something active it is; the new lineage then takes the carried members over
+  if the contact point is the same one, and else tells them when they are no longer inhibited.
 
 A silenced alert is a source like any other ([ADR-0098](0098-silences-are-decided-at-the-deadline.md) §10). A simulation for a caller who does not read every rule uses only
 the sources of the rules it reads (T16-036).
@@ -146,7 +152,8 @@ the sources of the rules it reads (T16-036).
 ## Consequences
 
 - An edit never re-pages a receiver that keeps an alert with the same grouping; a moved alert is
-  withdrawn silently from the old receiver and paged as `first` at the new one.
+  withdrawn silently from the old receiver and paged as `first` at the new one. An inhibited one leaves
+  the old receiver only when it ends or is no longer inhibited.
 - The simulator and the dispatcher share one compiled tree, so the simulator is exact for the
   routed and head versions.
 - A switch locks every group of the organisation for one transaction up to 2 000 open keys;

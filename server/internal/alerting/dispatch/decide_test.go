@@ -255,7 +255,7 @@ func TestDecideTableRouted(t *testing.T) {
 		t.Fatalf("%d rows, want 15", len(cases))
 	}
 	for _, c := range cases {
-		win := WindowRouted(c.eps, c.last, w, c.rules, c.legacy, nil)
+		win := WindowRouted(c.eps, c.last, w, c.rules, c.legacy, nil, nil)
 		d := DecideRouted(c.last, win, w, time.Minute, c.send)
 		got := want{reason: d.Reason, status: d.Status, firing: membersOf(append(append([]Episode(nil), win.Active...), win.Held...)),
 			resolved: membersOf(win.Resolved)}
@@ -343,7 +343,7 @@ func TestWindowRoutedInhibited(t *testing.T) {
 		return ms
 	}
 	for _, c := range cases {
-		win := WindowRouted(c.eps, c.last, c.w, c.rules, 0, c.inh)
+		win := WindowRouted(c.eps, c.last, c.w, c.rules, 0, c.inh, nil)
 		d := DecideRouted(c.last, win, c.w, repeat, true)
 		got := want{active: norm(membersOf(win.Active)), held: norm(membersOf(win.Held)), resolved: norm(membersOf(win.Resolved)),
 			carried: norm(membersOf(win.Carried)), fresh: win.Fresh}

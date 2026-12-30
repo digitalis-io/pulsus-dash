@@ -343,7 +343,10 @@ in one fenced transaction:
    `@default` compares `notify_route_state.revision`, an explicit uid its own `receiver_revision`
    (bumped by `pulsus_receiver_revision` on a change of `deleted_at` or the integrations'
    `(uid, disabled)`, not of `is_default`). So switching the default away retires only `@default`
-   groups, and toggling an integration only the explicit groups that name it.
+   groups, and toggling an integration only the explicit groups that name it. The retirement waits while
+   the lineage has a Carried member (step 8) and nothing of the group is Active: the group keeps its recorded
+   receiver, and only its next deadline moves. With something Active it is retired at once; if the contact point is
+   still the same one, the new lineage starts with the Carried members, so its incident lasts until they end too.
 6. **Per-rule notify.** Each nflog member records its rule's `notify_revision` as `n`; a latest
    member whose rule's revision differs (a legacy member without `n` reads the group's
    `notify_revision`) is **fresh**: neither kept nor resolved. No lineage is retired for notify.
@@ -352,10 +355,13 @@ in one fenced transaction:
 8. **Window.** Eligible are the copies of notifying, non-held rules. An eligible copy running at W*
    that is [inhibited](#inhibition) is **Inhibited**, never Active, H or fresh. Active: the other
    eligible copies running at W*. **Carried**: the latest members (firing or carried, held ones
-   too) still running at W* and inhibited. **H**: the latest members of held, still-notifying rules
+   too) whose alert (rule and labels) runs at W*, inhibited. The member itself may have ended (Firing became NoData or
+   Error) or left the group: `inhibit_sources` names the alert's running episode, in whatever group. A Carried member
+   keeps the group. **H**: the latest members of held, still-notifying rules
    whose copy is still in the group, not inhibited, and whose `n` is the rule's revision. Resolved:
-   the eligible, non-fresh latest members (firing or carried) that ended. A latest member whose copy
-   left the group (**withdrawn**) is in none of them.
+   the eligible, non-fresh latest members (firing or carried) that ended and aren't Carried; when the alert is over,
+   with the end of its last episode in the group. A latest member whose copy left the group (**withdrawn**) is Carried
+   or in none of them.
 9. **Decide** (first match), then the row's firing set is Active ∪ H; cleanup as above, where
    without a new row only the latest members whose rule still notifies at the revision they were
    sent with are retained (a disabled or stale identity never keeps a group, or its contact
