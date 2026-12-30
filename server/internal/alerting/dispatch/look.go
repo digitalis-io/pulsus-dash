@@ -38,6 +38,11 @@ func (l *look) add(m *mute, now time.Time) {
 			l.by = append(l.by, m.silence)
 		}
 	}
+	l.due(at)
+}
+
+// due makes the look at the latest at at.
+func (l *look) due(at time.Time) {
 	if l.at == nil || at.Before(*l.at) {
 		l.at = &at
 	}
@@ -66,9 +71,9 @@ func (d *Dispatcher) holdLook(g *store.NotifyGroupRow) {
 }
 
 // looks wakes the groups of the silences that were changed or ended, then looks at the groups that are due, the oldest first, until
-// maxLooks of them were decided or a fifth of the budget is spent. A look that failed stands back: one per organisation and pass is
-// tried again, in turn. While a policy switch is pending there are none. An organisation whose looks could not be read is put in
-// failedOrg.
+// maxLooks of them were decided or a fifth of the budget is spent. A look that failed stands back: in what is left, one per organisation
+// and pass is tried again, in turn, and when it works the others after it. While a policy switch is pending there are none. An organisation whose
+// looks could not be read is put in failedOrg.
 func (d *Dispatcher) looks(ctx context.Context, w writer, order []core.OrgID, failedOrg map[core.OrgID]bool) error {
 	end := time.Now().Add(d.o.Budget / 5)
 	decided := 0
@@ -155,21 +160,28 @@ func (d *Dispatcher) orgLooks(ctx context.Context, w writer, org core.OrgID, end
 			skip = append(skip, gh)
 		}
 	}
-	if len(stalled) > 0 {
-		// The next one after the last that was tried; every third time it gets the normal fenced deadline.
-		gh := stalled[0]
-		if cur, ok := d.lookCursor[org]; ok {
-			if i := slices.IndexFunc(stalled, func(h [32]byte) bool { return slices.Compare(h[:], cur[:]) > 0 }); i >= 0 {
-				gh = stalled[i]
-			}
+	// Those that failed: from the next one after the last that was tried, as long as they work and there is time. Every third time a group
+	// gets the normal fenced deadline.
+	from := 0
+	if cur, ok := d.lookCursor[org]; ok {
+		from = max(0, slices.IndexFunc(stalled, func(h [32]byte) bool { return slices.Compare(h[:], cur[:]) > 0 }))
+	}
+	for i := range stalled {
+		left := time.Until(end)
+		if *decided >= maxLooks || left <= 0 {
+			break
 		}
+		gh := stalled[(from+i)%len(stalled)]
+		ref := groupRef{org, gh}
 		d.lookCursor[org] = gh
-		limit := d.o.Budget / 5
-		if d.lookTries[groupRef{org, gh}]%3 == 0 {
-			limit = 0
+		if d.lookTries[ref]%3 == 0 {
+			left = 0
 		}
-		if err := try(gh, limit); err != nil {
+		if err := try(gh, left); err != nil {
 			return err
+		}
+		if d.lookTries[ref] > 0 { // it failed again
+			break
 		}
 	}
 	if _, late, err = state(); err != nil {
@@ -222,8 +234,8 @@ func (d *Dispatcher) look(ctx context.Context, w writer, org core.OrgID, gh [32]
 }
 
 // lookTx is the question of a look. A copy is free when it was muted, runs, nothing mutes it any more and its rule isn't paused. A
-// told alert that runs on in another group only is free when nothing mutes it there: its end is due here. An alert that ended isn't
-// free: its end waits for the regular deadline. When one is free the group is made due at the time returned, and its regular deadline
+// told alert that runs on in another group only is free when nothing mutes it there and it was told there: its end is due here.
+// An alert that ended isn't free: its end waits for the regular deadline. When one is free the group is made due at the time returned, and its regular deadline
 // is kept; else only the next look is written.
 //
 // The time is that of the dispatcher, or of the newest change of the group's alerts when a leader with another clock wrote it:
@@ -306,18 +318,27 @@ func (d *Dispatcher) lookTx(ctx context.Context, tx *store.OrgTx, org core.OrgID
 		}
 	}
 	inherit(eps)
+	copies := map[[33]byte]Episode{}
+	for _, e := range eps {
+		copies[e.Bytes()] = e
+	}
+	// A member whose copy was withdrawn counts as held back: that is why the group is looked at.
+	heldBack := func(m Member) bool {
+		c, ok := copies[m.Bytes()]
+		return !ok || c.MutedBy != ""
+	}
 	q, err := d.quietAt(ctx, tx, org, in, snap.Rules, at, routed > 0)
 	if err != nil {
 		return none(err)
 	}
 	here := runningAt(eps, at)
-	if err := q.find(ctx, tx, here, members); err != nil {
+	if err := q.find(ctx, tx, gh, here, members, heldBack, d.testNow()); err != nil {
 		return none(err)
 	}
 	free := false
 	var next look
 	// ask counts the alert that runs as e and was held back.
-	ask := func(e Episode, here bool) {
+	ask := func(e Episode) {
 		r := ruleOf(e.Key)
 		if rs, ok := snap.Rules[r]; !ok || rs.DeletedAt != nil || !rs.Notify {
 			return
@@ -325,33 +346,32 @@ func (d *Dispatcher) lookTx(ctx context.Context, tx *store.OrgTx, org core.OrgID
 		switch m := q.mute(e); {
 		case m != nil:
 			next.add(m, q.t)
-		case q.suppressed(e):
-			if here {
-				next.add(nil, q.t)
-			}
-		case snap.Rules[r].Paused || store.PauseHold(spans[r]).Holds(at):
+		case q.suppressed(e), snap.Rules[r].Paused || store.PauseHold(spans[r]).Holds(at):
 			next.add(nil, q.t)
 		default:
 			free = true
 		}
 	}
-	copies := map[[33]byte]Episode{}
 	for _, e := range eps {
-		copies[e.Bytes()] = e
 		if e.activeAt(at) && e.MutedBy != "" {
-			ask(e, true)
+			ask(e)
 		}
 	}
 	for _, m := range members {
-		if _, runs := here[m.Key]; runs {
+		if _, runs := here[m.Key]; runs || !heldBack(m) {
 			continue
 		}
-		// One that the policy moved to another group has no copy here. While others run here, nothing is told of it.
-		if c, ok := copies[m.Bytes()]; (ok && c.MutedBy == "") || (!ok && len(here) > 0) {
+		run, ok := q.runs(m.Key)
+		if !ok {
 			continue
 		}
-		if run, ok := q.runs(m.Key); ok {
-			ask(run, false)
+		if wait := q.waits[m.Key]; wait != nil {
+			next.due(*wait)
+			continue
+		}
+		// One that the policy moved to another group has no copy here. While others run here, nothing is told of its end.
+		if _, ok := copies[m.Bytes()]; ok || len(here) == 0 || q.suppressed(run) {
+			ask(run)
 		}
 	}
 	if !free {

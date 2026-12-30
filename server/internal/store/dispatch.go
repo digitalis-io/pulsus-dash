@@ -53,7 +53,8 @@ type EpisodeRow struct {
 	// InhibitedBy is the inhibition rule the copy was inhibited by at its group's last decision
 	// ("" none, #635).
 	InhibitedBy string
-	// MutedBy is what muted the copy ("silence:<id>", ADR-0098) until a message tells its alert again; UnmutedAt when one did last.
+	// MutedBy is what muted the copy ("silence:<id>", ADR-0098), or "moved" when the alert was held back before it came to this group, until
+	// a message tells its alert again; UnmutedAt when one did last.
 	MutedBy   string
 	UnmutedAt *time.Time
 }
@@ -340,7 +341,7 @@ func (t *OrgTx) GroupEpisodes(ctx context.Context, group [32]byte) ([]EpisodeRow
 }
 
 // UpsertEpisodes writes new episodes and the state, labels, end, event and route ids of existing
-// ones.
+// ones. Only a new one takes MutedBy.
 func (t *OrgTx) UpsertEpisodes(ctx context.Context, eps []EpisodeRow) error {
 	if len(eps) == 0 {
 		return nil
@@ -358,6 +359,7 @@ func (t *OrgTx) UpsertEpisodes(ctx context.Context, eps []EpisodeRow) error {
 		p.EventIds = append(p.EventIds, e.EventID)
 		p.Origins = append(p.Origins, stamp(e.Origin))
 		p.RouteIds = append(p.RouteIds, strings.Join(e.RouteIDs, ","))
+		p.MutedBys = append(p.MutedBys, e.MutedBy)
 	}
 	if err := t.q.UpsertEpisodes(ctx, p); err != nil {
 		return fmt.Errorf("store: upsert episodes: %w", err)

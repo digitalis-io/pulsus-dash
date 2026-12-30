@@ -518,6 +518,8 @@ type flusher struct {
 	q     *quietness
 	marks map[[33]byte]Episode
 	here  map[[24]byte]Episode
+	// looked: something was muted here when the group was decided last.
+	looked bool
 }
 
 // marksOf keeps the stored marks of the copies and lets those that took over from an earlier one inherit its marks.
@@ -763,8 +765,40 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 	return l, nil
 }
 
+// maxRunCopies are the most ended copies that are kept for one alert, so that the start of its run is known.
+const maxRunCopies = 50
+
+// runCopies are the ended copies that lead back to the start of the runs of the alerts that are held back now: the message at the end tells that start
+// (runStart), however often they have changed their state meanwhile.
+func (f *flusher) runCopies(eps []Episode) map[[33]byte]bool {
+	type end struct {
+		key [24]byte
+		at  int64
+	}
+	ended := map[end]*Episode{}
+	for i := range eps {
+		if e := &eps[i]; e.End != nil && e.End.After(e.Start) {
+			ended[end{e.Key, e.End.UnixNano()}] = e
+		}
+	}
+	out := map[[33]byte]bool{}
+	for i := range eps {
+		e := &eps[i]
+		if len(ended) == 0 || e.MutedBy == "" || !e.activeAt(f.w) {
+			continue
+		}
+		for range maxRunCopies {
+			if e = ended[end{e.Key, e.Start.UnixNano()}]; e == nil {
+				break
+			}
+			out[e.Bytes()] = true
+		}
+	}
+	return out
+}
+
 // cleanup deletes the episodes that ended by W, except the identities the open lineage's latest
-// row still holds as firing. A group with nothing active at W, nothing retained and no carried member (carried:
+// row still holds as firing and the runCopies. A group with nothing active at W, nothing retained and no carried member (carried:
 // its alert may run in another group) closes its open lineage (a reset row, closed at W) and is deleted; when episodes starting after W remain,
 // a new group is created for them, its first deadline from their earliest origin. Otherwise the
 // next deadline is W + GroupInterval, never clamped to now, or the regular one that a look left behind.
@@ -778,8 +812,10 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, c
 	var drop []store.EpisodeRow
 	var future []Episode
 	active, kept := false, carried
+	runs := f.runCopies(eps)
 	for _, e := range eps {
 		switch {
+		case runs[e.Bytes()]: // its alert is active too
 		case e.End != nil && !e.End.After(f.w) && !retained[e.Bytes()]:
 			drop = append(drop, store.EpisodeRow{Key: e.Key, Start: e.Start})
 		case e.Start.After(f.w):

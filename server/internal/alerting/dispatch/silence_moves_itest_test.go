@@ -310,7 +310,7 @@ func TestSilencedRunStart(t *testing.T) {
 		for _, b := range posted(t, x.rc.Posts()) {
 			for _, a := range alertsOf(b) {
 				if a["status"] == "firing" {
-					news = append(news, fmt.Sprintf("%v:%v", b["notificationReason"], a["new"]))
+					news = append(news, fmt.Sprintf("%v:%v", b["notificationReason"], a["new"] == true))
 				}
 			}
 		}

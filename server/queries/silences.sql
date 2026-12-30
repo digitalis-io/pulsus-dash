@@ -96,6 +96,31 @@ UPDATE notify_alerts a SET muted_by = NULL, unmuted_at = now()
 FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[])) AS u(k, s)
 WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = sqlc.arg(group_hash) AND a.alert_key = u.k AND a.starts_at = u.s;
 
+-- UntoldCopies are the copies, in other groups, of the episodes that run at w, which no message of their group has told: due is when their
+-- group is decided or looked at next. members name the episodes as nflog does.
+-- name: UntoldCopies :many
+SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean AS marked,
+  least(g.next_flush_at, coalesce(g.look_at, g.next_flush_at))::timestamptz AS due
+FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[]), unnest(sqlc.arg(members)::text[])) AS u(k, s, m)
+JOIN notify_alerts a ON a.org_id = sqlc.arg(org_id) AND a.alert_key = u.k AND a.starts_at = u.s
+JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+WHERE a.group_hash <> sqlc.arg(group_hash)::bytea AND (a.ends_at IS NULL OR a.ends_at > sqlc.arg(w)::timestamptz)
+  AND NOT EXISTS (SELECT 1 FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
+    WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
+      AND (n.firing @> u.m::jsonb OR n.carried @> u.m::jsonb));
+
+-- MarkCopies marks copies of several groups that have no mark yet.
+-- name: MarkCopies :exec
+UPDATE notify_alerts a SET muted_by = sqlc.arg(mark)::text
+FROM ROWS FROM (unnest(sqlc.arg(group_hashes)::bytea[]), unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[])) AS u(g, k, s)
+WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = u.g AND a.alert_key = u.k AND a.starts_at = u.s AND a.muted_by IS NULL;
+
+-- LookSoon makes groups due for a look. One that was never decided waits for its first deadline.
+-- name: LookSoon :exec
+UPDATE notify_groups g SET look_at = coalesce(sqlc.narg(test_now)::timestamptz, clock_timestamp())
+WHERE g.org_id = sqlc.arg(org_id) AND g.group_hash = ANY(sqlc.arg(group_hashes)::bytea[]) AND g.decided
+  AND (g.look_at IS NULL OR g.look_at > coalesce(sqlc.narg(test_now)::timestamptz, clock_timestamp()));
+
 -- WakeSilenced makes the groups that a changed or ended silence mutes due for a look, and takes back the silences' wish. A silence
 -- that is being saved is left for the next time.
 -- name: WakeSilenced :one

@@ -248,6 +248,80 @@ func (t *OrgTx) ToldAfterMute(ctx context.Context, group [32]byte, rows []MutedC
 	return nil
 }
 
+// CopyRef names a copy: its group and its episode.
+type CopyRef struct {
+	Group [32]byte
+	Key   [24]byte
+	Start time.Time
+}
+
+// UntoldCopy is a copy that no message of its group has told; Due is when that group is decided or looked at next, Marked whether the
+// copy has a mark.
+type UntoldCopy struct {
+	CopyRef
+	Due    time.Time
+	Marked bool
+}
+
+// RunningMember is an episode and its identity as nflog names it, a JSON array of one member.
+type RunningMember struct {
+	Key    [24]byte
+	Start  time.Time
+	Member []byte
+}
+
+// UntoldCopies are the copies of ms outside group that run at w and that their groups haven't told.
+func (t *OrgTx) UntoldCopies(ctx context.Context, group [32]byte, ms []RunningMember, w time.Time) ([]UntoldCopy, error) {
+	if len(ms) == 0 {
+		return nil, nil
+	}
+	p := dbgen.UntoldCopiesParams{OrgID: pgUUID(t.org), GroupHash: group[:], W: stamp(w)}
+	for i := range ms {
+		p.AlertKeys, p.Starts, p.Members = append(p.AlertKeys, ms[i].Key[:]), append(p.Starts, stamp(ms[i].Start)), append(p.Members, string(ms[i].Member))
+	}
+	rows, err := t.q.UntoldCopies(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: untold copies: %w", err)
+	}
+	out := make([]UntoldCopy, len(rows))
+	for i, r := range rows {
+		copy(out[i].Group[:], r.GroupHash)
+		copy(out[i].Key[:], r.AlertKey)
+		out[i].Start, out[i].Due, out[i].Marked = r.StartsAt.Time.UTC(), r.Due.Time.UTC(), r.Marked
+	}
+	return out, nil
+}
+
+// MarkCopies marks the copies that have no mark yet.
+func (t *OrgTx) MarkCopies(ctx context.Context, mark string, cs []CopyRef) error {
+	if len(cs) == 0 {
+		return nil
+	}
+	p := dbgen.MarkCopiesParams{OrgID: pgUUID(t.org), Mark: mark}
+	for i := range cs {
+		p.GroupHashes, p.AlertKeys, p.Starts = append(p.GroupHashes, cs[i].Group[:]), append(p.AlertKeys, cs[i].Key[:]), append(p.Starts, stamp(cs[i].Start))
+	}
+	if err := t.q.MarkCopies(ctx, p); err != nil {
+		return fmt.Errorf("store: mark copies: %w", err)
+	}
+	return nil
+}
+
+// LookSoon makes the groups due for a look, but those that were never decided.
+func (t *OrgTx) LookSoon(ctx context.Context, groups [][32]byte, testNow *time.Time) error {
+	if len(groups) == 0 {
+		return nil
+	}
+	p := dbgen.LookSoonParams{OrgID: pgUUID(t.org), TestNow: nullStamp(testNow)}
+	for i := range groups {
+		p.GroupHashes = append(p.GroupHashes, groups[i][:])
+	}
+	if err := t.q.LookSoon(ctx, p); err != nil {
+		return fmt.Errorf("store: look soon: %w", err)
+	}
+	return nil
+}
+
 // WakeSilenced makes the groups that changed silences mute due for a look, and returns their number. testNow, in tests only, stands
 // for the database's clock here and below; else it is nil.
 func (t *OrgTx) WakeSilenced(ctx context.Context, testNow *time.Time) (int64, error) {

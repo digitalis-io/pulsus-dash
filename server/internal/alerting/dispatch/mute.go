@@ -24,6 +24,9 @@ import (
 // changed (a label, a folder, a board, the end of a pause) is seen by then.
 const maxLookWait = 5 * time.Minute
 
+// movedMark is the mark of a copy whose alert was held back before it came to this group, which has decided nothing about it yet.
+const movedMark = "moved"
+
 // lookTime is when a group with a mute until end, asked at now, is looked at next.
 func lookTime(end, now time.Time) time.Time {
 	at := end.Add(time.Second)
@@ -105,6 +108,9 @@ type quietness struct {
 	// other are the alerts that run at w, by alert, as far as they were asked for (find); routed: other groups can hold them.
 	other  map[[24]byte]*Episode
 	routed bool
+	// waits are the alerts whose end waits here, because they run in another group that hasn't told them yet: by alert, when that group
+	// is asked next, or nil when it has told them.
+	waits map[[24]byte]*time.Time
 }
 
 // quietAt takes the lock of the silences and reads those in effect now. rules are the heads of the group's rules.
@@ -120,7 +126,8 @@ func (d *Dispatcher) quietAt(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	if test := d.testNow(); test != nil {
 		t = *test
 	}
-	q := &quietness{w: w, in: in, t: t, rules: rules, memo: map[[33]byte]*mute{}, other: map[[24]byte]*Episode{}, routed: routed}
+	q := &quietness{w: w, in: in, t: t, rules: rules, memo: map[[33]byte]*mute{}, other: map[[24]byte]*Episode{}, routed: routed,
+		waits: map[[24]byte]*time.Time{}}
 	if q.active, err = d.activeSilences(ctx, tx, org, t); err != nil {
 		return nil, err
 	}
@@ -158,22 +165,30 @@ func (q *quietness) mute(e Episode) *mute {
 // suppressed is whether nobody may be told of the episode: a silence or an inhibition mutes it.
 func (q *quietness) suppressed(e Episode) bool { return q.mute(e) != nil || q.in.of(e) != nil }
 
-// find reads where the members run at w that don't run here, in the group (runningAt). The sources of the inhibitions, when there are any,
-// name them already.
-func (q *quietness) find(ctx context.Context, tx *store.OrgTx, here map[[24]byte]Episode, members []Member) error {
-	if !q.routed || q.in != nil {
+// find reads where the members run at w that don't run here, in the group (runningAt), as far as it matters: when silences are in effect, or
+// for one that was held back here (heldBack). The sources of the inhibitions, when there are any, name them already. Of those that were
+// held back and that nothing mutes any more it finds out whether they were told where they run (await).
+func (q *quietness) find(ctx context.Context, tx *store.OrgTx, group [32]byte, here map[[24]byte]Episode, members []Member, heldBack func(Member) bool,
+	testNow *time.Time) error {
+	if !q.routed {
 		return nil
 	}
 	var keys [][24]byte
+	held := map[[24]byte]bool{}
 	for _, m := range members {
-		_, asked := q.other[m.Key]
-		if _, runs := here[m.Key]; asked || runs {
+		rs, ok := q.rules[ruleOf(m.Key)]
+		if _, runs := here[m.Key]; runs || !ok || rs.DeletedAt != nil { // the alerts of a deleted rule are over
+			continue
+		}
+		back := heldBack(m)
+		if back && rs.Notify {
+			held[m.Key] = true
+		}
+		if _, asked := q.other[m.Key]; asked || q.in != nil || (len(q.active) == 0 && !back) {
 			continue
 		}
 		q.other[m.Key] = nil
-		if rs, ok := q.rules[ruleOf(m.Key)]; ok && rs.DeletedAt == nil { // the alerts of a deleted rule are over
-			keys = append(keys, m.Key)
-		}
+		keys = append(keys, m.Key)
 	}
 	vers, err := tx.SourcesOf(ctx, keys, q.w)
 	if err != nil {
@@ -186,8 +201,53 @@ func (q *quietness) find(ctx context.Context, tx *store.OrgTx, here map[[24]byte
 		}
 		q.other[v.Key] = &e
 	}
-	return nil
+	return q.await(ctx, tx, group, held, testNow)
 }
+
+// waitTold is how soon a group asks again whether an alert was told where it runs now.
+const waitTold = 5 * time.Second
+
+// await finds which of the alerts, that run in other groups and that nothing mutes any more, a group there hasn't told. Their end isn't
+// told here before (waits): else a contact point would hear that an alert is over which still runs, and nobody that it does. A copy
+// there without a mark gets one, and its group a look, so that this doesn't take until its regular deadline.
+func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, held map[[24]byte]bool, testNow *time.Time) error {
+	var ms []store.RunningMember
+	for k := range held {
+		if _, asked := q.waits[k]; asked {
+			continue
+		}
+		if run, ok := q.runs(k); ok && !q.suppressed(run) {
+			q.waits[k] = nil
+			ms = append(ms, store.RunningMember{Key: k, Start: run.Start, Member: sentJSON([]Episode{run}, nil)})
+		}
+	}
+	untold, err := tx.UntoldCopies(ctx, group, ms, q.w)
+	if err != nil {
+		return err
+	}
+	var marks []store.CopyRef
+	var groups [][32]byte
+	for _, c := range untold {
+		if !c.Marked {
+			marks, groups = append(marks, c.CopyRef), append(groups, c.Group)
+			c.Due = q.t
+		}
+		at := maxTime(c.Due.Add(time.Second), q.t.Add(waitTold))
+		if last := q.t.Add(maxLookWait); at.After(last) {
+			at = last
+		}
+		if was := q.waits[c.Key]; was == nil || at.Before(*was) {
+			q.waits[c.Key] = &at
+		}
+	}
+	if err := tx.MarkCopies(ctx, movedMark, marks); err != nil {
+		return err
+	}
+	return tx.LookSoon(ctx, groups, testNow)
+}
+
+// carries is whether a told alert that runs as e is kept as sent: nobody may be told of it, or its end waits here.
+func (q *quietness) carries(e Episode) bool { return q.suppressed(e) || q.waits[e.Key] != nil }
 
 // runs is the alert's episode running at w in another group, as far as it is known.
 func (q *quietness) runs(key [24]byte) (Episode, bool) {
@@ -269,7 +329,7 @@ func (f *flusher) mark(eps []Episode, win RoutedWindow, rules map[uuid.UUID]Rule
 			m = f.q.mute(run)
 		}
 		if m != nil {
-			if runs && e.MutedBy == "" {
+			if runs && (e.MutedBy == "" || e.MutedBy == movedMark) {
 				err := f.tx.InsertDeliveryDecision(f.ctx(), store.DeliveryAttempt{Status: "silenced", Reason: m.reason, ContactPointID: contactPoint,
 					GroupKey: gk[:], RouteID: f.routeID, RoutePath: routePath, Fencing: f.fence.Token, RuleID: ruleOf(e.Key), LabelsHash: e.Key[16:]})
 				if err != nil {
@@ -285,6 +345,15 @@ func (f *flusher) mark(eps []Episode, win RoutedWindow, rules map[uuid.UUID]Rule
 	return f.tx.SetMutedBy(f.ctx(), f.g.Hash, rows)
 }
 
+// heldBack is whether a silence held the told member back when the group was decided last: its copy has a mark, or it was moved to
+// another group while something was muted here.
+func (f *flusher) heldBack(m Member) bool {
+	if e, ok := f.marks[m.Bytes()]; ok {
+		return e.MutedBy != ""
+	}
+	return f.looked
+}
+
 // running is the alert's episode at w, of the group or of another one.
 func (f *flusher) running(key [24]byte) (Episode, bool) {
 	if e, ok := f.here[key]; ok {
@@ -295,8 +364,8 @@ func (f *flusher) running(key [24]byte) (Episode, bool) {
 
 // lookNext sets when the group is looked at next, after its decision. sent: the decision wrote a row, which told the Active alerts; their
 // marks go. So does that of a copy which ended and is carried no more. The look is due at the first end of the mutes that
-// hold an alert of the group back, or in 5 minutes when an alert is still marked and something else holds it: a pause, an
-// inhibition, a contact point without an integration.
+// hold an alert of the group back, or when a group that has yet to tell one is asked, or in 5 minutes when an alert is still marked and
+// something else holds it: a pause, an inhibition, a contact point without an integration.
 func (f *flusher) lookNext(eps []Episode, win RoutedWindow, rules map[uuid.UUID]RuleState, sent bool) error {
 	var told, over []store.MutedCopy
 	carried, active := memberSet(win.Carried), memberSet(win.Active)
@@ -324,6 +393,10 @@ func (f *flusher) lookNext(eps []Episode, win RoutedWindow, rules map[uuid.UUID]
 		if run, ok := f.running(e.Key); ok {
 			if m := f.q.mute(run); m != nil {
 				next.add(m, f.q.t)
+			} else if at := f.q.waits[e.Key]; at != nil {
+				next.due(*at)
+			} else if f.heldBack(e.Member) {
+				next.add(nil, f.q.t)
 			}
 		}
 	}

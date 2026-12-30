@@ -329,7 +329,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 		}
 	}
 	f := &flusher{c: ctx, d: d, tx: tx, org: org, g: &g, w: w, now: now, fence: fence, out: out, cut: c, gi: tm.GroupInterval,
-		routeID: h.routeID, rev: func(e Episode) int64 { return states[ruleOf(e.Key)].Revision },
+		looked: g.LookAt != nil, routeID: h.routeID, rev: func(e Episode) int64 { return states[ruleOf(e.Key)].Revision },
 		wait: func(future []Episode) time.Duration {
 			var fr []store.EpisodeRow
 			for _, e := range future {
@@ -382,12 +382,10 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	}
 	f.marksOf(eps)
 	window := func(last Last) (RoutedWindow, error) {
-		if len(f.q.active) > 0 { // else nothing is muted, wherever it runs
-			if err := f.q.find(ctx, tx, f.here, latestMembers(last)); err != nil {
-				return RoutedWindow{}, err
-			}
+		if err := f.q.find(ctx, tx, g.Hash, f.here, latestMembers(last), f.heldBack, d.testNow()); err != nil {
+			return RoutedWindow{}, err
 		}
-		return WindowRouted(eps, last, w, states, legacyRev, f.q.suppressed, f.q.runs), nil
+		return WindowRouted(eps, last, w, states, legacyRev, f.q.carries, f.q.runs), nil
 	}
 	prevInhibited := map[[33]byte]string{}
 	for _, r := range rows {

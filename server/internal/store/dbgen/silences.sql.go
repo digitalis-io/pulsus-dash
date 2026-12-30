@@ -195,6 +195,24 @@ func (q *Queries) LockSilencesShared(ctx context.Context, orgID pgtype.UUID) err
 	return err
 }
 
+const lookSoon = `-- name: LookSoon :exec
+UPDATE notify_groups g SET look_at = coalesce($1::timestamptz, clock_timestamp())
+WHERE g.org_id = $2 AND g.group_hash = ANY($3::bytea[]) AND g.decided
+  AND (g.look_at IS NULL OR g.look_at > coalesce($1::timestamptz, clock_timestamp()))
+`
+
+type LookSoonParams struct {
+	TestNow     pgtype.Timestamptz
+	OrgID       pgtype.UUID
+	GroupHashes [][]byte
+}
+
+// LookSoon makes groups due for a look. One that was never decided waits for its first deadline.
+func (q *Queries) LookSoon(ctx context.Context, arg LookSoonParams) error {
+	_, err := q.db.Exec(ctx, lookSoon, arg.TestNow, arg.OrgID, arg.GroupHashes)
+	return err
+}
+
 const lookState = `-- name: LookState :one
 SELECT EXISTS (SELECT 1 FROM silences s WHERE s.org_id = $1 AND s.wake_pending)::boolean AS wake,
   coalesce((SELECT extract(epoch FROM coalesce($2::timestamptz, clock_timestamp()) - min(g.look_at)) FROM notify_groups g
@@ -220,6 +238,32 @@ func (q *Queries) LookState(ctx context.Context, arg LookStateParams) (LookState
 	var i LookStateRow
 	err := row.Scan(&i.Wake, &i.Late)
 	return i, err
+}
+
+const markCopies = `-- name: MarkCopies :exec
+UPDATE notify_alerts a SET muted_by = $1::text
+FROM ROWS FROM (unnest($3::bytea[]), unnest($4::bytea[]), unnest($5::timestamptz[])) AS u(g, k, s)
+WHERE a.org_id = $2 AND a.group_hash = u.g AND a.alert_key = u.k AND a.starts_at = u.s AND a.muted_by IS NULL
+`
+
+type MarkCopiesParams struct {
+	Mark        string
+	OrgID       pgtype.UUID
+	GroupHashes [][]byte
+	AlertKeys   [][]byte
+	Starts      []pgtype.Timestamptz
+}
+
+// MarkCopies marks copies of several groups that have no mark yet.
+func (q *Queries) MarkCopies(ctx context.Context, arg MarkCopiesParams) error {
+	_, err := q.db.Exec(ctx, markCopies,
+		arg.Mark,
+		arg.OrgID,
+		arg.GroupHashes,
+		arg.AlertKeys,
+		arg.Starts,
+	)
+	return err
 }
 
 const putSilenceWindows = `-- name: PutSilenceWindows :exec
@@ -491,6 +535,70 @@ func (q *Queries) ToldAfterMute(ctx context.Context, arg ToldAfterMuteParams) er
 		arg.Starts,
 	)
 	return err
+}
+
+const untoldCopies = `-- name: UntoldCopies :many
+SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean AS marked,
+  least(g.next_flush_at, coalesce(g.look_at, g.next_flush_at))::timestamptz AS due
+FROM ROWS FROM (unnest($1::bytea[]), unnest($2::timestamptz[]), unnest($3::text[])) AS u(k, s, m)
+JOIN notify_alerts a ON a.org_id = $4 AND a.alert_key = u.k AND a.starts_at = u.s
+JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+WHERE a.group_hash <> $5::bytea AND (a.ends_at IS NULL OR a.ends_at > $6::timestamptz)
+  AND NOT EXISTS (SELECT 1 FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
+    WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
+      AND (n.firing @> u.m::jsonb OR n.carried @> u.m::jsonb))
+`
+
+type UntoldCopiesParams struct {
+	AlertKeys [][]byte
+	Starts    []pgtype.Timestamptz
+	Members   []string
+	OrgID     pgtype.UUID
+	GroupHash []byte
+	W         pgtype.Timestamptz
+}
+
+type UntoldCopiesRow struct {
+	GroupHash []byte
+	AlertKey  []byte
+	StartsAt  pgtype.Timestamptz
+	Marked    bool
+	Due       pgtype.Timestamptz
+}
+
+// UntoldCopies are the copies, in other groups, of the episodes that run at w, which no message of their group has told: due is when their
+// group is decided or looked at next. members name the episodes as nflog does.
+func (q *Queries) UntoldCopies(ctx context.Context, arg UntoldCopiesParams) ([]UntoldCopiesRow, error) {
+	rows, err := q.db.Query(ctx, untoldCopies,
+		arg.AlertKeys,
+		arg.Starts,
+		arg.Members,
+		arg.OrgID,
+		arg.GroupHash,
+		arg.W,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UntoldCopiesRow
+	for rows.Next() {
+		var i UntoldCopiesRow
+		if err := rows.Scan(
+			&i.GroupHash,
+			&i.AlertKey,
+			&i.StartsAt,
+			&i.Marked,
+			&i.Due,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateSilence = `-- name: UpdateSilence :one

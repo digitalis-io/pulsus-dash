@@ -502,7 +502,7 @@ func (t *OrgTx) OrgOpenEpisodesBetween(ctx context.Context, lo, hi []byte) ([]Ep
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
 		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
-		e.RouteIDs, e.Ref = routeIDs(r.RouteIds), r.Ref
+		e.RouteIDs, e.Ref, e.MutedBy = routeIDs(r.RouteIds), r.Ref, r.MutedBy
 		out = append(out, e)
 	}
 	return out, nil

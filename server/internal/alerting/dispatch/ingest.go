@@ -216,7 +216,7 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 // version for its routing labels (alertLabels of its rule's head), one copy per group with all the
 // routes placing it there; a new group gets next_flush_at = max(visible + the shortest wait of
 // its routes, enabled_at) and decided = false, an undecided group is lowered to that, a decided
-// one keeps its deadline. At an incident node the group is the episode's incident's (#694 §4.4).
+// one keeps its deadline. A copy takes over the mark of a silenced alert (movedCopies). At an incident node the group is the episode's incident's (#694 §4.4).
 func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.OrgID, routed int64, evs []Event, enabled, now time.Time,
 	token int64, gt incidentGate) error {
 	if len(evs) == 0 {
@@ -240,7 +240,9 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 		return err
 	}
 	placed := map[[24]byte][]Placed{}
+	marks := map[store.CopyRef]string{} // of the stored copies
 	for _, r := range rows {
+		marks[store.CopyRef{Group: r.GroupHash, Key: r.Key, Start: r.Start.UTC()}] = r.MutedBy
 		list := placed[r.Key]
 		if n := len(list); n > 0 && list[n-1].Start.Equal(r.Start) {
 			list[n-1].Copies = append(list[n-1].Copies, Copy{Group: r.GroupHash, Ref: r.Ref, RouteIDs: r.RouteIDs})
@@ -300,7 +302,9 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 		return err
 	}
 	var out []store.EpisodeRow
+	var looks [][32]byte
 	for k, list := range placed {
+		moved := movedCopies(list, marks)
 		for _, p := range list {
 			for _, c := range p.Copies {
 				r, err := episodeRow(c.Group, ruleOf(k), p.Episode)
@@ -308,6 +312,10 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 					return err
 				}
 				r.RouteIDs = c.RouteIDs
+				if moved[store.CopyRef{Group: c.Group, Key: k, Start: p.Start}] {
+					r.MutedBy = movedMark
+					looks = append(looks, c.Group)
+				}
 				out = append(out, r)
 			}
 		}
@@ -323,7 +331,36 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 			return err
 		}
 	}
-	return nil
+	return tx.LookSoon(ctx, looks, d.testNow())
+}
+
+// movedCopies are the new copies of an alert, whose episodes are list, that take over a mark: the alert changed its state, a silence had
+// held it back until then, and it comes to a group that doesn't have its last episode. That group is asked at once whether it may tell
+// the alert, and not only at its regular deadline. marks are those of the stored copies. In a group that has the last episode
+// the new one inherits when the group is decided (inherit).
+func movedCopies(list []Placed, marks map[store.CopyRef]string) map[store.CopyRef]bool {
+	out := map[store.CopyRef]bool{}
+	held := false // the last episode was held back somewhere
+	for i, p := range list {
+		stored, marked := false, false
+		for _, c := range p.Copies {
+			mark, ok := marks[store.CopyRef{Group: c.Group, Key: p.Key, Start: p.Start}]
+			stored, marked = stored || ok, marked || mark != ""
+		}
+		if stored {
+			held = marked
+			continue
+		}
+		if held = held && list[i-1].End != nil && list[i-1].End.Equal(p.Start); !held {
+			continue
+		}
+		for _, c := range p.Copies {
+			if !slices.ContainsFunc(list[i-1].Copies, func(x Copy) bool { return x.Group == c.Group }) {
+				out[store.CopyRef{Group: c.Group, Key: p.Key, Start: p.Start}] = true
+			}
+		}
+	}
+	return out
 }
 
 func episodeFromRow(r store.EpisodeRow) (Episode, error) {

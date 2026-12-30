@@ -50,10 +50,11 @@ ORDER BY alert_key, starts_at FOR UPDATE;
 
 -- UpsertEpisodes writes new episodes and the changed columns of existing ones; origin is the
 -- opening event's and never changes.
--- route_ids are the copy's routes joined by "," ("" for a legacy copy, NULL).
+-- route_ids are the copy's routes joined by "," ("" for a legacy copy, NULL). muted_bys is the mark that a new copy
+-- takes over from the alert's copies in other groups (ADR-0098); an existing one keeps its own.
 -- name: UpsertEpisodes :exec
-INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, ends_at, event_id, origin, route_ids)
-SELECT sqlc.arg(org_id)::uuid, u.g, u.k, u.s, u.st, u.r, u.l::jsonb, u.e, u.ev, u.o, string_to_array(nullif(u.ri, ''), ',')
+INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, ends_at, event_id, origin, route_ids, muted_by)
+SELECT sqlc.arg(org_id)::uuid, u.g, u.k, u.s, u.st, u.r, u.l::jsonb, u.e, u.ev, u.o, string_to_array(nullif(u.ri, ''), ','), nullif(u.mb, '')
 FROM ROWS FROM (
     unnest(sqlc.arg(group_hashes)::bytea[]),
     unnest(sqlc.arg(alert_keys)::bytea[]),
@@ -64,7 +65,8 @@ FROM ROWS FROM (
     unnest(sqlc.arg(ends)::timestamptz[]),
     unnest(sqlc.arg(event_ids)::bigint[]),
     unnest(sqlc.arg(origins)::timestamptz[]),
-    unnest(sqlc.arg(route_ids)::text[])) AS u(g, k, s, st, r, l, e, ev, o, ri)
+    unnest(sqlc.arg(route_ids)::text[]),
+    unnest(sqlc.arg(muted_bys)::text[])) AS u(g, k, s, st, r, l, e, ev, o, ri, mb)
 ON CONFLICT (org_id, group_hash, alert_key, starts_at) DO UPDATE SET state = EXCLUDED.state, labels = EXCLUDED.labels,
   ends_at = EXCLUDED.ends_at, event_id = EXCLUDED.event_id, route_ids = EXCLUDED.route_ids;
 
@@ -299,7 +301,8 @@ SELECT EXISTS (SELECT 1 FROM notify_groups WHERE org_id = sqlc.arg(org_id) AND n
 -- (NULL on a legacy group: @default); copies of deleted groups are not read.
 -- name: EpisodesByAlertKeys :many
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
-  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref,
+  coalesce(a.muted_by, '')::text AS muted_by
 FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
 WHERE a.org_id = sqlc.arg(org_id) AND a.alert_key = ANY(sqlc.arg(alert_keys)::bytea[])
 ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a;
@@ -307,7 +310,8 @@ ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a;
 -- OrgOpenEpisodes locks every open copy of the organisation, in alert-key order.
 -- name: OrgOpenEpisodes :many
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
-  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref,
+  coalesce(a.muted_by, '')::text AS muted_by
 FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
 WHERE a.org_id = $1 AND a.ends_at IS NULL
 ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a;

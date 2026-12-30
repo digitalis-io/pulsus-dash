@@ -398,7 +398,8 @@ func (q *Queries) OpenSourceVersions(ctx context.Context, arg OpenSourceVersions
 
 const orgOpenEpisodesBetween = `-- name: OrgOpenEpisodesBetween :many
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
-  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref,
+  coalesce(a.muted_by, '')::text AS muted_by
 FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
 WHERE a.org_id = $1 AND a.ends_at IS NULL AND a.alert_key > $2::bytea AND a.alert_key <= $3::bytea
 ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a
@@ -422,6 +423,7 @@ type OrgOpenEpisodesBetweenRow struct {
 	Origin    pgtype.Timestamptz
 	RouteIds  string
 	Ref       string
+	MutedBy   string
 }
 
 // OrgOpenEpisodesBetween locks the open copies of the alert keys in (lo, hi], in alert-key order.
@@ -446,6 +448,7 @@ func (q *Queries) OrgOpenEpisodesBetween(ctx context.Context, arg OrgOpenEpisode
 			&i.Origin,
 			&i.RouteIds,
 			&i.Ref,
+			&i.MutedBy,
 		); err != nil {
 			return nil, err
 		}
