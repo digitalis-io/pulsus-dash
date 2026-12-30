@@ -327,6 +327,32 @@ func TestSilencedRunStart(t *testing.T) {
 	})
 }
 
+// TestLookAfterChange: an alert that changes its state in its group in a silence that covers both, while a longer one covers the old state only, is told
+// at the end of the first: whether the change comes after the group's deadline or is known when that is decided.
+func TestLookAfterChange(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(map[bool]string{false: "after the deadline", true: "before it is decided"}[late], func(t *testing.T) {
+			bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
+				x := newSilEnv(t, c, silOptions{interim: interim, timing: longTiming})
+				x.told(t)
+				x.silence(t, "firing", `{"conditions":[{"label":"pulsus_state","op":"is","values":["firing"]}]}`, 10, 40*hour)
+				x.silence(t, "all", `{"everything":true}`, 10, moveFirst+100)
+				if !late {
+					x.pass(t, moveFirst)
+				}
+				x.podIs(t, 1, "n1", "nodata", moveFirst+60)
+				x.pass(t, moveFirst+60, moveFirst+62)
+				x.heard(t, "in the silence", "trigger", first1)
+				x.pass(t, moveFirst+102, moveFirst+103)
+				x.heard(t, "after it", "trigger,trigger", first1, "new_alerts[shop-1:nodata|shop-1:firing]")
+				if got := x.regular(t); got != fmt.Sprint(24*hour+1) {
+					t.Errorf("the regular deadline is %s, want %d", got, 24*hour+1)
+				}
+			})
+		})
+	}
+}
+
 // TestLookRecovers: looks at many groups fail for a while; once they work again all are told in as many passes as if they never had failed.
 func TestLookRecovers(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {

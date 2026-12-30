@@ -365,9 +365,13 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 			continue
 		}
 		if was := m.was[lh]; was != state {
-			// A state that no silence covers is a new alert: it may wait for the deadline of its group.
-			if m.was[lh] = state; !m.silencedNow(lh, state) {
+			// A state that no silence covers is a new alert: it may wait for the deadline of its group. One that has a group of its own
+			// is owed there if a deadline found the alert silenced before, else once one there does.
+			m.was[lh] = state
+			if m.kind.byState || !m.silencedNow(lh, state) {
 				delete(m.quietSince, lh)
+			}
+			if !m.silencedNow(lh, state) {
 				delete(m.owed, lh)
 				delete(m.free, lh)
 			}
