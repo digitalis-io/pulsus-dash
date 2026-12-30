@@ -7,6 +7,7 @@ import type { FacetValues, LabelHead } from '../../../api/promBrowse';
 import type { Refusal } from '../../../editor/lang/promql/edit';
 import type { Matcher } from '../../../editor/lang/promql/read';
 import { filtersOf, matchersOf } from '../../../explore/prom/asked';
+import { carried } from '../../../explore/prom/carry';
 import { GROUP_VALUES, type LabelNumbers } from '../../../explore/prom/lists';
 import { marked } from '../../../explore/prom/names';
 import { conditionWords } from '../../../explore/prom/words';
@@ -18,7 +19,7 @@ import styles from '../browse/browse.module.css';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, Tick, TrayRow, Waiting, type RowState } from '../browse/TrayRow';
-import { atOf, type Browsing } from './browsing';
+import { atOf, hasMetric, type Browsing } from './browsing';
 import { Note, Retry } from './MetricsTray';
 
 interface Value {
@@ -232,10 +233,30 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   ]);
 
   const tick = (v: Value, not: boolean) => {
-    b.press({ do: 'value', label: v.label, value: v.value, not, ...atOf(b.at) });
+    const asked = filters.get(v.label);
+    const edit = { do: 'value', label: v.label, value: v.value, not, ...atOf(b.at) } as const;
+    b.toggle(
+      {
+        key: `value ${JSON.stringify([b.at, v.label, v.value, not])}`,
+        isOn: (not ? asked?.not : asked?.is)?.includes(v.value) === true,
+        on: carried([{ ...edit, on: true }]),
+        off: carried([{ ...edit, on: false }]),
+      },
+      edit,
+    );
   };
+  const conditions = label === null ? undefined : filters.get(label);
+  const isOn = (not: boolean) =>
+    conditions?.other.some((m) => isThere(m) && m.op.startsWith('!') === not) === true;
   const there = (how: 'has' | 'hasNot') => {
-    if (label !== null) b.press({ do: 'pattern', label, how, text: '', not: false, ...atOf(b.at) });
+    if (label === null) return;
+    const edit = { do: 'pattern', label, how, text: '', not: false, ...atOf(b.at) } as const;
+    b.toggle({
+      key: `there ${JSON.stringify([b.at, label, how])}`,
+      isOn: isOn(how === 'has'),
+      on: carried([{ ...edit, on: true }]),
+      off: carried([{ ...edit, on: false }]),
+    });
   };
   const drop = ({ label: of, op, value }: Matcher) => {
     if (value !== null) b.press({ do: 'condition', label: of, op, value, ...atOf(b.at) });
@@ -371,9 +392,6 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     }
   };
 
-  const conditions = label === null ? undefined : filters.get(label);
-  const isOn = (not: boolean) =>
-    conditions?.other.some((m) => isThere(m) && m.op.startsWith('!') === not) === true;
   const foreign = label !== null && !p.has;
   const metric = b.named[0] ?? '';
   const isSearch = words !== '' && !(isMetric && label !== null);
@@ -397,7 +415,11 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         type="button"
         className={cx(styles['link'])}
         onClick={() => {
-          b.press({ do: 'noMetric' }, { do: 'pattern', label, how: 'has', text: '', not: false });
+          b.pressMade((r) =>
+            hasMetric(r, b.metrics.listed(metric)?.name ?? metric, b.metrics)
+              ? [{ do: 'noMetric' }, { do: 'pattern', label, how: 'has', text: '', not: false }]
+              : null,
+          );
         }}
       >
         {tq('values.with')}

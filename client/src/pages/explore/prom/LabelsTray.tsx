@@ -4,7 +4,9 @@
  */
 import { useMemo, useState, type JSX } from 'react';
 import type { LabelHead } from '../../../api/promBrowse';
-import { groupsOf, filtersOf } from '../../../explore/prom/asked';
+import type { PromEdit } from '../../../editor/lang/promql/edit';
+import { chosen, groupsOf, filtersOf } from '../../../explore/prom/asked';
+import { carried } from '../../../explore/prom/carry';
 import type { LabelNumbers } from '../../../explore/prom/lists';
 import { findNames, marked } from '../../../explore/prom/names';
 import { askedWords } from '../../../explore/prom/words';
@@ -82,15 +84,25 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
   }, [filters, groups, labels, others, words, open, h]);
 
   const group = (label: string) => {
-    b.press({ do: 'group', label, on: !groups.includes(label), ...atOf(b.at) });
+    const edit = (on: boolean) => carried([{ do: 'group', label, on, ...atOf(b.at) }]);
+    b.toggle({
+      key: `group ${String(b.at)} ${label}`,
+      isOn: groups.includes(label),
+      on: edit(true),
+      off: edit(false),
+    });
   };
   const remove = (label: string) => {
-    b.press(
-      ...(groups.includes(label)
-        ? [{ do: 'group' as const, label, on: false, ...atOf(b.at) }]
-        : []),
-      ...(filters.has(label) ? [{ do: 'clearLabel' as const, label, ...atOf(b.at) }] : []),
-    );
+    // Whatever of it is still there when its turn comes.
+    b.pressMade((r, to) => {
+      const at = b.at === null ? null : to.side(b.at);
+      if (b.at !== null && at === null) return null;
+      const edits: PromEdit[] = [];
+      if (groupsOf(r.root).includes(label))
+        edits.push({ do: 'group', label, on: false, ...atOf(at) });
+      if (filtersOf(chosen(r, at)).has(label)) edits.push({ do: 'clearLabel', label, ...atOf(at) });
+      return edits.length === 0 ? null : edits;
+    });
   };
 
   const row = (x: Item, tab: Tab): JSX.Element => {

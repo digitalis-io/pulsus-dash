@@ -157,7 +157,8 @@ and its highest. Its whole name shows on pointing at it.
 - The highest value now is on top. **Now**, **Average**, **Highest** and the number of series sort the table;
   the same header again reverses the order.
 - Numbers have the unit that the source gives for the metric, or the one its name ends in: `_bytes`, `_seconds` or
-  `_ratio`. After a rate they are for each second (`MiB/s`; `s/s` is seconds of work in each second, so 2 s/s keep two
+  `_ratio`. A moment, such as `process_start_time_seconds`, is a plain number; `time() -` shows how long ago
+  it was. After a rate they are for each second (`MiB/s`; `s/s` is seconds of work in each second, so 2 s/s keep two
   processors busy). The chart and its tooltip show the same.
 - Choosing a series shows it alone in the chart; the others are dimmed in the table. Choosing it
   again shows all. The choice stays across time changes and refreshes while the result still has

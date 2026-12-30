@@ -25,16 +25,27 @@ const NAMED: Readonly<Record<string, UnitId>> = {
   percent: 'percent',
 };
 const BASE = /_(bytes|seconds|ratio)$/;
+/** When something was, in seconds since 1970: no length of time. */
+const MOMENT = /_time(?:stamp)?_seconds$/;
 
-/** What a piece gives: `count` is a number of things, null a value that nobody knows the unit of. */
+/** What a piece gives: `count` is a number of things, `moment` a point in time, null a value that nobody knows the unit of. */
 interface Measure {
-  readonly of: Unit | 'count' | null;
+  readonly of: Unit | 'count' | 'moment' | null;
   /** Of each second, or of some other share of a time. */
   readonly isRate: boolean;
 }
 const NONE: Unit = { kind: 'none' };
 const UNKNOWN: Measure = { of: null, isRate: false };
 const COUNT: Measure = { of: 'count', isRate: false };
+const MOMENTS: Measure = { of: 'moment', isRate: false };
+const SECONDS: Measure = { of: unitOf({ id: 'seconds' }), isRate: false };
+/** What spreads or adds up points in time. */
+const BETWEEN = /^(?:increase|delta|idelta|stddev|stddev_over_time|mad_over_time)$/;
+const ADDS = /^(?:sum|sum_over_time)$/;
+
+/** What a function that keeps the unit makes of it. */
+const kept = (fn: string, m: Measure): Measure =>
+  m.of !== 'moment' ? m : BETWEEN.test(fn) ? SECONDS : ADDS.test(fn) ? UNKNOWN : m;
 
 const KEEP_RANGE =
   /^(?:increase|delta|idelta|predict_linear|(?:avg|min|max|sum|last|first|stddev|quantile|mad)_over_time)$/;
@@ -52,6 +63,7 @@ class Units {
 
   #selector(s: Selector, isQuantile: boolean): Measure {
     if (s.metric === null) return UNKNOWN;
+    if (MOMENT.test(s.metric)) return MOMENTS;
     const [part = ''] = /_(?:bucket|count)$/.exec(s.metric) ?? [];
     // A bucket holds how many there were; only their percentile is in the unit of the histogram.
     if (part === '_count' || (part !== '' && !isQuantile)) return COUNT;
@@ -69,14 +81,15 @@ class Units {
         return this.#selector(n, isQuantile);
       case 'range': {
         const inner = this.of(n.of, isQuantile);
-        if (/^(?:rate|irate|deriv)$/.test(n.fn)) return { ...inner, isRate: true };
-        return KEEP_RANGE.test(n.fn) ? inner : UNKNOWN;
+        if (/^(?:rate|irate|deriv)$/.test(n.fn))
+          return inner.of === 'moment' ? UNKNOWN : { ...inner, isRate: true };
+        return KEEP_RANGE.test(n.fn) ? kept(n.fn, inner) : UNKNOWN;
       }
       case 'aggregate':
         if (n.fn === 'count') return COUNT;
-        return KEEP_AGGREGATE.test(n.fn) ? this.of(n.of, isQuantile) : UNKNOWN;
+        return KEEP_AGGREGATE.test(n.fn) ? kept(n.fn, this.of(n.of, isQuantile)) : UNKNOWN;
       case 'call': {
-        if (n.fn === 'time') return { of: unitOf({ id: 'seconds' }), isRate: false };
+        if (n.fn === 'time') return MOMENTS;
         const inner = n.args.find((a) => !isNumber(a));
         if (inner === undefined || !KEEP_CALL.test(n.fn)) return UNKNOWN;
         if (n.fn !== 'histogram_quantile') return this.of(inner, isQuantile);
@@ -100,6 +113,15 @@ class Units {
     const left = isNumber(n.left) && !(n.left.kind === 'call') ? null : this.of(n.left);
     const right = isNumber(n.right) ? null : this.of(n.right);
     if (left === null || right === null) return isScale ? UNKNOWN : (left ?? right ?? UNKNOWN);
+    if (left.of === 'moment' && n.fn === '-') {
+      // How long ago, or how long between. Whatever is taken from now is a moment too, if it is in seconds.
+      const isNow = n.left.kind === 'call';
+      return right.of === 'moment' || (isNow && same(right.of, SECONDS.of))
+        ? SECONDS
+        : same(right.of, SECONDS.of)
+          ? left
+          : UNKNOWN;
+    }
     if (n.fn === '+' || n.fn === '-')
       return same(left.of, right.of) && left.isRate === right.isRate ? left : UNKNOWN;
     if (!isScale) return left;
@@ -134,7 +156,7 @@ const eachSecond = (u: Unit): Unit =>
 export function valueUnit(r: PromReading, said: (metric: string) => string): Unit | null {
   if (r.root === null) return null;
   const { of, isRate } = new Units(said).of(r.root);
-  const unit = of === 'count' ? null : of;
+  const unit = of === 'count' || of === 'moment' ? null : of;
   return isRate ? eachSecond(unit ?? NONE) : unit;
 }
 
@@ -152,5 +174,5 @@ export function drawnUnits(
   const value = rateApplied ? eachSecond(own) : own;
   if (kind !== 'heatmap') return { value, count: rateApplied ? eachSecond(NONE) : NONE };
   const bounds = r.root === null ? null : new Units(said).of(r.root, true).of;
-  return { value: bounds === null || bounds === 'count' ? NONE : bounds, count: value };
+  return { value: bounds === null || typeof bounds === 'string' ? NONE : bounds, count: value };
 }

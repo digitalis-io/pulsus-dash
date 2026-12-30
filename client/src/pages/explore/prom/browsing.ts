@@ -7,9 +7,11 @@ import {
 } from '../../../editor/lang/promql/edit';
 import type { PromReading, Selector } from '../../../editor/lang/promql/read';
 import type { Need } from '../../../explore/prom/asked';
+import type { Make } from '../../../explore/prom/carry';
 import { factsFor, type FactNeed } from '../../../explore/prom/facts';
 import type { Metrics } from '../../../explore/prom/metrics';
 import type { PromScope } from '../../../explore/prom/reads';
+import type { Toggle } from '../../../explore/prom/usePress';
 
 export interface Browsing {
   readonly scope: PromScope;
@@ -31,7 +33,11 @@ export interface Browsing {
   readonly named: readonly string[];
   /** The words of the search over all lists. */
   readonly all: string;
+  /** About the text as it is seen (`reading`), also when it is made only after others. */
   readonly press: (...edits: readonly PromEdit[]) => void;
+  /** Edits that are worked out when their turn comes. */
+  readonly pressMade: (make: Make) => void;
+  readonly toggle: (t: Toggle, about?: PromEdit) => void;
   /**
    * What a press on a query with several sides would do, by what has been read; null when that isn't enough, or the query
    * has one side, where nothing needs to be said before.
@@ -39,11 +45,20 @@ export interface Browsing {
   readonly dry: (key: string, ...edits: readonly PromEdit[]) => PromEdited | null;
 }
 
+/** Whether a text has a metric, by the name that it is listed under. */
+export const hasMetric = (r: PromReading, name: string, metrics: Metrics): boolean =>
+  r.selectors.some(
+    (s) => s.metric !== null && (metrics.listed(s.metric)?.name ?? s.metric) === name,
+  );
+
 /** A query with more selectors than this says why a press can't be done only after it. */
 const MOST_TRIED = 6;
 
 /** `Browsing.dry` of one text: each press is tried once. */
-export function dryRun(b: Omit<Browsing, 'dry' | 'press'>, rate: boolean): Browsing['dry'] {
+export function dryRun(
+  b: Omit<Browsing, 'dry' | 'press' | 'pressMade' | 'toggle'>,
+  rate: boolean,
+): Browsing['dry'] {
   const tried = new Map<string, PromEdited | null>();
   return (key, ...edits) => {
     const n = b.reading.selectors.length;

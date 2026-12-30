@@ -24,6 +24,10 @@ the page reads that and tries again. A metric chosen first waits for nothing, si
 **Presses that wait are one `Line`**, with the text and the scope that they are about, what they have to say, and the number of steps that Undo takes back.
 
 - They are made in their order, each on the text that the one before left. Only another metric takes the place of a metric that waits last.
+- **A press means what was pressed**, whatever the presses before it do. A step and a side are found again in the text by then, by where they stand (`explore/prom/carry.ts`), and a press on or off
+  (`toggle`) knows which it was: a second one takes back the first, and what went meanwhile isn't put on. When the thing is gone, the page says so. A new button must not work out later what it was
+  about: give `press` the edits of the text that is seen, or `pressMade` a function that looks.
+- An error that nobody expected ends that press alone. It is said, and is on the console.
 - **The line ends whole** when anything else changes the text (typing, *Clear*, Undo, Redo, *Run*, the browser's Back) or the scope (tenant, range, label filters): nothing of
   it is written, and what was said goes. `usePress` listens to the draft for that, so a new way to change the text needs no call of its own.
 - Undo while a press waits takes back that press alone. Undo beside what was said takes back all that is said.
@@ -38,7 +42,8 @@ instead; *Run* runs it. A selector of everything (`{}`) is never sent.
 
 **The unit of the numbers** (`explore/prom/valueUnit.ts`) is that of the metric: what the source says, else the base unit that its name ends in (`_bytes`, `_seconds`, `_ratio`,
 also before `_total`, `_sum` and `_bucket`). It is followed through the functions that keep it, and is for each second after a rate: `MiB/s`, and `s/s` for seconds of work, which are no length
-of time. What isn't sure has no unit, such as anything multiplied by a number. Chart, tooltip, table and Inspector have the same one. A board knows only the unit it stores (T22-015).
+of time. What isn't sure has no unit, such as anything multiplied by a number. A name in `_time_seconds` or `_timestamp_seconds`
+is a moment, not a length of time: it has no unit, but what lies between two moments (`time() - x`) is in seconds. Chart, tooltip, table and Inspector have the same one. A board knows only the unit it stores (T22-015).
 
 **The table** begins with the highest value now; its heads sort it.
 

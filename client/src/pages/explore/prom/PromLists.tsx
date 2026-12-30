@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { isApiError } from '../../../api/types';
 import type { Facets, FacetValues, LabelHead } from '../../../api/promBrowse';
-import type { MetricKind } from '../../../editor/lang/promql/edit';
+import type { MetricKind, PromEdit } from '../../../editor/lang/promql/edit';
 import type { FnId } from '../../../editor/lang/promql/functions';
 import {
   chosen,
@@ -18,6 +18,7 @@ import {
   needOf,
   reading as readOnce,
 } from '../../../explore/prom/asked';
+import { carried } from '../../../explore/prom/carry';
 import { pairingNeed } from '../../../explore/prom/facts';
 import { GROUP_VALUES, labelsOfMetric, type LabelNumbers } from '../../../explore/prom/lists';
 import type { Metric } from '../../../explore/prom/metrics';
@@ -110,7 +111,7 @@ const FOR_ALL: ReadonlySet<FnId> = new Set(['rate', 'irate', 'increase', 'resets
 
 export function PromLists(p: PromListsProps): JSX.Element {
   const { scope, query, all, rate, onFit, onAll } = p;
-  const { press, autoOf } = p.press;
+  const { press, toggle, autoOf } = p.press;
   const visible = useVisible();
   const start = useQuery({ ...startMetrics(scope), enabled: visible });
   const allLabels = useQuery({ ...startLabels(scope), enabled: visible });
@@ -319,19 +320,30 @@ export function PromLists(p: PromListsProps): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by what a press depends on
     [reading, asked, auto, scope, metrics, rate, stamp, groupStamp, pairing.dataUpdatedAt],
   );
+  /** What the lists do of themselves at a press. */
+  const settle = (e?: PromEdit) => {
+    // What was pressed is in hand from there.
+    if (e?.do === 'value') {
+      setPicked(e.label);
+      // It was found among all labels; its own are looked at now.
+      if (e.label !== hand) setOwn((o) => ({ ...o, value: '' }));
+    }
+    if (e?.do === 'metric') setOwn((o) => ({ ...o, metric: '' }));
+    if (all !== '') onAll('');
+  };
   const b: Browsing = {
     ...base,
     press: (...edits) => {
-      const [e] = edits;
-      // What was pressed is in hand from there.
-      if (e?.do === 'value') {
-        setPicked(e.label);
-        // It was found among all labels; its own are looked at now.
-        if (e.label !== hand) setOwn((o) => ({ ...o, value: '' }));
-      }
-      if (e?.do === 'metric' || e?.do === 'noMetric') setOwn((o) => ({ ...o, metric: '' }));
-      if (all !== '') onAll('');
-      press(edits);
+      settle(edits[0]);
+      press(edits, reading.text);
+    },
+    pressMade: (make) => {
+      settle();
+      press(make, reading.text);
+    },
+    toggle: (t, about) => {
+      settle(about);
+      toggle(t, reading.text);
     },
     dry,
   };
@@ -390,15 +402,20 @@ export function PromLists(p: PromListsProps): JSX.Element {
       p.onServerRate();
       return;
     }
-    if (mine.length > 0) {
-      const gone = FOR_ALL.has(id) ? mine.toReversed() : mine.slice(-1);
-      b.press(...gone.map((step) => ({ do: 'drop' as const, step })));
-    } else
-      b.press({
-        do: 'add',
-        fn: id,
-        ...(COMPARES.has(id) ? { arg: { numbers: [limitOf(p.last)] } } : {}),
-      });
+    const dropped = (steps: readonly number[]) =>
+      (FOR_ALL.has(id) ? steps : steps.slice(-1)).map((step) => ({ do: 'drop' as const, step }));
+    const arg = COMPARES.has(id) ? { arg: { numbers: [limitOf(p.last)] } } : {};
+    b.toggle({
+      key: `function ${id}`,
+      isOn: mine.length > 0,
+      on: () => [{ do: 'add', fn: id, ...arg }],
+      off: carried(dropped(mine)),
+      offAgain: (r, to) =>
+        carried(dropped(r.steps.filter((s) => functionAt(s) === id).map((s) => s.index)))(r, {
+          ...to,
+          step: (n) => n,
+        }),
+    });
   };
 
   const [tab, setTab] = useState('metric');

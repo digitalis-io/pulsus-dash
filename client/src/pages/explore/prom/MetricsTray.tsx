@@ -17,7 +17,7 @@ import styles from '../browse/browse.module.css';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, TrayRow, Waiting } from '../browse/TrayRow';
-import { atOf, type Browsing } from './browsing';
+import { atOf, hasMetric, type Browsing } from './browsing';
 import { TypeIcon } from './TypeIcon';
 
 /** The metrics that fit, for the list and for the tiles below. */
@@ -136,8 +136,9 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
   const choose = (m: Metric) => {
     b.press({ do: 'metric', name: m.name, ...atOf(b.at) });
   };
-  const remove = () => {
-    b.press({ do: 'noMetric' });
+  const remove = (m: Metric) => {
+    b.pressMade((r) => (hasMetric(r, m.name, b.metrics) ? [{ do: 'noMetric' }] : null));
+    if (own !== '') onOwn('');
   };
   const total = b.metrics.list.length;
   const why = (m: Metric): string => {
@@ -207,7 +208,9 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
                   icon="x"
                   tab={tab}
                   aria-label={tq('metrics.remove', { name: m.name })}
-                  onClick={remove}
+                  onClick={() => {
+                    remove(m);
+                  }}
                 />
               ) : undefined
             }
@@ -295,7 +298,7 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
         empty={empty}
         onKey={(x, key) => {
           if (x.what === 'metric' && x.as === 'chosen' && (key === ' ' || key === 'Delete'))
-            remove();
+            remove(x.m);
           else if (x.what === 'metric' && x.as !== 'chosen' && key === ' ') choose(x.m);
           else return false;
           return true;

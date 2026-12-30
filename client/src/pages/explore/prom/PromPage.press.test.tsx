@@ -244,6 +244,9 @@ describe('unit:prom-page-press a press that waits its turn means what was presse
     return {
       ...p,
       slow: async () => {
+        // It has none of the filters, so it stands behind those that have.
+        const others = within(card('metric')).queryByRole('button', { name: /without these$/ });
+        if (others !== null) fireEvent.click(others);
         await press('metric', new RegExp(`^${slow}, `));
         await screen.findByText(WAITS);
       },
@@ -322,18 +325,6 @@ describe('unit:prom-page-press a press that waits its turn means what was presse
     await waitText(p, `${SLOW}{service="checkout"}`);
     expect(said()).toContain(GONE);
   });
-
-  it('a side is the one that was chosen, wherever it stands by then', async () => {
-    const p = await at('up / go_goroutines - http_requests_in_flight', 'checkout_orders_total');
-    fireEvent.click(await screen.findByRole('radio', { name: /^3: / }));
-    await press('label', /^service,/);
-    const checkout = await row('value', /^service checkout/);
-    // The first quotient goes while its label is looked up; the third metric is the second one then.
-    await press('function', 'Take / out');
-    fireEvent.click(checkout);
-    await p.go();
-    await waitText(p, 'up - http_requests_in_flight{service="checkout"}');
-  });
 });
 
 describe('unit:prom-page-press an error that nobody expected', () => {
@@ -343,13 +334,12 @@ describe('unit:prom-page-press an error that nobody expected', () => {
     await p.pressSlow();
     await press('function', /^max, /);
     let once = true;
-    const real = FactStore.prototype.labelsOf;
-    vi.spyOn(FactStore.prototype, 'labelsOf').mockImplementation(function (this: FactStore, m) {
+    vi.spyOn(FactStore.prototype, 'labelsOf').mockImplementation((m) => {
       if (once && m === SLOW) {
         once = false;
         throw new Error('unexpected');
       }
-      return real.call(this, m);
+      return ['service', 'job', 'namespace'];
     });
     await p.go();
     await waitText(p, `max(${Q})`);

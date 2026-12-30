@@ -1,5 +1,6 @@
 /** The words of the PromQL page: its four lists, what a press did and why one can't be done. Its own catalogue (`tq`). */
-import type { MetricKind, Refusal, SaidKey } from '../editor/lang/promql/edit';
+import type { MetricKind, SaidKey } from '../editor/lang/promql/edit';
+import type { PressRefusal } from '../explore/prom/usePress';
 import { fill } from './t';
 
 const types: Readonly<Record<MetricKind, readonly [name: string, about: string]>> = {
@@ -11,7 +12,9 @@ const types: Readonly<Record<MetricKind, readonly [name: string, about: string]>
 };
 export const typeWords = (t: MetricKind) => ({ name: types[t][0], about: types[t][1] });
 
-const no: Readonly<Record<Refusal, string>> = {
+const no: Readonly<Record<PressRefusal, string>> = {
+  gone: 'What you pressed is no longer in the query.',
+  broken: 'This didn’t work. The query is as it was.',
   error: 'The query isn’t finished. Complete its text first.',
   same: 'The query says so already.',
   hand: 'This part is written by hand. Change it in the text.',
@@ -33,7 +36,7 @@ const no: Readonly<Record<Refusal, string>> = {
   unpaired: 'The two sides would no longer find each other.',
   tooLong: 'The query would be too long.',
 };
-export const whyNot = (r: Refusal): string => no[r];
+export const whyNot = (r: PressRefusal): string => no[r];
 
 /** What a press did beside what it was for. */
 const said: Readonly<Record<SaidKey, string>> = {

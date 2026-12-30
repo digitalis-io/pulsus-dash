@@ -3,7 +3,8 @@
  * that is read. What it did beside, or why it can't be done, is said under the query.
  *
  * Presses that wait, and what was said of the last ones, are about one text of one scope: they are one `Line`. Whatever
- * else changes the text or the scope ends it whole, so nothing is ever written on another text, tenant or range.
+ * else changes the text or the scope ends it whole, so nothing is ever written on another text, tenant or range. A press is
+ * about what was seen when it was made: when its turn comes, that is found again in the text by then (`carry.ts`).
  */
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -18,21 +19,28 @@ import type { PromReading } from '../../editor/lang/promql/read';
 import type { TextChange } from '../../editor/view';
 import { remember } from '../query/remember';
 import type { TextQuery } from '../query/useTextQuery';
+import { reportCaught } from '../../app/caughtErrors';
 import { filtersOf, groupsOf, reading } from './asked';
+import { carried, carryOf, type Change, type Make } from './carry';
 import { factsFor, type FactNeed } from './facts';
 import { metricsOf, NO_METRICS, UNREAD_METRICS, type Metrics } from './metrics';
 import { readNeeds, startMetrics, type PromScope } from './reads';
 
+/** `gone`: what was pressed isn't in the query any more. `broken`: an error that nobody expected. */
+export type PressRefusal = Refusal | 'gone' | 'broken';
+
 export interface PressNotice {
-  readonly no: Refusal | null;
+  readonly no: PressRefusal | null;
   readonly said: readonly Said[];
   /** The steps of Undo that take back what is said. */
   readonly steps: number;
 }
 
 export interface Press {
-  /** All of the edits, or none. After those that wait. */
-  readonly press: (edits: readonly PromEdit[]) => void;
+  /** All of the edits, or none. After those that wait. `seen`: the text that they are about; the one now when absent. */
+  readonly press: (edits: readonly PromEdit[] | Make, seen?: string) => void;
+  /** On or off, against what is seen or, when the same was pressed and waits, against that. */
+  readonly toggle: (t: Toggle, seen: string) => void;
   /** The steps of a text that were set for the person in this visit. */
   readonly autoOf: (text: string) => readonly AutoStep[];
   readonly notice: PressNotice | null;
@@ -44,12 +52,33 @@ export interface Press {
 
 type Edits = readonly PromEdit[];
 
+export interface Toggle {
+  /** The same for each press on the same thing. */
+  readonly key: string;
+  /** As it is seen. */
+  readonly isOn: boolean;
+  readonly on: Make;
+  readonly off: Make;
+  /** Takes off what isn't there yet, only pressed. Absent: `off` does. */
+  readonly offAgain?: Make;
+}
+
+/** A press that waits its turn. */
+interface Job {
+  readonly make: Make;
+  readonly seen: string;
+  /** What it puts on or off. */
+  readonly toggle: { readonly key: string; readonly on: boolean } | null;
+  /** Where it puts another metric, when it does nothing else. */
+  readonly place: string | null;
+}
+
 /** Presses made one after the other, on the text that the one before left. */
 interface Line {
-  readonly waiting: Edits[];
+  readonly waiting: Job[];
   /** The text that the next one is made on. */
   on: string;
-  no: Refusal | null;
+  no: PressRefusal | null;
   said: readonly Said[];
   steps: number;
 }
@@ -57,6 +86,8 @@ interface Line {
 const NO_AUTO: readonly AutoStep[] = Object.freeze([]);
 /** One answer may lead to another question. */
 const ROUNDS = 5;
+/** Changes kept to find things again. */
+const MOST_CHANGES = 50;
 
 /** Where the new pieces stand in the new text, to light them up. */
 export function stretchesOf(splices: TextChange['splices']): TextChange['stretches'] {
@@ -78,9 +109,9 @@ function matters(edits: Edits, r: PromReading, needs: readonly FactNeed[]): bool
 }
 
 /** The place where a press puts another metric and does nothing else; null for any other press. */
-function metricPlace(edits: Edits | undefined): string | null {
-  const [e] = edits ?? [];
-  return edits?.length === 1 && e?.do === 'metric' ? String(e.at) : null;
+function metricPlace(edits: Edits): string | null {
+  const [e] = edits;
+  return edits.length === 1 && e?.do === 'metric' ? String(e.at) : null;
 }
 
 const lists = new WeakMap<object, Metrics>();
@@ -115,6 +146,8 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
   const line = useRef<Line | null>(null);
   /** A press writes the text just now. */
   const isWriting = useRef(false);
+  /** What presses have written on the text, one after the other. */
+  const trail = useRef<readonly Change[]>([]);
   const latest = useRef({ scope, query, rate });
   useLayoutEffect(() => {
     latest.current = { scope, query, rate };
@@ -123,6 +156,7 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
   const stop = useCallback((): boolean => {
     const waited = line.current !== null;
     line.current = null;
+    trail.current = [];
     setWaits(false);
     setNotice(null);
     return waited;
@@ -142,78 +176,117 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
     [scope, stop],
   );
 
+  /** Makes the first press that waits; false when the line has ended meanwhile. */
+  const make = useCallback(
+    async (mine: Line, job: Job): Promise<boolean> => {
+      let asked = '';
+      for (let round = 1; ; round++) {
+        const { scope: about, query: q, rate: isRated } = latest.current;
+        const r = reading(mine.on);
+        const edits = job.make(r, carryOf(trail.current, job.seen, mine.on));
+        if (edits === null) {
+          mine.no = 'gone';
+          return true;
+        }
+        const needs: FactNeed[] = [];
+        const facts = factsFor(r, about.facts, metricsNow(about), needs);
+        const done = editProm(mine.on, edits, facts, {
+          auto: autos.get(mine.on) ?? [],
+          // Another metric begins anew.
+          rate: isRated || edits.some((e) => e.do === 'metric'),
+        });
+        // An answer that leaves the same open will leave it so again.
+        const open = JSON.stringify(needs);
+        if (needs.length > 0 && open !== asked && round < ROUNDS && matters(edits, r, needs)) {
+          asked = open;
+          setWaits(true);
+          const read = await readNeeds(about, needs);
+          if (line.current !== mine) return false;
+          if (read) continue;
+        }
+        if (!done.ok) {
+          mine.no = done.reason;
+          if (done.reason === 'same' && mine.on !== q.now()) q.run(mine.on); // typed, and never run
+          return true;
+        }
+        const before = mine.on;
+        const { splices, text } = done;
+        remember(autos, text, done.auto);
+        mine.on = text;
+        mine.said = [...mine.said, ...done.said];
+        trail.current = [...trail.current, { before, after: text, splices }].slice(-MOST_CHANGES);
+        isWriting.current = true;
+        try {
+          if (q.change(text, { before, splices, stretches: stretchesOf(splices) })) mine.steps++;
+        } finally {
+          isWriting.current = false;
+        }
+        return true;
+      }
+    },
+    [autos],
+  );
   const work = useCallback(
     async (mine: Line): Promise<void> => {
-      for (let edits = mine.waiting[0]; edits !== undefined; edits = mine.waiting[0]) {
-        let asked = '';
-        for (let round = 1; ; round++) {
-          const { scope: about, query: q, rate: isRated } = latest.current;
-          const r = reading(mine.on);
-          const needs: FactNeed[] = [];
-          const facts = factsFor(r, about.facts, metricsNow(about), needs);
-          const done = editProm(mine.on, edits, facts, {
-            auto: autos.get(mine.on) ?? [],
-            // Another metric begins anew.
-            rate: isRated || edits.some((e) => e.do === 'metric'),
-          });
-          // An answer that leaves the same open will leave it so again.
-          const open = JSON.stringify(needs);
-          if (needs.length > 0 && open !== asked && round < ROUNDS && matters(edits, r, needs)) {
-            asked = open;
-            setWaits(true);
-            const read = await readNeeds(about, needs);
-            if (line.current !== mine) return;
-            if (read) continue;
-          }
-          mine.waiting.shift();
-          if (done.ok) {
-            const before = mine.on;
-            const { splices, text } = done;
-            remember(autos, text, done.auto);
-            mine.on = text;
-            isWriting.current = true;
-            try {
-              if (q.change(text, { before, splices, stretches: stretchesOf(splices) }))
-                mine.steps++;
-            } finally {
-              isWriting.current = false;
-            }
-            mine.said = [...mine.said, ...done.said];
-          } else if (done.reason === 'same' && mine.on !== q.now()) q.run(mine.on); // typed, and never run
-          if (!done.ok) mine.no = done.reason;
-          const { no, said, steps } = mine;
-          setNotice(no === null && said.length === 0 ? null : { no, said, steps });
-          break;
+      for (let job = mine.waiting[0]; job !== undefined; job = mine.waiting[0]) {
+        try {
+          if (!(await make(mine, job))) return;
+        } catch (e) {
+          // Those that wait have nothing to do with it.
+          reportCaught(e, {});
+          if (line.current !== mine) return;
+          mine.no = 'broken';
         }
+        mine.waiting.shift();
+        const { no, said, steps } = mine;
+        setNotice(no === null && said.length === 0 ? null : { no, said, steps });
       }
       line.current = null;
       setWaits(false);
     },
-    [autos],
+    [make],
   );
 
-  const press = useCallback(
-    (edits: Edits) => {
+  const add = useCallback(
+    (job: Job) => {
       const old = line.current;
-      const text = latest.current.query.draft.get();
-      const place = metricPlace(edits);
-      const isInstead = place !== null && metricPlace(old?.waiting.at(-1)) === place;
+      const isInstead = job.place !== null && old?.waiting.at(-1)?.place === job.place;
       if (old !== null && !(isInstead && old.waiting.length === 1)) {
         if (isInstead) old.waiting.pop();
-        old.waiting.push(edits);
+        old.waiting.push(job);
         return;
       }
       // Instead of the one that is being read about: that one has written nothing.
-      const mine: Line = { on: text, no: null, said: [], steps: 0, ...old, waiting: [edits] };
+      const on = latest.current.query.draft.get();
+      const mine: Line = { on, no: null, said: [], steps: 0, ...old, waiting: [job] };
       if (old === null) setNotice(null);
       line.current = mine;
       void work(mine);
     },
     [work],
   );
+  const press = useCallback<Press['press']>(
+    (edits, seen = latest.current.query.draft.get()) => {
+      add(
+        typeof edits === 'function'
+          ? { make: edits, seen, toggle: null, place: null }
+          : { make: carried(edits), seen, toggle: null, place: metricPlace(edits) },
+      );
+    },
+    [add],
+  );
+  const toggle = useCallback<Press['toggle']>(
+    (t, seen) => {
+      const before = line.current?.waiting.findLast((j) => j.toggle?.key === t.key)?.toggle;
+      const on = !(before?.on ?? t.isOn);
+      const off = before == null ? t.off : (t.offAgain ?? t.off);
+      add({ make: on ? t.on : off, seen, toggle: { key: t.key, on }, place: null });
+    },
+    [add],
+  );
   const autoOf = useCallback((text: string) => autos.get(text) ?? NO_AUTO, [autos]);
   return useMemo(
-    () => ({ press, autoOf, notice, stop, waits }),
-    [press, autoOf, notice, stop, waits],
+    () => ({ press, toggle, autoOf, notice, stop, waits }),
+    [press, toggle, autoOf, notice, stop, waits],
   );
 }

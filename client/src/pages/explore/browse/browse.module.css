@@ -329,6 +329,11 @@
   padding-right: var(--space-0-5);
 }
 
+/* Words end a little before the row does; a small icon has that room of its own. */
+.tools:has(> :last-child:not(.smallIcon)) {
+  padding-right: calc(var(--space-1) + var(--space-0-5));
+}
+
 /* Chosen, or in hand: filled with the colour of its kind. On light no sheen, under which white would fade. */
 .row:is([data-state='on'], [data-state='hand']) {
   background: linear-gradient(180deg, var(--accent-sheen), transparent 60%), var(--kind);
@@ -412,6 +417,20 @@
 
 .small:not(.smallIcon)::before {
   box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+}
+
+/* In a row: a plain face, 20 px high. */
+.tools > .small:not(.smallIcon)::before {
+  inset-block: var(--space-0-5);
+  box-shadow: none;
+}
+
+.tools > .small:not(.smallIcon, [data-on])::before {
+  background: var(--surface-hover);
+}
+
+.tools > .small:not(.smallIcon, [data-on]) {
+  color: var(--text);
 }
 
 .small:hover {

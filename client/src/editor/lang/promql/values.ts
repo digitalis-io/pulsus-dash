@@ -439,6 +439,8 @@ export interface ValueEdit {
   readonly value: string;
   readonly not: boolean;
   readonly at?: number;
+  /** Only on, or only off; absent: whichever it isn't. */
+  readonly on?: boolean;
 }
 
 export function editValue(w: Work, e: ValueEdit): void {
@@ -447,6 +449,7 @@ export function editValue(w: Work, e: ValueEdit): void {
   // Without a metric, filters narrow the metrics.
   w.begin();
   const held = scopeOf(w, e.at).filter((s) => holds(s, label, value, not));
+  if (e.on === held.length > 0) refuse('same');
   if (held.length > 0) {
     checkOff(w, held, label);
     if (e.at === undefined && w.selectors.length > 1)
@@ -484,6 +487,8 @@ export interface PatternEdit {
   readonly text: string;
   readonly not: boolean;
   readonly at?: number;
+  /** As a value's. */
+  readonly on?: boolean;
 }
 
 function patternOf(e: PatternEdit): string {
@@ -514,6 +519,7 @@ export function editPattern(w: Work, e: PatternEdit): void {
   const same = (m: Matcher) =>
     m.label === label && !m.variable && m.op === condition.op && m.value === condition.value;
   const held = scopeOf(w, e.at).filter((s) => s.matchers.some(same));
+  if (e.on === held.length > 0) refuse('same');
   checkOff(w, held, label);
   const targets = held.length > 0 ? held : placesOf(w, label, null, e.not, e.at);
   w.change((d) => {
@@ -530,6 +536,7 @@ function editThere(w: Work, e: PatternEdit, there: boolean): void {
   const isIt = (m: Matcher) =>
     m.label === label && m.values?.length === 1 && m.values[0] === '' && isPositive(m.op) !== there;
   const held = scopeOf(w, e.at).filter((s) => s.matchers.some(isIt));
+  if (e.on === held.length > 0) refuse('same');
   if (held.length > 0) {
     checkOff(w, held, label);
     w.change((d) => {

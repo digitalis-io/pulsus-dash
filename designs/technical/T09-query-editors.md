@@ -565,12 +565,12 @@ included; labels that pair two sides are still on both, and not asked for values
 person's own and stays allowed.
 
 **The page.** A press edits the text as it stands, typed or run, and is a step for Undo and for the browser's Back. What the edit must know the lists have
-usually read; else it is read then. Presses that wait are made in their order; only another metric takes the place of a metric that waits last. They belong to the text and the scope they were
+usually read; else it is read then. Presses that wait are made in their order; only another metric takes the place of a metric that waits last. Each is about the thing that was pressed, found again in the text by then; if that is gone, the press is refused and it is said. They belong to the text and the scope they were
 made on: whatever else changes the text (typing, Undo, *Clear*, *Run*, the browser's Back), the tenant, the range or the filters ends them, and takes away what was said. A query without a metric doesn't run by itself: the metrics that fit are
 offered, and *Run* asks for it. A selector of everything is never sent. What is typed is never changed by the page.
 
 **Its numbers** have the unit of the metric, by the source or else by the base unit at the end of the name (`_bytes`, `_seconds`, `_ratio`, also before `_total`), followed through the steps that keep it; after a
-rate it is for each second. What isn't sure has none. The table beside the chart begins with the highest value now.
+rate it is for each second. A moment (`_time_seconds`, `_timestamp_seconds`) has none, the time between two is in seconds. What isn't sure has none. The table beside the chart begins with the highest value now.
 
 **Its reads** go through one gate, four at once: the query, facets and pairs, lists and values, label names, then the numbers of the rows in sight. A press reads at once; typing
 reads 300 ms after the last key, and only if the filters or the words are new. An auto-refresh reads the query alone, a hidden tab nothing.
