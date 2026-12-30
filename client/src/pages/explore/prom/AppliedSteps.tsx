@@ -86,6 +86,7 @@ export function AppliedSteps(p: AppliedStepsProps): JSX.Element | null {
       className={cx(browse['pinned'], styles['steps'])}
       aria-label={tq('step.list')}
       data-steps=""
+      data-scroll-fade=""
     >
       {p.onServerRate !== null && (
         <li className={cx(styles['step'])}>

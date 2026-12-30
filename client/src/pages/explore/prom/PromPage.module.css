@@ -103,8 +103,11 @@
 }
 
 /* The functions of the query, over the list of all. */
+/* Many of them scroll; none gives up its height. */
 .steps {
   display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: var(--space-1);
   margin: 0;
   list-style: none;

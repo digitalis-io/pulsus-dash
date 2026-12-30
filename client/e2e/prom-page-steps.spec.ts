@@ -118,6 +118,27 @@ test.describe('e2e:prom-page-steps', () => {
     await query(page).toBe('go_goroutines{pod=~".*-1.*"}');
   });
 
+  test('many functions: each row keeps its height, and they scroll', async ({ page }) => {
+    const one = `rate(http_requests_total${W})`;
+    await open(
+      page,
+      PAGE(
+        'demo',
+        `max(topk(5, abs(sum by (service, namespace) (max_over_time(${one}[1h:1m]))) * 2 > 0.1))`,
+      ),
+    );
+    await expect(page.locator('[data-steps] > li')).toHaveCount(8);
+    await expectTidy(page);
+    const low = await page
+      .locator('[data-steps] > li')
+      .evaluateAll((all) => Math.min(...all.map((x) => x.getBoundingClientRect().height)));
+    expect(low).toBeGreaterThanOrEqual(28);
+    await step(page, 'max').getByRole('button', { name: 'Take max out' }).click();
+    await query(page).toBe(
+      `topk(5, abs(sum by (service, namespace) (max_over_time(${one}[1h:1m]))) * 2 > 0.1)`,
+    );
+  });
+
   test('on a phone the rows fit, and nothing scrolls sideways', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(
