@@ -1,6 +1,6 @@
 /** Steps that are there: taken out, moved and given other values (T09 §4.9). */
 import { checked, momentText, NUMBER, relabelText, shiftText, WINDOW, type FnArg } from './args';
-import { labelList, underQuantile } from './group';
+import { labelList, setLent, underQuantile } from './group';
 import { selectorsIn } from './labels';
 import { liftStep, settle } from './metric';
 import {
@@ -44,7 +44,9 @@ export function dropStep(w: Work, at: number): void {
     const isLeft = n.group?.many === 'right' || (!hasSides(n) && onlyKid(n) === n.right);
     const gone = isLeft ? n.left : n.right;
     const metric = selectorsIn(gone)[0]?.metric;
-    w.say('sideWent', metric == null ? {} : { metric });
+    const stays = selectorsIn(isLeft ? n.right : n.left).some((s) => s.metric === metric);
+    // What was compared with itself is there still.
+    if (!stays) w.say('sideWent', metric == null ? {} : { metric });
   }
   // A selector directly inside takes its window back.
   const kid = n.kind === 'range' ? n.of : onlyKid(n);
@@ -221,6 +223,10 @@ function setCall(w: Work, d: Draft, n: Call, arg: FnArg): void {
 }
 
 function setSign(w: Work, d: Draft, n: Binary, arg: FnArg): void {
+  if (arg.labels !== undefined) {
+    setLent(w, d, n, arg.labels);
+    return;
+  }
   if (arg.numbers !== undefined) {
     const side = isNumber(n.right) ? n.right : isNumber(n.left) ? n.left : refuse('wouldChange');
     setNumbers(d, n, [side], arg.numbers);

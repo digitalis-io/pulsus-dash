@@ -2,7 +2,7 @@
  * The values (T09 §4.9): of the label in hand, those ticked on top, each with its series; without one the first of each
  * label. Typing finds any value, however many there are.
  */
-import { useMemo, type JSX } from 'react';
+import { useMemo, useState, type JSX } from 'react';
 import type { FacetValues, LabelHead } from '../../../api/promBrowse';
 import type { Refusal } from '../../../editor/lang/promql/edit';
 import type { Matcher } from '../../../editor/lang/promql/read';
@@ -14,12 +14,14 @@ import { conditionWords } from '../../../explore/prom/words';
 import { useFoundValues, useRested } from '../../../explore/prom/reads';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, whyNot } from '../../../i18n/messages.promPage';
+import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, Tick, TrayRow, Waiting, type RowState } from '../browse/TrayRow';
 import { atOf, hasMetric, type Browsing } from './browsing';
+import { PatternForm } from './fields/PatternForm';
 import { Note, Retry } from './MetricsTray';
 
 interface Value {
@@ -40,6 +42,7 @@ type Item = TrayItem &
     | { readonly what: 'heading'; readonly label: string }
     | { readonly what: 'more'; readonly label: string; readonly n: number }
     | { readonly what: 'waits' }
+    | { readonly what: 'like' }
     | { readonly what: 'note'; readonly text: string }
     | { readonly what: 'further' }
     | { readonly what: 'again' }
@@ -53,6 +56,9 @@ export interface ValuesTrayProps {
   readonly hand: string | null;
   /** With null the values of every label. */
   readonly onHand: (label: string | null) => void;
+  /** The form for a pattern of the label in hand. */
+  readonly isPatternOpen: boolean;
+  readonly onPatternOpen: (open: boolean) => void;
   /** The labels in their order, for the values of each. */
   readonly labels: readonly LabelNumbers[] | null;
   /** The metric has the label in hand; true without a metric. */
@@ -201,6 +207,8 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     const isLoading = isMetric ? values === null : head === undefined;
     if (isLoading) list.push({ key: ' waits', height: 5 * h, still: true, what: 'waits' });
     const shown = isMetric ? (values?.found ?? 0) : (all ?? 0);
+    // Whatever has these words in it, also what comes later.
+    if (words !== '' && list.length > 1) list.unshift({ key: ' like', height: h, what: 'like' });
     if (shown > got.length) list.push(note(tq('values.type', { n: count(shown - got.length) })));
     return {
       pinned: [
@@ -241,6 +249,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         isOn: (not ? asked?.not : asked?.is)?.includes(v.value) === true,
         on: carried([{ ...edit, on: true }]),
         off: carried([{ ...edit, on: false }]),
+        instead: { of: JSON.stringify([b.at, v.label]), as: not ? 'not' : 'is' },
       },
       edit,
     );
@@ -257,6 +266,13 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
       on: carried([{ ...edit, on: true }]),
       off: carried([{ ...edit, on: false }]),
     });
+  };
+  /** The condition that the form changes; null: it makes a new one. */
+  const [changed, setChanged] = useState<Matcher | null>(null);
+  const likeWords = () => {
+    if (label === null) return;
+    b.press({ do: 'pattern', label, how: 'contains', text: words, not: false, ...atOf(b.at) });
+    p.onOwn('');
   };
   const drop = ({ label: of, op, value }: Matcher) => {
     if (value !== null) b.press({ do: 'condition', label: of, op, value, ...atOf(b.at) });
@@ -293,6 +309,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
       case 'more':
       case 'further':
       case 'again':
+      case 'like':
         return (
           <div role="gridcell" className={cx(styles['cell'])}>
             <button
@@ -302,17 +319,21 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
               className={cx(styles['more'])}
               onClick={() => {
                 if (x.what === 'more') p.onHand(x.label);
+                else if (x.what === 'like') likeWords();
                 else void fetchNextPage();
               }}
             >
               {x.what === 'more'
                 ? tq('values.more', { n: count(x.n) })
-                : tq(x.what === 'again' ? 'retry' : 'values.further')}
+                : x.what === 'like'
+                  ? ts('pattern.all', { words })
+                  : tq(x.what === 'again' ? 'retry' : 'values.further')}
             </button>
           </div>
         );
       case 'condition': {
         const text = conditionWords(x.m);
+        const canEdit = !x.m.variable && x.m.values === null;
         return (
           <TrayRow
             tab={tab}
@@ -322,6 +343,19 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
             onPress={() => {
               drop(x.m);
             }}
+            tools={
+              canEdit ? (
+                <SmallButton
+                  tab={tab}
+                  icon="pencil"
+                  aria-label={ts('pattern.edit', { words: text })}
+                  onClick={() => {
+                    setChanged(x.m);
+                    p.onPatternOpen(true);
+                  }}
+                />
+              ) : undefined
+            }
           >
             <Tick state="on" />
             <span className={cx(styles['name'])} data-tip={text} data-tip-cut="">
@@ -498,7 +532,31 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
               >
                 {tq('values.missing')}
               </SmallButton>
+              <SmallButton
+                on={p.isPatternOpen}
+                aria-expanded={p.isPatternOpen}
+                onClick={() => {
+                  setChanged(null);
+                  p.onPatternOpen(!p.isPatternOpen);
+                }}
+              >
+                {ts('pattern.open')}
+              </SmallButton>
             </div>
+          )}
+          {label !== null && !foreign && p.isPatternOpen && (
+            <PatternForm
+              key={`${label} ${changed?.value ?? ''}`}
+              b={b}
+              label={label}
+              old={changed}
+              words={words}
+              onDone={() => {
+                setChanged(null);
+                p.onPatternOpen(false);
+                p.onOwn('');
+              }}
+            />
           )}
           {failedGroups && label === null && words === '' && !isFailed && (
             <Note text={tq('values.failed')} onRetry={p.onRetry} />
@@ -534,7 +592,10 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
           else if (key === ' ' || (key === 'Delete' && x.state !== undefined))
             tick(x.v, x.state === 'not');
           else if (key === 'x') tick(x.v, true);
-          else return false;
+          else if (key === 'p') {
+            setChanged(null);
+            p.onPatternOpen(true);
+          } else return false;
           return true;
         }}
       />

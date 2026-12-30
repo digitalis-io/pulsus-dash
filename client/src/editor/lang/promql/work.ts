@@ -26,6 +26,8 @@ export type FitReason =
   /** Both sides have the label, but no value of it in common. */
   | 'noCommonValue'
   | 'manyToMany'
+  /** Some series would get several values of a label that is brought over. */
+  | 'severalValues'
   /** Nothing would be left, or no line with the value that was chosen. */
   | 'wouldEmpty'
   | 'labelsUnknown'

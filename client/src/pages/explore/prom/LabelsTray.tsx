@@ -7,11 +7,13 @@ import type { LabelHead } from '../../../api/promBrowse';
 import type { PromEdit } from '../../../editor/lang/promql/edit';
 import { chosen, groupsOf, filtersOf } from '../../../explore/prom/asked';
 import { carried } from '../../../explore/prom/carry';
+import type { Lent } from '../../../explore/prom/lent';
 import type { LabelNumbers } from '../../../explore/prom/lists';
 import { findNames, marked } from '../../../explore/prom/names';
 import { askedWords } from '../../../explore/prom/words';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, whyNot } from '../../../i18n/messages.promPage';
+import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
 import { SegmentedControl } from '../../../kit/SegmentedControl';
 import styles from '../browse/browse.module.css';
@@ -19,12 +21,14 @@ import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, TrayRow, Waiting } from '../browse/TrayRow';
 import { atOf, type Browsing } from './browsing';
+import { lentEdit, partOf } from './fields/LentLabels';
 import { Note, Retry } from './MetricsTray';
 
 type Item = TrayItem &
   (
     | { readonly what: 'label'; readonly l: LabelNumbers; readonly as: 'own' | 'pinned' | 'dim' }
-    | { readonly what: 'heading' }
+    | { readonly what: 'heading'; readonly text: string }
+    | { readonly what: 'lent'; readonly lent: Lent }
     | { readonly what: 'others'; readonly n: number }
   );
 
@@ -35,10 +39,14 @@ export interface LabelsTrayProps {
   readonly hand: string | null;
   readonly onHand: (label: string) => void;
   readonly onSide: (at: number | null) => void;
+  /** Takes a label in hand with the form for its patterns. */
+  readonly onPattern: (label: string) => void;
   /** The labels in the order to show them; null while they are read. */
   readonly labels: readonly LabelNumbers[] | null;
   /** Labels that the metric doesn't have. */
   readonly others: readonly LabelNumbers[];
+  /** Labels that another metric can lend. */
+  readonly lent: readonly Lent[];
   /** All labels there are, when `labels` are fewer. */
   readonly total: number;
   /** Before there is a metric: numbers come for the rows in sight. */
@@ -51,7 +59,7 @@ export interface LabelsTrayProps {
 const nameOf = (l: LabelNumbers) => l.name;
 
 export function LabelsTray(p: LabelsTrayProps): JSX.Element {
-  const { b, own, hand, labels, others, heads, onSight } = p;
+  const { b, own, hand, labels, others, lent, heads, onSight } = p;
   const h = usePhone() ? 38 : 28;
   const [open, setOpen] = useState(false);
   const words = b.all === '' ? own : b.all;
@@ -70,18 +78,43 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
     const list: Item[] = findNames(labels ?? [], words)
       .filter((l) => !top.includes(l.name))
       .map((l) => item(l, 'own'));
-    const rest = findNames(others, words).filter((l) => !top.includes(l.name));
+    const offers = findNames(
+      lent.map((l) => ({ name: l.label, lent: l })),
+      words,
+    ).filter((l) => !top.includes(l.name));
+    if (offers.length > 0) {
+      list.push({ key: ' lent', height: h, still: true, what: 'heading', text: ts('lent.title') });
+      list.push(
+        ...offers.map((l): Item => ({
+          key: ` lent ${l.name}`,
+          height: h,
+          what: 'lent',
+          lent: l.lent,
+        })),
+      );
+    }
+    const isLent = new Set(offers.map((l) => l.name));
+    const rest = findNames(others, words).filter(
+      (l) => !top.includes(l.name) && !isLent.has(l.name),
+    );
     if (rest.length > 0) {
       const isSearch = words.trim() !== '';
       if (!isSearch) list.push({ key: ' others', height: h, what: 'others', n: rest.length });
-      if (isSearch) list.push({ key: ' heading', height: h, still: true, what: 'heading' });
+      if (isSearch)
+        list.push({
+          key: ' heading',
+          height: h,
+          still: true,
+          what: 'heading',
+          text: tq('labels.others.title'),
+        });
       if (isSearch || open) list.push(...rest.map((l) => item(l, 'dim')));
     }
     return {
       pinned: top.map((name) => item(known.get(name) ?? { name, distinct: null }, 'pinned')),
       items: list,
     };
-  }, [filters, groups, labels, others, words, open, h]);
+  }, [filters, groups, labels, others, lent, words, open, h]);
 
   const group = (label: string) => {
     const edit = (on: boolean) => carried([{ do: 'group', label, on, ...atOf(b.at) }]);
@@ -109,9 +142,43 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
     if (x.what === 'heading')
       return (
         <div role="gridcell" className={cx(styles['heading'])}>
-          {tq('labels.others.title')}
+          {x.text}
         </div>
       );
+    if (x.what === 'lent') {
+      const { label, from } = x.lent;
+      const { metric } = from;
+      const part = partOf(from);
+      const numbers = { metric, rest: count(from.left - from.paired), all: count(from.left) };
+      return (
+        <TrayRow
+          tab={tab}
+          label={ts('lent.row', { label, metric }) + (part === null ? '' : `, ${part}`)}
+          title={label}
+          tip={ts(part === null ? 'lent.tip' : 'lent.tip.part', numbers)}
+          onPress={() => {
+            b.press(lentEdit(x.lent));
+          }}
+          tools={
+            <SmallButton
+              tab={tab}
+              data-quiet=""
+              aria-label={tq('labels.group.name', { name: label })}
+              onClick={() => {
+                b.press(lentEdit(x.lent), { do: 'group', label, on: true });
+              }}
+            >
+              {tq('labels.group')}
+            </SmallButton>
+          }
+        >
+          <span className={cx(styles['name'])}>
+            <Marked pieces={marked(label, words)} />
+          </span>
+          <span className={cx(styles['from'])}>{part ?? metric}</span>
+        </TrayRow>
+      );
+    }
     if (x.what === 'others')
       return (
         <div role="gridcell" className={cx(styles['cell'])}>
@@ -217,7 +284,7 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
   };
 
   const { selectors } = b.reading;
-  const sides = selectors.length > 1 && (
+  const sides = b.hasSides && (
     <div className={cx(styles['sides'])}>
       <SegmentedControl
         label={tq('labels.sides')}
@@ -295,8 +362,13 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
           onSight([...pinned, ...seen].flatMap((x) => (x.what === 'label' ? [nameOf(x.l)] : [])));
         }}
         onKey={(x, key) => {
+          if (x.what === 'lent' && (key === ' ' || key === 'g')) {
+            b.press(lentEdit(x.lent), { do: 'group', label: x.lent.label, on: true });
+            return true;
+          }
           if (x.what !== 'label' || x.as === 'dim') return false;
           if (key === ' ' || key === 'g') group(x.l.name);
+          else if (key === 'p') p.onPattern(x.l.name);
           else if (key === 'Delete' && x.as === 'pinned') remove(x.l.name);
           else return false;
           return true;

@@ -1,5 +1,5 @@
 /** Functions: put on, taken off, moved and given other values (T09 §4.9). */
-import { listPattern, quote } from '../strings';
+import { quote } from '../strings';
 import {
   checked,
   momentText,
@@ -27,7 +27,7 @@ import {
 } from './read';
 import { ATOM, tightness, tightOf, type Draft, type Wrap } from './rewrite';
 import { dropUnits, dropUnitsRound, isRate, unitText } from './unit';
-import { labelText } from './values';
+import { conditionText } from './values';
 import {
   COUNTS,
   hasSides,
@@ -111,9 +111,9 @@ function combine(w: Work, id: FnId, arg: FnArg): void {
   if (COUNTS.has(id)) strip(w);
   else draw(w);
   const param = paramOf(id, arg);
-  const old = changeable(w);
+  const old = arg.again === true ? null : changeable(w);
   if (old !== null) dropUnitsRound(w, old, id);
-  const step = changeable(w);
+  const step = arg.again === true ? null : changeable(w);
   if (step !== null) {
     if (step.fn === id) refuse('same');
     w.change((d) => {
@@ -543,20 +543,16 @@ function relabel(w: Work, id: FnId, arg: FnArg): void {
 
 // Two metrics.
 
+/** The filters that a person gave the second metric. */
+const filtersText = (arg: FnArg): string =>
+  (arg.filters ?? []).map((f) => conditionText(f.label, f)).join(',');
+
 /** The second metric as it is drawn. */
 function otherText(w: Work, arg: FnArg, op: string): string {
   const name = arg.metric ?? refuse('noMetric');
   const kind = drawnAs(name, w.facts);
   if (kind === 'histogram' || kind === 'bucket') refuse('needsCounter');
-  const inside = (arg.filters ?? [])
-    .map(({ label, values, not }) => {
-      const [only] = values;
-      return values.length === 1 && only !== undefined
-        ? `${labelText(label)}${not ? '!=' : '='}${quote(only)}`
-        : `${labelText(label)}${not ? '!~' : '=~'}${quote(listPattern(values))}`;
-    })
-    .join(',');
-  const s = selectorText(name, inside);
+  const s = selectorText(name, filtersText(arg));
   // Beside a rate for each minute stands one for each minute.
   const unit = op === '*' || op === 'and' || op === 'unless' ? '' : unitText(w);
   return kind === 'counter' && w.rate ? `rate(${s}[${RATE_WINDOW}])${unit}` : s;
@@ -588,8 +584,11 @@ function second(w: Work, id: FnId, arg: FnArg, join: Join | undefined): void {
   };
   const other = arg.query ?? otherText(w, arg, op);
   if (isNumber(root)) refuse('noMetric');
+  // Whatever is on the left has a partner, so none would stay.
+  if (op === 'unless' && join !== undefined && join.left > 0 && join.paired === join.left)
+    refuse('wouldEmpty');
   if (isGrouped(root)) {
-    grouped(w, root, arg, other, put, SETS.has(op));
+    grouped(w, root, { arg, join }, other, put, SETS.has(op));
     return;
   }
   const mine = [...new Set(w.selectors.map((s) => s.metric))];
@@ -627,14 +626,15 @@ function second(w: Work, id: FnId, arg: FnArg, join: Join | undefined): void {
 function grouped(
   w: Work,
   root: PromNode,
-  arg: FnArg,
+  { arg, join }: { readonly arg: FnArg; readonly join: Join | undefined },
   other: string,
   put: (words: string, other: string) => void,
   isSet: boolean,
 ): void {
   const g = outerGroup(root) ?? refuse('oneSide');
   if (g.grouping?.how === 'without' || g.byHand) refuse('hand');
-  const names = g.grouping?.names ?? [];
+  const isPercent = underQuantile(w, g);
+  const names = (g.grouping?.names ?? []).filter((l) => !isPercent || l !== 'le');
   if (arg.query !== undefined) {
     const theirs = readProm(arg.query).root ?? refuse('error');
     const o = outerGroup(theirs);
@@ -649,6 +649,19 @@ function grouped(
   const has = w.facts.labelsOf(arg.metric ?? '');
   if (has === null && names.length > 0) refuse('labelsUnknown');
   const common = names.filter((x) => has?.includes(x) === true);
+  if (join !== undefined && common.length > 0) {
+    if (join.paired === 0) refuse('noCommonValue');
+    const metric = w.selectors[0]?.metric;
+    for (const s of join.shared ?? [])
+      if (common.includes(s.label) && s.left > s.both)
+        w.say('onlyIn', {
+          label: s.label,
+          count: s.left - s.both,
+          ...(metric == null ? {} : { metric }),
+        });
+  }
+  // By nothing at all each line would have a partner, or none.
+  if (isSet && common.length === 0 && names.length > 0) refuse('noCommonValue');
   const words =
     common.length === names.length
       ? ''
@@ -687,7 +700,7 @@ function labelFrom(w: Work, arg: FnArg, join: Join | undefined): void {
   const leaf: PromNode = p?.kind === 'range' && p.sub === null ? p : s;
   if (leaf === s && s.window !== null) refuse('hand');
   const both = [...join.on, ...labels.filter((l) => !join.on.includes(l))];
-  const lender = `max by ${labelList(both)} (${selectorText(name)})`;
+  const lender = `max by ${labelList(both)} (${selectorText(name, filtersText(arg))})`;
   w.change((d) => {
     d.wrap(leaf, {
       before: '',

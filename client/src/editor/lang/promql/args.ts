@@ -1,5 +1,6 @@
 /** What a person may choose of a step, and how it is written (T09 §4.9). */
 import { quote } from '../strings';
+import type { MatchOp } from './read';
 import { refuse } from './work';
 
 /** An entry of `prom/joins`: how two metrics pair. */
@@ -10,6 +11,13 @@ export interface Join {
   readonly left: number;
   readonly paired: number;
   readonly many: 'none' | 'left' | 'right' | 'both';
+  /** The values of each label that they have in common, and that each has. */
+  readonly shared?: readonly {
+    readonly label: string;
+    readonly both: number;
+    readonly left: number;
+    readonly right: number;
+  }[];
 }
 
 export interface FnArg {
@@ -30,11 +38,13 @@ export interface FnArg {
   readonly metric?: string;
   readonly filters?: readonly {
     readonly label: string;
-    readonly values: readonly string[];
-    readonly not: boolean;
+    readonly op: MatchOp;
+    readonly value: string;
   }[];
   /** … or another query. */
   readonly query?: string;
+  /** Round what is added up already, instead of the word there. */
+  readonly again?: boolean;
   /** Both sides are added up by the labels that pair them. */
   readonly addUp?: boolean;
   readonly replace?: {

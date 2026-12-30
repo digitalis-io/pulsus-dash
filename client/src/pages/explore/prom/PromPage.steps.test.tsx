@@ -7,7 +7,6 @@ import { stubPromBrowse } from '../../../api/stub/promBrowse';
 import { range, ready, ser, spyRange } from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import {
-  card,
   listApi,
   openProm,
   press,
@@ -161,8 +160,18 @@ describe('unit:applied-steps order', () => {
     const p = await openProm(`abs(sum by (service) (${G}))`);
     fireEvent.click(await button('Later: sum'));
     await waitText(p, `sum by (service) (abs(${G}))`);
-    fireEvent.keyDown(await button('Take sum out'), { key: 'ArrowUp', altKey: true });
+    (await button('Later: abs')).focus();
+    fireEvent.keyDown(await button('Later: abs'), { key: 'ArrowDown', altKey: true });
     await waitText(p, `abs(sum by (service) (${G}))`);
+    // It keeps the focus where it went; one that is gone gives it to the next.
+    await waitFor(() => {
+      expect(document.activeElement).toHaveAccessibleName('Take abs out');
+    });
+    fireEvent.click(document.activeElement as Element);
+    await waitText(p, `sum by (service) (${G})`);
+    await waitFor(() => {
+      expect(document.activeElement).toHaveAccessibleName('Take sum out');
+    });
   });
   it('a rate comes first, so nothing moves before it; why, is said', async () => {
     const p = await openProm(long(`abs(sum(${R}))`));

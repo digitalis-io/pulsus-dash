@@ -20,6 +20,8 @@ export interface TrayRowProps {
   readonly tools?: ReactNode;
   /** What else shows at once on pointing at it. */
   readonly tip?: string | undefined;
+  /** … under this. */
+  readonly title?: string;
   readonly ticked?: boolean | undefined;
   /** The share of the longest bar, 0 to 1. */
   readonly bar?: number | undefined;
@@ -44,6 +46,7 @@ export function TrayRow(p: TrayRowProps): JSX.Element {
           tabIndex={p.tab}
           className={cx(styles['main'])}
           data-tip={p.tip}
+          data-tip-title={p.title}
           onClick={p.onPress}
         >
           {/* One sentence for who doesn't see it: the parts beside each other say little. */}
@@ -73,7 +76,7 @@ export function SmallButton({
   ...rest
 }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'type'> & {
   readonly tab?: Tab;
-  readonly icon?: 'x';
+  readonly icon?: 'x' | 'chevron-up' | 'chevron-down' | 'pencil';
   readonly on?: boolean;
 }): JSX.Element {
   return (

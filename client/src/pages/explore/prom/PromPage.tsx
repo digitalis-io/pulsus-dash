@@ -25,7 +25,7 @@ import { chartGrid } from '../../../data/step';
 import type { PromQLEditorHandle } from '../../../editor/PromQLEditor';
 import type { Diagnostic } from '../../../editor/lang/types';
 import { marksTime } from '../../../engine/canvas2d/layout';
-import { isBlank, isWhole, reading } from '../../../explore/prom/asked';
+import { filtersOf, isBlank, isWhole, reading } from '../../../explore/prom/asked';
 import { FactStore } from '../../../explore/prom/facts';
 import { gatedPromApi, type PromScope } from '../../../explore/prom/reads';
 import { useMetricsNow, usePress } from '../../../explore/prom/usePress';
@@ -56,6 +56,7 @@ import { count, saidText, tq, whyNot } from '../../../i18n/messages.promPage';
 import { t } from '../../../i18n/t';
 import { InspectorHost } from '../../../inspector/host';
 import type { InspectRequest } from '../../../inspector/types';
+import { LineActionsContext, type LineActions } from '../../../logs/lineActions';
 import { usePoliteAnnouncer } from '../../../kit/announce';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
@@ -81,6 +82,7 @@ import { useExploreAlertModel } from '../../board/AlertLayer';
 import type { TraysControl } from '../browse/traysContext';
 import { useFlat } from '../ExploreAlerts';
 import { ExploreFilters } from '../ExploreFilters';
+import { FieldActions } from '../logs/FieldActions';
 import { QueryStatus, statusView } from '../QueryStatus';
 import { ResultCard } from '../ResultCard';
 import { MetricTiles } from './MetricTiles';
@@ -466,6 +468,28 @@ function PromView(): JSX.Element {
     },
     [createAlert, result],
   );
+  // The Inspector's Only and Not on a label of a line (T25 §4.3): a filter in the text, as from the Values list.
+  const { press: pressNow } = press;
+  const lineActions = useMemo<LineActions>(
+    () => ({
+      Buttons: FieldActions,
+      ofSeries: true,
+      fieldAt: () => null,
+      filter: ({ name: label }, value, not) => {
+        pressNow((r) => {
+          const asked = filtersOf(r.selectors).get(label);
+          const edit = { do: 'value', label, value, not, on: true } as const;
+          const isAlone =
+            asked === undefined ||
+            not ||
+            (asked.is.join('\n') === value && asked.other.length === 0);
+          // Only this one: whatever else was asked of the label goes.
+          return isAlone ? [edit] : [{ do: 'clearLabel', label }, edit];
+        }, q);
+      },
+    }),
+    [pressNow, q],
+  );
   const link = useCopyLink();
   const onLink = () => {
     const at = parseViewUrl(pathname, time.anchorMs, timeZone);
@@ -579,144 +603,147 @@ function PromView(): JSX.Element {
   );
 
   return (
-    <InspectorHost
-      surface="explore"
-      filters={filters}
-      originKey={originKey}
-      onEditQuery={onEditQuery}
-      {...(mayAlert ? { onCreateAlert: onInspectorAlert } : {})}
-    >
-      <div className={cx(styles['page'])} data-prom-page="">
-        <div className={cx(styles['srOnly'])}>
-          <ContextSummary />
-        </div>
-        <div className={cx(styles['top'])}>
-          <div className={cx(styles['all'])}>
-            <Icon name="compass" />
-            <input
-              ref={allRef}
-              type="text"
-              aria-label={tq('all')}
-              placeholder={tq('all')}
-              value={all}
-              autoComplete="off"
-              spellCheck={false}
-              data-prom-search=""
-              onChange={(e) => {
-                setAll(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
-                if (e.key === 'ArrowDown' || e.key === 'Enter') trays.current?.into(null);
-                else if (e.key === 'Escape' && all !== '') setAll('');
-                else return;
-                e.preventDefault();
-                e.stopPropagation();
+    // Around the Inspector too: it filters by the labels of its line.
+    <LineActionsContext.Provider value={lineActions}>
+      <InspectorHost
+        surface="explore"
+        filters={filters}
+        originKey={originKey}
+        onEditQuery={onEditQuery}
+        {...(mayAlert ? { onCreateAlert: onInspectorAlert } : {})}
+      >
+        <div className={cx(styles['page'])} data-prom-page="">
+          <div className={cx(styles['srOnly'])}>
+            <ContextSummary />
+          </div>
+          <div className={cx(styles['top'])}>
+            <div className={cx(styles['all'])}>
+              <Icon name="compass" />
+              <input
+                ref={allRef}
+                type="text"
+                aria-label={tq('all')}
+                placeholder={tq('all')}
+                value={all}
+                autoComplete="off"
+                spellCheck={false}
+                data-prom-search=""
+                onChange={(e) => {
+                  setAll(e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === 'ArrowDown' || e.key === 'Enter') trays.current?.into(null);
+                  else if (e.key === 'Escape' && all !== '') setAll('');
+                  else return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+              />
+              <kbd aria-hidden="true">/</kbd>
+            </div>
+            <Tooltip label={tq('undo')} placement="bottom end">
+              <Button
+                variant="ghost"
+                className={cx(styles['undo'])}
+                aria-label={tq('undo')}
+                isDisabled={!query.canUndo && !dirty && !press.waits}
+                onPress={() => {
+                  onUndo();
+                }}
+              >
+                <span className={cx(styles['undoIcon'])} aria-hidden="true" />
+              </Button>
+            </Tooltip>
+            <Button className={cx(styles['clear'])} isDisabled={empty && !dirty} onPress={onClear}>
+              {tq('clear')}
+            </Button>
+            <SaveMenu
+              isEnabled={!empty}
+              onAlert={
+                mayAlert
+                  ? () => {
+                      createAlert(null);
+                    }
+                  : null
+              }
+              onLink={onLink}
+            />
+          </div>
+          <ExploreFilters state={exploreFilters} />
+          <PromLists
+            key={`${tenant} ${cleared}`}
+            scope={scope}
+            query={query}
+            press={press}
+            all={all}
+            onAll={setAll}
+            rate={rate}
+            drawn={drawn}
+            onServerRate={onServerRate}
+            last={last}
+            onEdit={onEditQuery}
+            control={control}
+            onFit={setFit}
+          />
+          <QueryLine
+            modules={modules}
+            q={q}
+            source={source}
+            diagnostics={diagnostics}
+            onDraft={onDraft}
+            onRun={onRun}
+            onEscape={onEscape}
+            run={canRun}
+            runReady={runReady}
+            status={status}
+            editorRef={editorRef}
+            runButtonRef={runButtonRef}
+          />
+          {runs ? (
+            // Keyed by tenant (T25 §8): a tenant change on this route gets a new chart, canvas and
+            // engine frame, so no mark or selection of the last tenant is ever drawn in this one.
+            <ResultCard
+              key={tenant}
+              q={q}
+              params={params}
+              run={run}
+              auto={auto}
+              vis={vis}
+              plan={plan}
+              model={model}
+              pie={pie?.kind === 'pie' ? pie.model : null}
+              notice={pie?.kind === 'bars' ? pie.notice : null}
+              rows={rows}
+              units={units}
+              alerts={alerts}
+              alertModel={alertModel}
+              onView3d={onView3d}
+              sort={sort}
+              onSort={onSort}
+              isolatedKey={isolatedKey}
+              onIsolate={onIsolate}
+              onVis={onVis}
+              onRank={onRank}
+              onNarrow={onNarrow}
+              chartRef={chartRef}
+              status={view.kind === 'ok' ? view.text : null}
+            />
+          ) : (
+            <MetricTiles
+              metrics={fit.metrics}
+              fit={fit.narrowed ? fit.n : null}
+              onChoose={(m) => {
+                press.press([{ do: 'metric', name: m.name }]);
+                setAll('');
               }}
             />
-            <kbd aria-hidden="true">/</kbd>
-          </div>
-          <Tooltip label={tq('undo')} placement="bottom end">
-            <Button
-              variant="ghost"
-              className={cx(styles['undo'])}
-              aria-label={tq('undo')}
-              isDisabled={!query.canUndo && !dirty && !press.waits}
-              onPress={() => {
-                onUndo();
-              }}
-            >
-              <span className={cx(styles['undoIcon'])} aria-hidden="true" />
-            </Button>
-          </Tooltip>
-          <Button className={cx(styles['clear'])} isDisabled={empty && !dirty} onPress={onClear}>
-            {tq('clear')}
-          </Button>
-          <SaveMenu
-            isEnabled={!empty}
-            onAlert={
-              mayAlert
-                ? () => {
-                    createAlert(null);
-                  }
-                : null
-            }
-            onLink={onLink}
-          />
+          )}
+          <p aria-live="polite" className={cx(styles['srOnly'])}>
+            {live}
+          </p>
         </div>
-        <ExploreFilters state={exploreFilters} />
-        <PromLists
-          key={`${tenant} ${cleared}`}
-          scope={scope}
-          query={query}
-          press={press}
-          all={all}
-          onAll={setAll}
-          rate={rate}
-          drawn={drawn}
-          onServerRate={onServerRate}
-          last={last}
-          onEdit={onEditQuery}
-          control={control}
-          onFit={setFit}
-        />
-        <QueryLine
-          modules={modules}
-          q={q}
-          source={source}
-          diagnostics={diagnostics}
-          onDraft={onDraft}
-          onRun={onRun}
-          onEscape={onEscape}
-          run={canRun}
-          runReady={runReady}
-          status={status}
-          editorRef={editorRef}
-          runButtonRef={runButtonRef}
-        />
-        {runs ? (
-          // Keyed by tenant (T25 §8): a tenant change on this route gets a new chart, canvas and
-          // engine frame, so no mark or selection of the last tenant is ever drawn in this one.
-          <ResultCard
-            key={tenant}
-            q={q}
-            params={params}
-            run={run}
-            auto={auto}
-            vis={vis}
-            plan={plan}
-            model={model}
-            pie={pie?.kind === 'pie' ? pie.model : null}
-            notice={pie?.kind === 'bars' ? pie.notice : null}
-            rows={rows}
-            units={units}
-            alerts={alerts}
-            alertModel={alertModel}
-            onView3d={onView3d}
-            sort={sort}
-            onSort={onSort}
-            isolatedKey={isolatedKey}
-            onIsolate={onIsolate}
-            onVis={onVis}
-            onRank={onRank}
-            onNarrow={onNarrow}
-            chartRef={chartRef}
-            status={view.kind === 'ok' ? view.text : null}
-          />
-        ) : (
-          <MetricTiles
-            metrics={fit.metrics}
-            fit={fit.narrowed ? fit.n : null}
-            onChoose={(m) => {
-              press.press([{ do: 'metric', name: m.name }]);
-              setAll('');
-            }}
-          />
-        )}
-        <p aria-live="polite" className={cx(styles['srOnly'])}>
-          {live}
-        </p>
-      </div>
-    </InspectorHost>
+      </InspectorHost>
+    </LineActionsContext.Provider>
   );
 }

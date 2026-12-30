@@ -367,7 +367,7 @@ export class Grouping {
         const single =
           first === undefined ? null : w.facts.oneValue(label, first.index, lender.index);
         if (single === null) refuse('onlyLent');
-        if (!single) refuse('manyToMany');
+        if (!single) refuse('severalValues');
         lend(w, d, n, label);
       }
     }
@@ -447,6 +447,31 @@ export function lend(w: Work, d: Draft, n: Binary, label: string): void {
   else addNames(w, d, n, group.labels, [label]);
   const one = group.many === 'left' ? n.right : n.left;
   new Grouping(w, d, label).on(one, { covered: true, keep: [] });
+}
+
+/** The labels that a join brings over: just these. */
+export function setLent(w: Work, d: Draft, n: Binary, labels: readonly string[]): void {
+  const { group } = n;
+  const old = group?.labels ?? null;
+  // One that brings nothing over only says which side has many.
+  if (group === null || old === null || old.names.length === 0 || labels.length === 0)
+    return refuse('wouldChange');
+  if (labels.some((l) => n.match?.names.includes(l) === true)) refuse('same');
+  if (w.hasVariable(group)) refuse('hand');
+  const one = group.many === 'left' ? n.right : n.left;
+  const by = one.kind === 'aggregate' && one.grouping?.how === 'by' ? one.grouping : null;
+  const gone = old.names.filter((l) => !labels.includes(l));
+  const fresh = labels.filter((l) => !old.names.includes(l));
+  const [first] = gone;
+  // One at a time: the places of the others stay.
+  if (gone.length + fresh.length > 1 || (first === undefined && fresh.length === 0))
+    refuse('wouldChange');
+  if (first === undefined) {
+    for (const l of fresh) lend(w, d, n, l);
+    return;
+  }
+  dropName(d, n, old, first);
+  if (by !== null && one.kind === 'aggregate') dropName(d, one, by, first);
 }
 
 export interface GroupEdit {

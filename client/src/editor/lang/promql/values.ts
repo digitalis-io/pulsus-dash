@@ -43,7 +43,7 @@ function conditionOf(values: readonly string[], not: boolean): Condition {
     : { op: not ? '!~' : '=~', value: listPattern(values) };
 }
 
-const conditionText = (label: string, c: Condition) =>
+export const conditionText = (label: string, c: Condition) =>
   `${labelText(label)}${c.op}${quote(c.value)}`;
 
 /** Changes the conditions of a selector: each of `changed` to another or, with null, away; `added` behind the others. */
@@ -491,7 +491,8 @@ export interface PatternEdit {
   readonly on?: boolean;
 }
 
-function patternOf(e: PatternEdit): string {
+/** What is written for words such as "starts with". */
+export function patternOf(e: Pick<PatternEdit, 'how' | 'text'>): string {
   const plain = listPattern([e.text]);
   switch (e.how) {
     case 'contains':

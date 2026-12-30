@@ -5,7 +5,13 @@
  */
 import type { Facets, FacetsAsk, Pairing, PairingAsk, PromMatcher } from '../../api/promBrowse';
 import type { Facts, Shared } from '../../editor/lang/promql/edit';
-import type { PromReading, Selector } from '../../editor/lang/promql/read';
+import {
+  childrenOf,
+  type Binary,
+  type PromNode,
+  type PromReading,
+  type Selector,
+} from '../../editor/lang/promql/read';
 import { matchersOf } from './asked';
 import { UNREAD_METRICS, type Metrics } from './metrics';
 
@@ -92,8 +98,39 @@ export class FactStore {
 }
 
 const othersOf = (s: Selector, label: string) => matchersOf(s).filter((m) => m.label !== label);
-const pairKey = (a: PairingNeed) =>
-  [a.metric, canon(a.matchers), a.with.metric, canon(a.with.matchers)].join('|');
+export const pairKey = (a: PairingNeed): string =>
+  JSON.stringify([a.metric, canon(a.matchers), a.with.metric, canon(a.with.matchers), a.on]);
+
+/** The sign that two selectors meet at. */
+function signOf(root: PromNode | null, a: Selector, b: Selector): Binary | null {
+  const within = (n: PromNode, s: Selector) => n.from <= s.from && s.to <= n.to;
+  let n = root;
+  while (n !== null && n !== a && n !== b) {
+    const next: PromNode | undefined = childrenOf(n).find((c) => within(c, a) && within(c, b));
+    if (next === undefined) return n.kind === 'binary' ? n : null;
+    n = next;
+  }
+  return null;
+}
+
+/** The labels that two selectors are paired by in a text; null when that isn't known. */
+export function onOf(
+  r: PromReading,
+  left: number,
+  right: number,
+  labelsOf: (metric: string) => readonly string[] | null,
+): readonly string[] | null {
+  const [a, b] = [r.selectors[left], r.selectors[right]];
+  const n = a === undefined || b === undefined ? null : signOf(r.root, a, b);
+  if (n === null || n.byHand) return null;
+  if (n.match?.how === 'on') return n.match.names.toSorted();
+  const [x, y] = [a, b].map((s) => (s?.metric == null ? null : labelsOf(s.metric)));
+  if (x == null || y == null) return null;
+  // One that a side hasn't is empty there, as the language has it.
+  const all = new Set([...x, ...y]);
+  for (const l of n.match?.names ?? []) all.delete(l);
+  return [...all].sort();
+}
 
 export function pairingNeed(a: Selector | undefined, b: Selector | undefined): PairingNeed | null {
   if (a?.metric == null || b?.metric == null) return null;
@@ -111,6 +148,12 @@ export function factsFor(
   metrics: Metrics,
   needs: FactNeed[],
 ): Facts {
+  const labelsOf = (metric: string) => store.labelsOf(metric) ?? facets({ metric, matchers: [] });
+  const pairs = (ask: PairingNeed) => {
+    const p = store.pairing(ask);
+    if (p === null) needs.push({ kind: 'pairing', ask });
+    return p;
+  };
   const ofStart = <T>(x: T): T => {
     if (metrics === UNREAD_METRICS) needs.push({ kind: 'start' });
     return x;
@@ -126,7 +169,7 @@ export function factsFor(
   return {
     typeOf: (name) => ofStart(metrics.typeOf(name)),
     seriesOf: (name) => ofStart(metrics.seriesOf(name)),
-    labelsOf: (metric) => store.labelsOf(metric) ?? facets({ metric, matchers: [] }),
+    labelsOf,
     seriesWith: (at, label, value) => {
       const s = r.selectors[at];
       if (s === undefined) return null;
@@ -144,15 +187,16 @@ export function factsFor(
     shared: (label, left, right): Shared | null => {
       const ask = pairingNeed(r.selectors[left], r.selectors[right]);
       if (ask === null) return null;
-      const p = store.pairing(ask);
-      if (p === null) {
-        needs.push({ kind: 'pairing', ask });
-        return null;
-      }
+      const p = pairs(ask);
+      if (p === null) return null;
       const found = p.shared.find((s) => s.label === label);
       return found ?? { both: 0, left: 0, right: 0 };
     },
-    // Whether a label to be brought over has one value for each line comes with the joins.
-    oneValue: () => null,
+    oneValue: (label, many, one) => {
+      const ask = pairingNeed(r.selectors[many], r.selectors[one]);
+      const on = onOf(r, many, one, labelsOf);
+      if (ask === null || on === null) return null;
+      return pairs({ ...ask, on })?.brings?.includes(label) ?? null;
+    },
   };
 }

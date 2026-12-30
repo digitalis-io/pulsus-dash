@@ -808,10 +808,11 @@ function LabelList({
   source,
 }: {
   labels: readonly (readonly [string, string])[];
-  /** Of a log line: where a query finds them, to filter by; else null. */
+  /** Of a log line: where a query finds them, to filter by; else null, and the page says whether a series’ filter. */
   source: FieldSource | null;
 }) {
   const actions = useLineActions();
+  const from = source ?? (actions?.ofSeries === true ? 'label' : null);
   if (labels.length === 0) {
     return <p className={cx(styles['empty'])}>{t('inspector.noLabels')}</p>;
   }
@@ -831,12 +832,12 @@ function LabelList({
             </dt>
             <dd>
               {v}
-              {actions !== null && source !== null && v !== '' && (
+              {actions !== null && from !== null && v !== '' && !k.startsWith('__') && (
                 <actions.Buttons
                   field={k}
                   value={v}
                   onPick={(not) => {
-                    actions.filter({ name: k, source, parsers: [] }, v, not);
+                    actions.filter({ name: k, source: from, parsers: [] }, v, not);
                   }}
                 />
               )}
