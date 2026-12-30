@@ -119,7 +119,14 @@ describe('unit:prom-edit values of a label', () => {
     ['u{x!="c"}', [not('x', 'b')], 'u{x!~"c|b"}'],
     ['u{x!~"c|b"}', [not('x', 'c')], 'u{x!="b"}'],
     ['u{x!="c"}', [is('x', 'c')], 'u{x="c"}'],
-    ['u{x=~"a.*"}', [is('x', 'b')], 'u{x=~"a.*",x="b"}'],
+    ['u{x=~"a.*"}', [is('x', 'a')], 'u{x=~"a.*",x="a"}'],
+    // The pattern stands beside it and lets it not through.
+    ['u{x=~"a.*"}', [is('x', 'b')], '! wouldEmpty'],
+    ['a_total{p=~"1.*"}', [is('p', '2')], '! wouldEmpty'],
+    ['a_total{p=~"1.*",p="1"}', [is('p', '2')], '! wouldEmpty'],
+    ['a_total{p!~"1.*"}', [is('p', '1')], '! wouldEmpty'],
+    ['{p=~"1.*"}', [is('p', '2')], '! wouldEmpty'],
+    ['a_total{p=~"1.*"}', [not('p', '2')], 'a_total{p=~"1.*",p!="2"}'],
     ['u{x=~"$v"}', [is('x', 'b')], '! hand'],
     ['u{x="$v", y="u"}', [is('z', '1')], 'u{x="$v", y="u", z="1"}'],
     ["u{ x = 'a' , y='u',}", [is('x', 'b')], "u{ x =~ 'a|b' , y='u',}"],
@@ -790,6 +797,10 @@ describe('unit:prom-edit what a query means stays', () => {
     ],
     ['label_replace(u, "x", "$1", "y", "(.*)")', [is('x', 'a')], '! hand'],
     ['label_replace(u, "x", "$1", "y", "(.*)")', [is('x', 'a', 0)], '! hand'],
+    // Nor taken off: lines would clash.
+    ['label_replace(u{x="a"}, "x", "$1", "y", "(.*)")', [is('x', 'a')], '! hand'],
+    ['label_replace(u{x="a"}, "x", "$1", "y", "(.*)")', [is('x', 'a', 0)], '! hand'],
+    ['label_replace(u{x=~"a|b"}, "x", "$1", "y", "(.*)")', [is('x', 'a')], '! hand'],
     [
       'label_replace(u, "to", "$1", "y", "(.*)")',
       [is('x', 'a')],
