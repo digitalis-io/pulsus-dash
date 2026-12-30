@@ -39,11 +39,15 @@ export interface Browsing {
   readonly dry: (key: string, ...edits: readonly PromEdit[]) => PromEdited | null;
 }
 
+/** A query with more selectors than this says why a press can't be done only after it. */
+const MOST_TRIED = 6;
+
 /** `Browsing.dry` of one text: each press is tried once. */
 export function dryRun(b: Omit<Browsing, 'dry' | 'press'>, rate: boolean): Browsing['dry'] {
   const tried = new Map<string, PromEdited | null>();
   return (key, ...edits) => {
-    if (b.reading.selectors.length < 2) return null;
+    const n = b.reading.selectors.length;
+    if (n < 2 || n > MOST_TRIED) return null;
     let done = tried.get(key);
     if (done === undefined) {
       const needs: FactNeed[] = [];

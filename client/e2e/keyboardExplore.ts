@@ -24,15 +24,30 @@ export async function exploreLoops(s: Script): Promise<void> {
     await expect(table.getByRole('row')).toHaveCount(4);
 
     // The lists: from the search over all into the first, through the rows, across the cards and back.
-    await s.on('textbox "Search metrics, labels, values and functions at once"', '/');
-    await press('ArrowDown');
-    await expect.poll(() => h.focusName()).toBe('button "http_requests_total, counter, chosen"');
-    await press('ArrowRight');
-    await press('ArrowRight');
-    await press('ArrowRight');
-    await expect.poll(() => h.focusName()).toMatch(/^button "rate, /);
-    for (const name of ['metric', 'label', 'value', 'function'])
-      await s.on(`textbox "Find a ${name}"`, 'ArrowDown');
+    await s.focus('textbox "Search metrics, labels, values and functions at once"');
+    for (const list of ['Metrics', 'Labels', 'Values', 'Functions']) {
+      await press(list === 'Metrics' ? 'ArrowDown' : 'ArrowRight');
+      await expect.poll(() => h.focusName()).toBe(`grid "${list}"`);
+    }
+    for (const [name, list] of [
+      ['metric', 'Metrics'],
+      ['label', 'Labels'],
+      ['value', 'Values'],
+      ['function', 'Functions'],
+    ]) {
+      await s.on(`textbox "Find a ${name ?? ''}"`, 'ArrowDown');
+      await expect.poll(() => h.focusName()).toBe(`grid "${list ?? ''}"`);
+    }
+
+    // A label in hand has two switches, and a way back to the values of all.
+    await s.focus('grid "Labels"');
+    await press('Enter');
+    await s.on('button "Is there"');
+    await s.on('button "Is there"');
+    await s.on('button "Is missing"');
+    await s.on('button "Is missing"');
+    await expect.poll(() => s.search()['q']).toBe('http_requests_total');
+    await s.on('button "Values of every label"');
 
     // The rate that the server draws is a step: out, and the function on again.
     await s.on('button "Take rate out"');
@@ -111,7 +126,18 @@ export async function exploreLoops(s: Script): Promise<void> {
     await s.menuItem('button "Save"', 0);
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
 
+    // Before a metric: the tiles, each a query, and back. Then Clear.
     await s.goto('/t/demo/query/promql');
+    const tiles = page.locator('main ul button[data-type]');
+    await expect(tiles).toHaveCount(8);
+    for (let i = 0; i < 8; i++) {
+      await expect(tiles).toHaveCount(8);
+      const name = await tiles.nth(i).evaluate((e) => e.textContent.replace(/\s+/g, ' '));
+      await s.on(new RegExp(`^button "${name.slice(0, name.indexOf('_') + 12)}`));
+      await expect(tiles).toHaveCount(0);
+      if (i < 7) await s.on('button "Undo"');
+      else await s.on('button "Clear"');
+    }
   });
 
   await test.step('L33 Explore logs', async () => {

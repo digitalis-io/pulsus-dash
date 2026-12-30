@@ -10,11 +10,11 @@ import {
   type Refusal,
   type Said,
 } from '../../editor/lang/promql/edit';
-import { readProm, type PromReading } from '../../editor/lang/promql/read';
+import type { PromReading } from '../../editor/lang/promql/read';
 import type { TextChange } from '../../editor/view';
 import { remember } from '../query/remember';
 import type { TextQuery } from '../query/useTextQuery';
-import { filtersOf, groupsOf } from './asked';
+import { filtersOf, groupsOf, reading } from './asked';
 import { factsFor, type FactNeed } from './facts';
 import { metricsOf, NO_METRICS, type Metrics } from './metrics';
 import { readNeeds, startMetrics, type PromScope } from './reads';
@@ -89,7 +89,7 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
         let asked = '';
         for (let round = 1; ; round++) {
           const before = draft.get();
-          const r = readProm(before);
+          const r = reading(before);
           const needs: FactNeed[] = [];
           const facts = factsFor(r, scope.facts, metricsNow(scope), needs);
           const done = editProm(before, edits, facts, {

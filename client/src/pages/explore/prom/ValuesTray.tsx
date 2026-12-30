@@ -145,7 +145,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
       if (last !== undefined && last.searched < last.of) {
         list.push(note(tq('values.looked', { n: count(last.searched), of: count(last.of) })));
         list.push({ key: ' further', height: h, what: 'further' });
-      } else if (last?.more === true) list.push(note(tq('values.type', { n: '…' })));
+      } else if (last?.more === true) list.push(note(tq('values.many')));
       return { pinned: [], items: list, count: null };
     }
     if (label === null) {
@@ -474,7 +474,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     >
       <TrayList
         id="value"
-        label={label === null ? tq('values') : `${tq('values')}: ${label}`}
+        label={tq('values')}
         pinned={foreign ? [] : pinned}
         items={foreign || isFailed ? [] : items}
         about={`${label ?? ''} ${words}`}

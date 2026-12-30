@@ -23,10 +23,9 @@ import type { RankBy } from '../../../boards/rank';
 import { perStep } from '../../../data/perStep';
 import { chartGrid } from '../../../data/step';
 import type { PromQLEditorHandle } from '../../../editor/PromQLEditor';
-import { readProm } from '../../../editor/lang/promql/read';
 import type { Diagnostic } from '../../../editor/lang/types';
 import { marksTime } from '../../../engine/canvas2d/layout';
-import { isBlank, isWhole } from '../../../explore/prom/asked';
+import { isBlank, isWhole, reading } from '../../../explore/prom/asked';
 import { FactStore } from '../../../explore/prom/facts';
 import { gatedPromApi, type PromScope } from '../../../explore/prom/reads';
 import { usePress } from '../../../explore/prom/usePress';
@@ -112,7 +111,7 @@ export function PromPage(): JSX.Element {
 
 /** What a text asks to run: `no` with a selector of everything, `asked` when it has no metric. */
 function runsBy(text: string): 'itself' | 'asked' | 'no' {
-  const r = readProm(text);
+  const r = reading(text);
   return isWhole(r) ? 'itself' : isBlank(r) ? 'no' : 'asked';
 }
 
@@ -140,7 +139,7 @@ function PromView(): JSX.Element {
   // `rate=off` is about a bare metric; in the address of another query it would say nothing.
   const setQuery = useCallback(
     (p: { readonly q: string }, o: { readonly replace: boolean }) => {
-      set({ q: p.q, ...(readProm(p.q).root?.kind === 'selector' ? {} : { rate: 'auto' }) }, o);
+      set({ q: p.q, ...(reading(p.q).root?.kind === 'selector' ? {} : { rate: 'auto' }) }, o);
     },
     [set],
   );
@@ -210,7 +209,7 @@ function PromView(): JSX.Element {
   const draftOver = useDraft(draft, (d) => d !== q && overQueryLimit(d));
   const draftBy = useDraft(draft, runsBy);
   const closing = useDraft(draft, (d) =>
-    d === q && run.error === null ? '' : (readProm(d).closing ?? ''),
+    d === q && run.error === null ? '' : (reading(d).closing ?? ''),
   );
   const [runRefusal, setRunRefusal] = useState<Refusal | 'blank' | null>(null);
   const [sort, setSort] = useState<SortState | null>(null);

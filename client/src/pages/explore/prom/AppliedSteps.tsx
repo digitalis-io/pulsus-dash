@@ -27,6 +27,9 @@ export interface AppliedStepsProps {
   readonly onEdit: () => void;
 }
 
+/** Steps listed: a query with more is read as text. */
+const MOST_STEPS = 40;
+
 const windowWords = (w: string): string =>
   w === '$__rate_interval' || w === '$__interval' ? tq('step.window.auto') : w;
 
@@ -80,7 +83,9 @@ const nameOf = (s: Step): string =>
 
 export function AppliedSteps(p: AppliedStepsProps): JSX.Element | null {
   const { reading, auto } = p;
-  const { steps, text } = reading;
+  const { text } = reading;
+  const steps = reading.steps.slice(0, MOST_STEPS);
+  const more = reading.steps.length - steps.length;
   if (steps.length === 0 && p.onServerRate === null) return null;
   return (
     <ul
@@ -145,6 +150,12 @@ export function AppliedSteps(p: AppliedStepsProps): JSX.Element | null {
           </li>
         );
       })}
+      {more > 0 && (
+        <li className={cx(styles['step'])}>
+          <span className={cx(styles['given'])}>{tq('step.more', { n: more })}</span>
+          <SmallButton onClick={p.onEdit}>{tq('step.edit')}</SmallButton>
+        </li>
+      )}
     </ul>
   );
 }

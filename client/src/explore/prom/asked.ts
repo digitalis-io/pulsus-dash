@@ -5,12 +5,27 @@ import { FN_IDS, functionOf, type FnId } from '../../editor/lang/promql/function
 import {
   childrenOf,
   isNumber,
+  readProm,
   type Matcher,
   type PromNode,
   type PromReading,
   type Selector,
   type Step,
 } from '../../editor/lang/promql/read';
+
+/** Texts read last: the query line, the lists and the page ask about the same one. */
+const read: PromReading[] = [];
+const LAST = 4;
+
+/** `readProm`, once for a text. */
+export function reading(text: string): PromReading {
+  const old = read.find((r) => r.text === text);
+  if (old !== undefined) return old;
+  const r = readProm(text);
+  read.unshift(r);
+  read.length = Math.min(read.length, LAST);
+  return r;
+}
 
 /** The selectors that the lists are about: the one chosen, else all. */
 export const chosen = (r: PromReading, at: number | null): readonly Selector[] => {

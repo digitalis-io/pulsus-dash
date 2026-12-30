@@ -185,7 +185,12 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
       held.current = false;
     } else {
       const x = rows[i];
-      if (x === undefined || (!onMain && e.key !== 'Delete') || !p.onKey(x, e.key)) return;
+      if (x === undefined || (!onMain && e.key !== 'Delete')) return;
+      if (!p.onKey(x, e.key)) {
+        // Any other row does with Space what it does with Enter.
+        if (e.key !== ' ' || !(e.target instanceof HTMLElement)) return;
+        e.target.click();
+      }
     }
     e.preventDefault();
     e.stopPropagation();
@@ -218,6 +223,11 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
       tabIndex={-1}
       className={cx(styles['grid'])}
       onKeyDown={onKeyDown}
+      onKeyUp={(e) => {
+        // Space has done its part when it went down; a button would be clicked now.
+        if (e.key === ' ' && e.target instanceof HTMLElement && 'main' in e.target.dataset)
+          e.preventDefault();
+      }}
       onFocus={(e) => {
         const key = e.target.closest<HTMLElement>('[data-key]')?.dataset['key'];
         held.current = true;

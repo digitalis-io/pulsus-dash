@@ -8,7 +8,6 @@ import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { isApiError } from '../../../api/types';
 import type { Facets, FacetValues, LabelHead } from '../../../api/promBrowse';
 import type { FnId } from '../../../editor/lang/promql/functions';
-import { readProm } from '../../../editor/lang/promql/read';
 import {
   chosen,
   filtersOf,
@@ -16,6 +15,7 @@ import {
   groupsOf,
   matchersOf,
   needOf,
+  reading as readOnce,
 } from '../../../explore/prom/asked';
 import { pairingNeed } from '../../../explore/prom/facts';
 import { GROUP_VALUES, labelsOfMetric, type LabelNumbers } from '../../../explore/prom/lists';
@@ -117,7 +117,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
   );
 
   const text = useDraftText(query.draft);
-  const reading = useMemo(() => readProm(text), [text]);
+  const reading = readOnce(text);
   const auto = autoOf(text);
   // A press is read about at once, typing once it rests; a text that isn't finished keeps what was before.
   const rested = useRested(text, text === query.now());
@@ -309,9 +309,10 @@ export function PromLists(p: PromListsProps): JSX.Element {
     all,
   };
   const dry = useMemo(
-    () => dryRun(base, rate),
+    // While somebody types nobody presses: each row in sight would be tried at each key.
+    () => (reading.text === asked.text ? dryRun(base, rate) : () => null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by what a press depends on
-    [reading, auto, scope, metrics, rate, stamp, groupStamp, pairing.dataUpdatedAt],
+    [reading, asked, auto, scope, metrics, rate, stamp, groupStamp, pairing.dataUpdatedAt],
   );
   const b: Browsing = {
     ...base,
