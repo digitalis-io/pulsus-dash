@@ -69,7 +69,7 @@ describe('unit:can', () => {
     expect(link('Admin') !== null).toBe(reaches(role, 'user.manage'));
     const write = reaches(role, 'board.write');
     expect(button('New board') !== null).toBe(write);
-    expect(within(screen.getByRole('table')).queryAllByRole('button').length > 0).toBe(write);
+    expect(button('Import dashboards…') !== null).toBe(write);
   });
 
   it.each(ROLES)('%s: a board', async (role) => {

@@ -9,6 +9,8 @@ export interface TreeSeed {
   readonly boards: readonly Board[];
   /** The server says that Personal is private (#879). */
   readonly private?: true;
+  /** Each board was updated some hours before the one ahead of it. */
+  readonly dated?: true;
 }
 
 /** Five levels, long names, and boards at each. */
@@ -56,6 +58,40 @@ export const AREAS: TreeSeed = {
   ],
 };
 
+/** As many boards as is usual, in some folders of both areas. */
+export function many(): TreeSeed {
+  const places = [
+    ['web', 'Web shop', undefined, ['Basket', 'Checkout', 'Search', 'Product pages']],
+    ['pay', 'Payments', 'web', ['Card gateway', 'Refunds', 'Invoices']],
+    ['ship', 'Shipping', 'web', ['Parcels', 'Labels']],
+    ['infra', 'Infrastructure', undefined, ['Hosts', 'Load balancers', 'Certificates']],
+    ['queue', 'Message queues', 'infra', ['Consumers', 'Brokers', 'Topics']],
+    ['eu', 'Europe west', 'queue', ['Consumers', 'Brokers']],
+    ['db', 'Databases', 'infra', ['Replication', 'Slow queries', 'Connections']],
+    ['mobile', 'Mobile apps', undefined, ['Start time', 'Crashes']],
+    ['drafts', 'Drafts', 'personal', ['Disk notes', 'Retry storm']],
+  ] as const;
+  const what = ['overview', 'latency', 'errors', 'traffic', 'saturation'];
+  const boards = places.flatMap(([folder, , , names]) =>
+    names.flatMap((name, i) =>
+      what
+        .slice(0, folder === 'drafts' ? 1 : 5)
+        .map((w, k): Board => [`${folder}-${String(i)}-${String(k)}`, `${name} ${w}`, folder]),
+    ),
+  );
+  return {
+    folders: places.map(([uid, title, parent]) => [uid, title, parent] as unknown as Folder),
+    boards: [
+      ['top-1', 'Company overview'],
+      ['top-2', 'On call: start here'],
+      ['top-3', 'Release health'],
+      ...boards,
+      ['own-1', 'My morning look', 'personal'],
+    ],
+    dated: true,
+  };
+}
+
 /** `n` boards at the top level, `m-0` first in the list. */
 export const flat = (n: number): TreeSeed => ({
   folders: [],
@@ -72,7 +108,8 @@ export async function seedTree(
   opened: readonly string[] = [],
   theme: 'dark' | 'light' = 'dark',
 ): Promise<void> {
-  const { folders, boards, private: isPrivate } = seed;
+  const { folders, boards, private: isPrivate, dated } = seed;
+  const last = Date.UTC(2026, 10, 19, 11, 42);
   await page.addInitScript(
     ([f, b, state, t]) => {
       localStorage.setItem('pulsus-dash.stub.folders', f);
@@ -91,10 +128,12 @@ export async function seedTree(
         ...(isPrivate === true ? { private: true } : {}),
       }),
       JSON.stringify(
-        boards.map(([uid, title]) => ({
+        boards.map(([uid, title], i) => ({
           uid,
           title,
-          updatedAt: '2026-11-10T08:00:00.000Z',
+          updatedAt: dated
+            ? new Date(last - i * 5.3 * 3_600_000).toISOString()
+            : '2026-11-10T08:00:00.000Z',
           spec: { title, panels: [], sections: [] },
         })),
       ),

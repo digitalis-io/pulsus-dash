@@ -107,6 +107,7 @@ describe('unit:tree-areas', () => {
       'New board here',
       'New folder here',
       'Import dashboards here…',
+      'Show on the Boards page',
     ]);
   });
 

@@ -27,7 +27,7 @@ export function boardSteps(s: Script) {
     await s.on('link "Boards"');
     await expect.poll(() => s.path()).toBe('/t/demo/boards');
   };
-  const table = page.getByRole('table', { name: 'All boards' });
+  const table = page.getByRole('table', { name: 'Boards in Shared' });
   const rowTitles = async (): Promise<string[]> =>
     (await table.getByRole('rowgroup').last().getByRole('row').all()).length === 0
       ? []
