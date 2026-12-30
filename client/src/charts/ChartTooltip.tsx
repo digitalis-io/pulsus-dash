@@ -22,6 +22,7 @@ import type {
 import {
   formatClockSpan,
   formatDate,
+  formatMoment,
   formatTime,
   formatValue,
   formatZoneShort,
@@ -94,6 +95,8 @@ export interface ChartTooltipProps {
   readonly mode?: TooltipMode;
   /** T27-016: the rows' order; absent = `desc`. */
   readonly sort?: TooltipSort;
+  /** No more than the time as the clock has it and the rows that are not 0: for a small chart of counts. */
+  readonly plain?: boolean;
   readonly ref?: Ref<HTMLDivElement>;
 }
 
@@ -195,6 +198,7 @@ export function ChartTooltip({
   emphasis = null,
   mode = 'all',
   sort = 'desc',
+  plain = false,
   ref,
 }: ChartTooltipProps) {
   // Under a colour scale a swatch is its paint, a square.
@@ -221,8 +225,16 @@ export function ChartTooltip({
       ? singleRow(shown, ordered, selected)
       : null;
   const rows = one === null ? ordered : [one];
-  const n = rows.length;
+  const drawn =
+    plain && !keyboard && rows.some((r) => r.value !== 0)
+      ? rows.filter((r) => r.value !== 0)
+      : rows;
+  const n = drawn.length;
   const timeText = (tMs: number): string => {
+    if (plain) {
+      const [at, step] = span === null ? [tMs, 0] : [span.fromMs, span.toMs - span.fromMs];
+      return step < 60_000 ? formatTime(at, timeZone) : formatMoment(at, Date.now(), timeZone);
+    }
     const zone = formatZoneShort(timeZone, tMs);
     const day = formatDate(tMs, timeZone);
     if (span === null) return `${day}, ${formatTime(tMs, timeZone)} ${zone}`;
@@ -285,7 +297,7 @@ export function ChartTooltip({
   const { columns } = grid;
   const label = one === null && nearby === null ? oneLabel(rows) : null;
   const [start, end] = rowWindow(n, columns * grid.rows, keyboard ? selected : null);
-  const listed = rows.slice(start, end);
+  const listed = drawn.slice(start, end);
   // The hovered line's row, where the list hasn't room for it.
   const apart =
     emphasis === null || listed.some((r) => r.key === emphasis)
@@ -343,7 +355,7 @@ export function ChartTooltip({
     <div
       ref={ref}
       id={id}
-      className={cx(styles['tooltip'], styles['readout'])}
+      className={cx(styles['tooltip'], styles['readout'], plain && styles['plain'])}
       data-chart-tooltip=""
       popover="manual"
       aria-hidden="true"
@@ -433,7 +445,7 @@ export function ChartTooltip({
           >
             {listed.map((r, k) => row(r, keyboard && (one !== null || start + k === selected)))}
           </div>
-          {totals.map((x) => (
+          {(plain ? [] : totals).map((x) => (
             <div key={x.name} className={cx(styles['row'])} data-stacked-total="">
               <span {...shapeProps(shapes === null ? null : 'none', styles['swatch'])} />
               <span className={cx(styles['name'])}>{x.name}</span>
@@ -456,7 +468,7 @@ export function ChartTooltip({
           )}
         </>
       )}
-      {card && <CopyHint />}
+      {card && keyboard && <CopyHint />}
     </div>
   );
 }

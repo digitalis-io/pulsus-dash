@@ -1,7 +1,7 @@
 /* The log page's results: the fields beside the volume and the lines. */
 .cols {
   display: grid;
-  grid-template-columns: calc(var(--space-16) * 3 + var(--space-12)) minmax(0, 1fr);
+  grid-template-columns: calc(var(--space-16) * 4 + var(--space-4)) minmax(0, 1fr);
   gap: var(--space-4);
   align-items: start;
 }
@@ -18,7 +18,9 @@
   max-height: calc(100dvh - var(--size-header) - var(--space-6));
   /* Room for the focus ring. */
   margin: calc(var(--space-1) * -1);
-  padding: var(--space-1);
+  /* Beside the list there is room for the scroll bar of a long field, and before that for nothing. */
+  padding: var(--space-1) calc(var(--size-scroll-bar) + var(--space-2)) var(--space-1)
+    var(--space-1);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

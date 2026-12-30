@@ -249,11 +249,7 @@
 
   border: var(--border-hairline) solid var(--border-control);
   border-radius: var(--radius);
-  background:
-    linear-gradient(var(--tooltip-sheen), var(--tooltip-sheen)) top / 100% var(--border-hairline)
-      no-repeat,
-    linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
-    var(--tooltip);
+  background: var(--tooltip);
   box-shadow: var(--elevation-3);
   color: var(--text);
   font-size: var(--font-size-sm);
@@ -269,11 +265,7 @@
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .tooltip {
-    background:
-      linear-gradient(var(--tooltip-sheen), var(--tooltip-sheen)) top / 100% var(--border-hairline)
-        no-repeat,
-      linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
-      var(--tooltip-glass);
+    background: var(--tooltip-glass);
     -webkit-backdrop-filter: var(--material-filter);
     backdrop-filter: var(--material-filter);
   }
@@ -281,11 +273,7 @@
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   .tooltip {
-    background:
-      linear-gradient(var(--tooltip-sheen), var(--tooltip-sheen)) top / 100% var(--border-hairline)
-        no-repeat,
-      linear-gradient(180deg, var(--tooltip-sheen), transparent 70%),
-      var(--tooltip);
+    background: var(--tooltip);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -316,6 +304,39 @@
    reduced motion. */
 .readout {
   box-shadow: var(--elevation-2);
+}
+
+/* A small chart of counts: the time, and a dot, a name and a number for each row, on the page's own surface. */
+.tooltip.plain {
+  --text: inherit;
+  --text-muted: inherit;
+
+  gap: var(--space-1);
+  min-width: calc(var(--space-16) * 2);
+  padding: var(--space-2) var(--space-3);
+  border-color: var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.plain .time {
+  margin: 0;
+}
+
+.plain .row {
+  padding: 0;
+}
+
+.plain .swatch {
+  border-radius: 50%;
+}
+
+.plain .value {
+  padding-inline-start: var(--space-4);
+  font-family: inherit;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* In the top layer: viewport coordinates (the UA's centred popover box undone). */
