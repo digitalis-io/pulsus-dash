@@ -25,6 +25,32 @@ const (
 	helpBytes     = 300
 )
 
+// apart is what the source said of a read that gave only a part of what it has.
+type apart struct {
+	is       bool
+	warnings []string
+}
+
+func apartOf(c pulsusdb.Completeness, n, limit int) apart {
+	if !partlyRead(c, n, limit) {
+		return apart{}
+	}
+	return apart{true, c.Warnings}
+}
+
+// parts collects that of the reads that an answer is made from.
+type parts struct {
+	partial bool
+	said
+}
+
+func (p *parts) add(xs ...apart) {
+	for _, x := range xs {
+		p.partial = p.partial || x.is
+		p.texts(x.warnings)
+	}
+}
+
 // startAnswer is one half of the start, as it is sent. partial: something is missing from it.
 type startAnswer struct {
 	body    []byte
@@ -145,24 +171,24 @@ func (q *promAsk) startMetrics(ctx context.Context) (any, bool, error) {
 	var at time.Time
 	var about map[string]pulsusdb.MetricMetadata
 	var counts map[string]int64
+	var ofTypes, ofCounts apart
 	var uses *boardUses
 	missing, err := q.gather(ctx, func(ctx context.Context) (err error) {
 		names, at, err = q.names(ctx, "")
 		return err
 	}, map[string]func(context.Context) error{
-		"types":  func(ctx context.Context) (err error) { about, err = q.metadata(ctx); return err },
-		"series": func(ctx context.Context) (err error) { counts, err = q.seriesCounts(ctx); return err },
+		"types":  func(ctx context.Context) (err error) { about, ofTypes, err = q.metadata(ctx); return err },
+		"series": func(ctx context.Context) (err error) { counts, ofCounts, err = q.seriesCounts(ctx); return err },
 		"uses":   func(ctx context.Context) (err error) { uses, err = q.uses(ctx); return err },
 	})
 	if err != nil {
 		return nil, false, err
 	}
-	types := promplan.MetricTypes{}
-	for n, m := range about {
-		types[n] = promplan.MetricKind(m.Type)
-	}
+	var of parts
+	of.add(names.apart(), ofTypes, ofCounts)
+	types := typesOf(about)
 	out := api.PromStartMetrics{Metrics: make([]api.PromStartMetric, len(names.texts)), Missing: []api.PromStartMetricsMissing{},
-		AsOf: at.UnixMilli(), Completeness: partly(names.cut, names.warnings...)}
+		AsOf: at.UnixMilli(), Completeness: partly(names.cut || of.partial, of.said.said...)}
 	for i, n := range names.texts {
 		m := api.PromStartMetric{Name: n, Type: api.PromStartMetricType(promplan.KindOrGuess(n, types))}
 		if x, ok := about[promplan.FamilyOf(n, types)]; ok {
@@ -182,26 +208,29 @@ func (q *promAsk) startMetrics(ctx context.Context) (any, bool, error) {
 			out.Missing = append(out.Missing, x)
 		}
 	}
-	return out, len(missing)+len(names.warnings) > 0, nil
+	return out, len(missing) > 0 || of.partial, nil
 }
 
 func (q *promAsk) startLabels(ctx context.Context) (any, bool, error) {
 	var names *textList
 	var at time.Time
 	var sampled *labelSample
+	var ofSample apart
 	var uses *boardUses
 	missing, err := q.gather(ctx, func(ctx context.Context) (err error) {
 		names, at, err = q.labelNames(ctx)
 		return err
 	}, map[string]func(context.Context) error{
-		"sample": func(ctx context.Context) (err error) { sampled, err = q.sample(ctx); return err },
+		"sample": func(ctx context.Context) (err error) { sampled, ofSample, err = q.sample(ctx); return err },
 		"uses":   func(ctx context.Context) (err error) { uses, err = q.uses(ctx); return err },
 	})
 	if err != nil {
 		return nil, false, err
 	}
+	var of parts
+	of.add(names.apart(), ofSample)
 	out := api.PromStartLabels{Labels: make([]api.PromStartLabel, len(names.texts)), Missing: []api.PromStartLabelsMissing{},
-		AsOf: at.UnixMilli(), Completeness: partly(names.cut, names.warnings...)}
+		AsOf: at.UnixMilli(), Completeness: partly(names.cut || of.partial, of.said.said...)}
 	if sampled != nil {
 		out.Sampled = sampled.metrics
 	}
@@ -223,11 +252,15 @@ func (q *promAsk) startLabels(ctx context.Context) (any, bool, error) {
 			out.Missing = append(out.Missing, x)
 		}
 	}
-	return out, len(missing)+len(names.warnings) > 0, nil
+	return out, len(missing) > 0 || of.partial, nil
 }
 
 // metadata is the first entry of each metric, its help shortened.
-func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetadata, error) {
+func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetadata, apart, error) {
+	type metadata struct {
+		of    map[string]pulsusdb.MetricMetadata
+		apart apart
+	}
 	v, _, err := q.once(ctx, key(q.rc, "prom metadata"), promListAge, true, func(ctx context.Context) (found, error) {
 		r, err := q.p.a.q.d.PulsusDB.Metadata(ctx, q.rc, pulsusdb.MetadataQuery{Limit: maxLimit})
 		if err != nil {
@@ -252,15 +285,29 @@ func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetad
 			out[n] = m
 			size += len(n) + len(m.Type) + len(m.Help) + len(m.Unit) + 4*keptPerText
 		}
-		return found{out, size, partlyRead(r.Completeness, len(r.Metrics), maxLimit)}, nil
+		of := apartOf(r.Completeness, len(r.Metrics), maxLimit)
+		return found{&metadata{out, of}, size, of.is}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, apart{}, err
 	}
-	return v.(map[string]pulsusdb.MetricMetadata), nil
+	x := v.(*metadata)
+	return x.of, x.apart, nil
 }
 
-func (q *promAsk) seriesCounts(ctx context.Context) (map[string]int64, error) {
+func typesOf(about map[string]pulsusdb.MetricMetadata) promplan.MetricTypes {
+	types := make(promplan.MetricTypes, len(about))
+	for n, m := range about {
+		types[n] = promplan.MetricKind(m.Type)
+	}
+	return types
+}
+
+func (q *promAsk) seriesCounts(ctx context.Context) (map[string]int64, apart, error) {
+	type counts struct {
+		of    map[string]int64
+		apart apart
+	}
 	v, _, err := q.once(ctx, key(q.rc, "prom series"), promListAge, true, func(ctx context.Context) (found, error) {
 		r, err := q.p.a.q.d.PulsusDB.SeriesCounts(ctx, q.rc)
 		if err != nil {
@@ -271,31 +318,36 @@ func (q *promAsk) seriesCounts(ctx context.Context) (map[string]int64, error) {
 			out[m.Name] = m.Series
 			size += len(m.Name) + 2*keptPerText
 		}
-		return found{out, size, partlyRead(r.Completeness, len(r.Metrics), pulsusdb.MaxMetricCounts)}, nil
+		of := apartOf(r.Completeness, len(r.Metrics), pulsusdb.MaxMetricCounts)
+		return found{&counts{out, of}, size, of.is}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, apart{}, err
 	}
-	return v.(map[string]int64), nil
+	x := v.(*counts)
+	return x.of, x.apart, nil
 }
 
 // labelSample is how many of some metrics have each label.
 type labelSample struct {
 	metrics int
 	having  map[string]int
+	apart   apart
 }
 
 // sample reads the series of small metrics, evenly over the names: which labels are common is a question that the source
 // has no cheap answer to.
-func (q *promAsk) sample(ctx context.Context) (*labelSample, error) {
+func (q *promAsk) sample(ctx context.Context) (*labelSample, apart, error) {
 	names, _, err := q.names(ctx, "")
 	if err != nil {
-		return nil, err
+		return nil, apart{}, err
 	}
-	counts, err := q.seriesCounts(ctx)
+	counts, ofCounts, err := q.seriesCounts(ctx)
 	if err != nil {
-		return nil, err
+		return nil, apart{}, err
 	}
+	var of parts // chosen from a part of the names or numbers it isn't the sample either that it should be
+	of.add(names.apart(), ofCounts)
 	var small []string
 	for _, n := range names.texts {
 		if c := counts[n]; c > 0 && c <= sampleSeries && pulsusdb.CheckReserved("match", n) == nil {
@@ -303,7 +355,7 @@ func (q *promAsk) sample(ctx context.Context) (*labelSample, error) {
 		}
 	}
 	if len(small) == 0 {
-		return &labelSample{}, nil
+		return &labelSample{}, apart{of.partial, of.said.said}, nil
 	}
 	n := min(len(small), sampleMetrics)
 	match := q.match("", sampleMetrics*sampleSeries)
@@ -335,12 +387,15 @@ func (q *promAsk) sample(ctx context.Context) (*labelSample, error) {
 		for l := range out.having {
 			size += len(l) + 2*keptPerText
 		}
-		return found{out, size, partlyRead(r.Completeness, len(r.Series), match.Limit)}, nil
+		out.apart = apartOf(r.Completeness, len(r.Series), match.Limit)
+		return found{out, size, out.apart.is}, nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, apart{}, err
 	}
-	return v.(*labelSample), nil
+	x := v.(*labelSample)
+	of.add(x.apart)
+	return x, apart{of.partial, of.said.said}, nil
 }
 
 // boardUses is how many queries of the shared boards name each metric and label. It holds names that nobody has to

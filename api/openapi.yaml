@@ -2138,6 +2138,42 @@ paths:
       responses:
         '200': { description: 'The answer', content: { application/json: { schema: { $ref: '#/components/schemas/PromValueSearchResponse' } } } }
         default: { description: 'Error (400, 403, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/prom/facets:
+    post:
+      operationId: postPromFacets
+      summary: 'The labels and values of one metric, with their numbers of series'
+      tags: [query]
+      description: "The series of the metric are read once, at most the last 24 hours of the time range, and counted in the server's memory; other matchers cost no further read for five minutes. The matchers of a label are left out for that label itself (T07-037). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PromFacetsRequest' } } } }
+      responses:
+        '200': { description: 'The answer', content: { application/json: { schema: { $ref: '#/components/schemas/PromFacetsResponse' } } } }
+        default: { description: 'Error (400, 403, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/prom/joins:
+    post:
+      operationId: postPromJoins
+      summary: 'Which labels pair two metrics, or which _info metrics can lend a label'
+      tags: [query]
+      description: "Labels pair two metrics only when they have values in common, and none is left out to pair more series but one that is only the address of the lending metric itself, which dropped names (T07-037). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PromJoinsRequest' } } } }
+      responses:
+        '200': { description: 'The answer', content: { application/json: { schema: { $ref: '#/components/schemas/PromJoinsResponse' } } } }
+        default: { description: 'Error (400, 403, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/prom/previews:
+    post:
+      operationId: postPromPreviews
+      summary: 'Small charts of up to 12 metrics'
+      tags: [query]
+      description: "60 points of each: the rate of a counter, how often a histogram was written to, the average of anything else; at most the last 24 hours of the time range. A metric with over 3,000 series has none (T07-038). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PromPreviewsRequest' } } } }
+      responses:
+        '200': { description: 'The answer', content: { application/json: { schema: { $ref: '#/components/schemas/PromPreviewsResponse' } } } }
+        default: { description: 'Error (400, 403, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/logs/labels:
     get:
       operationId: getLogsLabels
@@ -3064,6 +3100,146 @@ components:
         more: { type: boolean }                        # there are more than these: in the labels looked in, or in the next one, which had no room
         searched: { type: integer }                    # labels looked in, this step and those before; with label 1
         of: { type: integer }                          # labels there are; with label 1
+        as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    PromFacetsRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to, metric]
+      properties:
+        matchers: { $ref: '#/components/schemas/PromMatchers' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        from: { type: integer, format: int64, minimum: 0 }                     # read on a grid: from earlier and to later by up to 5 minutes, 30 over 6 hours, an hour over a day
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        metric: { type: string, minLength: 1, maxLength: 256 }                 # bytes
+        label: { type: string, minLength: 1, maxLength: 256 }                  # give the values of this one too
+        contains: { type: string, minLength: 1, maxLength: 256 }               # of those values; plain text, any case. With label, not with only
+        only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 } }     # these values, with 0 for one that isn't there. With label
+        limit: { type: integer, minimum: 1, maximum: 500, default: 200 }       # values
+    PromFacetLabel:
+      type: object
+      additionalProperties: false
+      required: [name, distinct]
+      properties:
+        name: { type: string }
+        distinct: { type: integer }                    # values under the matchers of the other labels; 0: the metric has the label, but not under those
+    PromFacetValue:
+      type: object
+      additionalProperties: false
+      required: [value, series]
+      properties:
+        value: { type: string }
+        series: { type: integer }                      # that have it, under the matchers of the other labels
+    PromFacetValues:
+      type: object
+      additionalProperties: false
+      required: [label, distinct, found, items]
+      properties:
+        label: { type: string }
+        distinct: { type: integer }
+        found: { type: integer }                       # of them, those that contain the text, or that only names; more than items when there was no room
+        items: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/PromFacetValue' } }   # most series first; with only, as asked
+    PromFacetsResponse:
+      type: object
+      additionalProperties: false
+      required: [metric, series, matched, complete, labels, as_of, completeness]
+      properties:
+        metric: { type: string }
+        series: { type: integer }                      # of the metric, whatever the matchers
+        matched: { type: integer }                     # of them, those under all matchers and filters as they were sent, those of label included
+        complete: { type: boolean }                    # false: only a part of the series was read (at most 50,000 are), so every number is "at least"
+        labels: { type: array, items: { $ref: '#/components/schemas/PromFacetLabel' } }   # all labels of the metric, by name
+        values: { $ref: '#/components/schemas/PromFacetValues' }   # with label
+        as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    PromJoinWith:
+      type: object
+      additionalProperties: false
+      required: [metric]
+      properties:
+        metric: { type: string, minLength: 1, maxLength: 256 }                 # bytes
+        matchers: { $ref: '#/components/schemas/PromMatchers' }
+    PromJoinsRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to, metric]
+      properties:
+        matchers: { $ref: '#/components/schemas/PromMatchers' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        from: { type: integer, format: int64, minimum: 0 }                     # read on a grid: from earlier and to later by up to 5 minutes, 30 over 6 hours, an hour over a day
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        metric: { type: string, minLength: 1, maxLength: 256 }                 # the one on the left; matchers are its own, filters are of both
+        with: { $ref: '#/components/schemas/PromJoinWith' }                    # the one on the right; without it all metrics whose name ends in _info
+        on: { type: array, maxItems: 50, items: { type: string, minLength: 1, maxLength: 256 } }   # pair by just these; [] pairs all. Only together with the metric on the right
+        limit: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    PromJoinShared:
+      type: object
+      additionalProperties: false
+      required: [label, both, left, right]
+      properties:
+        label: { type: string }
+        both: { type: integer }                        # values that both metrics have; 0: the matchers leave none, so nothing pairs by this label
+        left: { type: integer }                        # values on the left
+        right: { type: integer }
+    PromJoinClash:
+      type: object
+      additionalProperties: false
+      required: [label, reason]
+      properties:
+        label: { type: string }
+        # twice_without_partner: it has one value for every pair, but several for the same values of on among series on the right that have no
+        # partner on the left. The source refuses the whole query then. Narrow the right side by matchers in with, such as those of the left on labels of on.
+        reason: { type: string, enum: [twice_without_partner] }
+    PromJoin:
+      type: object
+      additionalProperties: false
+      required: [metric, on, dropped, differ, shared, brings, clash, left, paired, many]
+      properties:
+        metric: { type: string }                       # the one on the right
+        on: { type: array, items: { type: string } }        # chosen from all series of both metrics, so matchers and filters never change it
+        dropped: { type: array, items: { type: string } }   # labels with values in common that are not in on, since they only name the address of the metric on the right: say so
+        differ: { type: array, items: { type: string } }    # labels that both have, without a value in common in all their series, whatever the matchers
+        shared: { type: array, items: { $ref: '#/components/schemas/PromJoinShared' } }   # labels that both have, with a value in common; the numbers are under the matchers
+        brings: { type: [array, 'null'], items: { type: string } }   # labels of the right, not in on, that have one value wherever on is the same, also where nothing on the left pairs; missing on some counts as another. It may be one that the left has too, with other values. null: not known, since only a part of the series was read
+        clash: { type: [array, 'null'], items: { $ref: '#/components/schemas/PromJoinClash' } }   # labels that would be in brings, but that the source would refuse to bring, and why. null as brings
+        left: { type: integer }                        # series on the left
+        paired: { type: integer }                      # of them, those with a partner on the right
+        many: { type: string, enum: [none, left, right, both] }   # where several series have the same values of on, whether they pair or not. It is about the two metrics as they are: with both the source refuses to join them so, but a label of brings can still be lent, through max by (on, label) on the right
+    PromJoinsResponse:
+      type: object
+      additionalProperties: false
+      required: [joins, as_of, completeness]
+      properties:
+        joins: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/PromJoin' } }   # those that pair most first. For a metric that was named exactly one, also when nothing pairs; else only those that lend a label the left hasn't, and not the same value to everybody
+        as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    PromPreviewsRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to, names]
+      properties:
+        matchers: { $ref: '#/components/schemas/PromMatchers' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        from: { type: integer, format: int64, minimum: 0 }                     # read on a grid: from earlier and to later by up to 5 minutes, 30 over 6 hours, an hour over a day
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        names: { type: array, minItems: 1, maxItems: 12, items: { type: string, minLength: 1, maxLength: 256 } }   # a histogram by its name without _bucket, or with it
+    PromPreview:
+      type: object
+      additionalProperties: false
+      required: [name, points]
+      properties:
+        name: { type: string }
+        points: { type: [array, 'null'], items: { type: [number, 'null'], format: double } }   # 60; null among them: no data then. null instead of them: see reason
+        reason: { type: string, enum: [too_many, no_data, failed] }            # why there are no points
+    PromPreviewsResponse:
+      type: object
+      additionalProperties: false
+      required: [step, from, to, previews, as_of, completeness]
+      properties:
+        step: { type: integer, format: int64 }         # ms between two points
+        from: { type: integer, format: int64 }         # ms of the first point
+        to: { type: integer, format: int64 }           # and of the last
+        previews: { type: array, items: { $ref: '#/components/schemas/PromPreview' } }   # as asked
         as_of: { type: integer, format: int64 }        # ms since the epoch: when the oldest part of the answer was read
         completeness: { $ref: '#/components/schemas/Completeness' }
     SeriesTotals:

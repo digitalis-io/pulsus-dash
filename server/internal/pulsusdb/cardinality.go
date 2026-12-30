@@ -146,45 +146,27 @@ var errEnough = errors.New("enough series read")
 // MetricLabels counts the values of each label of the series metric had in the minutes up to now. The
 // answer is counted as it arrives and not kept: at most MaxLabelSeries series and 32 MiB of it.
 func (c *Client) MetricLabels(ctx context.Context, rc *core.RequestCtx, metric string, now time.Time) (*LabelCounts, error) {
-	match := `{__name__=` + strconv.Quote(metric) + `}`
-	cl := call{route: "series_labels", method: http.MethodPost, path: "/api/v1/series",
-		form: url.Values{"match[]": {match}, "start": {strconv.FormatInt(now.Unix()-labelSeriesMinutes*60, 10)},
-			"end": {strconv.FormatInt(now.Unix()+1, 10)}, "limit": {strconv.Itoa(MaxLabelSeries + 1)}},
-		inputs: []guardInput{{"metric", match}}, limit: maxLabelBody, retry: true, capped: true}
-	out := &LabelCounts{Complete: true, Values: map[string]map[string]int64{}}
-	comp, err := c.meta(ctx, rc, cl, seriesTimeout, func(d *upstreamDecoder, b *compBuilder) error {
-		err := eachElement(d, func() error {
-			ls, err := readLabelBody(d)
-			if err != nil {
-				return err
+	q := MatchQuery{Match: []string{`{__name__=` + strconv.Quote(metric) + `}`}, Start: now.Add(-labelSeriesMinutes * time.Minute), End: time.Unix(now.Unix()+1, 0)}
+	out := &LabelCounts{Values: map[string]map[string]int64{}}
+	cut, comp, err := c.eachSeries(ctx, rc, q, "metric", func(ls []Label) bool {
+		out.Series++
+		for _, l := range ls {
+			if l.Name == "__name__" {
+				continue
 			}
-			if out.Series >= MaxLabelSeries {
-				return errEnough
+			m := out.Values[l.Name]
+			if m == nil {
+				m = map[string]int64{}
+				out.Values[l.Name] = m
 			}
-			out.Series++
-			for _, l := range ls {
-				if l.Name == "__name__" {
-					continue
-				}
-				m := out.Values[l.Name]
-				if m == nil {
-					m = map[string]int64{}
-					out.Values[l.Name] = m
-				}
-				m[l.Value]++
-			}
-			return nil
-		}, tokObjStart)
-		if errors.Is(err, errEnough) || IsBodyCap(err) {
-			out.Complete, b.c.Truncated = false, true
-			return errEnough
+			m[l.Value]++
 		}
-		return err
+		return true
 	})
 	if err != nil {
 		return nil, err
 	}
 	out.Completeness = comp
-	out.Complete = out.Complete && !comp.Truncated // the database may have cut it too
+	out.Complete = !cut && !comp.Truncated // the database may have cut it too
 	return out, nil
 }
