@@ -74,6 +74,8 @@ export async function exploreLoops(s: Script): Promise<void> {
     await press('Escape');
     await expect(page.getByRole('button', { name: 'Run' })).toBeFocused();
     await s.on('button "Run"');
+    await s.on('button "Undo"');
+    await expect.poll(() => s.search()['q']).toBe('http_requests_total');
 
     await s.on('slider "Crosshair: Query result"', 'ArrowRight');
 
@@ -89,7 +91,13 @@ export async function exploreLoops(s: Script): Promise<void> {
 
     await s.focus(REGION);
 
-    await s.menuItem('button "Kind of chart: Auto (Line)"', 4);
+    // Down the kinds of chart to the last, and up again to Stat.
+    await s.on('button "Kind of chart: Auto (Line)"');
+    await expect(page.getByRole('menu')).toBeVisible();
+    await press('Home');
+    for (let i = 0; i < 7; i++) await press('ArrowDown');
+    for (let i = 0; i < 3; i++) await press('ArrowUp');
+    await press('Enter');
     await expect.poll(() => s.search()['vis']).toBe('stat');
     // The stat's inspect button and the Inspector on Explore (T25, #192): no Explore pivot; Edit
     // query focuses the query editor.
@@ -121,6 +129,18 @@ export async function exploreLoops(s: Script): Promise<void> {
     );
     await expect(page.getByRole('alert')).toContainText('no value for variable $r');
 
+    // The filter of a link goes; the Inspector's own way to an alert; the link of the query.
+    await s.goto(`${EXPLORE_RESULT}&f=series%3D0`);
+    await s.on('button "Remove filter series=0"');
+    await s.goto(statUrl);
+    await page.locator('[data-chart-frame][data-frame-ready="true"]').waitFor();
+    await s.on('button "Inspect Query result"');
+    await expect(heading).toBeFocused();
+    await s.on('button "Create alert"');
+    await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
+    await s.goto(EXPLORE_RESULT);
+    await s.menuItem('button "Save"', 1);
+
     // Create alert (#528 §3.5): a new rule with the query, handed over in navigation state.
     await s.goto(EXPLORE_RESULT);
     await s.menuItem('button "Save"', 0);
@@ -135,8 +155,19 @@ export async function exploreLoops(s: Script): Promise<void> {
       const name = await tiles.nth(i).evaluate((e) => e.textContent.replace(/\s+/g, ' '));
       await s.on(new RegExp(`^button "${name.slice(0, name.indexOf('_') + 12)}`));
       await expect(tiles).toHaveCount(0);
-      if (i < 7) await s.on('button "Undo"');
-      else await s.on('button "Clear"');
+      // What no query before had: the steps of a percentile and an average, and the rows of its answer.
+      await expect(page.getByRole('table')).toBeVisible();
+      const own = async () => {
+        // The answer to the step before may change what there is.
+        await page.waitForTimeout(300);
+        const mine = /^button "(?:stub_bucket|\d+ series"|Take |Kind of chart: )/;
+        return (await h.pendingHere()).find((k) => mine.test(k));
+      };
+      for (let k = await own(); k !== undefined; k = await own()) {
+        await s.on(k);
+        if (k.includes('Kind of chart')) await press('Escape');
+      }
+      await s.on('button "Clear"');
     }
   });
 
