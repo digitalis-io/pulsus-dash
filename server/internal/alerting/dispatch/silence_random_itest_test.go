@@ -25,6 +25,7 @@ import (
 //
 //   - no message tells an alert that is muted when it is decided;
 //   - no message tells the end of an alert, and no incident closes for good, while the alert runs muted;
+//   - an alert is told again only when a silence covered it since;
 //   - an alert that a contact point was told ends there once, and never without having been told;
 //   - an alert that was muted at a deadline and still fires is told within 6 s of the end of the mute, or within 5 minutes when a pause
 //     or an inhibition held it back too, and at the end of a run every alert that fires was told;
@@ -115,6 +116,7 @@ type silenceModel struct {
 	quietSince, owed map[byte]time.Time
 	free             map[byte]time.Time // since when nothing holds an owed one back
 	was              map[byte]string    // the state then
+	covered          map[byte]time.Time // when a pass last found it silenced
 	slow             map[byte]bool      // a pause or a node held it back too: it is told within 5 minutes
 	settled          time.Time
 }
@@ -133,7 +135,7 @@ func newSilenceModel(t *testing.T, c storetest.Cluster, kind modelKind) *silence
 	x := newSilEnv(t, c, silOptions{interim: kind.interim, timing: kind.timing(), tree: kind.tree(0), env: []func(*envOptions){func(o *envOptions) { o.noWorker = true }}})
 	m := &silenceModel{silEnv: x, kind: kind, sils: map[string]*modelSilence{}, pods: map[byte]string{}, nodes: map[byte]bool{},
 		open: map[string]map[byte]bool{}, says: map[string]map[byte]string{}, at: map[string]map[byte]time.Time{}, pages: map[string]bool{},
-		podOf: map[string]byte{}, cps: x.cpUIDs(t), quietSince: map[byte]time.Time{}, owed: map[byte]time.Time{}, free: map[byte]time.Time{}, was: map[byte]string{}, slow: map[byte]bool{}}
+		podOf: map[string]byte{}, cps: x.cpUIDs(t), quietSince: map[byte]time.Time{}, owed: map[byte]time.Time{}, free: map[byte]time.Time{}, was: map[byte]string{}, covered: map[byte]time.Time{}, slow: map[byte]bool{}}
 	for lh := byte(1); lh <= modelPods; lh++ {
 		m.podOf[x.fpOf(lh)] = lh
 	}
@@ -226,6 +228,14 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 			}
 		}
 		m.logf("%s hears %s, %s:%s", cp, n.Reason, n.Status, said)
+		again := n.Reason != "unmuted"
+		for _, a := range n.Alerts {
+			lh := m.podOf[a.Fingerprint]
+			again = again || lh == 0 || a.Status == "firing" && m.covered[lh].After(m.at[cp][lh])
+		}
+		if !again {
+			fail("%s is told again of alerts that no silence covered since", cp)
+		}
 		for _, a := range n.Alerts {
 			lh, state := m.podOf[a.Fingerprint], a.Labels["pulsus_state"]
 			switch {
@@ -271,6 +281,7 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 			}
 		}
 		if m.silencedNow(lh, state) {
+			m.covered[lh] = now
 			delete(m.free, lh)
 			if m.quietSince[lh].IsZero() {
 				m.quietSince[lh] = now

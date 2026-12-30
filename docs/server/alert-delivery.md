@@ -222,8 +222,8 @@ integration has carried it as firing in its current run.**
   retried, or its outcome is unknown, the next one says new as well: twice is safer than never.
 - **Carried** is what the membership above records: an alert that a message only counts (`… and N more`) was
   carried; one that `maxAlerts` or a size limit cut was not.
-- **A run** is unbroken firing. A resolve ends it, also within one group interval; a silence or a
-  maintenance window does too. A change between firing, NoData and Error does not: the payload's
+- **A run** is unbroken firing. A resolve ends it, also within one group interval; a [silence](silences.md) doesn't, so an alert
+  that is told again after one isn't new. A change between firing, NoData and Error does not: the payload's
   [`runStart`](alert-dispatcher.md#the-payload) says when the run began.
 - The answer is **per integration**, by its uid, not per group: an alert that a policy change moved to
   another group is still known (but for a kind that keeps [tickets](tickets.md#news), which asks for the group); an integration that was added has been told nothing; editing one changes
@@ -325,14 +325,14 @@ lists, with its true end time. It stops at a message that is frozen (which did t
 delivered. The ends are in the stored payload, so the history and the preview show them. An end can be told twice,
 with one end time, when the older message is delivered after all.
 
-**Taking over an inhibited alert.** The dispatcher leaves an alert that an inhibition rule mutes out of a message, and
+**Taking over a muted alert.** The dispatcher leaves an alert that an inhibition rule or a silence mutes out of a message, and
 counts it as told if an earlier message listed it. When that message is still waiting, nobody was told. So the
 dispatcher names such alerts in the payload (`carried`: key, state, start; never sent), and the worker lists one as
 firing when it finds it in a message that it passes. It keeps its [new](#new-alerts) mark, so it can lead the title:
 it was never told. The lookup of the new alerts asks about these alerts too, so one that a delivered message told
 is not told again, also when that message's job is pruned (only if the lookup fails can it be). It is listed before
 the ended alerts, so a long message is not cut there first. When its rule is paused by then, it is listed as the dispatcher lists the alert of a paused rule:
-held, not new, never the lead. An alert that ended or was silenced, or whose rule was deleted, is in the newer
+held, not new, never the lead. An alert that ended, or whose rule was deleted, is in the newer
 message with its end.
 
 The walk also stops at a message that was **refused**. A receiver can refuse a body for the ends in it (413 for its size,

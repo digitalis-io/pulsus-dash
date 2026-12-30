@@ -55,8 +55,10 @@ One dispatcher pass has a budget of 1.5 s:
    later passes. A group the cap cut short may take the trailing retry, which runs under the normal
    deadline when no healthy group is left and budget remains. A stalled group keeps its deadline
    until a flush of it commits.
+   After the first round, and however many deadlines are left, come the [looks](#looks) at groups with a
+   silenced alert.
 4. **Progress stamp** (#577): each organisation whose flush pass completed (no healthy due group
-   left, no flush or due read failed in the pass) gets `dispatch_state.flush_progress_at = now()`
+   left, no flush, due read or read of the looks failed in the pass, and no look over 5 minutes late) gets `dispatch_state.flush_progress_at = now()`
    with the term's token, in its own fenced transaction, at most every 10 s. The term's first
    ingest transaction per organisation also writes `flush_stamp_capable = true` with the token. The
    [pipeline watchdog](alert-watchdog.md#detection) pages `dispatch_stalled` when a capable stamp of
@@ -74,8 +76,8 @@ An **episode** (`notify_alerts`) is one active run of a fingerprint (rule id ‖
 one state: `firing`, `nodata` or `error`. Episodes are never overwritten, only ended, so a
 deadline that falls during an episode can always be decided later, after a takeover too.
 
-An event is **active in state s** when it moves the instance to s ∈ {`firing`, `nodata`, `error`}
-without the `silenced` or `maintenance` flag. Each event is folded into its fingerprint's
+An event is **active in state s** when it moves the instance to s ∈ {`firing`, `nodata`, `error`}. The
+event's flags aren't read: a [silence](#silences) is decided with the message and never ends an alert. Each event is folded into its fingerprint's
 episodes in id order (`Fold`):
 
 | The fingerprint's latest episode | The event | Result |
@@ -93,8 +95,7 @@ episodes in id order (`Fold`):
 (fencing NULL, visible at once; [Acknowledging](alert-history-api.md#acknowledging)), its body the
 evaluator's v1 body plus `actor` and `ack`. `parseEvent` reports a body with `actor` as no
 fingerprint event: the ingest consumes it with its batch and never folds it. It is
-decision-neutral: an episode's activeness is its state and the `silenced` and `maintenance` flags,
-which an ack never changes. So an ack event that commits after a deadline whose cutoff is past its
+decision-neutral: an episode's activeness is its state, which an ack never changes. So an ack event that commits after a deadline whose cutoff is past its
 id changes no decision (`TestAckEventNotFolded`), a pending cut consumes it as usual, and the
 cutoff and the cutover are unchanged (T16 §4.8). A dispatcher of the previous release (schema 22)
 folds it as an active event with the open episode's state, flags and labels: only the episode's
@@ -147,21 +148,23 @@ A due group's deadline W is decided as of W in one fenced transaction, in this o
    deleted rule's open episodes end at `max(starts_at, deleted_at)`.
 5. **Retire** the lineage of the receiver recorded on the group when the receiver, the route
    revision or the rule's `notify_revision` changed, or the rule does not notify: write a `reset`
-   row (no firing, no jobs) and close the lineage at W.
+   row (no firing, no jobs) and close the lineage at W. It waits, or the lineage goes on, while nothing has to be told
+   ([the retirement of a lineage](#the-retirement-of-a-lineage)).
 6. Record the new receiver and revisions on the group. A rule with `notify: false` sends nothing
    and counts nothing (T16-029). With no default contact point, a deadline at which the group has
    something active (it would have sent) counts `skipped{no_receiver}`, once per such deadline, so
    a rule firing across two deadlines counts twice (logged `alerting_dispatch_no_receiver` at most
    hourly per organisation).
-7. **Decide** from the open lineage's latest row (below). A sending decision writes an `nflog`
+7. **Decide** from the open lineage's latest row (below), with the [silences](#silences) read now. A sending decision writes an `nflog`
    row and enqueues one job per enabled integration. With every integration disabled, a firing
    decision is `skipped{no_integration}` and writes nothing; an `all_resolved` is still recorded
    (no jobs).
 8. **Cleanup.** Episodes that ended by W are deleted, except the identities the open lineage's
-   latest row still holds as firing. A group with nothing active at W and nothing retained closes
+   latest row still holds as firing or carried. A group with nothing active at W and nothing retained closes
    its open lineage (a `reset` row, closed at W) and is deleted; if episodes that start after W
    remain, a new group is created for them with `next_flush_at = max(min(origin) + GroupWait,
-   enabled_at)`. Otherwise the next deadline is W + GroupInterval, never clamped to now.
+   enabled_at)`. Otherwise the next deadline is W + GroupInterval, never clamped to now; after a
+   [look](#looks) it is the regular deadline that was there before.
 
 ### The window and the decision
 
@@ -185,6 +188,9 @@ The first matching row decides:
 | 5 | Resolved is not empty and `sendResolved` | yes | `some_resolved` | firing |
 | 6 | something active and W − the latest row's `sent_at` ≥ RepeatInterval | yes | `repeat` | firing |
 | 7 | otherwise | no | | |
+
+The code is that of the [routed flush](#the-routed-flush) with one rule at its current revision; with no silence it decides
+exactly as this table (`TestInterimDecidesAsBefore`). A silenced alert is left out of Active and counts as Carried there.
 
 An episode born and ended between two deadlines is in neither set and is never sent. With
 `sendResolved: false` (row 4) the `all_resolved` row is written with no jobs, so the lineage still
@@ -212,7 +218,8 @@ A rule paused through the [rules API](alert-rules-api.md) (#616) sends nothing u
   acted on), and when a span has `paused_at ≤ W` and is unsettled or `W < settled_at`: no row, no job, no `repeat`, no
   `skipped`, no retirement and no cleanup, for every span, so a catch-up across several pauses
   never sends from any of them. The group keeps its episodes and its recorded receiver, route
-  revision and notify revision; its next deadline is W + GroupInterval, with no cutoff.
+  revision and notify revision; its next deadline is W + GroupInterval (or the regular one that a look left), with no
+  cutoff. A look that is due is put off by 5 minutes.
 - **The route snapshot agrees.** The hold is the OR of the span read and the pause flag of the
   route snapshot used for reconciliation: a pause (and a receiver switch) committed between the two
   reads is held all the same, so the recorded lineage is never retired for a paused rule.
@@ -343,22 +350,21 @@ in one fenced transaction:
    `@default` compares `notify_route_state.revision`, an explicit uid its own `receiver_revision`
    (bumped by `pulsus_receiver_revision` on a change of `deleted_at` or the integrations'
    `(uid, disabled)`, not of `is_default`). So switching the default away retires only `@default`
-   groups, and toggling an integration only the explicit groups that name it. The retirement waits while
-   the lineage has a Carried member (step 8) and nothing of the group is Active: the group keeps its recorded
-   receiver, and only its next deadline moves. With something Active it is retired at once; if the contact point is
-   still the same one, the new lineage starts with the Carried members, so its incident lasts until they end too.
+   groups, and toggling an integration only the explicit groups that name it. It may wait
+   ([the retirement of a lineage](#the-retirement-of-a-lineage)).
 6. **Per-rule notify.** Each nflog member records its rule's `notify_revision` as `n`; a latest
    member whose rule's revision differs (a legacy member without `n` reads the group's
    `notify_revision`) is **fresh**: neither kept nor resolved. No lineage is retired for notify.
 7. **Timings.** The shortest GroupInterval and RepeatInterval over every route in every present
    copy's `route_ids` (a NULL or unknown route counts as the root).
 8. **Window.** Eligible are the copies of notifying, non-held rules. An eligible copy running at W*
-   that is [inhibited](#inhibition) is **Inhibited**, never Active, H or fresh. Active: the other
-   eligible copies running at W*. **Carried**: the latest members (firing or carried, held ones
-   too) whose alert (rule and labels) runs at W*, inhibited. The member itself may have ended (Firing became NoData or
+   that is muted, by an [inhibition](#inhibition) at W* or by a [silence](#silences) now, is never Active, H or fresh. Active: the other
+   eligible copies running at W*. **Unmuted**: the Active latest members whose copy is still marked as silenced. **Carried**: the
+   latest members (firing or carried, held ones
+   too) whose alert (rule and labels) runs at W*, muted. The member itself may have ended (Firing became NoData or
    Error) or left the group: `inhibit_sources` names the alert's running episode, in whatever group. A Carried member
    keeps the group. **H**: the latest members of held, still-notifying rules
-   whose copy is still in the group, not inhibited, and whose `n` is the rule's revision. Resolved:
+   whose copy is still in the group, not muted, and whose `n` is the rule's revision. Resolved:
    the eligible, non-fresh latest members (firing or carried) that ended and aren't Carried; when the alert is over,
    with the end of its last episode in the group. A latest member whose copy left the group (**withdrawn**) is Carried
    or in none of them.
@@ -375,13 +381,67 @@ in one fenced transaction:
 | 1 | no latest row (or one with no firing and no carried member), nothing eligible active | none |
 | 2 | no latest row (or one with no firing and no carried member), or an active member is fresh | `first`, firing, in the open lineage (resolved members ride along) |
 | 3 | an active member is not in the latest firing or carried set | `new_alerts`, firing |
-| 4 | nothing active, H and Carried empty, Resolved not empty | `all_resolved`, resolved (jobs only with `sendResolved`) |
-| 5 | Resolved not empty and `sendResolved` | `some_resolved`, firing (H stays firing: a partial resolve); resolved when nothing is firing (only carried members are left) |
-| 6 | something active and W* − the latest `sent_at` ≥ RepeatInterval | `repeat`, firing |
-| 7 | otherwise | none; cleanup resets a group with nothing active and nothing retained (a withdrawn group ends with a `reset` row, no resolved) |
+| 4 | Unmuted not empty | `unmuted`, firing, whatever the repeat interval |
+| 5 | nothing active, H and Carried empty, Resolved not empty | `all_resolved`, resolved (jobs only with `sendResolved`) |
+| 6 | Resolved not empty and `sendResolved` | `some_resolved`, firing (H stays firing: a partial resolve); resolved when nothing is firing (only carried members are left) |
+| 7 | something active and W* − the latest `sent_at` ≥ RepeatInterval | `repeat`, firing |
+| 8 | otherwise | none; cleanup resets a group with nothing active and nothing retained (a withdrawn group ends with a `reset` row, no resolved) |
 
 A row stores its carried members in `nflog.carried` (`[]` when none); they are retained by the
 cleanup as the firing ones are.
+
+### The retirement of a lineage
+
+A retirement resolves the incident of the lineage, so it must not come while a told alert is still bad and nobody else would hear of it
+(`retire`). It is decided with the window of the lineage's latest row:
+
+| Something is Active | The contact point | The lineage |
+|---|---|---|
+| yes | another one, or none | is retired. The new contact point hears of a muted alert when that is no longer muted |
+| yes | the same one, edited | is retired. The new one starts with the Carried members, so its incident lasts until they end, and with those that have ended, whose end its `first` message tells |
+| no | the same one, edited | goes on with the integrations as they are now until something has to be told, if it has a Carried or a Resolved member. So chat, email and webhooks hear the end too; an integration that the edit added hears it as well |
+| no | another one, or none | waits while it has a Carried member: the group keeps its recorded receiver. Else it is retired |
+
+A rule that is deleted, no longer notifies or changed its notify revision has no Carried member: its lineage closes at once.
+
+### Silences
+
+Whether a [silence](silences.md) covers an alert is asked when its group is decided, on both routes ([ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.md),
+`mute.go`):
+
+1. After the locks of the group, the lineages and the inhibition's rules, the deadline takes the organisation's lock of the silences, which a save takes
+   alone, and reads `clock_timestamp()` and the silences with a window at that time. So a save waits for a deadline that has read them, and once it has answered
+   every decision goes by it. The leader's clock doesn't count, and nor does W: an overdue deadline from before the silence is decided by the silences now.
+2. An alert's labels are its routing labels with the head of its rule. Folders and boards are read only when a silence names some. A silence that can't be read
+   mutes nothing: it is logged once per version (`alerting_silence_unreadable`) and counted, and the others work. A silence that was read is kept in memory by its version.
+3. A covered alert is muted as an inhibited one is: not Active, and Carried when it was told. It is not told as ended, withdrawn or moved while it runs in any state or
+   group and is muted there. `SourcesOf` names the episode that runs at W* in another group.
+4. **The mark.** `notify_alerts.muted_by` is `silence:<id>`; with it one decision row per alert and mute (attempt 0, `silenced`, reason `silence <uid>`). A copy that
+   opens where the alert's last one ended inherits it. The mark stays through a pause, an inhibition, a failover or a contact point without an integration, until a row is
+   written with the copy among its Active alerts: then it goes and `unmuted_at` is the transaction's time.
+5. A copy that is Active, was told and still has its mark is told again: `unmuted`, once.
+
+### Looks
+
+A muted alert must not change its group's rhythm, and its end must not wait for a deadline that may be 12 hours away (`look.go`).
+
+- **When.** After each decision `notify_groups.look_at` is the first end of the mutes that hold an alert of the group back, plus a second; 5 minutes on if that is
+  sooner, or if something else holds a marked alert: a pause, an inhibition, no integration. A second on at the least, so that a leader whose clock is ahead asks again
+  soon. NULL when no alert is marked. It is due by the database's clock.
+- **Woken.** A change or an end of a silence sets `silences.wake_pending`. The next pass makes the groups that name it in `notify_groups.muted_by` due and clears the flag, in
+  one fenced transaction.
+- **What it asks.** Whether a marked alert runs that nothing mutes any more and whose rule isn't paused; or whether a told one runs unmuted in another group, so that its end is due
+  here. One that has ended doesn't count: its end waits for the regular deadline. If there is none, only `look_at` and `muted_by` are written: no cutoff, no row, no
+  other change.
+- **If there is one**, the group is decided at once by the normal path, with its regular deadline kept in `regular_at` and put back by the cleanup, or by the hold of a rule
+  that was paused in between. Others of the group that joined or ended go along in that message. The time of the decision is the leader's, or the newest start or end among the
+  group's alerts if that is later: a leader whose clock is behind must not decide at a time at which a told alert hasn't begun.
+- **The order in a pass.** Wake, then looks, the oldest first, until 20 groups were decided or a fifth of the budget is spent. A look that fails stands back; one
+  of these is tried again per organisation and pass, in turn, and a new leader starts afresh. A group whose regular deadline is due isn't looked at. There are no looks while a
+  policy switch is pending; they follow in the pass after it.
+
+**What isn't built yet:** tickets say nothing at the end of a silence (Jira counts only alerts it was never told as news), messages at the end of a broad silence aren't put behind new
+alerts at the delivery worker, and what was muted when isn't recorded for people to see.
 
 ### Inhibition
 
@@ -555,7 +615,7 @@ lineage with a `first`.
 |---|---|
 | `firing`, `resolved` | the sent identities, `[{"k": hex(key), "s": state, "t": start ms, "n": notify revision}]`; `n` (the rule's `notify_revision` when sent) is written by the routed flush only and is not part of the identity |
 | `firing_set_hash`, `resolved_set_hash` | `SetHash` of those members |
-| `reason` | `first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset` |
+| `reason` | `first`, `new_alerts`, `unmuted`, `some_resolved`, `all_resolved`, `repeat`, `reset` |
 | `jobs` | the jobs enqueued with the row (0 for `reset` and an unsent `all_resolved`) |
 | `window_start` | the deadline W the row decided |
 | `sent_at`, `fence` | the leader's clock at the flush and its fencing token |
@@ -606,7 +666,7 @@ Each job carries a `notify.Notification` v1:
 | alert `annotations` | the head spec's annotations, raw (templates are #573) |
 | `startsAt`, `endsAt` | the episode's start; a resolved alert's actual end |
 | `runStart` | a firing alert's only, when it is earlier than `startsAt` (#783): the start of its unbroken run of firing, NoData and Error, found through the group's earlier episodes that end where the next one starts. The delivery worker reads it to tell a new alert from one that changed its state ([new alerts](alert-delivery.md#new-alerts)); no integration emits it |
-| `carried` | the notification's, a routed one only, when not empty (#772): the alerts of the latest row that still fire but are inhibited, and so are not in `alerts`, each with `key`, `state` and `startsAt`. The worker lists one when the message that told it was passed before its delivery ([order](alert-delivery.md#order)); no integration emits it |
+| `carried` | the notification's, when not empty (#772): the alerts of the latest row that still fire but are muted, and so are not in `alerts`, each with `key`, `state` and `startsAt`. The worker lists one when the message that told it was passed before its delivery ([order](alert-delivery.md#order)); no integration emits it |
 | `took`, `alone` | never the dispatcher's: the delivery worker's own (#790), in the payload it stores with the body. `took` names the alerts of `alerts` that it took over from messages this one passed (`key`, `state`, `startsAt`); `alone: true` marks a refused message's own part, sent again without them ([order](alert-delivery.md#order)); no integration emits either |
 | `collectedAt` | a digest member's only (#789): the database's time when it was collected ([what a digest leaves out](#what-a-digest-leaves-out)); no integration emits it |
 | `digest.sent`, `digest.short`, `digest.says` | the delivery worker's own (#806): how many members the stored body has; and on a refused digest's short form the refusal, and what its body says ([short form](alert-delivery.md#rate-limits-and-digests)) |
@@ -754,7 +814,7 @@ by the dispatcher:
 | `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |
 | `dash_alerting_dispatch_skipped_total` | counter; `reason` (`no_receiver`, `no_integration`) | deadlines that would have notified but had nowhere to go |
 | `dash_alerting_dispatch_deferred_total` | counter | deadlines waiting for their rule's events up to the cutoff |
-| `dash_alerting_dispatch_failed_total` | counter; `stage` (`orgs`, `ingest`, `decode`, `due`, `flush`, `stamp`, `gauges`, `cutover`) | failed steps |
+| `dash_alerting_dispatch_failed_total` | counter; `stage` (`orgs`, `ingest`, `decode`, `due`, `flush`, `look`, `stamp`, `gauges`, `cutover`) | failed steps |
 | `dash_alerting_policy_pending_seconds` | gauge | how long the oldest saved policy not yet switched to has been seen pending by this leader term |
 | `dash_alerting_policy_cutover_deferred_total` | counter | cuts dropped because a deadline before B was left (a failing or unreached group) |
 | `dash_alerting_dispatch_cutover_total` | counter; `outcome` (`switched`, `waiting`, `deferred`, `failed`) | switch attempts |
@@ -769,6 +829,8 @@ by the dispatcher:
 | `dash_alerting_incident_route_hold_seconds` | histogram | how long an organisation's ingest waited for the incident grouper, per wait |
 | `dash_alerting_owner_receiver_total` | counter; `source` (`origin`, `alert_entity`, `frozen`, `route`, `kept`) | owner-of-origin deadlines by where their receiver came from (#703) |
 | `dash_alerting_owner_view_unavailable_total` | counter; `reason` (`error`, `timeout`, `busy`) | ownership views not available to a pass (#703) |
+| `dash_alerting_silences_unreadable` | gauge | active silences that this release can't read: they mute nothing |
+| `dash_alerting_look_overdue_seconds` | gauge | how late the oldest look at a group with a silenced alert is (0 when none is due) |
 
 The gauges read 0 whenever the term ends (the candidate calls `EndTerm` on every exit of a term,
 `leader.Deps.OnTermEnd`) and when `serve` shuts down.
@@ -870,3 +932,12 @@ inhibition fixtures; `chunk_itest_test.go` (`TestChunkedSwitch`, `TestChunkedSwi
 `TestChunkedCutoverBench`, run with `DASH_BENCH=1`: 20 000 and 100 000 open keys, each chunk at
 most 1 s, the cut at most 20 s); `TestInhibitSourcesUpgradeOldBinary` and
 `TestChunkedSwitchOldLeaderOldBinary` (`make itest-old-binary`).
+
+Silences (ADR-0098): the unit tests `TestUnmutedDecision`, `TestInterimDecidesAsBefore`, `TestLookTime`; `silence_itest_test.go`
+(`itest:silence-decisions`: `TestSilenceDecisions` on both routes, `TestSilenceDecisionsPolicy`, `TestSilenceOverdueDeadline`, `TestSilenceSaveRace`,
+`itest:silence-failover` `TestSilenceFailover`, `TestSilenceClocks`, `TestSilenceJobsArrive`, `itest:silence-not-meta` `TestSilenceNotMeta`,
+`TestFlagEventKeepsEpisode`); `look_itest_test.go` (`TestLookPausedGroup`, `TestLookFailing`, `TestLookEndedAlert`, `TestLookHeldBackStamp`); `TestSilenceNeverLoses`:
+300 random runs with silences saved, extended, narrowed, ended and expiring, pauses, nodes that inhibit, edited contact points, policy switches and leaders
+with clocks up to 30 s off, checked against a model of what a person must have been told (`DASH_SILENCE_RUNS` sets the runs per version of PostgreSQL).
+`TestClockBehindKeepsIngest` covers a leader whose clock is behind the last one's. `bench:silence-deadline` (`TestSilenceDeadlineBench`, with `DASH_BENCH=1`): 2,000 groups,
+200 active silences, and the end of a silence on all of them.

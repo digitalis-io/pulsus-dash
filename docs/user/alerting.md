@@ -877,6 +877,7 @@ was sent (`notificationReason`):
 | `some_resolved` | some alerts resolved while others still fire (only with `sendResolved`) |
 | `all_resolved` | every alert of the last notification resolved (sent only with `sendResolved`) |
 | `repeat` | nothing changed for the repeat interval |
+| `unmuted` | a silence that covered an alert of the group is over, and the alert, which you were told of before, still fires. Silences are being built: nobody can make one yet |
 
 **NoData and Error notify too.** An alert in NoData or Error is sent like a firing one, with the
 label `pulsus_state` set to `firing`, `nodata` or `error`; when it changes from one to another,
@@ -1044,9 +1045,8 @@ alert fires, a *target* alert with the same values of the `equal` labels does no
   If other alerts of the group fire, the change takes effect at once: a contact point that you edited gets a new
   incident, which lasts until the muted alert has ended too; another contact point hears of the muted alert when it is
   no longer muted. A rule that is deleted closes its incident at once.
-- **A limit.** If you edit the contact point while the alert is muted and the alert then ends, only on-call and ticket
-  integrations (PagerDuty, incident.io, Jira) hear of the end. Chat, email and webhooks of the same contact point, which
-  were told that it fires, get no resolved message.
+- **An edited contact point hears the end.** If you edit the contact point while the alert is muted and the alert then ends, all
+  of its integrations get the resolved message, one that you have just added too.
 - When the source resolves, a still-firing target pages (as a new alert, or at its next repeat if it
   had paged before).
 - The decision uses the labels and the rule names **as they were** at the notification's time, so
@@ -1562,7 +1562,7 @@ The receiver refused the full digest (receiver answered HTTP 413), so this is a 
 - It takes one token of the rate limit, so a later message waits for one token more. If the receiver refuses it too,
   nothing more is sent. The contact point's card then shows two failed messages, otherwise one failed and one sent.
 - It leaves out a group that has newer news, so it does not say that an alert fires after its end was told. If that newer message
-  then fails, or no longer names an alert because it is inhibited or silenced by then, you are not told of that alert until the
+  then fails, or no longer names an alert because it is muted by then, you are not told of that alert until the
   group's repeat. A message that is sent while the short one is under way can still arrive before it.
 - A pause of a rule holds it as it holds a digest, but only the rules of the groups that are still in it. After the resume it can take 30
   seconds more to go out.

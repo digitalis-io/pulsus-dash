@@ -5331,7 +5331,7 @@ export interface components {
              * @enum {string}
              */
             waitsFor?: "rulePaused";
-            /** @description The notification reason (first, new_alerts, some_resolved, all_resolved, repeat, reset) */
+            /** @description The notification reason (first, new_alerts, unmuted, some_resolved, all_resolved, repeat, reset) */
             reason: string;
             contactPoint: {
                 uid: string;

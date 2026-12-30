@@ -343,6 +343,15 @@ func TestSilenceDecisions(t *testing.T) {
 			x.heard(t, "over", "", first1, again1)
 			x.idle(t)
 		}},
+		{"sendResolved off, turns NoData in the silence", silOptions{noResolved: true}, func(t *testing.T, x *silEnv) {
+			x.podIs(t, 1, "n1", "firing", 0)
+			x.pass(t, 0, 1)
+			x.silence(t, "s", podsScope, 10, 130)
+			x.pass(t, 61)
+			x.podIs(t, 1, "n1", "nodata", 70)
+			x.pass(t, 121, 132, 181, 241, 301)
+			x.heard(t, "told again once", "", first1, "new_alerts[shop-1:nodata|]")
+		}},
 		{"no integration at the end, then one", silOptions{}, func(t *testing.T, x *silEnv) {
 			x.told(t)
 			x.silence(t, "s", podsScope, 10, 130)

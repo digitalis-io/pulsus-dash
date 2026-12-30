@@ -134,11 +134,11 @@ When a job is about to be sent, under the lane's lock:
   resolve never overtakes its trigger on the wire.
 - **Otherwise** it is sent.
 
-**Inhibited members keep the incident open.** When some alerts of a group resolve while the
-others are inhibited (still firing, but muted by an inhibition rule), PagerDuty gets nothing: the
-incident stays open until no alert of the group fires or is inhibited, and then one resolve closes
-it. An alert that is silenced or in a maintenance window counts as ended, as for every
-integration.
+**Muted members keep the incident open.** When some alerts of a group resolve while the
+others are muted (still firing, but covered by a [silence](silences.md) or an inhibition rule), PagerDuty gets nothing: the
+incident stays open until no alert of the group fires or is muted, and then one resolve closes
+it. A silence never ends an alert. When it is over and the alert still fires, a trigger with the same dedup key
+updates the incident, or opens a new one if a person closed it.
 
 A send starts only if it can end inside its claim. A worker that stalls after marking a send leaves
 it to the claim's expiry, and the job is resent as an unknown outcome; another worker never sends
