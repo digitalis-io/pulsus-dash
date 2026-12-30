@@ -43,7 +43,7 @@ describe('prop:prom-edit meaning', () => {
 
   it('leaves no query empty, without numbers, or always the same, that wasn’t so', () => {
     let made = 0;
-    for (const { edit, before, after, what } of formulas(4)) {
+    for (const { edit, after, what } of formulas(4)) {
       // The database says itself that pairs aren't unique.
       if (after === null) continue;
       // These may give nothing, or one number, by what they are.

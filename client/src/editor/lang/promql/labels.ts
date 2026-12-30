@@ -36,7 +36,7 @@ const known = new WeakMap<PromNode, Map<string, Maybe>>();
 /** Whether the lines of a piece can have a label. */
 export function outputs(n: PromNode, label: string, facts: Facts): Maybe {
   let mine = known.get(n);
-  if (mine === undefined) known.set(n, (mine = new Map()));
+  if (mine === undefined) known.set(n, (mine = new Map<string, Maybe>()));
   let found = mine.get(label);
   if (found === undefined) mine.set(label, (found = lookUp(n, label, facts)));
   return found;
