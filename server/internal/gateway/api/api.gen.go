@@ -3191,6 +3191,48 @@ func (e PromInstantResponseResultType) Valid() bool {
 	}
 }
 
+// Defines values for PromListsRequestWant.
+const (
+	Labels PromListsRequestWant = "labels"
+	Names  PromListsRequestWant = "names"
+)
+
+// Valid indicates whether the value is a known member of the PromListsRequestWant enum.
+func (e PromListsRequestWant) Valid() bool {
+	switch e {
+	case Labels:
+		return true
+	case Names:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PromMatcherOp.
+const (
+	PromMatcherOpEmpty      PromMatcherOp = "!="
+	PromMatcherOpEqual      PromMatcherOp = "="
+	PromMatcherOpEqualTilde PromMatcherOp = "=~"
+	PromMatcherOpN1         PromMatcherOp = "!~"
+)
+
+// Valid indicates whether the value is a known member of the PromMatcherOp enum.
+func (e PromMatcherOp) Valid() bool {
+	switch e {
+	case PromMatcherOpEmpty:
+		return true
+	case PromMatcherOpEqual:
+		return true
+	case PromMatcherOpEqualTilde:
+		return true
+	case PromMatcherOpN1:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PromPreviewPlannedLanguage.
 const (
 	PromPreviewPlannedLanguagePromql PromPreviewPlannedLanguage = "promql"
@@ -3224,6 +3266,81 @@ func (e PromRangeRequestRank) Valid() bool {
 	case PromRangeRequestRankMean:
 		return true
 	case PromRangeRequestRankP95:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PromStartLabelsMissing.
+const (
+	PromStartLabelsMissingSample PromStartLabelsMissing = "sample"
+	PromStartLabelsMissingSeries PromStartLabelsMissing = "series"
+	PromStartLabelsMissingTypes  PromStartLabelsMissing = "types"
+	PromStartLabelsMissingUses   PromStartLabelsMissing = "uses"
+)
+
+// Valid indicates whether the value is a known member of the PromStartLabelsMissing enum.
+func (e PromStartLabelsMissing) Valid() bool {
+	switch e {
+	case PromStartLabelsMissingSample:
+		return true
+	case PromStartLabelsMissingSeries:
+		return true
+	case PromStartLabelsMissingTypes:
+		return true
+	case PromStartLabelsMissingUses:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PromStartMetricType.
+const (
+	PromStartMetricTypeCounter   PromStartMetricType = "counter"
+	PromStartMetricTypeGauge     PromStartMetricType = "gauge"
+	PromStartMetricTypeHistogram PromStartMetricType = "histogram"
+	PromStartMetricTypeSummary   PromStartMetricType = "summary"
+	PromStartMetricTypeUnknown   PromStartMetricType = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the PromStartMetricType enum.
+func (e PromStartMetricType) Valid() bool {
+	switch e {
+	case PromStartMetricTypeCounter:
+		return true
+	case PromStartMetricTypeGauge:
+		return true
+	case PromStartMetricTypeHistogram:
+		return true
+	case PromStartMetricTypeSummary:
+		return true
+	case PromStartMetricTypeUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PromStartMetricsMissing.
+const (
+	PromStartMetricsMissingSample PromStartMetricsMissing = "sample"
+	PromStartMetricsMissingSeries PromStartMetricsMissing = "series"
+	PromStartMetricsMissingTypes  PromStartMetricsMissing = "types"
+	PromStartMetricsMissingUses   PromStartMetricsMissing = "uses"
+)
+
+// Valid indicates whether the value is a known member of the PromStartMetricsMissing enum.
+func (e PromStartMetricsMissing) Valid() bool {
+	switch e {
+	case PromStartMetricsMissingSample:
+		return true
+	case PromStartMetricsMissingSeries:
+		return true
+	case PromStartMetricsMissingTypes:
+		return true
+	case PromStartMetricsMissingUses:
 		return true
 	default:
 		return false
@@ -9675,6 +9792,12 @@ type PromCardinalityResponse struct {
 	Total        SeriesTotals   `json:"total"`
 }
 
+// PromFoundValue defines model for PromFoundValue.
+type PromFoundValue struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
 // PromInstantRequest defines model for PromInstantRequest.
 type PromInstantRequest struct {
 	At int64 `json:"at"`
@@ -9706,6 +9829,80 @@ type PromInstantResponse struct {
 
 // PromInstantResponseResultType defines model for PromInstantResponse.ResultType.
 type PromInstantResponseResultType string
+
+// PromLabelHead defines model for PromLabelHead.
+type PromLabelHead struct {
+	Capped   bool                 `json:"capped"`
+	Distinct int                  `json:"distinct"`
+	Failed   *bool                `json:"failed,omitempty"`
+	Items    []PromLabelHeadValue `json:"items"`
+	Name     string               `json:"name"`
+}
+
+// PromLabelHeadValue defines model for PromLabelHeadValue.
+type PromLabelHeadValue struct {
+	AtLeast *bool  `json:"at_least,omitempty"`
+	Metrics *int   `json:"metrics"`
+	Value   string `json:"value"`
+}
+
+// PromLabelHeadsRequest defines model for PromLabelHeadsRequest.
+type PromLabelHeadsRequest struct {
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Labels  []string      `json:"labels"`
+
+	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	Matchers *PromMatchers `json:"matchers,omitempty"`
+	Only     *[]string     `json:"only,omitempty"`
+	To       int64         `json:"to"`
+	Values   *int          `json:"values,omitempty"`
+}
+
+// PromLabelHeadsResponse defines model for PromLabelHeadsResponse.
+type PromLabelHeadsResponse struct {
+	AsOf         int64           `json:"as_of"`
+	Completeness Completeness    `json:"completeness"`
+	Labels       []PromLabelHead `json:"labels"`
+}
+
+// PromListsRequest defines model for PromListsRequest.
+type PromListsRequest struct {
+	Contains *string `json:"contains,omitempty"`
+
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+
+	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	Matchers *PromMatchers        `json:"matchers,omitempty"`
+	To       int64                `json:"to"`
+	Want     PromListsRequestWant `json:"want"`
+}
+
+// PromListsRequestWant defines model for PromListsRequest.Want.
+type PromListsRequestWant string
+
+// PromListsResponse defines model for PromListsResponse.
+type PromListsResponse struct {
+	AsOf         int64        `json:"as_of"`
+	Completeness Completeness `json:"completeness"`
+	Names        []string     `json:"names"`
+}
+
+// PromMatcher defines model for PromMatcher.
+type PromMatcher struct {
+	Label string        `json:"label"`
+	Op    PromMatcherOp `json:"op"`
+	Value string        `json:"value"`
+}
+
+// PromMatcherOp defines model for PromMatcher.Op.
+type PromMatcherOp string
+
+// PromMatchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+type PromMatchers = []PromMatcher
 
 // PromMetadataResponse defines model for PromMetadataResponse.
 type PromMetadataResponse struct {
@@ -9787,6 +9984,75 @@ type PromRangeResponse struct {
 type PromSeriesResponse struct {
 	Completeness Completeness   `json:"completeness"`
 	Series       []SeriesLabels `json:"series"`
+}
+
+// PromStartLabel defines model for PromStartLabel.
+type PromStartLabel struct {
+	Metrics int    `json:"metrics"`
+	Name    string `json:"name"`
+	Uses    int64  `json:"uses"`
+}
+
+// PromStartLabels defines model for PromStartLabels.
+type PromStartLabels struct {
+	AsOf         int64                    `json:"as_of"`
+	Completeness Completeness             `json:"completeness"`
+	Labels       []PromStartLabel         `json:"labels"`
+	Missing      []PromStartLabelsMissing `json:"missing"`
+	Sampled      int                      `json:"sampled"`
+}
+
+// PromStartLabelsMissing defines model for PromStartLabels.Missing.
+type PromStartLabelsMissing string
+
+// PromStartMetric defines model for PromStartMetric.
+type PromStartMetric struct {
+	Help   string              `json:"help"`
+	Name   string              `json:"name"`
+	Series *int64              `json:"series"`
+	Type   PromStartMetricType `json:"type"`
+	Unit   string              `json:"unit"`
+	Uses   int64               `json:"uses"`
+}
+
+// PromStartMetricType defines model for PromStartMetric.Type.
+type PromStartMetricType string
+
+// PromStartMetrics defines model for PromStartMetrics.
+type PromStartMetrics struct {
+	AsOf         int64                     `json:"as_of"`
+	Completeness Completeness              `json:"completeness"`
+	Metrics      []PromStartMetric         `json:"metrics"`
+	Missing      []PromStartMetricsMissing `json:"missing"`
+}
+
+// PromStartMetricsMissing defines model for PromStartMetrics.Missing.
+type PromStartMetricsMissing string
+
+// PromValueSearchRequest defines model for PromValueSearchRequest.
+type PromValueSearchRequest struct {
+	After    *int   `json:"after,omitempty"`
+	Contains string `json:"contains"`
+
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Label   *string       `json:"label,omitempty"`
+	Limit   *int          `json:"limit,omitempty"`
+
+	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	Matchers *PromMatchers `json:"matchers,omitempty"`
+	To       int64         `json:"to"`
+}
+
+// PromValueSearchResponse defines model for PromValueSearchResponse.
+type PromValueSearchResponse struct {
+	AsOf         int64            `json:"as_of"`
+	Completeness Completeness     `json:"completeness"`
+	Found        []PromFoundValue `json:"found"`
+	More         bool             `json:"more"`
+	Of           int              `json:"of"`
+	Searched     int              `json:"searched"`
 }
 
 // PromValuesResponse defines model for PromValuesResponse.

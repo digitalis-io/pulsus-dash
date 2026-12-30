@@ -66,6 +66,36 @@ func KindOf(name string, t MetricTypes) MetricKind {
 	return MetricUnknown
 }
 
+// KindOrGuess is KindOf, and for a name that the metadata has nothing about, nor about its family, what its ending
+// says: _total is a counter, _bucket a histogram's, as the planner has it.
+func KindOrGuess(name string, t MetricTypes) MetricKind {
+	if k := KindOf(name, t); k != MetricUnknown || FamilyOf(name, t) != "" {
+		return k
+	}
+	switch {
+	case strings.HasSuffix(name, "_total"):
+		return MetricCounter
+	case strings.HasSuffix(name, "_bucket"):
+		return MetricHistogram
+	}
+	return MetricUnknown
+}
+
+// FamilyOf is the name whose entry in the metadata is about name: its own, or its base name's; "" when there is none.
+func FamilyOf(name string, t MetricTypes) string {
+	if _, ok := t[name]; ok {
+		return name
+	}
+	for _, suffix := range typeSuffixes {
+		if base, ok := strings.CutSuffix(name, suffix); ok {
+			if _, ok := t[base]; ok {
+				return base
+			}
+		}
+	}
+	return ""
+}
+
 // TypesFromMetadata is the kinds of a metadata answer: each name's first entry; a type that is
 // not one of the four is unknown, and a name with no entry is absent.
 func TypesFromMetadata(m map[string][]pulsusdb.MetricMetadata) MetricTypes {

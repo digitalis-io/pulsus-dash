@@ -200,6 +200,19 @@ func (t *OrgTx) SharedBoardID(ctx context.Context, uid string) (uuid.UUID, error
 	return uuid.UUID(id.Bytes), nil
 }
 
+// SharedPromQueries are the PromQL texts of the live boards in Shared, those used most first (SharedBoardPromQueries).
+func (t *OrgTx) SharedPromQueries(ctx context.Context) ([]core.BoardQuery, error) {
+	rows, err := t.q.SharedBoardPromQueries(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: shared board queries: %w", err)
+	}
+	out := make([]core.BoardQuery, len(rows))
+	for i, r := range rows {
+		out[i] = core.BoardQuery{Text: r.Text, Uses: r.Uses}
+	}
+	return out, nil
+}
+
 // LockSharedBoard is LockBoard for a board in Shared; it returns its id.
 func (t *OrgTx) LockSharedBoard(ctx context.Context, uid string) (uuid.UUID, error) {
 	id, err := t.SharedBoardID(ctx, uid)
