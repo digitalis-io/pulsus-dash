@@ -140,7 +140,7 @@ first inhibiting rule wins. To decide exactly as of W:
 - a sent member whose alert (rule and labels) runs at W, inhibited, is **carried** in `nflog` (kept as sent,
   not listed as firing) until the alert ends, when it resolves; `all_resolved` needs nothing carried. The
   alert may run on in another episode (Firing became NoData or Error) and in another group (a route by
-  state, an incident group, a policy save): `inhibit_sources` names it. So the group stays, and no receiver
+  state, a policy save): `inhibit_sources` names it. So the group stays, and no receiver
   hears of an end before there is one. A rule that was deleted, or set not to notify, is a person's word and carries nothing;
 - a lineage whose contact point or revision changed is not retired while it has such a member and nothing else
   of the group is active. With something active it is; the new lineage then takes the carried members over

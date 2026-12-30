@@ -353,6 +353,64 @@ func TestInhibitedStateChangeOneOfTwo(t *testing.T) {
 	}
 }
 
+// TestInhibitedStateChangeIncidentGroup: the same in a policy that groups by incident.
+func TestInhibitedStateChangeIncidentGroup(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-w", true)
+			node, pod := e.ruleT(t, e.org, "node-down", "NodeDown"), e.ruleT(t, e.org, "pod-not-ready", "PodNotReady")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			ig := e.incGrouper(t, w)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"cp-w","groupBy":["@incident"],"groupWait":"1s","groupInterval":"1m","routes":[],"inhibitRules":[`+
+				`{"name":"node","sourceMatchers":[{"name":"alertname","op":"=","value":"NodeDown"}],`+
+				`"targetMatchers":[{"name":"alertname","op":"=","value":"PodNotReady"}],"equal":["entity_id"]}]}`)
+			step := func(s int) {
+				e.clock.Set(t0.Add(time.Duration(s) * time.Second))
+				e.group(t, ig, w)
+				e.passAt(t, d, w, t0.Add(time.Duration(s)*time.Second))
+			}
+			ofPod := func() string {
+				var out []string
+				for _, j := range e.sent(t, e.org) {
+					if slices.Contains(j.N.Firing, fp(pod, 1)) || slices.Contains(j.N.Resolved, fp(pod, 1)) {
+						out = append(out, j.N.Reason+":"+j.N.Status)
+					}
+				}
+				return strings.Join(out, ",")
+			}
+			e.fireI(t, e.org, pod, 1, "firing", t0, "n1")
+			step(0)
+			step(1)
+			e.fireI(t, e.org, node, 9, "firing", t0.Add(10*time.Second), "n1")
+			step(10)
+			e.fireI(t, e.org, pod, 1, "nodata", t0.Add(20*time.Second), "n1")
+			step(20)
+			step(61)
+			step(121)
+			if got := ofPod(); got != "first:firing" {
+				t.Fatalf("the pod's messages while it is muted: %s, want the first only", got)
+			}
+			e.fireI(t, e.org, pod, 1, "resolved", t0.Add(130*time.Second), "n1")
+			step(181)
+			step(241)
+			step(301)
+			js := e.sent(t, e.org)
+			ends := 0
+			for _, j := range js {
+				if slices.Contains(j.N.Resolved, fp(pod, 1)) {
+					ends++
+				}
+			}
+			if ends != 1 {
+				t.Errorf("the pod's end was told %d times (%s), want once", ends, summary(js))
+			}
+		})
+	}
+}
+
 // TestInhibitedStateChangeInDigest: the page waits in a digest when the node dies: the digest says that the alert fires, and not
 // that it ended.
 func TestInhibitedStateChangeInDigest(t *testing.T) {
