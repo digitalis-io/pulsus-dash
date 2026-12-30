@@ -143,6 +143,55 @@ describe('unit:prom-reads', () => {
     });
   });
 
+  it.each([
+    ['the left first', 5, 60],
+    ['the right first', 60, 5],
+  ])('two metrics whose labels come apart: %s', async (_name, left, right) => {
+    const { api } = listApi({
+      facets: async (t, a, s) => {
+        await new Promise((r) => setTimeout(r, a.metric === 'up' ? left : right));
+        return stubPromBrowse.facets(t, a, s);
+      },
+    });
+    await openProm('up / payments_pool_waiting', { api });
+    await later(150);
+    expect(screen.queryByText('Something went wrong')).toBeNull();
+    const names = rows('label').join(' ');
+    expect(names).toContain('instance');
+    expect(names).toContain('state');
+  });
+
+  it('the stub answers about two metrics at different times, as a server does', async () => {
+    const ask = (metric: string) => ({ metric, matchers: [], fromMs: 0, toMs: 1 });
+    const done: string[] = [];
+    await Promise.all(
+      ['up', 'payments_pool_waiting'].map(async (m) => {
+        await stubPromBrowse.facets('demo', ask(m));
+        done.push(`${m} ${String(Math.round(performance.now() / 4))}`);
+      }),
+    );
+    expect(new Set(done.map((d) => d.split(' ')[1])).size).toBe(2);
+  });
+
+  it('a first read that is refused because the tenant is busy is sent again', async () => {
+    let n = 0;
+    const { api, lists } = listApi({
+      startMetrics: (t, s) =>
+        ++n === 1
+          ? Promise.reject(new ApiError('busy', 'busy'))
+          : stubPromBrowse.startMetrics(t, s),
+    });
+    openExplore(url(), { api });
+    await screen.findByRole('group', { name: 'Metrics' });
+    await waitFor(
+      () => {
+        expect(rows('metric').length).toBeGreaterThan(5);
+      },
+      { timeout: 2_000 },
+    );
+    expect(lists.startMetrics).toHaveBeenCalledTimes(2);
+  });
+
   it('a press waits for what it needs, and the next one takes its place', async () => {
     const waiting: (() => void)[] = [];
     const { api } = listApi({
@@ -248,6 +297,96 @@ describe('unit:prom-states', () => {
     await press('metric', 'far_away_total, counter');
     expect(lists.lists.mock.calls[0]?.[1].contains).toBe('far');
     await waitText(p, 'rate(far_away_total[w])');
+  });
+
+  const far = (names: (contains: string) => readonly string[], ms = 0) =>
+    listApi({
+      startMetrics: async (t, s) => ({ ...(await stubPromBrowse.startMetrics(t, s)), cut: true }),
+      lists: async (_t, a) => {
+        await new Promise((r) => setTimeout(r, a.contains === 'zebra' ? ms : 0));
+        return { names: names(a.contains ?? ''), cut: false };
+      },
+    });
+
+  it('… and a new search doesn’t show what the last one found', async () => {
+    const { api } = far((c) => (c === 'far' ? ['far_away_total'] : ['zebra_total']), 400);
+    const p = await openProm(undefined, { api });
+    search('metric', 'far');
+    await row('metric', 'far_away_total, counter');
+    search('metric', 'zebra');
+    await later(REST_MS + 100);
+    expect(rows('metric')).not.toContain('far_away_total, counter');
+    expect(card('metric')).not.toHaveTextContent('No metric has');
+    fireEvent.keyDown(card('metric').querySelector('[data-tray-search]') as Element, {
+      key: 'Enter',
+    });
+    await later(30);
+    expect(p.text()).toBe('');
+    await row('metric', 'zebra_total, counter');
+  });
+
+  it('… by one word, and what comes must have all of them', async () => {
+    const { api, lists } = far(() => ['node_memory_far_free', 'node_memory_far_used']);
+    await openProm(undefined, { api });
+    search('metric', 'far memory free');
+    await row('metric', 'node_memory_far_free, unknown');
+    expect(lists.lists.mock.calls[0]?.[1].contains).toBe('memory');
+    expect(rows('metric').join(' ')).not.toContain('node_memory_far_used');
+  });
+
+  it('the search over all lists asks for values whatever label is in hand', async () => {
+    const { api, lists } = listApi();
+    await openProm('http_requests_total', { api });
+    await press('label', /that this metric doesn’t have$/);
+    await press('label', /^device/);
+    fireEvent.change(screen.getByRole('textbox', { name: /at once$/ }), {
+      target: { value: 'checkout' },
+    });
+    await row('value', /^service checkout/);
+    expect(lists.values).toHaveBeenCalled();
+  });
+
+  it('values without a label in hand that can’t be read are asked for again', async () => {
+    for (const q of [undefined, 'up']) {
+      let isDown = true;
+      const { api } = listApi({
+        heads: (t, a, s) => (isDown ? failing() : stubPromBrowse.heads(t, a, s)),
+        facets: (t, a, s) =>
+          isDown && a.label !== undefined ? failing() : stubPromBrowse.facets(t, a, s),
+      });
+      await openProm(q, { api });
+      await waitFor(() => {
+        expect(card('value')).toHaveTextContent('The values couldn’t be read.');
+      });
+      isDown = false;
+      await press('value', 'Try again');
+      await row('value', q === undefined ? /^cluster eu-1/ : /^instance 10/);
+      expect(card('value')).not.toHaveTextContent('couldn’t be read');
+      cleanup();
+    }
+  });
+
+  it('a step of a search that fails keeps what was found, and is asked for again by itself', async () => {
+    let isDown = false;
+    const { api, lists } = listApi({
+      values: (t, a, s) => (isDown ? failing() : stubPromBrowse.values(t, a, s)),
+    });
+    await openProm(undefined, { api });
+    search('value', 'c');
+    await row('value', /^service catalogue/);
+    isDown = true;
+    await press('value', 'Look further');
+    await waitFor(() => {
+      expect(card('value')).toHaveTextContent('The values couldn’t be read.');
+    });
+    await row('value', /^service catalogue/);
+    isDown = false;
+    lists.values.mockClear();
+    await press('value', 'Try again');
+    await waitFor(() => {
+      expect(card('value')).toHaveTextContent('Looked in 12 of 14 labels.');
+    });
+    expect(lists.values.mock.calls.map((c) => c[1].after)).toEqual([6]);
   });
 
   it('a part of the series: the numbers are at least so many', async () => {

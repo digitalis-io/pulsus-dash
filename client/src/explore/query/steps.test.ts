@@ -48,4 +48,17 @@ describe('unit:log-page steps', () => {
     expect(s.arrived('x')).toBe(true);
     expect(s.undo()).toBe('c');
   });
+
+  it('goes back by several, and keeps with a query what its address had beside it', () => {
+    const s = ran('a', 'b', 'c');
+    expect(s.undo(2)).toBe('a');
+    expect(s.undo(2)).toBeNull();
+    s.arrived('a');
+    s.note('raw');
+    s.run('d');
+    s.arrived('d');
+    expect(s.beside).toBeUndefined();
+    s.undo();
+    expect(s.beside).toBe('raw');
+  });
 });

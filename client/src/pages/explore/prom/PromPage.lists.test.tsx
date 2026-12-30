@@ -2,7 +2,17 @@
 // which have no label in common (SRF-082, T09-020, T09-021).
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runKey, setDraft, spyRange, S1 } from '../../../test/exploreTestKit';
+import {
+  bodyRows,
+  cell,
+  lastSpec,
+  range,
+  runKey,
+  ser,
+  setDraft,
+  spyRange,
+  S1,
+} from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import {
   card,
@@ -355,6 +365,18 @@ describe('unit:prom-lists', () => {
     await waitText(p, 'up');
   });
 
+  it('grouping by a label that only the lending side of a join has: not here yet, and it says so', async () => {
+    await openProm(
+      'cache_hits_total * on (service) group_left () max by (service) (app_build_info)',
+    );
+    await press('label', 'Group by version');
+    await waitFor(() => {
+      expect(said()).toBe(
+        'Only the metric that is joined has this label. Bring it over in the text: group_left (…).',
+      );
+    });
+  });
+
   it('the type of a metric shows at once on pointing at its icon', async () => {
     await openProm();
     const icon = card('metric').querySelector('[data-type="histogram"]');
@@ -385,5 +407,55 @@ describe('unit:prom-lists', () => {
     await press('label', /^code,/);
     await press('value', /^code 500/);
     await waitText(p, 'http_requests_in_flight / gateway_client_requests_total{code="500"}');
+  });
+});
+
+describe('unit:prom-page-result', () => {
+  const three = range([
+    ser(1, { pod: 'a' }, [9 * 2 ** 20, 2 ** 20]),
+    ser(2, { pod: 'b' }, [2 ** 20, 128 * 2 ** 20]),
+    ser(3, { pod: 'c' }, [3 * 2 ** 20, 64 * 2 ** 20]),
+  ]);
+  const names = () => bodyRows().map((_, i) => cell(i, 0));
+
+  it('the table has the highest now on top, and a click on a head sorts by that', async () => {
+    const { api } = listApi();
+    spyRange(api, [three]);
+    await openProm('go_goroutines', { api });
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    const table = await screen.findByRole('table');
+    expect(names()).toEqual(['b', 'c', 'a']);
+    const head = (name: string) => within(table).getByRole('columnheader', { name });
+    expect(head('Now')).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(within(head('Now')).getByRole('button'));
+    expect(names()).toEqual(['a', 'c', 'b']);
+    fireEvent.click(within(head('Highest')).getByRole('button'));
+    expect(names()).toEqual(['b', 'c', 'a']);
+    fireEvent.click(within(head('3 series')).getByRole('button'));
+    expect(names()).toEqual(['a', 'b', 'c']);
+  });
+
+  it.each([
+    ['container_memory_working_set_bytes', '128 MiB', { kind: 'bytes' }],
+    [
+      'rate(container_network_receive_bytes_total[5m])',
+      '128 MiB/s',
+      { kind: 'bytes', perSecond: true },
+    ],
+  ])('numbers have the unit of the metric: %s', async (q, want, unit) => {
+    const { api } = listApi();
+    spyRange(api, [three]);
+    const { engine } = await openProm(q, { api });
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await screen.findByRole('table');
+    expect(cell(0, 1)).toBe(want);
+    // The axis and the tooltip are drawn in the unit of the spec.
+    await waitFor(() => {
+      expect(lastSpec(engine)?.unit).toEqual(unit);
+    });
   });
 });

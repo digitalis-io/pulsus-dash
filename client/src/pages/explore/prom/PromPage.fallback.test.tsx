@@ -126,4 +126,25 @@ describe('Explore › Metrics fallback', () => {
     expect(inst[1]?.req.query).toBe('1 + 1');
     expect(calls).toHaveLength(6);
   });
+
+  it('the plain field follows Clear, Undo and a press, also when the query of the address stays', async () => {
+    openExplore(url('up'), { api: new StubApi() });
+    await ready();
+    setDraft('up{');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(textbox()).toHaveValue('up');
+    // A press on what was typed gives the query that runs already.
+    setDraft('max(up)');
+    fireEvent.click(await screen.findByRole('button', { name: /^max, .*, on$/ }));
+    await waitFor(() => {
+      expect(textbox()).toHaveValue('up');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => {
+      expect(textbox()).toHaveValue('');
+    });
+    setDraft('typed');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(textbox()).toHaveValue('');
+  });
 });

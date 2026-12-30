@@ -479,6 +479,28 @@ func TestPromStartRenewal(t *testing.T) {
 	}
 }
 
+// A source calls everything it knows nothing about a gauge: without help and unit that says nothing, and the ending of the
+// name decides, or the base name's entry. Where they don't tell, it stays a gauge.
+func TestPromStartBareGauge(t *testing.T) {
+	bare := func(n string) string { return `"` + n + `":[{"type":"gauge","help":"","unit":""}]` }
+	meta := []string{bare("b_total"), bare("b_bucket"), bare("b_count"), bare("g"), bare("f"), bare("s_sum"), bare("s_count"),
+		`"s":[{"type":"summary","help":"S","unit":""}]`, `"help_total":[{"type":"gauge","help":"Goes up and down","unit":""}]`, `"unit_total":[{"type":"gauge","help":"","unit":"bytes"}]`}
+	src := &promSource{meta: strings.Join(meta, ",")}
+	for _, n := range []string{"b_total", "b_bucket", "b_count", "g", "f_total", "s_sum", "s_count", "help_total", "unit_total"} {
+		src.add(n, "x", "1")
+	}
+	v := visitProm(t, src, pulsusdb.Options{})
+	v.a.q.d.BoardQueries = boardQueries()
+	m := askProm[api.PromStartMetrics](v, startMetrics, "")
+	got := names(m.Metrics, func(x api.PromStartMetric) string { return x.Name + ":" + string(x.Type) })
+	if got != "b_bucket:histogram b_count:gauge b_total:counter f_total:counter g:gauge help_total:gauge s_count:counter s_sum:counter unit_total:gauge" {
+		t.Error(got)
+	}
+	if help := m.Metrics[6].Help; help != "S" {
+		t.Errorf("%q", help)
+	}
+}
+
 // What can't be read is said, and tried again soon; a whole answer isn't replaced by such a one.
 func TestPromStartInParts(t *testing.T) {
 	var fail atomic.Value
@@ -488,7 +510,7 @@ func TestPromStartInParts(t *testing.T) {
 			return 422
 		}
 		return 0
-	}, meta: `"a_total":[{"type":"gauge"}]`}).add("a_total", "x", "1")
+	}, meta: `"a_total":[{"type":"gauge","help":"H"}]`}).add("a_total", "x", "1")
 	v := visitProm(t, src, pulsusdb.Options{})
 	v.a.q.d.BoardQueries = func(context.Context, core.OrgID) ([]core.BoardQuery, error) { return nil, errors.New("private words") }
 	m := askProm[api.PromStartMetrics](v, startMetrics, "")

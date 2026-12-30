@@ -297,7 +297,7 @@ describe('unit:prom-edit group by', () => {
   ]);
   it('takes nothing from a join whose pairs have two values of the label', () => {
     expect(presser(M, { oneValue: () => false })(J, [by('r')]).text).toBe('! manyToMany');
-    expect(presser(M, { oneValue: () => null })(J, [by('r')]).text).toBe('! labelsUnknown');
+    expect(presser(M, { oneValue: () => null })(J, [by('r')]).text).toBe('! onlyLent');
   });
 
   const SPLIT = `sum by (y) (${A}) / on () group_left () sum(rate(c_total[w]))`;
@@ -801,6 +801,29 @@ describe('unit:prom-edit what a query means stays', () => {
     ['label_replace(u{x="a"}, "x", "$1", "y", "(.*)")', [is('x', 'a')], '! hand'],
     ['label_replace(u{x="a"}, "x", "$1", "y", "(.*)")', [is('x', 'a', 0)], '! hand'],
     ['label_replace(u{x=~"a|b"}, "x", "$1", "y", "(.*)")', [is('x', 'a')], '! hand'],
+    [
+      'label_replace(u{x="a"}, "x", "$1", "y", "(.*)")',
+      [{ do: 'clearLabel', label: 'x' }],
+      '! hand',
+    ],
+    [
+      'label_replace(u{x=~"a.*"}, "x", "$1", "y", "(.*)")',
+      [{ do: 'pattern', label: 'x', how: 'matches', text: 'a.*', not: false }],
+      '! hand',
+    ],
+    [
+      'label_replace(u{x!=""}, "x", "$1", "y", "(.*)")',
+      [{ do: 'pattern', label: 'x', how: 'has', text: '', not: false }],
+      '! hand',
+    ],
+    [
+      'label_replace(u{x=~"a.*"}, "x", "$1", "y", "(.*)")',
+      [{ do: 'condition', label: 'x', op: '=~', value: 'a.*' }],
+      '! hand',
+    ],
+    ['u{x="$v",y="u"}', [{ do: 'condition', label: 'x', op: '=', value: '$v' }], 'u{y="u"}'],
+    ['u{x=~"a|",x!="b"}', [{ do: 'condition', label: 'x', op: '=~', value: 'a|' }], 'u{x!="b"}'],
+    ['u{x="a"}', [{ do: 'condition', label: 'x', op: '!=', value: 'a' }], '! same'],
     [
       'label_replace(u, "to", "$1", "y", "(.*)")',
       [is('x', 'a')],
