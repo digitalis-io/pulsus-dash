@@ -46,7 +46,9 @@ describe('unit:board-tree-flyout', () => {
   it('its × clears the filter and leaves the focus in it', async () => {
     const { user, flyout } = await open();
     await user.type(await field(), 'car');
-    await user.click(within(flyout).getByRole('button', { name: 'Clear the filter' }));
+    await user.tab();
+    expect(within(flyout).getByRole('button', { name: 'Clear the filter' })).toHaveFocus();
+    await user.keyboard('{Enter}');
     expect(await field()).toHaveValue('');
     expect(await field()).toHaveFocus();
   });
