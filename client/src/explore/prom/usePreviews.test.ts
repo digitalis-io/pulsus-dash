@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PromPreview } from '../../api/promBrowse';
 import { KEEP_MS } from './facts';
-import { BATCH, Previews, STILL_MS, type SendPreviews } from './usePreviews';
+import { BATCH, FAILED_MS, Previews, STILL_MS, type SendPreviews } from './usePreviews';
 
 interface Read {
   readonly names: readonly string[];
@@ -124,7 +124,8 @@ describe('unit:use-previews', () => {
     await rest(KEEP_MS);
     await read(2).fail();
     expect(p.get('a')).toEqual(line('a', 5));
-    await rest(KEEP_MS);
+    // It couldn't be read: soon again.
+    await rest(FAILED_MS);
     await read(3).give((name) => ({ name, points: null, reason: 'failed' }));
     expect(p.get('a')).toEqual(line('a', 5));
   });
@@ -165,7 +166,7 @@ describe('unit:use-previews', () => {
     expect(p.get('a')).toBeNull();
   });
 
-  it('what fails, or isn’t in the answer, has a reason and isn’t asked for again and again', async () => {
+  it('what fails, or isn’t in the answer, has a reason and isn’t asked for again before a minute', async () => {
     const { p, reads, read, rest } = made();
     p.want('rows', ['a', 'b']);
     await rest();
@@ -175,8 +176,28 @@ describe('unit:use-previews', () => {
     await rest();
     await read(1).fail();
     expect(p.get('c')?.reason).toBe('failed');
-    await rest(60_000);
+    await rest(FAILED_MS - 1);
     expect(reads).toHaveLength(2);
+    await rest(1);
+    expect(reads).toHaveLength(3);
+    await read(2).give();
+    expect(p.get('c')).toEqual(line('c'));
+    // Scrolled back to.
+    p.want('rows', ['a', 'b']);
+    await rest();
+    expect(read(3).names).toEqual(['b']);
+  });
+
+  it('while somebody types it waits for longer, whatever else changes meanwhile', async () => {
+    const { p, reads, read, rest } = made();
+    for (const n of ['a', 'b', 'c']) {
+      p.want('rows', [n, 'z'], 300);
+      p.want('tiles', [n]);
+      await rest(260);
+    }
+    expect(reads).toHaveLength(0);
+    await rest(40);
+    expect(read(0).names).toEqual(['c', 'z']);
   });
 
   it('a tab that nobody sees reads nothing, nor does a page that is left', async () => {

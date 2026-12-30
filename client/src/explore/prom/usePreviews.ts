@@ -24,6 +24,8 @@ export type SendPreviews = (
 export const BATCH = 12;
 /** A list that is scrolled by asks for nothing on its way. */
 export const STILL_MS = 200;
+/** What couldn't be read is tried again after this. */
+export const FAILED_MS = 60_000;
 /** Answers that are kept, the oldest going first: a long way through a list. */
 const MOST = 2_000;
 
@@ -82,7 +84,8 @@ export class Previews {
   }
 
   /** The metrics that `who` shows now, the most wanted first. */
-  want(who: string, names: readonly string[]): void {
+  want(who: string, names: readonly string[], ms = STILL_MS): void {
+    if (ms < 0) return;
     if ((this.#wants.get(who) ?? []).join('\n') === names.join('\n')) return;
     this.#wants.set(who, names);
     const wanted = new Set(this.#wanted());

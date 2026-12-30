@@ -152,14 +152,12 @@ function search(set: StubSet, a: Parameters<PromBrowseApi['values']>[1]): FoundV
 
 /** A small chart of 60 points: always the same for a name, whatever the time. */
 function preview(set: StubSet, a: PromAsk, name: string): PromPreview {
-  const m = set.metrics.find((x) => x.name === name);
-  const parts = m?.type === 'histogram' ? [`${name}_count`] : [name];
-  const n = under(
-    parts.flatMap((p) => seriesNamed(set, p) ?? []),
-    matchersOf(a),
-  ).length;
+  const base = name.replace(/_bucket$/, '');
+  const m = set.metrics.find((x) => x.name === base);
+  const read = m?.type === 'histogram' ? `${base}_count` : name;
+  const n = under(seriesNamed(set, read) ?? [], matchersOf(a)).length;
   if (n === 0 || m?.type === 'unknown') return { name, points: null, reason: 'no_data' };
-  const seed = Array.from(name).reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7);
+  const seed = Array.from(base).reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7);
   let random = seed;
   const points = Array.from({ length: 60 }, (_, i) => {
     random = (random * 16807) % 2147483647;

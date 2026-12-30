@@ -27,12 +27,18 @@ describe('unit:mini-line', () => {
   });
 
   it.each([
-    ['nothing', [0, 0, 0]],
     ['one value', [7, 7, 7]],
     ['a hair’s breadth', [1e9, 1e9 + 1, 1e9]],
     ['below zero', [-4, -4, -4]],
-  ])('%s is a flat line at the bottom', (_name, points) => {
-    expect(miniPath(points).line).toBe('M0 1000L500 1000L1000 1000');
+  ])('%s is a flat line in the middle, with its fill below', (_name, points) => {
+    expect(miniPath(points)).toEqual({
+      line: 'M0 500L500 500L1000 500',
+      area: 'M0 1000L0 500L500 500L1000 500L1000 1000Z',
+    });
+  });
+
+  it('nothing but zero stays at the bottom', () => {
+    expect(miniPath([0, 0, 0]).line).toBe('M0 1000L500 1000L1000 1000');
   });
 
   it('nothing to draw is nothing', () => {

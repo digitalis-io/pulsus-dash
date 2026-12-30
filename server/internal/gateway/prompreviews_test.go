@@ -122,6 +122,23 @@ func TestPromPreviews(t *testing.T) {
 	}
 }
 
+// A source that says nothing of a histogram's base name (or has a gauge without help and unit for its buckets): the start knows it by
+// the ending of its buckets, and only by that name can it be drawn. The page asks for it so.
+func TestPromPreviewsOfHistogramByItsBuckets(t *testing.T) {
+	for _, meta := range []string{"", `"h_bucket":[{"type":"gauge"}],"h_count":[{"type":"gauge"}]`, `"h":[{"type":"gauge"}]`} {
+		src := (&promSource{meta: meta}).add("h_count").add("h_sum").add("h_bucket", "le", "1")
+		v := visitProm(t, src, pulsusdb.Options{})
+		for _, m := range askProm[api.PromStartMetrics](v, startMetrics, "").Metrics {
+			if m.Name == "h_bucket" && m.Type != "histogram" {
+				t.Errorf("%s: %+v", meta, m)
+			}
+		}
+		if got := previewsOf(askProm[api.PromPreviewsResponse](v, previewsPath, sel("", `,"names":["h","h_bucket"]`))); got != "h:no_data h_bucket:1" {
+			t.Errorf("%s: %s", meta, got)
+		}
+	}
+}
+
 // Of a longer time range the last 24 hours are drawn; what is to come isn't asked for, and a gap is one.
 func TestPromPreviewsTimes(t *testing.T) {
 	src := (&promSource{}).add("a")

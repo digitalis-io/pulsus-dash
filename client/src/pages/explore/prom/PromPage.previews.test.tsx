@@ -4,17 +4,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PromPreview } from '../../../api/promBrowse';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
 import { ApiError } from '../../../api/types';
+import { REST_MS } from '../../../explore/prom/reads';
 import { STILL_MS } from '../../../explore/prom/usePreviews';
-import { openExplore, range, spyRange, S1, url } from '../../../test/exploreTestKit';
+import { openExplore, range, setDraft, spyRange, S1, url } from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
-import { card, later, listApi, openProm, press, row } from '../../../test/promPageKit';
+import { card, later, listApi, openProm, press, row, search } from '../../../test/promPageKit';
 
 vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
 
 beforeEach(() => {
   installResizeObserver();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const place = (name: string): HTMLElement | null =>
   card('metric').querySelector(`[data-key="${name}"] [data-mini]`);
@@ -176,5 +180,117 @@ describe('unit:prom-page-previews', () => {
     expect(card('metric').querySelector('[data-state="dim"]')).not.toBeNull();
     expect(gauge).toBeNull();
     expect(lists.previews).not.toHaveBeenCalled();
+  });
+
+  it('on a phone the tiles follow a filter and a range that are chosen under another tab', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('700px'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const { api, lists } = listApi();
+    const p = await openProm(undefined, { api });
+    await rested();
+    fireEvent.click(screen.getByRole('radio', { name: 'Labels' }));
+    await press('label', /^service,/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Values' }));
+    lists.previews.mockClear();
+    await press('value', /^service checkout/);
+    await later(STILL_MS + 200);
+    const last = () => lists.previews.mock.lastCall?.[1];
+    expect(last()?.matchers).toEqual([{ label: 'service', op: '=', value: 'checkout' }]);
+    const tile = () =>
+      document.querySelector(
+        'main [data-tip-title="http_requests_total"], section [data-tip-title="http_requests_total"]',
+      );
+    expect((tile() as HTMLElement).dataset['tip']).toMatch(/of those that fit, added up\.$/);
+    lists.previews.mockClear();
+    await act(() => p.router.navigate(url(p.text(), '', 'demo', 'from=now-7d&to=now')));
+    await rested();
+    const { fromMs, toMs } = last() ?? { fromMs: 0, toMs: 0 };
+    expect(toMs - fromMs).toBe(7 * 86_400_000);
+  });
+
+  it('a histogram that the source knows by its buckets alone is asked for by them', async () => {
+    const { api, lists } = listApi({
+      // As the server: without an entry for it the base name says nothing, and has no series.
+      previews: async (t, a, s) =>
+        (await stubPromBrowse.previews(t, a, s)).map((p) =>
+          p.name === 'http_request_duration_seconds'
+            ? { name: p.name, points: null, reason: 'no_data' }
+            : p,
+        ),
+    });
+    await openProm(undefined, { api });
+    await rested();
+    await waitFor(() => {
+      expect(drawn(place('http_request_duration_seconds'))).not.toBeNull();
+    });
+    expect(drawn(tiles()[1])).not.toBeNull();
+    const names = lists.previews.mock.calls.flatMap((c) => c[1].names);
+    expect(names).toContain('http_request_duration_seconds_bucket');
+    expect(names).not.toContain('http_request_duration_seconds');
+  });
+
+  it('of two metrics with other filters only the first has a chart, and the other says why', async () => {
+    const { api, lists } = listApi();
+    await openProm('up{job="shop"} / payments_pool_waiting{state="idle"}', { api });
+    await rested();
+    await waitFor(() => {
+      expect(drawn(place('up'))).not.toBeNull();
+    });
+    expect(drawn(place('payments_pool_waiting'))).toBeNull();
+    expect(place('payments_pool_waiting')?.dataset['tip']).toMatch(/other filters/);
+    expect(lists.previews.mock.calls.flatMap((c) => c[1].names)).not.toContain(
+      'payments_pool_waiting',
+    );
+    cleanup();
+    await openProm('payments_pool_waiting{service="cart"} / up{service="cart"}', { api });
+    await rested();
+    expect(place('up')?.dataset['tip']).not.toMatch(/other filters/);
+  });
+
+  it('half-typed names and words are not read', async () => {
+    const { api, lists } = listApi();
+    await openProm('up', { api });
+    await rested();
+    await rested();
+    lists.previews.mockClear();
+    for (const q of ['cache', 'cache_h', 'cache_hits', 'cache_hits_total']) {
+      setDraft(q);
+      await later(STILL_MS + 40);
+    }
+    expect(lists.previews.mock.calls.flatMap((c) => c[1].names)).toEqual([]);
+    await later(REST_MS + STILL_MS);
+    expect(lists.previews.mock.calls.flatMap((c) => c[1].names)).toContain('cache_hits_total');
+    lists.previews.mockClear();
+    for (const w of ['task_00', 'task_001', 'task_0011']) {
+      search('metric', w);
+      await later(STILL_MS + 40);
+    }
+    expect(lists.previews).not.toHaveBeenCalled();
+    await later(REST_MS);
+    expect(lists.previews.mock.calls[0]?.[1].names).toEqual(['batch_task_0011_seconds']);
+  });
+
+  it('a hint that shows says what a chart is as soon as it is there', async () => {
+    let give: () => void = () => undefined;
+    const { api } = listApi({
+      previews: async (t, a, s) => {
+        await new Promise<void>((r) => {
+          give = r;
+        });
+        return stubPromBrowse.previews(t, a, s);
+      },
+    });
+    await openProm(undefined, { api });
+    await rested();
+    fireEvent.pointerOver(place('http_requests_total') as Element);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/series\.$/);
+    give();
+    await waitFor(() => {
+      expect(screen.getByRole('tooltip')).toHaveTextContent(/The chart is their rate/);
+    });
   });
 });
