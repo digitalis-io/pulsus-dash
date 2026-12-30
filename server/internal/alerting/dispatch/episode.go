@@ -298,7 +298,8 @@ func ruleOf(k [24]byte) uuid.UUID {
 // held, still-notifying rules whose copy is still in the group, not inhibited, and whose n is the
 // rule's revision. Resolved is the eligible, non-fresh latest members that ended. A latest member
 // whose copy left the group (withdrawn) is in none of them.
-func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64, inhibited func(Episode) bool) RoutedWindow {
+func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64, inhibited func(Episode) bool,
+	running func([24]byte) (Episode, bool)) RoutedWindow {
 	state := func(k [24]byte) RuleState {
 		if rs, ok := rules[ruleOf(k)]; ok {
 			return rs

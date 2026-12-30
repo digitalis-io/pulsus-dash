@@ -451,7 +451,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				latest = append(latest, m)
 			}
 		}
-		win := WindowRouted(eps, last, w, states, legacyRev, inhibited)
+		win := WindowRouted(eps, last, w, states, legacyRev, inhibited, nil)
 		dec := DecideRouted(last, win, w, tm.RepeatInterval, rt.sendResolved)
 		if dec.Send {
 			if len(rt.integ) > 0 || dec.Reason == "all_resolved" {
@@ -505,7 +505,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				out.skipped = "no_integration"
 			}
 		}
-	} else if len(WindowRouted(eps, Last{}, w, states, legacyRev, inhibited).Active) > 0 {
+	} else if len(WindowRouted(eps, Last{}, w, states, legacyRev, inhibited, nil).Active) > 0 {
 		out.skipped = "no_receiver"
 	}
 	g.Decided = true
