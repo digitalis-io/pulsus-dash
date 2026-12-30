@@ -985,7 +985,7 @@ func TestKeptReadsAreBounded(t *testing.T) {
 	a, b, c := uuid.New(), uuid.New(), uuid.New()
 	has := func(key string) bool { _, _, ok := k.get(key, time.Hour); return ok }
 	put := func(id uuid.UUID, key string, size int) {
-		k.put(id, key, key, size-2*len(key)-keptOverhead)
+		k.put(id, key, found{key, size - 2*len(key) - keptOverhead, false})
 		now = now.Add(time.Second)
 	}
 	put(b, "b1", 400)

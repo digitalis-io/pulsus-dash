@@ -330,7 +330,7 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to, lab
 ]
 ```
 
-- With `capped` there are more than the 1,000 values that were read.
+- With `capped` there are more than the 1,000 values that were read. With `at_least` a number of `metrics` is a lower bound: 10,000 are counted at most.
 - Labels times values may be 36 at most. For certain values of one label send `only: ["api", "db"]`.
 - What the source refused or had no time for is missing: `failed` for a label, `null` for a number. Ask again, and what was read already is there at once.
 
@@ -345,12 +345,13 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to, con
 {"found": [{"label": "job", "value": "checkout"}], "more": false, "searched": 12, "of": 40}
 ```
 
-- With `label` every value is looked at. Without it a request looks in about 12 labels: send `searched` as `after` to go on, until it is `of`. The same value can come twice.
-- At most `limit` values come back (100 if you don't say, up to 500), and without `label` at most 10 of each label. With `more` there are others.
+- With `label` every value is looked at. Without it a request looks in some of the labels, 12 or more: send `searched` as `after` to go on, until it is `of`. The same value can come twice.
+- At most `limit` values come back (100 if you don't say, up to 500), and without `label` at most 10 of each label. With `more` there are others. Going on
+  with `after` never leaves out a label.
 
 For all of these:
 
-- A matcher has a `label`, an `op` (`=`, `!=`, `=~`, `!~`) and a `value`; up to 50. `filters` are added as in a query.
+- A matcher has a `label`, an `op` (`=`, `!=`, `=~`, `!~`) and a `value`; up to 50. A pattern that takes too much work, such as many `a{999}`, is refused. `filters` are added as in a query.
 - In `label-heads` and `values` the matchers of a label don't count for its own values. So you see the others that you could choose instead.
 - `contains` is plain text in any case, not a pattern.
 - With nothing but matchers such as `!=`, a large source refuses `lists` as `too_broad`. Add one that says what a label is.

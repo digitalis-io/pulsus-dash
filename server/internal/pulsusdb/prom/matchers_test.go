@@ -24,10 +24,11 @@ func TestSelector(t *testing.T) {
 		{[]Matcher{{"x", "!=", "a"}, {"y", "=", ""}, {"z", "!~", "b"}, {"w", "=~", ".*"}}, nil, "__name__", `{x!="a",y="",z!~"b",w=~".*",__name__!=""}`},
 		{[]Matcher{{"x", "!=", ""}}, nil, "y", `{x!=""}`},
 	} {
-		if e := CheckMatchers(c.ms); e != nil {
-			t.Errorf("%v: %+v", c.ms, e)
+		ms, e := ReadMatchers(c.ms, c.filters)
+		if e != nil {
+			t.Fatalf("%v: %+v", c.ms, e)
 		}
-		got := Selector(c.ms, c.filters, c.present)
+		got := ms.Selector(c.present)
 		if got != c.want {
 			t.Errorf("%v: %s, want %s", c.ms, got, c.want)
 		}
@@ -51,20 +52,38 @@ func TestCheckMatchers(t *testing.T) {
 		"long value":   {[]Matcher{{"a", "!=", strings.Repeat("a", 257)}}, "/matchers/0/value field.range"},
 		"long pattern": {[]Matcher{{"a", "=~", strings.Repeat("a", 4097)}}, "/matchers/0/value field.range"},
 		"bad pattern":  {[]Matcher{ok, ok, {"a", "=~", "a("}}, "/matchers/2/value query.invalid"},
+		"dear":         {[]Matcher{ok, {"a", "=~", strings.Repeat("a{999}", 21)}}, "/matchers/1/value field.range"},
+		"dear, nested": {[]Matcher{{"a", "=~", strings.Repeat("((a{9}b){90}|c)", 25)}}, "/matchers/0/value field.range"},
+		"dear classes": {[]Matcher{{"a", "=~", strings.Repeat(`\pL`, 1300)}}, "/matchers/0/value field.range"},
 		"all together": {[]Matcher{{"a", "=~", strings.Repeat("a", 4096)}, {"a", "=~", strings.Repeat("a", 4096)}, {"a", "=~", strings.Repeat("a", 4096)}, {"a", "=~", strings.Repeat("a", 4096)}}, "/matchers field.range"},
 	} {
-		e := CheckMatchers(c.ms)
+		_, e := ReadMatchers(c.ms, nil)
 		if e == nil || len(e.Fields) != 1 || e.Fields[0].Pointer+" "+e.Fields[0].MessageKey != c.at {
 			t.Errorf("%s: %+v", name, e)
 		}
 	}
-	if e := CheckMatchers([]Matcher{{"a", "=~", strings.Repeat("a|", 2000)}}); e != nil {
+	if _, e := ReadMatchers([]Matcher{{"a", "=~", strings.Repeat("a|", 2000)}}, nil); e != nil {
 		t.Errorf("many values: %+v", e)
 	}
 }
 
 func TestContainsPattern(t *testing.T) {
 	if got := ContainsPattern(`a.b|"`); got != `(?i).*a\.b\|".*` {
+		t.Error(got)
+	}
+}
+
+func TestMatchersOfOthers(t *testing.T) {
+	ms, _ := ReadMatchers([]Matcher{{"x", "=", "a"}, {"y", "!=", "b"}}, []labelfilter.Filter{{Name: "x", Value: "f"}})
+	other := ms.Without("x")
+	if got := other.Selector("x", Matcher{"z", "=", "c"}); got != `{y!="b",x="f",z="c"}` {
+		t.Error(got)
+	}
+	if ms.Without("z") != ms || other.Key() == ms.Key() || ms.Selector("x") != `{x="a",y!="b",x="f"}` {
+		t.Error("they aren't as they were")
+	}
+	none, _ := ReadMatchers(nil, nil)
+	if got := none.Selector("x", Matcher{"x", "=", "c"}); got != `{x="c"}` {
 		t.Error(got)
 	}
 }

@@ -29,7 +29,7 @@ const (
 	promListAge     = 5 * time.Minute
 	promStartFresh  = 10 * time.Minute // then it is read anew, and the old answer is given meanwhile
 	promStartOldest = time.Hour        // then who asks waits
-	promPartialAge  = 15 * time.Second // of a start that something is missing from
+	promPartialAge  = 15 * time.Second // of what the source gave only a part of, or a start that something is missing from
 	promRetry       = time.Minute      // from one renewal to the next, when it failed
 
 	// Of the kept answers, in bytes and in number.
@@ -80,12 +80,13 @@ type promAsk struct {
 	p   *promReads
 	rc  *core.RequestCtx
 	t   *turns
-	sel promSelect
+	m   *promplan.Matchers
 	s   stretch
+	pre string // of all its keys
 }
 
-func (p *promReads) asking(rc *core.RequestCtx, sel promSelect, s stretch) *promAsk {
-	return &promAsk{p: p, rc: rc, t: p.a.turns(rc), sel: sel, s: s}
+func (p *promReads) asking(rc *core.RequestCtx, m *promplan.Matchers, s stretch) *promAsk {
+	return &promAsk{p: p, rc: rc, t: p.a.turns(rc), m: m, s: s, pre: key(rc, "prom", s.key())}
 }
 
 // read is what the POST routes do first: the body, its checks (check has the route's own), and the tenant. False: the
@@ -102,13 +103,13 @@ func (p *promReads) read(w http.ResponseWriter, r *http.Request, dst any, sel *p
 	if e == nil {
 		e = firstError(rangeIf(*sel.From < 0, "/from", "from must be at least 0"), toBeyond(*sel.To), rangeIf(*sel.From >= *sel.To, "/to", "to must be after from"))
 	}
+	var m *promplan.Matchers
 	if e == nil {
-		if pe := promplan.CheckMatchers(sel.Matchers); pe != nil {
+		var pe *promplan.PlanError
+		if m, pe = promplan.ReadMatchers(sel.Matchers, sel.Filters); pe != nil {
 			e = planError(pe)
-		} else if fe := labelfilter.Check(sel.Filters); fe != nil {
-			e = fieldError(fe.Pointer, fe.Key, fe.Message)
 		} else if e = check(); e == nil {
-			e = p.reserved(r, "matchers", promplan.Selector(sel.Matchers, sel.Filters, nameLabel))
+			e = p.reserved(r, "matchers", m.Selector(nameLabel))
 		}
 	}
 	if e != nil {
@@ -119,7 +120,7 @@ func (p *promReads) read(w http.ResponseWriter, r *http.Request, dst any, sel *p
 	if !ok {
 		return nil, false
 	}
-	return p.asking(rc, *sel, stretch{*sel.From, *sel.To}.onGrid()), true
+	return p.asking(rc, m, stretch{*sel.From, *sel.To}.onGrid()), true
 }
 
 func (p *promReads) reserved(r *http.Request, field, text string) *reqError {
@@ -140,9 +141,25 @@ type timed struct {
 	at time.Time
 }
 
+// found is what a read gives. brief: the source said that it isn't whole, so it is kept for a moment only.
+type found struct {
+	v     any
+	size  int // bytes
+	brief bool
+}
+
+// partlyRead reports whether an answer of n entries lacks others for another reason than that limit were asked for: that
+// one comes with a word of its own.
+func partlyRead(c pulsusdb.Completeness, n, limit int) bool {
+	if c.Truncated && n >= limit {
+		return len(c.Warnings) > 1
+	}
+	return c.Truncated || len(c.Warnings) > 0
+}
+
 // once answers what is kept under key, if it isn't older than age, or reads it once for all who ask for it now, and
-// keeps it. f says how many bytes its value has. inPlace is false for what isn't the database's work.
-func (q *promAsk) once(ctx context.Context, key string, age time.Duration, inPlace bool, f func(context.Context) (v any, size int, err error)) (any, time.Time, error) {
+// keeps it. inPlace is false for what isn't the database's work.
+func (q *promAsk) once(ctx context.Context, key string, age time.Duration, inPlace bool, f func(context.Context) (found, error)) (any, time.Time, error) {
 	k := &q.p.kept
 	if v, at, ok := k.get(key, age); ok {
 		return v, at, nil
@@ -151,10 +168,10 @@ func (q *promAsk) once(ctx context.Context, key string, age time.Duration, inPla
 		if v, at, ok := k.get(key, age); ok { // by a run that ended just now
 			return timed{v, at}, nil
 		}
-		out, size := timed{}, 0
+		out, x := timed{}, found{}
 		read := func() (err error) {
 			out.at = k.now()
-			out.v, size, err = f(ctx)
+			x, err = f(ctx)
 			return err
 		}
 		var err error
@@ -166,7 +183,8 @@ func (q *promAsk) once(ctx context.Context, key string, age time.Duration, inPla
 		if err != nil {
 			return nil, tooLateOr(ctx, err)
 		}
-		k.put(q.rc.Tenant.Binding.ID, key, out.v, size)
+		out.v = x.v
+		k.put(q.rc.Tenant.Binding.ID, key, x)
 		return out, nil
 	})
 	if err != nil {
@@ -224,8 +242,8 @@ func (o *oldest) add(at time.Time) {
 
 func (o *oldest) ms(now time.Time) int64 { return cmp.Or(o.at, now).UnixMilli() }
 
-func partly(truncated bool) api.Completeness {
-	return api.Completeness{Truncated: truncated, Warnings: []string{}, Infos: []string{}}
+func partly(truncated bool, warnings ...string) api.Completeness {
+	return api.Completeness{Truncated: truncated || len(warnings) > 0, Warnings: append([]string{}, warnings...), Infos: []string{}}
 }
 
 // keptReads are the answers kept: names, values and numbers of metrics. They are bounded in number and bytes, for each
@@ -241,8 +259,9 @@ type keptReads struct {
 
 type keptRead struct {
 	timed
-	key  string
-	size int
+	key   string
+	size  int
+	brief bool
 }
 
 // keptOf are those of a binding, the oldest first.
@@ -255,7 +274,7 @@ func (k *keptReads) get(key string, age time.Duration) (any, time.Time, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	r := k.m[key]
-	if r == nil || k.now().Sub(r.at) >= age {
+	if r == nil || k.now().Sub(r.at) >= age || r.brief && k.now().Sub(r.at) >= promPartialAge {
 		return nil, time.Time{}, false
 	}
 	return r.v, r.at, true
@@ -266,8 +285,8 @@ func (k *keptReads) has(key string, age time.Duration) bool {
 	return ok
 }
 
-func (k *keptReads) put(binding uuid.UUID, key string, v any, size int) {
-	size += 2*len(key) + keptOverhead
+func (k *keptReads) put(binding uuid.UUID, key string, x found) {
+	size := x.size + 2*len(key) + keptOverhead
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.m == nil {
@@ -284,7 +303,7 @@ func (k *keptReads) put(binding uuid.UUID, key string, v any, size int) {
 		o = &keptOf{}
 		k.of[binding] = o
 	}
-	r := &keptRead{timed{v, k.now()}, strings.Clone(key), size}
+	r := &keptRead{timed{x.v, k.now()}, strings.Clone(key), size, x.brief}
 	k.m[r.key] = r
 	o.reads = append(o.reads, r)
 	o.bytes += size

@@ -1704,6 +1704,7 @@ is in [the API guide](../api/queries.md#finding-metrics-labels-and-values).
 **One way for every read** (`promAsk.once`): permission and full data scope, a kept answer, the run of identical reads, a place of the
 [budget](#log-fields-t07-033) that these routes share with those above, then PulsusDB. A request reads at most two things at once and has 20 s. What is shared is each read, not the request: two people whose requests have only
 one label in common read that one once. A read ends when the last who waits for it has gone. An error isn't kept.
+An answer that PulsusDB calls only a part of what it has (a warning, or cut before the limit) counts as cut, is kept for 15 s, and its warnings are passed on.
 
 **The times** go to a grid, `from` down and `to` up: 5 minutes, 30 when the range is over 6 hours, an hour when it is over a day.
 
@@ -1724,12 +1725,14 @@ In a query with variables outside strings a name, a duration and a number are tr
 A renewal needs nobody who waits. There is one at a time for each key, and after a failed one the next comes a minute later at the earliest; the old answer
 stays until its hour. An answer from which something is missing never replaces a whole one.
 
-**Selectors** are written by `prom.Selector` from the matchers and the `filters`. The language refuses a selector that a series without any of its labels would match, such as `{x!="a"}`;
+**Selectors** are written by `prom.Matchers` from the matchers and the `filters`. Each pattern is worked out once for a request, however many labels it is about, and patterns
+that would take too much work together (`a{999}` twenty times) are refused with 400 `field.range`. The language refuses a selector that a series without any of its labels would match, such as `{x!="a"}`;
 then `!=""` of the label whose values are read is added, or of `__name__`. PulsusDB refuses the latter with 422 `too_broad` when more than a thousand metrics match. The matchers of a label are left out when its own values are read
 (`label-heads`, `values`); `filters` never are.
 
 **`contains`** is plain text, in any case. It is looked for in the list that is kept, when that is whole. Otherwise PulsusDB gets `label=~"(?i).*text.*"`: a list that was cut proves nothing.
-Without `label` a request goes through the labels by name from `after` on, with at most 12 reads. The first one also looks into every list that is kept already. A label that PulsusDB refuses, or that takes too long, is passed over and `completeness.truncated` set, so that the search gets behind it.
+Without `label` a request goes through the labels by name from `after` on. A step has at most 12 reads, and looks through at most 200 lists and about 4 MiB of texts, kept or not.
+Identical searches are one run, and looking through the lists takes a place of the budget as a read does. A step ends before a label whose matches have no room in the answer, and the next begins with it. The first one also looks into lists of later labels that are kept already. A label that PulsusDB refuses, or that takes too long, is passed over and `completeness.truncated` set, so that the search gets behind it.
 
 Refusals, all before any read: 400 with the place in the body (`/matchers/2/value` `query.invalid` for a pattern that can't be read), 400 `virtual_unsupported` for a
 [reserved name](#reserved-selectors-t07-0-t07-020-v1). The debug records are `prom_start`, `prom_lists`, `prom_label_heads` and `prom_values`, with numbers only.

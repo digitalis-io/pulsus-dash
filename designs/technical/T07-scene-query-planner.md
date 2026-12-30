@@ -1242,6 +1242,8 @@ each tenant binding by itself, and MUST NOT cross a tenant binding, a data scope
 organisation's shared boards, never from a Personal board, not even its owner's, and from a sample of the series; no label is named in the code but those of
 the language. The metrics MUST NOT wait for the labels. Their first answers MAY be up to an hour old while they are read anew, which needs nobody who waits. A list that was
 cut MUST say so, and MUST NOT be taken as proof that a value isn't there. A label's own matchers MUST NOT narrow its values.
+A search over all labels MUST go in steps of bounded work, kept lists included; that work MUST take a place and merge as a read does, and a pattern MUST be
+worked out once for a request. An answer that the source calls a part MUST say so and be kept for seconds only.
 
 Tests: `itest:prom-start`, `itest:prom-start-private`, `itest:prom-lists`, `itest:prom-label-heads`, `itest:prom-values`, `itest:prom-read-key`,
 `itest:prom-browse-budget`, `itest:prom-browse-checks`.

@@ -49,13 +49,11 @@ func (p *promReads) serveStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := p.a.q.now()
-	q := p.asking(rc, promSelect{}, stretch{now.Add(-time.Hour).UnixMilli(), now.UnixMilli()}.onGrid())
+	none, _ := promplan.ReadMatchers(nil, nil)
+	q := p.asking(rc, none, stretch{now.Add(-time.Hour).UnixMilli(), now.UnixMilli()}.onGrid())
 	k := key(rc, "prom start", want)
 	work := func(ctx context.Context) (any, error) { return q.start(ctx, k, want) }
 	v, at, kept := p.kept.get(k, promStartOldest)
-	if kept && v.(*startAnswer).partial && now.Sub(at) >= promPartialAge {
-		kept = false
-	}
 	if !kept {
 		ctx, cancel := p.within(r)
 		defer cancel()
@@ -115,7 +113,7 @@ func (q *promAsk) start(ctx context.Context, key, want string) (*startAnswer, er
 		}
 	}
 	out := &startAnswer{b, partial}
-	k.put(q.rc.Tenant.Binding.ID, key, out, len(b))
+	k.put(q.rc.Tenant.Binding.ID, key, found{out, len(b), partial})
 	return out, nil
 }
 
@@ -164,7 +162,7 @@ func (q *promAsk) startMetrics(ctx context.Context) (any, bool, error) {
 		types[n] = promplan.MetricKind(m.Type)
 	}
 	out := api.PromStartMetrics{Metrics: make([]api.PromStartMetric, len(names.texts)), Missing: []api.PromStartMetricsMissing{},
-		AsOf: at.UnixMilli(), Completeness: partly(names.cut)}
+		AsOf: at.UnixMilli(), Completeness: partly(names.cut, names.warnings...)}
 	for i, n := range names.texts {
 		m := api.PromStartMetric{Name: n, Type: api.PromStartMetricType(promplan.KindOrGuess(n, types))}
 		if x, ok := about[promplan.FamilyOf(n, types)]; ok {
@@ -184,7 +182,7 @@ func (q *promAsk) startMetrics(ctx context.Context) (any, bool, error) {
 			out.Missing = append(out.Missing, x)
 		}
 	}
-	return out, len(missing) > 0, nil
+	return out, len(missing)+len(names.warnings) > 0, nil
 }
 
 func (q *promAsk) startLabels(ctx context.Context) (any, bool, error) {
@@ -203,7 +201,7 @@ func (q *promAsk) startLabels(ctx context.Context) (any, bool, error) {
 		return nil, false, err
 	}
 	out := api.PromStartLabels{Labels: make([]api.PromStartLabel, len(names.texts)), Missing: []api.PromStartLabelsMissing{},
-		AsOf: at.UnixMilli(), Completeness: partly(names.cut)}
+		AsOf: at.UnixMilli(), Completeness: partly(names.cut, names.warnings...)}
 	if sampled != nil {
 		out.Sampled = sampled.metrics
 	}
@@ -225,15 +223,15 @@ func (q *promAsk) startLabels(ctx context.Context) (any, bool, error) {
 			out.Missing = append(out.Missing, x)
 		}
 	}
-	return out, len(missing) > 0, nil
+	return out, len(missing)+len(names.warnings) > 0, nil
 }
 
 // metadata is the first entry of each metric, its help shortened.
 func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetadata, error) {
-	v, _, err := q.once(ctx, key(q.rc, "prom metadata"), promListAge, true, func(ctx context.Context) (any, int, error) {
+	v, _, err := q.once(ctx, key(q.rc, "prom metadata"), promListAge, true, func(ctx context.Context) (found, error) {
 		r, err := q.p.a.q.d.PulsusDB.Metadata(ctx, q.rc, pulsusdb.MetadataQuery{Limit: maxLimit})
 		if err != nil {
-			return nil, 0, err
+			return found{}, err
 		}
 		out, size := make(map[string]pulsusdb.MetricMetadata, len(r.Metrics)), 0
 		for n, list := range r.Metrics {
@@ -254,7 +252,7 @@ func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetad
 			out[n] = m
 			size += len(n) + len(m.Type) + len(m.Help) + len(m.Unit) + 4*keptPerText
 		}
-		return out, size, nil
+		return found{out, size, partlyRead(r.Completeness, len(r.Metrics), maxLimit)}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -263,17 +261,17 @@ func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetad
 }
 
 func (q *promAsk) seriesCounts(ctx context.Context) (map[string]int64, error) {
-	v, _, err := q.once(ctx, key(q.rc, "prom series"), promListAge, true, func(ctx context.Context) (any, int, error) {
+	v, _, err := q.once(ctx, key(q.rc, "prom series"), promListAge, true, func(ctx context.Context) (found, error) {
 		r, err := q.p.a.q.d.PulsusDB.SeriesCounts(ctx, q.rc)
 		if err != nil {
-			return nil, 0, err
+			return found{}, err
 		}
 		out, size := make(map[string]int64, len(r.Metrics)), 0
 		for _, m := range r.Metrics {
 			out[m.Name] = m.Series
 			size += len(m.Name) + 2*keptPerText
 		}
-		return out, size, nil
+		return found{out, size, partlyRead(r.Completeness, len(r.Metrics), pulsusdb.MaxMetricCounts)}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -310,12 +308,12 @@ func (q *promAsk) sample(ctx context.Context) (*labelSample, error) {
 	n := min(len(small), sampleMetrics)
 	match := q.match("", sampleMetrics*sampleSeries)
 	for i := range n {
-		match.Match = append(match.Match, promplan.Selector([]promplan.Matcher{{Label: nameLabel, Op: "=", Value: small[i*len(small)/n]}}, nil, nameLabel))
+		match.Match = append(match.Match, q.m.Selector(nameLabel, promplan.Matcher{Label: nameLabel, Op: "=", Value: small[i*len(small)/n]}))
 	}
-	v, _, err := q.once(ctx, q.key("sample", strconv.Itoa(n)), promListAge, true, func(ctx context.Context) (any, int, error) {
+	v, _, err := q.once(ctx, q.key("sample", strconv.Itoa(n)), promListAge, true, func(ctx context.Context) (found, error) {
 		r, err := q.p.a.q.d.PulsusDB.Series(ctx, q.rc, match)
 		if err != nil {
-			return nil, 0, err
+			return found{}, err
 		}
 		type has struct{ metric, label string }
 		seen, out := map[has]bool{}, &labelSample{metrics: n, having: map[string]int{}}
@@ -337,7 +335,7 @@ func (q *promAsk) sample(ctx context.Context) (*labelSample, error) {
 		for l := range out.having {
 			size += len(l) + 2*keptPerText
 		}
-		return out, size, nil
+		return found{out, size, partlyRead(r.Completeness, len(r.Series), match.Limit)}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -354,16 +352,16 @@ func (q *promAsk) uses(ctx context.Context) (*boardUses, error) {
 	if d.BoardQueries == nil {
 		return nil, pulsusdb.NewError(pulsusdb.KindConfig)
 	}
-	v, _, err := q.once(ctx, key(q.rc, "prom uses"), promListAge, false, func(ctx context.Context) (any, int, error) {
+	v, _, err := q.once(ctx, key(q.rc, "prom uses"), promListAge, false, func(ctx context.Context) (found, error) {
 		qs, err := d.BoardQueries(ctx, q.rc.Tenant.Org)
 		if err != nil {
 			if ctx.Err() == nil {
 				d.Logger.WarnContext(ctx, "prom_board_queries", "error", err.Error())
 			}
-			return nil, 0, err
+			return found{}, err
 		}
 		out, size := usesOf(ctx, qs)
-		return out, size, ctx.Err()
+		return found{out, size, false}, ctx.Err()
 	})
 	if err != nil {
 		return nil, err
