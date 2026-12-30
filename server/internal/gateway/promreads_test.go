@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -30,11 +31,15 @@ const (
 	listsPath    = "/api/dash/v1/prom/lists?tenant=demo"
 	headsPath    = "/api/dash/v1/prom/label-heads?tenant=demo"
 	searchPath   = "/api/dash/v1/prom/values?tenant=demo"
+	facetsPath   = "/api/dash/v1/prom/facets?tenant=demo"
+	joinsPath    = "/api/dash/v1/prom/joins?tenant=demo"
+	previewsPath = "/api/dash/v1/prom/previews?tenant=demo"
 	labelsCall   = "/api/v1/labels"
 	namesCall    = "/api/v1/label/__name__/values"
 	metaCall     = "/api/v1/metadata"
 	countsCall   = "/api/v1/status/tsdb"
 	seriesCall   = "/api/v1/series"
+	rangeCall    = "/api/v1/query_range"
 )
 
 // promSource is a database of series that answers matchers as the language has them.
@@ -44,6 +49,9 @@ type promSource struct {
 	fails  func(path string, match string) int // a status; nil: never
 	hold   func(path string) <-chan struct{}   // nil: at once
 	warn   atomic.Bool                         // every answer says that it is only a part
+	warnOn atomic.Value                        // or that of one path
+	counts map[string]int                      // of series, instead of those there are
+	until  int64                               // seconds; the last sample of every series. 0: no end
 	now    atomic.Int32
 	most   atomic.Int32
 }
@@ -73,18 +81,19 @@ func (s *promSource) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	partial := s.warn.Load() || s.warnOn.Load() == r.URL.Path
 	answer := func(v any, cut bool) {
 		b, _ := json.Marshal(v)
 		warnings := "[]"
 		switch {
-		case s.warn.Load():
+		case partial:
 			warnings = `["a part of the data is missing"]`
 		case cut:
 			warnings = `["results truncated due to limit"]`
 		}
 		_, _ = fmt.Fprintf(w, `{"status":"success","data":%s,"truncated":%v,"warnings":%s}`, b, cut, warnings)
 	}
-	var found []map[string]string
+	found := []map[string]string{}
 	if ms := r.Form["match[]"]; len(ms) == 0 {
 		found = s.series
 	} else {
@@ -125,17 +134,20 @@ func (s *promSource) serve(w http.ResponseWriter, r *http.Request) {
 	case seriesCall:
 		answer(found[:min(limit, len(found))], len(found) > limit)
 	case metaCall:
-		_, _ = fmt.Fprintf(w, `{"status":"success","data":{%s}}`, s.meta)
+		answer(json.RawMessage(`{`+s.meta+`}`), false)
+	case rangeCall:
+		s.draw(r, refuse, answer)
 	case countsCall:
 		n := map[string]int{}
 		for _, x := range s.series {
 			n[x["__name__"]]++
 		}
+		maps.Copy(n, s.counts)
 		var list []string
 		for name, k := range n {
 			list = append(list, fmt.Sprintf(`{"name":%q,"value":%d}`, name, k))
 		}
-		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"headStats":{"numSeries":%d},"seriesCountByMetricName":[%s]}}`, len(s.series), strings.Join(list, ","))
+		answer(json.RawMessage(fmt.Sprintf(`{"headStats":{"numSeries":%d},"seriesCountByMetricName":[%s]}`, len(s.series), strings.Join(list, ","))), false)
 	default:
 		label := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/label/"), "/values")
 		for _, x := range found {
@@ -145,6 +157,50 @@ func (s *promSource) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		answer(cutTo(out))
 	}
+}
+
+var sentPreview = regexp.MustCompile(`^label_replace\((?:sum\(rate\((\{.*\})\[\w+\]\)\)|avg\((\{.*\})\)), "([a-z_]+)", "(\d+)", "", ""\)$`)
+
+// draw answers a query of small charts: at each point the number of series that match.
+func (s *promSource) draw(r *http.Request, refuse func(int, string), answer func(any, bool)) {
+	start, _ := strconv.ParseFloat(r.Form.Get("start"), 64)
+	end, _ := strconv.ParseFloat(r.Form.Get("end"), 64)
+	step, _ := strconv.ParseFloat(r.Form.Get("step"), 64)
+	type series struct {
+		Metric map[string]string `json:"metric"`
+		Values [][2]any          `json:"values"`
+	}
+	result := []series{}
+	for part := range strings.SplitSeq(r.Form.Get("query"), " or ") {
+		m := sentPreview.FindStringSubmatch(part)
+		if m == nil {
+			refuse(400, "not a small chart: "+part)
+			return
+		}
+		sel, ok := selectorOf(m[1] + m[2])
+		if !ok {
+			refuse(400, "not a selector")
+			return
+		}
+		n := 0
+		for _, x := range s.series {
+			fits := true
+			for _, m := range sel {
+				fits = fits && m.of(x[m.label])
+			}
+			if fits {
+				n++
+			}
+		}
+		x := series{Metric: map[string]string{m[3]: m[4]}}
+		for t := start; n > 0 && t <= end && (s.until == 0 || t <= float64(s.until)); t += step {
+			x.Values = append(x.Values, [2]any{t, strconv.Itoa(n)})
+		}
+		if len(x.Values) > 0 {
+			result = append(result, x)
+		}
+	}
+	answer(map[string]any{"resultType": "matrix", "result": result}, false)
 }
 
 type sentMatcher struct {
@@ -184,7 +240,7 @@ func (s *promSource) add(name string, labels ...string) *promSource {
 	return s
 }
 
-// promVisit is the four routes over a source, with a clock of its own.
+// promVisit is the routes over a source, with a clock of its own.
 type promVisit struct {
 	t       *testing.T
 	a       *analysisRoutes
@@ -215,7 +271,7 @@ func (v *promVisit) later(d time.Duration) { v.clock.Add(d.Milliseconds()) }
 func (v *promVisit) ask(ctx context.Context, path, body string) *httptest.ResponseRecorder {
 	route, _, _ := strings.Cut(path, "?")
 	h := map[string]http.HandlerFunc{"start": v.a.prom.serveStart, "lists": v.a.prom.serveLists, "label-heads": v.a.prom.serveLabelHeads,
-		"values": v.a.prom.serveValues}[route[strings.LastIndex(route, "/")+1:]]
+		"values": v.a.prom.serveValues, "facets": v.a.prom.serveFacets, "joins": v.a.prom.serveJoins, "previews": v.a.prom.servePreviews}[route[strings.LastIndex(route, "/")+1:]]
 	rc := &core.RequestCtx{Principal: core.Principal{ID: v.who, Role: "viewer"}, Scope: v.scope}
 	rc.Actor.Token = v.token
 	r := httptest.NewRequest("POST", path, strings.NewReader(body)).WithContext(context.WithValue(ctx, requestCtxKey{}, rc))
@@ -462,12 +518,14 @@ func TestPromStartInParts(t *testing.T) {
 // itest:prom-start-private, the half without Postgres: no kept answer crosses a tenant, a scope or the kind of access,
 // on any route; two people of a tenant share it.
 func TestPromReadsKeepTenantsApart(t *testing.T) {
-	src := (&promSource{}).add("a", "x", "1").add("b", "x", "2", "y", "3")
+	src := (&promSource{}).add("a", "x", "1").add("b", "x", "2", "y", "3").add("b_info", "x", "1", "n", "2")
 	for name, c := range map[string][2]string{
 		"metrics": {startMetrics, ""}, "labels": {startLabels, ""},
 		"names": {listsPath, sel(`{"label":"x","op":"=","value":"1"}`, `,"want":"names"`)}, "label names": {listsPath, sel("", `,"want":"labels"`)},
 		"heads": {headsPath, sel("", `,"labels":["x","y"]`)},
 		"value": {searchPath, sel("", `,"label":"x","contains":"1"`)}, "values": {searchPath, sel("", `,"contains":"1"`)},
+		"facets": {facetsPath, sel("", `,"metric":"a"`)}, "joins": {joinsPath, sel("", `,"metric":"a","with":{"metric":"b"}`)},
+		"lenders": {joinsPath, sel("", `,"metric":"a"`)}, "previews": {previewsPath, sel("", `,"names":["a","b"]`)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			v := visitProm(t, src, pulsusdb.Options{})
@@ -842,11 +900,22 @@ func TestPromBrowseBudget(t *testing.T) {
 		"values": func(i int) (string, string) {
 			return searchPath, sel(fmt.Sprintf(`{"label":"x","op":"!=","value":"%d"}`, i), `,"contains":"a"`)
 		},
-		"start": func(i int) (string, string) { return []string{startMetrics, startLabels}[i%2], "" },
+		"start":  func(i int) (string, string) { return []string{startMetrics, startLabels}[i%2], "" },
+		"facets": func(i int) (string, string) { return facetsPath, sel("", fmt.Sprintf(`,"metric":"m%d"`, i)) },
+		"joins": func(i int) (string, string) {
+			return joinsPath, sel("", fmt.Sprintf(`,"metric":"m%d","with":{"metric":"n%d"}`, i, i))
+		},
+		"lenders":  func(i int) (string, string) { return joinsPath, sel("", fmt.Sprintf(`,"metric":"m%d"`, i)) },
+		"previews": func(i int) (string, string) { return previewsPath, sel("", fmt.Sprintf(`,"names":["m%d"]`, i)) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			hold := make(chan struct{})
-			src := (&promSource{hold: func(string) <-chan struct{} { return hold }}).add("a", "x", "1", "y", "2")
+			src := (&promSource{hold: func(path string) <-chan struct{} {
+				if name == "previews" && (path == metaCall || path == countsCall) { // the same for all, and first
+					return nil
+				}
+				return hold
+			}}).add("a", "x", "1", "y", "2")
 			v := visitProm(t, src, pulsusdb.Options{})
 			v.a.wait = 100 * time.Millisecond
 			var wg sync.WaitGroup
@@ -1184,6 +1253,12 @@ func TestPromPartialAnswers(t *testing.T) {
 	v.u.reset()
 	out := askProm[api.PromValueSearchResponse](v, searchPath, sel("", `,"label":"x","contains":"2"`))
 	is("a value", out.Completeness, true)
+	is("facets", askProm[api.PromFacetsResponse](v, facetsPath, sel("", `,"metric":"a"`)).Completeness, true)
+	is("a join", askProm[api.PromJoinsResponse](v, joinsPath, sel("", `,"metric":"a","with":{"metric":"b"}`)).Completeness, true)
+	is("lenders", askProm[api.PromJoinsResponse](v, joinsPath, sel("", `,"metric":"a"`)).Completeness, true)
+	is("previews", askProm[api.PromPreviewsResponse](v, previewsPath, sel("", `,"names":["a"]`)).Completeness, true)
+	v.u.reset()
+	askProm[api.PromValueSearchResponse](v, searchPath, sel("", `,"label":"x","contains":"1"`))
 	if len(v.calls()) != 1 || !out.More {
 		t.Errorf("a part was taken for the whole: %+v", out)
 	}
@@ -1194,8 +1269,44 @@ func TestPromPartialAnswers(t *testing.T) {
 	if h.Labels[0].Capped || h.Labels[0].Items[0].AtLeast != nil {
 		t.Errorf("%+v", h)
 	}
+	is("facets, later", askProm[api.PromFacetsResponse](v, facetsPath, sel("", `,"metric":"a"`)).Completeness, false)
+	is("a join, later", askProm[api.PromJoinsResponse](v, joinsPath, sel("", `,"metric":"a","with":{"metric":"b"}`)).Completeness, false)
+	is("lenders, later", askProm[api.PromJoinsResponse](v, joinsPath, sel("", `,"metric":"a"`)).Completeness, false)
+	is("previews, later", askProm[api.PromPreviewsResponse](v, previewsPath, sel("", `,"names":["a"]`)).Completeness, false)
 	is("the metrics, later", askProm[api.PromStartMetrics](v, startMetrics, "").Completeness, false)
 	is("the labels, later", askProm[api.PromStartLabels](v, startLabels, "").Completeness, false)
+}
+
+// A start made from a read that the source calls a part is one itself: it says so, and is kept for a moment.
+func TestPromStartFromAPart(t *testing.T) {
+	for _, c := range []struct{ path, start string }{{metaCall, startMetrics}, {countsCall, startMetrics}, {countsCall, startLabels}, {seriesCall, startLabels}} {
+		t.Run(c.path+" "+c.start[len(c.start)-6:], func(t *testing.T) {
+			src := (&promSource{meta: `"a":[{"type":"gauge"}]`}).add("a", "x", "1")
+			src.warnOn.Store(c.path)
+			v := visitProm(t, src, pulsusdb.Options{})
+			v.a.q.d.BoardQueries = boardQueries()
+			ask := func() api.Completeness {
+				if c.start == startMetrics {
+					return askProm[api.PromStartMetrics](v, c.start, "").Completeness
+				}
+				return askProm[api.PromStartLabels](v, c.start, "").Completeness
+			}
+			if x := ask(); !x.Truncated || len(x.Warnings) != 1 || x.Warnings[0] != "a part of the data is missing" {
+				t.Errorf("%+v", x)
+			}
+			src.warnOn.Store("")
+			v.u.reset()
+			v.later(promPartialAge)
+			if x := ask(); x.Truncated || len(x.Warnings) != 0 || !slices.Contains(v.calls(), c.path) {
+				t.Errorf("after %v: %+v, read %v", promPartialAge, x, v.calls())
+			}
+			v.u.reset()
+			v.later(promStartFresh - time.Second)
+			if ask(); len(v.calls()) != 0 {
+				t.Errorf("the whole one isn't kept: %v", v.calls())
+			}
+		})
+	}
 }
 
 // Going on with a search never passes over a label whose matches had no room.

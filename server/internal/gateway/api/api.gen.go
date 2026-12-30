@@ -2983,19 +2983,19 @@ func (e PlannedRankOp) Valid() bool {
 
 // Defines values for PlannedRankReason.
 const (
-	K       PlannedRankReason = "k"
-	Shape   PlannedRankReason = "shape"
-	TooMany PlannedRankReason = "too_many"
+	PlannedRankReasonK       PlannedRankReason = "k"
+	PlannedRankReasonShape   PlannedRankReason = "shape"
+	PlannedRankReasonTooMany PlannedRankReason = "too_many"
 )
 
 // Valid indicates whether the value is a known member of the PlannedRankReason enum.
 func (e PlannedRankReason) Valid() bool {
 	switch e {
-	case K:
+	case PlannedRankReasonK:
 		return true
-	case Shape:
+	case PlannedRankReasonShape:
 		return true
-	case TooMany:
+	case PlannedRankReasonTooMany:
 		return true
 	default:
 		return false
@@ -3191,6 +3191,30 @@ func (e PromInstantResponseResultType) Valid() bool {
 	}
 }
 
+// Defines values for PromJoinMany.
+const (
+	PromJoinManyBoth  PromJoinMany = "both"
+	PromJoinManyLeft  PromJoinMany = "left"
+	PromJoinManyNone  PromJoinMany = "none"
+	PromJoinManyRight PromJoinMany = "right"
+)
+
+// Valid indicates whether the value is a known member of the PromJoinMany enum.
+func (e PromJoinMany) Valid() bool {
+	switch e {
+	case PromJoinManyBoth:
+		return true
+	case PromJoinManyLeft:
+		return true
+	case PromJoinManyNone:
+		return true
+	case PromJoinManyRight:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PromListsRequestWant.
 const (
 	Labels PromListsRequestWant = "labels"
@@ -3227,6 +3251,27 @@ func (e PromMatcherOp) Valid() bool {
 	case PromMatcherOpEqualTilde:
 		return true
 	case PromMatcherOpN1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PromPreviewReason.
+const (
+	PromPreviewReasonFailed  PromPreviewReason = "failed"
+	PromPreviewReasonNoData  PromPreviewReason = "no_data"
+	PromPreviewReasonTooMany PromPreviewReason = "too_many"
+)
+
+// Valid indicates whether the value is a known member of the PromPreviewReason enum.
+func (e PromPreviewReason) Valid() bool {
+	switch e {
+	case PromPreviewReasonFailed:
+		return true
+	case PromPreviewReasonNoData:
+		return true
+	case PromPreviewReasonTooMany:
 		return true
 	default:
 		return false
@@ -9792,6 +9837,55 @@ type PromCardinalityResponse struct {
 	Total        SeriesTotals   `json:"total"`
 }
 
+// PromFacetLabel defines model for PromFacetLabel.
+type PromFacetLabel struct {
+	Distinct int    `json:"distinct"`
+	Name     string `json:"name"`
+}
+
+// PromFacetValue defines model for PromFacetValue.
+type PromFacetValue struct {
+	Series int    `json:"series"`
+	Value  string `json:"value"`
+}
+
+// PromFacetValues defines model for PromFacetValues.
+type PromFacetValues struct {
+	Distinct int              `json:"distinct"`
+	Found    int              `json:"found"`
+	Items    []PromFacetValue `json:"items"`
+	Label    string           `json:"label"`
+}
+
+// PromFacetsRequest defines model for PromFacetsRequest.
+type PromFacetsRequest struct {
+	Contains *string `json:"contains,omitempty"`
+
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Label   *string       `json:"label,omitempty"`
+	Limit   *int          `json:"limit,omitempty"`
+
+	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	Matchers *PromMatchers `json:"matchers,omitempty"`
+	Metric   string        `json:"metric"`
+	Only     *[]string     `json:"only,omitempty"`
+	To       int64         `json:"to"`
+}
+
+// PromFacetsResponse defines model for PromFacetsResponse.
+type PromFacetsResponse struct {
+	AsOf         int64            `json:"as_of"`
+	Complete     bool             `json:"complete"`
+	Completeness Completeness     `json:"completeness"`
+	Labels       []PromFacetLabel `json:"labels"`
+	Matched      int              `json:"matched"`
+	Metric       string           `json:"metric"`
+	Series       int              `json:"series"`
+	Values       *PromFacetValues `json:"values,omitempty"`
+}
+
 // PromFoundValue defines model for PromFoundValue.
 type PromFoundValue struct {
 	Label string `json:"label"`
@@ -9829,6 +9923,59 @@ type PromInstantResponse struct {
 
 // PromInstantResponseResultType defines model for PromInstantResponse.ResultType.
 type PromInstantResponseResultType string
+
+// PromJoin defines model for PromJoin.
+type PromJoin struct {
+	Brings  *[]string        `json:"brings"`
+	Differ  []string         `json:"differ"`
+	Dropped []string         `json:"dropped"`
+	Left    int              `json:"left"`
+	Many    PromJoinMany     `json:"many"`
+	Metric  string           `json:"metric"`
+	On      []string         `json:"on"`
+	Paired  int              `json:"paired"`
+	Shared  []PromJoinShared `json:"shared"`
+}
+
+// PromJoinMany defines model for PromJoin.Many.
+type PromJoinMany string
+
+// PromJoinShared defines model for PromJoinShared.
+type PromJoinShared struct {
+	Both  int    `json:"both"`
+	Label string `json:"label"`
+	Left  int    `json:"left"`
+	Right int    `json:"right"`
+}
+
+// PromJoinWith defines model for PromJoinWith.
+type PromJoinWith struct {
+	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	Matchers *PromMatchers `json:"matchers,omitempty"`
+	Metric   string        `json:"metric"`
+}
+
+// PromJoinsRequest defines model for PromJoinsRequest.
+type PromJoinsRequest struct {
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Limit   *int          `json:"limit,omitempty"`
+
+	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	Matchers *PromMatchers `json:"matchers,omitempty"`
+	Metric   string        `json:"metric"`
+	On       *[]string     `json:"on,omitempty"`
+	To       int64         `json:"to"`
+	With     *PromJoinWith `json:"with,omitempty"`
+}
+
+// PromJoinsResponse defines model for PromJoinsResponse.
+type PromJoinsResponse struct {
+	AsOf         int64        `json:"as_of"`
+	Completeness Completeness `json:"completeness"`
+	Joins        []PromJoin   `json:"joins"`
+}
 
 // PromLabelHead defines model for PromLabelHead.
 type PromLabelHead struct {
@@ -9920,6 +10067,16 @@ type PromMetricCardinalityResponse struct {
 	Series       int64              `json:"series"`
 }
 
+// PromPreview defines model for PromPreview.
+type PromPreview struct {
+	Name   string             `json:"name"`
+	Points *[]*float64        `json:"points"`
+	Reason *PromPreviewReason `json:"reason,omitempty"`
+}
+
+// PromPreviewReason defines model for PromPreview.Reason.
+type PromPreviewReason string
+
 // PromPreviewPlanned defines model for PromPreviewPlanned.
 type PromPreviewPlanned struct {
 	Bytes int `json:"bytes"`
@@ -9938,6 +10095,28 @@ type PromPreviewPlanned struct {
 
 // PromPreviewPlannedLanguage defines model for PromPreviewPlanned.Language.
 type PromPreviewPlannedLanguage string
+
+// PromPreviewsRequest defines model for PromPreviewsRequest.
+type PromPreviewsRequest struct {
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+
+	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	Matchers *PromMatchers `json:"matchers,omitempty"`
+	Names    []string      `json:"names"`
+	To       int64         `json:"to"`
+}
+
+// PromPreviewsResponse defines model for PromPreviewsResponse.
+type PromPreviewsResponse struct {
+	AsOf         int64         `json:"as_of"`
+	Completeness Completeness  `json:"completeness"`
+	From         int64         `json:"from"`
+	Previews     []PromPreview `json:"previews"`
+	Step         int64         `json:"step"`
+	To           int64         `json:"to"`
+}
 
 // PromRangeRequest defines model for PromRangeRequest.
 type PromRangeRequest struct {

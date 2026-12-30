@@ -68,6 +68,9 @@ viewer
 	POST /api/dash/v1/prom/lists
 	POST /api/dash/v1/prom/label-heads
 	POST /api/dash/v1/prom/values
+	POST /api/dash/v1/prom/facets
+	POST /api/dash/v1/prom/joins
+	POST /api/dash/v1/prom/previews
 	GET /api/dash/v1/logs/series
 	GET /api/dash/v1/datasource/check
 	GET /api/dash/v1/boards
