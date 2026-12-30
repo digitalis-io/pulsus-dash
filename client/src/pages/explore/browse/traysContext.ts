@@ -1,0 +1,20 @@
+/** How the cards beside each other know one another: the arrows go from one list to the next (T09 §4.9). */
+import { createContext } from 'react';
+
+export interface TraysControl {
+  /** A list says how it is entered, at the row it was left at; false when it has none. Returns how it leaves. */
+  readonly enter: (id: string, focus: () => boolean) => () => void;
+  /** Goes to the list of the next card with rows; false when there is none on that side. */
+  readonly cross: (from: string, by: 1 | -1) => boolean;
+  /** Goes into the list of a card, or with null of the first that has rows. */
+  readonly into: (id: string | null) => boolean;
+  /** Goes to the search field of a card. */
+  readonly search: (id: string) => void;
+}
+
+export const TraysContext = createContext<TraysControl>({
+  enter: () => () => undefined,
+  cross: () => false,
+  into: () => false,
+  search: () => undefined,
+});

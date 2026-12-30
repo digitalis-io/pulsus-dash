@@ -1,7 +1,7 @@
 /** Filters: values ticked, turned round and taken off, patterns, and on which side of a query they are written (T09-020). */
 import { listPattern, quote, quoteWith } from '../strings';
 import { hasLabel, type Facts } from './facts';
-import { Lines } from './meet';
+import { lets, Lines } from './meet';
 import { countedLabel, madeLabel, pairedBy, selectorsIn } from './labels';
 import {
   childrenOf,
@@ -264,6 +264,8 @@ class Placing {
   #selector(s: Selector): Place {
     if (!this.#has(s)) return NOWHERE;
     if (this.#value === null) return { targets: [s], label: true, value: true };
+    if (!this.#not && isShutOut(s, this.#label, this.#value))
+      return { targets: [s], label: true, value: false };
     const value = this.#not ? this.#leaves(s) : this.#found(s, [this.#value]);
     return { targets: [s], label: true, value };
   }
@@ -375,6 +377,10 @@ class Placing {
   }
 }
 
+/** Whether a pattern of the selector, which stays beside a value, doesn't let that through. */
+const isShutOut = (s: Selector, label: string, value: string): boolean =>
+  s.matchers.some((m) => m.label === label && m.values === null && lets(m, value) === false);
+
 const hasSeries = (n: PromNode): boolean => selectorsIn(n).length > 0;
 
 /** The filter on a label, for a comparison. */
@@ -388,6 +394,18 @@ const filterOf = (s: Selector, label: string): string =>
 /** Whether a step writes a label itself, so that a filter inside means another one. */
 const makes = (n: PromNode, label: string): boolean =>
   madeLabel(n) === label || (n.kind === 'aggregate' && countedLabel(n) === label);
+
+/** Whether a step round a selector writes the label. */
+function isWrittenOver(w: Work, s: Selector, label: string): boolean {
+  for (let n = w.parents.get(s); n !== undefined; n = w.parents.get(n))
+    if (makes(n, label)) return true;
+  return false;
+}
+
+/** A filter that a step round it writes over is not what its label says there: taken off, lines could clash. */
+function checkOff(w: Work, held: readonly Selector[], label: string): void {
+  if (held.some((s) => isWrittenOver(w, s, label))) refuse('hand');
+}
 
 const join = (a: Place, b: Place): Place => ({
   targets: [...a.targets, ...b.targets],
@@ -421,6 +439,8 @@ export interface ValueEdit {
   readonly value: string;
   readonly not: boolean;
   readonly at?: number;
+  /** Only on, or only off; absent: whichever it isn't. */
+  readonly on?: boolean;
 }
 
 export function editValue(w: Work, e: ValueEdit): void {
@@ -429,7 +449,9 @@ export function editValue(w: Work, e: ValueEdit): void {
   // Without a metric, filters narrow the metrics.
   w.begin();
   const held = scopeOf(w, e.at).filter((s) => holds(s, label, value, not));
+  if (e.on === held.length > 0) refuse('same');
   if (held.length > 0) {
+    checkOff(w, held, label);
     if (e.at === undefined && w.selectors.length > 1)
       new Placing(w, label, value, not).checkHeld(w.root, held);
     // Once the value is off, the others must still pass the filters of the other sides.
@@ -465,6 +487,8 @@ export interface PatternEdit {
   readonly text: string;
   readonly not: boolean;
   readonly at?: number;
+  /** As a value's. */
+  readonly on?: boolean;
 }
 
 function patternOf(e: PatternEdit): string {
@@ -495,6 +519,8 @@ export function editPattern(w: Work, e: PatternEdit): void {
   const same = (m: Matcher) =>
     m.label === label && !m.variable && m.op === condition.op && m.value === condition.value;
   const held = scopeOf(w, e.at).filter((s) => s.matchers.some(same));
+  if (e.on === held.length > 0) refuse('same');
+  checkOff(w, held, label);
   const targets = held.length > 0 ? held : placesOf(w, label, null, e.not, e.at);
   w.change((d) => {
     for (const s of targets) {
@@ -510,7 +536,9 @@ function editThere(w: Work, e: PatternEdit, there: boolean): void {
   const isIt = (m: Matcher) =>
     m.label === label && m.values?.length === 1 && m.values[0] === '' && isPositive(m.op) !== there;
   const held = scopeOf(w, e.at).filter((s) => s.matchers.some(isIt));
+  if (e.on === held.length > 0) refuse('same');
   if (held.length > 0) {
+    checkOff(w, held, label);
     w.change((d) => {
       for (const s of held)
         writeMatchers(w, d, s, new Map(s.matchers.filter(isIt).map((m) => [m, null])), []);
@@ -546,11 +574,30 @@ export interface ClearEdit {
   readonly at?: number;
 }
 
-export function clearLabel(w: Work, e: ClearEdit): void {
+export const clearLabel = (w: Work, e: ClearEdit): void => {
+  takeOff(w, e, () => true);
+};
+
+/** Takes off one condition as it stands, whatever it says: also one with a variable in it, or a value beside "missing". */
+export interface ConditionEdit {
+  readonly do: 'condition';
+  readonly label: string;
+  readonly op: MatchOp;
+  readonly value: string;
+  readonly at?: number;
+}
+
+export const dropCondition = (w: Work, e: ConditionEdit): void => {
+  takeOff(w, e, (m) => m.op === e.op && m.value === e.value);
+};
+
+function takeOff(w: Work, e: ClearEdit | ConditionEdit, goes: (m: Matcher) => boolean): void {
+  const { label } = e;
+  const mine = (s: Selector) =>
+    s.matchers.filter((m) => m.label === label && label !== '__name__' && goes(m));
+  const held = scopeOf(w, e.at).filter((s) => mine(s).length > 0);
+  checkOff(w, held, label);
   w.change((d) => {
-    for (const s of scopeOf(w, e.at)) {
-      const mine = s.matchers.filter((m) => m.label === e.label && m.label !== '__name__');
-      if (mine.length > 0) writeMatchers(w, d, s, new Map(mine.map((m) => [m, null])), []);
-    }
+    for (const s of held) writeMatchers(w, d, s, new Map(mine(s).map((m) => [m, null])), []);
   });
 }

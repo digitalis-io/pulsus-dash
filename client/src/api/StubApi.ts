@@ -70,6 +70,7 @@ import {
   STUB_SCOPE,
 } from './stubData';
 import type { LogFieldsApi } from './logFields';
+import type { PromBrowseApi } from './promBrowse';
 import type {
   Completeness,
   InstantResult,
@@ -1451,6 +1452,10 @@ export class StubApi implements Api {
 
   logFields(): Promise<LogFieldsApi> {
     return import('./stub/logFields').then((m) => m.stubLogFields);
+  }
+
+  promBrowse(): Promise<PromBrowseApi> {
+    return import('./stub/promBrowse').then((m) => m.stubPromBrowse);
   }
 
   /** The stub's users (#60). */

@@ -50,6 +50,13 @@
   --ok: #2FB59A;
   --ok-text: #2FB59A;
   --pattern-ink: #0B0D10A6;
+  --query-function: #B695FE;
+  --query-gauge: #35BE67;
+  --query-histogram: #FF7AB8;
+  --query-label: #00CAC9;
+  --query-metric: #00B0FF;
+  --query-on: #0E1014;
+  --query-value: #E9AB00;
   --ramp-1: #12304F;
   --ramp-2: #114877;
   --ramp-3: #1161A0;
@@ -178,6 +185,13 @@
   --ok: #17806A;
   --ok-text: #097A64;
   --pattern-ink: #FFFFFFB3;
+  --query-function: #7440C8;
+  --query-gauge: #0F7436;
+  --query-histogram: #B81F66;
+  --query-label: #00736F;
+  --query-metric: #0A62BA;
+  --query-on: #FFFFFF;
+  --query-value: #8A5700;
   --ramp-1: #DDEFFE;
   --ramp-2: #B4DBFD;
   --ramp-3: #85C3F9;
@@ -317,6 +331,9 @@
   --opacity-glow-selected: 0.45;
   --opacity-icon: 0.85;
   --opacity-plane: 0.22;
+  --opacity-query-chip: 0.16;
+  --opacity-query-head: 0.2;
+  --opacity-query-ring: 0.34;
   --opacity-section-bar: 0.16;
   --opacity-section-bar-light: 0.08;
   --opacity-section-ring: 0.32;

@@ -8,6 +8,7 @@ import { BOTTOM } from '../../engine/canvas2d/layout';
 import { BARS_Q, BY_VERSION_RANGE } from '../../test/exploreBarsKit';
 import {
   EMPTY_COMPLETENESS,
+  kindMenu,
   openExplore,
   plannedAs,
   range,
@@ -82,6 +83,7 @@ describe('Explore table (#173 Part 3b §4.4)', () => {
     const notice = await screen.findByRole('group', {
       name: 'Query result: panel too small — press Shift+T for the table',
     });
+    (await kindMenu()).focus();
     for (let i = 0; i < 40 && document.activeElement !== notice; i++) await t.user.tab();
     expect(document.activeElement).toBe(notice);
     shiftT(notice);

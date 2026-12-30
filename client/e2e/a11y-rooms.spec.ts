@@ -681,7 +681,7 @@ test.describe('e2e:a11y-rooms boards', () => {
   });
 });
 
-/** Explore with a result: the page, the editor, its completion popup and the metric picker (C.7). */
+/** The PromQL page with a result: its lists, the editor and its completion popup. */
 async function exploreResult(page: Page): Promise<void> {
   await open(page, EXPLORE_RESULT);
   await expect(page.getByRole('table').getByRole('row')).toHaveCount(4);
@@ -707,13 +707,24 @@ test.describe('e2e:a11y-rooms explore', () => {
     expect(await seriousViolations(page)).toEqual([]);
   });
 
-  test('dark, metric picker open', async ({ page }) => {
-    await exploreResult(page);
-    await page.getByRole('combobox', { name: 'Metric' }).focus();
-    await page.getByRole('listbox').waitFor();
-    await expect.poll(() => page.locator('[inert]').count()).toBeGreaterThanOrEqual(1);
-    expect(await seriousViolations(page)).toEqual([]);
-  });
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} explore before a metric, filtered and with a search`, async ({ page }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      await open(page, '/t/demo/query/promql');
+      const values = page.locator('[data-tray="value"]');
+      await values.getByRole('button', { name: /^namespace platform/ }).waitFor();
+      expect(await seriousViolations(page), 'start').toEqual([]);
+      await values.getByRole('button', { name: /^namespace platform/ }).click();
+      await page
+        .getByText(/metrics$/)
+        .first()
+        .waitFor();
+      await page.getByRole('textbox', { name: 'Find a function' }).fill('percent');
+      expect(await seriousViolations(page), 'filtered').toEqual([]);
+    });
+  }
 
   test('explore targets are at least 24 × 24 px', async ({ page }) => {
     await exploreResult(page);

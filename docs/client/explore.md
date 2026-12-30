@@ -55,7 +55,7 @@ was sent from the result's `planned`.
 | The page sends | Range | Instant (a scalar or string value type) |
 |---|---|---|
 | `query` | the URL query `q`, as is | as is |
-| the rate chip | `rate` (`true` unless `rate=off`) | — |
+| the rate that the server draws of a bare metric | `rate` (`true` unless `rate=off`) | — |
 | the width and step | `widthPx` and `stepMs` (two points per CSS px, [the PromQL step](boards.md#the-promql-step-two-points-per-css-px)) | `stepMs` (the same step) |
 
 **Through the range store (#304).** A range run that is chunkable (no `@ start()` / `@ end()`)
@@ -74,7 +74,7 @@ chip, substitutes `$__interval` and `$__rate_interval` at the step, and refuses 
 
 | Fact | Used for |
 |---|---|
-| `planned.rateCandidate` | the Rate applied chip is shown |
+| `planned.rateCandidate` | the chip of a log query; on the PromQL page the step *rate, set by the server* |
 | `planned.rateApplied` | auto-vis rules 5 and 6, the `/s` unit, the frame plan's rate flag |
 | `planned.histogram` | auto-vis rule 5 (heatmap) |
 | `planned.query` | "Sent query: …" when it differs from the text that ran |
@@ -107,7 +107,7 @@ so no saved choice changes; boards keep the default set ([Boards](boards.md#bar-
 ## The bar chart (`vis=barchart`, #173 Part 3b)
 
 With `vis=barchart` (the picker's **Bar chart**, or Auto when row 11 fires) and a series or scalar
-result, `MetricsPage` builds `barchartModel(result, {title: 'Query result', rateApplied, options:
+result, `PromPage` builds `barchartModel(result, {title: 'Query result', rateApplied, options:
 undefined, thresholds: null})` (memoised on the result and the rate) and `ResultCard` draws a
 `CategoryChart` in the chart host (a chart's height plus the meter's line) instead of `ChartFrame`:
 
@@ -151,8 +151,8 @@ missing ([Charts](charts.md#marks)).
 
 `framePlan(vis, result, {isolatedKey, title, rateApplied})` returns `{spec, data, notice}`. When
 `data` is not null, `validateFrameData(spec, data)` is null; when it is null, Part C mounts no
-`<ChartFrame>` and shows the notice. The unit is `/s` when the rate was applied, else none; on a
-heatmap it is the count unit.
+`<ChartFrame>` and shows the notice. The unit is [that of the metric](prom-page.md#the-page), `/s` when the
+rate was applied; on a heatmap it is the count unit.
 
 | Vis     | Series result                                                                                                                                               | Scalar result                                              | String result   |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | --------------- |
@@ -231,7 +231,7 @@ the PromQL series whose labels equal every filter and does not filter its log st
 rank, and `stat`, `barchart` and `pie` send none (the reducing kinds rank on boards only, #549). `exploreRunKey` holds the rank after the step
 (`['data', 'explore', tenant, q, kind, rate, from, to, step, rank]`, then the filters), and a ranked
 run bypasses the range store. The Result card shows **Rank series by** and the server's note after
-the Rate chip; "Sent query" shows `planned.query`, the inner expression or the fallback text.
+the step of the rate; "Sent query" shows `planned.query`, the inner expression or the fallback text.
 
 ## API
 
@@ -413,7 +413,7 @@ language directory imports another: ESLint `no-restricted-imports` fails a file 
 and `LogQLEditor` are thin wrappers that pass it a `language` builder and a `CompletionTiming`
 (`PROMQL_COMPLETION`, `LOGQL_COMPLETION`). Each wrapper keeps its `source` in a ref and builds its
 extensions once over a proxy that forwards every lookup and its signal to the current source, so a new `source` takes effect at the next lookup; the props and exports of
-`PromQLEditor` are unchanged, and `QueryCard` and `PanelQueryField` use it as before.
+`PromQLEditor` are unchanged, and `QueryLine` and `PanelQueryField` use it as before.
 
 The host renders an empty `<div data-editor-host>` (with `className`). Its mount effect
 creates an inner `<div>`, attaches an **open shadow root** to it, and mounts the view there; the
@@ -900,19 +900,19 @@ build does.
 
 ## Page
 
-Query › PromQL (`src/pages/explore/`, Part C) is two cards: **Query** and **Result**. It adds no
-server, wire or database change.
+Query › PromQL. Its four lists, and how they write the query, are in [The PromQL page](prom-page.md); this section is about
+the run and the result.
 
 ### Components and state owners
 
 | Module | Owns or renders |
 |---|---|
-| `MetricsPage.tsx` | The state owner. The draft in a ref (typing re-renders nothing unless a flag flips), `dirty` (draft ≠ `q`), `draftOver` (`overQueryLimit(draft)`), `runRefusal`, `sort`, `isolatedKey` (D-ISO), the editor and Run button refs, and the `PromSource` (`useMemo` on the editor module, API, query client and tenant; the window is read through a ref on each lookup) |
-| `QueryCard.tsx` | `PromQL` tag, `MetricPicker`, Run hint, **Run** (disabled until `runReady`, described by the status row), the editor or its placeholder (`Loading the editor…`), or `QueryFallback` when the editor chunk failed (`editorFailed`); the load-failed alert shows whenever either import failed; the status row |
+| `prom/PromPage.tsx` | The state owner. The draft outside React's state (`explore/query/draft.ts`: a key re-renders only what reads it), what runs (`runsBy`), `runRefusal`, `sort`, `isolatedKey` (D-ISO), the editor and Run button refs, and the `PromSource` (`useMemo` on the editor module, API, query client and tenant; the window is read through a ref on each lookup) |
+| `prom/QueryLine.tsx` | The editor or the text itself until it is there, or `QueryFallback` when the editor chunk failed (`editorFailed`); **Run** while the text differs from what ran or has no metric; the load-failed alert whenever either import failed; the status |
 | `QueryFallback.tsx` | The plain text area of a query field whose editor chunk failed to load (#147), shared by both Explore cards and both panel editor fields: Shift+Enter, Ctrl+Enter or Meta+Enter run it, unchanged text included; it keeps its own text, and a changed `value` replaces it. Imports only React and `kit/TextArea` (main chunk) |
 | `QueryStatus.tsx` | `statusView` and its rendering: `refused` and `error` as `role="alert"` (Narrow for `tooBroad` and `timeout`), `limit`, `waiting` and `ok` as `role="status"`, else nothing |
-| `MetricPicker.tsx` | React Aria `ComboBox` (`Metric`), opens on focus; while its list is open the rest of the page is `inert` as well as `aria-hidden` (`src/kit/inertOutside.ts`), released on close, on Tab and before a pick moves focus to the editor; names are `['prom', tenant, 'pickerNames']` (60 s stale), asked only after the first open; options from `metricOptions` (at most 100, type and help); Enter with no option highlighted picks the first match |
-| `ResultCard.tsx` | Toolbar (`SegmentedControl` *Visualisation*, the **Rate applied** chip, **Sent query** when the server rewrote it (`planned.query`), the alert tool after Rank by), `CompletenessNotice`, the chart host (always mounted, so its width is known before the first Run; the 2 px shimmer after 300 ms, `aria-busy`), `<ChartFrame>` with the alert underlay and layer or the notice text, `SeriesTable` |
+| `MetricPicker.tsx` | The panel editor's. React Aria `ComboBox` (`Metric`), opens on focus; while its list is open the rest of the page is `inert` as well as `aria-hidden` (`src/kit/inertOutside.ts`), released on close, on Tab and before a pick moves focus to the editor; names are `['prom', tenant, 'pickerNames']` (60 s stale), asked only after the first open; options from `metricOptions` (at most 100, type and help); Enter with no option highlighted picks the first match |
+| `ResultCard.tsx` | Only while a query runs. The chart's card: the outcome, whose title is what the server sent (`planned.query`), the alert tool, Rank by, the menu of the kinds of chart; `CompletenessNotice`; the chart host (always mounted, so its width is known before the first run; the 2 px shimmer after 300 ms, `aria-busy`) with `<ChartFrame>`, its alert underlay and layer, or the notice text. Beside it `SeriesTable` with Now, Average and Highest, each series by what tells it from the others (`shortNames`) |
 | `ExploreAlerts.tsx` | The alert tool (badge, list "Alerts on this query", the **Alerts unavailable** chip) and `useChartAlerts` (#647; [alerts in Query](alerts.md#alerts-in-query-647)) |
 | `CompletenessNotice.tsx` | `Partial data` badge with its warnings and Narrow when truncated; `Warnings` badge without truncation; `Notes` for infos; five items each, then `and n more` |
 | `SeriesTable.tsx` | Sortable table (Series, Last, Max) in a focusable scrolling region; row buttons isolate (`aria-pressed`) when the vis can isolate; others dimmed; first 500 rows |
@@ -953,7 +953,7 @@ server, wire or database change.
 
 ### Alerts on the shown query (#647)
 
-`MetricsPage` reads the rules covering the shown query with `useExploreAlerts(tenant, 'promql',
+`PromPage` reads the rules covering the shown query with `useExploreAlerts(tenant, 'promql',
 run.current ? run.shown.text : null, q, line)` (`line`: the plan is a line with data, in 2D),
 builds their chart model with
 `useExploreAlertModel` and passes both to `ResultCard`; the table's rows are `problemRows` (the
@@ -967,8 +967,8 @@ the tool are in [alerts in Query](alerts.md#alerts-in-query-647).
 ### Run order and refusals
 
 `runReady` = the editor loaded or failed (`editorReady`), and `runnable(inputs)` (a language, or
-`degraded`, and the step). Until then **Run** is disabled and the status reads `Run is available
-once the chart has a size.` The page does not wait for metric types.
+`degraded`, and the step). Before a query runs there is no chart and so no step: then it is that the editor and
+the language are there. The page does not wait for metric types.
 
 ### Degraded run (#147)
 
@@ -997,7 +997,9 @@ Run (button, Shift+Enter, Mod+Enter), first match, on the draft `d`:
 
 | Case | Effect |
 |---|---|
-| `d` blank | `q` removed (push): the empty state, no request |
+| `d` blank | `q` removed (push): the tiles, no request |
+| a selector of `d` is `{}` | refused, and said: it would read everything |
+| no metric in `d` | runs, since it was asked for; a press alone doesn't run it |
 | `overQueryLimit(d)` | `queryTooLarge` alert; no navigation, no request (QC1) |
 | not `runReady` (only a key reaches this) | nothing |
 | `d ≠ q` | `q = d` (push): a new key |
@@ -1035,9 +1037,9 @@ generic `The query failed: no value for variable $name`.
 
 ### Empty query, string results and isolation
 
-- `q` empty: the Result card shows only the chart host with the empty state; no toolbar, notice,
-  frame or table, even with a previous success (which stays cached for Back).
-- A string result is drawn as `String result: <value>` under every vis option; the first option
+- `q` empty, or without a metric and not asked for: no result card, but the tiles of the metrics that fit, even with a previous success
+  (which stays cached for Back).
+- A string result is drawn as `String result: <value>` under every vis option; Auto
   reads `Auto` (no auto vis), otherwise `Auto (<vis>)`.
 - `isolatedKey` survives new results: `framePlan` ignores a key the result lacks, and then no row
   is pressed or dimmed. Row buttons show only when `canIsolate(vis, result)`; swatches only when
@@ -1048,7 +1050,7 @@ generic `The query failed: no value for variable $name`.
 | Resource | Owner | Lifetime |
 |---|---|---|
 | Editor and language modules | `useEditorModules` state; the browser's module cache | page mount; one fetch per page load |
-| `PromSource` | `MetricsPage` | until the tenant changes (a new source retains the new tenant in the suggest cache, T09-014) |
+| `PromSource` | `PromPage` | until the tenant changes (a new source retains the new tenant in the suggest cache, T09-014) |
 | Run query, metadata, picker names | the `QueryClient` | `gcTime` defaults |
 | `last`, `isolatedKey`, `sort`, draft state | React state | page mount (not in the URL) |
 | `ResizeObserver` | `useElementWidth` | while the host is attached |
@@ -1085,7 +1087,7 @@ the manifest fails as `missing-artefact`, and CI checks both the stub and the HT
 `src/dev/` harness route can keep an entry alive) and every `assets/editor-*.js` file reachable from them
 through static manifest imports, walking only through `editor-*` files; other imported chunks keep
 their own initial or lazy rows, so each byte is counted once. The stub build measures 7 files, about
-135 KB brotli (budget 175 000 for the union, ADR-0014 §8); the route chunk `MetricsPage-*` keeps its
+135 KB brotli (budget 175 000 for the union, ADR-0014 §8); the route chunk `PromPage-*` keeps its
 own `lazyChunk` row (budget 120 000). See
 [Build, test and CI](../development/build-and-ci.md#bundle-budgets).
 
@@ -1275,9 +1277,9 @@ The gates are listed under [Gates](#gates); the benches in
 | `unit:lang-table`                                                                                                                         | `src/editor/lang/index.test.ts`: PromQL and LogQL load (LogQL's shape is `UNKNOWN_SHAPE`), TraceQL and profiles reject |
 | `HttpApi` and `StubApi` log completion | `src/api/HttpApi.test.ts`, `src/api/StubApi.test.ts` |
 | `unit:window-keys`                                                                                                                        | `src/state/useWindowKeys.test.tsx`: an editable element in a shadow root, a shadow host in a dialog, and an event without a path                                                                                                                                                                                                                                                                                       |
-| `unit:explore-run-size` | `src/pages/explore/MetricsPage.test.tsx`: R1–R8 (128 KB of draft or URL query refused before sending; drafts whose plan is over 64 KiB sent and answered 413 by the stub; `rate=off`; the width arriving after the draft; metric types the stub's, not a gate) |
-| Page component tests | `src/pages/explore/MetricsPage.test.tsx` (run on load, no metadata wait, scalar, histogram, string, supersede, frame kept, refresh, interval refresh, refresh and rerun during the first fetch, shimmer, errors, partial data, warnings, rate and vis, run keys, escape, picker, away and back, empty query, isolation, tenant switch, heatmap isolation), `SeriesTable`, `MetricPicker`, `CompletenessNotice`, `src/kit/SegmentedControl.test.tsx`, `src/pages/board/BoardPage.test.tsx` (Refresh leaves panel queries) |
-| Fallback (#147) | `src/pages/explore/MetricsPage.fallback.test.tsx` (M1: the editor fails and the language is held: the text area runs on the range route on Run and the three Run keys; a scalar run while pending moves to the instant route once the language loads), `MetricsPage.langFailed.test.tsx` (M2: the language fails while the editor is pending: no text area, no request; the editor that loads later runs degraded), `MetricsPage.bothFailed.test.tsx` (M3: both fail: range route only; the 128 KB refusal and a blank Run send nothing) |
+| `unit:explore-run-size` | `src/pages/explore/prom/PromPage.run.test.tsx`: R1–R8 (128 KB of draft or URL query refused before sending; drafts whose plan is over 64 KiB sent and answered 413 by the stub; `rate=off`; the width arriving after the draft; metric types the stub's, not a gate) |
+| Page component tests | `src/pages/explore/prom/PromPage.run.test.tsx` (run on load, no metadata wait, scalar, histogram, string, supersede, frame kept, refresh, interval refresh, refresh and rerun during the first fetch, shimmer, errors, partial data, warnings, rate and vis, run keys, escape, away and back, empty query, isolation, tenant switch, heatmap isolation), `SeriesTable`, `MetricPicker`, `CompletenessNotice`, `src/kit/SegmentedControl.test.tsx`, `src/pages/board/BoardPage.test.tsx` (Refresh leaves panel queries) |
+| Fallback (#147) | `src/pages/explore/prom/PromPage.fallback.test.tsx` (M1: the editor fails and the language is held: the text area runs on the range route on Run and the three Run keys; a scalar run while pending moves to the instant route once the language loads), `PromPage.langFailed.test.tsx` (M2: the language fails while the editor is pending: no text area, no request; the editor that loads later runs degraded), `PromPage.bothFailed.test.tsx` (M3: both fail: range route only; the 128 KB refusal and a blank Run send nothing) |
 | Hook and helper tests | `src/explore/useExploreRun.test.tsx`, `useDelayedFlag.test.tsx`, `useElementWidth.test.tsx`, `statusText.test.ts`, `metricOptions.test.ts` |
 | `e2e:explore-sends-inputs` | `e2e/explore-metrics.spec.ts` (in `e2e:metrics-autovis counter`): the request body holds the raw `http_requests_total` and `rate: true`; the fake records `rate(http_requests_total[1m])` |
 | `e2e:explore-completion`, `e2e:metrics-autovis`, `e2e:editor-error-on-run`, `e2e:series-table`, `e2e:explore-cancel`, `e2e:explore-truncation`, `e2e:explore-refresh`, `e2e:lazy-load` (explore) | `e2e/explore-metrics.spec.ts` (against `pulsus-fake` through the http-mode BFF; lazy-load on the stub build) |

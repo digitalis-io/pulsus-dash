@@ -20,7 +20,7 @@ const isPositive = (m: Matcher) => m.op === '=' || m.op === '=~';
 const FOREIGN = /\\[AaCEpPQxz]|\[\[:|\(\?(?!:)/;
 
 /** Whether a filter lets a value through; null when nobody knows here, as with a variable of a board. */
-function lets(m: Matcher, value: string): boolean | null {
+export function lets(m: Matcher, value: string): boolean | null {
   if (m.values !== null) return m.values.includes(value) === isPositive(m);
   if (m.variable || m.value === null || FOREIGN.test(m.value)) return null;
   try {

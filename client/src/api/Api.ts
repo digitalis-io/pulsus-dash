@@ -76,6 +76,7 @@ import type {
 } from './types';
 import type { TokensApi } from './tokens';
 import type { LogFieldsApi } from './logFields';
+import type { PromBrowseApi } from './promBrowse';
 import type { UsersApi } from './users';
 import type { AlertRuleSpec } from '../alerts/spec';
 
@@ -175,6 +176,8 @@ export interface Api {
   ): Promise<PatternsResult>;
   /** The fields of log lines and their values (T07-033); loaded with the log page. */
   logFields(): Promise<LogFieldsApi>;
+  /** The lists of the PromQL page (T07-036, T07-037); loaded with it. */
+  promBrowse(): Promise<PromBrowseApi>;
   /** The data-source check of the tenant's binding (T06-025). */
   checkDataSource(tenant: string, signal?: AbortSignal): Promise<DataSourceStatus>;
   /** Label names (`GET /prom/labels`). Unknown tenant → `ApiError('notFound')`; errors as `queryRange`. */

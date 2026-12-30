@@ -6,7 +6,7 @@ import { useId, type JSX, type ReactNode, type Ref, type RefObject } from 'react
 import type { Diagnostic, LogSource } from '../../../editor/lang/types';
 import type { Edit } from '../../../editor/lang/logql/edit';
 import type { QueryEditorHandle } from '../../../editor/QueryEditorHost';
-import type { Draft } from '../../../explore/logs/draft';
+import type { Draft } from '../../../explore/query/draft';
 import type { Notice } from '../../../explore/logs/planBox';
 import type { LogqlModules } from '../../../explore/useLogqlModules';
 import { tl } from '../../../i18n/messages.logPage';
@@ -127,7 +127,7 @@ export function LogQueryBar({
           />
         ) : p.modules.editorFailed ? (
           <div className={cx(styles['fallback'])}>
-            <QueryFallback {...field} />
+            <QueryFallback {...field} ref={editorRef} />
           </div>
         ) : (
           // The text itself, where the editor will have it: nothing jumps when that comes.

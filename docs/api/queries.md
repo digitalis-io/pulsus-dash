@@ -302,6 +302,9 @@ api "$PULSUSIX/api/dash/v1/prom/start?tenant=default&want=metrics" | jq '.metric
 - It is about the last hour, and has at most 10,000 metrics or labels; with more `completeness.truncated` is `true`.
 - `uses` is the number of queries. Boards in somebody's Personal area never count.
 - `want=labels` can take some seconds. `metrics` there says how many of the `sampled` metrics have the label.
+- `type` is `counter`, `gauge`, `histogram`, `summary` or `unknown`. A `gauge` that the source gives neither `help` nor a `unit` for says little, since many sources call everything
+  so. The name decides then: its family's type, a counter for `_total`, a histogram for `_bucket`; it stays a gauge if the name says nothing. This holds for the lists here, not for how a query is
+  turned into a rate.
 - When something couldn't be read, `missing` names it (`types`, `series`, `sample` or `uses`), and the rest is there. Ask again after a moment.
 
 **Which of them fit?** `lists` gives the `names` of the metrics, or their `labels`, for some matchers. `contains` looks for a part of the name:

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.35-rc · 2026-12-30 |
+| **Version** | 1.36-rc · 2026-12-30 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -1241,11 +1241,12 @@ go to a grid of 5 minutes or more, so that people who come seconds apart share a
 each tenant binding by itself, and MUST NOT cross a tenant binding, a data scope or the kind of access. What comes first MUST be read from the data: from the queries of the
 organisation's shared boards, never from a Personal board, not even its owner's, and from a sample of the series; no label is named in the code but those of
 the language. The metrics MUST NOT wait for the labels. Their first answers MAY be up to an hour old while they are read anew, which needs nobody who waits. A list that was
-cut MUST say so, and MUST NOT be taken as proof that a value isn't there. A label's own matchers MUST NOT narrow its values.
+cut MUST say so, and MUST NOT be taken as proof that a value isn't there. An entry of type gauge with neither help nor unit MUST count as a type that isn't said, for these lists and small charts only:
+the family or the ending of the name decides first. A label's own matchers MUST NOT narrow its values.
 A search over all labels MUST go in steps of bounded work, kept lists included; that work MUST take a place and merge as a read does, and a pattern MUST be
 worked out once for a request. An answer that the source calls a part MUST say so and be kept for seconds only.
 
-Tests: `itest:prom-start`, `itest:prom-start-private`, `itest:prom-lists`, `itest:prom-label-heads`, `itest:prom-values`, `itest:prom-read-key`,
+Tests: `itest:prom-start`, `itest:prom-start-bare-gauge`, `itest:prom-start-private`, `itest:prom-lists`, `itest:prom-label-heads`, `itest:prom-values`, `itest:prom-read-key`,
 `itest:prom-browse-budget`, `itest:prom-browse-checks`.
 
 #### T07-037 — A metric's series are read once and counted in memory
@@ -1537,6 +1538,7 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.28-rc | 2026-12-25 | #849: §4.3 v1 note: bars over time of queries whose window grows with the step, and the log volume, ask for at most one step per 4 CSS px of plot; other queries for a line's steps |
 | 1.31-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T07-003 v1 note: a board panel's one step from its minimum and its queries' data intervals |
 | 1.30-rc | 2026-12-28 | #888 part A3c: Satisfies row SRF-080 (variables in titles) |
+| 1.36-rc | 2026-12-30 | T07-036: a gauge without help and unit is a type that isn't said |
 | 1.35-rc | 2026-12-30 | §4.16, T07-037, T07-038: facets, joins and small charts of the PromQL page |
 | 1.34-rc | 2026-12-30 | §4.16, T07-036: one way for every list of the PromQL page; Satisfies row SRF-031 |
 | 1.33-rc | 2026-12-29 | §4.16, T07-035: the lines and errors of each service, counted once for everybody; Satisfies row SRF-081 |

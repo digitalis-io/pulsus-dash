@@ -12,14 +12,15 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | Module | What it does |
 |---|---|
 | `explore/logs/useLogQuery.ts` | `apply(edits)`, `run(text)`, `undo()`, `redo()` over the draft and the address |
-| `explore/logs/steps.ts` | The queries that ran, for Undo and Redo |
-| `explore/logs/draft.ts` | The typed text outside React's state: a key re-renders only what shows it |
+| `explore/query/steps.ts` | The queries that ran, for Undo and Redo |
+| `explore/query/draft.ts` | The typed text outside React's state: a key re-renders only what shows it |
 | `explore/logs/planBox.ts` | What Enter in the box does: the edits, what stays in the box, what is said |
 | `explore/logs/suggest.ts` | The word at the caret and what fits it |
 | `explore/logs/rail.ts` | The order of the fields, how each is shown, honest counts |
 | `explore/logs/choices.ts` | Places to look in, the filter in the way, a longer range, a missing bracket |
 | `explore/logs/useLogFields.ts` | The reads of fields, values and labels |
-| `explore/logs/readGate.ts` | At most four reads at once |
+| `explore/query/readGate.ts`, `explore/logs/gatedApi.ts` | At most four reads at once, and which comes first |
+| `explore/query/useTextQuery.ts` | A query whose text is the truth: draft, runs, Undo, shared with the PromQL page |
 | `explore/logs/placeCounts.ts` | Lines and errors of the places at the start, as the server counts them |
 | `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
 | `logs/useKeptPager.ts` | The lines before, until the new ones are there |

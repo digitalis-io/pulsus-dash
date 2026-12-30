@@ -266,7 +266,7 @@ carries it too:
 | `query`, `bytes` | the text sent and its length | Explore's "Sent query" when it differs from the text run |
 | `expanded` | the substituted text before the rewrite | Open in Query (#64) |
 | `value_type` | the shape's type | — |
-| `rate_candidate`, `rate_applied` | the rewrite could apply, and did | the Rate applied chip; the `/s` unit |
+| `rate_candidate`, `rate_applied` | the rewrite could apply, and did | the step *rate, set by the server*; the `/s` unit |
 | `histogram` | the result is histogram buckets | auto-vis rule 5 (heatmap) and rule 6 |
 | `partition` | present and true only when the values are the parts of a whole (#175, T22 §4.5): a top-level `count by (L)` of anything, or a top-level `sum by (L) (rate(m[…]))` or `sum by (L) (increase(m[…]))` where `m` is a counter by its metadata (a `_total` suffix alone is not enough); L is exactly one label, `without` never counts; absent otherwise and for LogQL | auto-vis row 11 picks a pie for 2–6 parts of a whole |
 | `step_ms`, `rate_window_ms` | the step planned at; the window of an applied rewrite | — |
@@ -1721,6 +1721,9 @@ An answer that PulsusDB calls only a part of what it has (a warning, or cut befo
 
 They are in three stores of the process (`keptReads`), so that none pushes out another: 16 MiB and 4,096 answers for a tenant binding, whose own oldest goes, and 64 MiB for all, where the oldest
 of the binding with most goes; the same again for the tables; 4 MiB, 2,048 and 16 MiB for the small charts. A larger answer is given but not kept.
+
+**Types** (`listedTypes`): an entry `gauge` with neither help nor unit counts as not said, and `KindOrGuess` goes by the family or the ending of the name; where that says nothing it stays a gauge.
+The small charts go by the same. The planner of queries, which boards use, takes every entry as it is.
 
 **The start** is two answers. The metrics are the names of the last hour (10,000 at most), the metadata and the series per metric; the labels
 are their names and a sample: the series of 150 metrics of at most 20 series each, evenly over the names, in one read. `uses` counts the PromQL queries of panels and variables of the organisation's live **shared** boards that name a metric, or a label in a matcher, `by` or `on`

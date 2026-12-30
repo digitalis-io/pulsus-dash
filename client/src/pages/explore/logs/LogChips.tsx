@@ -7,7 +7,7 @@ import { useMemo } from 'react';
 import { chipsOf, type Chip } from '../../../editor/lang/logql/chips';
 import type { Edit } from '../../../editor/lang/logql/edit';
 import { levelWords } from '../../../explore/logs/levelWords';
-import { useDraftText, type Draft } from '../../../explore/logs/draft';
+import { useDraftText, type Draft } from '../../../explore/query/draft';
 import { tl } from '../../../i18n/messages.logPage';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';

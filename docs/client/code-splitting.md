@@ -17,7 +17,7 @@ Markdown packages).
 | Layer | What | When it loads |
 |---|---|---|
 | Initial | `index.html`'s static closure, one chunk (`INITIAL_GROUP`, #263): React, the router, the shell, the API client, the message catalogue | the first request |
-| Route | each page (`app/routeModules.ts`): `BoardsPage`, `BoardPage`, `MetricsPage`, `LogsPage`, `RulesPage`, `RuleEditorPage`, `AdminPage` | on navigation, or on hover and focus of a link to it (`preloadRoute`) |
+| Route | each page (`app/routeModules.ts`): `BoardsPage`, `BoardPage`, `PromPage`, `LogsPage`, `RulesPage`, `RuleEditorPage`, `AdminPage` | on navigation, or on hover and focus of a link to it (`preloadRoute`) |
 | Boards in the menu (#877) | `BoardTree` (`shell/tree/`) with its menus | when the browser is idle after the first load, on a board's page once a panel has sent its query (`shell/afterBoard.ts`: at most 2 s after the board, 10 s in all), or as the pointer or the focus reaches Boards; not in the collapsed menu |
 | The menu's dialogs (#877) | `TreeDialogs` (`shell/tree/`); `BoardDialogs`, which it shares with the Boards page; Move also from the alert dialogs of a personal board (#879) | when a row's menu or "+" opens, or F2 or Delete asks for one |
 | Importing dashboards (#888) | `ImportDialog` with `ImportReport`, `BoardReportDialog`, and the worker `app-importer.worker` with the converter (`pages/import/`, `import/`) | when somebody asks to import, or drops files on the Boards page; the worker with the first file |

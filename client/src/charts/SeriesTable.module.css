@@ -130,6 +130,11 @@
   text-overflow: ellipsis;
 }
 
+/* Words, not a name in the query language. */
+:is(.rowButton, .rowText)[data-short] {
+  font-family: inherit;
+}
+
 .rowButton {
   padding: 0;
   border: 0;

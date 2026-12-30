@@ -54,6 +54,12 @@ export interface SnapshotEntry {
 /** Everything but the rows of a tree, which `parseSnapshot` leaves out. */
 export const OUTSIDE_TREE = ':not([role="tree"] *)';
 
+/**
+ * A table's sort button while the crosshair is set: it has its own name again as soon as the focus leaves the chart, so
+ * the keys never meet it under this one.
+ */
+const AT_CROSSHAIR = /^Value at \d/;
+
 /** The control that duplicates a board panel (plan #64 §3.6). */
 const DUPLICATE = /^(?:menuitem|button) "Duplicate\b/;
 
@@ -90,6 +96,7 @@ export function parseSnapshot(yaml: string): string[] {
       // The calendar grid's name carries the month; the grid is one control whatever the month.
       name = name.split(', ')[0] ?? name;
     }
+    if (role === 'button' && AT_CROSSHAIR.test(name)) continue;
     // The time range trigger is named by the current range; every range is the same control.
     if (role === 'button' && TIME_RANGE_NAME.test(name)) name = '<time range>';
     const base = `${role} "${name}"`;

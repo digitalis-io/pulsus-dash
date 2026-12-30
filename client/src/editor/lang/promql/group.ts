@@ -366,7 +366,7 @@ export class Grouping {
         const [first] = selectorsIn(many);
         const single =
           first === undefined ? null : w.facts.oneValue(label, first.index, lender.index);
-        if (single === null) refuse('labelsUnknown');
+        if (single === null) refuse('onlyLent');
         if (!single) refuse('manyToMany');
         lend(w, d, n, label);
       }

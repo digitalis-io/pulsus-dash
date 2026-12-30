@@ -10,6 +10,7 @@ export const DEVICE_KEYS = [
   'pulsus-dash.patterns',
   'pulsus-dash.sidebar',
   'pulsus-dash.sidebarWidth',
+  'pulsus-dash.promLists',
 ] as const;
 
 /** Whose the keys below are. In both storages, since each tab has a `sessionStorage` of its own. */

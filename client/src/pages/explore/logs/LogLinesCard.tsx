@@ -4,7 +4,7 @@
  */
 import { useMemo, type JSX, type ReactNode } from 'react';
 import type { Api } from '../../../api/Api';
-import { usePhone } from '../../../explore/logs/useNarrow';
+import { usePhone } from '../../../explore/query/useNarrow';
 import { t } from '../../../i18n/t';
 import type { InspectOrigin } from '../../../inspector/types';
 import { useChartInspect } from '../../../inspector/useChartInspect';

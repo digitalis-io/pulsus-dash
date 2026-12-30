@@ -15,6 +15,8 @@ import { settleColours } from '../vis/settleColours';
 export interface SeriesRow {
   readonly key: string;
   readonly name: string;
+  /** What tells it from the others, where there is little room (`shortNames`); else its name. */
+  readonly short?: string;
   readonly colourIndex: number | null;
   /** The last non-NaN value; `null` when none. */
   readonly last: number | null;
@@ -150,5 +152,36 @@ export function problemRows(
   const out = sortRows(rows, s, lead);
   return lead.size === 0
     ? out
-    : out.map((r) => (lead.has(r.key) ? { ...r, name: `⚠ ${r.name}` } : r));
+    : out.map((r) => {
+        if (!lead.has(r.key)) return r;
+        const short = r.short === undefined ? {} : { short: `⚠ ${r.short}` };
+        return { ...r, name: `⚠ ${r.name}`, ...short };
+      });
+}
+
+/**
+ * The rows with what tells their series apart: the value of the one label that differs, or all that differ. The name stays
+ * whole for whoever asks.
+ */
+export function shortNames(rows: readonly SeriesRow[], r: ExploreResult): readonly SeriesRow[] {
+  if (r.kind !== 'series' || r.series.length < 2) return rows;
+  const values = new Map<string, Set<string>>();
+  const names = new Set(r.series.flatMap((s) => Object.keys(s.labels)));
+  for (const n of names) values.set(n, new Set(r.series.map((s) => s.labels[n] ?? '')));
+  const differ = [...names].filter((n) => (values.get(n)?.size ?? 0) > 1);
+  const [one] = differ;
+  if (one === undefined) return rows;
+  const by = new Map(r.series.map((s) => [s.key, s.labels]));
+  return rows.map((row) => {
+    const labels = by.get(row.key);
+    if (labels === undefined) return row;
+    const short =
+      differ.length === 1
+        ? (labels[one] ?? '')
+        : differ
+            .filter((n) => labels[n] !== undefined)
+            .map((n) => `${n}: ${labels[n] ?? ''}`)
+            .join(', ');
+    return short === '' ? row : { ...row, short };
+  });
 }

@@ -29,12 +29,13 @@ import {
   refusedFor,
   takesPlace,
 } from '../../explore/logs/choices';
-import { Draft, useDraft } from '../../explore/logs/draft';
+import { Draft, useDraft } from '../../explore/query/draft';
+import { gatedApi } from '../../explore/logs/gatedApi';
 import { insteadOfText, planBox, type Notice } from '../../explore/logs/planBox';
-import { gatedApi, PAGE_READS, ReadGate } from '../../explore/logs/readGate';
+import { PAGE_READS, ReadGate } from '../../explore/query/readGate';
 import { useLogFields, useLogLabels, type LogFieldsAsk } from '../../explore/logs/useLogFields';
 import { useLogQuery } from '../../explore/logs/useLogQuery';
-import { useNarrow } from '../../explore/logs/useNarrow';
+import { useNarrow } from '../../explore/query/useNarrow';
 import {
   firstPageError,
   layoutOf,
