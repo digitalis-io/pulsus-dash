@@ -1,0 +1,215 @@
+/** The stub's lists of the PromQL page (T07-036, T07-037), worked out over one of two made-up sources. */
+import type {
+  Facets,
+  FoundValues,
+  LabelHead,
+  Pairing,
+  PromAsk,
+  PromBrowseApi,
+  PromMatcher,
+} from '../promBrowse';
+import { setOf, type StubMetric, type StubSet } from './promSets';
+
+type Labels = Readonly<Record<string, string>>;
+
+/** Series of a metric at most. */
+const MOST = 400;
+const PARTS = /_(?:bucket|sum|count)$/;
+const BOUNDS = ['0.1', '0.25', '0.5', '1', '+Inf'];
+
+/** Every third combination is left out, so that values differ in their numbers. */
+function seriesOf(set: StubSet, m: StubMetric, buckets: boolean): Labels[] {
+  let out: Labels[] = [{}];
+  const names = buckets ? [...m.labels, 'le'] : m.labels;
+  for (const name of names) {
+    const values = name === 'le' ? BOUNDS : (set.values[name] ?? []);
+    out = out.flatMap((l) => values.map((v) => ({ ...l, [name]: v }))).slice(0, MOST);
+  }
+  return out.length < 12 ? out : out.filter((_, i) => (i * 7) % 5 !== 3);
+}
+
+/** What the database would have: a histogram is three names, the other metrics one. */
+function seriesNamed(set: StubSet, name: string): Labels[] | null {
+  const own = set.metrics.find((m) => m.name === name && m.type !== 'histogram');
+  if (own !== undefined) return seriesOf(set, own, false);
+  const base = set.metrics.find(
+    (m) => m.type === 'histogram' && m.name === name.replace(PARTS, ''),
+  );
+  return base === undefined || !PARTS.test(name)
+    ? null
+    : seriesOf(set, base, name.endsWith('_bucket'));
+}
+
+const namesOf = (set: StubSet): string[] =>
+  set.metrics.flatMap((m) =>
+    m.type === 'histogram' ? ['_bucket', '_count', '_sum'].map((p) => m.name + p) : [m.name],
+  );
+
+function holds(l: Labels, m: PromMatcher): boolean {
+  const v = l[m.label] ?? '';
+  const same = m.op.endsWith('~') ? new RegExp(`^(?:${m.value})$`, 's').test(v) : v === m.value;
+  return same !== m.op.startsWith('!');
+}
+
+const matchersOf = (a: PromAsk): PromMatcher[] => [
+  ...a.matchers,
+  ...(a.filters ?? []).map((f) => ({ label: f.key, op: '=' as const, value: f.value })),
+];
+const under = (series: readonly Labels[], ms: readonly PromMatcher[]) =>
+  series.filter((l) => ms.every((m) => holds(l, m)));
+
+/** Each value of a label with how many of `series` have it, most first. */
+function countsOf(series: readonly Labels[], label: string): (readonly [string, number])[] {
+  const n = new Map<string, number>();
+  for (const l of series) {
+    const v = l[label];
+    if (v !== undefined) n.set(v, (n.get(v) ?? 0) + 1);
+  }
+  return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+}
+
+const without = (ms: readonly PromMatcher[], label: string) => ms.filter((m) => m.label !== label);
+const has = (v: string, part: string | undefined) =>
+  part === undefined || v.toLowerCase().includes(part.toLowerCase());
+
+/** The metrics that have each value of a label, under the matchers of the others. */
+function metricsWith(set: StubSet, a: PromAsk, label: string): (readonly [string, number])[] {
+  const n = new Map<string, number>();
+  for (const name of namesOf(set)) {
+    const series = under(seriesNamed(set, name) ?? [], without(matchersOf(a), label));
+    for (const [v] of countsOf(series, label)) n.set(v, (n.get(v) ?? 0) + 1);
+  }
+  return [...n].sort((x, y) => (x[0] < y[0] ? -1 : 1));
+}
+
+function facets(set: StubSet, a: Parameters<PromBrowseApi['facets']>[1]): Facets {
+  const all = seriesNamed(set, a.metric) ?? [];
+  const ms = matchersOf(a);
+  const labels = [...new Set(all.flatMap(Object.keys))].sort();
+  const counts = (label: string) => countsOf(under(all, without(ms, label)), label);
+  const { label, only } = a;
+  const values = label === undefined ? [] : counts(label);
+  const found = values.filter(([v]) => has(v, a.contains));
+  const listed =
+    only === undefined
+      ? found.slice(0, a.limit ?? 200)
+      : only.map((o) => [o, values.find(([v]) => v === o)?.[1] ?? 0] as const);
+  return {
+    series: all.length,
+    matched: under(all, ms).length,
+    complete: true,
+    labels: labels.map((name) => ({ name, distinct: counts(name).length })),
+    ...(label === undefined
+      ? {}
+      : {
+          values: {
+            label,
+            distinct: values.length,
+            found: only === undefined ? found.length : listed.filter(([, n]) => n > 0).length,
+            items: listed.map(([value, series]) => ({ value, series })),
+          },
+        }),
+  };
+}
+
+function pairing(set: StubSet, a: Parameters<PromBrowseApi['pairing']>[1]): Pairing {
+  const left = under(seriesNamed(set, a.metric) ?? [], matchersOf(a));
+  const right = under(seriesNamed(set, a.with.metric) ?? [], a.with.matchers);
+  const labels = [...new Set(left.flatMap(Object.keys))].filter((l) => right.some((r) => l in r));
+  const pairs = labels.map((label) => {
+    const [l, r] = [left, right].map((s) => new Set(s.map((x) => x[label])));
+    const both = [...(l ?? [])].filter((v) => r?.has(v) === true).length;
+    return { label, both, left: l?.size ?? 0, right: r?.size ?? 0 };
+  });
+  return {
+    shared: pairs.filter((p) => p.both > 0),
+    differ: pairs.filter((p) => p.both === 0).map((p) => p.label),
+  };
+}
+
+/** Labels that one step of a search over all of them looks in. */
+const STEP = 6;
+
+function search(set: StubSet, a: Parameters<PromBrowseApi['values']>[1]): FoundValues {
+  const labels = a.label === undefined ? Object.keys(set.values) : [a.label];
+  const from = a.after ?? 0;
+  const to = Math.min(labels.length, from + STEP);
+  const found = labels.slice(from, to).flatMap((label) =>
+    metricsWith(set, a, label)
+      .filter(([v]) => has(v, a.contains))
+      .slice(0, a.label === undefined ? 10 : (a.limit ?? 100))
+      .map(([value]) => ({ label, value })),
+  );
+  return { found, more: false, searched: to, of: labels.length };
+}
+
+/** As the server: a late answer to nobody. */
+async function settled<T>(signal: AbortSignal | undefined, value: () => T): Promise<T> {
+  await Promise.resolve();
+  signal?.throwIfAborted();
+  return value();
+}
+
+export const stubPromBrowse: PromBrowseApi = {
+  startMetrics: (tenant, signal) =>
+    settled(signal, () => {
+      const set = setOf(tenant);
+      const metrics = set.metrics.flatMap((m) => {
+        const names = m.type === 'histogram' ? ['_bucket', '_count', '_sum'] : [''];
+        return names.map((part) => ({
+          name: m.name + part,
+          // As the database's own: a part of a histogram is that, but its count and sum only go up.
+          type: part === '_count' || part === '_sum' ? ('counter' as const) : m.type,
+          help: m.help,
+          unit: m.unit,
+          series: seriesNamed(set, m.name + part)?.length ?? null,
+          uses: part === '_count' || part === '_sum' ? 0 : m.uses,
+        }));
+      });
+      metrics.sort((a, b) => b.uses - a.uses || (a.name < b.name ? -1 : 1));
+      return { metrics, missing: [], cut: false };
+    }),
+  startLabels: (tenant, signal) =>
+    settled(signal, () => {
+      const set = setOf(tenant);
+      const labels = [...Object.keys(set.values), 'le'].map((name) => ({
+        name,
+        uses: set.uses[name] ?? 0,
+        metrics: set.metrics.filter((m) => m.labels.includes(name)).length,
+      }));
+      labels.sort((a, b) => b.uses - a.uses || b.metrics - a.metrics || (a.name < b.name ? -1 : 1));
+      return { labels, missing: [], cut: false };
+    }),
+  lists: (tenant, ask, signal) =>
+    settled(signal, () => {
+      const set = setOf(tenant);
+      const ms = matchersOf(ask);
+      const hits = namesOf(set).filter((n) => under(seriesNamed(set, n) ?? [], ms).length > 0);
+      const names =
+        ask.want === 'names'
+          ? hits
+          : hits.flatMap((n) => under(seriesNamed(set, n) ?? [], ms).flatMap(Object.keys));
+      const listed = [...new Set(names)].filter((n) => has(n, ask.contains)).sort();
+      return { names: listed, cut: false };
+    }),
+  heads: (tenant, ask, signal) =>
+    settled(signal, () =>
+      ask.labels.map((name): LabelHead => {
+        const all = metricsWith(setOf(tenant), ask, name);
+        const { only } = ask;
+        const items =
+          only === undefined
+            ? all.slice(0, ask.values ?? 3)
+            : only.map((o) => [o, all.find(([v]) => v === o)?.[1] ?? 0] as const);
+        return {
+          name,
+          distinct: all.length,
+          capped: false,
+          items: items.map(([value, metrics]) => ({ value, metrics })),
+        };
+      }),
+    ),
+  values: (tenant, ask, signal) => settled(signal, () => search(setOf(tenant), ask)),
+  facets: (tenant, ask, signal) => settled(signal, () => facets(setOf(tenant), ask)),
+  pairing: (tenant, ask, signal) => settled(signal, () => pairing(setOf(tenant), ask)),
+};

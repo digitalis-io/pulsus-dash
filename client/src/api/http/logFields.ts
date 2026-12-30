@@ -15,18 +15,12 @@ import type {
   LogPlacesResult,
   LogSample,
 } from '../logFields';
-import { queryError } from '../queryError';
-import { ApiError } from '../types';
+import { answer, bad, isCount, isObj, type Obj } from './answer';
 
 type S = components['schemas'];
-type Obj = Readonly<Record<string, unknown>>;
 
 /** Values listed of each field. */
 const VALUES = 5;
-
-const bad = (what: string): ApiError => new ApiError('badResponse', `${what} is not as expected`);
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
 function sampleOf(v: unknown): LogSample {
   if (!isObj(v) || !isCount(v['lines']) || typeof v['exact'] !== 'boolean') throw bad('/sample');
@@ -74,12 +68,14 @@ export class HttpLogFields implements LogFieldsApi {
   constructor(private readonly client: Client<paths>) {}
 
   async fields(tenant: string, req: LogFieldsRequest, signal?: AbortSignal) {
-    const b = await answer(() =>
-      this.client.POST('/api/dash/v1/query/logql/fields', {
-        params: { query: { tenant } },
-        body: { ...bodyOf(req), values: VALUES },
-        ...(signal === undefined ? {} : { signal }),
-      }),
+    const b = await answer(
+      () =>
+        this.client.POST('/api/dash/v1/query/logql/fields', {
+          params: { query: { tenant } },
+          body: { ...bodyOf(req), values: VALUES },
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      decodeLogqlPlanned,
     );
     if (!Array.isArray(b['fields'])) throw bad('/fields');
     return {
@@ -96,12 +92,14 @@ export class HttpLogFields implements LogFieldsApi {
     signal?: AbortSignal,
   ): Promise<LogFieldValuesResult> {
     const { field, source, limit } = req;
-    const b = await answer(() =>
-      this.client.POST('/api/dash/v1/query/logql/field-values', {
-        params: { query: { tenant } },
-        body: { ...bodyOf(req), field, source, limit },
-        ...(signal === undefined ? {} : { signal }),
-      }),
+    const b = await answer(
+      () =>
+        this.client.POST('/api/dash/v1/query/logql/field-values', {
+          params: { query: { tenant } },
+          body: { ...bodyOf(req), field, source, limit },
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      decodeLogqlPlanned,
     );
     const sample = sampleOf(b['sample']);
     return {
@@ -119,12 +117,14 @@ export class HttpLogFields implements LogFieldsApi {
     req: LogPlacesRequest,
     signal?: AbortSignal,
   ): Promise<LogPlacesResult> {
-    const b = await answer(() =>
-      this.client.POST('/api/dash/v1/query/logql/places', {
-        params: { query: { tenant } },
-        body: { label: req.label, ...whenOf(req) },
-        ...(signal === undefined ? {} : { signal }),
-      }),
+    const b = await answer(
+      () =>
+        this.client.POST('/api/dash/v1/query/logql/places', {
+          params: { query: { tenant } },
+          body: { label: req.label, ...whenOf(req) },
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      decodeLogqlPlanned,
     );
     if (!Array.isArray(b['places'])) throw bad('/places');
     if (!isCount(b['as_of'])) throw bad('/as_of');
@@ -145,24 +145,3 @@ const whenOf = (req: Omit<LogFieldsRequest, 'query'>) => ({
 });
 
 const bodyOf = (req: LogFieldsRequest) => ({ query: req.query, ...whenOf(req) });
-
-/** The body of a 200; an abort as it is, any other failure an `ApiError`. */
-async function answer(
-  request: () => Promise<{ data?: unknown; error?: unknown; response: Response }>,
-): Promise<Obj> {
-  let r: Awaited<ReturnType<typeof request>>;
-  try {
-    r = await request();
-  } catch (e) {
-    if (e instanceof DOMException && e.name === 'AbortError') throw e;
-    throw new ApiError('network', 'the BFF could not be reached');
-  }
-  if (r.data === undefined) {
-    const e = queryError(r.response.status, r.error, decodeLogqlPlanned);
-    const after = r.response.status === 429 ? r.response.headers.get('Retry-After') : null;
-    if (after !== null) e.detail.hint = { ...e.detail.hint, retryAfter: after };
-    throw e;
-  }
-  if (!isObj(r.data)) throw bad('the answer');
-  return r.data;
-}
