@@ -13,6 +13,7 @@ import type {
   PromBrowseApi,
   PromMatcher,
   PromNames,
+  PromPreview,
   StartLabel,
   StartLabels,
   StartMetric,
@@ -30,6 +31,7 @@ interface Bodies {
   readonly 'label-heads': With<S['PromLabelHeadsRequest'], 'values'>;
   readonly values: With<S['PromValueSearchRequest'], 'after' | 'limit'>;
   readonly facets: With<S['PromFacetsRequest'], 'limit'>;
+  readonly previews: S['PromPreviewsRequest'];
   readonly joins: With<S['PromJoinsRequest'], 'limit'>;
 }
 
@@ -189,6 +191,10 @@ export class HttpPromBrowse implements PromBrowseApi {
       labels: items(b, 'labels', (l) => isText(l['name']) && isCount(l['distinct'])),
       ...(isObj(values) ? { values: values as unknown as NonNullable<Facets['values']> } : {}),
     };
+  }
+
+  previews(): Promise<readonly PromPreview[]> {
+    return Promise.resolve([]);
   }
 
   async pairing(tenant: string, ask: PairingAsk, signal?: AbortSignal): Promise<Pairing> {

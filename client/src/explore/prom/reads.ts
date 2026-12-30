@@ -54,6 +54,9 @@ export function gatedPromApi(api: Api, gate: ReadGate): Api {
         values: (tenant, ask, signal) => gate.run(2, signal, () => p.values(tenant, ask, signal)),
         facets: (tenant, ask, signal) => gate.run(1, signal, () => p.facets(tenant, ask, signal)),
         pairing: (tenant, ask, signal) => gate.run(1, signal, () => p.pairing(tenant, ask, signal)),
+        // Nobody asked for them: after all else.
+        previews: (tenant, ask, signal) =>
+          gate.run(5, signal, () => p.previews(tenant, ask, signal)),
       };
     },
   });

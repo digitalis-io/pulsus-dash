@@ -72,6 +72,24 @@ describe('unit:prom-browse-api', () => {
     expect((await values.sent())[1]).toEqual({ ...SENT, contains: 'b', after: 0 });
   });
 
+  it('asks for small charts, and leaves out what is still to come', async () => {
+    const previews = [
+      { name: 'a', points: [1, null, 3, null] },
+      { name: 'b', points: null, reason: 'too_many' },
+    ];
+    const a = api(200, { ...WHOLE, as_of: 25, step: 10, from: 0, to: 30, previews });
+    const names = ['a', 'b'];
+    expect(await (await a.lists).previews('demo', { ...ASK, names })).toEqual([
+      { name: 'a', points: [1, null, 3] },
+      previews[1],
+    ]);
+    expect(await a.sent()).toEqual(['/api/dash/v1/prom/previews?tenant=demo', { ...SENT, names }]);
+    const odd = api(200, { ...WHOLE, step: 10, from: 0, to: 30, previews: [{ name: 'a' }] });
+    await expect((await odd.lists).previews('demo', { ...ASK, names })).rejects.toMatchObject({
+      kind: 'badResponse',
+    });
+  });
+
   it('asks for facets and for how two metrics pair', async () => {
     const values = { label: 'x', distinct: 2, found: 2, items: [{ value: 'a', series: 3 }] };
     const all = { series: 9, matched: 3, complete: true, labels: [{ name: 'x', distinct: 2 }] };

@@ -1,4 +1,4 @@
-/** The lists of the PromQL page (T07-036, T07-037): what the server is asked and answers. */
+/** The lists and small charts of the PromQL page (T07-036 to T07-038): what the server is asked and answers. */
 import type { MetricKind } from '../explore/metricKind';
 import type { LabelFilter } from './types';
 
@@ -124,6 +124,14 @@ export interface PairingAsk extends PromAsk {
   readonly with: { readonly metric: string; readonly matchers: readonly PromMatcher[] };
 }
 
+/** A small chart of a metric, or why there is none. */
+export interface PromPreview {
+  readonly name: string;
+  /** Evenly apart, up to now; null: a moment without data. */
+  readonly points: readonly (number | null)[] | null;
+  readonly reason?: 'too_many' | 'no_data' | 'failed';
+}
+
 /** Errors as `queryRange`; `tooBroad` with a `hint` when a list would need too many reads. */
 export interface PromBrowseApi {
   startMetrics(tenant: string, signal?: AbortSignal): Promise<StartMetrics>;
@@ -157,4 +165,10 @@ export interface PromBrowseApi {
   ): Promise<FoundValues>;
   facets(tenant: string, ask: FacetsAsk, signal?: AbortSignal): Promise<Facets>;
   pairing(tenant: string, ask: PairingAsk, signal?: AbortSignal): Promise<Pairing>;
+  /** At most 12 names; over their last 24 hours at most. */
+  previews(
+    tenant: string,
+    ask: PromAsk & { readonly names: readonly string[] },
+    signal?: AbortSignal,
+  ): Promise<readonly PromPreview[]>;
 }

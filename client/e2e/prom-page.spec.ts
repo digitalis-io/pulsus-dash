@@ -195,3 +195,32 @@ test('e2e:prom-page-phone: one list at a time, and nothing scrolls sideways', as
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(0);
 });
+
+/** Small charts are the same height and stand at the same edge, whether they are there or not. */
+test('e2e:prom-page-charts: each chart ends where the others do, and rows keep their place', async ({
+  page,
+}) => {
+  await open(page, PAGE('demo'));
+  const rows = card(page, 'metric').locator('[data-key]:has([data-mini])');
+  await rows.first().waitFor();
+  const places = () =>
+    rows.evaluateAll((els) =>
+      els.slice(0, 11).map((el) => {
+        const mini = el.querySelector('[data-mini]')?.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return [r.top, r.height, r.right - (mini?.right ?? 0), mini?.width].map((x) =>
+          Math.round(Number(x)),
+        );
+      }),
+    );
+  const before = await places();
+  await expect(rows.first().locator('[data-mini-line]')).toBeVisible();
+  await expect(page.locator('main ul [data-mini-line]')).toHaveCount(8);
+  const after = await places();
+  expect(after).toEqual(before);
+  expect(new Set(after.map(([, h, right, w]) => `${h} ${right} ${w}`)).size).toBe(1);
+  // Clear of the scroll bar.
+  expect(after[0]?.[2]).toBeGreaterThanOrEqual(8);
+  await rows.first().locator('[data-mini]').hover();
+  await expect(page.getByRole('tooltip')).toContainText('series. The chart is');
+});
