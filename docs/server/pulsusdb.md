@@ -37,6 +37,10 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `POST /api/dash/v1/query/logql/places?tenant=<slug>` | `{"label", "from", "to", "filters"?}` | `LogqlPlacesResponse` ([Places](#places-t07-035)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality` | `tenant`, `prefix`, `name` (at most 50), `match`, `limit` (1 to 10 000, default 100) | `PromCardinalityResponse` ([Cardinality](#cardinality-t07-034)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality/{metric}` | `metric` (1 to 256 bytes), `tenant` | `PromMetricCardinalityResponse` | 20 s |
+| `GET /api/dash/v1/prom/start` | `tenant`, `want` (`metrics` or `labels`) | `PromStartMetrics` or `PromStartLabels` ([Lists](#lists-of-the-promql-page-t07-036)) | 20 s |
+| `POST /api/dash/v1/prom/lists?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "want", "contains"?}` | `PromListsResponse` | 20 s |
+| `POST /api/dash/v1/prom/label-heads?tenant=<slug>` | as above without `want` and `contains`; `"labels"`, `"values"?`, `"only"?` | `PromLabelHeadsResponse` | 20 s |
+| `POST /api/dash/v1/prom/values?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "contains", "label"?, "after"?, "limit"?}` | `PromValueSearchResponse` | 20 s |
 | `GET /api/dash/v1/logs/labels` | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit` | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/series` | `tenant`, `from`, `to`, `match` (repeatable, at least one), `limit` | `PromSeriesResponse` | 10 s |
@@ -44,7 +48,7 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 
 The schemas are in `api/openapi.yaml`. Every operation declares `x-permission: query.read`, the
 T06-023 declaration that M-UI6 will check, and the required `tenant` parameter
-(`^[a-z0-9-]{1,40}$`). The POST routes and the two cardinality routes are hand-written so that they can stream or write
+(`^[a-z0-9-]{1,40}$`). The POST routes, the two cardinality routes and `prom/start` are hand-written so that they can stream or write
 their own body; the eight GET routes are generated strict handlers. A parameter the generated code cannot bind (missing, or not
 an integer) is answered with its field error (`field.required` or `field.type`, `tenant.invalid`
 for the tenant) by the gateway's request error handler.
@@ -1641,7 +1645,7 @@ What it doesn't do is listed in [T07 §4.16](../../designs/technical/T07-scene-q
 stages; 400 `/from` `range.too_long` over 31 days, or 7 for each stretch of `compare`; 400 `/ref_to` `compare.overlap`; 422 `too_broad` with `hint.reason`
 `too_many_streams` or `lines_too_large`. The text of an error to a query the server made itself is never passed on: PulsusDB quotes labels in it.
 
-**Budget** (`internal/gateway/analysis.go`, these routes and the next three). The reads of a tenant take at most a quarter of its
+**Budget** (`internal/gateway/analysis.go`, these routes and those of the next three sections). The reads of a tenant take at most a quarter of its
 [places](#tenant-concurrency) together, 4 of 16, each beside an ordinary one, so that they can't
 keep boards waiting. One run uses at most half of those (at least one) and its own reads wait for each other as long as it lasts, so it never refuses
 itself and leaves room for a second person. For places that others hold a read waits 7 s, then the answer is 429. When the run's 20 s end, the parts not read are `missed`. Requests with the same planned text, times, tenant binding and data
@@ -1691,6 +1695,44 @@ A run makes 10 counts at most, one after the other. With one too big name among 
 - **Kept in the memory of the process:** names and numbers. Each server learns for itself, again after a restart.
 
 Refusals: 400 `/label` `field.pattern`; 400 `/from` `range.too_long` over a day. The debug record is `logql_places`, with numbers only and `kept` for an answer without a run.
+
+### Lists of the PromQL page (T07-036)
+
+`GET …/prom/start` and `POST …/prom/{lists,label-heads,values}` (`internal/gateway/promreads.go`, `promstart.go`, `promlists.go`). How to use them
+is in [the API guide](../api/queries.md#finding-metrics-labels-and-values).
+
+**One way for every read** (`promAsk.once`): permission and full data scope, a kept answer, the run of identical reads, a place of the
+[budget](#log-fields-t07-033) that these routes share with those above, then PulsusDB. A request reads at most two things at once and has 20 s. What is shared is each read, not the request: two people whose requests have only
+one label in common read that one once. A read ends when the last who waits for it has gone. An error isn't kept.
+
+**The times** go to a grid, `from` down and `to` up: 5 minutes, 30 when the range is over 6 hours, an hour when it is over a day.
+
+| Kept | For | By |
+|---|---|---|
+| Lists of names, labels and values, numbers of metrics | 5 min | tenant binding, data scope, whether by access token; selector, label, times on the grid |
+| Metadata, series per metric, what the boards name | 5 min | the same without selector and times |
+| Each half of the start | 10 min, then given while it is read anew, up to 1 h | the same. 15 s only when something is `missing` from it |
+
+All are in one store of the process (`keptReads`): 16 MiB and 4,096 answers for a tenant binding, whose own oldest goes, and 64 MiB for all, where the oldest
+of the binding with most goes. A larger answer is given but not kept.
+
+**The start** is two answers. The metrics are the names of the last hour (10,000 at most), the metadata and the series per metric; the labels
+are their names and a sample: the series of 150 metrics of at most 20 series each, evenly over the names, in one read. `uses` counts the PromQL queries of panels and variables of the organisation's live **shared** boards that name a metric, or a label in a matcher, `by` or `on`
+(`prom.Uses`, over at most 5,000 different texts of at most 8 KiB). The statement (`SharedBoardPromQueries`) knows no viewer: a Personal board doesn't count for its owner either.
+In a query with variables outside strings a name, a duration and a number are tried in their place; one that still can't be read counts for nothing.
+
+A renewal needs nobody who waits. There is one at a time for each key, and after a failed one the next comes a minute later at the earliest; the old answer
+stays until its hour. An answer from which something is missing never replaces a whole one.
+
+**Selectors** are written by `prom.Selector` from the matchers and the `filters`. The language refuses a selector that a series without any of its labels would match, such as `{x!="a"}`;
+then `!=""` of the label whose values are read is added, or of `__name__`. PulsusDB refuses the latter with 422 `too_broad` when more than a thousand metrics match. The matchers of a label are left out when its own values are read
+(`label-heads`, `values`); `filters` never are.
+
+**`contains`** is plain text, in any case. It is looked for in the list that is kept, when that is whole. Otherwise PulsusDB gets `label=~"(?i).*text.*"`: a list that was cut proves nothing.
+Without `label` a request goes through the labels by name from `after` on, with at most 12 reads. The first one also looks into every list that is kept already. A label that PulsusDB refuses, or that takes too long, is passed over and `completeness.truncated` set, so that the search gets behind it.
+
+Refusals, all before any read: 400 with the place in the body (`/matchers/2/value` `query.invalid` for a pattern that can't be read), 400 `virtual_unsupported` for a
+[reserved name](#reserved-selectors-t07-0-t07-020-v1). The debug records are `prom_start`, `prom_lists`, `prom_label_heads` and `prom_values`, with numbers only.
 
 ### Completion
 
