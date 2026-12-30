@@ -329,7 +329,7 @@ describe('unit:prom-states', () => {
     const { api, lists } = far(() => ['node_memory_far_free', 'node_memory_far_used']);
     await openProm(undefined, { api });
     search('metric', 'far memory free');
-    await row('metric', 'node_memory_far_free, unknown');
+    await row('metric', 'node_memory_far_free, type not known');
     expect(lists.lists.mock.calls[0]?.[1].contains).toBe('memory');
     expect(rows('metric').join(' ')).not.toContain('node_memory_far_used');
   });
@@ -360,7 +360,7 @@ describe('unit:prom-states', () => {
       });
       isDown = false;
       await press('value', 'Try again');
-      await row('value', q === undefined ? /^cluster eu-1/ : /^instance 10/);
+      await row('value', q === undefined ? /^cluster eu-1/ : /^job shop/);
       expect(card('value')).not.toHaveTextContent('couldn’t be read');
       cleanup();
     }

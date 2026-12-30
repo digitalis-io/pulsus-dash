@@ -28,10 +28,11 @@ import { marksTime } from '../../../engine/canvas2d/layout';
 import { isBlank, isWhole, reading } from '../../../explore/prom/asked';
 import { FactStore } from '../../../explore/prom/facts';
 import { gatedPromApi, type PromScope } from '../../../explore/prom/reads';
-import { usePress } from '../../../explore/prom/usePress';
+import { useMetricsNow, usePress } from '../../../explore/prom/usePress';
+import { drawnUnits } from '../../../explore/prom/valueUnit';
 import { useDraft } from '../../../explore/query/draft';
 import { PAGE_READS, ReadGate } from '../../../explore/query/readGate';
-import { useTextQuery } from '../../../explore/query/useTextQuery';
+import { useTextQuery, type SetQuery } from '../../../explore/query/useTextQuery';
 import { overQueryLimit } from '../../../explore/querySize';
 import {
   nextSort,
@@ -76,7 +77,6 @@ import { barchartModel } from '../../../vis/barchart';
 import { distinctPlan } from '../../../vis/distinctColours';
 import { canIsolate } from '../../../vis/framePlan';
 import { piePlan } from '../../../vis/pie';
-import { panelUnits } from '../../../vis/units';
 import { useExploreAlertModel } from '../../board/AlertLayer';
 import type { TraysControl } from '../browse/traysContext';
 import { useFlat } from '../ExploreAlerts';
@@ -90,6 +90,8 @@ import { QueryLine } from './QueryLine';
 import { SaveMenu } from './SaveMenu';
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
+/** The series table begins with the highest now. */
+const HIGHEST_NOW: SortState = { column: 'last', direction: 'descending' };
 const NO_FIT: PromFit = {
   metrics: [],
   n: 0,
@@ -136,14 +138,17 @@ function PromView(): JSX.Element {
   const control = useCallback((c: TraysControl) => {
     trays.current = c;
   }, []);
-  // `rate=off` is about a bare metric; in the address of another query it would say nothing.
-  const setQuery = useCallback(
-    (p: { readonly q: string }, o: { readonly replace: boolean }) => {
-      set({ q: p.q, ...(reading(p.q).root?.kind === 'selector' ? {} : { rate: 'auto' }) }, o);
+  // `rate=off` is about a bare metric; in the address of another query it would say nothing. Undo brings it back.
+  const setQuery = useCallback<SetQuery>(
+    ({ q: to, beside }, o) => {
+      const isBare = reading(to).root?.kind === 'selector';
+      const own =
+        beside === undefined ? null : ({ rate: beside === 'off' ? 'off' : 'auto' } as const);
+      set({ q: to, ...(own ?? (isBare ? {} : { rate: 'auto' })) }, o);
     },
     [set],
   );
-  const query = useTextQuery(q, setQuery, editorRef, tenant);
+  const query = useTextQuery(q, setQuery, editorRef, tenant, params.rate);
   const { draft, now } = query;
 
   // The window the reads are asked for, kept current: they read it when they begin, never while rendering.
@@ -212,23 +217,22 @@ function PromView(): JSX.Element {
     d === q && run.error === null ? '' : (reading(d).closing ?? ''),
   );
   const [runRefusal, setRunRefusal] = useState<Refusal | 'blank' | null>(null);
-  const [sort, setSort] = useState<SortState | null>(null);
+  const [sort, setSort] = useState<SortState>(HIGHEST_NOW);
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
-  const { clear } = press;
+  const { stop } = press;
   const onDraft = useCallback(
     (text: string) => {
       // The address of a run comes to the field a moment later. Another press may have gone on by then.
       if (text === q && now() !== q) return;
-      if (text !== q && text !== draft.get()) clear();
       draft.set(text);
       setRunRefusal(null);
     },
-    [draft, now, q, clear],
+    [draft, now, q],
   );
   const { run: runText, undo, redo } = query;
   const onRun = useCallback(() => {
     const d = draft.get();
-    clear();
+    stop();
     setRunRefusal(null);
     if (d.trim() === '') {
       runText('');
@@ -248,7 +252,7 @@ function PromView(): JSX.Element {
     if (kind === 'asked') setAsked(d);
     if (d !== q) runText(d);
     else if (kind !== 'asked' || asked === d) run.rerun();
-  }, [draft, runText, runReady, q, run, clear, asked]);
+  }, [draft, runText, runReady, q, run, stop, asked]);
 
   const editor = modules.editor;
   const source = useMemo(() => {
@@ -308,6 +312,18 @@ function PromView(): JSX.Element {
   );
   // Null only for a string result: autoVis gives a null vis only then.
   const vis = auto === null ? null : chooseVis(params.vis, auto);
+  // The unit of the numbers: of the metric, by the source or its name.
+  const metrics = useMetricsNow(scope);
+  const units = useMemo(
+    () =>
+      drawnUnits(
+        reading(shown?.text ?? ''),
+        (name) => metrics.listed(name)?.unit ?? '',
+        vis ?? 'line',
+        shown?.planned.rateApplied === true,
+      ),
+    [metrics, shown, vis],
+  );
   const plan = useMemo(() => {
     if (shown === null) return null;
     if (shown.result.kind === 'string') return STRING_PLAN;
@@ -315,32 +331,32 @@ function PromView(): JSX.Element {
     return distinctPlan(vis, shown.result, {
       isolatedKey,
       title: t('explore.result.title'),
-      units: panelUnits(undefined, vis, shown.planned.rateApplied),
+      units,
       perStep: shown.planned.rateApplied || perStep(shown.text, 'promql'),
     });
-  }, [shown, vis, isolatedKey]);
+  }, [shown, vis, isolatedKey, units]);
   // The pie's plan (#175): its guard may draw it as bars, with the notice.
   const pie = useMemo(() => {
     if (vis !== 'pie' || shown === null || shown.result.kind === 'string') return null;
     return piePlan(shown.result, {
       title: t('explore.result.title'),
-      unit: panelUnits(undefined, 'pie', shown.planned.rateApplied).value,
+      unit: units.value,
       options: undefined,
       thresholds: null,
       legendFormat: null,
     });
-  }, [vis, shown]);
+  }, [vis, shown, units]);
   // The bar chart's model (#173 Part 3b §4.4): Explore has no options, thresholds or baseline.
   const model = useMemo(() => {
     if (pie?.kind === 'bars') return pie.model;
     if (vis !== 'barchart' || shown === null || shown.result.kind === 'string') return null;
     return barchartModel(shown.result, {
       title: t('explore.result.title'),
-      unit: panelUnits(undefined, 'barchart', shown.planned.rateApplied).value,
+      unit: units.value,
       options: undefined,
       thresholds: null,
     });
-  }, [vis, shown, pie]);
+  }, [vis, shown, pie, units]);
   // The rules covering the shown query (#647 §4.1): read only while the displayed result is the
   // URL query's and the chart has a time axis (#856); typing writes the draft only.
   const tenantInfo = useSessionTenant(tenant);
@@ -382,6 +398,10 @@ function PromView(): JSX.Element {
     [isolatable],
   );
   const last = rows.find((r) => r.last !== null)?.last ?? null;
+  const drawn = useMemo(
+    () => (shown === null ? null : { text: shown.text, rateApplied: shown.planned.rateApplied }),
+    [shown],
+  );
 
   // --- what is said ---
 
@@ -466,20 +486,15 @@ function PromView(): JSX.Element {
   /** Clear begins anew: the lists forget what was in hand. */
   const [cleared, setCleared] = useState(0);
   const onClear = () => {
-    clear();
+    stop();
     setAll('');
     setRunRefusal(null);
     setCleared((n) => n + 1);
     runText('');
   };
-  const goBack = useCallback(
-    (go: () => boolean): boolean => {
-      if (!go()) return false;
-      clear();
-      return true;
-    },
-    [clear],
-  );
+  // A press that waits is what was done last: Undo takes that back, and Redo has nothing after it.
+  const onUndo = useCallback((): boolean => stop() || undo(), [stop, undo]);
+  const onRedo = useCallback((): boolean => stop() || redo(), [stop, redo]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || e.altKey) return;
@@ -489,7 +504,7 @@ function PromView(): JSX.Element {
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === '/' && !mod) allRef.current?.focus();
       else if (mod && e.key.toLowerCase() === 'z') {
-        if (!goBack(e.shiftKey ? redo : undo)) return;
+        if (!(e.shiftKey ? onRedo() : onUndo())) return;
       } else return;
       e.preventDefault();
     };
@@ -497,7 +512,7 @@ function PromView(): JSX.Element {
     return () => {
       window.removeEventListener('keydown', onKey);
     };
-  }, [undo, redo, goBack]);
+  }, [onUndo, onRedo]);
 
   const empty = q.trim() === '';
   const isEmpty = !dirty && shown?.result.kind === 'series' && shown.result.series.length === 0;
@@ -524,7 +539,6 @@ function PromView(): JSX.Element {
         <Button
           onPress={() => {
             runText(draft.get() + closing);
-            clear();
           }}
         >
           {tq('close')}
@@ -538,15 +552,18 @@ function PromView(): JSX.Element {
       {notice !== null && notice.said.length > 0 && (
         <p role="status" data-prom-notice="">
           {notice.said.map(saidText).join(' ')}{' '}
-          <button
-            type="button"
-            className={cx(styles['undoWord'])}
-            onClick={() => {
-              goBack(undo);
-            }}
-          >
-            {tq('undo')}
-          </button>
+          {notice.steps > 0 && (
+            <button
+              type="button"
+              className={cx(styles['undoWord'])}
+              onClick={() => {
+                stop();
+                undo(notice.steps);
+              }}
+            >
+              {tq('undo')}
+            </button>
+          )}
         </p>
       )}
       {isEmpty && fit.empties !== null && (
@@ -604,9 +621,9 @@ function PromView(): JSX.Element {
               variant="ghost"
               className={cx(styles['undo'])}
               aria-label={tq('undo')}
-              isDisabled={!query.canUndo && !dirty}
+              isDisabled={!query.canUndo && !dirty && !press.waits}
               onPress={() => {
-                goBack(undo);
+                onUndo();
               }}
             >
               <span className={cx(styles['undoIcon'])} aria-hidden="true" />
@@ -636,6 +653,7 @@ function PromView(): JSX.Element {
           all={all}
           onAll={setAll}
           rate={rate}
+          drawn={drawn}
           onServerRate={onServerRate}
           last={last}
           onEdit={onEditQuery}
@@ -671,6 +689,7 @@ function PromView(): JSX.Element {
             pie={pie?.kind === 'pie' ? pie.model : null}
             notice={pie?.kind === 'bars' ? pie.notice : null}
             rows={rows}
+            units={units}
             alerts={alerts}
             alertModel={alertModel}
             onView3d={onView3d}

@@ -7,7 +7,7 @@ import type { Facets, FacetsAsk, Pairing, PairingAsk, PromMatcher } from '../../
 import type { Facts, Shared } from '../../editor/lang/promql/edit';
 import type { PromReading, Selector } from '../../editor/lang/promql/read';
 import { matchersOf } from './asked';
-import type { Metrics } from './metrics';
+import { UNREAD_METRICS, type Metrics } from './metrics';
 
 /** What an answer is good for: as long as the server keeps it. */
 export const KEEP_MS = 5 * 60_000;
@@ -16,6 +16,8 @@ type Ask<T> = Omit<T, 'fromMs' | 'toMs' | 'filters'>;
 export type FacetsNeed = Ask<FacetsAsk>;
 export type PairingNeed = Ask<PairingAsk>;
 export type FactNeed =
+  /** The metrics with their types, which are read once for the page. */
+  | { readonly kind: 'start' }
   | { readonly kind: 'facets'; readonly ask: FacetsNeed }
   | { readonly kind: 'pairing'; readonly ask: PairingNeed };
 
@@ -109,6 +111,10 @@ export function factsFor(
   metrics: Metrics,
   needs: FactNeed[],
 ): Facts {
+  const ofStart = <T>(x: T): T => {
+    if (metrics === UNREAD_METRICS) needs.push({ kind: 'start' });
+    return x;
+  };
   const facets = (ask: FacetsNeed) => {
     needs.push({ kind: 'facets', ask });
     return null;
@@ -118,8 +124,8 @@ export function factsFor(
       ? null
       : facets({ metric: s.metric, matchers: othersOf(s, label), label, only });
   return {
-    typeOf: (name) => metrics.typeOf(name),
-    seriesOf: (name) => metrics.seriesOf(name),
+    typeOf: (name) => ofStart(metrics.typeOf(name)),
+    seriesOf: (name) => ofStart(metrics.seriesOf(name)),
     labelsOf: (metric) => store.labelsOf(metric) ?? facets({ metric, matchers: [] }),
     seriesWith: (at, label, value) => {
       const s = r.selectors[at];

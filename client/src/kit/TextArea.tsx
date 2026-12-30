@@ -6,6 +6,7 @@ import {
   TextField as AriaTextField,
   type TextFieldProps as AriaTextFieldProps,
 } from 'react-aria-components';
+import type { Ref } from 'react';
 import styles from './TextArea.module.css';
 import { cx } from './cx';
 
@@ -17,6 +18,7 @@ export interface TextAreaProps extends Omit<AriaTextFieldProps, 'className' | 'c
   rows?: number;
   /** It grows with its text, up to eight lines, where the browser can. */
   grows?: boolean;
+  inputRef?: Ref<HTMLTextAreaElement>;
   /** Shown in the empty field; never instead of the label. */
   placeholder?: string;
 }
@@ -28,6 +30,7 @@ export function TextArea({
   rows = 3,
   grows = false,
   placeholder,
+  inputRef,
   ...props
 }: TextAreaProps) {
   const invalid = error !== null && error !== undefined;
@@ -40,6 +43,7 @@ export function TextArea({
     >
       <Label className={cx(styles['label'])}>{label}</Label>
       <AriaTextArea
+        ref={inputRef}
         rows={rows}
         {...(placeholder === undefined ? {} : { placeholder })}
         className={cx(

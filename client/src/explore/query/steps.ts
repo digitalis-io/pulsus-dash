@@ -7,15 +7,21 @@
 /** Steps kept of a visit. */
 const MOST = 200;
 
+interface Step {
+  readonly text: string;
+  /** What the page's address had beside the query, as it was last seen with it. */
+  beside?: string;
+}
+
 export class Steps {
-  #texts: string[];
+  #all: Step[];
   #at = 0;
   /** Runs of this page that the address hasn't shown yet. */
   #sent: string[] = [];
   readonly #listeners = new Set<() => void>();
 
   constructor(text: string) {
-    this.#texts = [text];
+    this.#all = [{ text }];
   }
 
   subscribe = (l: () => void): (() => void) => {
@@ -27,11 +33,21 @@ export class Steps {
 
   /** The query that runs, or is about to. */
   get now(): string {
-    return this.#texts[this.#at] ?? '';
+    return this.#all[this.#at]?.text ?? '';
   }
 
   get canUndo(): boolean {
     return this.#at > 0;
+  }
+
+  /** What was noted with the query; undefined when its address was never seen. */
+  get beside(): string | undefined {
+    return this.#all[this.#at]?.beside;
+  }
+
+  note(beside: string): void {
+    const step = this.#all[this.#at];
+    if (step !== undefined) step.beside = beside;
   }
 
   /** A new query; false when it is the one that runs already. */
@@ -42,9 +58,9 @@ export class Steps {
     return true;
   }
 
-  /** The query before; null without one. */
-  undo(): string | null {
-    return this.#move(-1);
+  /** The query before, or `by` before; null without one. */
+  undo(by = 1): string | null {
+    return this.#move(-by);
   }
 
   redo(): string | null {
@@ -58,14 +74,14 @@ export class Steps {
     this.#sent = this.#sent.slice(own + 1);
     if (own >= 0 || text === this.now) return false;
     this.#sent = [];
-    if (text === this.#texts[this.#at - 1]) this.#go(this.#at - 1);
-    else if (text === this.#texts[this.#at + 1]) this.#go(this.#at + 1);
+    if (text === this.#all[this.#at - 1]?.text) this.#go(this.#at - 1);
+    else if (text === this.#all[this.#at + 1]?.text) this.#go(this.#at + 1);
     else this.#push(text);
     return true;
   }
 
-  #move(by: 1 | -1): string | null {
-    const text = this.#texts[this.#at + by];
+  #move(by: number): string | null {
+    const text = this.#all[this.#at + by]?.text;
     if (text === undefined) return null;
     this.#sent.push(text);
     this.#go(this.#at + by);
@@ -73,8 +89,8 @@ export class Steps {
   }
 
   #push(text: string): void {
-    this.#texts = [...this.#texts.slice(0, this.#at + 1), text].slice(-MOST);
-    this.#go(this.#texts.length - 1);
+    this.#all = [...this.#all.slice(0, this.#at + 1), { text }].slice(-MOST);
+    this.#go(this.#all.length - 1);
   }
 
   #go(to: number): void {

@@ -411,6 +411,11 @@
   width: calc(var(--space-16) + var(--space-3));
 }
 
+/* Units such as MiB/s. */
+.tableCard[data-wide] th:not(:first-child) {
+  width: calc(var(--space-12) * 2);
+}
+
 /* Before there is a metric. */
 .tiles {
   display: flex;

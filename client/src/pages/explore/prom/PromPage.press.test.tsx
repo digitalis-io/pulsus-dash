@@ -51,7 +51,7 @@ async function held(q = Q, extra = '') {
   });
   spyRange(api, [S1]);
   const p = await openProm(q, { api, extra });
-  await row('value', /^service checkout, \d/);
+  if (q === Q) await row('value', /^service checkout, \d/);
   return {
     ...p,
     pressSlow: async () => {
@@ -109,20 +109,21 @@ describe('unit:prom-page-press what ends a press that waits', () => {
   });
 
   it('Undo takes back just the press that waits, Redo ends it too', async () => {
-    const p = await held('');
+    const p = await held('up');
     await press('metric', /^http_requests_in_flight, /);
     await waitText(p, 'http_requests_in_flight');
+    await press('label', /^service, /);
     await press('value', /^service checkout, /);
     await waitText(p, Q);
     await row('value', /^service checkout, \d/);
     await p.pressSlow();
     fireEvent.click(button('Undo'));
-    await p.go();
+    expect(screen.queryByText(WAITS)).toBeNull();
     expect(p.text()).toBe(Q);
     fireEvent.click(button('Undo'));
     await waitText(p, 'http_requests_in_flight');
     fireEvent.click(button('Undo'));
-    await waitText(p, '');
+    await waitText(p, 'up');
     key('z', { ctrlKey: true, shiftKey: true });
     await waitText(p, 'http_requests_in_flight');
     key('z', { ctrlKey: true, shiftKey: true });
@@ -230,6 +231,7 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     const q = 'sum by (route) (rate(http_requests_total[5m]))';
     const p = await openProm(q);
     await press('metric', /^http_requests_in_flight, /);
+    await waitText(p, 'sum(http_requests_in_flight)');
     await waitFor(() => {
       expect(said()).toContain('no longer grouped by route');
     });
@@ -254,9 +256,11 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     fireEvent.click(button('Undo'));
     await waitText(p, 'http_requests_total');
     expect(p.router.state.location.search).toContain('rate=off');
-    await waitFor(() => {
-      expect(calls.at(-1)?.req).toMatchObject({ query: 'http_requests_total', rate: false });
-    });
+    // Its rate was never asked for.
+    expect(calls.map((c) => [c.req.query, c.req.rate])).toEqual([
+      ['http_requests_total', false],
+      ['max(http_requests_total)', true],
+    ]);
   });
 });
 

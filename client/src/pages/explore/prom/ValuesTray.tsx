@@ -41,6 +41,7 @@ type Item = TrayItem &
     | { readonly what: 'waits' }
     | { readonly what: 'note'; readonly text: string }
     | { readonly what: 'further' }
+    | { readonly what: 'again' }
   );
 
 export interface ValuesTrayProps {
@@ -63,6 +64,8 @@ export interface ValuesTrayProps {
   readonly onSight: (labels: readonly string[]) => void;
   readonly partly: boolean;
   readonly failed: boolean;
+  /** Without a label in hand: those of some labels couldn't be read. */
+  readonly failedGroups: boolean;
   readonly onRetry: () => void;
 }
 
@@ -79,7 +82,7 @@ function barsOf(ns: readonly (number | null)[]): (n: number | null) => number | 
 }
 
 export function ValuesTray(p: ValuesTrayProps): JSX.Element {
-  const { b, own, hand, labels, values, heads, ofMetric, onSight } = p;
+  const { b, own, hand, labels, values, heads, ofMetric, onSight, failedGroups } = p;
   const h = usePhone() ? 38 : 28;
   // A search over everything looks in every label.
   const label = b.all === '' ? hand : null;
@@ -96,13 +99,14 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
       ? own
       : [{ label: '__name__', op: '=' as const, value: first.metric }, ...own];
   }, [first]);
-  const isAsked = rested !== '' && p.has && !(isMetric && label !== null);
+  /** The words are asked of the source; those of a metric's label are answered with its series. */
+  const isAsked = rested !== '' && (label === null || (p.has && !isMetric));
   const found = useFoundValues(
     b.scope,
     { contains: rested, label, matchers: isAsked ? matchers : NO_MATCHERS },
     isAsked,
   );
-  const { fetchNextPage, isFetching } = found;
+  const { fetchNextPage, isFetching, isError: isFoundFailed } = found;
 
   const {
     pinned,
@@ -142,7 +146,11 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
           items: [{ key: ' waits', height: 5 * h, still: true, what: 'waits' } satisfies Item],
           count: null,
         };
-      if (last !== undefined && last.searched < last.of) {
+      if (last !== undefined && isFoundFailed && !isFetching) {
+        // What was found stays; only the step that failed is asked for again.
+        list.push(note(tq('values.failed')));
+        list.push({ key: ' again', height: h, what: 'again' });
+      } else if (last !== undefined && last.searched < last.of) {
         list.push(note(tq('values.looked', { n: count(last.searched), of: count(last.of) })));
         list.push({ key: ' further', height: h, what: 'further' });
       } else if (last?.more === true) list.push(note(tq('values.many')));
@@ -158,6 +166,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
           : (head?.items.map((v) => ({ label: l.name, value: v.value, n: v.metrics })) ?? null);
         list.push({ key: ` ${l.name}`, height: h, still: true, what: 'heading', label: l.name });
         if (got === null) {
+          if (failedGroups) continue;
           list.push({ key: ` waits ${l.name}`, height: 2 * h, still: true, what: 'waits' });
           continue;
         }
@@ -209,6 +218,8 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     filters,
     found.data,
     isFetching,
+    isFoundFailed,
+    failedGroups,
     label,
     labels,
     heads,
@@ -226,16 +237,8 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   const there = (how: 'has' | 'hasNot') => {
     if (label !== null) b.press({ do: 'pattern', label, how, text: '', not: false, ...atOf(b.at) });
   };
-  const drop = (m: Matcher) => {
-    if (m.values === null)
-      b.press({
-        do: 'pattern',
-        label: m.label,
-        how: 'matches',
-        text: m.value ?? '',
-        not: m.op === '!~',
-        ...atOf(b.at),
-      });
+  const drop = ({ label: of, op, value }: Matcher) => {
+    if (value !== null) b.press({ do: 'condition', label: of, op, value, ...atOf(b.at) });
   };
 
   const row = (x: Item, tab: Tab): JSX.Element => {
@@ -268,6 +271,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         );
       case 'more':
       case 'further':
+      case 'again':
         return (
           <div role="gridcell" className={cx(styles['cell'])}>
             <button
@@ -280,7 +284,9 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
                 else void fetchNextPage();
               }}
             >
-              {x.what === 'more' ? tq('values.more', { n: count(x.n) }) : tq('values.further')}
+              {x.what === 'more'
+                ? tq('values.more', { n: count(x.n) })
+                : tq(x.what === 'again' ? 'retry' : 'values.further')}
             </button>
           </div>
         );
@@ -370,14 +376,17 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     conditions?.other.some((m) => isThere(m) && m.op.startsWith('!') === not) === true;
   const foreign = label !== null && !p.has;
   const metric = b.named[0] ?? '';
-  const isFailed = p.failed || (words !== '' && found.isError);
+  const isSearch = words !== '' && !(isMetric && label !== null);
+  const isFailed = isSearch
+    ? isFoundFailed && found.data === undefined
+    : p.failed || (failedGroups && !items.some((x) => x.what === 'value'));
   const empty = isFailed ? (
     <div className={cx(styles['state'])} role="status">
       <p>{tq('values.failed')}</p>
       <Retry
         onPress={() => {
-          if (found.isError) void found.refetch();
-          p.onRetry();
+          if (isSearch) void found.refetch();
+          else p.onRetry();
         }}
       />
     </div>
@@ -468,6 +477,9 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
               </SmallButton>
             </div>
           )}
+          {failedGroups && label === null && words === '' && !isFailed && (
+            <Note text={tq('values.failed')} onRetry={p.onRetry} />
+          )}
           {p.partly && <Note text={tq('values.part')} />}
         </>
       }
@@ -481,6 +493,8 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         row={row}
         empty={empty}
         onSight={(seen) => {
+          // Nothing is drawn then; what couldn't be read is still wanted.
+          if (isFailed) return;
           // Of a group that shows, also when only its values do.
           const all = seen.flatMap((x) =>
             x.what === 'heading' || x.what === 'more'

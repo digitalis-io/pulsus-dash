@@ -72,9 +72,9 @@ const keyOf = (s: PromScope, what: string, ...more: readonly unknown[]) =>
   ] as const;
 
 /** A read of one question, asked again by itself while the server is busy. */
-function read<T>(
-  s: PromScope,
-  key: readonly unknown[],
+function read<T, const K extends readonly unknown[]>(
+  s: Pick<PromScope, 'api'>,
+  key: K,
   send: (p: PromBrowseApi, signal: AbortSignal) => Promise<T>,
 ) {
   return queryOptions({
@@ -98,17 +98,9 @@ const whenOf = (s: PromScope) => ({
 
 /** All metrics and all labels of the last hour, whatever the range. */
 export const startMetrics = (s: Pick<PromScope, 'api' | 'queryClient' | 'tenant'>) =>
-  queryOptions({
-    ...KEEP,
-    queryKey: ['promStart', 'metrics', s.tenant] as const,
-    queryFn: async ({ signal }) => (await s.api.promBrowse()).startMetrics(s.tenant, signal),
-  });
+  read(s, ['promStart', 'metrics', s.tenant], (p, signal) => p.startMetrics(s.tenant, signal));
 export const startLabels = (s: Pick<PromScope, 'api' | 'queryClient' | 'tenant'>) =>
-  queryOptions({
-    ...KEEP,
-    queryKey: ['promStart', 'labels', s.tenant] as const,
-    queryFn: async ({ signal }) => (await s.api.promBrowse()).startLabels(s.tenant, signal),
-  });
+  read(s, ['promStart', 'labels', s.tenant], (p, signal) => p.startLabels(s.tenant, signal));
 
 export function facetsQuery(s: PromScope, ask: FacetsNeed) {
   const { metric, matchers, label = '', contains = '', only = [], limit = 0 } = ask;
@@ -139,10 +131,12 @@ export function pairingQuery(s: PromScope, ask: PairingNeed) {
 /** Reads what an edit missed. False when anything couldn't be read. */
 export async function readNeeds(s: PromScope, needs: readonly FactNeed[]): Promise<boolean> {
   const read = (n: FactNeed): Promise<unknown> =>
-    n.kind === 'facets'
-      ? // The store had none, or an old one, whatever is kept here.
-        s.queryClient.query({ ...facetsQuery(s, n.ask), staleTime: 0 })
-      : s.queryClient.query({ ...pairingQuery(s, n.ask), staleTime: 0 });
+    n.kind === 'start'
+      ? s.queryClient.query(startMetrics(s))
+      : n.kind === 'facets'
+        ? // The store had none, or an old one, whatever is kept here.
+          s.queryClient.query({ ...facetsQuery(s, n.ask), staleTime: 0 })
+        : s.queryClient.query({ ...pairingQuery(s, n.ask), staleTime: 0 });
   const unique = [...new Map(needs.map((n) => [JSON.stringify(n), n])).values()];
   const done = await Promise.allSettled(unique.map(read));
   return done.every((d) => d.status === 'fulfilled');

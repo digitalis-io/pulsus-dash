@@ -15,6 +15,7 @@ top of its list. A click on a row is all it takes; the query under the lists sho
 | See what kind a metric is | Point at its icon: the type and what it is good for show at once. The chosen metric has its type, unit, series and description under it, then others of the same family |
 | See only one service, host, … | Click a label, then a value. A second value adds to the first |
 | Leave something out | **Not** beside the value |
+| Take a filter off | Click it on top of **Values**, or × beside its label |
 | Only what has a label, or lacks it | Click the label, then **Is there** or **Is missing** above its values |
 | One line for each … | **Group by** beside the label |
 | A rate, a sum, the highest, a percentile | Click the function. Click it again to take it out |
@@ -24,11 +25,15 @@ top of its list. A click on a row is all it takes; the query under the lists sho
 **Begin where you like.** Choose a value first, and **Metrics** has only those that have it. Choose `rate` first, and only what can have a rate is left. Until there is
 a metric the page shows the ones that fit as large tiles instead of a chart. **Run on … metrics** draws them all, if you want that.
 
+**The type** is what the source says. Many sources call everything a gauge that they know nothing about, so a metric without a description or a unit goes by its name:
+`_total` is a counter, `_bucket` a histogram.
+
 **Set for you.** A counter only goes up, so its rate is shown. A histogram is shown as the time that 95 % stay under. More than 60 series are put together. These steps
 say *set for you* on top of **Functions**, and × takes each out.
 
 **What a click says.** When a click changes more than it was for, the page says so under the query, with **Undo**: a metric without the label you grouped by, for
-example, is no longer grouped by it. When a click can't be done, it says why and changes nothing. A function that doesn't fit the metric's type is dim and says what
+example, is no longer grouped by it. Clicks in quick succession are all made, in their order; one that still looks something up ends when you type, press *Clear* or go
+back. When a click can't be done, it says why and changes nothing. A function that doesn't fit the metric's type is dim and says what
 it needs.
 
 **Queries with two sides**, such as `a / b`, have a choice on top of **Labels**: both sides, left or right. A value that only one side has is marked before you click.
@@ -149,8 +154,11 @@ query as written.
 Beside the chart, one row per series shows what tells it from the others, its value now, its average
 and its highest. Its whole name shows on pointing at it.
 
-- **Now**, **Average**, **Highest** and the number of series sort the table; the same header again
-  reverses the order.
+- The highest value now is on top. **Now**, **Average**, **Highest** and the number of series sort the table;
+  the same header again reverses the order.
+- Numbers have the unit that the source gives for the metric, or the one its name ends in: `_bytes`, `_seconds` or
+  `_ratio`. After a rate they are for each second (`MiB/s`; `s/s` is seconds of work in each second, so 2 s/s keep two
+  processors busy). The chart and its tooltip show the same.
 - Choosing a series shows it alone in the chart; the others are dimmed in the table. Choosing it
   again shows all. The choice stays across time changes and refreshes while the result still has
   that series.

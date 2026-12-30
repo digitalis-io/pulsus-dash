@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { isApiError } from '../../../api/types';
 import type { Facets, FacetValues, LabelHead } from '../../../api/promBrowse';
+import type { MetricKind } from '../../../editor/lang/promql/edit';
 import type { FnId } from '../../../editor/lang/promql/functions';
 import {
   chosen,
@@ -32,7 +33,7 @@ import {
   useVisible,
   type PromScope,
 } from '../../../explore/prom/reads';
-import { metricsNow, type Press } from '../../../explore/prom/usePress';
+import { useMetricsNow, type Press } from '../../../explore/prom/usePress';
 import { askedWords } from '../../../explore/prom/words';
 import { useDraftText } from '../../../explore/query/draft';
 import type { TextQuery } from '../../../explore/query/useTextQuery';
@@ -63,6 +64,8 @@ export interface PromListsProps {
   readonly onAll: (words: string) => void;
   /** A press writes no rate for a bare counter, and the server draws none. */
   readonly rate: boolean;
+  /** What the server made of the query that is drawn; null before its answer. */
+  readonly drawn: { readonly text: string; readonly rateApplied: boolean } | null;
   readonly onServerRate: () => void;
   /** The last value on the chart, for a limit. */
   readonly last: number | null;
@@ -99,6 +102,8 @@ function useSeen(): readonly [readonly string[], (names: readonly string[]) => v
 const limitOf = (v: number | null): string =>
   v === null || !Number.isFinite(v) ? '0' : String(Number(v.toPrecision(2)));
 
+const onlyGoesUp = (k: MetricKind): boolean => k === 'counter' || k === 'histogram';
+
 const COMPARES: ReadonlySet<FnId> = new Set(['gt', 'gte', 'lt', 'lte', 'eq', 'neq']);
 /** These are on or off for all sides at once. */
 const FOR_ALL: ReadonlySet<FnId> = new Set(['rate', 'irate', 'increase', 'resets', 'offset']);
@@ -110,11 +115,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const start = useQuery({ ...startMetrics(scope), enabled: visible });
   const allLabels = useQuery({ ...startLabels(scope), enabled: visible });
   const { data: startData } = start;
-  const metrics = useMemo(
-    () => metricsNow(scope),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read anew when the answer is there
-    [scope, startData],
-  );
+  const metrics = useMetricsNow(scope);
 
   const text = useDraftText(query.draft);
   const reading = readOnce(text);
@@ -196,7 +197,11 @@ export function PromLists(p: PromListsProps): JSX.Element {
   });
   // Two sides of one metric have the same labels.
   const mayKeep = new Set(asks.map((a) => a.metric)).size === asks.length;
-  if (mayKeep && fresh.length > 0) setBefore(new Map(fresh));
+  if (mayKeep && fresh.length > 0) {
+    // Those of the other side stay: each answer comes at its own time.
+    const asked = new Set(asks.map((a) => a.metric));
+    setBefore(new Map([...[...before].filter(([metric]) => asked.has(metric)), ...fresh]));
+  }
   const stamp = facets.map((f) => f.dataUpdatedAt).join(' ');
   const ofMetric = useMemo(() => {
     if (!isMetric) return null;
@@ -367,7 +372,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
     });
   }, [onFit, list, total, shown.narrowed, shown.isKnown, shown.words, empties]);
 
-  // A bare counter is drawn as its rate by the server.
+  // A bare counter is drawn as its rate by the server, and so is a part of a histogram. It says itself when it did.
   const [bare] = reading.selectors;
   const isServerRate =
     rate &&
@@ -376,7 +381,9 @@ export function PromLists(p: PromListsProps): JSX.Element {
     bare.window === null &&
     bare.offset === null &&
     bare.at === null &&
-    metrics.typeOf(bare.metric) === 'counter';
+    (p.drawn?.text === reading.text
+      ? p.drawn.rateApplied
+      : /_total$/.test(bare.metric) || onlyGoesUp(metrics.typeOf(bare.metric)));
   const onFunction = (id: FnId) => {
     const mine = reading.steps.filter((s) => functionAt(s) === id).map((s) => s.index);
     if (mine.length === 0 && id === 'rate' && isServerRate) {
@@ -399,7 +406,15 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const isBroad = isApiError(under.error, 'tooBroad');
   const failedFacets = isMetric && facets[0]?.isError === true;
   const retryFacets = () => {
-    for (const f of facets) if (f.isError) void f.refetch();
+    for (const f of [...facets, ...groups]) if (f.isError) void f.refetch();
+  };
+  // Without a label in hand the values are the first ones of each.
+  const failedGroups =
+    hand === null && (isMetric ? groups.some((g) => g.isError) : some.failed || allLabels.isError);
+  const retryLabels = () => {
+    if (allLabels.isError) void allLabels.refetch();
+    if (under.isError) void under.refetch();
+    some.retry();
   };
   const hasHand =
     hand === null ||
@@ -459,13 +474,8 @@ export function PromLists(p: PromListsProps): JSX.Element {
                   : allLabels.isError || (under.isError && !isBroad) || some.failed
               }
               onRetry={() => {
-                if (isMetric) {
-                  retryFacets();
-                  return;
-                }
-                if (allLabels.isError) void allLabels.refetch();
-                if (under.isError) void under.refetch();
-                some.retry();
+                if (isMetric) retryFacets();
+                else retryLabels();
               }}
             />
           ),
@@ -488,8 +498,10 @@ export function PromLists(p: PromListsProps): JSX.Element {
               onSight={onGroups}
               partly={isMetric && facets.some((f) => f.data?.complete === false)}
               failed={isMetric ? failedFacets : inHand.isError}
+              failedGroups={failedGroups}
               onRetry={() => {
                 if (isMetric) retryFacets();
+                else if (hand === null) retryLabels();
                 else void inHand.refetch();
               }}
             />

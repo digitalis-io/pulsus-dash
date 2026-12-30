@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type JSX,
   type KeyboardEvent,
   type PointerEvent,
@@ -48,6 +49,14 @@ export interface TraysProps {
 const STEP = 16;
 /** What stays free for the query and the result. */
 const BELOW = 330;
+/** The most height the cards may have in this window. */
+const mostHeight = (): number => Math.max(LOWEST, window.innerHeight - BELOW);
+const onResize = (l: () => void): (() => void) => {
+  window.addEventListener('resize', l);
+  return () => {
+    window.removeEventListener('resize', l);
+  };
+};
 
 export function Trays(p: TraysProps): JSX.Element {
   const { trays, storageKey, onTab, control } = p;
@@ -59,7 +68,10 @@ export function Trays(p: TraysProps): JSX.Element {
     setSizes(s);
     if (isDone) writeSizes(safeStorage(), storageKey, s);
   };
-  const { widths, height } = sizes;
+  const { widths } = sizes;
+  // What was dragged in a high window leaves no room in a low one; it comes back with the room.
+  const most = useSyncExternalStore(onResize, mostHeight);
+  const height = phone || sizes.height === null ? null : Math.min(sizes.height, most);
   useLayoutEffect(() => {
     const el = root.current;
     if (widths === null) el?.style.removeProperty('--tray-widths');
@@ -113,8 +125,7 @@ export function Trays(p: TraysProps): JSX.Element {
     [],
   );
   const tall = () => row.current?.offsetHeight ?? LOWEST;
-  const clampHeight = (h: number) =>
-    Math.round(Math.max(LOWEST, Math.min(Math.max(LOWEST, window.innerHeight - BELOW), h)));
+  const clampHeight = (h: number) => Math.round(Math.max(LOWEST, Math.min(mostHeight(), h)));
 
   return (
     <TraysContext.Provider value={context}>
@@ -138,10 +149,10 @@ export function Trays(p: TraysProps): JSX.Element {
                   value={now}
                   at={i - 1}
                   onMove={(from, by, isDone) => {
-                    change({ widths: moved(from, i - 1, by), height }, isDone);
+                    change({ widths: moved(from, i - 1, by), height: sizes.height }, isDone);
                   }}
                   onReset={() => {
-                    change({ widths: null, height });
+                    change({ widths: null, height: sizes.height });
                   }}
                 />
               )}

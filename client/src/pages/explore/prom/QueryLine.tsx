@@ -70,7 +70,7 @@ export function QueryLine({ editorRef, runButtonRef, ...p }: QueryLineProps): JS
           />
         ) : p.modules.editorFailed ? (
           <div className={cx(styles['fallback'])}>
-            <QueryFallback {...field} />
+            <QueryFallback {...field} ref={editorRef} />
           </div>
         ) : (
           // The text itself, where the editor will have it: nothing jumps when that comes.

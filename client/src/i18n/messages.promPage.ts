@@ -27,6 +27,8 @@ const no: Readonly<Record<Refusal, string>> = {
   manyToMany: 'Several series on both sides would match, so nothing could be compared.',
   wouldEmpty: 'Nothing would be left.',
   labelsUnknown: 'The labels couldn’t be read, so nothing was changed.',
+  onlyLent:
+    'Only the metric that is joined has this label. Bring it over in the text: group_left (…).',
   sameSides: 'Both sides would be the same, so there would be nothing to compare.',
   unpaired: 'The two sides would no longer find each other.',
   tooLong: 'The query would be too long.',

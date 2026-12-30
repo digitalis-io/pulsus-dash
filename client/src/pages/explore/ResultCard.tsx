@@ -47,7 +47,7 @@ import { barAction, type BarContext } from '../../vis/barAction';
 import type { BarchartModel } from '../../vis/barchart';
 import type { FramePlan } from '../../vis/framePlan';
 import { noDataOf } from '../../vis/noData';
-import { panelUnits } from '../../vis/units';
+import type { PanelUnits } from '../../vis/units';
 import type { RankBy, RankEntry } from '../../boards/rank';
 import { PanelRankNote } from '../board/PanelRankNote';
 import { RankByField } from '../board/RankByField';
@@ -82,6 +82,8 @@ export interface ResultCardProps {
   readonly pie?: PieModel | null;
   /** The guard's notice when a pie is drawn as bars (T22-009); else null. */
   readonly notice?: string | null;
+  /** What the numbers of the result are in. */
+  readonly units: PanelUnits;
   readonly rows: readonly SeriesRow[];
   /** The rules covering the shown query (#647); absent: none. */
   readonly alerts?: ExploreAlerts;
@@ -194,10 +196,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const rankEntries: readonly RankEntry[] =
     plannedRank === undefined ? [] : [{ ref: 'A', rank: plannedRank }];
   const sent = shown !== null && shown.planned.query !== shown.text ? shown.planned.query : null;
-  // Explore stores no unit (T22-015): `/s` after the rate rewrite, else none; a heatmap's table
-  // rows are its bucket series, in the count unit.
-  const units = panelUnits(undefined, p.vis ?? 'line', shown?.planned.rateApplied === true);
-  const tableUnit = p.vis === 'heatmap' ? units.count : units.value;
+  // A heatmap's table rows are its bucket series, in the count unit.
+  const tableUnit = p.vis === 'heatmap' ? p.units.count : p.units.value;
   // The table's Last column follows the crosshair (a heatmap's hover rows are buckets, not series).
   const [hovered, onHover] = useHoveredValues();
   // #535: the chart's emphasised line and the table row under the pointer link both ways.
@@ -410,7 +410,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
         </div>
       </div>
       {hasTable && (
-        <div className={cx(own['tableCard'])}>
+        <div className={cx(own['tableCard'])} data-wide={'perSecond' in tableUnit ? '' : undefined}>
           <SeriesTable
             beside
             rows={p.rows}

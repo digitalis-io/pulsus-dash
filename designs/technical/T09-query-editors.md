@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.28-rc · 2026-12-30 |
+| **Version** | 1.29-rc · 2026-12-30 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -565,14 +565,18 @@ included; labels that pair two sides are still on both, and not asked for values
 person's own and stays allowed.
 
 **The page.** A press edits the text as it stands, typed or run, and is a step for Undo and for the browser's Back. What the edit must know the lists have
-usually read; else it is read then, and the next press takes the place of one that waits. A query without a metric doesn't run by itself: the metrics that fit are
-offered, and *Run* asks for it. A selector of everything is never sent.
+usually read; else it is read then. Presses that wait are made in their order; only another metric takes the place of a metric that waits last. They belong to the text and the scope they were
+made on: whatever else changes the text (typing, Undo, *Clear*, *Run*, the browser's Back), the tenant, the range or the filters ends them, and takes away what was said. A query without a metric doesn't run by itself: the metrics that fit are
+offered, and *Run* asks for it. A selector of everything is never sent. What is typed is never changed by the page.
+
+**Its numbers** have the unit of the metric, by the source or else by the base unit at the end of the name (`_bytes`, `_seconds`, `_ratio`, also before `_total`), followed through the steps that keep it; after a
+rate it is for each second. What isn't sure has none. The table beside the chart begins with the highest value now.
 
 **Its reads** go through one gate, four at once: the query, facets and pairs, lists and values, label names, then the numbers of the rows in sight. A press reads at once; typing
 reads 300 ms after the last key, and only if the filters or the words are new. An auto-refresh reads the query alone, a hidden tab nothing.
 
-**A filter that a pattern on the same selector shuts out** is refused, as is taking off one whose label a step round it writes over (`label_replace`).
-Tests of the page: `unit:prom-lists`, `unit:prom-page-sync`, `unit:prom-page-hand`, `unit:prom-typing-reads`, `unit:prom-reads`, `unit:prom-states`, `unit:prom-browse-api`.
+**A filter that a pattern on the same selector shuts out** is refused, as is taking off one whose label a step round it writes over (`label_replace`), in every way that a filter can be taken off.
+Tests of the page: `unit:prom-page-press`, `unit:prom-value-unit`, `unit:prom-page-result`, `unit:prom-blanks`, `e2e:prom-typing`, `unit:prom-lists`, `unit:prom-page-sync`, `unit:prom-page-hand`, `unit:prom-typing-reads`, `unit:prom-reads`, `unit:prom-states`, `unit:prom-browse-api`.
 
 #### T09-013 — Builder round-trips or explains
 Withdrawn in 1.27-rc: there is no builder with a state of its own. Replaced by T09-020.
@@ -890,3 +894,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.26-rc | 2026-12-29 | §4.10 the page: a click edits the typed text, Undo and Back, four reads at once; T09-018 fields that share a label's name; T09-019 what `level` stands for, and a slash that begins the box; Undo has its own list; what is typed after Run stays |
 | 1.27-rc | 2026-12-30 | §4.9 rewritten: no builder; the lists of the PromQL page are read from the text and edit it. T09-013 withdrawn, new T09-020 and T09-021 |
 | 1.28-rc | 2026-12-30 | §4.9 the page: presses, what runs, its reads; Satisfies rows SRF-082 and VL-030 |
+| 1.29-rc | 2026-12-30 | §4.9 the page: presses wait for each other and end with their text; units; the order of the table |

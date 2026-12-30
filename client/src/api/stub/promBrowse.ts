@@ -51,8 +51,14 @@ function holds(l: Labels, m: PromMatcher): boolean {
   return same !== m.op.startsWith('!');
 }
 
+/** The names that a list is about: all, or the one asked for as a label. */
+const namesUnder = (set: StubSet, a: PromAsk): string[] => {
+  const own = a.matchers.filter((m) => m.label === '__name__');
+  return namesOf(set).filter((name) => own.every((m) => holds({ __name__: name }, m)));
+};
+
 const matchersOf = (a: PromAsk): PromMatcher[] => [
-  ...a.matchers,
+  ...a.matchers.filter((m) => m.label !== '__name__'),
   ...(a.filters ?? []).map((f) => ({ label: f.key, op: '=' as const, value: f.value })),
 ];
 const under = (series: readonly Labels[], ms: readonly PromMatcher[]) =>
@@ -75,7 +81,7 @@ const has = (v: string, part: string | undefined) =>
 /** The metrics that have each value of a label, under the matchers of the others. */
 function metricsWith(set: StubSet, a: PromAsk, label: string): (readonly [string, number])[] {
   const n = new Map<string, number>();
-  for (const name of namesOf(set)) {
+  for (const name of namesUnder(set, a)) {
     const series = under(seriesNamed(set, name) ?? [], without(matchersOf(a), label));
     for (const [v] of countsOf(series, label)) n.set(v, (n.get(v) ?? 0) + 1);
   }
@@ -150,6 +156,11 @@ async function settled<T>(signal: AbortSignal | undefined, value: () => T): Prom
   return value();
 }
 
+/** So long an answer about the series of a metric takes: another time for each metric, as a server's do. */
+const LATE_MS = [4, 28, 12, 20];
+const lateOf = (metric: string): number =>
+  LATE_MS[Array.from(metric).reduce((n, c) => n + c.charCodeAt(0), 0) % LATE_MS.length] ?? 0;
+
 export const stubPromBrowse: PromBrowseApi = {
   startMetrics: (tenant, signal) =>
     settled(signal, () => {
@@ -184,7 +195,9 @@ export const stubPromBrowse: PromBrowseApi = {
     settled(signal, () => {
       const set = setOf(tenant);
       const ms = matchersOf(ask);
-      const hits = namesOf(set).filter((n) => under(seriesNamed(set, n) ?? [], ms).length > 0);
+      const hits = namesUnder(set, ask).filter(
+        (n) => under(seriesNamed(set, n) ?? [], ms).length > 0,
+      );
       const names =
         ask.want === 'names'
           ? hits
@@ -210,6 +223,9 @@ export const stubPromBrowse: PromBrowseApi = {
       }),
     ),
   values: (tenant, ask, signal) => settled(signal, () => search(setOf(tenant), ask)),
-  facets: (tenant, ask, signal) => settled(signal, () => facets(setOf(tenant), ask)),
+  facets: async (tenant, ask, signal) => {
+    await new Promise((r) => setTimeout(r, lateOf(ask.metric)));
+    return settled(signal, () => facets(setOf(tenant), ask));
+  },
   pairing: (tenant, ask, signal) => settled(signal, () => pairing(setOf(tenant), ask)),
 };

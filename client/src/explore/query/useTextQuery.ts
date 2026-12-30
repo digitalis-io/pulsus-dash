@@ -22,22 +22,30 @@ export interface TextQuery {
   readonly draft: Draft;
   /** The query that runs, or is about to. */
   readonly now: () => string;
-  /** Runs `text`, which came of this change of the draft, made by a press. */
-  readonly change: (text: string, c: TextChange) => void;
+  /** Runs `text`, which came of this change of the draft, made by a press; false when that runs already: no new step. */
+  readonly change: (text: string, c: TextChange) => boolean;
   /** Runs a whole text. */
   readonly run: (text: string) => void;
-  /** The step before; false without one. */
-  readonly undo: () => boolean;
+  /** The step before, or so many before; false without one. */
+  readonly undo: (by?: number) => boolean;
   readonly redo: () => boolean;
   readonly canUndo: boolean;
 }
 
+/** Puts a query in the address. `beside`: what it had there, when Undo and Redo go back to it. */
+export type SetQuery = (
+  p: { readonly q: string; readonly beside?: string },
+  o: { readonly replace: boolean },
+) => void;
+
 export function useTextQuery(
   q: string,
-  set: (p: { readonly q: string }, o: { readonly replace: boolean }) => void,
+  set: SetQuery,
   editor: RefObject<QueryEditorHandle | null>,
   /** Whose queries Undo goes through. */
   tenant: string,
+  /** What the address has beside the query that belongs to it. */
+  beside?: string,
 ): TextQuery {
   const { key } = useLocation();
   const [draft] = useState(() => new Draft(q));
@@ -53,7 +61,8 @@ export function useTextQuery(
     const before = seen.current;
     seen.current = { steps, q };
     if (steps.arrived(q) || (before.steps !== steps && before.q !== q)) draft.set(q);
-  }, [draft, steps, q, key]);
+    if (beside !== undefined && steps.now === q) steps.note(beside);
+  }, [draft, steps, q, key, beside]);
 
   const send = useCallback(
     (text: string): boolean => {
@@ -75,7 +84,7 @@ export function useTextQuery(
   const change = useCallback(
     (text: string, c: TextChange) => {
       editor.current?.change(c);
-      send(text);
+      return send(text);
     },
     [editor, send],
   );
@@ -85,20 +94,24 @@ export function useTextQuery(
       if (text === null) return false;
       editor.current?.reset(text);
       draft.set(text);
-      set({ q: text }, { replace: false });
+      const { beside: had } = steps;
+      set({ q: text, ...(had === undefined ? {} : { beside: had }) }, { replace: false });
       return true;
     },
-    [draft, set, editor],
+    [draft, set, editor, steps],
   );
-  const undo = useCallback(() => {
-    // Typed and never run: that goes first.
-    if (draft.get() !== steps.now && editor.current !== null) {
-      editor.current.reset(steps.now);
-      draft.set(steps.now);
-      return true;
-    }
-    return go(steps.undo());
-  }, [draft, steps, editor, go]);
+  const undo = useCallback(
+    (by = 1) => {
+      // Typed and never run: that goes first.
+      if (draft.get() !== steps.now && editor.current !== null) {
+        editor.current.reset(steps.now);
+        draft.set(steps.now);
+        return true;
+      }
+      return go(steps.undo(by));
+    },
+    [draft, steps, editor, go],
+  );
   const redo = useCallback(() => go(steps.redo()), [steps, go]);
   const now = useCallback(() => steps.now, [steps]);
 

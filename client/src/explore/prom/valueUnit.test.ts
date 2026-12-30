@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { readProm } from '../../editor/lang/promql/read';
 import type { Unit } from '../../i18n/format';
-import { valueUnit } from './valueUnit';
+import { drawnUnits, valueUnit } from './valueUnit';
 
 const SAID: Readonly<Record<string, string>> = {
   mem: 'bytes',
@@ -35,7 +35,7 @@ describe('unit:prom-value-unit', () => {
     // After a rate.
     ['rate(a_bytes_total[5m])', BYTES_S],
     ['sum by (x) (rate(a_bytes_total{y="1"}[5m])) > 100', BYTES_S],
-    ['rate(a_seconds_total[5m])', SECONDS],
+    ['rate(a_seconds_total[5m])', { kind: 'suffix', suffix: 's/s' }],
     ['rate(a_total[5m])', PER_S],
     ['deriv(a_bytes[1h])', BYTES_S],
     ['increase(a_bytes_total[1h])', BYTES],
@@ -76,5 +76,19 @@ describe('unit:prom-value-unit', () => {
     ['a_bytes * b', null],
   ])('%s', (text, want) => {
     expect(of(text)).toEqual(want);
+  });
+
+  it('of what the server makes a rate of, and of a heatmap', () => {
+    const drawn = (text: string, kind: 'line' | 'heatmap', rate: boolean) =>
+      drawnUnits(readProm(text), () => '', kind, rate);
+    expect(drawn('a_bytes_total', 'line', true).value).toEqual(BYTES_S);
+    expect(drawn('a_total', 'line', true).value).toEqual(PER_S);
+    expect(drawn('a', 'line', false).value).toEqual({ kind: 'none' });
+    // Its values are the bounds of the buckets, its cells how much is in them.
+    expect(drawn('a_seconds_bucket', 'heatmap', true)).toEqual({ value: SECONDS, count: PER_S });
+    expect(drawn('sum by (le) (rate(a_seconds_bucket[5m]))', 'heatmap', false)).toEqual({
+      value: SECONDS,
+      count: PER_S,
+    });
   });
 });

@@ -8,7 +8,7 @@ import type { StartPart } from '../../../api/promBrowse';
 import { metricsList, unlisted, type MetricsList } from '../../../explore/prom/lists';
 import { matchersOf } from '../../../explore/prom/asked';
 import type { Metric } from '../../../explore/prom/metrics';
-import { marked } from '../../../explore/prom/names';
+import { findNames, marked, wordsOf } from '../../../explore/prom/names';
 import { useNames, useRested } from '../../../explore/prom/reads';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
@@ -34,19 +34,29 @@ export function useMetricsList(b: Browsing, own: string) {
   const { metrics, named } = b;
   // More than were read at the start: the source is asked by what is typed.
   const typed = useRested(words.trim(), words.trim() === '');
-  const others = useNames(b.scope, 'names', matchers, b.isCut && typed !== '', typed);
-  const found = b.isCut && typed === words.trim() && typed !== '' ? others.data?.names : undefined;
+  // It looks for one word; that all are there is seen to here.
+  const [longest = ''] = wordsOf(typed).toSorted((x, y) => y.length - x.length);
+  const others = useNames(b.scope, 'names', matchers, b.isCut && typed !== '', longest);
+  const isAnswered = typed === words.trim() && !others.isPlaceholderData;
+  const found = b.isCut && isAnswered && typed !== '' ? others.data?.names : undefined;
+  const isLooking = b.isCut && words.trim() !== '' && found === undefined && !others.isError;
   const list = useMemo(() => {
     const l = metricsList({ metrics, words, named, under, need });
     const has = new Set([...l.chosen, ...l.good, ...l.rest].map((m) => m.name));
-    const more = (found ?? []).filter((n) => metrics.listed(n) === null && !has.has(n));
+    const far = (found ?? []).filter((n) => metrics.listed(n) === null && !has.has(n));
+    const more = findNames(
+      far.map((n) => unlisted(n, metrics)),
+      words,
+    );
     if (more.length === 0) return l;
-    const good = [...l.good, ...more.map((n) => unlisted(n, metrics))];
+    const good = [...l.good, ...more];
     return { ...l, good, fit: l.fit + more.length };
   }, [metrics, words, named, under, need, found]);
   return {
     list,
     words,
+    /** The source is asked for metrics that aren't listed here. */
+    isLooking,
     need,
     narrowed: under !== null || need !== null,
     /** The filters have been looked up, or there are none. */
@@ -226,7 +236,7 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
     if (m !== undefined) choose(m);
   };
   const empty =
-    start.state === 'reading' ? (
+    start.state === 'reading' || shown.isLooking ? (
       <Waiting />
     ) : start.state === 'failed' ? (
       <div className={cx(styles['state'])} role="status">

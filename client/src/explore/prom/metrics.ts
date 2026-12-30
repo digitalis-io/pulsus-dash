@@ -64,4 +64,7 @@ export function metricsOf(start: readonly StartMetric[]): Metrics {
   };
 }
 
+/** None: they couldn't be read. */
 export const NO_METRICS: Metrics = metricsOf([]);
+/** They are still being read. */
+export const UNREAD_METRICS: Metrics = metricsOf([]);

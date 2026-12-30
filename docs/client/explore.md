@@ -151,8 +151,8 @@ missing ([Charts](charts.md#marks)).
 
 `framePlan(vis, result, {isolatedKey, title, rateApplied})` returns `{spec, data, notice}`. When
 `data` is not null, `validateFrameData(spec, data)` is null; when it is null, Part C mounts no
-`<ChartFrame>` and shows the notice. The unit is `/s` when the rate was applied, else none; on a
-heatmap it is the count unit.
+`<ChartFrame>` and shows the notice. The unit is [that of the metric](prom-page.md#the-page), `/s` when the
+rate was applied; on a heatmap it is the count unit.
 
 | Vis     | Series result                                                                                                                                               | Scalar result                                              | String result   |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | --------------- |
