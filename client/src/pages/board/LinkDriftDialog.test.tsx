@@ -323,9 +323,7 @@ describe('a data interval of an added query (ADR-0092)', () => {
     });
     const r = await renderDialog(f);
     const resync = await within(r.dialog).findByRole('button', { name: 'Re-sync…' });
-    const said = within(r.dialog).queryByText(
-      /watches All of a variable.*Make the alert again/,
-    );
+    const said = within(r.dialog).queryByText(/watches All of a variable.*Make the alert again/);
     expect(said !== null).toBe(refused);
     await r.user.click(resync);
     expect((confirmOf(r.dialog) as HTMLButtonElement).disabled).toBe(refused);
