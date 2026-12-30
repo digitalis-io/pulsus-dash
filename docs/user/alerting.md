@@ -277,15 +277,18 @@ refused when:
 - the link is unlinked (the chart is not on the board);
 - the chart uses a board variable the rule does not bind (save the rule with that variable bound
   first) (`rule.resync.var.unbound`);
-- the chart has a query that is new to the rule or has another text, and its data interval is a variable the rule has no value
-  for (give that query a fixed one on the chart, such as `1m`) (`rule.resync.interval.unbound`);
-- the rule watches every value of a variable (`.+`, also where All means [the values in the list](boards.md#what-all-means)), the board's All isn't `.+` itself, or the board has the variable no longer, and the chart now uses it otherwise than as
-  `label=~"$pod"`, where that would watch the wrong series (`rule.resync.var.every`). **Compare** says so before.
+- the chart has a query that is new to the rule, and its data interval is a variable the rule has no value
+  for (give that query a fixed one on the chart, such as `1m`) (`rule.resync.interval.unbound`). A query that the rule has already keeps its own interval then, and **Compare** says so;
+- the rule watches [All](boards.md#what-all-means) of a variable, the board's All has changed since or the variable is gone, and the chart now uses it otherwise than as
+  `label=~"$pod"`, where the rule would watch the wrong series (`rule.resync.var.every`).
   Make the alert again from the chart: it then watches what the chart shows;
 - the chart's queries would make the rule invalid, for example PromQL and LogQL in one rule
   (`rule.queries.lang.mixed`);
 - your data scope does not cover the new query;
 - someone saved the rule since you read it (reload and try again).
+
+**Compare** says each of these before, but the last two. It also says, without refusing, when the chart can now show series that the rule doesn't
+watch, since the board's All has become wider, and when a query of the rule that stays uses a variable that has changed on the board or is gone.
 
 A rule already in sync is left unchanged. How to compare and re-sync is
 [below](#drift-compare-and-re-sync); the server routes are in the

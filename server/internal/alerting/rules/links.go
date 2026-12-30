@@ -636,7 +636,7 @@ func (s *Service) LinkDrift(ctx context.Context, rc *core.RequestCtx, uid, board
 			h := "sha256:" + hex.EncodeToString(ev.res.PanelHash)
 			out.PanelHash = &h
 		}
-		out.ListedVars, out.EveryVars = ev.board.ListedVariables(), ev.board.EveryVariables()
+		out.BoardVars = ev.board.Variables()
 		out.Refs, err = driftRefs(r, ev.board, l)
 		return err
 	})
@@ -713,9 +713,10 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 // new and that is longer; a ref the rule lacks is appended with the panel's; an expression's own scrapeMs
 // is raised to the largest of its inputs') and the link's source becomes the head
 // version and panel hash; vars, varAll, fanOut and filters are kept. A board variable the rule
-// does not bind used in a changed query is refused (rule.resync.var.unbound), and so is
-// one that is the data interval of an appended or replaced query (rule.resync.interval.unbound), and a query that uses a variable bound to every value of a
-// label where that watches other series than the panel shows (misusesEvery; rule.resync.var.every); then the rule
+// does not bind used in a changed query is refused (rule.resync.var.unbound), and so is one that is the
+// data interval of an appended query (rule.resync.interval.unbound; a replaced one keeps its own), and a
+// changed query that uses a variable bound to an All where that watches other series than the panel shows
+// (misusesAll; rule.resync.var.every); then the rule
 // passes the spec's validation and the data scope (T16-036). Audit alert_rule.resync and a
 // notification at commit, so the evaluator re-plans (T16-031). With expect (#674 §3.1), a drifted
 // link whose board head version or panel hash is not expect's is core.ErrLinkPanelChanged under
@@ -798,7 +799,8 @@ func inputsInterval(qs []rulespec.Query, q rulespec.Query) int64 {
 // of the refs it has, the rest appended. A query whose text is new has the panel's data interval, unless its
 // own is longer: else slower data would be rated over too short a window, and the rule would stay silent.
 // An expression's own is raised to its inputs', outside closure too if they got slower. changed are the
-// indices whose text is new, unbound those of them whose data interval is a variable that old doesn't bind.
+// indices whose text is new, unbound the added ones whose data interval is a variable that old doesn't
+// bind; a replaced one keeps its own then, which Compare says.
 func resyncedQueries(old rulespec.Rule, p spec.Panel, closure []alertlinks.Query) (qs []rulespec.Query, changed, unbound []int) {
 	qs = slices.Clone(old.Queries)
 	at := func(ref string) int {
@@ -806,7 +808,8 @@ func resyncedQueries(old rulespec.Rule, p spec.Panel, closure []alertlinks.Query
 	}
 	for _, q := range closure {
 		i := at(q.Ref)
-		if i < 0 {
+		added := i < 0
+		if added {
 			i = len(qs)
 			qs = append(qs, rulespec.Query{Ref: q.Ref})
 		} else if qs[i].Lang == q.Lang && qs[i].Text == q.Text {
@@ -815,19 +818,17 @@ func resyncedQueries(old rulespec.Rule, p spec.Panel, closure []alertlinks.Query
 		qs[i].Lang, qs[i].Text = q.Lang, q.Text
 		changed = append(changed, i)
 		_, ms, open := panelInterval(p, q.Ref, old)
-		if open {
+		if open && added {
 			unbound = append(unbound, i)
 		}
 		if ms != nil && (qs[i].ScrapeMs == nil || *ms > *qs[i].ScrapeMs) {
 			qs[i].ScrapeMs = ms
 		}
 	}
-	for range qs { // an expression may be over another
-		for i, q := range qs {
-			linked := slices.ContainsFunc(closure, func(c alertlinks.Query) bool { return c.Ref == q.Ref })
-			if ms := raisedInterval(qs, q); ms != nil && (linked || *ms > inputsInterval(old.Queries, q)) {
-				qs[i].ScrapeMs = ms
-			}
+	for i, q := range qs { // no expression is over another: a save refuses that
+		linked := slices.ContainsFunc(closure, func(c alertlinks.Query) bool { return c.Ref == q.Ref })
+		if ms := raisedInterval(qs, q); ms != nil && (linked || *ms > inputsInterval(old.Queries, q)) {
+			qs[i].ScrapeMs = ms
 		}
 	}
 	slices.Sort(changed)
@@ -835,21 +836,17 @@ func resyncedQueries(old rulespec.Rule, p spec.Panel, closure []alertlinks.Query
 	return qs, changed, unbound
 }
 
-// misusesEvery reports whether q of r uses a variable that r binds to every value of a label where that
-// watches other series than the panel of b shows: not as the whole value of a =~ matcher. Where the board's
-// All is that pattern itself, panel and rule send the same. A query that the re-sync brings (changed) counts
-// for any other variable, also one that the board has no longer; one that it leaves only for those whose All
-// is their listed values, since it may be of another board. An expression's own text counts, in the
-// language of the rule's data. The fan-out's variable has a rule of its own (T16-034).
-func misusesEvery(r rulespec.Rule, q rulespec.Query, b linkstate.Board, changed bool) bool {
+// misusesAll reports whether q, which a re-sync brings into r, uses a variable that r binds to an All where
+// that watches other series than the panel of b shows: not as the whole value of a =~ matcher, there it is
+// only more or fewer of them. Where the board still sends that pattern, panel and rule send the same. An
+// expression's own text counts, in the language of the rule's data. The fan-out's variable has a rule of its
+// own (T16-034).
+func misusesAll(r rulespec.Rule, q rulespec.Query, b linkstate.Board) bool {
 	if q.Lang == langExpression {
 		q.Lang = firstDataLang(ruleQueries(r))
 	}
-	for name, all := range r.VarAll {
-		if all != linkstate.EveryValue || (r.FanOut != nil && r.FanOut.Variable == name) {
-			continue
-		}
-		if slices.Contains(b.EveryVariables(), name) || (!changed && !slices.Contains(b.ListedVariables(), name)) {
+	for name, pattern := range r.VarAll {
+		if b.Sends(name, pattern) || (r.FanOut != nil && r.FanOut.Variable == name) {
 			continue
 		}
 		if slices.ContainsFunc(rulespec.VarUses(q, name), func(u vars.Use) bool { return !u.EveryValue() }) {
@@ -859,44 +856,54 @@ func misusesEvery(r rulespec.Rule, q rulespec.Query, b linkstate.Board, changed 
 	return false
 }
 
-// resynced is old with its link at re-synced from the evaluated board (ResyncLink's steps 2 to 4).
-func (s *Service) resynced(ctx context.Context, rc *core.RequestCtx, old rulespec.Rule, at int, ev evaluated) (rulespec.Rule, error) {
+// resyncedRule is old with its link at re-synced from the evaluated board (ResyncLink's steps 2 to 3c), and
+// what refuses it, in the order that the answer has. The client's resyncedSpec and resyncRefusals do the
+// same: wire/fixtures/json/alert-resync.json holds both to it.
+func resyncedRule(old rulespec.Rule, at int, ev evaluated) (next rulespec.Rule, refused []rulespec.FieldError, err error) {
 	l := old.Links[at]
 	p, ok := ev.board.Panel(l.Panel)
 	if !ok {
-		return rulespec.Rule{}, core.ErrLinkUnlinked
+		return rulespec.Rule{}, nil, core.ErrLinkUnlinked
 	}
 	closure, err := alertlinks.Closure(alertlinks.PanelQueries(p), l.Refs)
 	if err != nil {
-		return rulespec.Rule{}, core.ErrLinkUnlinked
+		return rulespec.Rule{}, nil, core.ErrLinkUnlinked
 	}
-	next := old
+	next = old
 	next.Links = slices.Clone(old.Links)
+	next.Links[at].Source = rulespec.LinkSource{BoardVersion: ev.lb.Version, QueryHash: "sha256:" + hex.EncodeToString(ev.res.PanelHash)}
 	var changed, open []int
 	next.Queries, changed, open = resyncedQueries(old, p, closure)
-	var unbound []rulespec.FieldError
+	refuse := func(i int, member, key string) {
+		refused = append(refused, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/" + member, MessageKey: key})
+	}
 	for _, i := range open {
-		unbound = append(unbound, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/scrapeMs", MessageKey: "rule.resync.interval.unbound"})
+		refuse(i, "scrapeMs", "rule.resync.interval.unbound")
 	}
-	next.Links[at].Source = rulespec.LinkSource{BoardVersion: ev.lb.Version, QueryHash: "sha256:" + hex.EncodeToString(ev.res.PanelHash)}
 	for _, i := range changed {
-		for _, name := range ev.board.Variables() {
-			if _, bound := next.Vars[name]; bound {
-				continue
-			}
-			if len(rulespec.VarUses(next.Queries[i], name)) > 0 {
-				unbound = append(unbound, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/text", MessageKey: "rule.resync.var.unbound"})
-				break
-			}
+		if slices.ContainsFunc(ev.board.Variables(), func(v core.LinkBoardVar) bool {
+			_, bound := next.Vars[v.Name]
+			return !bound && len(rulespec.VarUses(next.Queries[i], v.Name)) > 0
+		}) {
+			refuse(i, "text", "rule.resync.var.unbound")
 		}
 	}
-	for i, q := range next.Queries {
-		if misusesEvery(next, q, ev.board, slices.Contains(changed, i)) {
-			unbound = append(unbound, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/text", MessageKey: "rule.resync.var.every"})
+	for _, i := range changed {
+		if misusesAll(next, next.Queries[i], ev.board) {
+			refuse(i, "text", "rule.resync.var.every")
 		}
 	}
-	if len(unbound) > 0 {
-		return rulespec.Rule{}, &rulespec.ValidationError{Fields: unbound}
+	return next, refused, nil
+}
+
+// resynced is resyncedRule's rule, checked as a save is (ResyncLink's steps 3 and 4).
+func (s *Service) resynced(ctx context.Context, rc *core.RequestCtx, old rulespec.Rule, at int, ev evaluated) (rulespec.Rule, error) {
+	next, refused, err := resyncedRule(old, at, ev)
+	if err != nil {
+		return rulespec.Rule{}, err
+	}
+	if len(refused) > 0 {
+		return rulespec.Rule{}, &rulespec.ValidationError{Fields: refused}
 	}
 	canon, err := rulespec.Canonical(next)
 	if err != nil {

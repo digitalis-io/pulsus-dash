@@ -291,6 +291,11 @@ type (
 		BoardVersion int64  `json:"boardVersion"`
 		QueryHash    string `json:"queryHash"`
 	}
+	linkBoardVarJSON struct {
+		Name  string  `json:"name"`
+		All   *string `json:"all,omitempty"`
+		Typed bool    `json:"typed,omitempty"`
+	}
 	// linkDriftJSON is AlertRuleLinkDrift (#579, T16 §5.3).
 	linkDriftJSON struct {
 		Link         ruleLinkStatusJSON `json:"link"`
@@ -298,8 +303,7 @@ type (
 		Source       linkSourceJSON     `json:"source"`
 		RuleHash     string             `json:"ruleHash"`
 		PanelHash    *string            `json:"panelHash,omitempty"`
-		ListedVars   []string           `json:"listedVars,omitempty"`
-		EveryVars    []string           `json:"everyVars,omitempty"`
+		BoardVars    []linkBoardVarJSON `json:"boardVars,omitempty"`
 		Refs         []linkDriftRefJSON `json:"refs"`
 	}
 )

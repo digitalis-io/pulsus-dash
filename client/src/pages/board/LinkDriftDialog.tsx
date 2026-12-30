@@ -29,13 +29,15 @@ import { errorMessage } from '../../alerts/fieldErrors';
 import { formatSpan } from '../../i18n/span';
 import { textDiff, type DiffPart } from '../../alerts/links/diff';
 import {
+  brought,
   readLinkPair,
   resyncedSpec,
-  everyValueUnfit,
-  unboundInterval,
+  resyncNotes,
+  resyncRefusals,
   resyncLink,
   specPreviewDraft,
   type LinkPair,
+  type ResyncNote,
 } from '../../alerts/links/resync';
 import { linkStateTexts } from '../../alerts/links/text';
 import { durationMs, useRulePreviewRun } from '../../alerts/preview';
@@ -182,14 +184,15 @@ function DiffTable({
       </thead>
       <tbody>
         {drift.refs.map((r) => {
-          const rule = r.rule;
+          // The drift has no rule side of a query that the rule has outside its part of the link.
+          const rule = r.rule ?? head.spec.queries.find((q) => q.ref === r.ref);
           const panel = r.panel;
           // What the re-sync raises the rule's interval to (ADR-0092).
           const raised =
             rule !== undefined && panel?.scrapeMs !== undefined
               ? formatSpan(0, panel.scrapeMs)
               : undefined;
-          if (r.same && rule !== undefined) {
+          if (rule !== undefined && panel !== undefined && !brought(head.spec, r)) {
             return <SameRow key={r.ref} query={r.ref} text={rule.text} raised={raised} />;
           }
           const d =
@@ -339,6 +342,36 @@ function useCardBacktest(spec: AlertRuleSpec, uid: string, openedAt: number, on:
   return on ? run : null;
 }
 
+/** What a re-sync, or a link in sync, leaves different from the panel. */
+function Notes(p: { readonly pair: LinkPair; readonly after: AlertRuleSpec }): JSX.Element | null {
+  const notes = resyncNotes(p.pair.head.spec, p.after, p.pair.drift);
+  if (notes.length === 0) return null;
+  return (
+    <div
+      className={cx(styles['driftLine'], StateEncoding.watch.className)}
+      role="note"
+      data-resync-notes=""
+    >
+      {notes.map((n) => (
+        <span key={`${n.kind} ${n.variable} ${n.refs.join()}`}>{noteText(n)}</span>
+      ))}
+    </div>
+  );
+}
+
+function noteText(n: ResyncNote): string {
+  const refs = n.refs.join(', ');
+  const variable = `$${n.variable}`;
+  switch (n.kind) {
+    case 'narrower':
+      return ta('alerts.drift.narrower', { refs, variable, pattern: n.pattern });
+    case 'differs':
+      return ta('alerts.drift.differs', { refs, variable });
+    case 'keepsInterval':
+      return ta('alerts.drift.keepsInterval', { refs, variable, interval: formatSpan(0, n.ms) });
+  }
+}
+
 /** The drifted link's body: its state, the diff, and in the Re-sync view what it does and both previews. */
 function Drifted(p: {
   readonly pair: LinkPair;
@@ -358,6 +391,7 @@ function Drifted(p: {
         ))}
       </p>
       <DiffTable pair={p.pair} after={p.after} />
+      <Notes pair={p.pair} after={p.after} />
       {p.afterError !== null && (
         <p className={cx(styles['error'], StateEncoding.failing.className)} role="alert">
           {p.afterError}
@@ -422,11 +456,8 @@ export function LinkDriftDialog(p: LinkDriftDialogProps): JSX.Element {
     [pair],
   );
   const afterError = useMemo(() => {
-    if (pair !== undefined && unboundInterval(pair.head.spec, pair.drift))
-      return errorMessage('rule.resync.interval.unbound');
-    if (after !== null && pair !== undefined && everyValueUnfit(after, pair.drift).length > 0)
-      return errorMessage('rule.resync.var.every');
-    const f = after === null ? undefined : checkRuleSpec(after)[0];
+    if (after === null || pair === undefined) return null;
+    const f = resyncRefusals(pair.head.spec, after, pair.drift)[0] ?? checkRuleSpec(after)[0];
     return f === undefined ? null : errorMessage(f.messageKey);
   }, [after, pair]);
 
@@ -499,6 +530,7 @@ export function LinkDriftDialog(p: LinkDriftDialogProps): JSX.Element {
     body = (
       <>
         <DiffTable pair={pair} after={pair.head.spec} />
+        <Notes pair={pair} after={pair.head.spec} />
         <p className={cx(styles['message'], StateEncoding.ok.className)} role="status">
           {ta('alerts.drift.inSync')}
         </p>

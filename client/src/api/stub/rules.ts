@@ -18,12 +18,7 @@ import type { AlertRuleSpec } from '../../alerts/spec';
 import { checkRuleSpec } from '../../alerts/spec';
 import { detachFromPanel } from '../../alerts/linkIntent';
 import { closure, queryHash, type HashQuery } from '../../alerts/links/hash';
-import {
-  resyncedSpec,
-  ruleInterval,
-  everyValueUnfit,
-  unboundInterval,
-} from '../../alerts/links/resync';
+import { resyncedSpec, ruleInterval, resyncRefusals } from '../../alerts/links/resync';
 import {
   evaluateLink,
   panelQueriesOf,
@@ -34,7 +29,7 @@ import { ruleYamlDocument } from '../../alerts/ruleYaml';
 import { allPanels } from '../../boards/editorState';
 import { intervalText } from '../../boards/minStep';
 import { panelQueries } from '../../boards/panelQueries';
-import { EVERY_VALUE } from '../../boards/resolveVariables';
+import { allValueOf } from '../../boards/resolveVariables';
 import { isDataPanel } from '../../widgets/spec';
 import { canonicalJson } from '../../boards/spec';
 import type { StubLinkedRule } from './overlays';
@@ -463,12 +458,15 @@ export class StubRules {
       const scrapeMs = r.spec.queries.find((q) => q.ref === ref)?.scrapeMs;
       return scrapeMs === undefined ? {} : { scrapeMs };
     };
-    const panelSet = (ref: string, same: boolean) => {
+    // Compared with the rule's query, which may be outside its part of the link.
+    const stays = (b: HashQuery) =>
+      r.spec.queries.some((q) => q.ref === b.ref && q.lang === b.lang && q.text === b.text);
+    const panelSet = (ref: string, stays: boolean) => {
       const dataInterval = shown.find((q) => q.ref === ref)?.dataInterval;
       if (dataInterval === undefined) return {};
       const ms = ruleInterval(r.spec, dataInterval);
       const longer = typeof ms === 'number' && ms > (ruleSet(ref).scrapeMs ?? 0);
-      return { dataInterval, ...(longer && !same ? { scrapeMs: ms } : {}) };
+      return { dataInterval, ...(longer && !stays ? { scrapeMs: ms } : {}) };
     };
     const panelSide = pq === null ? [] : safe(() => closure(pq, l.refs));
     const refs = [...new Set([...ruleSide, ...panelSide].map((q) => q.ref))].sort();
@@ -478,9 +476,11 @@ export class StubRules {
     } catch {
       ruleHash = '';
     }
-    const variables = head.status === 'live' ? (head.spec.variables ?? []) : [];
-    const listedVars = variables.filter((v) => v.allMode !== undefined).map((v) => v.name);
-    const everyVars = variables.filter((v) => v.allValue === EVERY_VALUE).map((v) => v.name);
+    const boardVars = (head.status === 'live' ? (head.spec.variables ?? []) : []).map((v) => ({
+      name: v.name,
+      ...(v.includeAll === true && v.allMode === undefined ? { all: allValueOf(v) } : {}),
+      ...(v.kind === 'text' && v.pattern === true ? { typed: true } : {}),
+    }));
     const drift: LinkDrift = {
       etag: String(r.etag),
       link: {
@@ -495,8 +495,7 @@ export class StubRules {
       source: { ...l.source },
       ruleHash,
       ...(ev.panelHash === undefined ? {} : { panelHash: ev.panelHash }),
-      ...(listedVars.length === 0 ? {} : { listedVars }),
-      ...(everyVars.length === 0 ? {} : { everyVars }),
+      ...(boardVars.length === 0 ? {} : { boardVars }),
       refs: refs.map((ref) => {
         const a = ruleSide.find((q) => q.ref === ref);
         const b = panelSide.find((q) => q.ref === ref);
@@ -506,7 +505,7 @@ export class StubRules {
           ...(a === undefined ? {} : { rule: { lang: a.lang, text: a.text, ...ruleSet(ref) } }),
           ...(b === undefined
             ? {}
-            : { panel: { lang: b.lang, text: b.text, ...panelSet(ref, same) } }),
+            : { panel: { lang: b.lang, text: b.text, ...panelSet(ref, stays(b)) } }),
           same,
         };
       }),
@@ -528,8 +527,7 @@ export class StubRules {
    * As the re-sync route with `expect` (#674 §3.5): 404; a stale ETag `RuleConflictError`; unlinked
    * `conflict` (hint `unlinked`); in sync unchanged; a drifted link whose board version or panel
    * hash is not `expect`'s `conflict` (hint `panelChanged`); else `resyncedSpec`, checked as a save,
-   * as version n+1. Of the variables only an added query's data interval and an All of every value are checked; no
-   * scope checks.
+   * as version n+1. What refuses it is Compare's `resyncRefusals`; no scope checks.
    */
   resync(
     uid: string,
@@ -550,17 +548,7 @@ export class StubRules {
       throw conflict('panelChanged', 'the panel changed since it was compared');
     }
     const spec = resyncedSpec(r.spec, d);
-    const unbound = d.refs.filter((x) => unboundInterval(r.spec, { ...d, refs: [x] }));
-    const fields = [
-      ...unbound.map((x) => ({
-        pointer: `/queries/${String(spec.queries.findIndex((q) => q.ref === x.ref))}/scrapeMs`,
-        messageKey: 'rule.resync.interval.unbound',
-      })),
-      ...everyValueUnfit(spec, d).map((i) => ({
-        pointer: `/queries/${String(i)}/text`,
-        messageKey: 'rule.resync.var.every',
-      })),
-    ];
+    const fields = resyncRefusals(r.spec, spec, d);
     if (fields.length > 0) {
       throw new ApiError('invalid', 'invalid alert rule', { fields });
     }

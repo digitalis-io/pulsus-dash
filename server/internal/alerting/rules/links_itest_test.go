@@ -486,9 +486,9 @@ func TestResyncRefusals(t *testing.T) {
 				t.Errorf("unbound variable wrote")
 			}
 
-			// The rule watches every value (.+) of a variable: refused where a query that the re-sync brings uses it
-			// otherwise than as the whole value of =~, unless the board's All is the pattern .+ itself: then
-			// panel and rule send the same text. A query that the re-sync leaves counts for a listed All only.
+			// The rule watches an All of a variable: refused where a query that the re-sync brings uses it otherwise
+			// than as the whole value of =~, unless the board's All is that pattern itself: then panel and rule
+			// send the same text. All cases without a database: TestResyncFixture.
 			const listed, pattern, other, plain, noAll = "listed", ".+", "a.*", "plain", "noAll"
 			for _, tc := range []struct {
 				name, all, mode, lang, text string
@@ -500,7 +500,13 @@ func TestResyncRefusals(t *testing.T) {
 				{"a line filter", ".+", listed, "logql", `rate({a="1"} |~ "$svc" [1m])`, true},
 				{"still whole", ".+", listed, "promql", `rate(x{svc=~"$svc"}[1m])`, false},
 				{"not used", ".+", listed, "promql", `rate(x[1m])`, false},
-				{"another pattern", "a.*", listed, "promql", `rate(x{svc!~"$svc"}[1m])`, false},
+				{"a pattern of its own", "a.*", listed, "promql", `rate(x{svc!~"$svc"}[1m])`, true},
+				{"a pattern of its own, on the board too", "a.*", other, "promql", `rate(x{svc!~"$svc"}[1m])`, false},
+				{"the default pattern, now listed", ".*", listed, "promql", `rate(x{svc!~"$svc"}[1m])`, true},
+				{"the default pattern, now another", ".*", other, "promql", `rate(x{svc!~"$svc"}[1m])`, true},
+				{"the default pattern, now removed", ".*", "", "promql", `rate(x{svc!~"$svc"}[1m])`, true},
+				{"the default pattern, on the board too", ".*", plain, "promql", `rate(x{svc!~"$svc"}[1m])`, false},
+				{"the default pattern, still whole", ".*", listed, "promql", `rate(x{svc=~"$svc"}[1m])`, false},
 				{"the board's pattern, a part", ".+", pattern, "promql", `rate(x{svc=~"$svc:.*"}[1m])`, false},
 				{"the board's pattern, a line filter", ".+", pattern, "logql", `rate({a="1"} |~ "$svc" [1m])`, false},
 				{"another pattern on the board", ".+", other, "promql", `rate(x{svc!~"$svc"}[1m])`, true},
@@ -531,11 +537,13 @@ func TestResyncRefusals(t *testing.T) {
 				}
 				e.saveBoard(t, be, boardJSON(t, "Checkout 43", []any{p}, more))
 				d := do(t, h, http.MethodGet, linkPath(ue, be, "p-1", "/drift"), nil, "")
-				if got := fmt.Sprint(d.body["listedVars"]); (got == "[svc]") != (tc.mode == listed) {
-					t.Errorf("%s: drift listedVars %s with mode %q", tc.name, got, tc.mode)
+				vars := map[string]string{"": "<nil>", pattern: "[map[all:.+ name:svc]]", other: "[map[all:a.* name:svc]]", plain: "[map[all:.* name:svc]]"}
+				names, known := vars[tc.mode]
+				if !known {
+					names = "[map[name:svc]]"
 				}
-				if got := fmt.Sprint(d.body["everyVars"]); (got == "[svc]") != (tc.mode == pattern) {
-					t.Errorf("%s: drift everyVars %s with mode %q", tc.name, got, tc.mode)
+				if got := fmt.Sprint(d.body["boardVars"]); got != names {
+					t.Errorf("%s: drift boardVars %s, want %s", tc.name, got, names)
 				}
 				was := e.writes(t)
 				r := resync(h, ue, be, e.etagOf(t, ue))
@@ -1227,7 +1235,8 @@ func TestResyncRaisesExpressionInterval(t *testing.T) {
 // itest:rule-link-lifecycle, ADR-0092 (#883): a query whose text a re-sync replaces takes the panel's data
 // interval when that is longer than the rule's own, as the drift answer says: else the new text, of slower
 // data, would be read over too short a window and the rule stay silent. It never lowers one, an unchanged
-// query keeps its own, and every expression over a raised query is raised with it, linked or not.
+// query keeps its own, and so does one whose panel has a variable that the rule doesn't bind; every
+// expression over a raised query is raised with it, linked or not.
 func TestResyncRaisesQueryInterval(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -1239,16 +1248,15 @@ func TestResyncRaisesQueryInterval(t *testing.T) {
 				own                  any // A's scrapeMs before
 				want, named          any // A's after, and what the drift answer says A gets
 				wantD                any // D's after: an expression over A that is not linked, 60 000 before
-				refused              bool
 			}{
-				{"none of its own", now, "5m", nil, float64(300000), float64(300000), float64(300000), false},
-				{"a shorter one", now, "5m", 60000, float64(300000), float64(300000), float64(300000), false},
-				{"a longer one", now, "1m", 600000, float64(600000), nil, float64(60000), false},
-				{"equal", now, "5m", 300000, float64(300000), nil, float64(60000), false},
-				{"the panel has none", now, "", 60000, float64(60000), nil, float64(60000), false},
-				{"text unchanged", was, "5m", 60000, float64(60000), nil, float64(60000), false},
-				{"a variable without a value", now, "$res", 60000, nil, nil, nil, true},
-				{"text unchanged, a variable without a value", was, "$res", 60000, float64(60000), nil, float64(60000), false},
+				{"none of its own", now, "5m", nil, float64(300000), float64(300000), float64(300000)},
+				{"a shorter one", now, "5m", 60000, float64(300000), float64(300000), float64(300000)},
+				{"a longer one", now, "1m", 600000, float64(600000), nil, float64(60000)},
+				{"equal", now, "5m", 300000, float64(300000), nil, float64(60000)},
+				{"the panel has none", now, "", 60000, float64(60000), nil, float64(60000)},
+				{"text unchanged", was, "5m", 60000, float64(60000), nil, float64(60000)},
+				{"a variable without a value", now, "$res", 60000, float64(60000), nil, float64(60000)},
+				{"text unchanged, a variable without a value", was, "$res", 60000, float64(60000), nil, float64(60000)},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					b := e.boardAt(t, e.org, 42)
@@ -1278,17 +1286,7 @@ func TestResyncRaisesQueryInterval(t *testing.T) {
 					if got := drift.Refs[0].Panel["scrapeMs"]; got != tc.named {
 						t.Errorf("the drift names %v for A, want %v", got, tc.named)
 					}
-					writes := e.writes(t)
 					r = do(t, h, http.MethodPost, linkPath(uid, b, "p-1", "/resync"), nil, e.etagOf(t, uid))
-					if tc.refused {
-						if r.status != http.StatusBadRequest || !slices.Equal(fieldsOf(r), []string{"/queries/0/scrapeMs rule.resync.interval.unbound"}) {
-							t.Errorf("resync %d %s, want 400 /queries/0/scrapeMs rule.resync.interval.unbound", r.status, r.raw)
-						}
-						if e.writes(t) != writes {
-							t.Error("the refusal wrote")
-						}
-						return
-					}
 					if r.status != http.StatusOK {
 						t.Fatalf("resync %d %s", r.status, r.raw)
 					}

@@ -12,8 +12,7 @@ import {
   resyncedSpec,
   resyncLink,
   specPreviewDraft,
-  everyValueUnfit,
-  unboundInterval,
+  resyncRefusals,
   type LinkApi,
   type LinkPair,
 } from './resync';
@@ -122,57 +121,16 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
       ['B', 300_000],
     ]);
     expect(specPreviewDraft(resyncedSpec(SPEC, five)).queries[2]?.scrapeMs).toBe(300_000);
-    expect(unboundInterval(SPEC, five)).toBe(false);
+    const keys = (spec: AlertRuleSpec, x: LinkDrift) =>
+      resyncRefusals(spec, resyncedSpec(spec, x), x).map((f) => f.messageKey);
+    expect(keys(SPEC, five)).toEqual([]);
     expect(resyncedSpec(SPEC, d).queries[2]).not.toHaveProperty('scrapeMs');
     const open = withB({ dataInterval: '$res' });
-    expect(unboundInterval(SPEC, open)).toBe(true);
+    expect(keys(SPEC, open)).toEqual(['rule.resync.interval.unbound']);
     // Bound, but to no duration: the panel has none either.
-    expect(unboundInterval({ ...SPEC, vars: { res: ['auto'] } }, open)).toBe(false);
-    // Of what is added or replaced, not of what stays (#883).
-    const A = open.refs.slice(0, 1);
-    expect(unboundInterval(SPEC, { ...open, refs: A })).toBe(true);
-    expect(unboundInterval(SPEC, { ...open, refs: A.map((r) => ({ ...r, same: true })) })).toBe(
-      false,
-    );
-  });
-
-  // #888 A3f: `.+` watches other series there than the panel's values.
-  it('every value of a variable, used otherwise than whole after it, is refused', () => {
-    const d = drift();
-    const all = (over: string): AlertRuleSpec => ({
-      ...SPEC,
-      vars: { pod: [] },
-      varAll: { pod: over },
-    });
-    const to = (text: string, lang = 'promql', listedVars = ['pod']): LinkDrift => ({
-      ...d,
-      listedVars,
-      refs: d.refs.map((r) => (r.ref === 'A' ? { ...r, panel: { lang, text } } : r)),
-    });
-    const refs = (spec: AlertRuleSpec, x: LinkDrift) => everyValueUnfit(resyncedSpec(spec, x), x);
-    expect(refs(all('.+'), to('x{pod=~"$pod"}'))).toEqual([]);
-    for (const text of ['x{pod!~"$pod"}', 'x{pod="$pod"}', 'x{pod=~"$pod:1"}'])
-      expect(refs(all('.+'), to(text))).toEqual([0]);
-    expect(refs(all('.+'), to('{a="1"} |~ "$pod"', 'logql'))).toEqual([0]);
-    // In an expression, and in a query that the re-sync leaves.
-    expect(refs(all('.+'), to('A / x{pod!~"$pod"}', 'expression'))).toEqual([0]);
-    const left = all('.+');
-    const queries = left.queries.map((q) => (q.ref === 'D' ? { ...q, text: 'x{pod!~"$pod"}' } : q));
-    expect(refs({ ...left, queries }, { ...d, listedVars: ['pod'] })).toEqual([1]);
-    // Where the board's All is the pattern `.+` itself, the panel sends it too.
-    const every = { listedVars: [], everyVars: ['pod'] };
-    expect(refs(all('.+'), { ...to('x{pod=~"$pod:.*"}'), ...every })).toEqual([]);
-    expect(refs(all('.+'), { ...to('{a="1"} |~ "$pod"', 'logql'), ...every })).toEqual([]);
-    // With another pattern, or with no such variable on the board, it sends something else (#883).
-    for (const none of [{}, { everyVars: ['job'] }]) {
-      expect(refs(all('.+'), { ...to('x{pod=~"$pod:.*"}', 'promql', []), ...none })).toEqual([0]);
-      expect(refs(all('.+'), { ...to('x{pod=~"$pod"}', 'promql', []), ...none })).toEqual([]);
-    }
-    // But a query that the re-sync leaves is as it was.
-    expect(refs({ ...left, queries }, d)).toEqual([]);
-    // A pattern of its own, and values, mean the same on the panel.
-    expect(refs(all('a.*'), to('x{pod!~"$pod"}'))).toEqual([]);
-    expect(refs({ ...SPEC, vars: { pod: ['a'] } }, to('x{pod!~"$pod"}'))).toEqual([]);
+    expect(keys({ ...SPEC, vars: { res: ['auto'] } }, open)).toEqual([]);
+    // Only of what is added: a replaced one keeps its own.
+    expect(keys(SPEC, { ...open, refs: open.refs.slice(0, 1) })).toEqual([]);
   });
 
   it('raises an interval as the drift names it, and the expressions over it that are not linked', () => {

@@ -1,0 +1,3453 @@
+[
+ {
+  "name": ".+, listed: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".+, listed: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".+, another pattern: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": ".*"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": ".*"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".+, another pattern: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": ".*"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "narrower",
+    "refs": [
+     "A"
+    ],
+    "variable": "svc",
+    "pattern": ".+"
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": ".*"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".+, no All: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".+, no All: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".+, a removed variable: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".+, a removed variable: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".+, the same pattern: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": ".+"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": ".+"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".*, listed: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".*, listed: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".*, another pattern: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": "a.*"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": "a.*"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".*, another pattern: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": "a.*"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": "a.*"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".*, no All: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".*, no All: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".*, a removed variable: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".*, a removed variable: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".*, the same pattern: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": ".*"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": ".*"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a.*, listed: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": "a.*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a.*, listed: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": "a.*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "narrower",
+    "refs": [
+     "A"
+    ],
+    "variable": "svc",
+    "pattern": "a.*"
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a.*, another pattern: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": "a.*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": "b.*"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": "b.*"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a.*, another pattern: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": "a.*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": "b.*"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "narrower",
+    "refs": [
+     "A"
+    ],
+    "variable": "svc",
+    "pattern": "a.*"
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": "b.*"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a.*, no All: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": "a.*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a.*, no All: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": "a.*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "narrower",
+    "refs": [
+     "A"
+    ],
+    "variable": "svc",
+    "pattern": "a.*"
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a.*, a removed variable: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": "a.*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a.*, a removed variable: still whole",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": "a.*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a.*, the same pattern: a negative matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": "a.*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": "a.*"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": "a.*"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".+, another pattern that needs a value: not narrower",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": "a.*"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": "a.*"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".+, a pattern that only the server can read",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "all": "(?i)a*"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "narrower",
+    "refs": [
+     "A"
+    ],
+    "variable": "svc",
+    "pattern": ".+"
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "all": "(?i)a*"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a part of a value",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc:1\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=~\"$svc:1\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=~\"$svc:1\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "an equal matcher",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a fan-out has a rule of its own",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   },
+   "fanOut": {
+    "variable": "svc",
+    "label": "svc"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc=\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc=\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a typed pattern is a choice, not an All",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": "(?:a|b)"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "typed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "typed": true
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": ".*, a typed pattern in place of the All",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "typed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc",
+     "typed": true
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a line filter",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "logql",
+     "text": "rate({a=\"1\"}[5m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "logql",
+    "text": "rate({a=\"1\"} |~ \"$svc\" [1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.every"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "logql",
+      "text": "rate({a=\"1\"}[5m])"
+     },
+     "panel": {
+      "lang": "logql",
+      "text": "rate({a=\"1\"} |~ \"$svc\" [1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "logql",
+    "text": "rate({a=\"1\"} |~ \"$svc\" [1m])"
+   }
+  ]
+ },
+ {
+  "name": "a query that stays, of the link",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(y{svc!~\"$svc\"}[1m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "up"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".*"
+   }
+  },
+  "refs": [
+   "A",
+   "B"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "up == 1"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "differs",
+    "refs": [
+     "A"
+    ],
+    "variable": "svc"
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])"
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "rule": {
+      "lang": "promql",
+      "text": "up"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "up == 1"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "up == 1"
+   }
+  ]
+ },
+ {
+  "name": "a query that stays, not of the link, the board has the variable",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "rate(y{svc!~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(z[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "differs",
+    "refs": [
+     "B"
+    ],
+    "variable": "svc"
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(z[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(z[1m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "a query that stays, not of the link, the board has no such variable",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "rate(y{svc!~\"$svc\"}[1m])"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(z[1m])"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(z[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(z[1m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   }
+  ]
+ },
+ {
+  "name": "the same query outside the closure of the rule",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x{svc=~\"$svc\"}[1m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "rate(y{svc!~\"$svc\"}[1m])"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A * 2"
+    }
+   ],
+   "vars": {
+    "svc": []
+   },
+   "varAll": {
+    "svc": ".+"
+   }
+  },
+  "refs": [
+   "C"
+  ],
+  "variables": [
+   {
+    "name": "svc",
+    "listed": true
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x{svc=~\"$svc\"}[1m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])",
+    "dataInterval": "$res"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "differs",
+    "refs": [
+     "B"
+    ],
+    "variable": "svc"
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "svc"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(x{svc=~\"$svc\"}[1m])"
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{svc!~\"$svc\"}[1m])",
+      "dataInterval": "$res"
+     },
+     "same": false
+    },
+    {
+     "ref": "C",
+     "rule": {
+      "lang": "expression",
+      "text": "A * 2"
+     },
+     "panel": {
+      "lang": "expression",
+      "text": "A / B"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x{svc=~\"$svc\"}[1m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y{svc!~\"$svc\"}[1m])"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ]
+ },
+ {
+  "name": "a longer interval of the panel",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])",
+     "scrapeMs": 60000
+    }
+   ]
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "5m"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])",
+      "scrapeMs": 60000
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "5m",
+      "scrapeMs": 300000
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "scrapeMs": 300000
+   }
+  ]
+ },
+ {
+  "name": "a shorter interval of the panel",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])",
+     "scrapeMs": 600000
+    }
+   ]
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "1m"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])",
+      "scrapeMs": 600000
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "1m"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "scrapeMs": 600000
+   }
+  ]
+ },
+ {
+  "name": "an interval that the rule binds",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    }
+   ],
+   "vars": {
+    "res": [
+     "5m"
+    ]
+   }
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "$res"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "$res",
+      "scrapeMs": 300000
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "scrapeMs": 300000
+   }
+  ]
+ },
+ {
+  "name": "an interval that the rule does not bind: it keeps its own",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])",
+     "scrapeMs": 60000
+    }
+   ]
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "$res"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "keepsInterval",
+    "refs": [
+     "A"
+    ],
+    "variable": "res",
+    "ms": 60000
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])",
+      "scrapeMs": 60000
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "$res"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "scrapeMs": 60000
+   }
+  ]
+ },
+ {
+  "name": "an interval that the rule does not bind, and none of its own",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    }
+   ]
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "${res}"
+   }
+  ],
+  "refused": [],
+  "notes": [
+   {
+    "kind": "keepsInterval",
+    "refs": [
+     "A"
+    ],
+    "variable": "res",
+    "ms": 15000
+   }
+  ],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "${res}"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])"
+   }
+  ]
+ },
+ {
+  "name": "the same query with an unbound interval",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "up"
+    }
+   ]
+  },
+  "refs": [
+   "A",
+   "B"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])",
+    "dataInterval": "$res"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "up == 1"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(x[5m])",
+      "dataInterval": "$res"
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "rule": {
+      "lang": "promql",
+      "text": "up"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "up == 1"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "up == 1"
+   }
+  ]
+ },
+ {
+  "name": "an added query with an unbound interval",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A * 2"
+    }
+   ]
+  },
+  "refs": [
+   "C"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "$res"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/2/scrapeMs",
+    "messageKey": "rule.resync.interval.unbound"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "$res"
+     },
+     "same": false
+    },
+    {
+     "ref": "C",
+     "rule": {
+      "lang": "expression",
+      "text": "A * 2"
+     },
+     "panel": {
+      "lang": "expression",
+      "text": "A / B"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])"
+   }
+  ]
+ },
+ {
+  "name": "the same query outside the closure, with an unbound interval",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "rate(y[$__rate_interval])"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A * 2"
+    }
+   ]
+  },
+  "refs": [
+   "C"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "$res"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "same": true
+    },
+    {
+     "ref": "B",
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "$res"
+     },
+     "same": false
+    },
+    {
+     "ref": "C",
+     "rule": {
+      "lang": "expression",
+      "text": "A * 2"
+     },
+     "panel": {
+      "lang": "expression",
+      "text": "A / B"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(x[5m])"
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A / B"
+   }
+  ]
+ },
+ {
+  "name": "expressions of its own over a raised query, not of the link",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    },
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "up"
+    },
+    {
+     "ref": "C",
+     "lang": "expression",
+     "text": "A * 2",
+     "scrapeMs": 60000
+    },
+    {
+     "ref": "D",
+     "lang": "expression",
+     "text": "A + B",
+     "scrapeMs": 30000
+    }
+   ]
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "dataInterval": "5m"
+   }
+  ],
+  "refused": [],
+  "notes": [],
+  "drift": {
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y[$__rate_interval])",
+      "dataInterval": "5m",
+      "scrapeMs": 300000
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y[$__rate_interval])",
+    "scrapeMs": 300000
+   },
+   {
+    "ref": "B",
+    "lang": "promql",
+    "text": "up"
+   },
+   {
+    "ref": "C",
+    "lang": "expression",
+    "text": "A * 2",
+    "scrapeMs": 300000
+   },
+   {
+    "ref": "D",
+    "lang": "expression",
+    "text": "A + B",
+    "scrapeMs": 300000
+   }
+  ]
+ },
+ {
+  "name": "a variable of the board that the rule does not bind",
+  "rule": {
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "promql",
+     "text": "rate(x[5m])"
+    }
+   ]
+  },
+  "refs": [
+   "A"
+  ],
+  "variables": [
+   {
+    "name": "res"
+   }
+  ],
+  "panel": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{res=\"$res\"}[1m])"
+   }
+  ],
+  "refused": [
+   {
+    "pointer": "/queries/0/text",
+    "messageKey": "rule.resync.var.unbound"
+   }
+  ],
+  "notes": [],
+  "drift": {
+   "boardVars": [
+    {
+     "name": "res"
+    }
+   ],
+   "refs": [
+    {
+     "ref": "A",
+     "rule": {
+      "lang": "promql",
+      "text": "rate(x[5m])"
+     },
+     "panel": {
+      "lang": "promql",
+      "text": "rate(y{res=\"$res\"}[1m])"
+     },
+     "same": false
+    }
+   ]
+  },
+  "after": [
+   {
+    "ref": "A",
+    "lang": "promql",
+    "text": "rate(y{res=\"$res\"}[1m])"
+   }
+  ]
+ }
+]

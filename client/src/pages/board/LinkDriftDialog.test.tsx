@@ -324,11 +324,68 @@ describe('a data interval of an added query (ADR-0092)', () => {
     const r = await renderDialog(f);
     const resync = await within(r.dialog).findByRole('button', { name: 'Re-sync…' });
     const said = within(r.dialog).queryByText(
-      /watches every value of a variable.*Make the alert again/,
+      /watches All of a variable.*Make the alert again/,
     );
     expect(said !== null).toBe(refused);
     await r.user.click(resync);
     expect((confirmOf(r.dialog) as HTMLButtonElement).disabled).toBe(refused);
+  });
+
+  // The rule has B, but not in its part of the link: the drift has no rule side of it.
+  it('a query that the rule has already refuses nothing, whatever its interval (#883)', async () => {
+    const f = await fixture({ rule: [A5, B, E], panel: [A5, E], refs: ['C'], next: next('$res') });
+    const r = await renderDialog(f, { view: 'resync' });
+    await waitFor(() => {
+      expect(r.dialog.querySelector('[data-ref="B"][data-same]')).toHaveTextContent('Unchanged');
+    });
+    expect(confirmOf(r.dialog)).toBeEnabled();
+    await r.user.click(confirmOf(r.dialog));
+    await waitFor(() => {
+      expect(r.onClose).toHaveBeenCalled();
+    });
+  });
+
+  it('a replaced query whose interval the rule does not know keeps its own, and says so (#883)', async () => {
+    const f = await fixture({
+      rule: [{ ...A5, scrapeMs: 60_000 }],
+      panel: [A5],
+      refs: ['A'],
+      next: [{ ...A1, dataInterval: '$res' } as RuleQuery],
+    });
+    const r = await renderDialog(f, { view: 'resync' });
+    expect(
+      await within(r.dialog).findByText(/data interval is \$res.*keeps its own, 1m/),
+    ).toBeInTheDocument();
+    expect(confirmOf(r.dialog)).toBeEnabled();
+  });
+
+  it.each([
+    ['drifted', 'x{pod=~"$pod",a="1"}'],
+    ['in sync', 'x{pod=~"$pod"}'],
+  ])('says that the rule is narrower than the panel, %s (#883)', async (_, text) => {
+    const q = (t: string): RuleQuery => ({ ref: 'A', lang: 'promql', text: t });
+    const f = await fixture({
+      rule: [q('x{pod=~"$pod"}')],
+      panel: [q('x{pod=~"$pod"}')],
+      refs: ['A'],
+      next: [q(text)],
+      vars: { vars: { pod: [] }, varAll: { pod: '.+' } },
+      variables: [
+        {
+          name: 'pod',
+          label: 'Pod',
+          kind: 'custom',
+          values: ['a'],
+          multi: true,
+          includeAll: true,
+          sort: 'none',
+        },
+      ],
+    });
+    const r = await renderDialog(f);
+    expect(await within(r.dialog).findByRole('note')).toHaveTextContent(
+      'Query A: with All of $pod the panel can now show series that this rule doesn’t watch, since the rule keeps .+',
+    );
   });
 
   it('a variable that the rule has no value for: says what to do, and no Confirm', async () => {

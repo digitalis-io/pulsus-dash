@@ -301,8 +301,7 @@ describe('a data interval between a rule and its panel (ADR-0092)', () => {
       await api.saveBoard('demo', b.uid, b.etag, { ...spec, variables, panels });
       const d = await api.getAlertRuleLinkDrift(r.uid, b.uid, 'p-1');
       return {
-        listed: d.listedVars,
-        every: d.everyVars,
+        vars: d.boardVars,
         out: api.resyncAlertRuleLink(r.uid, pinned.rule.etag, b.uid, 'p-1', {
           boardVersion: d.boardVersion ?? 0,
           panelHash: d.panelHash ?? '',
@@ -310,16 +309,16 @@ describe('a data interval between a rule and its panel (ADR-0092)', () => {
       };
     };
     const no = await go({ allMode: 'listed' }, 'rate(x{pod!~"$pod"}[5m])');
-    expect(no.listed).toEqual(['pod']);
+    expect(no.vars).toEqual([{ name: 'pod' }]);
     expect(await rejection(no.out)).toMatchObject({
       fields: [{ pointer: '/queries/0/text', messageKey: 'rule.resync.var.every' }],
     });
     const yes = await go({ allValue: '.+' }, 'rate(x{pod=~"$pod:.*"}[1m])');
-    expect(yes).toMatchObject({ listed: undefined, every: ['pod'] });
+    expect(yes.vars).toEqual([{ name: 'pod', all: '.+' }]);
     expect((await yes.out).changed).toBe(true);
     // Another pattern than the rule's (#883).
     const other = await go({ allValue: 'a.*' }, 'rate(x{pod!~"$pod"}[5m])');
-    expect(other.every).toBeUndefined();
+    expect(other.vars).toEqual([{ name: 'pod', all: 'a.*' }]);
     expect(await rejection(other.out)).toMatchObject({
       fields: [{ pointer: '/queries/0/text', messageKey: 'rule.resync.var.every' }],
     });

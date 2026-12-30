@@ -1222,11 +1222,14 @@ version ‹n›")`, closed. `reconfirm` shows the new pair under "The panel or t
 again."; `unlinked` shows its state. Refusals: managed "Managed from its source"; a 403 on
 `board.read` "You need read access to this board", on the rule "You need edit access to this
 rule"; `scope_denied` the editor's scope text; a 400 its first field's message
-(`rule.resync.var.unbound`: "The panel’s query uses a variable this rule doesn’t bind"). A new or replaced query whose data interval is a
-variable without a value in the rule (`unboundInterval`, ADR-0092) is said before, and Confirm is off; the diff shows the data interval of a rule's query
-and of a panel's query that the rule gets, and says when the rule's own is raised ("Data interval becomes 5m"), also of an expression that the link doesn't cover. So is a
-variable bound to every value of a label that the queries would then use otherwise (`everyValueUnfit`,
-`rule.resync.var.every`), unless its All on the board is that pattern itself (the drift's `everyVars`). Compare and Re-sync both say it. 503
+(`rule.resync.var.unbound`: "The panel’s query uses a variable this rule doesn’t bind"). What the server
+would refuse is said before, and Confirm is off (`resyncRefusals`, the server's `resyncedRule`): a new query whose data interval is a variable without a value in the
+rule (ADR-0092), a variable of the board that the rule doesn't bind, and a variable on an All, which the board no longer sends (the drift's `boardVars`), used otherwise than as the whole
+value of `=~` (`rule.resync.var.every`). Whether a query is new or replaced is judged against the rule's queries (`brought`), not by the drift's `same`: the drift has no
+rule side of a query that the rule has outside its part of the link. The diff shows the data interval of a rule's query
+and of a panel's query that the rule gets, and says when the rule's own is raised ("Data interval becomes 5m"), also of an expression that the link doesn't cover. Below the diff `resyncNotes` says
+what refuses nothing, for a link in sync too: with All the panel can show series that the rule doesn't watch; a query that stays uses a variable that has changed or gone; a replaced query keeps
+its own interval, since the panel's is a variable without a value in the rule. Compare and Re-sync both say it. 503
 "Saved by a newer version. Try later."; anything else "Couldn’t re-sync." with **Try again**, which
 reads the pair again (the user confirms again). Esc or Cancel closes and sends nothing.
 

@@ -469,8 +469,8 @@ type LinkDriftRef struct {
 
 // LinkDrift is a link's drift answer (ALR-096, #579): the link evaluated against the board head
 // (Status), the live head version (nil when the board is not live), the link's source, the rule's
-// and the panel's query hashes ("sha256:…"; PanelHash only when inSync or drifted), the board's
-// variables whose All is their listed values, the refs and the rule's ETag.
+// and the panel's query hashes ("sha256:…"; PanelHash only when inSync or drifted), the live board's
+// variables, the refs and the rule's ETag.
 type LinkDrift struct {
 	Status        RuleLinkStatus
 	BoardVersion  *int64
@@ -478,10 +478,17 @@ type LinkDrift struct {
 	SourceHash    string
 	RuleHash      string
 	PanelHash     *string
-	ListedVars    []string
-	EveryVars     []string
+	BoardVars     []LinkBoardVar
 	Refs          []LinkDriftRef
 	ETag          int64
+}
+
+// LinkBoardVar is a variable of a link's board: All is the pattern that its All sends, nil for listed
+// values and without an All; Typed is a pattern that people type.
+type LinkBoardVar struct {
+	Name  string
+	All   *string
+	Typed bool
 }
 
 // ErrLinkUnlinked is a re-sync of a link whose state is unlinked (409, #579): the board, the

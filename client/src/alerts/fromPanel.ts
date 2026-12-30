@@ -249,7 +249,8 @@ export function draftFromPanel(base: RuleDraft, src: PanelSource, seed: AlertSee
   const keep = {
     ...base.keep,
     ...ruleVarsOf(
-      pq.map((q) => q.text),
+      // A data interval that is a variable is bound too, so that the rule can follow later changes of the panel.
+      pq.flatMap((q) => [q.text, ...(q.dataInterval === undefined ? [] : [q.dataInterval])]),
       src.vars,
       src.listed,
     ),

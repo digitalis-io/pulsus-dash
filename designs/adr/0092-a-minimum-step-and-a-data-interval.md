@@ -36,7 +36,7 @@ of such data per query, and often a least step per panel. Boards made by hand ne
    it, so the editor, the API, a document, the preview, the backtest and the evaluator agree. Its own comes first.
    A query copied from a panel into a rule by a re-sync brings its interval, also in place of another text unless the rule's own is longer, and a chart made from a rule has the rule's.
    A re-sync raises the interval an expression has of its own to the largest of its inputs', and never lowers it.
-   A variable that the rule doesn't bind refuses the re-sync: without the interval the rule could stay silent.
+   A variable that the rule doesn't bind refuses the re-sync of an added query: without the interval the rule could stay silent. A replaced query keeps the rule's own, and Compare says so. A rule made on a panel binds the variable.
 8. **A document gets a new version only if it needs it.** A rule with `scrapeMs` is stored at spec version 2, any
    other at 1 with its bytes and hash of before. A server of the previous release therefore reads, saves and
    evaluates every rule without the field during an upgrade. It can't evaluate one with it, so no client writes the
