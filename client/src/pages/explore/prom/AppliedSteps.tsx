@@ -3,7 +3,7 @@
  * buttons to move it and to take it out. What nobody has a name for stands as written by hand.
  */
 import { useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
-import type { FnArg, PromEdit } from '../../../editor/lang/promql/edit';
+import type { FnArg, PromEdit, Refusal } from '../../../editor/lang/promql/edit';
 import { functionOf } from '../../../editor/lang/promql/functions';
 import { isNumber, type PromNode, type Step } from '../../../editor/lang/promql/read';
 import { unquote } from '../../../editor/lang/strings';
@@ -286,8 +286,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
       return (
         <>
           <Choice
-            label={ts('name.shift', { fn: name, value })}
-            title={ts('name.shift', { fn: name, value })}
+            title={ts('name.shift', { fn: name })}
             text={muted('', words)}
             options={time.shifts}
             value={value}
@@ -314,8 +313,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
         : ts(isEdge === 'end' ? 'at.end' : 'at.start');
     return (
       <Choice
-        label={ts('name.at', { value: words })}
-        title={ts('name.at', { value: words })}
+        title={ts('name.at')}
         text={muted('', words)}
         options={[
           { id: 'end', text: ts('at.end') },
@@ -350,8 +348,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
             others.map((x) => number(ts('name.number', { fn: name }), x, others))}
           {row.fn === 'predict_linear' && first !== undefined && isPlain(first) && (
             <Choice
-              label={ts('name.ahead', { fn: name, value: time.timeOf(at(first)) })}
-              title={ts('name.ahead', { fn: name, value: time.timeOf(at(first)) })}
+              title={ts('name.ahead', { fn: name })}
               text={muted(ts('in'), time.timeOf(at(first)))}
               options={time.aheads}
               value={time.timeOf(at(first))}
@@ -369,8 +366,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
             />
           )}
           <Choice
-            label={ts('name.window', { fn: name, value: time.timeWords(window) })}
-            title={ts('name.window', { fn: name, value: time.timeWords(window) })}
+            title={ts('name.window', { fn: name })}
             text={muted(ts('over'), time.timeWords(window))}
             options={time.windows(isCounter)}
             value={time.isAuto(window) ? '$__rate_interval' : window}
@@ -388,8 +384,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
           />
           {row.unit !== undefined && (
             <Choice
-              label={ts('name.unit', { fn: name, value: ts(`unit.${row.unit}`) })}
-              title={ts('name.unit', { fn: name, value: ts(`unit.${row.unit}`) })}
+              title={ts('name.unit', { fn: name })}
               text={ts(`unit.${row.unit}`)}
               options={UNITS.map((id) => ({ id, text: ts(`unit.${id}`) }))}
               value={row.unit}
@@ -401,11 +396,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
           )}
           {every !== null && (
             <Choice
-              label={ts('name.step', {
-                fn: name,
-                value: every === '' ? ts('every_auto') : time.timeWords(every),
-              })}
-              title={ts('name.step', { fn: name, value: time.timeWords(every) })}
+              title={ts('name.step', { fn: name })}
               text={muted(ts('every'), every === '' ? ts('auto') : time.timeWords(every))}
               options={time.steps}
               value={every}
@@ -431,8 +422,21 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
       const names = (n.grouping?.names ?? []).filter((l) => l !== 'le');
       const word = isPick ? ts('each') : ts(how);
       const none = ts(isPick ? 'ofAll' : how === 'without' ? 'none' : 'all');
-      const value = names.length === 0 ? none : `${word} ${names.join(', ')}`;
       const { param } = n;
+      // Those that can be had here, or why none can.
+      const refused: Refusal[] = [];
+      const could = b.labels.filter((l) => {
+        if (names.includes(l)) return true;
+        const with_: FnArg = { labels: [...names, l], ...(isPick ? {} : { how }) };
+        const done = b.may(
+          `by ${String(step.index)} ${how} ${l}`,
+          ...each(row, (i) => ({ do: 'set', step: i, arg: with_ })),
+        );
+        if (done?.ok !== false) return true;
+        refused.push(done.reason);
+        return false;
+      });
+      const [why] = refused;
       return (
         <>
           {param !== null &&
@@ -452,18 +456,14 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
               number(ts('name.number', { fn: name }), param, [param])
             ))}
           <LabelsChoice
-            label={ts('name.labels', { fn: name, value })}
-            title={ts('name.labels', { fn: name, value })}
+            title={ts('name.labels', { fn: name })}
             text={names.length === 0 ? muted('', none) : muted(word, names.join(', '))}
-            labels={b.labels.filter((l) => {
-              if (names.includes(l)) return true;
-              const with_: FnArg = { labels: [...names, l], ...(isPick ? {} : { how }) };
-              const done = b.may(
-                `by ${String(step.index)} ${how} ${l}`,
-                ...each(row, (i) => ({ do: 'set', step: i, arg: with_ })),
-              );
-              return done?.ok !== false;
-            })}
+            labels={could}
+            none={
+              why === undefined
+                ? null
+                : [whyNot(why), why === 'unpaired' ? ts('labels.both') : ''].join(' ').trim()
+            }
             ticked={names}
             how={isPick ? null : how}
             onHow={(to) => {
@@ -481,11 +481,9 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
         const Form = row.fn === 'label_replace' ? RelabelForm : JoinForm;
         const [to = '', , ...names] = n.args.slice(1).map((a) => unquote(at(a)) ?? '');
         const from = row.fn === 'label_replace' ? names.slice(0, 1) : names;
-        const value = ts('joined', { to, from: from.join(', ') });
         return (
           <Opens
-            label={ts('name.form', { fn: name, value })}
-            title={name}
+            title={ts('name.form', { fn: name })}
             text={
               <>
                 <b>{to}</b> {ts('from')} <b>{from.join(', ')}</b>
@@ -537,11 +535,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
       if (row.fn === 'histogram_average') return null;
       if (row.fn === 'histogram_share')
         return (
-          <Opens
-            label={ts('name.limit', { value: row.limit ?? '' })}
-            title={ts('limit.title')}
-            text={muted(ts('under'), row.limit ?? '')}
-          >
+          <Opens title={ts('name.limit')} text={muted(ts('under'), row.limit ?? '')}>
             {(close) => (
               <LimitList
                 b={b}
@@ -563,8 +557,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
           {number(ts('name.number', { fn: name }), x, [x])}
           {isLimit && (
             <Choice
-              label={ts('name.bool', { fn: name, value: how })}
-              title={ts('name.bool', { fn: name, value: how })}
+              title={ts('name.bool', { fn: name })}
               text={how}
               options={[
                 { id: 'only', text: ts('only') },

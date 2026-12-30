@@ -106,7 +106,6 @@ export function RelabelForm({ b, args, onDone }: FormProps): JSX.Element {
       <div className={cx(styles['line'])}>
         <span>{ts('relabel.from')}</span>
         <Choice
-          label={`${ts('relabel.from')}: ${from}`}
           title={ts('relabel.from')}
           text={<b>{from}</b>}
           options={b.labels.map((l) => ({ id: l, text: l }))}
@@ -117,7 +116,6 @@ export function RelabelForm({ b, args, onDone }: FormProps): JSX.Element {
       <div className={cx(styles['line'])}>
         <span>{ts('relabel.part')}</span>
         <Choice
-          label={`${ts('relabel.part')}: ${ts(part)}`}
           title={ts('relabel.part')}
           text={<b>{ts(part)}</b>}
           options={[...PARTS.map(([id]) => id), 'part.own' as const].map((id) => ({

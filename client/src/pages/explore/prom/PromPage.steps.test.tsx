@@ -49,36 +49,36 @@ async function type(name: string, text: string): Promise<void> {
 
 describe('unit:applied-steps values', () => {
   it.each<readonly [string, string | RegExp, string | RegExp, string]>([
-    [R, 'Time of rate: auto', '5m', 'rate(http_requests_total[5m])'],
-    [R, 'Unit of rate: per second', 'per minute', `${R} * 60`],
-    [`sum(${R} * 60)`, 'Unit of rate: per minute', 'per second', `sum(${R})`],
-    [`sum(${R})`, 'Labels of sum: all together', 'route', `sum by (route) (${R})`],
-    [`topk(3, ${G})`, 'Labels of topk: of all', 'service', `topk by (service) (3, ${G})`],
-    [`${G} > 5`, 'What > gives: only these', '1 or 0', `${G} > bool 5`],
-    [`${G} offset 1d`, 'How far offset goes back: 1d', '7d', `${G} offset 7d`],
-    [`${G} @ end()`, 'Moment: the end', 'the start', `${G} @ start()`],
+    [R, 'Time of rate', '5m', 'rate(http_requests_total[5m])'],
+    [R, 'Unit of rate', 'per minute', `${R} * 60`],
+    [`sum(${R} * 60)`, 'Unit of rate', 'per second', `sum(${R})`],
+    [`sum(${R})`, 'Labels of sum', 'route', `sum by (route) (${R})`],
+    [`topk(3, ${G})`, 'Labels of topk', 'service', `topk by (service) (3, ${G})`],
+    [`${G} > 5`, 'What > gives', '1 or 0', `${G} > bool 5`],
+    [`${G} offset 1d`, 'How far offset goes back', '7d', `${G} offset 7d`],
+    [`${G} @ end()`, 'Moment', 'the start', `${G} @ start()`],
     [
       `max_over_time(sum(${G})[1h:])`,
-      'How often max_over_time looks: by itself',
+      'How often max_over_time looks',
       '1m',
       `max_over_time(sum(${G})[1h:1m])`,
     ],
     [
       `predict_linear(${G}[1h], 14400)`,
-      'How far predict_linear looks ahead: 4h',
+      'How far predict_linear looks ahead',
       '1d',
       `predict_linear(${G}[1h], 86400)`,
     ],
     // What is compared with itself stays so.
     [
       `(${R} / ${R.replace(']', '] offset 1d')} - 1) * 100`,
-      'Time of rate: auto',
+      'Time of rate',
       '5m',
       '(rate(http_requests_total[5m]) / rate(http_requests_total[5m] offset 1d) - 1) * 100',
     ],
     [
       `(${G} / ${G} offset 1d - 1) * 100`,
-      'How far / offset goes back: 1d',
+      'How far / offset goes back',
       '7d',
       `(${G} / ${G} offset 7d - 1) * 100`,
     ],
@@ -117,7 +117,7 @@ describe('unit:applied-steps values', () => {
   it('a time and a moment of one’s own', async () => {
     const user = userEvent.setup();
     const p = await openProm(long(R));
-    await user.click(await field('Time of rate: auto'));
+    await user.click(await field('Time of rate'));
     const own = await screen.findByRole('textbox', { name: 'Other' });
     await user.type(own, 'soon{Enter}');
     expect(screen.getByText('A number and s, m, h, d or w')).toBeInTheDocument();
@@ -127,7 +127,7 @@ describe('unit:applied-steps values', () => {
     search('function', 'moment');
     await press('function', /^@, /);
     await waitText(p, 'rate(http_requests_total[90s] @ end())');
-    await user.click(await field('Moment: the end'));
+    await user.click(await field('Moment'));
     await user.type(
       await screen.findByRole('textbox', { name: 'Other' }),
       '2026-01-31 14:00{Enter}',
@@ -135,13 +135,13 @@ describe('unit:applied-steps values', () => {
     await waitFor(() => {
       expect(p.text()).toMatch(/@ 17698\d{5}\)$/);
     });
-    expect(await field('Moment: 2026-01-31 14:00')).toBeInTheDocument();
+    expect(await field('Moment')).toHaveAccessibleDescription('2026-01-31 14:00');
   });
 
   it('by some labels, or by all but some; several without closing', async () => {
     const user = userEvent.setup();
     const p = await openProm(long(`sum by (route) (${R})`));
-    await user.click(await field('Labels of sum: by route'));
+    await user.click(await field('Labels of sum'));
     const list = await screen.findByRole('dialog');
     await user.click(within(list).getByRole('option', { name: 'method' }));
     await waitText(p, `sum by (route, method) (${R})`);
@@ -158,6 +158,21 @@ describe('unit:applied-steps values', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
     expect(p.text()).toBe(long(`sum without (method, route) (${R})`));
+  });
+});
+
+describe('unit:applied-steps one side of two', () => {
+  it('has no labels to choose alone, and says why', async () => {
+    const user = userEvent.setup();
+    await openProm(`sum(${G}) / sum(payments_pool_waiting)`);
+    await user.click(
+      (
+        await within(await steps()).findAllByRole('button', { name: 'Labels of sum' })
+      )[0] as Element,
+    );
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'The two sides would no longer find each other. Group by in Labels does it for both.',
+    );
   });
 });
 
@@ -221,7 +236,7 @@ describe('unit:applied-steps histograms', () => {
     await press('function', /^_sum \/ _count, /);
     await waitText(p, `${part('sum')} / ${part('count')}`);
     // One row for both sides: the time goes for both.
-    await choose('Time of rate: auto', '5m');
+    await choose('Time of rate', '5m');
     await waitText(p, `${part('sum')} / ${part('count')}`.replaceAll('[w]', '[5m]'));
     await user.click(await row('function', /^_bucket \/ _count, /));
     const list = await screen.findByRole('listbox', { name: 'Share of those up to' });
@@ -235,7 +250,7 @@ describe('unit:applied-steps histograms', () => {
       p,
       `${part('bucket', '{le="0.25"}')} / ${part('count')}`.replaceAll('[w]', '[5m]'),
     );
-    await choose('Limit: 0.25', '0.5');
+    await choose('Limit', '0.5');
     await waitText(
       p,
       `${part('bucket', '{le="0.5"}')} / ${part('count')}`.replaceAll('[w]', '[5m]'),
@@ -261,7 +276,7 @@ describe('unit:two-metrics', () => {
     await user.click(await within(dialog).findByRole('option', { name: /^cache_misses_total/ }));
     await waitText(p, 'rate(cache_hits_total[w]) / rate(cache_misses_total[w]) * 100');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(await field('How they pair: 9 of 9 series')).toBeInTheDocument();
+    expect(await field('How they pair')).toHaveAccessibleDescription('9 of 9');
   });
 
   it('says before the press how many have a partner, and after it', async () => {
@@ -347,7 +362,7 @@ describe('unit:two-metrics a label of another metric', () => {
       await user.click(await within(dialog).findByRole('option', { name: /^firmware/ }));
     }
     await waitText(p, `rate(press_strokes_total[w]) * on (press) ${LENT}`);
-    expect(await field('Labels of group_left: firmware')).toBeInTheDocument();
+    expect(await field('Labels of group_left')).toHaveAccessibleDescription('firmware');
     search('function', 'group_left');
     expect(rows('function')).toEqual(['group_left, a label from another metric, on']);
   });
@@ -399,15 +414,15 @@ describe('unit:applied-steps labels made of others', () => {
   it('a part of one, with what it gives', async () => {
     const p = await openProm('node_memory_free_bytes');
     const { user, dialog } = await ask('label_replace', /^label_replace, /);
-    await user.click(within(dialog).getByRole('button', { name: /^From: / }));
+    await user.click(within(dialog).getByRole('button', { name: 'From' }));
     await user.click(await screen.findByRole('option', { name: 'instance' }));
-    await user.click(await screen.findByRole('button', { name: /^Part: / }));
+    await user.click(await screen.findByRole('button', { name: 'Part' }));
     await user.click(await screen.findByRole('option', { name: 'up to the :' }));
     expect(await screen.findByText(/^(10\.0\.\d\.\d+):9100 gives \1$/)).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'New label' }), 'host{Enter}');
     const text = 'label_replace(node_memory_free_bytes, "host", "$1", "instance", "([^:]*).*")';
     await waitText(p, text);
-    await user.click(await field('Values of label_replace: host from instance'));
+    await user.click(await field('Values of label_replace'));
     const name = await screen.findByRole('textbox', { name: 'New label' });
     await user.clear(name);
     await user.type(name, 'cluster');
@@ -442,7 +457,7 @@ describe('unit:pattern-form', () => {
     const user = userEvent.setup();
     const { p, text } = await open();
     if (how !== 'contains') {
-      await user.click(screen.getByRole('button', { name: 'How it fits: contains' }));
+      await user.click(screen.getByRole('button', { name: 'How it fits' }));
       await user.click(await screen.findByRole('option', { name: how }));
     }
     fireEvent.change(text, { target: { value: words } });

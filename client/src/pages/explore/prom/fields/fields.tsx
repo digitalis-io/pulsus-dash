@@ -78,12 +78,10 @@ export function Typed(p: TypedProps): JSX.Element {
 }
 
 export interface OpensProps {
-  /** With its value: what a screen reader says. */
-  readonly label: string;
-  /** What shows. */
-  readonly text: ReactNode;
-  /** What is in it is named by this. */
+  /** Its name, and that of what opens. */
   readonly title: string;
+  /** What shows, read after the name. */
+  readonly text: ReactNode;
   readonly children: (close: () => void) => ReactNode;
   readonly isDisabled?: boolean;
   /** Plain text that can be pressed. */
@@ -92,14 +90,18 @@ export interface OpensProps {
 
 /** A field that opens what it can be. */
 export function Opens(p: OpensProps): JSX.Element {
+  const id = useId();
   return (
     <DialogTrigger>
       <AriaButton
         className={cx(styles['opens'], p.quiet === true && styles['quiet'])}
-        aria-label={p.label}
+        aria-label={p.title}
+        aria-describedby={id}
         isDisabled={p.isDisabled === true}
       >
-        <span className={cx(styles['text'])}>{p.text}</span>
+        <span id={id} className={cx(styles['text'])}>
+          {p.text}
+        </span>
         {p.quiet !== true && <Icon name="chevron-down" />}
       </AriaButton>
       <Popover placement="bottom start">
@@ -240,13 +242,22 @@ export interface LabelTicksProps {
   readonly labels: readonly string[];
   readonly ticked: readonly string[];
   readonly onSet: (labels: readonly string[]) => void;
+  /** Said when there are none. */
+  readonly none?: string | null;
 }
 
 /** Labels to tick, those ticked when it opened on top. */
-export function LabelTicks({ title, labels, ticked, onSet }: LabelTicksProps): JSX.Element {
+export function LabelTicks({
+  title,
+  labels,
+  ticked,
+  onSet,
+  none = null,
+}: LabelTicksProps): JSX.Element {
   const [words, setWords] = useState('');
   const [first] = useState(ticked);
   const all = [...new Set([...first, ...ticked, ...labels])];
+  if (all.length === 0) return <p className={cx(styles['note'])}>{none ?? ts('labels.empty')}</p>;
   const found = findNames(
     all.map((name) => ({ name })),
     words,

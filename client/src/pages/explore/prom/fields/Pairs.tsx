@@ -75,8 +75,7 @@ export function Pairs({ b, row }: { readonly b: Browsing; readonly row: Row }): 
       {isJoin && (
         <>
           <LabelsChoice
-            label={ts('name.labels', { fn: 'group_left', value: lent.join(', ') })}
-            title={ts('lent.of', { metric })}
+            title={ts('name.labels', { fn: 'group_left' })}
             text={<b>{lent.join(', ')}</b>}
             labels={data === undefined ? lent : lentBy(data, own).map((l) => l.label)}
             ticked={lent}
@@ -95,10 +94,7 @@ export function Pairs({ b, row }: { readonly b: Browsing; readonly row: Row }): 
         {data !== undefined && (
           <Opens
             quiet
-            label={ts('name.pairs', {
-              value: ts('pairs', { n: count(data.paired), all: count(data.left) }),
-            })}
-            title={metric}
+            title={ts('name.pairs')}
             text={
               <span data-partly={data.paired < data.left ? '' : undefined}>
                 {ts('pairs', { n: count(data.paired), all: count(data.left) })}

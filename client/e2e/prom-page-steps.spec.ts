@@ -44,16 +44,14 @@ test.describe('e2e:prom-page-steps', () => {
     await open(page, PAGE('demo', `topk(10, sum by (service) (${rate}))`));
     await expect(ready(page)).toBeVisible();
     await expectTidy(page);
-    await step(page, 'rate').getByRole('button', { name: 'Time of rate: auto' }).click();
+    await step(page, 'rate').getByRole('button', { name: 'Time of rate' }).click();
     await page.getByRole('option', { name: '5m', exact: true }).click();
     await query(page).toBe('topk(10, sum by (service) (rate(http_requests_total[5m])))');
     const top = step(page, 'topk').getByRole('textbox', { name: 'Number of topk' });
     await top.fill('3');
     await top.press('Enter');
     await query(page).toBe('topk(3, sum by (service) (rate(http_requests_total[5m])))');
-    await step(page, 'sum')
-      .getByRole('button', { name: /^Labels of sum/ })
-      .click();
+    await step(page, 'sum').getByRole('button', { name: 'Labels of sum' }).click();
     await page.getByRole('option', { name: 'method' }).click();
     await query(page).toBe('topk(3, sum by (service, method) (rate(http_requests_total[5m])))');
     await page.keyboard.press('Escape');

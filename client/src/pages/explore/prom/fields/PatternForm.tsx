@@ -104,8 +104,7 @@ export function PatternForm({ b, label, old, words, onDone }: PatternFormProps):
       }}
     >
       <Choice
-        label={ts('pattern.how', { value: ts(`pattern.${how}`) })}
-        title={ts('pattern.how', { value: ts(`pattern.${how}`) })}
+        title={ts('pattern.how')}
         text={<b>{ts(`pattern.${how}`)}</b>}
         options={HOWS.map((h) => ({ id: h, text: ts(`pattern.${h}`) }))}
         value={how}

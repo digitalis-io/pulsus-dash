@@ -28,24 +28,23 @@ export const promStepMessages = {
   under: 'under',
   from: 'from',
   pairs: '{n} of {all}',
-  joined: '{to} from {from}',
 
-  // Their names, for who doesn't see them. {fn} is the function.
-  'name.window': 'Time of {fn}: {value}',
-  'name.step': 'How often {fn} looks: {value}',
-  'name.shift': 'How far {fn} goes back: {value}',
-  'name.ahead': 'How far {fn} looks ahead: {value}',
-  'name.unit': 'Unit of {fn}: {value}',
+  // Their names, for who doesn't see them; the value is read after it. {fn} is the function.
+  'name.window': 'Time of {fn}',
+  'name.step': 'How often {fn} looks',
+  'name.shift': 'How far {fn} goes back',
+  'name.ahead': 'How far {fn} looks ahead',
+  'name.unit': 'Unit of {fn}',
   'name.number': 'Number of {fn}',
   'name.low': 'Lowest of {fn}',
   'name.high': 'Highest of {fn}',
   'name.text': 'New label of {fn}',
-  'name.labels': 'Labels of {fn}: {value}',
-  'name.bool': 'What {fn} gives: {value}',
-  'name.at': 'Moment: {value}',
-  'name.limit': 'Limit: {value}',
-  'name.form': 'Values of {fn}: {value}',
-  'name.pairs': 'How they pair: {value} series',
+  'name.labels': 'Labels of {fn}',
+  'name.bool': 'What {fn} gives',
+  'name.at': 'Moment',
+  'name.limit': 'Limit',
+  'name.form': 'Values of {fn}',
+  'name.pairs': 'How they pair',
 
   // Order.
   earlier: 'Earlier: {fn}',
@@ -66,6 +65,7 @@ export const promStepMessages = {
   'labels.find': 'Find a label',
   'labels.by': 'By',
   'labels.without': 'All but',
+  'labels.both': 'Group by in Labels does it for both.',
   'labels.empty': 'No label by that name.',
 
   // Another metric.
@@ -135,7 +135,7 @@ export const promStepMessages = {
   'pattern.ends': 'ends with',
   'pattern.matches': 'matches',
   'pattern.not': 'Not',
-  'pattern.how': 'How it fits: {value}',
+  'pattern.how': 'How it fits',
   'pattern.text': 'Text to look for in {label}',
   'pattern.n': 'Fits {n} of {all} series',
   'pattern.bad': 'This is no pattern.',
