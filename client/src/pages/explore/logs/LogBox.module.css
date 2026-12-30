@@ -126,6 +126,8 @@
   color: inherit;
   font: inherit;
   line-height: calc(var(--size-target-min) + var(--space-0-5));
+  /* Values are shown as they are written. */
+  font-variant-ligatures: none;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

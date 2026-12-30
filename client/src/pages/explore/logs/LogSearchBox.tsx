@@ -31,7 +31,7 @@ import { cx } from '../../../kit/cx';
 import styles from './LogBox.module.css';
 
 export interface LogSearchBoxHandle {
-  /** Focuses the box; with `text` puts that at its end, and shows what fits. */
+  /** Focuses the box, which covers nothing then; with `text` puts that at its end, and shows what fits. */
   focus(text?: string): void;
 }
 
@@ -110,10 +110,9 @@ export function LogSearchBox({ ref, ...p }: LogSearchBoxProps): JSX.Element {
   useImperativeHandle(ref, () => ({
     focus: (add) => {
       input.current?.focus();
-      if (add !== undefined) {
-        const next = `${text.trimEnd()}${text.trim() === '' ? '' : ' '}${add}`;
-        write(next, next.length);
-      }
+      if (add === undefined) return;
+      const next = `${text.trimEnd()}${text.trim() === '' ? '' : ' '}${add}`;
+      write(next, next.length);
       setOpen(true);
     },
   }));

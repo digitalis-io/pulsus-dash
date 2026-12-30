@@ -57,6 +57,7 @@ Query › PromQL and in the panel editor. The draft follows the address only whe
 - While the fields of the query aren't known, words run at once and `field:value` stays in the box. It goes on by itself when the fields are there.
 - Before any query only the labels are known. Other names wait until a place is chosen, since they may be fields.
 - `level:` means the field that the server names as the level's. Before that is known it waits; it is never taken for a label called `level`.
+- The suggestions open on a press into the box, on typing and on the arrow keys, not when a click elsewhere or `/` puts the focus there: they would cover the query and the fields.
 - Suggestions come from the fields of the sample; the values of the field that is typed are asked for (`field-values`, or the label's values before any query).
 - **A slash before the first word** is left out when a filter follows (`/level:error`): the box has the focus after a place is chosen, and `/` is its key. A path stays text.
 
@@ -72,11 +73,14 @@ Query › PromQL and in the panel editor. The draft follows the address only whe
 
 - **Counts are those of the sample, scaled to all lines and rounded to two digits.** The line above the fields says from how many lines. When nobody knows how many there
   are, shares are shown instead. When every line was read, the counts are exact.
-- **An opened field is counted in all lines,** of the query without what it asks of this field, so that other values can be chosen. If it can't be counted the reason is said, and
+- **An opened field is counted in all lines,** of the query without what it asks of this field, so that other values can be chosen. So is one that the query takes some values of (`takesIn`), opened or not:
+  its lines have no others. Until the counts are there the values from before keep their places (`inPlace`). Closed, a field shows five values and all that are asked for (`firstOf`). If it can't be counted the reason is said, and
   the estimates stay.
 - **The values of a field have a sample of their own** (`LogFieldValuesResult.sample`): they are asked for without the field's own filter, so they are about other lines than the page's.
   `lines: null` means that all were counted, and nobody knows how many they are.
 - **What answers another question is marked:** `old` of `useLogFields`, `useFieldValues` and `useLogsVolume`, whatever comes of the new read. A refresh asks the same question.
+- **The last label of a query can't go,** so its other values are those of the label in the time range, by name and without numbers; the page says so.
+- **A tick** takes one more value in, or out again: `=~` of all that are ticked. While some are taken in, the others have no **Not**: there is nothing to leave out. The key `x` says so.
 - At most the last 31 days are asked for (`isCut`), as the server takes no more.
 - The fields are one grid with one stop for Tab. Arrows, Home and End move; `o` is Only, `x` is Not.
 - Under 1,000 px they are a sheet from the bottom (`useNarrow`).
@@ -88,7 +92,7 @@ Query › PromQL and in the panel editor. The draft follows the address only whe
 | Lines (`logql/range`) | Each run; pages while scrolling | 0 |
 | Volume | Each run, but not for a query that counts | 1 |
 | Fields | Once the lines are there | 1 |
-| Values of the level, of an opened or typed field | With the fields; on opening; on typing `field:` | 2 |
+| Values of the level, of a field with values taken in, of an opened or typed field | With the fields; on opening; on typing `field:` | 2 |
 | Names and values of labels | Once a visit and range; for the places and the box | 2 |
 | Lines and errors of the places (`logql/places`, one read) | At the start, up to a day; again when an auto-refresh has moved the range by a minute, and on the next visit when the count wasn't finished. Cancelled when a place is chosen | 2 |
 | Lines without one of the filters (`fields`) | When nothing was found: one after the other from the last, four at most, until there are lines | 1 |

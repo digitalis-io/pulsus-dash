@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-12-30 |
+| **Version** | 1.24-rc · 2026-12-30 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -982,7 +982,7 @@ The Alerts room MUST provide: active alerts projected onto the estate views of
 [15](15-estate-navigation.md) (map, topology, infra/cluster, segments, list, timeline); the alert list
 (firing, pending, silenced, grouped by entity); alert detail (state timeline plus the rule's query
 rendered with its threshold); the rule editor (author on a chart with backtest); routing and contact
-points; silences; maintenance windows; and history. Alert history is Dash-derived state stored in
+points; silences, also planned and repeating; and history. Alert history is Dash-derived state stored in
 PostgreSQL ([ADR-0012](../adr/0012-derived-state-in-postgres.md)).
 
 *Acceptance:* Given M-UI4, when a user navigates the Alerts room, then each listed surface is
@@ -1317,4 +1317,5 @@ release and in the team channel.
 | 1.20-rc | 2026-12-29 | #888 part D5: SRF-017 text variables |
 | 1.21-rc | 2026-12-29 | The logs workbench as built: §4.5 regions; SRF-035 Only and Not, honest counts, ranges; SRF-081 undo, the lit change, what is offered when a query can't be answered |
 | 1.22-rc | 2026-12-30 | SRF-029 rewritten: no builder behind a toggle, but controls beside the text for every task |
-| 1.23-rc | 2026-12-30 | New SRF-082: the PromQL page's four lists. SRF-031: what its numbers are about |
+| 1.23-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): SRF-059 planned work is a silence, no maintenance windows |
+| 1.24-rc | 2026-12-30 | New SRF-082: the PromQL page's four lists. SRF-031: what its numbers are about |

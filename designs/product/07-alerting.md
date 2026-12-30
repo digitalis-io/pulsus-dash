@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc14 · 2026-12-29 |
+| **Version** | 1.0-rc15 · 2026-12-30 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -22,7 +22,7 @@ This document specifies what users see and do in alerting:
 - the active-alert views, one alert set projected on seven views (§5);
 - alert history: rule, estate and incident (§6);
 - notification endpoints, templates, delivery observability and heartbeat (§7);
-- routing, escalation, silences, maintenance, mute timings and actions (§8);
+- routing, escalation, silences, quiet hours and actions (§8);
 - alert hygiene (§9);
 - where alerting data is stored (§10).
 
@@ -46,9 +46,8 @@ appear in alerting.
 | **Health scale** | Healthy, Watch, Degraded, Failing, Unknown, as defined in [01a](01a-audiences-and-perspectives.md) and drawn per [08](08-visual-language.md) |
 | **Contact point** | A named fan-out of one or more **integrations** (one endpoint each) with templates and delivery settings |
 | **Notification policy tree** | The routing tree that maps an alert's labels and entity to contact points |
-| **Silence** | A time-bounded matcher that suppresses notifications for matching alerts |
-| **Maintenance window** | A scheduled (one-off or recurring) period, scoped to entities or segments, during which matching alerts are In maintenance |
-| **Mute timing** | A recurring quiet period attached to a route |
+| **Silence** | Nobody is told about the alerts it matches while one of its windows lasts: from now, planned, or repeating. It always ends. Planned work is a silence; there is no separate maintenance window |
+| **Quiet hours** | Weekly times of a route during which its receiver is told nothing |
 | **Action** | An operation that changes something outside Dash (revert, rollback webhook, scale, pipeline trigger), run through the audited action framework (§8.6) |
 | **Context** | The shared tenant / environment / team / time / entity selection ([02](02-information-architecture.md)) |
 
@@ -102,7 +101,7 @@ and the components show as Firing in every view with no notification of their ow
 #### ALR-004 — Evaluation independent of the PulsusDB ruler
 **MUST** · M-UI4 · SRE, Platform
 
-Rules, contact points, routing, silences and maintenance windows MUST be stored in Postgres, and
+Rules, contact points, routing and silences MUST be stored in Postgres, and
 rules MUST be evaluated by the Pulsus Dash rule evaluator querying PulsusDB
 ([ADR-0008](../adr/0008-dash-alert-evaluator.md)). The UI MUST NOT expose which evaluator runs a rule
 except in rule evaluation health (ALR-047), so evaluation can later move to the PulsusDB ruler (R15 in
@@ -126,7 +125,7 @@ colour alone ([08](08-visual-language.md)).
     ▲                            │ condition false          │  ack ✓  → ● Firing·Acked
     │                            ▼                          │  silence 🔇 → ● Firing·Silenced
     └──────────── ✓ Resolved ◄───────── keep-firing-for ────┘
- Also: ⊘ NoData · ✖ Error (query failed) · ⏸ Paused (rule disabled) · 🛠 In maintenance
+ Also: ⊘ NoData · ✖ Error (query failed) · ⏸ Paused (rule disabled)
 ```
 
 **Table 3.2 — Lifecycle states**
@@ -137,15 +136,15 @@ colour alone ([08](08-visual-language.md)).
 | Pending | ◔ | Condition true | Condition held for `for` → Firing; condition false → Normal |
 | Firing | ● | Condition held for `for` | Condition false for `keep-firing-for` → Resolved |
 | Firing·Acked | ● ✓ | A user acknowledges a Firing alert | Resolved, or ack is withdrawn |
-| Firing·Silenced | ● 🔇 | A matching silence is active | Silence expires or is removed; Resolved |
+| Firing·Silenced | ● 🔇 | A silence that matches has a window now | The window or the silence ends; Resolved |
 | Resolved | ✓ | Firing ends after `keep-firing-for` | 15 min elapse → Normal; condition true again → Pending |
 | NoData | ⊘ | The query returns no series and the rule's NoData policy is *alert* | Data returns |
 | Error | ✖ | The query fails on 2 consecutive evaluations and the rule's Error policy is *alert* | A query succeeds |
 | Paused | ⏸ | The rule is disabled | The rule is enabled |
-| In maintenance | 🛠 | A matching maintenance window is active | The window ends |
 
-Acked, Silenced and In maintenance are flags on an alert, so an alert can be, for example, Firing,
-Acked and In maintenance at once.
+Acked and Silenced are flags on an alert, so an alert can be, for example, Firing, Acked and Silenced at once.
+The API and the app still know a state In maintenance, which nothing ever sets; it goes with the last parts of
+[ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md).
 
 #### ALR-005 — One state vocabulary
 **MUST** · M-UI4 · NOC, SRE, Platform, Engineer
@@ -404,7 +403,7 @@ to 90, the rule's condition is still 95 and the panel shows no drift.
 
 A panel with linked rules the viewer can read MUST show an alert badge in its header: the glyph and
 name of the worst state over those rules (precedence Firing, Error, NoData, Pending, Firing·Silenced,
-In maintenance, Paused, Normal; names and glyphs of Table 3.2), the rule count when more than one,
+Paused, Normal; names and glyphs of Table 3.2), the rule count when more than one,
 and a ≠ mark when any link has drifted (ALR-096). A Firing badge MUST take the health colour of the
 worst firing severity (Table 3.3). The badge MUST update from the live alert feed, and activating it
 MUST open the list of ALR-094.
@@ -900,7 +899,7 @@ when treemap mode is chosen with area=traffic, rectangles are sized by traffic a
 #### ALR-029 — Silence or maintain from a cell
 **MUST** · M-UI4 · NOC, Platform
 
-A segment cell (and an Infra group, §5.4) MUST offer "Silence…" and "Maintenance window…" prefilled
+A segment cell (and an Infra group, §5.4) MUST offer "Silence…", now or planned, prefilled
 with the cell's matchers (e.g. `node-pool=gpu`).
 
 *Acceptance:* Given a cell team=platform-k8s × env=dev, when the user chooses "Silence…", then the
@@ -1539,7 +1538,7 @@ widths match the delivery records per route and receiver to within 1 %.
 
 The routing editor MUST include a "test a label set" simulator that shows which routes match, which
 receivers would be hit, and why (the matcher that matched or failed at each node), including the
-effect of active silences, mute timings and maintenance windows.
+effect of active silences and quiet hours.
 
 *Acceptance:* Given label set `{team=payments, severity=SEV2}`, when entered in the simulator, then
 the matching path is highlighted, the receivers listed, and each non-matching sibling route shows the
@@ -1576,13 +1575,15 @@ customers without a paging product. Customers with one MUST be able to delegate 
 *Acceptance:* Given a chain A → (5 min) → B, when an incident is not acked within 5 min, then B is
 notified at 5 min; when A acks at 4 min, B is never notified.
 
-#### ALR-076 — Mute timings
+#### ALR-076 — Quiet hours of a route
 **MUST** · M-UI4 · SRE, Admin
 
-Routes MUST support mute timings: recurring quiet periods (e.g. no SEV4 email at weekends).
+A route MUST support quiet hours: weekly times, in a zone, during which its receiver is told nothing (e.g. no SEV4 email at
+weekends). They stay until the route is changed, so at least one hour of every week MUST be left open.
 
-*Acceptance:* Given mute timing "weekends" on the SEV4 email route, when a SEV4 alert fires on a
-Saturday, then no email is sent and the alert's notification status shows "muted (weekends)".
+*Acceptance:* Given quiet hours "weekends" on the SEV4 email route, when a SEV4 alert fires on a
+Saturday, then no email is sent, the alert's notification status shows "Not sent: quiet hours (weekends)", and an alert
+that still fires on Monday is sent then.
 
 ### 8.2 Silences
 
@@ -1590,36 +1591,39 @@ Saturday, then no email is sent and the alert's notification status shows "muted
 **MUST** · M-UI4 · SRE, NOC, Platform
 
 Silences MUST be creatable from an alert, a selection, or a cell in the Segments or Infra view (e.g.
-everything on `node-pool=gpu`). Creating one MUST show a preview of matching alerts and require a
-reason. Silences MUST show expiry nudges and have an audit trail.
+everything on `node-pool=gpu`), by anybody with the Responder role or higher. Creating one MUST show a preview of matching
+alerts and require a reason and an end; a broad one, "everything" included, MUST have its count confirmed. Whoever made it MUST get a notice
+in the app before it ends, and silences MUST have an audit trail.
+
+A silence MUST NOT lose an alert ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md)): the end of an alert that was told still goes out, and one
+that still fires when the silence ends is told then.
 
 *Acceptance:* Given an Infra group `node-pool=gpu` with 4 firing alerts, when the user chooses
 "Silence…" from the group, then the preview lists the 4 alerts, Save is disabled until a reason is
-entered, the silence appears in the audit log, and 15 min before expiry the creator gets an expiry
-nudge.
+entered, the silence appears in the audit log, and 15 min before it ends the creator gets a notice in the app.
 
-### 8.3 Maintenance windows
+### 8.3 Planned work
 
-#### ALR-078 — Maintenance windows
+#### ALR-078 — Planned and repeating silences
 **MUST** · M-UI4 · NOC, Platform
 
-Maintenance windows MUST be managed in a calendar view, one-off or recurring (RRULE), scoped to
-entities or segments. Matching alerts MUST be In maintenance (🛠). Windows MUST appear as 🛠 time
-regions on every chart and as hatched cells on the Map and Segments views, so "that's expected" is
-visible to the NOC.
+Planned work MUST be a silence that starts later or repeats: every *n* days, on weekdays of every *n*-th week, or on a day of the month,
+at local times of a named zone. There is no separate maintenance object, state or calendar (owner, 30 December 2026). The
+occurrence in progress MUST be endable alone, and MUST then stay ended whatever is changed later. Nothing MUST be silenced for more than 30 days without a
+break. The list MUST show what is planned.
 
-*Acceptance:* Given a weekly RRULE window on cluster prod-eu-1, when it is active, then alerts on that
-cluster show 🛠, prod-eu-1 is hatched on the Map and in Segments, and every chart of its entities
-shows a 🛠 region for the window.
+*Acceptance:* Given a silence of cluster prod-eu-1 every Sunday 01:00–03:30 Europe/London, when the clocks change on such a night,
+then its window is that of the local times; when somebody ends it at 02:00 and then corrects its reason, then alerts of the
+cluster are sent from 02:00 on, and next Sunday's window stays.
 
 #### ALR-079 — Maintenance from a change ticket
 **SHOULD** · M-UI4 · Platform, NOC
 
-A maintenance window SHOULD be creatable from a change or deploy ticket (e.g. a ServiceNow change
-request becomes a window with its scope and times).
+A planned silence SHOULD be creatable from a change or deploy ticket (e.g. a ServiceNow change
+request becomes a silence with its scope and times).
 
 *Acceptance:* Given a ServiceNow change request with CI payments and a 02:00–03:00 slot, when it is
-imported, then a window scoped to the payments entity for 02:00–03:00 is created and linked to the CR.
+imported, then a silence of the payments entity for 02:00–03:00 is created and linked to the CR.
 
 ### 8.4 Alert actions from incidents
 
@@ -1663,7 +1667,7 @@ Dash MUST produce a monthly noise report per team, drawn from estate history (§
 - alerts without runbooks;
 - uncovered tier-1 services;
 - failing contact points;
-- silences repeatedly re-created ("this should be a maintenance window or a rule fix");
+- silences repeatedly re-created ("this should repeat, or be a rule fix");
 - the alerts-per-incident ratio trend.
 
 *Acceptance:* Given a team with one rule that fired 41 times in 30 days with no action, one rule
@@ -1689,7 +1693,7 @@ in Postgres. Dash does not write alert history into PulsusDB.
 
 | Data | Store | Notes |
 |---|---|---|
-| Rules (versioned), contact points, policies, templates, silences, maintenance windows, mute timings | Postgres | Versioned rows + Git sync ([11](11-enterprise.md)) |
+| Rules (versioned), contact points, policies, templates, silences | Postgres | Versioned rows + Git sync ([11](11-enterprise.md)) |
 | Current alert instance state (per rule × label set) | Postgres, with in-memory evaluator state | Survives evaluator restart; one fenced leader evaluates every rule, with hot standbys ([T16](../technical/T16-alert-evaluator.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)) |
 | State transitions (history) | Postgres, time-partitioned | Per-tenant retention, default 13 months; about 1 KB per transition |
 | Notifications & delivery attempts | Postgres, time-partitioned | Same retention as transitions; drives §7.4 |
@@ -1847,9 +1851,9 @@ alerting test suite runs, then every test passes.
 | [ALR-073](#alr-073--route-to-the-owner-of-the-origin-entity) | Route to the owner of the origin entity | MUST | M-UI4 |
 | [ALR-074](#alr-074--grouping-and-timing) | Grouping and timing | MUST | M-UI4 |
 | [ALR-075](#alr-075--escalation-chains) | Escalation chains | MUST | M-UI4 |
-| [ALR-076](#alr-076--mute-timings) | Mute timings | MUST | M-UI4 |
+| [ALR-076](#alr-076--quiet-hours-of-a-route) | Quiet hours of a route | MUST | M-UI4 |
 | [ALR-077](#alr-077--silences-with-preview-reason-and-audit) | Silences with preview, reason and audit | MUST | M-UI4 |
-| [ALR-078](#alr-078--maintenance-windows) | Maintenance windows | MUST | M-UI4 |
+| [ALR-078](#alr-078--planned-and-repeating-silences) | Planned and repeating silences | MUST | M-UI4 |
 | [ALR-079](#alr-079--maintenance-from-a-change-ticket) | Maintenance from a change ticket | SHOULD | M-UI4 |
 | [ALR-080](#alr-080--actions-run-through-the-action-framework) | Actions run through the action framework | MUST | M-UI4 |
 | [ALR-081](#alr-081--approval-policy) | Approval policy | MUST | M-UI4 |
@@ -1894,6 +1898,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc11 | 2026-12-26 | #856: ALR-093 heatmaps and state timelines show marks and lanes under their cells; ALR-092 no line there; ALR-040 refers to both for Explore too |
 | 1.0-rc13 | 2026-12-28 | #888 part A3f: ALR-098, a listed All is bound as every value of the label where the queries allow it, else as listed |
 | 1.0-rc14 | 2026-12-29 | #888 part D5: ALR-098, a text variable is bound to its text of that moment, and the editors show it |
+| 1.0-rc15 | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md), owner decisions: ALR-078 planned work is a silence, without an object, state or calendar of its own; ALR-076 quiet hours on the route; ALR-077 who may, the notice in the app, no lost alert; Table 3.2 without In maintenance |
 | 1.0-rc12 | 2026-12-26 | #879: ALR-101 a personal board is a missing board; rules lie in shared folders only |
 | 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 

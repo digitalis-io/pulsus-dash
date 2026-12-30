@@ -3,7 +3,7 @@
  * text lights up and goes out, Only and Not come on hover and focus without moving anything, the fields are a sheet on a
  * phone, and axe finds nothing in the page's states.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { animationsDone, axeSerious, LOGS_RESULT, open, searchOf } from './helpers.ts';
 
 const q = (page: Page) => searchOf(page)['q'];
@@ -70,6 +70,69 @@ test.describe('e2e:log-page', () => {
     await expect(page.getByRole('textbox', { name: 'LogQL query' })).toHaveText(
       '{service_name="stub"}',
     );
+  });
+
+  test('values that are taken in are ticked, others stay, and every button is in the list', async ({
+    page,
+  }) => {
+    await result(page);
+    const pod = page.locator('[data-field="pod"]');
+    const row = (name: string) => pod.getByRole('row').filter({ hasText: name });
+    await row('stub-1').hover();
+    await row('stub-1').getByRole('button', { name: 'Only pod stub-1' }).click();
+    await expect.poll(() => q(page)).toBe('{service_name="stub", pod="stub-1"}');
+    await expect(pod.getByRole('checkbox')).toHaveCount(3);
+    await pod.getByRole('checkbox', { name: 'pod stub-2' }).click();
+    await expect.poll(() => q(page)).toBe('{service_name="stub", pod=~"stub-1|stub-2"}');
+    // In force, so in sight without the pointer.
+    await page.mouse.move(900, 600);
+    await expect(pod.getByRole('button', { name: /^Only pod/ })).toHaveCount(2);
+    await expect(row('stub-0').getByRole('button', { name: /^Not/ })).toHaveCount(0);
+    const right = async (l: Locator) => {
+      const b = await l.boundingBox();
+      return b === null ? NaN : b.x + b.width;
+    };
+    const only = await right(row('stub-1').getByRole('button', { name: 'Only pod stub-1' }));
+    // Where the bars end.
+    expect(only).toBeLessThanOrEqual((await right(row('stub-1'))) - 8);
+    await page.goBack();
+    await expect.poll(() => q(page)).toBe('{service_name="stub", pod="stub-1"}');
+  });
+
+  test('the signs of a query are shown as typed, and the suggestions wait for a key', async ({
+    page,
+  }) => {
+    await open(page, '/t/demo/query/logql');
+    await page.getByRole('button', { name: /^stub/ }).click();
+    await expect(rows(page)).toHaveCount(30);
+    await expect(box(page)).toBeFocused();
+    const list = page.getByRole('listbox', { name: 'Suggestions' });
+    await expect(list).toBeHidden();
+    await box(page).click();
+    await expect(list).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+    const drawn = (how: 'joined' | 'apart') =>
+      page.evaluate(async (how) => {
+        const c = document.createElement('canvas');
+        [c.width, c.height] = [200, 40];
+        const g = c.getContext('2d');
+        if (g === null) throw new Error('no canvas');
+        const e = document.createElement('i');
+        e.style.fontFamily = 'var(--font-mono)';
+        document.body.append(e);
+        const face = getComputedStyle(e).fontFamily;
+        e.remove();
+        await document.fonts.load(`20px ${face}`);
+        g.font = `20px ${face}`;
+        // Apart, no two signs can join.
+        const at = how === 'joined' ? [['!= =~ >= =>', 0]] : [];
+        if (at.length === 0)
+          Array.from('!= =~ >= =>').forEach((ch, k) => at.push([ch, k * g.measureText('0').width]));
+        for (const [ch, x] of at) g.fillText(String(ch), Number(x), 30);
+        return c.toDataURL();
+      }, how);
+    expect(await drawn('joined')).toBe(await drawn('apart'));
   });
 
   test('Undo in one go stays on the page, and what is typed right after Run is kept', async ({

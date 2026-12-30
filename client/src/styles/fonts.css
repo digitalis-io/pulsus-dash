@@ -16,6 +16,10 @@
   font-style: normal;
   font-display: swap;
   font-weight: 400 800;
+  /* Code shows the signs that are typed: `!=`, not an equals sign with a line through it. Here for all that has this face. */
+  font-feature-settings:
+    'calt' 0,
+    'liga' 0;
   src: url('../assets/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations');
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
