@@ -479,7 +479,7 @@ func TestPromStartRenewal(t *testing.T) {
 	}
 }
 
-// A source calls everything it knows nothing about a gauge: without help and unit that says nothing, and the ending of the
+// itest:prom-start-bare-gauge (T07-036): a source calls everything it knows nothing about a gauge: without help and unit that says nothing, and the ending of the
 // name decides, or the base name's entry. Where they don't tell, it stays a gauge.
 func TestPromStartBareGauge(t *testing.T) {
 	bare := func(n string) string { return `"` + n + `":[{"type":"gauge","help":"","unit":""}]` }

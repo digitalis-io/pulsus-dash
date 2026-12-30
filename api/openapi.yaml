@@ -2982,7 +2982,7 @@ components:
       required: [name, type, help, unit, series, uses]
       properties:
         name: { type: string }
-        type: { type: string, enum: [counter, gauge, histogram, summary, unknown] }   # its own, or that of its family; without either _total is a counter and _bucket a histogram
+        type: { type: string, enum: [counter, gauge, histogram, summary, unknown] }   # its own, or that of its family; without either, or with a gauge that has neither help nor unit, _total is a counter and _bucket a histogram
         help: { type: string }                         # at most 300 bytes; empty: not known
         unit: { type: string }
         series: { type: [integer, 'null'], format: int64 }   # now; null: not known

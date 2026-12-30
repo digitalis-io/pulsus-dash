@@ -1722,6 +1722,9 @@ An answer that PulsusDB calls only a part of what it has (a warning, or cut befo
 They are in three stores of the process (`keptReads`), so that none pushes out another: 16 MiB and 4,096 answers for a tenant binding, whose own oldest goes, and 64 MiB for all, where the oldest
 of the binding with most goes; the same again for the tables; 4 MiB, 2,048 and 16 MiB for the small charts. A larger answer is given but not kept.
 
+**Types** (`listedTypes`): an entry `gauge` with neither help nor unit counts as not said, and `KindOrGuess` goes by the family or the ending of the name; where that says nothing it stays a gauge.
+The small charts go by the same. The planner of queries, which boards use, takes every entry as it is.
+
 **The start** is two answers. The metrics are the names of the last hour (10,000 at most), the metadata and the series per metric; the labels
 are their names and a sample: the series of 150 metrics of at most 20 series each, evenly over the names, in one read. `uses` counts the PromQL queries of panels and variables of the organisation's live **shared** boards that name a metric, or a label in a matcher, `by` or `on`
 (`prom.Uses`, over at most 5,000 different texts of at most 8 KiB). The statement (`SharedBoardPromQueries`) knows no viewer: a Personal board doesn't count for its owner either.

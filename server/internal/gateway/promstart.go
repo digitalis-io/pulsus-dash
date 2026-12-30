@@ -190,8 +190,8 @@ func (q *promAsk) startMetrics(ctx context.Context) (any, bool, error) {
 	out := api.PromStartMetrics{Metrics: make([]api.PromStartMetric, len(names.texts)), Missing: []api.PromStartMetricsMissing{},
 		AsOf: at.UnixMilli(), Completeness: partly(names.cut || of.partial, of.said.said...)}
 	for i, n := range names.texts {
-		m := api.PromStartMetric{Name: n, Type: api.PromStartMetricType(promplan.KindOrGuess(n, types))}
-		if x, ok := about[promplan.FamilyOf(n, types)]; ok {
+		m := api.PromStartMetric{Name: n, Type: api.PromStartMetricType(types.of(n))}
+		if x, ok := about[promplan.FamilyOf(n, types.said)]; ok {
 			m.Help, m.Unit = x.Help, x.Unit
 		}
 		if c, ok := counts[n]; ok {
@@ -295,12 +295,28 @@ func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetad
 	return x.of, x.apart, nil
 }
 
-func typesOf(about map[string]pulsusdb.MetricMetadata) promplan.MetricTypes {
-	types := make(promplan.MetricTypes, len(about))
+// listedTypes are the types of the page's lists. Sources call what they know nothing about a gauge, so an entry of that
+// type without help and unit says nothing yet: the name decides first, by its family or its ending, and only a name that
+// tells nothing either is the gauge of its entry. The planner of queries takes every entry as it is.
+type listedTypes struct{ all, said promplan.MetricTypes }
+
+func typesOf(about map[string]pulsusdb.MetricMetadata) listedTypes {
+	types := listedTypes{make(promplan.MetricTypes, len(about)), make(promplan.MetricTypes, len(about))}
 	for n, m := range about {
-		types[n] = promplan.MetricKind(m.Type)
+		k := promplan.MetricKind(m.Type)
+		types.all[n] = k
+		if k != promplan.MetricGauge || m.Help != "" || m.Unit != "" {
+			types.said[n] = k
+		}
 	}
 	return types
+}
+
+func (t listedTypes) of(name string) promplan.MetricKind {
+	if k := promplan.KindOrGuess(name, t.said); k != promplan.MetricUnknown {
+		return k
+	}
+	return promplan.KindOf(name, t.all)
 }
 
 func (q *promAsk) seriesCounts(ctx context.Context) (map[string]int64, apart, error) {

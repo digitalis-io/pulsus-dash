@@ -60,11 +60,11 @@ type drawn struct {
 }
 
 // drawnOf is what a metric's small chart shows: the rate of a counter, how often a histogram was written to, else the average.
-func drawnOf(name string, types promplan.MetricTypes, m *promplan.Matchers, window string) (of string, expr string) {
+func drawnOf(name string, types listedTypes, m *promplan.Matchers, window string) (of string, expr string) {
 	selector := func(n string) string {
 		return m.Selector(nameLabel, promplan.Matcher{Label: nameLabel, Op: "=", Value: n})
 	}
-	switch promplan.KindOrGuess(name, types) {
+	switch types.of(name) {
 	case promplan.MetricHistogram:
 		name = strings.TrimSuffix(name, "_bucket") + "_count"
 		fallthrough
