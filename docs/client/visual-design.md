@@ -57,7 +57,7 @@ token-lint](README.md#tokens-and-token-lint)).
 | `text-on-accent` | `#F5F8FF` | `#FFFFFF` | text and icons on `accent-fill` (never on `accent`) |
 | `backdrop` | `#05060899` | `#1B1E2540` | the modal overlay (no blur) |
 | `material-bar` | `#15171CE6` | `#FFFFFFD9` | unused since the header bar took the sidebar's material |
-| `material-menu` | `#1E2127EB` | `#FAFBFCE6` | popovers, menus, listboxes, tooltips, the Inspector |
+| `material-menu` | `#1E2127EB` | `#FAFBFCE6` | popovers, menus, listboxes, the Inspector |
 | `surface-float` | `#15171CF0` | `#FFFFFFF0` | the geomap overlay only |
 | `failing-glow` | `#E0457B26` | `#B8285C1A` | a failing board panel's glow only (a state colour, used only by `elevation.state`) |
 
@@ -101,7 +101,8 @@ naming the key. In Rust, `font::tracking::LG` is an `f32`, `elevation::E_1` and
 | Cards, board panels, the boards list table | `elevation-card`: one edge, its hairline ring (no border of their own), with a 1 px inner top highlight (`card-highlight`) and bottom shade (`card-shade`); the surface is `material-card` (a `card-sheen` top sheen fading within 36 px) over `surface-1`. Reduced transparency: plain `surface-1`; forced colours: a 1 px `CanvasText` border, plain `surface-1` | `material-card` | `md` |
 | A failing stat panel | `elevation-state` (failing ring and glow) | — | `md` |
 | A dragged board panel | `elevation-3` | — | `md` |
-| Popovers, menus, listboxes, tooltips | `elevation-2` | `material-menu` (popovers under a `surface-sheen`) | `md` (tooltips `default`) |
+| Popovers, menus, listboxes | `elevation-2` | `material-menu` (popovers under a `surface-sheen`) | `md` |
+| Tooltips, a chart's too | `elevation-2` | —: `surface-2` with a hairline | `default` |
 | The Inspector | `elevation-3` | `material-menu` under a `surface-sheen` | `md` |
 | Modal dialogs | `elevation-3` | — (`surface-1` under a `surface-sheen` and the `accent-wash` header; the overlay is `backdrop`, unblurred) | `lg` |
 | The header bar | — (a 1 px `sidebar-edge` below, no blur) | none: opaque `sidebar-top`, continuous with the sidebar | — |
@@ -114,7 +115,7 @@ implement `prefers-reduced-transparency` (Safari, Firefox) still show the materi
 `@media (prefers-reduced-transparency: reduce), (forced-colors: active)` rule sets it back to opaque
 `surface-1` with both filters `none`. The prefixed declaration comes first: the minifier keeps the
 last of the pair and adds the other where its targets need it. `unit:material-fallback`
-(`scripts/material-fallback.test.ts`) checks the popover, tooltip and Inspector modules for
+(`scripts/material-fallback.test.ts`) checks the popover and Inspector modules for
 this shape; `e2e:kit-materials` requires the popover material in Chromium, Firefox and WebKit, the
 opaque surface under an emulated `reduce` (Chromium) and under forced colours, and the header bar
 opaque `sidebar-top` with no blur.
