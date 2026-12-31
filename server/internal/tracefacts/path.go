@@ -19,10 +19,10 @@ const (
 func (t *Tree) Waited(i int32) Waited {
 	c := t.Step(i)
 	if t.Parent[i] < 0 {
-		if i == 0 || t.MadeUp {
-			return Yes
+		if t.lost(i) {
+			return Unsure
 		}
-		return Unsure // its parent wasn't received, or a ring was cut: who called it isn't known
+		return Yes // the first step, or a beginning of its own
 	}
 	p := t.Step(t.Parent[i])
 	from, to := t.Times(i)
@@ -48,6 +48,12 @@ func (t *Tree) Waited(i int32) Waited {
 		return Yes
 	}
 	return Unsure
+}
+
+// lost: the parent of the step at place i wasn't received, or a ring was cut there, so who called it isn't known. The first
+// step isn't lost, whatever came before it.
+func (t *Tree) lost(i int32) bool {
+	return t.Step(i).Flags&(Orphan|Ring) != 0 && (i > 0 || t.MadeUp)
 }
 
 // grain is how exact two times are: some sources cut the beginnings to whole ms or µs and keep durations exact.
@@ -90,7 +96,7 @@ func (t *Tree) path(by func(step int32) int32) []Stretch {
 type level struct {
 	step        int32
 	kids        int32 // where its children that were waited for begin; the next to look at is the last one there is
-	doubts      int32 // likewise the times that unsure children cover
+	doubts      int32 // likewise the times that unsure children cover, but for lost ones
 	from, until int64 // it holds nothing before from; all after until is given away
 }
 
@@ -120,7 +126,16 @@ type interval struct{ from, to int64 }
 func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 	var levels stack
 	var kids []int32
-	var doubts []interval // none touching another
+	var doubts []interval // none of a level touching another
+	// Any step may have called a lost one, so those are in doubt in every stretch that they lie over.
+	var lost []interval
+	for i := range t.Order {
+		if i := int32(i); t.lost(i) { //nolint:gosec // at most n steps
+			a, b := t.Times(i)
+			lost = append(lost, interval{a, b})
+		}
+	}
+	lost = joined(lost)
 	enter := func(step int32, from, until int64) {
 		l := level{step: step, kids: int32(len(kids)), doubts: int32(len(doubts)), from: from, until: until} //nolint:gosec // at most as many as steps
 		t.below(step, func(k int32) {
@@ -128,8 +143,10 @@ func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 			case Yes:
 				kids = append(kids, k)
 			case Unsure:
-				a, b := t.Times(k)
-				doubts = append(doubts, interval{a, b})
+				if !t.lost(k) {
+					a, b := t.Times(k)
+					doubts = append(doubts, interval{a, b})
+				}
 			}
 		})
 		// The one that ended last is the last one; of those that ended together the one that began last.
@@ -145,15 +162,9 @@ func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 		if from >= l.until {
 			return
 		}
-		unsure := int64(0)
-		for len(doubts) > int(l.doubts) {
-			d := doubts[len(doubts)-1]
-			unsure += max(0, min(d.to, l.until)-max(d.from, from))
-			if d.from < from {
-				break // the rest of it may lie under an earlier stretch
-			}
-			doubts = doubts[:len(doubts)-1]
-		}
+		mine := doubts[l.doubts:]
+		unsure := covered(from, l.until, mine, lost)
+		doubts, lost = doubts[:int(l.doubts)+len(before(mine, from))], before(lost, from)
 		hold(l.step, from, l.until, unsure)
 	}
 	if t.MadeUp {
@@ -182,6 +193,37 @@ func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 		kids, doubts = kids[:l.kids], doubts[:l.doubts]
 		levels.n--
 	}
+}
+
+// covered is how much of the time from from to until the intervals of a and b cover together. Of each the latest come last, and
+// none touches another.
+func covered(from, until int64, a, b []interval) (sum int64) {
+	for at := until; at > from; {
+		last := &a
+		if len(a) == 0 || len(b) > 0 && b[len(b)-1].to > a[len(a)-1].to {
+			last = &b
+		}
+		n := len(*last) - 1
+		if n < 0 || (*last)[n].to <= from {
+			break
+		}
+		d := (*last)[n]
+		*last = (*last)[:n]
+		if lo := max(d.from, from); lo < at {
+			sum += max(0, min(d.to, at)-lo)
+			at = lo
+		}
+	}
+	return sum
+}
+
+// before is of without those that begin at from or later: they can't lie under an earlier stretch.
+func before(of []interval, from int64) []interval {
+	n := len(of)
+	for n > 0 && of[n-1].from >= from {
+		n--
+	}
+	return of[:n]
 }
 
 // joined makes one of the intervals that overlap, in place; the earliest comes first.
