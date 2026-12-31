@@ -69,6 +69,14 @@ fn fill_wgsl_translates_to_glsl_es_300() {
     translates_to_glsl_es_300("src/fill/fill.wgsl");
 }
 
+/// The boxes, their ribbons and floors are drawn on T2 too (ADR-0100).
+#[test]
+fn boxes_wgsl_translates_to_glsl_es_300() {
+    let src = dash_marks::boxes::BOXES_WGSL;
+    entries_translate_to_glsl_es_300("boxes.wgsl", src, "vs_box", "fs_box");
+    entries_translate_to_glsl_es_300("boxes.wgsl", src, "vs_ribbon", "fs_ribbon");
+}
+
 fn translates_to_glsl_es_300(rel: &str) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel);
     let src = std::fs::read_to_string(path).unwrap_or_default();
@@ -76,6 +84,10 @@ fn translates_to_glsl_es_300(rel: &str) {
 }
 
 fn translates_src_to_glsl_es_300(rel: &str, src: &str) {
+    entries_translate_to_glsl_es_300(rel, src, "vs", "fs");
+}
+
+fn entries_translate_to_glsl_es_300(rel: &str, src: &str, vs: &str, fs: &str) {
     use naga::back::glsl;
     let src = src.to_owned();
     assert!(!src.is_empty(), "{rel} missing");
@@ -92,8 +104,8 @@ fn translates_src_to_glsl_es_300(rel: &str, src: &str) {
         ..glsl::Options::default()
     };
     for (stage, entry) in [
-        (naga::ShaderStage::Vertex, "vs"),
-        (naga::ShaderStage::Fragment, "fs"),
+        (naga::ShaderStage::Vertex, vs),
+        (naga::ShaderStage::Fragment, fs),
     ] {
         let pipeline = glsl::PipelineOptions {
             shader_stage: stage,

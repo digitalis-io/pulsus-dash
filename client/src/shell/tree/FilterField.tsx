@@ -1,5 +1,12 @@
-/** The filter's field (#877): over the Boards row in the menu, and in Move to…. Its count is announced. */
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+/** The filter's field (#877): over the Boards row in the menu, in Move to… and on the Boards page. Its count is announced. */
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type Ref,
+} from 'react';
 import { usePoliteAnnouncer } from '../../kit/announce';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
@@ -11,7 +18,9 @@ export function FilterField({
   text,
   count,
   over = false,
+  hint = label,
   takesFocus,
+  ref,
   onText,
   onClear,
   onDown,
@@ -26,6 +35,9 @@ export function FilterField({
   over?: boolean;
   /** Asked as it opens: whether it takes the focus; absent: only `over`. */
   takesFocus?: () => boolean;
+  /** What the empty field says. */
+  hint?: string;
+  ref?: Ref<HTMLInputElement>;
   onText: (text: string) => void;
   /** By Escape or its button. */
   onClear: () => void;
@@ -41,6 +53,7 @@ export function FilterField({
     announce(now);
   }, [announce, now]);
   const input = useRef<HTMLInputElement>(null);
+  useImperativeHandle(ref, () => input.current as HTMLInputElement);
   const isWanted = useRef(() => over || takesFocus?.() === true);
   useLayoutEffect(() => {
     if (isWanted.current()) input.current?.focus();
@@ -70,7 +83,7 @@ export function FilterField({
         type="text"
         role="searchbox"
         aria-label={label}
-        placeholder={label}
+        placeholder={hint}
         autoComplete="off"
         spellCheck={false}
         className={cx(styles['input'])}
@@ -90,7 +103,11 @@ export function FilterField({
           type="button"
           className={cx(styles['clear'])}
           aria-label={tt('filter.clear')}
-          onClick={onClear}
+          onClick={() => {
+            onClear();
+            // The button goes; a field that stays has the focus.
+            input.current?.focus();
+          }}
         >
           <Icon name="x" />
         </button>

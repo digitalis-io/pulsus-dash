@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../app/providers';
-import type { Board, Folder } from '../../api/types';
+import { isApiError, PERSONAL_FOLDER, ROOT_FOLDER, type Board, type Folder } from '../../api/types';
 import {
   invalidateBoardFolders,
   invalidateBoardLists,
@@ -18,12 +18,16 @@ import { cx } from '../../kit/cx';
 import { ModalDialog, type ModalDialogProps } from '../../kit/Dialog';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
+import { useAnyUnsaved } from '../../state/unsaved';
+import { fieldMessage } from '../../boards/fieldMessages';
+import { checkBoardSpec, MAX_TITLE } from '../../boards/spec';
 import { BoardDialogs } from '../../pages/boards/BoardDialogs';
 import { contextSearchString } from '../../state/contextSearch';
 import { useIsLeaving } from '../../state/useLeaving';
 import { useTimeContext } from '../../state/useTimeContext';
 import { NotPrivate } from '../NotPrivate';
-import { NEW_BOARD_STATE } from '../SidebarBoards';
+import { BOARD_LINK_STATE, NEW_BOARD_STATE } from '../SidebarBoards';
+import { useShellRoute } from '../useShellRoute';
 import type { TreeAsk } from './asks';
 import { FolderPicker } from './FolderPicker';
 import {
@@ -36,6 +40,7 @@ import {
   parentAt,
   pathText,
   stands,
+  type BoardNode,
   type Chosen,
   type FolderNode,
   type ParentNode,
@@ -143,7 +148,7 @@ function Failure({ text }: { text: string }) {
 
 /** A folder or board goes to Personal, which isn't private yet. */
 const warns = (p: Pick<TreeDialogsProps, 'model'>, to: ParentNode | null): boolean =>
-  to !== null && areaOf(to).personal && !p.model.private;
+  to !== null && areaOf(to).personal && p.model.open;
 
 function FolderNameDialog({
   ask,
@@ -458,6 +463,109 @@ function MoveDialog({
   );
 }
 
+/** "Lag (copy)", within what a name may have. */
+function copyName(title: string): string {
+  const room = MAX_TITLE - tt('copy.name', { title: '' }).length;
+  return tt('copy.name', { title: Array.from(title).slice(0, room).join('') });
+}
+
+/** A copy of the saved board, with a link of its own: no alert rule and no star goes with it. */
+function CopyBoardDialog({
+  node,
+  p,
+  onCopied,
+}: {
+  node: BoardNode;
+  p: TreeDialogsProps;
+  onCopied: (board: Board) => void;
+}) {
+  const { model } = p;
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const { uid: onPage } = useShellRoute();
+  const unsaved = useAnyUnsaved() && onPage === node.uid;
+  const [name, setName] = useState(() => copyName(node.title));
+  const [folder, setFolder] = useState(() =>
+    chosen(parentAt(model, node.parent.uid) ?? areaOf(node)),
+  );
+  const [error, setError] = useState({ at: '', text: '' });
+  const toArea = (text: string): void => {
+    setFolder(chosen(parentAt(model, folder.area) ?? areaOf(node)));
+    setError({ at: '/folder', text });
+  };
+  if (!stands(model, folder)) {
+    const area = parentAt(model, folder.area)?.title ?? '';
+    toArea(tt('folder.left', { title: folder.title, area }));
+  }
+  const copied = useRef<Board | null>(null);
+  const send = async (): Promise<void> => {
+    setError({ at: '', text: '' });
+    try {
+      const head = await api.getBoard(p.tenant, node.uid);
+      const spec = { ...head.spec, title: name };
+      const wrong = checkBoardSpec(spec)[0];
+      if (wrong !== undefined) {
+        setError({
+          at: wrong.pointer === '/title' ? '/title' : '',
+          text: fieldMessage(wrong.messageKey),
+        });
+        throw new Error('not sent');
+      }
+      copied.current = await api.createBoard(p.tenant, spec, folder.uid);
+      void invalidateBoardLists(queryClient);
+    } catch (e) {
+      const field = isApiError(e, 'invalid') ? e.fields[0] : undefined;
+      if (field?.pointer === '/title')
+        setError({ at: '/title', text: fieldMessage(field.messageKey) });
+      else if (isGone(e)) {
+        toArea(refusal(e).text);
+        void invalidateBoardFolders(queryClient);
+      } else if (isApiError(e)) setError({ at: '', text: refusal(e).text });
+      throw e;
+    }
+  };
+  return (
+    <ChangeDialog
+      title={tt('copy.title', { title: node.title })}
+      icon="copy"
+      primary={tt('copy.go')}
+      send={send}
+      onSent={() => {
+        if (copied.current !== null) onCopied(copied.current);
+      }}
+      onClose={p.onClose}
+    >
+      <TextField
+        label={tt('name')}
+        value={name}
+        onChange={setName}
+        error={error.at === '/title' ? error.text : null}
+        autoFocus
+        autoComplete="off"
+      />
+      <Select
+        label={tt('folder')}
+        value={folder.uid}
+        options={folderOptions(model.areas)}
+        onChange={(uid) => {
+          const to = parentAt(model, uid);
+          if (to !== undefined) setFolder(chosen(to));
+          setError({ at: '', text: '' });
+        }}
+        error={error.at === '/folder' ? error.text : null}
+      />
+      {folder.area === PERSONAL_FOLDER && model.open && <NotPrivate />}
+      {folder.area === ROOT_FOLDER && !model.open && areaOf(node).personal && (
+        <p role="status" className={cx(styles['body'])}>
+          {tt('copy.shares')}
+        </p>
+      )}
+      {unsaved && <p className={cx(styles['body'])}>{tt('copy.saved')}</p>}
+      <Failure text={error.at === '' ? error.text : ''} />
+    </ChangeDialog>
+  );
+}
+
 export function TreeDialogs(p: TreeDialogsProps) {
   const { ask, tenant, onClose } = p;
   const queryClient = useQueryClient();
@@ -478,6 +586,19 @@ export function TreeDialogs(p: TreeDialogsProps) {
       return <DeleteFolderDialog node={ask.node} p={p} />;
     case 'move':
       return <MoveDialog ask={ask} p={p} />;
+    case 'copyBoard':
+      return (
+        <CopyBoardDialog
+          node={ask.node}
+          p={p}
+          onCopied={(board) => {
+            queryClient.setQueryData(['board', tenant, board.uid], board);
+            p.onDone(tt('did.copy', { title: board.title }));
+            onClose();
+            go(`board/${board.uid}`, BOARD_LINK_STATE);
+          }}
+        />
+      );
     case 'newBoard':
       return (
         <BoardDialogs
@@ -495,7 +616,11 @@ export function TreeDialogs(p: TreeDialogsProps) {
     case 'import':
       return (
         <BoardDialogs
-          open={{ kind: 'import', folder: chosen(ask.parent) }}
+          open={{
+            kind: 'import',
+            folder: chosen(ask.parent),
+            ...(ask.files === undefined ? {} : { files: ask.files }),
+          }}
           tenant={tenant}
           onClose={onClose}
         />

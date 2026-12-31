@@ -40,6 +40,8 @@ import init, {
   engine_text_face,
   engine_text_face_failed,
   engine_text_wants,
+  boxes_set_spec,
+  boxes_set_data,
   pool_start,
 } from 'virtual:dash-engine';
 import { runRender, type ProbeExports } from './renderCore';
@@ -73,6 +75,8 @@ runRender({
   engine_text_face,
   engine_text_face_failed,
   engine_text_wants,
+  boxes_set_spec,
+  boxes_set_data,
   pool_start,
   engine_decode_begin,
   engine_decode_chunk,

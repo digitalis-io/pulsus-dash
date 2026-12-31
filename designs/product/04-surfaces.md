@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.30-rc · 2026-12-31 |
+| **Version** | 1.31-rc · 2026-12-31 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -477,7 +477,11 @@ line has the same rules.
 
 The board library room MUST provide folders, tags, search, starred, recently viewed and owners, and
 MUST rank boards opened in investigations higher ("used during incidents"). Deleting a folder MUST move its
-boards and folders to its parent, never delete them.
+boards and folders to its parent, never delete them. The room MUST show the areas Shared and Personal
+([02](02-information-architecture.md) IA-029) one folder at a time, with the way to it, and one search over both by
+any part of a name or a whole tag, whose results say where each board is. It MUST NOT say that nothing
+is found while it can't know, nor make anything in Shared for a folder that it doesn't know. It MUST be possible to find and open a
+board by typing, an arrow key and Enter alone, and to make a copy of a board in any folder.
 
 *Acceptance:* Given two boards matching a search, when one was opened in three investigations, then
 it ranks first and shows the "used during incidents" signal.
@@ -1379,4 +1383,5 @@ release and in the team channel.
 | 1.27-rc | 2026-12-31 | SRF-030: several queries, an earlier time and a limit on the PromQL page |
 | 1.28-rc | 2026-12-31 | New SRF-083: saved queries |
 | 1.29-rc | 2026-12-31 | Traces: SRF-040, 041, 042, 044, 045 rewritten after the approved pictures, SRF-043 withdrawn, new SRF-084 to SRF-088 |
-| 1.30-rc | 2026-12-31 | SRF-086: one tenant doesn't hold up the others |
+| 1.30-rc | 2026-12-31 | #877 part 3: SRF-026 the room by folder and area, the search over both, and copies |
+| 1.31-rc | 2026-12-31 | SRF-086: one tenant doesn't hold up the others |

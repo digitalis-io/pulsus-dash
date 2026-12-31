@@ -3,6 +3,7 @@
 
 pub mod area;
 pub mod axes;
+pub mod boxes;
 mod build;
 pub mod camera;
 pub mod colour;

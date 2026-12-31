@@ -178,6 +178,7 @@ export function defaultChartEngine(): ChartEngine {
         canvas.parentElement?.setAttribute('data-engine-reason', reason);
         return canvas2d.createFrame(canvas, init);
       },
+      boxes: () => Promise.resolve(reason),
     };
   }
   return engine;

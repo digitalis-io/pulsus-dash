@@ -30,12 +30,26 @@ export interface TreeMenuProps {
   readonly mayWrite: boolean;
   readonly onAsk: (ask: TreeAsk) => void;
   readonly onNote: (text: string) => void;
+  /** Shows a folder or an area on the Boards page, where it isn't shown there already. */
+  readonly onShow?: (uid: string) => void;
+  /** The folders are known, so there is somewhere to move to. */
+  readonly mayMove?: boolean;
   readonly onClose: () => void;
 }
 
 const icon = (name: IconName): ReactNode => <Icon name={name} className={cx(styles['menuIcon'])} />;
 
-export function TreeMenu({ menu, tenant, href, mayWrite, onAsk, onNote, onClose }: TreeMenuProps) {
+export function TreeMenu({
+  menu,
+  tenant,
+  href,
+  mayWrite,
+  onAsk,
+  onNote,
+  onShow,
+  mayMove = true,
+  onClose,
+}: TreeMenuProps) {
   const { node, li, more, at } = menu;
   const api = useApi();
   const prefs = useBoardPrefs();
@@ -93,26 +107,28 @@ export function TreeMenu({ menu, tenant, href, mayWrite, onAsk, onNote, onClose 
       >
         <Menu aria-label={label} autoFocus="first" onClose={onClose}>
           {node.kind !== 'board' ? (
-            <MenuSection aria-label={tt('add')}>
-              <MenuItem
-                icon={icon('layout-dashboard')}
-                onAction={ask({ kind: 'newBoard', parent: node })}
-              >
-                {tt('newBoardHere')}
-              </MenuItem>
-              <MenuItem
-                icon={<FolderGlyph empty={full} />}
-                isDisabled={full}
-                textValue={tt('newFolderHere')}
-                onAction={ask({ kind: 'newFolder', parent: node })}
-              >
-                {tt('newFolderHere')}
-                {full && <span className={cx(styles['reason'])}>{tt('tooDeep')}</span>}
-              </MenuItem>
-              <MenuItem icon={icon('import')} onAction={ask({ kind: 'import', parent: node })}>
-                {tt('importHere')}
-              </MenuItem>
-            </MenuSection>
+            mayWrite && (
+              <MenuSection aria-label={tt('add')}>
+                <MenuItem
+                  icon={icon('layout-dashboard')}
+                  onAction={ask({ kind: 'newBoard', parent: node })}
+                >
+                  {tt('newBoardHere')}
+                </MenuItem>
+                <MenuItem
+                  icon={<FolderGlyph empty={full} />}
+                  isDisabled={full}
+                  textValue={tt('newFolderHere')}
+                  onAction={ask({ kind: 'newFolder', parent: node })}
+                >
+                  {tt('newFolderHere')}
+                  {full && <span className={cx(styles['reason'])}>{tt('tooDeep')}</span>}
+                </MenuItem>
+                <MenuItem icon={icon('import')} onAction={ask({ kind: 'import', parent: node })}>
+                  {tt('importHere')}
+                </MenuItem>
+              </MenuSection>
+            )
           ) : (
             <MenuSection aria-label={node.title}>
               <MenuItem
@@ -135,6 +151,18 @@ export function TreeMenu({ menu, tenant, href, mayWrite, onAsk, onNote, onClose 
               </MenuItem>
             </MenuSection>
           )}
+          {node.kind !== 'board' && onShow !== undefined && (
+            <MenuSection aria-label={node.title}>
+              <MenuItem
+                icon={icon('list')}
+                onAction={() => {
+                  onShow(node.uid);
+                }}
+              >
+                {tt('page.show')}
+              </MenuItem>
+            </MenuSection>
+          )}
           {mayWrite && node.kind !== 'area' && (
             <>
               <MenuSection aria-label={label}>
@@ -148,9 +176,16 @@ export function TreeMenu({ menu, tenant, href, mayWrite, onAsk, onNote, onClose 
                 >
                   {tt('rename')}
                 </MenuItem>
-                <MenuItem icon={icon('move')} onAction={ask({ kind: 'move', node })}>
-                  {tt('move')}
-                </MenuItem>
+                {mayMove && (
+                  <MenuItem icon={icon('move')} onAction={ask({ kind: 'move', node })}>
+                    {tt('move')}
+                  </MenuItem>
+                )}
+                {node.kind === 'board' && (
+                  <MenuItem icon={icon('copy')} onAction={ask({ kind: 'copyBoard', node })}>
+                    {tt('copy')}
+                  </MenuItem>
+                )}
               </MenuSection>
               <MenuSection aria-label={tt('delete')}>
                 <MenuItem

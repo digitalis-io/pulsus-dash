@@ -88,6 +88,23 @@ pub fn select(id: u32, item: Option<&HoverItem>) -> String {
     json!({"t": "select", "id": id, "item": item}).to_string()
 }
 
+/// `{"t":"box","id":…,"box":…|null,"click":…}` (ADR-0100): the box now under the pointer, or the one
+/// that was pressed.
+pub fn boxed(id: u32, box_id: Option<u32>, click: bool) -> String {
+    json!({"t": "box", "id": id, "box": box_id, "click": click}).to_string()
+}
+
+/// `{"t":"places","id":…,"at":[[x,y,0|1],…]}` (ADR-0100): where a scene's names go, CSS px to a
+/// tenth, and whether each is in sight.
+pub fn places(id: u32, at: &[(glam::DVec2, bool)]) -> String {
+    let tenth = |v: f64| (v * 10.0).round() / 10.0;
+    let at: Vec<Value> = at
+        .iter()
+        .map(|(p, seen)| json!([tenth(p.x), tenth(p.y), u8::from(*seen)]))
+        .collect();
+    json!({"t": "places", "id": id, "at": at}).to_string()
+}
+
 /// `{"t":"created","id":…}`: `frame_create` took the id.
 pub fn created(id: u32) -> String {
     json!({"t": "created", "id": id}).to_string()

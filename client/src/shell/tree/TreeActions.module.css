@@ -1,0 +1,11 @@
+/* What was done, on a page: a small note at the foot of the window, clear of the menu. */
+.over.over {
+  position: fixed;
+  right: auto;
+  bottom: var(--space-6);
+  left: 50%;
+  z-index: 5;
+  max-width: calc(100vw - var(--space-8));
+  padding: var(--space-2) var(--space-3);
+  transform: translateX(-50%);
+}

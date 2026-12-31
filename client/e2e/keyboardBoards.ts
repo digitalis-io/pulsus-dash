@@ -1,5 +1,5 @@
 /**
- * Keyboard loops L23–L31, L34 and L35 (plan #61 Part B, Appendix B-A §A.5; Part C, Appendix C-A §A.3;
+ * Keyboard loops L23–L31 and L34, L35 and L37 (plan #61 Part B, Appendix B-A §A.5; Part C, Appendix C-A §A.3;
  * plan #67 §5.3): the board list and its dialogs, the board log panels, the board in View and Edit mode, the panel tools, Share, the layout buttons, the panel editor dialog
  * and its selects, the guard and the conflict dialog. Each loop asserts its behaviours, then drains its
  * states. The keyboard parts (keyboard.spec.ts, #130) call them; coverage is checked over all parts.
@@ -27,7 +27,7 @@ export function boardSteps(s: Script) {
     await s.on('link "Boards"');
     await expect.poll(() => s.path()).toBe('/t/demo/boards');
   };
-  const table = page.getByRole('table', { name: 'All boards' });
+  const table = page.getByRole('table', { name: 'Boards in Shared' });
   const rowTitles = async (): Promise<string[]> =>
     (await table.getByRole('rowgroup').last().getByRole('row').all()).length === 0
       ? []
@@ -153,13 +153,14 @@ export function boardSteps(s: Script) {
           if (s.path() !== '/t/demo/boards') await backToList();
         };
         for (const title of await rowTitles()) {
+          await s.menuItem(`button "Actions for ${title}"`, 'Open in new tab');
           // The Delete item of the menu under the title it has before the rename.
-          await s.menuItem(`button "Actions for ${title}"`, 1);
+          await s.menuItem(`button "Actions for ${title}"`, 'Delete…');
           await expect(del).toBeVisible();
           await s.on('button "Cancel"');
           await expect(del).toBeHidden();
           before = await s.linkKeys();
-          await s.menuItem(`button "Actions for ${title}"`, 0);
+          await s.menuItem(`button "Actions for ${title}"`, 'Rename');
           await expect(rename).toBeVisible();
           await s.focus('textbox "Name"');
           await press('End');
@@ -168,16 +169,17 @@ export function boardSteps(s: Script) {
           await expect(rename).toBeHidden();
           await expect.poll(rowTitles).toContain(`${title} 2`);
           await s.shellAfter(before, renamedOnBoard);
-          await s.menuItem(`button "Actions for ${title} 2"`, 0);
+          await s.menuItem(`button "Actions for ${title} 2"`, 'Rename');
           await expect(rename).toBeVisible();
           await s.on('button "Cancel"');
-          await s.menuItem(`button "Actions for ${title} 2"`, 1);
+          await s.menuItem(`button "Actions for ${title} 2"`, 'Delete…');
           await expect(del).toBeVisible();
           await s.on('button "Cancel"');
           await expect(del).toBeHidden();
         }
         for (const title of await rowTitles()) {
-          await s.menuItem(`button "Actions for ${title}"`, 1);
+          await s.menuItem(`button "Actions for ${title}"`, 'Open in new tab');
+          await s.menuItem(`button "Actions for ${title}"`, 'Delete…');
           await s.on('button "Delete"');
           await expect.poll(rowTitles).not.toContain(title);
         }
@@ -188,19 +190,50 @@ export function boardSteps(s: Script) {
         await s.on('button "Cancel"');
         await expect(nb).toBeHidden();
 
+        // Move and Make a copy (#877), each from the boards as they were. Starred and Recent mark a personal
+        // board, in links that are new here and on the board's page.
+        const marked = async (): Promise<void> => {
+          for (let guard = 0; guard < 20; guard++) {
+            const key = (await s.linkKeys()).find((k) => /^link ".+ Personal"(?: #\d+)?$/.test(k));
+            if (key === undefined) break;
+            await s.on(key);
+            await s.ready();
+          }
+          await backToList();
+        };
+        for (const title of ['Service overview', 'Checkout latency', EDGE]) {
+          await s.goto('/t/demo/boards');
+          before = await s.linkKeys();
+          await s.menuItem(`button "Actions for ${title}"`, 'Move to…');
+          await s.on('tree "Move to"', 'End');
+          await s.on('button "Move"');
+          await expect.poll(rowTitles).not.toContain(title);
+          await s.on('button "Undo"');
+          await expect.poll(rowTitles).toContain(title);
+          await s.menuItem(`button "Actions for ${title}"`, 'Move to…');
+          await s.on('tree "Move to"', 'End');
+          await s.on('button "Move"');
+          await expect.poll(rowTitles).not.toContain(title);
+          await s.shellAfter(before, marked);
+          await s.goto('/t/demo/boards');
+          await s.menuItem(`button "Actions for ${title}"`, 'Make a copy…');
+          await s.on('button "Make a copy"');
+          await expect(
+            page.getByRole('heading', { level: 1, name: `${title} (copy)` }),
+          ).toBeVisible();
+          await s.on(`link "${title} (copy)"`);
+        }
+
         await s.drain('list', () => s.goto('/t/demo/boards'));
         await s.drain('New board', async () => {
           await s.goto('/t/demo/boards');
           await s.on('button "New board"');
         });
         for (const title of ['Service overview', 'Checkout latency', EDGE]) {
-          for (const [i, name] of [
-            [0, 'Rename'],
-            [1, 'Delete'],
-          ] as const) {
+          for (const name of ['Rename', 'Move to…', 'Make a copy…', 'Delete…'] as const) {
             await s.drain(`${name} ${title}`, async () => {
               await s.goto('/t/demo/boards');
-              await s.menuItem(`button "Actions for ${title}"`, i);
+              await s.menuItem(`button "Actions for ${title}"`, name);
             });
           }
           await s.drain(`Actions ${title}`, async () => {
@@ -208,6 +241,119 @@ export function boardSteps(s: Script) {
             await s.on(`button "Actions for ${title}"`);
           });
         }
+      });
+    },
+    /**
+     * L37 (#877 part 3): three folders, the innermost with b-1 in it. The rows of folders and their menus, the
+     * way to a folder, the steps in a board's header with "…", and the header's own menu.
+     */
+    async folders(): Promise<void> {
+      await test.step('L37 Folders', async () => {
+        const seed = (value: string | null): Promise<void> =>
+          page.evaluate((v) => {
+            if (v === null) localStorage.removeItem('pulsus-dash.stub.folders');
+            else localStorage.setItem('pulsus-dash.stub.folders', v);
+          }, value);
+        await s.goto('/t/demo/boards');
+        await seed(
+          JSON.stringify({
+            folders: [
+              { uid: 'infra', title: 'Infrastructure', parent: 'root' },
+              { uid: 'kafka', title: 'Kafka', parent: 'infra' },
+              { uid: 'prod', title: 'Production', parent: 'kafka' },
+            ],
+            boards: { 'b-1': 'prod' },
+          }),
+        );
+        const inside = (name: string) => page.getByRole('table', { name: `Boards in ${name}` });
+        await s.goto('/t/demo/boards');
+        await inside('Shared').waitFor();
+        // Down by the rows, up by the path.
+        await s.on('link "Infrastructure"');
+        await expect(inside('Infrastructure')).toBeVisible();
+        await s.on('link "Kafka"');
+        await expect(inside('Kafka')).toBeVisible();
+        await s.on('link "Production"');
+        await expect(inside('Production')).toBeVisible();
+        for (const name of ['Kafka', 'Infrastructure', 'Shared']) {
+          await s.on(`link "${name}"`);
+          await expect(inside(name)).toBeVisible();
+        }
+
+        const url = '/t/demo/board/b-1';
+        const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+        const onBoard = async (): Promise<void> => {
+          await s.goto(url);
+          await page.getByRole('button', { name: 'Move or copy this board' }).waitFor();
+        };
+        for (const name of ['Infrastructure', 'Production']) {
+          await onBoard();
+          await expect(crumbs.getByRole('link')).toHaveText([
+            'Boards',
+            'Infrastructure',
+            'Production',
+          ]);
+          await s.on(`link "${name}"`);
+          await expect(inside(name)).toBeVisible();
+        }
+        await onBoard();
+        await s.on('button "More folders"');
+        await expect(page.getByRole('menuitem')).toHaveText(['Kafka']);
+        await press('Enter');
+        await expect(inside('Kafka')).toBeVisible();
+        // In a narrow window every step is in "…".
+        const size = page.viewportSize();
+        await page.setViewportSize({ width: 800, height: 800 });
+        for (const [name, table] of [
+          ['Boards', 'Shared'],
+          ['Infrastructure', 'Infrastructure'],
+          ['Kafka', 'Kafka'],
+          ['Production', 'Production'],
+        ] as const) {
+          await onBoard();
+          await s.menuItem('button "More folders"', name);
+          await expect(inside(table)).toBeVisible();
+        }
+        if (size !== null) await page.setViewportSize(size);
+
+        // Move from the header, Undo, and the way to Personal.
+        await onBoard();
+        await s.menuItem('button "Move or copy this board"', 'Move to…');
+        await s.on('button "Cancel"');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        const moved = async (): Promise<void> => {
+          await onBoard();
+          await s.menuItem('button "Move or copy this board"', 'Move to…');
+          await s.on('tree "Move to"', 'End');
+          await s.on('button "Move"');
+          await expect(crumbs.getByRole('link')).toHaveText(['Boards', 'Personal']);
+        };
+        await moved();
+        await s.on('button "Undo"');
+        await expect(crumbs.getByRole('link')).toHaveText([
+          'Boards',
+          'Infrastructure',
+          'Production',
+        ]);
+        await moved();
+        await s.on('link "Personal"');
+        await expect(inside('Personal')).toBeVisible();
+
+        await s.drain('Move or copy this board', async () => {
+          await onBoard();
+          await s.on('button "Move or copy this board"');
+        });
+        for (const [name, at] of [
+          ['Infrastructure', ''],
+          ['Kafka', '?folder=infra'],
+          ['Production', '?folder=kafka'],
+        ] as const)
+          await s.drain(`Actions ${name}`, async () => {
+            await s.goto(`/t/demo/boards${at}`);
+            await s.on(`button "Actions for ${name}"`);
+          });
+        await s.drain('a folder', () => s.goto('/t/demo/boards?folder=kafka'));
+        await seed(null);
       });
     },
     /** L34 (plan #67 §5.3), in K3 between L23 and L24 as in the single test. */
