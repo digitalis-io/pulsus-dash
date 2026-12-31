@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-31 |
+| **Version** | 1.21-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -387,7 +387,7 @@ Rules of thumb (assumptions to verify):
   exploring; after R1, about 1 per 40. Virtual-source queries over alert history add little; budget
   0.5 vCPU per 100 concurrent history viewports.
 - **API memory:** 1 GiB base + query buffers capped at 256 MiB per in-flight scene (the T07 budget). The base has room for the reads of traces
-  (T06-031): at most 320 MB for traces being read, 32 MB a tenant for lists and 32 MB of kept slices.
+  (T06-031): at most 450 MB for traces being read (320 MB kept, 8 MB of room to work for each of 16), 32 MB a tenant for lists and 32 MB of kept slices.
 - **Evaluator:** about 1 vCPU per 2k rule-queries per minute. Most of the time is spent waiting on
   PulsusDB, so concurrency matters more than CPU.
 - **Worker:** the anomaly sweep is about 1 vCPU per 10k entity × signal series at a 30 s cadence;
@@ -775,3 +775,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.18-rc | 2026-12-21 | #603: §4.9 `postgres.maint_url_ref` for the `secrets` commands; §4.12 a KEK rotation and the backups made before it |
 | 1.19-rc | 2026-12-22 | #797: T19-002 `server.public_url` has no path, query or fragment; one that has fails `serve`, `migrate`, `config check` and the `secrets` commands |
 | 1.20-rc | 2026-12-31 | §4.7 the memory of reads of traces |
+| 1.21-rc | 2026-12-31 | §4.7 traces being read: with their room to work |

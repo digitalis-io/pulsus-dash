@@ -1,0 +1,28 @@
+{
+  "about": "Two errors of one lane: one stopped on the way, one reached the caller.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "GET /", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 300, "lane": "edge", "failed": true},
+    {"name": "optional", "parent": 0, "kind": 1, "start_ms": 10, "end_ms": 100, "lane": "web"},
+    {"name": "read ad", "parent": 1, "kind": 3, "start_ms": 20, "end_ms": 90, "lane": "web", "failed": true},
+    {"name": "needed", "parent": 0, "kind": 1, "start_ms": 110, "end_ms": 290, "lane": "web", "failed": true}
+  ],
+  "expect": {
+    "waited": [null, "yes", "yes", "yes"],
+    "path": [
+      ["GET /", 0, 10],
+      ["optional", 10, 20],
+      ["read ad", 20, 90],
+      ["optional", 90, 100],
+      ["GET /", 100, 110],
+      ["needed", 110, 290],
+      ["GET /", 290, 300]
+    ],
+    "own": [30, 20, 70, 180],
+    "sentence": "web held this request for 180 ms of 300 ms, in needed. An error began there and reached the caller.",
+    "findings": [
+      "1 error began in web · reached the caller",
+      "1 error began in web · stopped at web, which carried on"
+    ]
+  }
+}

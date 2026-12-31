@@ -1,0 +1,29 @@
+{
+  "about": "Three calls one after the other, the last one answered.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "POST /pay", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 1000, "lane": "shop"},
+    {"name": "call bank", "parent": 0, "kind": 3, "start_ms": 10, "end_ms": 310, "lane": "shop", "failed": true},
+    {"name": "call bank", "parent": 0, "kind": 3, "start_ms": 320, "end_ms": 620, "lane": "shop", "failed": true},
+    {"name": "call bank", "parent": 0, "kind": 3, "start_ms": 630, "end_ms": 700, "lane": "shop"}
+  ],
+  "expect": {
+    "waited": [null, "yes", "yes", "yes"],
+    "path": [
+      ["POST /pay", 0, 10],
+      ["call bank", 10, 310],
+      ["POST /pay", 310, 320],
+      ["call bank", 320, 620],
+      ["POST /pay", 620, 630],
+      ["call bank", 630, 700],
+      ["POST /pay", 700, 1000]
+    ],
+    "own": [330, 300, 300, 70],
+    "sentence": "shop held this request for 670 ms of 1.00 s, in call bank. Three attempts, 2 of them failed, 690 ms in all.",
+    "findings": [
+      "3 attempts · call bank, 690 ms in all",
+      "2 errors began in shop · stopped at shop, which carried on",
+      "330 ms with nothing recorded · in POST /pay"
+    ]
+  }
+}

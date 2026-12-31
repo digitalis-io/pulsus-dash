@@ -47,7 +47,7 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `GET /api/dash/v1/logs/labels` | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit` | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/series` | `tenant`, `from`, `to`, `match` (repeatable, at least one), `limit` | `PromSeriesResponse` | 10 s |
-| `POST /api/dash/v1/query/traceql/range`, `GET /api/dash/v1/traces/tags`, `…/traces/tag/{tag}/values` | [The routes of traces](traces-api.md) | | |
+| `POST /api/dash/v1/query/traceql/range`, `GET /api/dash/v1/traces/tags`, `…/traces/tag/{tag}/values`, `…/traces/trace/{id}` | [The routes of traces](traces-api.md) | | |
 | `GET /api/dash/v1/datasource/check` | `tenant` | `DatasourceStatus` | 5 s |
 
 The schemas are in `api/openapi.yaml`. Every operation declares `x-permission: query.read`, the
@@ -1122,6 +1122,7 @@ on the PromQL routes every error raised after planning carries `planned`
 | too broad (422) | 422 | `too_broad` | PulsusDB's text, redacted and cleaned | `hint.action: narrow` |
 | PulsusDB rate limited (429) | 429 | `budget_exhausted` | `PulsusDB is rate limiting this tenant` | `hint.reason: upstream_rate_limited`; `Retry-After` copied when accepted |
 | no tenant slot | 429 | `budget_exhausted` | `too many queries in flight for this tenant` | `hint.reason: tenant_concurrency`; `Retry-After: 1` |
+| no place for a trace, or for a large one | 429 | `budget_exhausted` | `too many traces are being read at the moment`, `too many large traces are being read at the moment` | `hint.reason: read_places` or `large_read_places`; `Retry-After: 5` or `10` ([places for large reads](traces-api.md#places-for-large-reads)) |
 | deadline, 504, or 503 `timeout` | 504 | `unavailable` | `the query timed out` | `hint: {reason: upstream_timeout, action: narrow}` |
 | connection failures, retries exhausted | 502 | `unavailable` | `PulsusDB could not be reached` | `hint.reason: upstream_unreachable` |
 | 503 `unavailable` after retries, other 503 | 502 | `unavailable` | `PulsusDB is unavailable` | `hint.reason: upstream_unavailable` |
@@ -1867,6 +1868,7 @@ The binding itself (URL, scope, database, credentials reference) lives in Postgr
 | `bench:cpu-instr` | `.github/workflows/bench.yml`, every pull request and `main`: `make cpu-instr` | the instruction count of workload W1 (a 1 000 × 1 000 matrix decoded, gridded and encoded), W2 (1 000 sequential 60-point range requests through the gateway) or W3 (one 5 000-entry log page through `POST …/logql/range`: 50 streams of 100 entries, 120-byte lines, a tie every 10th entry), minus an empty run, is more than 3 % over `server/testdata/bench/cpu-instr.json`; the Go or valgrind version differs from the baseline's (`rebaseline`); or a workload has no baseline (`no baseline for W3: rebaseline`) |
 | `bench:promql-decode` | `REFERENCE_LAB=1 make bench-bff` (reference lab) | W1 takes more than 30 ms per 10⁶ points (median of 5) |
 | `bench:bff-overhead` | the same target | W2 with a 2 ms upstream adds more than 5 ms at p50 or 20 ms at p99 |
+| `bench:trace-server-1e5` | the same target | a trace of 100,000 steps takes over 3 s, one of 250,000 over 6 s, or one holds more than 96 MB |
 
 **Counted boundary.** `cpu-instr.sh` first has the test binary write the W1, W2 and W3 upstream
 bodies to files, without valgrind, so building the 10⁶-point input is never counted. Each counted
@@ -1910,6 +1912,7 @@ properties the pager relies on ([testing against PulsusDB](../development/testin
 | `internal/gateway/query.go`, `plan.go`, `frames.go`, `prom.go`, `datasource.go`, `tenant.go` | the routes, planning on the routes (`planFor`, the `planned` member, error positions), the frame encoder, tenant resolution and the error mapping |
 | `internal/gateway/logql.go`, `logplan.go`, `logframes.go`, `cursor.go`, `logs.go` | the LogQL range and volume routes, their planning (`logPlanFor`, the LogQL `planned` member, error positions), the log page encoder, the cursor, the log completion routes |
 | `internal/pulsusdb/traceql.go`, `tracedecode.go`, `internal/pulsusdb/traces/`, `internal/gateway/traceql.go`, `traceplan.go`, `traces.go` | the search over traces ([its page](traces-api.md)) |
+| `internal/pulsusdb/traceone.go`, `traceread.go`, `tracekeep.go`, `internal/tracefacts/`, `internal/gateway/traceone.go`, `tracelines.go`, `bigreads.go`, `zipped.go` | [one trace](traces-api.md#one-trace), and the places for large reads |
 | `internal/pulsusfake`, `cmd/pulsus-fake` | the PulsusDB stand-in ([testing against PulsusDB](../development/testing-pulsusdb.md)) |
 
 ## Designs

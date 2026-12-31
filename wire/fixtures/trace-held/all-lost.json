@@ -1,0 +1,17 @@
+{
+  "about": "No step has a caller that was received.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "POST /one", "parent": -1, "flags": 1, "kind": 2, "start_ms": 0, "end_ms": 300, "lane": "one"},
+    {"name": "POST /two", "parent": -1, "flags": 1, "kind": 2, "start_ms": 350, "end_ms": 500, "lane": "two"}
+  ],
+  "expect": {
+    "waited": ["unsure", "unsure"],
+    "path": [
+      ["(made up)", 0, 500]
+    ],
+    "own": [300, 150],
+    "sentence": "For 450 ms of 500 ms it can’t be told whether POST /one was waited for, so nobody is named.",
+    "findings": []
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "about": "The same, over by 1 ms only: a clock of whole ms still tells.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "GET /price", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 200, "lane": "shop"},
+    {"name": "refresh cache", "parent": 0, "kind": 1, "start_ms": 20, "end_ms": 201, "lane": "shop"}
+  ],
+  "expect": {
+    "waited": [null, "no"],
+    "path": [
+      ["GET /price", 0, 200]
+    ],
+    "own": [200, 181],
+    "sentence": "shop held this request for 200 ms of 200 ms, in GET /price.",
+    "findings": []
+  }
+}
