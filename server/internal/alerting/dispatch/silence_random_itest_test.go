@@ -34,9 +34,11 @@ import (
 //     began, and each end in it is of an alert that it tells too; and none waits marked before an unmarked one of its lane;
 //   - the end of an alert that a silence held back isn't told in the group that it left while the message that tells it where it is waits its turn;
 //   - what a webhook hears last of an alert is true, in whatever order the messages after a silence are sent, singly or in digests;
+//   - nobody ever gets news that is older than what was already sent to it about the group (ADR-0086 §10), of every kind that keeps an order;
 //   - when all is over nothing is left open.
 //
-// In every fourth run, and in most of those with digests, the messages after a silence wait for some steps, in others none does, or none is ever sent (modelWorker).
+// In every fourth run, and in most of those with digests, the messages after a silence wait for some steps, in others none does, or none is ever sent. In those with digests every message
+// also waits for one of a few send tokens, and may be tried in vain (modelWorker).
 //
 // DASH_SILENCE_RUNS sets the runs per version of PostgreSQL (150), DASH_SILENCE_FIRST the first seed (0, a multiple of 5); a failure
 // names its seed, and the environment of five seeds that it belongs to.
@@ -87,8 +89,9 @@ func neverLoses(t *testing.T, kinds []modelKind, from, runs int) {
 type modelKind struct {
 	interim, byState, nodes, moves bool
 	interval                       time.Duration
-	limited                        bool // one message in 40 s, so there are digests
-	noWaits                        bool // as the runs were before some messages waited
+	limited                        bool   // one message in 40 s, so there are digests
+	noWaits                        bool   // as the runs were before some messages waited
+	hook                           string // the kind of the other integration, webhook if empty
 }
 
 // Every 5 s there is a regular deadline in every step, every minute most ends of a mute come between two.
@@ -107,9 +110,10 @@ var foundKinds = func() (out []modelKind) {
 var moveKinds = []modelKind{{byState: true, moves: true, interval: time.Minute}, {moves: true, interval: time.Minute},
 	{byState: true, nodes: true, moves: true, interval: time.Minute}}
 
-// digestKinds have a limit of one message in 40 s, so most messages to a webhook go into digests.
-var digestKinds = []modelKind{{byState: true, interval: 5 * time.Second, limited: true}, {byState: true, interval: time.Minute, limited: true},
-	{interim: true, interval: time.Minute, limited: true}, {byState: true, moves: true, interval: time.Minute, limited: true}}
+// digestKinds have a limit of one message in 40 s, so most messages to a webhook, and to each other kind whose messages keep their order, go into digests, and wait for send tokens.
+var digestKinds = []modelKind{{byState: true, interval: 5 * time.Second, limited: true}, {byState: true, interval: time.Minute, limited: true, hook: "slack"},
+	{interim: true, interval: time.Minute, limited: true, hook: "email"}, {byState: true, moves: true, interval: time.Minute, limited: true, hook: "teams"},
+	{interim: true, interval: 5 * time.Second, limited: true, hook: "push"}}
 
 func (k modelKind) timing() Timing {
 	return Timing{GroupWait: time.Second, GroupInterval: k.interval, RepeatInterval: 10 * time.Minute}
@@ -196,6 +200,9 @@ func newSilenceModel(t *testing.T, c storetest.Cluster, kind modelKind) *silence
 		inPage: map[string]map[byte]bool{}, mutedSince: map[byte]time.Time{}, steady: map[byte]time.Time{}, heldBack: map[byte]bool{}, began: map[byte]time.Time{}, over: map[byte]time.Time{}}
 	for lh := byte(1); lh <= modelPods; lh++ {
 		m.podOf[x.fpOf(lh)] = lh
+	}
+	if kind.hook != "" {
+		storetest.Exec(t, x.tdb.SuperURL, "UPDATE contact_points SET integrations = replace(integrations::text, '\"webhook\"', to_json($1::text)::text)::jsonb", kind.hook)
 	}
 	if kind.limited {
 		for _, cp := range []string{"oncall", "second"} {
@@ -284,7 +291,7 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 	m.henv.pass(t, m.d, m.w)
 	rows := m.decided(t)
 	waiting := m.worker.waiting(t, m)
-	if m.n(t, `SELECT count(*) FROM delivery_jobs a JOIN delivery_jobs b USING (org_id, order_key) WHERE a.org_id = $1 AND a.integration_kind = 'webhook'
+	if m.n(t, `SELECT count(*) FROM delivery_jobs a JOIN delivery_jobs b USING (org_id, order_key) WHERE a.org_id = $1 AND a.integration_kind <> 'pagerduty'
 		AND a.done_at IS NULL AND b.done_at IS NULL AND a.after_mute AND NOT b.after_mute AND a.order_seq < b.order_seq`, uuid.UUID(m.org)) != 0 {
 		fail("a message waits behind one that is put behind others")
 	}

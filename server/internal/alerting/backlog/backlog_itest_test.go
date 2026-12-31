@@ -136,6 +136,21 @@ func TestBacklogGauges(t *testing.T) {
 			if got := gauge("dash_alerting_delivery_after_mute_oldest_due_seconds"); got < 7195 || got > 7300 {
 				t.Errorf("the oldest due job after a silence waits for %v s, want about 7200", got)
 			}
+			// All that wait after a silence are those of owners, which are due by gate_due_at alone (#703).
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET due_at = 'infinity', gate_due_at = now() - interval '3 hours' WHERE after_mute")
+			if err := r.Refresh(ctx); err != nil {
+				t.Errorf("with owners' jobs alone: %v", err)
+			}
+			if got := gauge("dash_alerting_delivery_after_mute_oldest_due_seconds"); got < 10795 || got > 10900 {
+				t.Errorf("the oldest due owner's job after a silence waits for %v s, want about 10800", got)
+			}
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET due_at = 'infinity', gate_due_at = now() - interval '1 hour' WHERE NOT after_mute AND done_at IS NULL")
+			if err := r.Refresh(ctx); err != nil {
+				t.Errorf("with owners' jobs alone: %v", err)
+			}
+			if got := gauge("dash_alerting_delivery_oldest_due_seconds"); got < 3595 || got > 3700 {
+				t.Errorf("the oldest due owner's job waits for %v s, want about 3600", got)
+			}
 		})
 	}
 }

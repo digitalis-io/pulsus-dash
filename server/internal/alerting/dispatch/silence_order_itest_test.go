@@ -250,6 +250,35 @@ func TestBurstLastWord(t *testing.T) {
 	}
 }
 
+// TestBurstLaneThenDigest: the message after the mute, M1, waits for the only send token, M2 tells a new alert of its group, and M3 its end, which waits in a digest. In whatever order
+// they get their tokens, the webhook hears last that the new alert is over.
+func TestBurstLaneThenDigest(t *testing.T) {
+	bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
+		x := newSilEnv(t, c, noWorkerEnv(interim, silTiming, ""))
+		cp := x.only(t, "webhook")
+		x.podIs(t, 1, "n1", "firing", 0)
+		x.pass(t, 0, 1)
+		x.delivered(t)
+		x.limit(t, cp, 1, 300)
+		x.activate(t)
+		x.silence(t, "one", podScope(1), 10, 90)
+		x.pass(t, 61, 92) // M1, with the admission's token
+		x.podIs(t, 2, "n2", "firing", 100)
+		x.pass(t, 121) // M2
+		x.podIs(t, 2, "n2", "resolved", 150)
+		x.pass(t, 181) // M3
+		storetest.Exec(t, x.tdb.SuperURL, "UPDATE delivery_jobs SET status = 'delivered', done_at = now() WHERE org_id = $1 AND payload->>'reason' = 'unmuted'", uuid.UUID(x.org))
+		x.pass(t, 393)
+		x.spent(t, "s:i", cp, 1, time.Now().Add(-296*time.Second)) // the next one in some seconds, for all that wait
+		x.startWorker(t, nil)
+		waitCond(t, "the first", func() bool { return len(x.rc.Posts()) == 1 })
+		waitCond(t, "all", func() bool { x.refill(t); return x.pendingJobs(t) == 0 && x.openDigests(t) == 0 })
+		if got := x.hears(t, "pod", "shop-2"); !strings.HasSuffix(got, "resolved") {
+			t.Errorf("the webhook hears %q of pod 2, want its end last", got)
+		}
+	})
+}
+
 // TestBurstFrozenDigest: the digest after a mute was tried, and waits for its next attempt, when an alert in it ends. The webhook hears the end without waiting for
 // the digest, and the digest then doesn't say any more that the alert fires; it says so of the others.
 func TestBurstFrozenDigest(t *testing.T) {

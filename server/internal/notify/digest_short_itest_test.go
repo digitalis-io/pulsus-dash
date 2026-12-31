@@ -65,7 +65,8 @@ func (e *env) news(t *testing.T, cp uuid.UUID, g string, alerts ...notify.Alert)
 	}
 	if err := e.db.Tx(itestCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
 		_, err := tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{{ID: id, IdemKey: sha256.Sum256(id[:]), ContactPointID: cp, IntegrationUID: "hook",
-			IntegrationKind: "webhook", Kind: "notification", MaxAttempts: 6, TimeoutMs: 10000, Lifetime: time.Hour, Fencing: 1, Payload: b}})
+			IntegrationKind: "webhook", Kind: "notification", MaxAttempts: 6, TimeoutMs: 10000, Lifetime: time.Hour, Fencing: 1, Payload: b,
+			OrderKey: notify.OrderKey(cp, "hook", g)}})
 		return err
 	}); err != nil {
 		t.Fatal(err)

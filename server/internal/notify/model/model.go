@@ -101,6 +101,9 @@ type Notification struct {
 	// CollectedAt is set on a digest's member (#789): the database's time when the dispatcher collected it. A
 	// message of the group that was queued later may have told its alerts. Never emitted by an integration.
 	CollectedAt *time.Time `json:"collectedAt,omitempty"`
+	// Seq is set on a digest's member with CollectedAt: its place among its group's messages, from the same sequence as a job's order_seq
+	// (ADR-0086 §10). Never emitted by an integration.
+	Seq int64 `json:"seq,omitempty"`
 	// Digest is set on a digest job (#633): its members; Alerts is then empty.
 	Digest *Digest `json:"digest,omitempty"`
 	// Incident is set on an incident group's notification (#694): its incident's number only.
