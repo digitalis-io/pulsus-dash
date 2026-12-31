@@ -1,4 +1,5 @@
 /** The app over a stub with a few running alerts and silences, for the tests of silences. */
+import type { QueryClient } from '@tanstack/react-query';
 import { screen, within } from '@testing-library/react';
 import { alertEvent } from '../api/stub/events';
 import type { StubSilenceSeed } from '../api/stub/silences';
@@ -52,18 +53,22 @@ export async function openSilences(
     readonly permissions?: readonly string[];
     readonly timeZone?: string;
     readonly now?: () => number;
+    /** The server's clock, when the browser's is wrong. */
+    readonly serverNow?: () => number;
+    readonly queryClient?: QueryClient;
   } = {},
 ) {
   const now = o.now ?? (() => T);
   const seed = seedWith();
   if (o.permissions !== undefined) seed.session.permissions = o.permissions;
-  const api = new StubApi(seed, now);
+  const api = new StubApi(seed, o.serverNow ?? now);
   (await api.events()).reset([...EVENTS]);
   const stub = await api.silences();
   stub.seed(o.silences ?? []);
   const app = renderApp(`/t/demo/alerts/${path}`, {
     api,
     now,
+    ...(o.queryClient === undefined ? {} : { queryClient: o.queryClient }),
     ...(o.timeZone === undefined ? {} : { timeZone: o.timeZone }),
   });
   return { ...app, api, stub };

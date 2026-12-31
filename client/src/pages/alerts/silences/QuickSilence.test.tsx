@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../../../api/types';
 import { say } from '../../../alerts/silences/said';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
+import { silenceMarkLoader } from '../../../shell/silenceMark';
 import { MIN, openSilences, VIEWER } from '../../../test/silenceKit';
 import { T } from '../../../test/renderApp';
 
@@ -227,6 +228,147 @@ describe('from an alert', () => {
     expect((await stub.list({})).items).toHaveLength(1);
   });
 
+  it('after a lost answer a narrower and shorter one takes the place of the first', async () => {
+    const { form, user, stub } = await open();
+    const create = stub.create.bind(stub);
+    let lost = true;
+    stub.create = async (b) => {
+      const made = await create(b);
+      if (!lost) return made;
+      lost = false;
+      throw new ApiError('network', 'x');
+    };
+    await user.click(form.getByRole('checkbox', { name: /^host/ }));
+    await user.type(form.getByRole('textbox', { name: 'Reason' }), 'Known');
+    await waitFor(() => {
+      expect(count()).toBe('2');
+      expect(save(form)).not.toHaveAttribute('aria-disabled');
+    });
+    await user.click(save(form));
+    await form.findByText(/didn’t answer/);
+    await user.click(form.getByRole('checkbox', { name: /^host/ }));
+    await user.click(form.getByRole('button', { name: /^30 min/ }));
+    await waitFor(() => {
+      expect(count()).toBe('1');
+      expect(save(form)).not.toHaveAttribute('aria-disabled');
+    });
+    await user.click(form.getByRole('button', { name: 'Silence until 13:33' }));
+    expect(await screen.findByText('1 alert silenced until 13:33.')).toBeInTheDocument();
+    const { items } = await stub.list({});
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      scope: { alerts: [{ rule: 'host-down', instance: '4'.padStart(32, '0') }] },
+      window: { start: T, end: T + 30 * MIN },
+      muting: 1,
+    });
+  });
+
+  it('after a lost answer one that is over by then is made anew', async () => {
+    const { form, user, stub } = await open();
+    const create = stub.create.bind(stub);
+    let lost = true;
+    stub.create = async (b) => {
+      const made = await create(b);
+      if (!lost) return made;
+      lost = false;
+      await stub.end(made.silence.uid, 'all');
+      throw new ApiError('network', 'x');
+    };
+    await user.type(form.getByRole('textbox', { name: 'Reason' }), 'Known');
+    await user.click(save(form));
+    await form.findByText(/didn’t answer/);
+    await user.click(save(form));
+    await screen.findByText(/^1 alert silenced until/);
+    expect((await stub.list({ state: ['active'] })).items).toHaveLength(1);
+  });
+
+  it('Enter in the reason doesn’t agree to a wide one', async () => {
+    const { form, user, stub } = await open();
+    for (const c of form.getAllByRole('checkbox')) await user.click(c);
+    await waitFor(() => {
+      expect(count()).toBe('5');
+      expect(save(form)).not.toHaveAttribute('aria-disabled');
+    });
+    const reason = form.getByRole('textbox', { name: 'Reason' });
+    await user.type(reason, 'Move{Enter}');
+    await form.findByRole('alertdialog');
+    await user.click(reason);
+    await user.keyboard('d{Enter}');
+    expect(form.getByRole('alertdialog')).toBeInTheDocument();
+    expect(stub.sent).toEqual([]);
+    await user.click(form.getByRole('button', { name: 'Silence all 5' }));
+    await waitFor(() => {
+      expect(stub.sent[0]?.body).toMatchObject({ reason: 'Moved' });
+    });
+  });
+
+  it('a press is forgotten when what it mutes can’t be counted', async () => {
+    const { form, user, stub } = await open();
+    await user.type(form.getByRole('textbox', { name: 'Reason' }), 'Known');
+    stub.failure.preview = new ApiError('unavailable', 'x');
+    await user.click(form.getByRole('button', { name: /^30 min/ }));
+    await user.click(form.getByRole('button', { name: 'Silence until 13:33' }));
+    await form.findByText(/could not be counted/, {}, { timeout: 4_000 });
+    delete stub.failure.preview;
+    await user.click(form.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(save(form)).not.toHaveAttribute('aria-disabled');
+    });
+    // A press that was still remembered would be sent now.
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(stub.sent).toEqual([]);
+    expect(form.getByRole('textbox', { name: 'Reason' })).toBeInTheDocument();
+  });
+
+  it('a question asked again is counted again before it can be saved', async () => {
+    const { form, user, stub } = await open();
+    await user.type(form.getByRole('textbox', { name: 'Reason' }), 'Known');
+    await user.click(form.getByRole('button', { name: /^30 min/ }));
+    await waitFor(() => {
+      expect(save(form)).not.toHaveAttribute('aria-disabled');
+    });
+    let answer = (): void => undefined;
+    const preview = stub.preview.bind(stub);
+    stub.preview = async (b) => {
+      await new Promise<void>((r) => {
+        answer = r;
+      });
+      return preview(b);
+    };
+    // The hour was counted when the form opened.
+    await user.click(form.getByRole('button', { name: /^1 hour/ }));
+    await act(() => new Promise((r) => setTimeout(r, 300)));
+    expect(save(form)).toHaveAttribute('aria-disabled', 'true');
+    act(() => {
+      answer();
+    });
+    await waitFor(() => {
+      expect(save(form)).not.toHaveAttribute('aria-disabled');
+    });
+  });
+
+  it('an Undo that fails can be pressed again', async () => {
+    const { form, user, stub } = await open();
+    await user.type(form.getByRole('textbox', { name: 'Reason' }), 'Known');
+    await user.click(save(form));
+    stub.failure.end = new ApiError('network', 'x');
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(/didn’t answer/)).toBeInTheDocument();
+    delete stub.failure.end;
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(/^Ended\./)).toBeInTheDocument();
+    expect((await stub.list({ state: ['active'] })).items).toHaveLength(0);
+  });
+
+  it('names the time zone when it isn’t the browser’s', async () => {
+    const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const here = await open({ timeZone: browser });
+    expect(here.form.queryByText(/ time$|^UTC$/)).toBeNull();
+    cleanup();
+    const there = await open({ timeZone: 'Asia/Tokyo' });
+    expect(there.form.getByText('Tokyo time')).toBeInTheDocument();
+  });
+
   it('another time: from tomorrow, or every week', async () => {
     const { form, user, stub } = await open();
     await user.click(form.getByRole('button', { name: /^Another time/ }));
@@ -332,5 +474,81 @@ describe('who and where', () => {
     await waitFor(() => {
       expect(mark.queryByText(/min$/)).toBeNull();
     });
+  });
+});
+
+describe('the mark in the header', () => {
+  const HOUR = 60 * MIN;
+  const all = {
+    uid: 'all',
+    scope: { everything: true as const },
+    schedule: { from: T - HOUR, until: T + HOUR },
+    reason: 'Moving house',
+  };
+  const mark = () => document.querySelector<HTMLElement>('[data-silence-mark]');
+
+  it('says that it isn’t known, while the silences can’t be read', async () => {
+    const app = await openSilences('rules');
+    app.stub.failure.list = new ApiError('unavailable', 'x');
+    app.stub.seed([all]);
+    app.queryClient.clear();
+    const link = await screen.findByRole('link', { name: 'Silences unknown' });
+    expect(link).toHaveAttribute('href', expect.stringContaining('/alerts/silences'));
+    delete app.stub.failure.list;
+    await act(() => app.queryClient.invalidateQueries());
+    expect(await screen.findByRole('link', { name: '1 silence now' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Silences unknown' })).toBeNull();
+  });
+
+  it('says since when what it shows is old, also when nothing was silenced', async () => {
+    const app = await openSilences('rules');
+    await waitFor(() => {
+      expect(app.queryClient.getQueryData(['silences', 'now'])).toEqual([]);
+    });
+    expect(mark()).toBeNull();
+    app.stub.failure.list = new ApiError('unavailable', 'x');
+    await act(() => app.queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(mark()).toHaveTextContent(/No silence as of \d\d:\d\d/);
+    });
+    cleanup();
+    const on = await openSilences('rules', { silences: [all] });
+    await screen.findByRole('link', { name: '1 silence now' });
+    on.stub.failure.list = new ApiError('unavailable', 'x');
+    await act(() => on.queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(mark()).toHaveTextContent(/1 silence.*as of \d\d:\d\d/);
+    });
+  });
+
+  it('shows itself when its own part of the app doesn’t load, and loads it again', async () => {
+    silenceMarkLoader.reset(() => Promise.reject(new Error('gone')));
+    try {
+      const { user } = await openSilences('rules', { silences: [all] });
+      const again = await screen.findByRole('button', { name: /^Silences unknown/ });
+      silenceMarkLoader.reset();
+      await user.click(again);
+      expect(await screen.findByRole('link', { name: '1 silence now' })).toBeInTheDocument();
+    } finally {
+      silenceMarkLoader.reset();
+    }
+  });
+
+  it('goes by the server, whatever the browser’s clock says', async () => {
+    const seed = { ...all, schedule: { from: T - 50 * MIN, until: T + 10 * MIN } };
+    await openSilences('rules', {
+      silences: [seed],
+      now: () => T + 90 * MIN,
+      serverNow: () => T,
+    });
+    expect(await screen.findByRole('link', { name: '1 silence now' })).toBeInTheDocument();
+    expect(within(mark() as HTMLElement).getByText('10 min')).toBeInTheDocument();
+    cleanup();
+    await openSilences('silences', {
+      silences: [{ ...seed, schedule: { from: T, until: T + 83 * MIN } }],
+      now: () => T + 90 * MIN,
+      serverNow: () => T,
+    });
+    expect(await screen.findByText('1 h 23 min')).toBeInTheDocument();
   });
 });

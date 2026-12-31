@@ -47,8 +47,8 @@ export interface SilencesApi {
   end(uid: string, which: 'window' | 'all'): Promise<SilenceChanged>;
   /** Counted from its end; done once, as it only holds for `etag`. */
   extend(uid: string, etag: string, minutes: number): Promise<SilenceChanged>;
-  /** The labels that alerts have now, or the values of one, the most frequent first. */
-  labels(name?: string, signal?: AbortSignal): Promise<SilenceLabels>;
+  /** The labels that alerts have now, or the values of one, the most frequent first; `q`: only those with this text in them. */
+  labels(name?: string, signal?: AbortSignal, q?: string): Promise<SilenceLabels>;
 }
 
 /** Somebody changed the silence since it was read; `current` is how it is now. Nothing was written. */

@@ -282,8 +282,13 @@ export const withLast = (w: When, last: number): When =>
  * Moved by days and minutes, as a block in the calendar is. Of a repeating one all weekdays move, and it starts no earlier than
  * now.
  */
-export function moved(w: When, days: number, minutes: number, now: number): When {
-  const start = startOf(w, now);
+export function moved(
+  w: When,
+  days: number,
+  minutes: number,
+  now: number,
+  start = startOf(w, now),
+): When {
   const l = localOf(start, w.zone);
   const at = Math.max(now, momentOf(l.day + days, l.min + minutes, w.zone, 'start'));
   const r = w.repeat;
@@ -297,6 +302,9 @@ export function moved(w: When, days: number, minutes: number, now: number): When
     to: to.min + r.to - r.from,
   });
 }
+
+/** On a free place of a picture of time. */
+export const placed = (w: When, at: number, now: number): When => withStart(w, at, now);
 
 /** Its end (or its start) moved by minutes; a quarter of an hour is left at least. */
 export function resized(w: When, edge: 'start' | 'end', minutes: number, now: number): When {

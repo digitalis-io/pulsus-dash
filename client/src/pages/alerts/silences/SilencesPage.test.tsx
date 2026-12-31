@@ -104,6 +104,10 @@ describe('the list', () => {
     // Its own zone is said, as it isn't the person's.
     expect(now.getByText('Every day, 21:00 to 23:00 Tokyo time')).toBeInTheDocument();
     expect(now.getByText('until 14:00')).toBeInTheDocument();
+    // The bar goes from the start to the end, and says both.
+    expect(now.getByText('since 12:13')).toBeInTheDocument();
+    const gone = document.querySelector<HTMLElement>('[data-gone] > span');
+    expect(Number(gone?.style.getPropertyValue('--share'))).toBeCloseTo(50 / 58, 5);
     expect(card('Coming up').getByText('Tomorrow')).toBeInTheDocument();
     expect(card('Coming up').getByText('is not')).toBeInTheDocument();
     expect(card('Repeating').getByText('Every Saturday')).toBeInTheDocument();
@@ -119,7 +123,11 @@ describe('the list', () => {
   it('ends one, says who is told, and offers to make it again', async () => {
     const { user, stub, router } = await open();
     await user.click(await screen.findByRole('button', { name: 'End now: Moving racks' }));
-    expect(await screen.findByText(/^Ended\. 3 alerts it muted are told now/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /^Ended\. 3 alerts it muted are told now, if they still fire and nothing else silences them\./,
+      ),
+    ).toBeInTheDocument();
     expect(stub.sent).toEqual([{ what: 'end', body: { uid: 'soon', which: 'all' } }]);
     await waitFor(() => {
       expect(reasons('Muted now')).toEqual(['Backup window']);
@@ -293,6 +301,131 @@ describe('the form', () => {
         },
       });
     });
+  });
+
+  it('a repeating one that has run for weeks moves from the day in sight', async () => {
+    const { user, stub } = await openSilences('silences/patch', { silences: SEEDS });
+    const block = await screen.findByRole('slider');
+    expect(block).toHaveAttribute('aria-valuetext', 'Sat 21 Nov 02:00 to 04:00');
+    act(() => {
+      block.focus();
+    });
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      'Sun 22 Nov 02:00 to 04:00',
+    );
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      'Sun 22 Nov 02:15 to 04:15',
+    );
+    const slider = screen.getByRole('slider');
+    const n = (k: string): number => Number(slider.getAttribute(k));
+    expect(slider).toHaveAttribute('aria-valuemin');
+    expect(n('aria-valuenow')).toBeGreaterThanOrEqual(n('aria-valuemin'));
+    expect(n('aria-valuenow')).toBeLessThanOrEqual(n('aria-valuemax'));
+    await ready();
+    await user.click(save());
+    await waitFor(() => {
+      expect(stub.sent[0]?.body).toMatchObject({
+        schedule: { repeat: { weekdays: ['sun'], start: '02:15', end: '04:15' } },
+      });
+    });
+  });
+
+  it('the end time of a whole weekend keeps its day', async () => {
+    const weekend = {
+      repeat: {
+        ...nightly.repeat,
+        zone: 'Europe/London',
+        unit: 'week' as const,
+        weekdays: ['fri' as const],
+        start: '18:00',
+        end: '08:00',
+        endDay: 3,
+        firstDay: '2026-11-20',
+      },
+    };
+    const { user } = await openSilences('silences/we', {
+      silences: [{ uid: 'we', scope: { rules: ['disk-full'] }, schedule: weekend, reason: 'Move' }],
+    });
+    const end = await screen.findByRole('textbox', { name: 'End time' });
+    expect(screen.getByRole('button', { name: 'End day: Mon 23 Nov' })).toBeInTheDocument();
+    await user.clear(end);
+    await user.type(end, '0900{Enter}');
+    expect(screen.getByRole('button', { name: 'End day: Mon 23 Nov' })).toBeInTheDocument();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button', { name: 'End day: Mon 23 Nov' })).toBeInTheDocument();
+    expect(end).toHaveValue('09:15');
+  });
+
+  it('a change whose answer was lost is not somebody else’s', async () => {
+    const { user, stub } = await openSilences('silences/soon', { silences: SEEDS });
+    const update = stub.update.bind(stub);
+    let lost = true;
+    stub.update = async (...a) => {
+      const done = await update(...a);
+      if (!lost) return done;
+      lost = false;
+      throw new ApiError('network', 'x');
+    };
+    await user.type(await screen.findByRole('textbox', { name: 'Reason' }), '!');
+    await ready();
+    await user.click(save());
+    await screen.findByText(/didn’t answer/);
+    // Changed further, it goes over the person's own.
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), '!');
+    await user.click(save());
+    await waitFor(async () => {
+      expect((await stub.get('soon')).reason).toBe('Moving racks!!');
+    });
+    expect(await screen.findByRole('region', { name: 'Muted now' })).toBeInTheDocument();
+    cleanup();
+    const same = await openSilences('silences/soon', { silences: SEEDS });
+    const write = same.stub.update.bind(same.stub);
+    same.stub.update = async (...a) => {
+      await write(...a);
+      throw new ApiError('network', 'x');
+    };
+    await same.user.type(await screen.findByRole('textbox', { name: 'Reason' }), '!');
+    await ready();
+    await same.user.click(save());
+    await screen.findByText(/didn’t answer/);
+    same.stub.update = write;
+    await same.user.click(save());
+    expect(await screen.findByRole('region', { name: 'Muted now' })).toBeInTheDocument();
+    expect(screen.queryByText(/^Somebody else/)).toBeNull();
+  });
+
+  it('says in words that nothing is chosen yet', async () => {
+    await openSilences('silences/new');
+    const mutes = within(await screen.findByRole('region', { name: 'It mutes' }));
+    expect(mutes.getByText(/^Nothing yet\./)).toBeInTheDocument();
+  });
+
+  it('looks for a value among all of them when only the first were read', async () => {
+    const app = await openSilences('silences');
+    const labels = app.stub.labels.bind(app.stub);
+    const asked: (string | undefined)[] = [];
+    app.stub.labels = async (name, signal, q) => {
+      const all = await labels(name, signal);
+      if (name !== 'host') return all;
+      asked.push(q);
+      return q === undefined
+        ? { items: all.items.filter((v) => v.value === 'db-04'), truncated: true }
+        : { items: all.items.filter((v) => v.value.includes(q)), truncated: false };
+    };
+    await act(() => app.router.navigate('/t/demo/alerts/silences/new'));
+    await screen.findByRole('region', { name: 'host' });
+    const box = screen.getByRole('searchbox', { name: /^Search rules/ });
+    await app.user.type(box, 'web-31');
+    expect(await screen.findByRole('checkbox', { name: /^web-31/ })).toBeInTheDocument();
+    expect(asked).toContain('web-31');
+    expect(screen.queryByText(/^Nothing is called/)).toBeNull();
+    await app.user.clear(box);
+    await app.user.type(box, 'nowhere');
+    expect(await screen.findByText('Nothing is called “nowhere”.')).toBeInTheDocument();
   });
 
   it('one that has begun keeps its start', async () => {

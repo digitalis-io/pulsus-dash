@@ -12,6 +12,7 @@ import {
   moved,
   newWhen,
   nextWindow,
+  placed,
   resized,
   startOf,
   toSchedule,
@@ -240,6 +241,107 @@ describe('changes', () => {
     const long = resized(w, 'end', 45, NOW);
     expect(toSchedule(long).repeat).toMatchObject({ start: '16:30', end: '18:15' });
     expect(endOf(resized(START, 'end', -600, NOW), NOW) - NOW).toBe(15 * MIN);
+  });
+
+  const since = (r: Partial<SilenceRepeat>): When =>
+    fromSchedule(
+      repeat({ firstDay: '2026-11-01', lastDay: '2027-03-31', start: '02:00', end: '04:00', ...r }),
+      'UTC',
+    );
+  const nextOf = (w: When): string => {
+    const x = nextWindow(w, NOW);
+    return x === null ? '' : `${text(x.start)} to ${text(x.end)}`;
+  };
+  const saturdays = since({ unit: 'week', weekdays: ['sat'] });
+
+  it('one that has run for weeks moves from its next time, not from its first', () => {
+    expect(nextOf(saturdays)).toBe('2027-01-02 02:00 to 2027-01-02 04:00');
+    const sunday = moved(saturdays, 1, 0, NOW);
+    expect(nextOf(sunday)).toBe('2027-01-03 02:00 to 2027-01-03 04:00');
+    expect(toSchedule(sunday).repeat?.weekdays).toEqual(['sun']);
+    expect(nextOf(moved(saturdays, 0, 15, NOW))).toBe('2027-01-02 02:15 to 2027-01-02 04:15');
+    // Over midnight to the day before.
+    expect(nextOf(moved(saturdays, 0, -180, NOW))).toBe('2027-01-01 23:00 to 2027-01-02 01:00');
+    // A later time that is taken hold of goes where it is put.
+    const third = moved(saturdays, -2, 0, NOW, at('2027-01-16 02:00'));
+    expect(shownOf(third)).toContain('2027-01-14 11:00 to 2027-01-14 13:00');
+    // Its next time never goes before now.
+    expect(nextOf(moved(saturdays, -4, 0, NOW))).toBe('2026-12-31 07:10 to 2026-12-31 09:10');
+    // One that holds now isn't moved to now by a step ahead.
+    const daily = since({ start: '06:00', end: '09:00' });
+    expect(nextOf(moved(daily, 0, 15, NOW))).toBe('2026-12-31 06:15 to 2026-12-31 09:15');
+  });
+
+  it('every second week it stays in its own weeks', () => {
+    const second = since({ unit: 'week', every: 2, weekdays: ['mon', 'sat'] });
+    expect(nextOf(second)).toBe('2027-01-04 02:00 to 2027-01-04 04:00');
+    const w = moved(second, 1, 0, NOW, at('2027-01-09 02:00'));
+    expect(windowsIn(w, NOW, NOW, NOW + 20 * DAY).map((x) => text(x.start))).toEqual([
+      '2027-01-05 02:00',
+      '2027-01-10 02:00',
+      '2027-01-19 02:00',
+    ]);
+    // Over the end of its week: the one that was moved is where it was put.
+    const over = moved(second, 2, 0, NOW, at('2027-01-09 02:00'));
+    expect(
+      windowsIn(over, NOW, NOW, NOW + 20 * DAY).map((x) => text(x.start).slice(0, 10)),
+    ).toContain('2027-01-11');
+  });
+
+  it('that no longer repeats, or repeats otherwise, goes on from its next time', () => {
+    expect(toSchedule(withUnit(saturdays, null, NOW))).toEqual({
+      from: at('2027-01-02 02:00'),
+      until: at('2027-01-02 04:00'),
+    });
+    expect(nextOf(withUnit(saturdays, 'month', NOW))).toBe('2027-01-02 02:00 to 2027-01-02 04:00');
+  });
+
+  it('put on a free day all its days move with the nearest one, and none is lost', () => {
+    const w = since({
+      unit: 'week',
+      weekdays: ['mon', 'wed', 'fri'],
+      firstDay: '2027-01-01',
+    });
+    const tuesday = placed(w, at('2027-01-05 10:00'), NOW);
+    expect(windowsIn(tuesday, NOW, NOW, NOW + 7 * DAY).map((x) => text(x.start))).toEqual([
+      '2027-01-02 10:00',
+      '2027-01-05 10:00',
+      '2027-01-07 10:00',
+    ]);
+    // On one of its days the time alone changes.
+    const monday = placed(w, at('2027-01-04 10:00'), NOW);
+    expect(windowsIn(monday, NOW, NOW, NOW + 6 * DAY).map((x) => text(x.start))).toEqual([
+      '2027-01-01 10:00',
+      '2027-01-04 10:00',
+      '2027-01-06 10:00',
+    ]);
+    const once = withStart(START, NOW + HOUR, NOW);
+    expect(startOf(placed(once, NOW + DAY, NOW), NOW)).toBe(NOW + DAY);
+  });
+
+  it('a length of one that has begun counts from now', () => {
+    const begun = fromSchedule({ from: NOW - 3 * HOUR, until: NOW + 5 * MIN }, 'UTC');
+    const hour = withLength(begun, '1h', NOW);
+    expect(toSchedule(hour)).toEqual({ from: NOW - 3 * HOUR, until: NOW + HOUR });
+    expect(lengthOf(hour, NOW)).toBe('1h');
+    expect(lengthOf(begun, NOW)).toBeNull();
+  });
+
+  it('no time of a repeating one goes on past the seventh day', () => {
+    const w = since({ unit: 'week', weekdays: ['mon'], start: '10:00', end: '11:00' });
+    const ends = [
+      resized(w, 'end', 9 * 1440, NOW),
+      withEnd(w, endOf(w, NOW) + 9 * DAY, NOW),
+      moved(
+        since({ unit: 'week', weekdays: ['mon'], start: '01:00', end: '24:00', endDay: 6 }),
+        0,
+        120,
+        NOW,
+      ),
+      withUnit({ ...START, end: { lasts: 7 * DAY } }, 'week', NOW),
+    ].map((x) => toSchedule(x).repeat);
+    for (const r of ends) expect(r?.endDay).toBeLessThanOrEqual(6);
+    expect(ends[0]).toMatchObject({ start: '10:00', end: '24:00', endDay: 6 });
   });
 
   it('says the day of a month in every way that is true of it', () => {

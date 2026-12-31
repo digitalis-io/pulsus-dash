@@ -369,10 +369,19 @@ export class StubSilences implements SilencesApi {
       if (!same(body.scope, r.scope) || !same(body.schedule, r.schedule)) {
         const windows = this.check(body);
         this.confirm(body);
-        if (!same(body.schedule, r.schedule)) r.windows = windows;
+        if (!same(body.schedule, r.schedule)) {
+          const [was, next] = [this.windowNow(r), windows[0]];
+          const isOn = was !== undefined && was.start <= this.now();
+          if (isOn && next !== undefined) windows[0] = { ...next, start: was.start };
+          r.windows = windows;
+        }
       }
       r.scope = body.scope;
-      r.schedule = body.schedule ?? r.schedule;
+      const minutes = body.schedule?.minutes;
+      r.schedule =
+        minutes === undefined
+          ? (body.schedule ?? r.schedule)
+          : { from: this.now(), until: this.now() + minutes * MIN };
       r.reason = body.reason ?? r.reason;
       r.etag += 1;
       r.updatedAt = this.now();
@@ -418,7 +427,7 @@ export class StubSilences implements SilencesApi {
     });
   }
 
-  labels(name?: string): Promise<SilenceLabels> {
+  labels(name?: string, _signal?: AbortSignal, q = ''): Promise<SilenceLabels> {
     return this.act('labels', undefined, () => {
       const counts = new Map<string, number>();
       for (const e of this.running()) {
@@ -427,6 +436,7 @@ export class StubSilences implements SilencesApi {
       }
       const items = [...counts]
         .map(([value, alerts]) => ({ value, alerts }))
+        .filter((v) => v.value.toLowerCase().includes(q.toLowerCase()))
         .sort((a, b) => b.alerts - a.alerts || (a.value < b.value ? -1 : 1));
       return { items, truncated: false };
     });
