@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-31); its schemas are in the API, the server's part and the page follow |
+| **Status** | Proposed (2026-12-31); its schemas are in the API and the page reads it; the server's part follows |
 | **Amends** | [T04](../technical/T04-wire-format-and-data-plane.md) §4.3 `trace_tree/1`, whose four Arrow parts it replaces for a trace that a page or a program opens |
 | **Applies** | [ADR-0007](0007-in-house-vis-engine.md), [ADR-0014](0014-typescript-react-web-client.md), [ADR-0015](0015-go-bff.md), [ADR-0021](0021-query-planning-is-server-side.md), [ADR-0042](0042-app-worker-policy.md) |
 | **See** | [04](../product/04-surfaces.md) SRF-042, SRF-086; T04-020; [T06](../technical/T06-bff-architecture.md) T06-031; [T23](../technical/T23-graph-trace-profile-and-hierarchy-panels.md) T23-040 to T23-045 |
