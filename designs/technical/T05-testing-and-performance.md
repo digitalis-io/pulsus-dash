@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.250-rc · 2026-12-31 |
+| **Version** | 1.251-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -764,6 +764,13 @@ the merge train), nightly (release blocker).
 | `prop:traceql-roundtrip` | T09-024, over made-up queries, by controls, typed, cut off or mixed up: what was asked for comes back; what is read finds the steps that the source finds; an edit does what it says to what is found; reading never throws |
 | `unit:traceql-meaning` | The TraceQL that the client's tests judge by is the one that the made-up source reads: 450 texts of `wire/fixtures/traceql/meaning.json` with the steps each finds, checked by `TestMeaning` on the server's side |
 | `unit:traces-params` | IA-022, T09-023: the keys of the four pages of traces come back from the address, other keys stay, a key that can't be read says nothing |
+| `unit:trace-read` | T04-020, T23-040, T23-042, T23-043, SRF-086: the lines of a trace into columns however the body is cut, drawn from the last line of the tree on; ended early, refused, broken, cut off, with steps left out; several beginnings; lanes and levels; a silhouette of 100,000 at once reads 100,000 |
+| `prop:path-covers` | T23-040: 2,000 made-up trees with overlaps, clocks that differ, missing parents, rings and ids twice: the path is in order, without a gap or an overlap, inside its steps, and covers the first one |
+| `unit:held` | T23-040, T23-042, T23-045: over `wire/fixtures/trace-held`, 29 traces: whether each step was waited for, the path, own time, the sentence, what stands out and the words of a moment; the server's rule is held against the same files (`unit:held-parity`) |
+| `unit:findings` | T23-045: each finding just in and just out, and the sentence made of them |
+| `unit:splits` | T23-041, SRF-085: the choice of the split over `wire/fixtures/trace-splits`; the server's rule is held against the same files (`unit:splits-parity`) |
+| `unit:trace-lanes`, `unit:trace-took` | T23-042, T23-043: where lanes and steps stand, what is under the pointer, at most 4,000 shapes with every step counted; times as text |
+| `unit:trace-page`, `unit:trace-address` | SRF-042, SRF-085, SRF-086, T09-023: the page of one trace in words, its keys, sheet, table and way to the logs, and what it says when a trace isn't whole |
 | `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
 | `unit:saved-is-as-saved` | The order of keys, another range and a value as usual that is written out are no change of a saved query; each single key of it is (T09-022) |
 | `unit:saved-param` | `saved=<uid>.<etag>` is read, written and left alone by the writers of the pages; anything else is no saved query (T09-022) |
@@ -1304,6 +1311,9 @@ the merge train), nightly (release blocker).
 | `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `golden:tokens` | #60: Service accounts, everybody's tokens, one's own, and their dialogs, in both themes and on a phone | PR | yes |
+| `golden:trace-lanes` | T23-042, VIZ-033: the page of one trace, small and with 100,000 steps in both themes, a broken one, closer, and with a step open | PR | yes |
+| `e2e:trace-page` | SRF-042, SRF-086, T23-044, T09-023: on the stub: the wheel, a drag and its run-out, a press, a double-click, buttons, bar and keys; the view, split and step of the address; the traces with faults; axe in both themes; a phone | PR | yes |
+| `e2e:trace-page-http` | SRF-042, SRF-086, T04-020: the page of one trace through the server, over the made-up source: each named trace says word for word what it says on the stub, one over the limits says so, an unknown id isn't found | PR | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
 | `itest:annotations-scope` | C + c10 + c11: full → 10 rows; P_eu in pages of 3 → `[c11, c6, c2]`, `[c1, c5]`; P_shop → c11, c6, c2 with c11's text and tag unchanged and its entity `service shop / payments`; P_shop with checkout@e1 → `[]`, `"orgWideHidden": null`; c10 and checkout@e2 in no structured field, page, cursor, count, CSV entity cell or Inspector fact; unset → 403; P_shop creates checkout@e1 → 403 `annotations.entity.scope`, no entity → 403 `annotations.scope`, payments@e1 → 201 (T12-018; #181) | PR | yes |
@@ -1683,6 +1693,8 @@ Go, run by `.github/workflows/bench.yml` on every pull request against
 | `bench:frame-interim-categories` (interim renderer, until #68; #173 Part 2) | PR | none (reports p50, p95) | no |
 | `bench:frame-flame-1e5` ([T23](T23-graph-trace-profile-and-hierarchy-panels.md) §7, #152: icicle pan, zoom and fly at 10⁵ frames, interim renderer then engine) | PR: CI report-only; lab-enforced (`FLAME_BENCH_GATE=enforce`) | median ≥ 60 fps / p99 ≤ 22.2 ms on (a) and (b); no task > 16 ms | report only in CI; enforced in the lab, where the (a)+(b) verdict is I1's PRF-021 acceptance |
 | `bench:frame-flame3d-1e5` ([T23](T23-graph-trace-profile-and-hierarchy-panels.md) §7, #152: 3D orbit, dolly and fly for 30 s at 10⁵ frames) | lab | as `bench:frame-flame-1e5`; worker CPU ≤ 8 ms p99 (LOD 2, labels 2, pick 0.5, upload 1) | yes (lab, enforced) |
+| `bench:trace-worker-1e5` (T23-043: 100,000 steps read and worked out, the worker's own time) | PR | ≤ 1.5 s | yes |
+| `bench:trace-lanes-1e5` (T23-043, SRF-086: 100,000 steps, zoomed and dragged; also the time to the picture, the longest task and the memory) | PR | median script of a frame ≤ 8 ms | the script; the rest is reported (T05-006) |
 | `bench:flame-fly` ([T23](T23-graph-trace-profile-and-hierarchy-panels.md) §7, #152: fly, morph, re-root) | merge | ≤ 250 ms | yes |
 | `bench:markdown-render` ([T24](T24-geo-schematic-and-widget-panels.md) §7, #153, #198: 50 distinct 64 KiB inputs, every memo lookup a miss; the uncached p95) | PR: CI report-only | ≤ 16 ms p95 | no |
 | `bench:text-widget-render` ([T24](T24-geo-schematic-and-widget-panels.md) §7, #198 Part 3b: 6 Text panels (4 × 2 KiB, 16 KiB, 64 KiB) on the production stub build in Chromium; open, 5 variable changes, typing in the 16 KiB and 64 KiB editors; the uncached render per size bucket, the long tasks and the event latency) | PR: report-only; enforced with `LONG_TASK_GATE=enforce` | `le4k`, `le16k`: render p95 and every long task ≤ 16 ms; `le64k`: render p95 ≤ 16 ms | no (report-only) |
@@ -2309,4 +2321,5 @@ Meta-testing:
 | 1.245-rc | 2026-12-31 | §7.1 `unit:traces-plan`, `unit:trace-calls`, `unit:trace-search`, `unit:trace-numbers`, `unit:trace-tags`, `unit:traceql-routes`, `prop:trace-filters`, `itest:traceql` |
 | 1.248-rc | 2026-12-31 | §7.1 `unit:trace-decode`, `unit:trace-over`, `unit:held-parity`, `unit:trace-cut`, `unit:big-reads`, `itest:trace-guards`, `bench:trace-server-1e5`; `unit:trace-lines` and `itest:traceql` have the route of one trace |
 | 1.249-rc | 2026-12-31 | §7.1 `unit:trace-over`, `unit:big-reads` and `itest:trace-guards` after the review of the reads of one trace |
-| 1.250-rc | 2026-12-31 | §7.1 `unit:self-profiles`, `itest:self-profiles`, `unit:send-traces` |
+| 1.250-rc | 2026-12-31 | §7.1 the gates of the page of one trace: `unit:trace-read`, `prop:path-covers`, `unit:held`, `unit:findings`, `unit:splits`, `unit:trace-lanes`, `unit:trace-took`, `unit:trace-page`, `unit:trace-address`, `e2e:trace-page`, `e2e:trace-page-http`, `golden:trace-lanes`, `bench:trace-worker-1e5`, `bench:trace-lanes-1e5` |
+| 1.251-rc | 2026-12-31 | §7.1 `unit:self-profiles`, `itest:self-profiles`, `unit:send-traces` |

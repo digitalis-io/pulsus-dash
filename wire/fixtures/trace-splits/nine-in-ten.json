@@ -1,0 +1,59 @@
+{
+  "about": "On nine of ten steps an attribute can split, on eight it can not. A step without it changes nothing.",
+  "steps": [
+    {
+      "parent": -1,
+      "kind": 3,
+      "resource": { "hall": "a" },
+      "attrs": { "team": "x" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "team": "y" }
+    },
+    {
+      "parent": 1,
+      "kind": 1,
+      "resource": { "hall": "b" },
+      "attrs": { "team": "y" }
+    },
+    {
+      "parent": 1,
+      "kind": 1,
+      "resource": { "hall": "b" },
+      "attrs": { "team": "y" }
+    },
+    {
+      "parent": 1,
+      "kind": 1,
+      "resource": { "hall": "b" },
+      "attrs": { "team": "y" }
+    },
+    {
+      "parent": 1,
+      "kind": 1,
+      "resource": { "hall": "b" },
+      "attrs": { "team": "y" }
+    },
+    {
+      "parent": 1,
+      "kind": 1,
+      "resource": { "hall": "b" },
+      "attrs": { "team": "y" }
+    },
+    {
+      "parent": 1,
+      "kind": 1,
+      "resource": { "hall": "b" },
+      "attrs": { "team": "y" }
+    },
+    { "parent": 1, "kind": 1, "resource": { "hall": "b" }, "attrs": {} },
+    { "parent": 1, "kind": 1, "resource": {}, "attrs": {} }
+  ],
+  "splits": [
+    { "by": { "scope": "resource", "key": "hall" }, "values": 2, "score": 1 }
+  ],
+  "chosen": { "scope": "resource", "key": "hall" }
+}
