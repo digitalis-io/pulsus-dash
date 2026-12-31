@@ -48,6 +48,7 @@ import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubImports } from './stub/imports';
 import type { StubContacts } from './stub/contacts';
 import type { StubTokens } from './stub/tokens';
+import type { StubSilences } from './stub/silences';
 import type { StubUsers } from './stub/users';
 import type { StubEvents } from './stub/events';
 import type { StubRouting } from './stub/routing';
@@ -534,6 +535,7 @@ export class StubApi implements Api {
   private imports: Promise<StubImports> | null = null;
   private contactsStore: Promise<StubContacts> | null = null;
   private usersStore: Promise<StubUsers> | null = null;
+  private silencesStore: Promise<StubSilences> | null = null;
   private routingStore: Promise<StubRouting> | null = null;
   private eventsStore: Promise<StubEvents> | null = null;
   /** Deleted boards and their last version: a link to one is unlinked `boardDeleted` (#674). */
@@ -1456,6 +1458,16 @@ export class StubApi implements Api {
 
   promBrowse(): Promise<PromBrowseApi> {
     return import('./stub/promBrowse').then((m) => m.stubPromBrowse);
+  }
+
+  /** The stub's silences, over its alerts and rules. */
+  silences(): Promise<StubSilences> {
+    this.silencesStore ??= Promise.all([
+      import('./stub/silences'),
+      this.events(),
+      this.rules(),
+    ]).then(([m, events, rules]) => new m.StubSilences(this.now, events, rules));
+    return this.silencesStore;
   }
 
   /** The stub's users (#60). */

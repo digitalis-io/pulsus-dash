@@ -14,6 +14,7 @@ import type { TokensApi } from './tokens';
 import type { LogFieldsApi } from './logFields';
 import type { PromBrowseApi } from './promBrowse';
 import type { UsersApi } from './users';
+import type { SilencesApi } from './silences';
 import type { components, paths } from './gen/schema';
 import {
   DecodeError,
@@ -912,6 +913,10 @@ export class HttpApi implements Api {
 
   users(): Promise<UsersApi> {
     return import('./http/users').then((m) => new m.HttpUsers(this.client));
+  }
+
+  silences(): Promise<SilencesApi> {
+    return import('./http/silences').then((m) => new m.HttpSilences(this.client));
   }
 
   tokens(): Promise<TokensApi> {

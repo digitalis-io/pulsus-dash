@@ -78,6 +78,7 @@ import type { TokensApi } from './tokens';
 import type { LogFieldsApi } from './logFields';
 import type { PromBrowseApi } from './promBrowse';
 import type { UsersApi } from './users';
+import type { SilencesApi } from './silences';
 import type { AlertRuleSpec } from '../alerts/spec';
 
 /**
@@ -160,6 +161,8 @@ export interface Api {
   users(): Promise<UsersApi>;
   /** Service accounts and access tokens (#60), loaded with their pages; refused as `users`. */
   tokens(): Promise<TokensApi>;
+  /** Silences, loaded with the pages that have them. */
+  silences(): Promise<SilencesApi>;
   /** A PromQL range query on the BFF's grid (plan #62 §4.5). */
   queryRange(tenant: string, req: RangeRequest, signal?: AbortSignal): Promise<RangeResult>;
   /** A PromQL instant query. */
