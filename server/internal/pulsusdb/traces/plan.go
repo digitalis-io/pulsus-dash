@@ -55,6 +55,8 @@ type Planned struct {
 	Bytes    int    // len(Query)
 	StepMs   int64
 	Class    Class // of Query
+	// Status: a search answers the status of its steps, and no other attribute that is called `status` can be taken for it.
+	Status bool
 	// sub maps Expanded to the raw text, flt the filtered text to Expanded (nil: the same text). What stands in Query
 	// after the filtered text is ours.
 	sub, flt []segment

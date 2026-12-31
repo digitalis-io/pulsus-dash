@@ -39,6 +39,8 @@ const (
 	moreTraces   = "more traces match than these most recent ones"
 	valuesLeft   = "values that a query can't name were left out: too long, or of another type"
 	tagsLeft     = "attributes with names of over 1024 bytes were left out"
+	seriesLeft   = "series with a list as a label were left out"
+	noValueInfo  = "where a value is null there was no step, or the number was 0: the source does not say which"
 	noSeriesInfo = "nothing matched"
 )
 
@@ -47,6 +49,8 @@ type TraceSearchQuery struct {
 	Query          string // the planned text, sent byte for byte (T07-002)
 	StartNs, EndNs int64
 	Limit          int // 1..MaxTraceLimit
+	// Status: the query asks for the status of the steps, and nothing else in it is called `status`. Without it Failed is unknown.
+	Status bool
 }
 
 // TraceFailed is whether a step that was found failed.
@@ -130,6 +134,8 @@ type TraceMetricsQuery struct {
 	Grid  Grid
 	// OfSteps: the function measures steps, so a point without a value had none; else it is 0.
 	OfSteps bool
+	// Time: it measures a duration, which is hardly ever 0.
+	Time bool
 	// Ranked: the query has by and topk or bottomk, for which the source answers 500 when nothing matches.
 	Ranked bool
 }

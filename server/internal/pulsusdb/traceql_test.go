@@ -152,7 +152,7 @@ func TestTraceRetriesAndPlaces(t *testing.T) {
 func search(t *testing.T, body string, limit int) (*TraceSearchResult, error) {
 	t.Helper()
 	u := newUpstream(t, answer(200, body, "X-Pulsus-Query-Id", "q-1"))
-	return New(Options{}).TraceSearch(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceSearchQuery{Query: "{ }", StartNs: 1, EndNs: 2, Limit: limit})
+	return New(Options{}).TraceSearch(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceSearchQuery{Query: "{ }", StartNs: 1, EndNs: 2, Limit: limit, Status: true})
 }
 
 // step is a step in the form of the source's answers of 2026-12-31.
@@ -179,9 +179,11 @@ func TestTraceSearch(t *testing.T) {
 		found("ABC", at("5")+`"durationMs":11,`, 3, step("5", "unset"), step("6", "error")),
 		found(id+"03", `"startTimeUnixNano":"4","durationMs":0,`, 2, step("7", "unset")),
 		found(id+"04", at("2")+`"durationMs":2,`, 1, step("7", "")),
+		found(id+"06", at("0")+`"durationMs":2,`, 1, strings.Replace(step("7", "error"), `"attributes":[`, `"attributes":[{"key":"status","value":{"stringValue":"error"}},`, 1)),
+		found(id+"07", at("0")+`"durationMs":2,`, 1, step("7", "200")),
 		found(id+"05", at("1")+`"durationMs":2,`, 1, strings.Replace(step("7", "ok"), `"attributes":[`, `"attributes":[{"key":"status","value":{"stringValue":"error"}},`, 1)),
 	}, ",") + `]}`
-	r, err := search(t, body, 5)
+	r, err := search(t, body, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +192,9 @@ func TestTraceSearch(t *testing.T) {
 		{id + "03", "", 4, 7, 2, FailedUnknown},                                  // one of two wasn't answered
 		{id + "01", "GET", 3, 11_154_760, 2, FailedNo},                           // the longest step says more than the milliseconds
 		{id + "04", "GET", 2, 2_000_000, 1, FailedUnknown},                       // no status
-		{id + "05", "GET", 1, 2_000_000, 1, FailedUnknown},                       // the query selected another `status`, too
+		{id + "05", "GET", 1, 2_000_000, 1, FailedUnknown},                       // two that don't agree
+		{id + "06", "GET", 0, 2_000_000, 1, FailedYes},                           // twice the same
+		{id + "07", "GET", 0, 2_000_000, 1, FailedUnknown},                       // no status that there is
 	}
 	if !slices.Equal(r.Traces, want) {
 		t.Errorf("traces %+v\nwant   %+v", r.Traces, want)
@@ -199,11 +203,16 @@ func TestTraceSearch(t *testing.T) {
 		t.Errorf("completeness %+v", c)
 	}
 	// One more than was asked for: there are more, and the source's last is left out.
-	if r, err = search(t, body, 4); err != nil || len(r.Traces) != 4 || !r.Completeness.Truncated || !slices.Equal(r.Completeness.Infos, []string{moreTraces}) {
-		t.Errorf("4 of 5: %+v %v", r, err)
+	if r, err = search(t, body, 6); err != nil || len(r.Traces) != 6 || !r.Completeness.Truncated || !slices.Equal(r.Completeness.Infos, []string{moreTraces}) {
+		t.Errorf("6 of 7: %+v %v", r, err)
 	}
 	if r, err = search(t, `{"traces":[],"metrics":{"totalJobs":2,"completedJobs":1}}`, 5); err != nil || !r.Completeness.Truncated || !slices.Equal(r.Completeness.Warnings, []string{jobsCut}) {
 		t.Errorf("a search that stopped: %+v %v", r, err)
+	}
+	// Unless the query asked for the status, what is called so is something else.
+	u := newUpstream(t, answer(200, `{"traces":[`+found("a", "", 1, step("7", "error"))+`]}`))
+	if r, err = New(Options{}).TraceSearch(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceSearchQuery{Query: "{ }", StartNs: 1, EndNs: 2, Limit: 1}); err != nil || r.Traces[0].Failed != FailedUnknown {
+		t.Errorf("a status that wasn't asked for: %+v %v", r, err)
 	}
 	for name, bad := range map[string]string{
 		"33 digits": `{"traces":[{"traceID":"` + strings.Repeat("a", 33) + `"}]}`, "no hex": `{"traces":[{"traceID":"xyz"}]}`,
@@ -284,8 +293,37 @@ func TestTraceMetrics(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, _, err := numbers(t, `{"series":[{"labels":[{"key":"a","value":{"arrayValue":{}}}]}]}`, TraceMetricsQuery{}, Limits{}); kindOf(err) != KindProtocol {
-		t.Errorf("a list as a label: %v", err)
+	// A label that no query can name leaves its series out, not the others.
+	ss, c, err = numbers(t, `{"series":[{"labels":[{"key":"a","value":{"arrayValue":{}}}],"samples":[{"timestampMs":"1767268800000","value":1}]},{"labels":[{"key":"a","value":{"intValue":"1"}}]}]}`, TraceMetricsQuery{}, Limits{})
+	if err != nil || shown(ss) != "[{a 1}] [int] - - - -" || !c.Truncated || !slices.Equal(c.Warnings, []string{seriesLeft}) {
+		t.Errorf("a list as a label: %s %+v %v", shown(ss), c, err)
+	}
+	// A number as a label can be put into a query.
+	ss, _, err = numbers(t, `{"series":[{"labels":[{"key":"a","value":{"doubleValue":1500000}},{"key":"b","value":{"doubleValue":0.00002}}]}]}`, TraceMetricsQuery{}, Limits{})
+	if err != nil || shown(ss) != "[{a 1500000} {b 0.00002}] [float float] - - - -" {
+		t.Errorf("large and small numbers: %s %v", shown(ss), err)
+	}
+}
+
+// The source may leave out a value that is 0 as it does one that isn't there. So for a measure that may well be 0 the
+// answer says that it doesn't know; a 0 that is written is a 0.
+func TestTraceMetricsZero(t *testing.T) {
+	const missing, zero = `{"series":[{"labels":[],"samples":[{"timestampMs":"1767268800000","value":3},{"timestampMs":"1767268860000"}]}]}`,
+		`{"series":[{"labels":[],"samples":[{"timestampMs":"1767268800000","value":0},{"timestampMs":"1767268860000","value":2}]}]}`
+	for _, x := range []struct {
+		name, body, want string
+		q                TraceMetricsQuery
+		says             bool
+	}{
+		{"a measure without a value", missing, "3 - - -", TraceMetricsQuery{OfSteps: true}, true},
+		{"a measure of 0", zero, "0 2 - -", TraceMetricsQuery{OfSteps: true}, false},
+		{"a duration", missing, "3 - - -", TraceMetricsQuery{OfSteps: true, Time: true}, false},
+		{"a count", missing, "3 0 - -", TraceMetricsQuery{}, false},
+	} {
+		ss, c, err := numbers(t, x.body, x.q, Limits{})
+		if err != nil || shown(ss) != "[] [] "+x.want || slices.Equal(c.Infos, []string{noValueInfo}) != x.says || !x.says && len(c.Infos) != 0 || c.Truncated {
+			t.Errorf("%s: %s %+v %v", x.name, shown(ss), c, err)
+		}
 	}
 }
 

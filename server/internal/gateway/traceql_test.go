@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -178,8 +179,65 @@ func TestTraceqlRange(t *testing.T) {
 		a.Planned.Expanded != `{ .hall = "a\"b" || .x = "y" } | rate()` || a.Step != 300_000 {
 		t.Errorf("sent %+v, planned %+v", r, a.Planned)
 	}
+	// `failed` is of the status alone, asked for once; and a measure that is 0 isn't said to have had no step.
+	for query, want := range map[string]string{`{ status = error } | select(status, name)`: "true", `{ status = error } | select(name)`: "true",
+		`{ status = error } | select(span.status)`: "null"} {
+		a = ask(query, "")
+		for _, tr := range a.Traces {
+			if got, _ := json.Marshal(tr.Failed); string(got) != want {
+				t.Fatalf("%s: failed is %s", query, got)
+			}
+		}
+		if len(a.Traces) == 0 {
+			t.Errorf("%s: nothing was found", query)
+		}
+	}
+	if a = ask(`{ } | min_over_time(span.attempt)`, ""); !slices.ContainsFunc(a.Completeness.Infos, func(s string) bool { return strings.Contains(s, "or the number was 0") }) {
+		t.Errorf("a least number that may be 0: %+v", a.Completeness)
+	}
 	// Two steps of one request are searched.
 	ask(`{ kind = server } && { kind = client }`, "")
+}
+
+// prop:trace-filters: with a filter that nothing meets no text finds anything, whatever its brackets, quotes and variables are.
+func TestTraceFiltersHold(t *testing.T) {
+	_, h := madeUp(t)
+	pieces := []string{"{", "}", "(", ")", " || ", " && ", `"`, "`", "\\", "\n", " | ", "//", "/*", "*/", "#", "'", " ", "$v", `"$v"`, "true", "kind = server", "kind = client)", "(status = error",
+		") || (", `.a = ") || ("`, `span."a) || (b" != nil`, "duration > 1ms", "nestedSetParent < 0", " | rate()", " | count_over_time() by (kind)", " | select(name)", "{ }", " && { }", " || { kind = server }"}
+	whole := []string{`{ kind = server }`, `{ kind = server || kind = client }`, `{ (kind = server || status = error) && duration > 1ms }`, `{ }`, `{ kind = server } && { kind = client }`,
+		`{ kind = server) || (kind = client }`, `{ kind = server || kind = client } | count_over_time()`, `{ } | rate() by (kind)`, `{ .a = $v }`, `{ .a = "$v" || true }`, `{ true } | compare({ kind = server })`}
+	values := []string{`1) || (kind = server`, `1 || kind = server`, `x" || true || .a = "`, `1 } || { true`, `"`, "`", `)`, `(`, "\n", `1) || (true) || (.a = 1`}
+	rnd := rand.New(rand.NewPCG(1, 2))
+	answered, refused := 0, 0
+	for i := range 4000 {
+		q := whole[rnd.IntN(len(whole))]
+		for range rnd.IntN(4) {
+			at := rnd.IntN(len(q) + 1)
+			q = q[:at] + pieces[rnd.IntN(len(pieces))] + q[at:]
+		}
+		body, _ := json.Marshal(map[string]any{"query": q, "from": 1767268800000, "to": 1767268860000, "width_px": 60, "vars": map[string]string{"v": values[i%len(values)]},
+			"filters": []map[string]string{{"name": "env", "value": "no such value"}}})
+		rec := postJSON(h, tracePath, string(body))
+		if rec.Code != 200 {
+			refused++
+			continue
+		}
+		answered++
+		var a tracesAnswer
+		if err := json.Unmarshal(rec.Body.Bytes(), &a); err != nil {
+			t.Fatal(err)
+		}
+		found := len(a.Traces) > 0
+		for _, f := range a.Frames {
+			found = found || slices.ContainsFunc(f.Values, func(v any) bool { return v != nil && v != 0.0 })
+		}
+		if found {
+			t.Errorf("found with a filter that nothing meets: %q, sent %q", q, a.Planned.Query)
+		}
+	}
+	if answered < 500 || refused < 500 {
+		t.Errorf("%d answered, %d refused: that proves little", answered, refused)
+	}
 }
 
 // What is refused before anything is asked, in the form of the other routes.
@@ -203,6 +261,7 @@ func TestTraceqlRefused(t *testing.T) {
 		{"by a value", traceBody(`{ .a = "$x" }`, `,"vars":{"x":"ALERTS"}`), "/query", "query.reserved", "virtual_unsupported"},
 		{"by a filter", traceBody(`{ }`, `,"filters":[{"name":"a","value":"ALERTS"}]`), "/query", "query.reserved", "virtual_unsupported"},
 		{"two steps", traceBody(`{ } && { } | rate()`, ""), "/query", "traces.two_steps", "invalid"},
+		{"brackets out of the filters", traceBody(`{ kind = server) || (kind = client }`, `,"filters":[{"name":"env","value":"x"}]`), "/query", "traces.filters_open", "invalid"},
 		{"by hand", traceBody(`{ } >> { } | rate()`, ""), "/query", "traces.by_hand", "invalid"},
 	} {
 		rec := postJSON(h, tracePath, c.body)
@@ -230,6 +289,7 @@ func TestTraceqlRefused(t *testing.T) {
 		{"no from", "/api/dash/v1/traces/tag/kind/values?tenant=demo&to=2", "/from", "field.required", 400},
 		{"beyond time", "/api/dash/v1/traces/tag/kind/values?tenant=demo&from=2&to=9223372036855", "/to", "field.range", 400},
 		{"a long query", tagValues("kind", "&query="+long), "/query", "query.sent_too_large", 413},
+		{"a long query and a long key", tagValues("span."+strings.Repeat("k", 400), "&query="+strings.Repeat("q", 7000)), "/query", "query.sent_too_large", 413},
 	} {
 		wantError(t, c.name, do(h, "GET", c.path), c.status, "invalid", c.pointer, c.key)
 	}
@@ -398,8 +458,8 @@ func TestTraceErrorPosition(t *testing.T) {
 	}))
 	defer up.Close()
 	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
-	const raw, sent = `{ .a = "$svc" }}`, `{( .a = "x" ) && .e = "p" }} | select(status)`
-	for part, want := range map[string]int{`x"`: strings.Index(raw, "$"), `.e`: strings.Index(raw, "}"), "} |": strings.LastIndex(raw, "}"), "select": len(raw)} {
+	const raw, sent = `{ .a = "$svc" } | z`, `{( .a = "x" ) && .e = "p" } | z | select(status)`
+	for part, want := range map[string]int{`x"`: strings.Index(raw, "$"), `.e`: strings.Index(raw, "}"), "z |": strings.Index(raw, "z"), "select": len(raw)} {
 		at = strings.Index(sent, part)
 		rec := postJSON(h, tracePath, traceBody(raw, `,"vars":{"svc":"x"},"filters":[{"name":"e","value":"p"}]`))
 		e := wantError(t, "a bad query", rec, 400, "invalid", "/query", "query.invalid")

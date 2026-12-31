@@ -22,6 +22,8 @@ type Class struct {
 	Sets int    // how many `{ … }` stand before the first '|'
 	// ByHand: an operator between steps (`>>`, `>`, `~` and their like) stands there, too.
 	ByHand bool
+	// Time: the function measures a duration.
+	Time bool
 	// Ranked: topk or bottomk after a function with by.
 	Ranked bool
 	// Hints: a top-level with(…), after which no stage can stand.
