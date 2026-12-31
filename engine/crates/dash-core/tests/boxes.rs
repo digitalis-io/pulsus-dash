@@ -168,6 +168,24 @@ fn only_running_dashes_draw_by_themselves() {
 }
 
 #[test]
+fn other_content_under_a_still_pointer_is_told() {
+    let mut r = Rig::new(false, 0.0);
+    r.size(500.0, 500.0);
+    r.point(Some((100.0, 100.0)));
+    assert_eq!(r.events().len(), 2);
+    let rev = r.scenes.next_rev();
+    let other = BoxArrays {
+        plan: &[1.0, 1.0, 2.0, 2.0, 0.0, 1.0],
+        colour: &[0],
+        id: &[5],
+        ..Default::default()
+    };
+    r.scenes.set_data(ID, other.read(rev).ok());
+    let events = r.events();
+    assert!(events[0].contains(r#""box":5,"click":false"#), "{events:?}");
+}
+
+#[test]
 fn a_selected_box_is_outlined_until_another_is_pointed_at() {
     let mut r = Rig::new(false, 0.0);
     r.size(500.0, 500.0);

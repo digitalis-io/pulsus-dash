@@ -36,6 +36,10 @@ struct Scene {
     /// The names' places and the box under the pointer as told last.
     places: String,
     told: Option<u32>,
+    /// What both were found for, and the box found under the pointer: neither is looked for again
+    /// while only dashes run.
+    found: Option<(BoxCamera, HoverAt)>,
+    under: Option<usize>,
 }
 
 /// The scenes, by frame.
@@ -93,12 +97,14 @@ impl Scenes {
             s.fit = None;
         }
         s.spec = spec;
+        s.found = None;
     }
 
     pub fn set_data(&mut self, id: u32, data: Option<BoxData>) {
         let s = self.scenes.entry(id).or_default();
         s.data = data;
         s.fit = None;
+        s.found = None;
     }
 
     /// The frame to draw and the events that go with it; None: nothing to show yet.
@@ -121,28 +127,31 @@ impl Scenes {
         let camera = BoxCamera::new(&fit, &view_of(spec, now.view));
         s.camera = Some(camera);
         let mut out = Vec::new();
-        let under = match now.hover {
-            HoverAt::Pointer { x, y } => camera.hit(data, DVec2::new(x, y)).map(|h| h.0),
-            _ => None,
-        };
-        let hovered = under.map(|i| data.id[i]);
-        if hovered != s.told {
-            s.told = hovered;
-            out.push(events::boxed(id, hovered, false));
+        if s.found != Some((camera, now.hover)) {
+            s.found = Some((camera, now.hover));
+            s.under = match now.hover {
+                HoverAt::Pointer { x, y } => camera.hit(data, DVec2::new(x, y)).map(|h| h.0),
+                _ => None,
+            };
+            let hovered = s.under.map(|i| data.id[i]);
+            if hovered != s.told {
+                s.told = hovered;
+                out.push(events::boxed(id, hovered, false));
+            }
+            let mut at = camera.places(spec, data);
+            // The floors' names: at their corner to the left and in front.
+            at.extend(s.floors.iter().map(|f| {
+                let p = [f[0], f[4] + f[5], f[1] + f[3]].map(f64::from);
+                let place = camera.on_screen(camera.at(p, p));
+                (place.unwrap_or_default(), place.is_some())
+            }));
+            let places = events::places(id, &at);
+            if places != s.places {
+                out.push(places.clone());
+                s.places = places;
+            }
         }
-        let mut at = camera.places(spec, data);
-        // The floors' names: at their corner to the left and in front.
-        at.extend(s.floors.iter().map(|f| {
-            let p = [f[0], f[4] + f[5], f[1] + f[3]].map(f64::from);
-            let place = camera.on_screen(camera.at(p, p));
-            (place.unwrap_or_default(), place.is_some())
-        }));
-        let places = events::places(id, &at);
-        if places != s.places {
-            out.push(places.clone());
-            s.places = places;
-        }
-        let hot = under.or_else(|| {
+        let hot = s.under.or_else(|| {
             let wanted = spec.selected?;
             data.id.iter().position(|i| *i == wanted)
         });
