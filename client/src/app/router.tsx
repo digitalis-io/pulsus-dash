@@ -321,6 +321,25 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
                   ),
                 })),
             },
+            // Alerts › Silences: the list; `new` (`?copy=`) and one by its uid are the form.
+            {
+              id: 'silences',
+              path: 'alerts/silences',
+              lazy: () => routeModules.silences().then((m) => ({ Component: m.SilencesPage })),
+            },
+            ...(['new', ':uid'] as const).map((path) => ({
+              id: path === 'new' ? 'silenceNew' : 'silenceEdit',
+              path: `alerts/silences/${path}`,
+              lazy: () =>
+                routeModules.silenceForm().then((m) => ({
+                  Component: needs(
+                    'alert.silence',
+                    'role.responder',
+                    'nav.silences',
+                    m.SilenceFormPage,
+                  ),
+                })),
+            })),
             // Alerts › Routing (#764): `?rule=` fills Try it, `?route=` focuses a route.
             {
               id: 'routing',

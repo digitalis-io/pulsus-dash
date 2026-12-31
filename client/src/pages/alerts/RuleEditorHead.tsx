@@ -18,6 +18,7 @@ import { isApplePlatform } from '../../theme/platform';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './Alerts.module.css';
 import { LinkChip } from './RulesPage';
+import { SilenceButton } from './silences/SilenceButton';
 
 export function RuleEditorHead(p: {
   readonly head: AlertRule | null;
@@ -47,6 +48,12 @@ export function RuleEditorHead(p: {
         </span>
       )}
       <span className={cx(styles['spacer'])} />
+      {head !== null && (
+        <SilenceButton
+          as="bar"
+          target={{ rule: { uid: head.uid, title: head.spec.title }, labels: {} }}
+        />
+      )}
       {head !== null && (
         <MenuTrigger>
           <IconButton icon="ellipsis" aria-label={ta('alerts.editor.menu')} />

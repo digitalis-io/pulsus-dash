@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc15 · 2026-12-30 |
+| **Version** | 1.0-rc16 · 2026-12-31 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -1592,15 +1592,16 @@ that still fires on Monday is sent then.
 
 Silences MUST be creatable from an alert, a selection, or a cell in the Segments or Infra view (e.g.
 everything on `node-pool=gpu`), by anybody with the Responder role or higher. Creating one MUST show a preview of matching
-alerts and require a reason and an end; a broad one, "everything" included, MUST have its count confirmed. Whoever made it MUST get a notice
-in the app before it ends, and silences MUST have an audit trail.
+alerts and require a reason and an end; a broad one, "everything" included, MUST have its count confirmed. The preview MUST name what it can't tell, and nothing
+MUST be saved while it is that of an earlier question. While a silence holds, every page of the app MUST say so; when the silences can't be read, it MUST say that it isn't known, or since when. What holds, and the time left, MUST go by the server's clock. A notice in the app MUST come
+before one ends whose alerts still fire, and silences MUST have an audit trail.
 
 A silence MUST NOT lose an alert ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md)): the end of an alert that was told still goes out, and one
 that still fires when the silence ends is told then.
 
 *Acceptance:* Given an Infra group `node-pool=gpu` with 4 firing alerts, when the user chooses
-"Silence…" from the group, then the preview lists the 4 alerts, Save is disabled until a reason is
-entered, the silence appears in the audit log, and 15 min before it ends the creator gets a notice in the app.
+"Silence…" from the group, then the preview lists the 4 alerts, Save without a reason saves nothing and asks for
+one, the silence appears in the audit log, and 15 min before it ends the header of every page says so, with an hour more to press.
 
 ### 8.3 Planned work
 
@@ -1610,7 +1611,7 @@ entered, the silence appears in the audit log, and 15 min before it ends the cre
 Planned work MUST be a silence that starts later or repeats: every *n* days, on weekdays of every *n*-th week, or on a day of the month,
 at local times of a named zone. There is no separate maintenance object, state or calendar (owner, 30 December 2026). The
 occurrence in progress MUST be endable alone, and MUST then stay ended whatever is changed later. Nothing MUST be silenced for more than 30 days without a
-break. The list MUST show what is planned.
+break. The list MUST show what is planned. The form shows the week with the silence and the others in it; that is a way to set its time, no calendar of its own.
 
 *Acceptance:* Given a silence of cluster prod-eu-1 every Sunday 01:00–03:30 Europe/London, when the clocks change on such a night,
 then its window is that of the local times; when somebody ends it at 02:00 and then corrects its reason, then alerts of the
@@ -1899,6 +1900,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc13 | 2026-12-28 | #888 part A3f: ALR-098, a listed All is bound as every value of the label where the queries allow it, else as listed |
 | 1.0-rc14 | 2026-12-29 | #888 part D5: ALR-098, a text variable is bound to its text of that moment, and the editors show it |
 | 1.0-rc15 | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md), owner decisions: ALR-078 planned work is a silence, without an object, state or calendar of its own; ALR-076 quiet hours on the route; ALR-077 who may, the notice in the app, no lost alert; Table 3.2 without In maintenance |
+| 1.0-rc16 | 2026-12-31 | The screens of silences (owner, mockup of 30 December): ALR-077 the mark on every page, the notice before the end for everybody who may extend it, Save without a reason, what isn't known, and the server's clock; ALR-078 the week in the form |
 | 1.0-rc12 | 2026-12-26 | #879: ALR-101 a personal board is a missing board; rules lie in shared folders only |
 | 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 

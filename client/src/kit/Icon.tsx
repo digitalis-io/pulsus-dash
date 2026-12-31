@@ -56,6 +56,7 @@ export type IconName =
   | 'sparkles'
   | 'pin'
   | 'bell'
+  | 'bell-off'
   | 'layers'
   | 'hexagon'
   | 'server'
@@ -121,6 +122,7 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   sparkles: styles['sparkles'],
   pin: styles['pin'],
   bell: styles['bell'],
+  'bell-off': styles['bellOff'],
   layers: styles['layers'],
   hexagon: styles['hexagon'],
   server: styles['server'],
