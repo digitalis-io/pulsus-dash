@@ -63,6 +63,8 @@ type Deps struct {
 	// BoardImports is the import half of the boards service (#888); nil (or a zero Org) answers the import
 	// routes, and a create or save with an import, with 503.
 	BoardImports core.BoardImports
+	// SavedQueries is the saved queries service (SRF-083); nil (or a zero Org) answers its routes with 503.
+	SavedQueries core.SavedQueries
 	// Annotations is the annotations service; nil (or a zero Org) answers every annotation route
 	// with 503.
 	Annotations core.Annotations
