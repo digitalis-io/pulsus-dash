@@ -296,7 +296,7 @@ func (c *Config) SeedSettings() (core.BootstrapSeed, error) {
 	}}, nil
 }
 
-// validateSelfTelemetry checks selftelemetry (T19-011, T19-019).
+// validateSelfTelemetry checks selftelemetry (T19-011, T19-020).
 func (c *Config) validateSelfTelemetry() error {
 	s := c.SelfTelemetry
 	if s.URL != "" {

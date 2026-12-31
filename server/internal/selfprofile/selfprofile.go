@@ -1,5 +1,5 @@
 // Package selfprofile takes the server's own profiles (CPU, memory, goroutines, locks and blocking) and sends them
-// to a PulsusDB, if the operator asks for it (T19-019). It is one goroutine that holds one round at a time: a source
+// to a PulsusDB, if the operator asks for it (T19-020). It is one goroutine that holds one round at a time: a source
 // that is slow, away or refuses costs that round and nothing else.
 package selfprofile
 

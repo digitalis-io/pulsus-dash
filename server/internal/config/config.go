@@ -199,7 +199,7 @@ type SelfTelemetry struct {
 	Profiles SelfProfiles `yaml:"profiles"`
 }
 
-// SelfProfiles are the server's own profiles (T19-019): off unless Enabled, one round each Interval.
+// SelfProfiles are the server's own profiles (T19-020): off unless Enabled, one round each Interval.
 type SelfProfiles struct {
 	Enabled  bool     `yaml:"enabled"`
 	Interval Duration `yaml:"interval"`

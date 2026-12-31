@@ -13,7 +13,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/selfprofile"
 )
 
-// startSelfProfiles begins to send the server's own profiles if selftelemetry.profiles.enabled is true (T19-019). It
+// startSelfProfiles begins to send the server's own profiles if selftelemetry.profiles.enabled is true (T19-020). It
 // returns what ends that.
 func startSelfProfiles(ctx context.Context, cfg *config.Config, credentials string, reg prometheus.Registerer, logger *slog.Logger) (func(), error) {
 	s := cfg.SelfTelemetry

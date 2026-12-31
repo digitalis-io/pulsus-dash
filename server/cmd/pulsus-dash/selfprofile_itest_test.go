@@ -13,7 +13,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
-// itest:self-profiles (T19-019): serve sends its own profiles, once an interval, only when it is told to; a source
+// itest:self-profiles (T19-020): serve sends its own profiles, once an interval, only when it is told to; a source
 // that refuses changes nothing for the server.
 func TestServeSendsItsProfiles(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {

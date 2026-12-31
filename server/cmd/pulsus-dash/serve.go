@@ -147,7 +147,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			}
 		}
 	}
-	// The credentials of the server's own telemetry (T19-019), refused now if they can't be read.
+	// The credentials of the server's own telemetry (T19-020), refused now if they can't be read.
 	selfCredentials, err := cfg.SelfCredentials(src)
 	if err != nil {
 		return fail(e, exitUsage, err.Error())
