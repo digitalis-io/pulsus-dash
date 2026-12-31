@@ -6,6 +6,19 @@ import { StubApi } from '../../../api/StubApi';
 import { ApiError } from '../../../api/types';
 import type { RangeResult } from '../../../data/decode';
 import {
+  A,
+  B,
+  button,
+  inHand,
+  more,
+  names,
+  other,
+  page,
+  settled,
+  tick,
+  undo,
+} from '../../../test/promSeveralKit';
+import {
   bodyRows,
   HOUR,
   lastData,
@@ -21,18 +34,7 @@ import {
 } from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import { renderApp } from '../../../test/renderApp';
-import {
-  card,
-  keys,
-  later,
-  listApi,
-  openProm,
-  press,
-  row,
-  rows,
-  search,
-  waitText,
-} from '../../../test/promPageKit';
+import { card, keys, later, press, row, rows, search, waitText } from '../../../test/promPageKit';
 
 vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
 
@@ -42,68 +44,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
 });
-
-interface Asked {
-  readonly q: string;
-  readonly fromMs: number;
-  readonly signal: AbortSignal | undefined;
-}
-/** Two lines for every query, whose values are its length; `answer` instead for some. */
-function answers(
-  api: StubApi,
-  answer: (q: string, fromMs: number) => RangeResult | Error | Promise<RangeResult> | null = () =>
-    null,
-): Asked[] {
-  const asked: Asked[] = [];
-  vi.spyOn(api, 'queryRange').mockImplementation((_t, req, signal) => {
-    asked.push({ q: req.query, fromMs: req.fromMs, signal });
-    const own = answer(req.query, req.fromMs);
-    if (own instanceof Error) return Promise.reject(own);
-    const at = req.fromMs - W0;
-    const lines = ['x', 'y'].map((job, i) => {
-      const s = ser(i + 1, { job }, [req.query.length, req.query.length + i]);
-      return { ...s, timestamps: s.timestamps.map((t) => t + at) };
-    });
-    return Promise.resolve(own ?? { ...range(lines), planned: plannedAs(req.query) });
-  });
-  return asked;
-}
-
-async function page(q?: string, extra = '', answer?: Parameters<typeof answers>[1]) {
-  const { api, lists } = listApi();
-  const session = api.getSession.bind(api);
-  vi.spyOn(api, 'getSession').mockImplementation(async (...a) => {
-    const s = await session(...a);
-    return { ...s, permissions: [...(s.permissions ?? []), 'board.write', 'alert.rule.write'] };
-  });
-  const asked = answers(api, answer);
-  const p = await openProm(q, { api, extra });
-  act(() => {
-    resizeAll(1000, 240);
-  });
-  const search_ = () => new URLSearchParams(p.router.state.location.search);
-  return { ...p, lists, asked, all: () => search_().getAll('q'), params: search_ };
-}
-const more = (...qs: string[]) => qs.map((q) => `&q=${encodeURIComponent(q)}`).join('');
-const settled = async (n: number) => {
-  await waitFor(() => {
-    expect(bodyRows()).toHaveLength(n);
-  });
-};
-const tick = (name: string) =>
-  within(card('metric')).findByRole('button', {
-    name: new RegExp(`(Add ${name} as|^${name} is query)`),
-  });
-const other = (letter: string) =>
-  screen.findByRole('button', { name: new RegExp(`^Query ${letter}: `) });
-const inHand = () => document.querySelector('[data-in-hand]')?.textContent ?? null;
-const names = () => bodyRows().map((r) => within(r).getAllByRole('cell')[0]?.textContent);
-const button = (name: string) => screen.getByRole('button', { name });
-const undo = () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-};
-const A = 'http_requests_in_flight';
-const B = 'payments_pool_waiting';
 
 describe('unit:prom-several ticks', () => {
   it('one query has no letter, and nothing about others', async () => {

@@ -206,6 +206,8 @@ describe('unit:tooltip-options ChartTooltip', () => {
     expect(
       shown('A · {pod="a"}', 'A · {pod="b"} · 1d earlier', 'B · up{pod="a"}', 'B · up{pod="b"}'),
     ).toEqual(['pod', 'A · a', 'A · b · 1d earlier', 'B · a', 'B · b']);
+    // Two metrics of one query: the labels alone wouldn't tell them apart.
+    expect(shown('A · up{pod="a"}', 'A · scrape_n{pod="a"}', 'B · x{pod="b"}')[0]).not.toBe('pod');
     expect(shown('A · m_total', 'B · other', 'A · m_total · 1d earlier')).toEqual([
       null,
       'A · m_total',

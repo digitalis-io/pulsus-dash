@@ -264,4 +264,67 @@ describe('unit:add-to-board the panel', () => {
     expect(made('a', { line: 5, drawn: stat }).vis.thresholds).toBeUndefined();
     expect(made('a', { line: 5 }).vis.thresholds?.steps).toHaveLength(1);
   });
+
+  const SECONDS: Unit = { kind: 'time', base: 's' };
+  const b = (o: Drawn | null, text = 'avg(d_seconds)') => ({
+    letter: 'B',
+    text,
+    rate: true,
+    drawn: o === null ? null : drawn(o),
+  });
+  const both = (vis: NonNullable<Drawn['vis']>, first: Unit, second: Unit) =>
+    made('sum(m_bytes)', {
+      drawn: drawn({ vis, unit: first }),
+      others: [b({ vis, unit: second })],
+    }).vis;
+
+  it('two units on tiles: each query has its own', () => {
+    const vis = both('stat', BYTES, SECONDS);
+    expect(vis.unit).toEqual({ id: 'bytes' });
+    expect(vis.fields?.overrides).toEqual([
+      { match: { by: 'query', ref: 'B' }, set: { unit: { id: 'seconds' } } },
+    ]);
+  });
+
+  it.each(['bars', 'barchart'] as const)(
+    'two units on %s, which have one: plain numbers',
+    (kind) => {
+      const vis = both(kind, BYTES, SECONDS);
+      expect([vis.unit, vis.fields]).toEqual([undefined, undefined]);
+      expect(both(kind, BYTES, BYTES).unit).toEqual({ id: 'bytes' });
+      // Else a board would say so many a second.
+      const rated = made('a_total', {
+        drawn: drawn({ vis: kind, unit: { kind: 'suffix', suffix: '/s' }, rateApplied: true }),
+        others: [b({ vis: kind, unit: SECONDS })],
+      }).vis;
+      expect(panelUnits(rated, kind, true).value).toEqual({ kind: 'plain' });
+    },
+  );
+
+  it('is of the kind that is drawn, with its limit, when the first has no answer', () => {
+    const { vis } = made('sum(m_bytes)', {
+      drawn: null,
+      line: 90,
+      others: [b({ unit: SECONDS }), { ...b({ unit: BYTES }), letter: 'C' }],
+    });
+    expect(vis.kind).toBe('line');
+    expect(vis.thresholds?.steps).toHaveLength(1);
+    // Nobody knows the unit of A, so nothing is said of it; the others keep theirs, each on its axis.
+    expect(vis.unit).toBeUndefined();
+    expect(vis.fields?.overrides).toEqual([
+      { match: { by: 'query', ref: 'B' }, set: { unit: { id: 'seconds' } } },
+      {
+        match: { by: 'query', ref: 'C' },
+        set: { unit: { id: 'bytes' }, axisPlacement: 'right' },
+      },
+    ]);
+  });
+
+  it('one without an answer gets no unit and no axis', () => {
+    const { vis } = made('sum(m_bytes)', { drawn: drawn({ unit: BYTES }), others: [b(null)] });
+    expect(vis.unit).toBeUndefined();
+    expect(vis.fields?.overrides).toEqual([
+      { match: { by: 'query', ref: 'A' }, set: { unit: { id: 'bytes' } } },
+    ]);
+  });
 });
