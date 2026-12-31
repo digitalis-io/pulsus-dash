@@ -155,6 +155,7 @@ If the connection breaks, you may not know whether the server got the request.
 - Reading, saving with `If-Match`, and deleting can be repeated: the worst is a 409 or 404 that tells you it was done.
 - **Creating a rule** takes an `Idempotency-Key`: send the same key with each attempt, and one rule is made. The server remembers it
   for 24 hours. [An example](alerts.md#create-a-rule).
+- **[A silence](silences.md)** can have a `uid` that you choose: sent again it is refused with 409, and there is still one.
 - **Creating anything else has no such key.** Look whether it is there before you try again.
 
 ## Lists
@@ -163,7 +164,7 @@ There are three kinds:
 
 | List | How to get the rest |
 |---|---|
-| Alerts, alert rules, incidents, history | The answer has `nextCursor`: send it as `cursor`. No `nextCursor`: that was the last page |
+| Alerts, alert rules, silences, incidents, history | The answer has `nextCursor`: send it as `cursor`. No `nextCursor`: that was the last page |
 | Annotations | The answer has `next` with `at` and `id`: send them as `beforeAt` and `beforeId` |
 | Boards, contact points, labels | No pages. `truncated` is `true` if something was left out: ask more narrowly |
 

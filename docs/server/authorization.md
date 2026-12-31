@@ -14,7 +14,7 @@ organisation. A role the release doesn't know, or none, holds nothing.
 | Permission | Viewer | Responder | Editor | Admin |
 |---|---|---|---|---|
 | `query.read`, `board.read`, `annotation.read`, `alert.rule.read` | x | x | x | x |
-| `alert.ack` | | x | x | x |
+| `alert.ack`, `alert.silence` | | x | x | x |
 | `board.write`, `annotation.write`, `alert.rule.write`, `alert.contact.read`, `alert.policy.read` | | | x | x |
 | `alert.contact.write`, `alert.policy.write`, `redaction.write`, `retention.write`, `user.manage` | | | | x |
 
@@ -205,6 +205,9 @@ are for grants (#391).
 | `listAlertEvents` | `alert.rule.read` | every rule of the organisation, deleted too, asked as the page's snapshot saw it, before any other read | The rule's events absent; no other field of the answer changes |
 | `getAlertEvent`, `getAlertEventSeries`, and `listAlertNotifications` with `event` | `alert.rule.read`; `board.read` for each linked panel; `alert.ack` for `canAck` | the rule, deleted too, as the read's snapshot saw it, before its instance or its runs are read | One same 404, also for what doesn't exist; before the kept history one same `outOfRetention`. Panels of other boards absent |
 | `openAlertLink` | `alert.rule.read` | read on the rule as the read's snapshot saw it | 404 |
+| `listSilences`, `getSilence`, `listSilenceLabels` | `alert.rule.read` | `ReadableRules`; `board.read` on each board of a scope | The silence, without titles and labels of what it may not read (`refs[].missing`); its counts are of all rules |
+| `createSilence`, `updateSilence`, `previewSilence` | `alert.silence` | read on each rule and alert that a new scope names, `board.read` on each board | 422 `silence.unknown`, as for what doesn't exist |
+| `endSilence`, `extendSilence` | `alert.silence` | none more: whoever may silence may end any silence | |
 
 **Added or changed links.** A save checks `board.read` only on the links it adds or changes: a
 link whose `(board, panel)` pair is new to the head, or whose `refs` or `source` differ. A rule

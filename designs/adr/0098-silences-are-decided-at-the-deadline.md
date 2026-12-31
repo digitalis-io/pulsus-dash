@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-30); built in parts: the tables, what a silence matches and its schedules; then the decisions of the dispatcher (§1 to §3) |
+| **Status** | Proposed (2026-12-30); built in parts: the tables, what a silence matches and its schedules; then the decisions of the dispatcher (§1 to §3); then the API (T16 §5.1) |
 | **Amends** | [ADR-0077](0077-policy-groups-by-receiver-and-label-set.md) §8 (its sentence on silenced alerts as sources), [ADR-0086](0086-messages-of-a-group-are-claimed-in-order.md) (new alerts are claimed first) |
 | **Applies** | [ADR-0073](0073-leader-elected-alert-evaluation.md) (the fenced leader), [ADR-0076](0076-notification-episodes-and-lineages.md) (episodes and lineages), [ADR-0012](0012-derived-state-in-postgres.md) |
 | **Source** | Epic #12; owner decisions of 30 December 2026 |

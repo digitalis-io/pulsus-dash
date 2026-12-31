@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.92-rc · 2026-12-30 |
+| **Version** | 1.94-rc · 2026-12-31 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -137,7 +137,7 @@ SCN-007).
 | [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017; §4.2 T16-011 the watchdog's lanes ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)) | `itest:meta-alert-fallback` |
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → schedule → deliver ([ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md)) | `chaos:heartbeat-stops` (leader, ingest, commits, workers, Postgres each stopped → the last arrival by F + 73.4 s or F + W, the receiver alarms) |
 | [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.8.4 the policy tree's page (#764); §4.8 Sankey over `notification_deliveries` route paths | `itest:sankey-vs-deliveries`; `e2e:routing` |
-| [ALR-072](../product/07-alerting.md#alr-072--routing-simulator) | §4.8 simulator on the dispatcher's compiled tree ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); silences and quiet hours later; Try it and a rule's destinations (§4.8.4, #764) | `itest:routing-simulator-parity`; `e2e:routing` |
+| [ALR-072](../product/07-alerting.md#alr-072--routing-simulator) | §4.8 simulator on the dispatcher's compiled tree ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); with the silences in effect (`silencedBy`), quiet hours later; Try it and a rule's destinations (§4.8.4, #764) | `itest:routing-simulator-parity`; `e2e:routing` |
 | [ALR-073](../product/07-alerting.md#alr-073--route-to-the-owner-of-the-origin-entity) | §4.8 `owner_of_origin` | `itest:route-owner-of-origin`; `itest:owner-send-gate` |
 | [ALR-074](../product/07-alerting.md#alr-074--grouping-and-timing) | §4.8 label grouping and route timings ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); `group_by: Incident` (§4.8.1, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)); T16-025 | `itest:routing-parity`; `e2e:routing`; `itest:incident-routing`; `e2e:one-page-per-incident` |
 | [ALR-075](../product/07-alerting.md#alr-075--escalation-chains) | §4.8 escalation chains; delegation | `itest:escalation-chain` |
@@ -1261,11 +1261,14 @@ pub struct Route {
   reason**, and a schedule: from now, planned, or repeating in a named time zone. The schedule is written out as windows of exact instants when
   it is saved. Planned work is such a silence; there is no maintenance object. A window that a person ended never starts again
   before its planned end; nothing is muted for more than 30 days without a break. As built so far: the tables (T11 §4.6), the matching, the
-  schedules ([silences](../../docs/server/silences.md)) and the decision ([dispatcher](../../docs/server/alert-dispatcher.md#silences)); the API and the screens follow.
+  schedules ([silences](../../docs/server/silences.md)) and the decision ([dispatcher](../../docs/server/alert-dispatcher.md#silences)) and the API (§5.1); the screens follow.
   At a deadline the silences are read under a lock on the database's clock. A covered alert is carried as an inhibited one is (§4.8.3), and keeps a mark until a message
   tells it again (`unmuted`). A group with a marked alert is looked at when the mute ends, or every 5 minutes, without moving its regular deadline. An alert that
   was held back and has moved to another group is told there first; only then does its old group tell its end. A silence MAY be created from a change ticket (ALR-079, SHOULD): the
   ServiceNow change request's CI and slot become scope and times.
+  A Responder MAY silence anything (`alert.silence`), and change or end any silence. The API counts what a scope covers with the dispatcher's own matching: a **broad** one
+  (everything, 25 rules, half of the enabled rules from 3 on, or 50 alerts now) is saved only with a confirmed number of rules that is not lower than the present one. A save takes the lock alone, for at most 2 s. An end needs neither
+  the secret store nor the redaction policy, nor that the silence can be read. A condition on a label with a value that masking changes is refused, so that no count tells what is masked.
 - **Quiet hours** (ALR-076) are weekly times on a route, part of the versioned policy; a muted notification is a
   decision row with `reason = 'quiet hours <name>'`, which the List shows as "Not sent: quiet hours".
 - **Escalation chains** (ALR-075): ordered steps `{receiver, after: Dur, until_ack: bool}`; timers
@@ -1563,8 +1566,8 @@ fallback) until part 2 (#723) maps teams to contact points.
 - **`nobody`** says why a route or a destination notifies nobody: `no_default`, `missing`,
   `no_integration`. Paused rules count, notify off does not (T16-029); only rules the caller reads
   (T16-036).
-- **The page** (ALR-071 without the Sankey; ALR-072 without silences and quiet hours, which are not
-  decided yet) changes one route at a time on the version shown, says which rules it moves before it is
+- **The page** (ALR-071 without the Sankey; ALR-072: the API answers `silencedBy`, the page doesn't
+  show it yet; quiet hours are not built) changes one route at a time on the version shown, says which rules it moves before it is
   saved, and never shows an answer computed for another version. On a conflict nothing is written: the
   change goes on top of the stored version unsaved, or both are shown. The rule editor shows the
   rule's destinations.
@@ -2992,7 +2995,8 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `GET /api/dash/v1/alerting/incidents/{id}` | One incident (`INC-n`) with at most 200 members of R and their lanes (ALR-039 data); a malformed id, an unknown, another organisation's or a hidden incident is one 404 |
 | `POST /api/dash/v1/alerting/incidents/{id}/{ack,unack,resolve}` | #695 part 1 (`alert.ack`, no body; 200 the incident as the write's transaction reads it; one audit event each): ack (409 `alerts.incident.notOpen` when resolved for the caller), unack, resolve (403 `forbidden` `incident.partialRead` after the 404 when a member's rule is unreadable; waits at most 1 s for a grouper visit, else 503 `query_timeout`); an incident ack acks no member |
 | `POST /api/dash/v1/alerting/incidents/{id}/{assign,merge,split,escalate}`, bulk variants | List and mobile actions (merge and split: #695 part 3) |
-| `POST /api/dash/v1/alerting/silences`, `…/silences/preview`, `/escalation-chains` | Not built |
+| `GET/POST /api/dash/v1/alerting/silences`, `POST …/silences/preview`, `GET …/silences/labels`, `GET/PUT …/silences/{uid}`, `POST …/{uid}/{end,extend}` | Silences ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md), §4.8): reads `alert.rule.read`, the rest `alert.silence` (Responder). The uid may be the caller's (409 `silence.uid.taken`); `PUT` needs `If-Match` (409 `stale` with `current`), an end and an extension take it; 409 `silence.confirm` with the counts; 400 and 422 name the code and the place; 503 when the lock is not free within 2 s, nothing written. Audited as `silence.create`, `.update`, `.extend`, `.end` |
+| `POST /api/dash/v1/alerting/escalation-chains` | Not built |
 | `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete; the uid of a deleted one can be used again (T11 §4.3); `managedBy` on a read and a list item, and a list item's `routeCount`, the routes its used-by lists (#763; absent while the policy cannot be read) |
 | `POST /api/dash/v1/alerting/contact-points/{uid}/roles/{role}` | Moves the default, fallback or heartbeat role from the holder the caller was shown (`from`) in one transaction (#764): no read sees none or two; another holder is 409 `holder_changed`, a repeat `changed: false`, a provisioned contact point 409 |
 | `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`, `GET …/{uid}/used-by` | Real test send (T16-028); blast radius (#635, §4.8.3: routes, rules by basis, scope, digest); `DELETE …/{uid}?confirm=` of a contact point routes use: 403 `org_wide_required`, 428 `confirm_required`, 409 `used_by_changed` |
@@ -3494,6 +3498,7 @@ credentials.
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
 | 1.89-rc | 2026-12-29 | #883: §4.17 a re-sync is refused where it would misuse an All that the board no longer sends, and what holds after one, and raises a replaced query's data interval; the marks of a batch are locked in byte order of the uids; §5.1 and §5.3 the title of an alert's rule, `etag` in the list of rules |
+| 1.94-rc | 2026-12-31 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): the API of silences: §4.8 who may, what is broad, the confirmed count, an end that always works; §5.1 the routes; the simulator's `silencedBy` |
 | 1.92-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §1 to §3 built: §4.8 silences read at each deadline and look, `unmuted`, looks beside the regular deadlines; an edited contact point hears the ends of what it was told; §4.9 a silence never ends an episode |
 | 1.91-rc | 2026-12-30 | §4.8.3, §4.9 an inhibited alert that changes its state, its group or its contact point is not told as ended while it runs: carried by alert, not by episode ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) §8) |
 | 1.90-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): §4.8 silences decided at the deadline, planned work as a silence, quiet hours on a route; §4.3 the evaluator sets neither flag; §5.1 no maintenance or mute timing routes |

@@ -64,7 +64,7 @@ for another role says which one it needs.
 | Role | May |
 |---|---|
 | Viewer | look at shared boards, rules and alerts, run queries, star boards |
-| Responder | also acknowledge alerts |
+| Responder | also acknowledge and silence alerts |
 | Editor | also make and change boards and alert rules, have a Personal area, and see contact points and routing |
 | Admin | also change contact points and routing, and manage users, service accounts and everybody's tokens |
 
