@@ -1727,7 +1727,7 @@ buttons. [The API](../api/silences.md) does all of it too.
 
 ### Silence an alert
 
-1. Press **Silence** beside the alert: in **Alerts › History**, or on the alert's own page. For all alerts of a rule, press the crossed-out bell at the end of its line in
+1. Press the crossed-out bell at the end of the alert's row in **Alerts › History**, or **Silence** on the alert's own page. For all alerts of a rule, press the crossed-out bell at the end of its line in
    **Alerts › Rules**, or **Silence** on the rule's page.
 2. Choose **how long**: 30 minutes, an hour, until the morning (the next eight o'clock that is three hours away or more), or **Another time**: any start and end, also every day, week or month.
 3. Say **why**. Everybody who sees the silence reads it.
@@ -1748,11 +1748,13 @@ Below the number stands what it can't tell: rules that nobody can judge now, mes
 4. **It mutes** shows what fires now and would be muted. For work ahead that is often nothing, which is fine.
 5. Say why and save.
 
+Of a silence that repeats on several weekdays all days move together, and a press on a free place moves the nearest one there.
+
 Times are in your time zone, which stands above the week. A silence that repeats keeps the zone in which it was made: when that isn't yours, the list and the form say so.
 
 ### See, change and end silences
 
-**Alerts › Silences** shows what is **muted now** with the time left, what is **coming up**, what is **repeating**, and what has **ended**, each with who made it.
+**Alerts › Silences** shows what is **muted now** with the time left and a bar from its start to its end, what is **coming up**, what is **repeating**, and what has **ended**, each with who made it.
 
 | To | Do |
 |---|---|
@@ -1763,7 +1765,7 @@ Times are in your time zone, which stands above the week. A silence that repeats
 | make another one like it | the two sheets, or **Make again** at one that has ended |
 
 **While anything is silenced, every page says so in its header**, with a crossed-out bell and the number of silences; it leads to the list. In the last quarter of an hour of a silence whose alerts still fire it says that too, with
-**+1 hour** beside it.
+**+1 hour** beside it. **Silences unknown** means that the silences can't be read just now: some alerts may be silenced all the same. **as of 13:03** beside the number means that it is from then.
 
 **What goes on.** The alert is evaluated as before. It stays in the lists and on the charts, and its history and incidents go on. Alerts that [an inhibition rule](#routing-notifications) holds back because of a silenced one stay held back:
 the fault is still there.
@@ -2059,7 +2061,7 @@ range. A click on a row, or Enter, opens [the alert's own page](#the-page-of-an-
   means that all you see is as of then. *1 rule is overdue for a check, so its alerts may be
   missing* means that the others run and this one doesn't. *No alerts from … to …* is said only when nothing is
   unknown.
-- **Silence** at the end of a running alert [silences it](#silence-an-alert), when your role may.
+- The crossed-out bell at the end of a running alert [silences it](#silence-an-alert), when your role may.
 - **Share** at the end of a row copies a link to that alert ([sharing](#share-an-alert)). **Share view** beside the
   search copies one to the list as you see it: its filters, and its times as fixed times.
 - **Keyboard**: ↑ ↓ Home End move from row to row, Enter opens one, → goes to its Silence and its Share and ← back, Space shows

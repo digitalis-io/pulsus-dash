@@ -1587,6 +1587,7 @@ ALR-077, ALR-078, [ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-
 | `alerts/silences/zoned.ts`, `when.ts` | local times of a zone, clock changes as the server has them; `When`, its windows, every change of it, and the wire form. Pure |
 | `alerts/silences/scope.ts`, `words.ts`, `label.ts`, `wrong.ts` | the scope as chosen and as tokens, `scopeOfTicks`; times, repeats and refusals in words. Pure |
 | `alerts/silences/reads.ts`, `saving.ts`, `acts.ts` | the reads and `useCounted`; `useSaving`; ending and extending |
+| `alerts/silences/serverClock.ts` | what the browser's clock is ahead of the server's |
 | `alerts/silences/said.ts`, `soon.ts`, `drag.ts` | the message after a press; what ends within a quarter of an hour; dragging and the arrows for both pictures of time |
 | `pages/alerts/silences/SilencesPage.tsx` | the list |
 | `SilenceFormPage.tsx`, `WhatFields.tsx`, `WhenFields.tsx`, `WeekCalendar.tsx`, `MutedNow.tsx`, `WhyFields.tsx` | the page that makes and changes one |
@@ -1598,15 +1599,22 @@ The strings are `i18n/messages.silences.ts` (`ts`, and `tn` with a count).
 **From an alert.** `linesOf` are the rule and the labels of the alert. All ticked, the scope is the alert itself (`alerts`); fewer, the rule and an `is` for each label that is left; none, `everything`, which the server has confirmed. An
 alert without labels, such as the NoData alert of a rule, has a line of its own (`SELF_LINE`): while that is ticked it never becomes its rule.
 
-**Saving.** `useSaving` sends a new silence with a uid of its own, so one whose answer was lost is made once: `silence.uid.taken` then means that it is there. A wide one (`broad`), and one refused with `silence.confirm`, is asked about with
-its counts; the way back has the focus, so that a second Enter agrees to nothing. Any change of the scope or the time takes the question away. A stale change shows the present silence on request; one that is over can only be made
+**Saving.** `useSaving` sends a new silence with a uid of its own, so one whose answer was lost is made once. `silence.uid.taken` then means that an earlier try is there: when it isn't what the form says now, it is changed to
+that (`PUT` with its etag, confirmed like any other). Likewise a change that is refused as stale, while what is stored is what this form sent before, goes over it. A press while the numbers are on their way is
+remembered until they come, and forgotten when they can't be read. An answer to the same question from before counts only once it has been asked again. A wide one (`broad`), and one refused with `silence.confirm`, is asked about with
+its counts; the way back has the focus, so that a second Enter agrees to nothing, and Enter in the reason agrees to nothing either. Any change of the scope or the time takes the question away. A stale change shows the present silence on request; one that is over can only be made
 again.
 
 **Time.** All that the forms draw is worked out in the zone of the form: the person's (the header's), or that of the repeat being changed, which the page then says. `when.test.ts` holds the windows against the cases of the server's own
-test. "Now" and lengths go out as `minutes`, so the server's clock counts.
+test. "Now" and lengths go out as `minutes`, so the server's clock counts. A time that repeats is moved from the one that was taken hold of, or the next one, never from the first of the series, which can be long over (`heldStart`, `moved`); all its weekdays move with
+it, also by a press on a free place (`placed`).
+
+**"Now" is the server's.** Every list of silences brings the `Date` of its answer; when the browser's clock is off by 5 s or more, `useNow` and `serverNow` correct it, so times left are right on a computer whose clock is wrong.
+What holds is what the server's `state` says; the time only decides when to read again.
 
 **The mark** is a chunk of its own, loaded after the header, and reads the silences in effect every 30 s and when the next one begins or ends. It counts silences, not alerts: one alert can be covered twice, and the API has no
-total. A read that fails leaves what was known. It isn't on the pages of silences, which say more.
+total. While they can't be read it says **Silences unknown**, or beside what was known since when that is (**as of**);
+when its chunk doesn't load, the header shows a button that loads it again (`shell/silenceMark.ts`). So a page never looks as if nothing were silenced when nobody knows. It isn't on the pages of silences, which say more.
 
 **Not there yet**: an alert's own mark that it is silenced, in the history, on its page and on charts; the ways in from a panel, a board, a folder, a message and selected rows.
 
@@ -1795,6 +1803,6 @@ A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-d
 `e2e:rule-drift-resync` (`e2e/rule-drift-resync.spec.ts`, #674); `e2e:alert-links`
 (`e2e/alert-links.spec.ts`, #795: [links in alert messages](../server/alert-links.md)); `e2e:contact-point-send` and
 `e2e:contact-points` (`e2e/{contact-point-send,contact-points}.spec.ts`, #763); the Rules room's INP document of
-`bench:inp-rooms` (#529); `bench:backtest-drag` (#578). Silences: `src/alerts/silences/{when,scope,words}.test.ts`,
+`bench:inp-rooms` (#529); `bench:backtest-drag` (#578). Silences: `src/alerts/silences/{when,scope,words}.test.ts`, `src/api/http/silences.test.ts`,
 `src/pages/alerts/silences/{QuickSilence,SilencesPage}.test.tsx`, `e2e:silence` (`e2e/silences.spec.ts`), `golden:silences`
 (`e2e/golden-silences.spec.ts`) and L36 of the [keyboard script](README.md#keyboard-coverage).
