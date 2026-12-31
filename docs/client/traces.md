@@ -160,6 +160,8 @@ An own attribute is given up as soon as it can't be on 90 % of the steps any mor
 - A step whose parent wasn't received, or that was cut out of a ring, hangs under the first step; it is on the path only if there is no single first step.
 - "Went on after the answer" is said only if the clock can be trusted up to the first step: not of a step, or of one below it, whose clock differs or of which nobody knows whether it was waited for.
 - "For 310 ms of it nothing was recorded" is said only if the one who is named held all of that time. The gap is among the findings all the same.
+- A step whose caller isn't known may have been called in any gap, so its time counts as recorded for every step.
+- "Has waited" counts from when the step that is waited for began.
 - "Nobody waited for it" is said of a step or a lane only if that is known; else that it held nothing, or may have held it.
 - While steps are missing, "nothing was at work" is said of the steps shown only.
 - Two stretches of one step in a row are one.
