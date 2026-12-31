@@ -87,7 +87,7 @@ func has(list []string, part string) bool {
 	return slices.ContainsFunc(list, func(s string) bool { return strings.Contains(s, part) })
 }
 
-// unit:trace-read (T06-031, T04-020): a made-up trace is read with all that it has, in one GET decorated from the binding.
+// unit:trace-decode (T06-031, T04-020): a made-up trace is read with all that it has, in one GET decorated from the binding.
 func TestTraceRead(t *testing.T) {
 	made, _ := tracegen.Named("typical")
 	var b strings.Builder

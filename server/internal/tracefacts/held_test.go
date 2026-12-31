@@ -51,17 +51,11 @@ func (c *heldCase) steps(t *testing.T) []Step {
 		case s.Flags&Orphan != 0:
 			out[i].Parent = 0xdead
 		case s.Flags&Ring != 0: // its parent is a step below it
-			out[i].Parent = uint64(slices.IndexFunc(c.Steps, func(x struct {
-				Name    string
-				Parent  int
-				Kind    uint8
-				StartMs float64  `json:"start_ms"`
-				EndMs   *float64 `json:"end_ms"`
-				Flags   uint8
-				Hidden  int
-			}) bool {
-				return x.Parent == i
-			})) + 1
+			for k, x := range c.Steps {
+				if x.Parent == i {
+					out[i].Parent = uint64(k) + 1 //nolint:gosec // few
+				}
+			}
 		case s.Parent >= 0:
 			out[i].Parent = uint64(s.Parent) + 1
 		}

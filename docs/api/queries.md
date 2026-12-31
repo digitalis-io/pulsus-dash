@@ -489,6 +489,53 @@ So that filters hold for all that is found, a query with filters is refused with
 A text in `"…"` has no line breaks then; write `\n`.
 `planned.query` is what was sent. **That may be 7,168 bytes long once URL-encoded**, or the answer is 413.
 
+## One trace
+
+With its id, from a search, a log line or a program, a trace is read whole:
+
+```sh
+ID=$(api "$PULSUSIX/api/dash/v1/query/traceql/range?tenant=default" \
+  -H 'Content-Type: application/json' --data-binary @traces.json | jq -r '.traces[0].trace_id')
+api --compressed "$PULSUSIX/api/dash/v1/traces/trace/$ID?tenant=default" > trace.ndjson
+jq -c 'select(.t == "head") | {t, spans, total, cut}' trace.ndjson
+```
+
+```json
+{"t": "head", "spans": 63, "total": 63, "cut": null}
+```
+
+The answer isn't one JSON document but **one object a line**, whose `t` says what it is. They come in this order:
+
+| `t` | What |
+|---|---|
+| `head` | when the trace began, how many steps there are, the names of the steps and the keys of all attributes |
+| `texts` | values of attributes, each once; a line before the first one that uses them |
+| `resource` | the attributes of what the steps ran in |
+| `tree` | up to 10,000 steps in columns, so that `name[3]` and `dur[3]` are of the same step. A parent comes before its children |
+| `path` | who held the request; only when steps were left out |
+| `detail` | attributes, events, links and messages of up to 2,000 steps |
+| `end` | that all is there, with `completeness` |
+
+So the five longest steps are:
+
+```sh
+jq -s '(map(select(.t == "head"))[0].names) as $names
+  | [.[] | select(.t == "tree") | . as $c | range(.dur | length) | {step: $names[$c.name[.]], ms: ($c.dur[.] / 1e6), failed: ($c.status[.] == 2)}]
+  | sort_by(-.ms)[:5]' trace.ndjson
+```
+
+- **A body without `end` isn't a whole answer.** If something fails after the first line, the last one is `{"t":"error","error":{…}}`, or the connection ends.
+- Names, keys, resources and texts are known by their places: `name` in `names`, `resource` among all `resource` lines, `parent` among the steps (`-1`: none). `at` says which place a line begins with. An attribute is
+  `[key, type, text]`, with the type `s` (text), `i` (whole number), `d` (number), `b` (boolean) or `x` (anything else, as JSON).
+- Times are nanoseconds after `start_ns`, which is a text, since the number is too long for many programs.
+- **`flags`** adds up what is odd about a step: 1 its parent wasn't received, 2 a ring of parents was cut, 4 its id is there twice, 8 it begins before its parent, 16 it still runs.
+- At most 100,000 steps are sent: those that held the request longest and what is above them, then level by level. `total` says how many were read, and `hidden` how many were left out below each. Then `path` says who held the request, worked out from all.
+- Reading stops at 256 MB or 250,000 steps. `cut` then says `bytes` or `spans`, and `total` is "at least".
+- A step has at most 128 attributes, 256 events and 128 links here, a value 4,096 bytes, and all attributes together 64 MB. What was left out is in `completeness`.
+- `at`, about when the trace was, in milliseconds, may help the source to find an old one. Without it, it looks everywhere.
+- **404** (`trace.not_found`): there is no such trace, or it is no longer kept.
+- **429**: too many traces are being read, by you or by others. Wait for `Retry-After` seconds. An answer must be taken steadily: who takes no megabyte within 10 seconds is cut off. After 120 seconds every answer ends.
+
 ## Attributes of traces and their values
 
 ```sh
@@ -550,7 +597,7 @@ the question with `match`, or with `query` for logs.
 | 400 | `invalid` | The query has an error: `message` says what, and `hint.position.offset` often where |
 | 413 | `invalid` | The query is too long |
 | 422 | `too_broad` | The query touches too much: a shorter time range, or a narrower selector. When `hint.reason` is `too_many_streams`, only the selector helps |
-| 429 | `budget_exhausted` | Too many queries at once: wait for `Retry-After` seconds |
+| 429 | `budget_exhausted` | Too many queries at once, or too many large traces: wait for `Retry-After` seconds |
 | 504 | `unavailable` | It took too long: a shorter time range, or a higher `timeout_ms` |
 | 502 | `unavailable` | The source of data doesn't answer: `hint.reason` says why |
 

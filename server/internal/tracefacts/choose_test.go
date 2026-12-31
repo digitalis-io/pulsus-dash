@@ -26,9 +26,9 @@ func made(r *rand.Rand, n int) []Step {
 		case 1:
 			s.Parent = 1 << 40
 		case 2:
-			s.Parent = uint64(r.IntN(n)) + 1
+			s.Parent = r.Uint64N(uint64(n)) + 1 //nolint:gosec // few
 		case 3:
-			s.ID = uint64(r.IntN(i+1)) + 1
+			s.ID = r.Uint64N(uint64(i)+1) + 1 //nolint:gosec // few
 		}
 		steps[i] = s
 	}

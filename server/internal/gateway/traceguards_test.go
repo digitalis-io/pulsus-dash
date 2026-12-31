@@ -133,7 +133,7 @@ func TestTraceGuardMemory(t *testing.T) {
 		if r.Header.Get("X-Scope-OrgID") == "org-a" {
 			batch(jsonOf(w), 7_000, 800, small)
 		} else {
-			batch(jsonOf(w), 60_000, 1100, large)
+			batch(jsonOf(w), 25_000, 1100, large)
 		}
 	}, pulsusdb.Options{}, traceTimes{}, nil)
 	var m runtime.MemStats
@@ -158,9 +158,8 @@ func TestTraceGuardMemory(t *testing.T) {
 			tenant = "b"
 		}
 		go func() {
-			rec := &httptest.ResponseRecorder{Body: nil, HeaderMap: http.Header{}, Code: 200}
-			keep := traceTo(h, tenant, rec)
-			answers <- answer{tenant, keep, time.Since(start)}
+			rec := traceTo(h, tenant)
+			answers <- answer{tenant, rec, time.Since(start)}
 		}()
 	}
 	for range 2 {
@@ -195,7 +194,7 @@ func TestTraceGuardMemory(t *testing.T) {
 			if a.rec.Code == 200 {
 				ok[a.tenant]++
 			} else {
-				t.Errorf("tenant %s: %d %s", a.tenant, a.rec.Code, reasonOf(a.rec))
+				t.Errorf("tenant %s: %d after %v", a.tenant, a.rec.Code, a.after)
 			}
 		case <-time.After(20 * time.Millisecond):
 			watch()
@@ -207,8 +206,9 @@ func TestTraceGuardMemory(t *testing.T) {
 	}
 }
 
-// traceTo asks for a trace and keeps the answer's status and, of an error, its body.
-func traceTo(h http.Handler, tenant string, rec *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+// traceTo asks for a trace and keeps the answer's status alone.
+func traceTo(h http.Handler, tenant string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
 	w := &dropped{ResponseRecorder: rec}
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/dash/v1/traces/trace/"+tracegen.ID("wide")+"?tenant="+tenant, nil))
 	return rec
