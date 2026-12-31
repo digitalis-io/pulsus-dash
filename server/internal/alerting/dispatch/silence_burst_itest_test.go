@@ -349,6 +349,24 @@ func TestBurstKeepsOrder(t *testing.T) {
 	}
 }
 
+// TestBurstKeepsPage: the page of a new alert still waits when the silence on another alert of its group ends. For PagerDuty the later message replaces
+// it, so that one isn't put behind the backlog.
+func TestBurstKeepsPage(t *testing.T) {
+	bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
+		x := newSilEnv(t, c, noWorkerEnv(interim, silTiming, ""))
+		x.podIs(t, 1, "n1", "firing", 0)
+		x.pass(t, 0, 1)
+		x.delivered(t)
+		x.silence(t, "s", podScope(1), 10, 90)
+		x.podIs(t, 2, "n2", "firing", 20)
+		x.pass(t, 61, 92)
+		if got := x.q(`SELECT string_agg((payload->>'reason') || ':' || after_mute, ' ' ORDER BY order_seq) FROM delivery_jobs WHERE org_id = $1 AND done_at IS NULL
+			AND integration_kind = 'pagerduty'`, uuid.UUID(x.org)); got != "new_alerts:false unmuted:false" {
+			t.Errorf("PagerDuty's messages are %s, want neither marked", got)
+		}
+	})
+}
+
 // TestBurstNoStall: 5,000 looks are due at once: as long as none is more than 5 minutes late the organisation's progress is stamped, so no
 // dispatch_stalled is raised. (One that is stuck longer: TestLookHeldBackStamp.)
 func TestBurstNoStall(t *testing.T) {

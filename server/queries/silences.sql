@@ -96,6 +96,10 @@ UPDATE notify_alerts a SET muted_by = NULL, unmuted_at = now()
 FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[])) AS u(k, s)
 WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = sqlc.arg(group_hash) AND a.alert_key = u.k AND a.starts_at = u.s;
 
+-- TxNow is the time of the transaction: that of its jobs, and of ToldAfterMute.
+-- name: TxNow :one
+SELECT now()::timestamptz AS at;
+
 -- CopiesElsewhere are the copies, in other groups, of the episodes that run at w. told: the latest row of the group's open lineage has it. can_tell:
 -- the group's contact point, as it was decided last, has an integration that is enabled; true as long as the group was never decided. due is when
 -- the group is decided or looked at next. members name the episodes as nflog does.

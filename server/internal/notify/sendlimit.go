@@ -3,7 +3,9 @@ package notify
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -101,5 +103,13 @@ func Limits(prefix string, cp uuid.UUID, uid string, rl *core.ContactPointRateLi
 	return out
 }
 
-// AfterMuteLimits are lim for a message that only tells alerts after a mute (ADR-0098).
-func AfterMuteLimits(lim map[string]RateLimit) map[string]RateLimit { return lim }
+// AfterMuteLimits are lim for a message that only tells alerts after a mute (ADR-0098): it also needs a token of logs of its own
+// ('<prefix>:m:…'), each with half the count and at least one, so half of the limit stays for new alerts.
+func AfterMuteLimits(lim map[string]RateLimit) map[string]RateLimit {
+	out := maps.Clone(lim)
+	for k, rl := range lim {
+		prefix, rest, _ := strings.Cut(k, ":")
+		out[prefix+":m:"+rest] = RateLimit{Count: max(1, rl.Count/2), Interval: rl.Interval}
+	}
+	return out
+}

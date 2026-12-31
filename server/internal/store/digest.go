@@ -195,11 +195,11 @@ func (t *OrgTx) DeleteIntegrationHosts(ctx context.Context, cp uuid.UUID, keep [
 	return nil
 }
 
-// PendingDigests are the rate_limit digests pending for the integration (cp, uid), or with host
+// PendingDigests are the rate_limit digests, with afterMute the after_mute ones too, pending for the integration (cp, uid), or with host
 // when host is not "": open, or sending while their job has no body. The rows are locked. own are
 // the integration's; maxDue is the latest due time of all (nil: none).
-func (t *OrgTx) PendingDigests(ctx context.Context, cp uuid.UUID, uid, host string) ([]Digest, *time.Time, error) {
-	rows, err := t.q.PendingDigests(ctx, dbgen.PendingDigestsParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: uid, Host: host})
+func (t *OrgTx) PendingDigests(ctx context.Context, cp uuid.UUID, uid, host string, afterMute bool) ([]Digest, *time.Time, error) {
+	rows, err := t.q.PendingDigests(ctx, dbgen.PendingDigestsParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: uid, Host: host, AfterMute: afterMute})
 	if err != nil {
 		return nil, nil, fmt.Errorf("store: pending digests: %w", err)
 	}

@@ -365,10 +365,10 @@ SELECT d.id FROM notify_digests d
 LEFT JOIN contact_points c ON c.org_id = d.org_id AND c.id = d.contact_point_id AND c.deleted_at IS NULL
 WHERE d.org_id = $1 AND d.state = 'open'
   AND (d.due_at <= $2 OR $3::bool OR c.id IS NULL
-    OR (d.cause = 'rate_limit' AND c.delivery->'rateLimit' IS NULL AND NOT (coalesce(d.host, '') = ANY($4::text[])))
+    OR (d.cause IN ('rate_limit', 'after_mute') AND c.delivery->'rateLimit' IS NULL AND NOT (coalesce(d.host, '') = ANY($4::text[])))
     OR (d.cause = 'schedule' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(c.integrations) i
         WHERE i->>'uid' = d.integration_uid AND jsonb_typeof(i->'settings'->'digest') = 'object')))
-ORDER BY d.due_at, d.opened_at, d.id
+ORDER BY d.cause = 'after_mute', d.due_at, d.opened_at, d.id
 LIMIT $5::int
 `
 
@@ -381,9 +381,9 @@ type DueDigestsParams struct {
 }
 
 // DueDigests are the open digests to flush: due by now, or every open one while the limits are
-// not active, or one whose limits are gone (a deleted contact point; a rate_limit digest with no
+// not active, or one whose limits are gone (a deleted contact point; a rate_limit or after_mute digest with no
 // rateLimit and no host limit of its host; a schedule digest whose integration has no digest
-// mode); by due time, opening time and id.
+// mode); by due time, opening time and id, those of alerts after a mute last: a limit may let only one go.
 func (q *Queries) DueDigests(ctx context.Context, arg DueDigestsParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, dueDigests,
 		arg.OrgID,
@@ -676,9 +676,9 @@ const pendingDigests = `-- name: PendingDigests :many
 SELECT d.id, d.job_id, d.contact_point_id, d.integration_uid, d.integration_idx, d.integration_kind, d.cause, d.state,
   coalesce(d.host, '')::text AS host, d.opened_at, d.due_at, d.members, d.sealed
 FROM notify_digests d LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
-WHERE d.org_id = $1 AND d.cause = 'rate_limit'
-  AND ((d.contact_point_id = $2 AND d.integration_uid = $3)
-       OR ($4::text <> '' AND d.host = $4::text))
+WHERE d.org_id = $1 AND (d.cause = 'rate_limit' OR $2::boolean AND d.cause = 'after_mute')
+  AND ((d.contact_point_id = $3 AND d.integration_uid = $4)
+       OR ($5::text <> '' AND d.host = $5::text))
   AND (d.state = 'open' OR (j.id IS NOT NULL AND j.done_at IS NULL AND j.body IS NULL))
 ORDER BY d.due_at, d.opened_at, d.id
 FOR UPDATE OF d
@@ -686,6 +686,7 @@ FOR UPDATE OF d
 
 type PendingDigestsParams struct {
 	OrgID          pgtype.UUID
+	AfterMute      bool
 	ContactPointID pgtype.UUID
 	IntegrationUid string
 	Host           string
@@ -709,10 +710,11 @@ type PendingDigestsRow struct {
 
 // PendingDigests are the rate_limit digests of the integration, or with the host when it is not
 // ”: open, or sending while their job is pending with no body yet. The integration's own rows
-// are locked.
+// are locked. Those of alerts after a mute (after_mute, ADR-0098) only count for another such message: a new alert doesn't wait for them.
 func (q *Queries) PendingDigests(ctx context.Context, arg PendingDigestsParams) ([]PendingDigestsRow, error) {
 	rows, err := q.db.Query(ctx, pendingDigests,
 		arg.OrgID,
+		arg.AfterMute,
 		arg.ContactPointID,
 		arg.IntegrationUid,
 		arg.Host,

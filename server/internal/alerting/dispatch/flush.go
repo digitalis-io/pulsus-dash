@@ -395,9 +395,12 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 						return fmt.Errorf("dispatch: rule annotations: %w", err)
 					}
 				}
+				if err := f.tellAgain(win.Active); err != nil {
+					return err
+				}
 				n := buildNotification(info, dec, Window{Active: win.Active, Resolved: win.Resolved}, eps, rt.sendResolved, d.o.PublicURL)
 				n.Carried = carriedRefs(win.Carried)
-				l, err := f.sendRouted(open, rt, dec, win.Active, win.Resolved, win.Carried, n)
+				l, err := f.sendRouted(open, rt, dec, win.Active, win.Resolved, win.Carried, n, tellsAfterMute(last, win))
 				if err != nil {
 					return err
 				}
@@ -694,8 +697,9 @@ func (f *flusher) payload(l *store.Lineage, n notify.Notification) ([]byte, erro
 }
 
 // sendRouted writes a routed decision's row (firing with H, the resolved members, the carried ones)
-// and enqueues the payload n on every enabled integration when it notifies.
-func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing, resolved, carried []Episode, n notify.Notification) (*store.Lineage, error) {
+// and enqueues the payload n on every enabled integration when it notifies. afterMute: it only tells alerts after a mute (tellsAfterMute).
+func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing, resolved, carried []Episode, n notify.Notification,
+	afterMute bool) (*store.Lineage, error) {
 	// A resolved decision with carried members (an inhibited member still fires, #754 code review
 	// r3 #1) is not a resolve of the group's incident: an ordered integration gets nothing, so its
 	// incident stays open until no member fires or is carried. The other kinds get the row's
@@ -715,13 +719,14 @@ func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing
 	if err != nil {
 		return nil, err
 	}
-	return f.enqueue(l, key, rt, jobs, &n, payload)
+	return f.enqueue(l, key, rt, jobs, &n, payload, afterMute)
 }
 
 // enqueue writes one notification job per enabled integration of rt for the row key, or, while the
 // rate limits are active, coalesces the notification n into the integration's digest when its
-// admission says so (#633 §4.2).
-func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n *notify.Notification, payload []byte) (*store.Lineage, error) {
+// admission says so (#633 §4.2). A notification afterMute goes behind those of new alerts at the worker (ADR-0098); any other makes the ones
+// before it in its lanes ordinary, so that it doesn't wait behind them. The kinds of which only the latest counts wait for none.
+func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n *notify.Notification, payload []byte, afterMute bool) (*store.Lineage, error) {
 	active, err := f.tx.LimitsActive(f.ctx())
 	if err != nil {
 		return nil, err
@@ -732,6 +737,7 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 		f.lin = &id
 	}
 	batch := make([]store.NewDeliveryJob, 0, jobs)
+	var lanes [][]byte
 	first := NflogKey(f.org, l.ID, 1)
 	thread := hex.EncodeToString(first[:])
 	for _, idx := range rt.integ {
@@ -739,7 +745,7 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 		// carries one incident's state. Every kind's job has an order lane (#772).
 		ordered := notify.IsOrdered(rt.kinds[idx])
 		if active && !ordered {
-			job, err := f.admit(rt, idx, key, n, payload)
+			job, err := f.admit(rt, idx, key, n, payload, afterMute)
 			if err != nil {
 				return nil, err
 			}
@@ -752,13 +758,20 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 			return nil, fmt.Errorf("dispatch: job id: %w", err)
 		}
 		ix := int16(min(idx, 1<<15-1)) // #nosec G115 -- bounded above
+		lane := notify.JobOrderKey(rt.kinds[idx], rt.snap.Receiver, rt.uids[idx], n.GroupKey, thread)
+		if !afterMute && !ordered {
+			lanes = append(lanes, lane)
+		}
 		batch = append(batch, store.NewDeliveryJob{ID: id, IdemKey: notify.JobKey(key[:], idx), ContactPointID: rt.snap.Receiver,
 			IntegrationUID: rt.uids[idx], IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Kind: "notification", MaxAttempts: rt.maxAttempts,
 			TimeoutMs: rt.timeoutMs, Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload, LineageID: f.lin,
-			OrderKey: notify.JobOrderKey(rt.kinds[idx], rt.snap.Receiver, rt.uids[idx], n.GroupKey, thread)})
+			OrderKey: lane, AfterMute: afterMute})
 	}
 	inserted, err := f.tx.EnqueueDeliveryJobs(f.ctx(), batch)
 	if err != nil {
+		return nil, err
+	}
+	if err := f.tx.LiftAfterMute(f.ctx(), lanes, notify.MsgSendToken); err != nil {
 		return nil, err
 	}
 	f.out.jobs += int(inserted)

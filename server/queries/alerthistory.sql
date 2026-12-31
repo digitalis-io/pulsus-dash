@@ -237,17 +237,18 @@ CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
 -- SHA-256) count. The group's messages are read first, once, from its attempts since the earliest run began: its own
 -- alone, however many the contact point's other groups made (notification_deliveries_group, #851). Each alert's rows
 -- are then matched against them in memory: an alert that has just joined was often told many times elsewhere, and
--- probing the attempts for each of those rows takes seconds at 2,000 alerts.
+-- probing the attempts for each of those rows takes seconds at 2,000 alerts. With told_since only messages that were decided since
+-- then count (x.at is their transaction's time): what was told before a mute is news again at its end (ADR-0098).
 -- name: ToldInGroup :many
 WITH g AS MATERIALIZED (SELECT DISTINCT d.job_id FROM notification_deliveries d
   WHERE d.org_id = sqlc.arg(org_id) AND d.contact_point_id = sqlc.arg(contact_point_id) AND d.group_key = sqlc.arg(group_key)
     AND d.status = 'delivered' AND d.at >= sqlc.arg(since)::timestamptz - interval '1 hour')
 SELECT u.ord::bigint AS ord
 FROM ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[]),
-    unnest(sqlc.arg(run_starts)::timestamptz[])) WITH ORDINALITY AS u(rule_id, labels_hash, run_start, ord)
+    unnest(sqlc.arg(run_starts)::timestamptz[]), unnest(sqlc.arg(told_sinces)::timestamptz[])) WITH ORDINALITY AS u(rule_id, labels_hash, run_start, told_since, ord)
 CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
   WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = u.rule_id AND x.labels_hash = u.labels_hash
-    AND x.at >= u.run_start - interval '1 hour' AND x.starts_at >= u.run_start AND x.sent_as = 'firing'
+    AND x.at >= greatest(u.run_start - interval '1 hour', u.told_since) AND x.starts_at >= u.run_start AND x.sent_as = 'firing'
     AND x.job_id IN (SELECT g.job_id FROM g)
     AND EXISTS (SELECT 1 FROM notification_job_log l
       WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered'

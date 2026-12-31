@@ -248,6 +248,15 @@ func (t *OrgTx) ToldAfterMute(ctx context.Context, group [32]byte, rows []MutedC
 	return nil
 }
 
+// Now is the transaction's time, which the jobs it enqueues and ToldAfterMute have.
+func (t *OrgTx) Now(ctx context.Context) (time.Time, error) {
+	at, err := t.q.TxNow(ctx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("store: transaction time: %w", err)
+	}
+	return at.Time.UTC(), nil
+}
+
 // CopyRef names a copy: its group and its episode.
 type CopyRef struct {
 	Group [32]byte

@@ -257,6 +257,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 		p.Digests = append(p.Digests, j.DigestDue)
 		p.Lineages = append(p.Lineages, optUUID(j.LineageID))
 		p.OrderKeys = append(p.OrderKeys, j.OrderKey)
+		p.AfterMutes = append(p.AfterMutes, j.AfterMute)
 	}
 	n, err := t.q.EnqueueDeliveryJobs(ctx, p)
 	if err != nil {
@@ -290,11 +291,25 @@ func (t *OrgTx) DisableJIT(ctx context.Context) error {
 
 // ClaimDeliveryJobs claims at most n due jobs for worker (FOR UPDATE SKIP LOCKED; claim_token + 1;
 // a claim of 3·timeout + 10 s) in the order o of their lanes, then runs MarkLostUnknown for each job whose previous claim
-// expired and records whether that claim had written a send mark (Marked).
+// expired and records whether that claim had written a send mark (Marked). The AfterMute jobs come last, and at most o.AfterMute of them.
 func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int, o ClaimOrder) ([]ClaimedJob, error) {
 	if err := t.q.DisableJIT(ctx); err != nil {
 		return nil, fmt.Errorf("store: claim delivery jobs: %w", err)
 	}
+	out, err := t.claimJobs(ctx, worker, n, o, false)
+	if left := min(n-len(out), o.AfterMute); err == nil && left > 0 {
+		var marked []ClaimedJob
+		marked, err = t.claimJobs(ctx, worker, left, o, true)
+		out = append(out, marked...)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// claimJobs claims at most n due jobs that are AfterMute, or not.
+func (t *OrgTx) claimJobs(ctx context.Context, worker uuid.UUID, n int, o ClaimOrder, afterMute bool) ([]ClaimedJob, error) {
 	// The local anchor is taken after the connection and BEGIN, just before the claim statement is
 	// sent; db_now is clock_timestamp() while the statement runs, so db_now ≥ local in real time
 	// and every delay after local only shortens local + (expires_at − db_now) (#645 §4.3).
@@ -304,7 +319,7 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int, 
 	}
 	local := time.Now()
 	rows, err := t.q.ClaimDeliveryJobs(ctx, dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(worker), OrgID: pgUUID(t.org), N: int32(min(n, 1024)), // #nosec G115 -- bounded above
-		LatestKinds: latest, PassMs: o.PassAfter.Milliseconds()})
+		LatestKinds: latest, PassMs: o.PassAfter.Milliseconds(), AfterMute: afterMute})
 	if err != nil {
 		return nil, fmt.Errorf("store: claim delivery jobs: %w", err)
 	}
@@ -315,7 +330,8 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int, 
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
 			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local, LineageID: uuidPtr(r.LineageID), Gated: r.Gated,
-			TokenAttempts: r.TokenAttempts, NotSentAttempts: r.NotSentAttempts, ReceiverUnknown: r.ReceiverUnknown, OrderKey: r.OrderKey, LastError: r.LastError}
+			TokenAttempts: r.TokenAttempts, NotSentAttempts: r.NotSentAttempts, ReceiverUnknown: r.ReceiverUnknown, OrderKey: r.OrderKey, LastError: r.LastError,
+			AfterMute: r.AfterMute}
 		if r.OrderSeq.Valid {
 			s := r.OrderSeq.Int64
 			j.OrderSeq = &s
@@ -535,12 +551,32 @@ func (t *OrgTx) RetryDeliveryJob(ctx context.Context, id uuid.UUID, token int64,
 // expires_at; 0 rows when the token no longer matches or the job is at or past expires_at on the
 // database clock.
 func (t *OrgTx) HoldDeliveryJob(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string) (int64, error) {
+	return t.holdDeliveryJob(ctx, id, token, wait, lastErr, false)
+}
+
+// HoldForToken is HoldDeliveryJob for a job without a send token. marked: it was claimed as AfterMute. If LiftAfterMute made it an ordinary one
+// since, it is due now, and asks for a token as those do.
+func (t *OrgTx) HoldForToken(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string, marked bool) (int64, error) {
+	return t.holdDeliveryJob(ctx, id, token, wait, lastErr, marked)
+}
+
+func (t *OrgTx) holdDeliveryJob(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string, marked bool) (int64, error) {
 	n, err := t.q.HoldDeliveryJob(ctx, dbgen.HoldDeliveryJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token,
-		WaitMs: wait.Milliseconds(), LastError: optText(lastErr)})
+		WaitMs: wait.Milliseconds(), LastError: optText(lastErr), Marked: marked})
 	if err != nil {
 		return 0, fmt.Errorf("store: hold delivery job: %w", err)
 	}
 	return n, nil
+}
+
+// NewWaitsForToken reports whether a job of the integration, or of one with its host ("" none), that isn't AfterMute waits with the last_error token.
+func (t *OrgTx) NewWaitsForToken(ctx context.Context, cp uuid.UUID, integration, host, token string) (bool, error) {
+	waits, err := t.q.NewWaitsForToken(ctx, dbgen.NewWaitsForTokenParams{OrgID: pgUUID(t.org), Token: token, ContactPointID: pgUUID(cp),
+		IntegrationUid: integration, Host: host})
+	if err != nil {
+		return false, fmt.Errorf("store: jobs that wait for a token: %w", err)
+	}
+	return waits, nil
 }
 
 // ReleaseDeliveryJob ends the claim without an attempt (the job is due again at once).
@@ -804,7 +840,7 @@ func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error
 			ContactPointID: pgUUID(j.ContactPointID), IntegrationUid: j.IntegrationUID, IntegrationIdx: j.IntegrationIdx, IntegrationKind: j.IntegrationKind,
 			Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, ExpiresAt: pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()},
 			LifetimeMs: j.Lifetime.Milliseconds(), Fencing: j.Fencing, Payload: string(j.Payload), LineageID: optUUID(j.LineageID), OrderKey: j.OrderKey,
-			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt)})
+			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt), Refused: pgUUID(j.Refused)})
 		if err != nil {
 			return 0, fmt.Errorf("store: enqueue in lane: %w", err)
 		}
@@ -831,8 +867,19 @@ func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, ex
 	return n, nil
 }
 
-// LiftAfterMute makes the unfinished jobs of the lanes keys ordinary ones, because a new alert waits behind them.
+// LiftAfterMute makes the unfinished AfterMute jobs of the lanes keys ordinary ones, because one that isn't stands behind them now, and those
+// whose last_error is token due now. The caller has just enqueued that one, and so holds the contact point's row, as every
+// insert does: a save of the contact point takes that row and then the waiting jobs.
 func (t *OrgTx) LiftAfterMute(ctx context.Context, keys [][]byte, token string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	if err := t.q.LockMarkedInLanes(ctx, dbgen.LockMarkedInLanesParams{OrgID: pgUUID(t.org), OrderKeys: keys}); err != nil {
+		return fmt.Errorf("store: lock the marked jobs of a lane: %w", err)
+	}
+	if err := t.q.LiftAfterMute(ctx, dbgen.LiftAfterMuteParams{OrgID: pgUUID(t.org), OrderKeys: keys, Token: token}); err != nil {
+		return fmt.Errorf("store: lift after mute: %w", err)
+	}
 	return nil
 }
 

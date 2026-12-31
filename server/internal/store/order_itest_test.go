@@ -360,6 +360,43 @@ func TestClaimAfterMute(t *testing.T) {
 	}
 }
 
+// TestAfterMuteBehindNew (ADR-0098): a marked message behind one of its lane that isn't, and that still waits, isn't marked: an on-call tool hears only the
+// later of the two, which then tells the new alert too.
+func TestAfterMuteBehindNew(t *testing.T) {
+	key, other := sha256.Sum256([]byte("lane")), sha256.Sum256([]byte("other"))
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-b")
+			l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
+			page := l.add("page", "webhook", key[:])
+			marked := func(name string, k []byte) bool {
+				j := newJob(l.cp, name)
+				j.OrderKey, j.AfterMute = k, true
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					_, err := tx.EnqueueDeliveryJobs(ctx, []NewDeliveryJob{j})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return storetest.QueryString(t, db.SuperURL, "SELECT after_mute::text FROM delivery_jobs WHERE id = $1", j.ID) == "true"
+			}
+			if marked("behind it", key[:]) {
+				t.Error("a message behind a new one is marked")
+			}
+			if !marked("in another lane", other[:]) || !marked("behind a marked one", other[:]) || !marked("without a lane", nil) {
+				t.Error("a message without a new one before it isn't marked")
+			}
+			l.set(page, "done_at = now(), status = 'delivered'")
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET done_at = now(), status = 'delivered' WHERE order_key = $1", key[:])
+			if !marked("once they were sent", key[:]) {
+				t.Error("a message after one that was sent isn't marked")
+			}
+		})
+	}
+}
+
 // TestLiftAfterMute (ADR-0098): a new message behind marked ones of its lane makes them ordinary, and those that only wait for a send token due now. One that
 // waits for something else keeps its time, one that is being sent its claim, and other lanes are left alone.
 func TestLiftAfterMute(t *testing.T) {

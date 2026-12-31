@@ -48,7 +48,7 @@ const DigestGroupKeyPrefix = "@digest|"
 
 // Digest is a digest job's members (#633, T16-015): the notifications coalesced into it, each
 // with its full alerts, in coalescing order, and their delivery keys (hex, parallel to Members).
-// Cause is rate_limit or schedule; Host the destination host the limit was taken for ("" none);
+// Cause is rate_limit, after_mute (the same, of messages that only tell alerts after a mute, ADR-0098) or schedule; Host the destination host the limit was taken for ("" none);
 // From and To the first and last coalescing time. A member is never itself a digest.
 type Digest struct {
 	Cause   string         `json:"cause"`

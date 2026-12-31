@@ -41,7 +41,7 @@ func (r *job) sendShort(ctx context.Context, tx *store.OrgTx, o Outcome) (uuid.U
 	id := uuidOf("ds1", r.j.ID)
 	_, err = tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{{ID: id, IdemKey: sha256.Sum256(append([]byte("short1"), r.j.IdemKey[:]...)),
 		ContactPointID: r.j.ContactPointID, IntegrationUID: r.j.IntegrationUID, IntegrationIdx: r.j.IntegrationIdx, IntegrationKind: r.j.IntegrationKind,
-		Kind: r.j.Kind, MaxAttempts: r.j.MaxAttempts, TimeoutMs: r.j.TimeoutMs, ExpiresAt: r.j.ExpiresAt, Fencing: r.j.Fencing, Payload: payload}})
+		Kind: r.j.Kind, MaxAttempts: r.j.MaxAttempts, TimeoutMs: r.j.TimeoutMs, ExpiresAt: r.j.ExpiresAt, Fencing: r.j.Fencing, Payload: payload, AfterMute: r.j.AfterMute}})
 	return id, err
 }
 

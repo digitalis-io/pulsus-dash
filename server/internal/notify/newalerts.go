@@ -26,7 +26,8 @@ const (
 // firing alert that no delivered message to the integration has carried as firing in its current run (the
 // alert history, #576, says which did). For a kind that keeps tickets only the messages of the
 // notification's own group count (#757): each group has a ticket of its own, and an alert that joins from
-// another group is new to it. A held alert is never new. A test job, a watchdog notification
+// another group is new to it. There an alert that was told at the end of a mute (UnmutedAt, ADR-0098) is new until a message decided
+// since then was delivered, so the ticket hears of it even when that message was replaced. A held alert is never new. A test job, a watchdog notification
 // and a heartbeat have no marks, nor has a notification with an alert the history does not record (an
 // older dispatcher's, without its key).
 //
@@ -150,7 +151,11 @@ func newCandidates(n *Notification, runs map[episodeID]time.Time) (ask []store.T
 			return nil, nil
 		}
 		if a.Status == "firing" && a.HeldRuleID == nil {
-			ask = append(ask, store.ToldAlert{Rule: uuid.UUID(key[:16]), LabelsHash: [8]byte(key[16:]), RunStart: runStartOf(a, runs)})
+			t := store.ToldAlert{Rule: uuid.UUID(key[:16]), LabelsHash: [8]byte(key[16:]), RunStart: runStartOf(a, runs)}
+			if a.UnmutedAt != nil {
+				t.Since = *a.UnmutedAt
+			}
+			ask = append(ask, t)
 			firing = append(firing, a)
 		}
 	}

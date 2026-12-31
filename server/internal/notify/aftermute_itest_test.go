@@ -146,7 +146,7 @@ func TestAfterMuteOwnPart(t *testing.T) {
 					}
 					return true
 				}})
-				e.parked(t, l.add(t, l.msg("-A")))
+				e.parked(t, l.add(t, l.msg("-A"), func(j *notifytest.Job) { j.AfterMute = true }))
 				l.add(t, l.msg("B"), func(j *notifytest.Job) { j.AfterMute, j.ID = true, uuid.New(); m2.Store(j.ID) })
 				own := l.ownPart(t, 30*time.Second)
 				if got := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT after_mute::int FROM delivery_jobs WHERE id = $1", own) == 1; got == lifted {

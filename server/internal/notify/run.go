@@ -18,6 +18,9 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
+// MsgSendToken is the last_error of a job that waits for a token of the send log (#633).
+const MsgSendToken = "waiting for a send token"
+
 // The worker's fixed messages: the only texts besides SendError.Error() that reach last_error,
 // the attempt rows and the logs.
 const (
@@ -44,7 +47,7 @@ const (
 	msgInternal         = "internal error"
 	msgMarkFailed       = "mark failed"
 	msgRulePaused       = core.DeliveryHeldRulePaused
-	msgSendToken        = "waiting for a send token"
+	msgSendToken        = MsgSendToken
 	// msgSuperseded is the last_error of owner work refused at the send gate (#703); the outcome
 	// trigger counts no health outcome for it.
 	msgSuperseded = "superseded: receiver changed"
@@ -404,7 +407,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 			}
 			if wait > 0 {
 				waiting = true
-				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, wait, msgSendToken)
+				heldRows, err = tx.HoldForToken(ctx, j.ID, j.ClaimToken, wait, msgSendToken, j.AfterMute)
 				return err
 			}
 		}

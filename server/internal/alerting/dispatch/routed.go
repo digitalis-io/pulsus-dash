@@ -510,6 +510,9 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 		dec := DecideRouted(last, win, w, tm.RepeatInterval, rt.sendResolved)
 		if dec.Send {
 			if len(rt.integ) > 0 || dec.Reason == "all_resolved" {
+				if err := f.tellAgain(win.Active); err != nil {
+					return err
+				}
 				firing := append(slices.Clone(win.Active), win.Held...)
 				infoOf := func(e Episode) ruleInfo {
 					r := ruleOf(e.Key)
@@ -542,7 +545,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 					r := n.Alerts[i].RuleID
 					n.Alerts[i].HeldRuleID, n.Alerts[i].RuleID = &r, uuid.UUID{}
 				}
-				l, err := f.sendRouted(open, rt, dec, firing, win.Resolved, win.Carried, n)
+				l, err := f.sendRouted(open, rt, dec, firing, win.Resolved, win.Carried, n, tellsAfterMute(last, win))
 				if err != nil {
 					return err
 				}

@@ -537,7 +537,8 @@ func (t *OrgTx) ToldAlerts(ctx context.Context, cp uuid.UUID, integration string
 	return told, nil
 }
 
-// ToldInGroup is ToldAlerts for one group (#757): only delivered messages of the group whose key's SHA-256 is group count.
+// ToldInGroup is ToldAlerts for one group (#757): only delivered messages of the group whose key's SHA-256 is group count, and for an alert with
+// Since those that were decided since.
 func (t *OrgTx) ToldInGroup(ctx context.Context, cp uuid.UUID, integration string, group [32]byte, as []ToldAlert) ([]bool, error) {
 	told := make([]bool, len(as))
 	if len(as) == 0 {
@@ -551,6 +552,7 @@ func (t *OrgTx) ToldInGroup(ctx context.Context, cp uuid.UUID, integration strin
 		}
 		p.RuleIds, p.LabelsHashes = append(p.RuleIds, pgUUID(as[i].Rule)), append(p.LabelsHashes, as[i].LabelsHash[:])
 		p.RunStarts = append(p.RunStarts, ts(as[i].RunStart))
+		p.ToldSinces = append(p.ToldSinces, pgtype.Timestamptz{Time: as[i].Since, Valid: !as[i].Since.IsZero()})
 	}
 	p.Since = ts(since)
 	ords, err := t.q.ToldInGroup(ctx, p)

@@ -608,6 +608,18 @@ func (q *Queries) ToldAfterMute(ctx context.Context, arg ToldAfterMuteParams) er
 	return err
 }
 
+const txNow = `-- name: TxNow :one
+SELECT now()::timestamptz AS at
+`
+
+// TxNow is the time of the transaction: that of its jobs, and of ToldAfterMute.
+func (q *Queries) TxNow(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, txNow)
+	var at pgtype.Timestamptz
+	err := row.Scan(&at)
+	return at, err
+}
+
 const updateSilence = `-- name: UpdateSilence :one
 UPDATE silences SET etag = etag + 1, scope = $1::text::jsonb, schedule = $2::text::jsonb,
   alert_keys = $3::bytea[], reason = $4, last_end = $5,

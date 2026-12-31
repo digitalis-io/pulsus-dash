@@ -30,6 +30,8 @@ import (
 //   - an alert that a contact point was told ends there once, and never without having been told;
 //   - an alert that was muted at a deadline and still fires is told within 6 s of the end of the mute, or within 5 minutes when a pause
 //     or an inhibition held it back too, and at the end of a run every alert that fires was told;
+//   - a message is marked to go after those of new alerts (after_mute) only when each alert that it tells for the first time was silenced since it
+//     began, and each end in it is of an alert that it tells too; and none waits marked before an unmarked one of its lane;
 //   - when all is over nothing is left open.
 //
 // DASH_SILENCE_RUNS sets the runs per version of PostgreSQL (150), DASH_SILENCE_FIRST the first seed (0, a multiple of 5); a failure
@@ -144,6 +146,7 @@ type silenceModel struct {
 	inPage             map[string]map[byte]bool
 	mutedSince, steady map[byte]time.Time
 	heldBack           map[byte]bool
+	began              map[byte]time.Time // since when the pod runs, in whatever state
 }
 
 // modelStep is the state from a time of the database on.
@@ -161,7 +164,7 @@ func newSilenceModel(t *testing.T, c storetest.Cluster, kind modelKind) *silence
 	m := &silenceModel{silEnv: x, kind: kind, sils: map[string]*modelSilence{}, pods: map[byte]string{}, nodes: map[byte]bool{},
 		open: map[string]map[byte]bool{}, says: map[string]map[byte]string{}, at: map[string]map[byte]time.Time{}, pages: map[string]bool{},
 		podOf: map[string]byte{}, cps: x.cpUIDs(t), quietSince: map[byte]time.Time{}, owed: map[byte]time.Time{}, free: map[byte]time.Time{}, was: map[byte]string{}, covered: map[byte]time.Time{}, slow: map[byte]bool{},
-		inPage: map[string]map[byte]bool{}, mutedSince: map[byte]time.Time{}, steady: map[byte]time.Time{}, heldBack: map[byte]bool{}}
+		inPage: map[string]map[byte]bool{}, mutedSince: map[byte]time.Time{}, steady: map[byte]time.Time{}, heldBack: map[byte]bool{}, began: map[byte]time.Time{}}
 	for lh := byte(1); lh <= modelPods; lh++ {
 		m.podOf[x.fpOf(lh)] = lh
 	}
@@ -243,15 +246,25 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 	now := m.dbNow()
 	m.past = append(m.past, modelStep{now, maps.Clone(m.pods), maps.Clone(m.nodes)})
 	m.henv.pass(t, m.d, m.w)
-	rows, err := m.super.Rows(`SELECT contact_point_id::text, integration_kind, payload::text, created_at::text FROM delivery_jobs WHERE org_id = $1 AND kind = 'notification'
+	rows, err := m.super.Rows(`SELECT contact_point_id::text, integration_kind, payload::text, created_at::text, after_mute::text FROM delivery_jobs WHERE org_id = $1 AND kind = 'notification'
 		ORDER BY created_at, id OFFSET $2`, uuid.UUID(m.org), m.seen)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.seen += len(rows)
+	if m.n(t, `SELECT count(*) FROM delivery_jobs a JOIN delivery_jobs b USING (org_id, order_key) WHERE a.org_id = $1 AND a.integration_kind = 'webhook'
+		AND a.done_at IS NULL AND b.done_at IS NULL AND a.after_mute AND NOT b.after_mute AND a.order_seq < b.order_seq`, uuid.UUID(m.org)) != 0 {
+		fail("a message waits behind one that is put behind others")
+	}
+	if seed%2 == 1 { // else every message still waits, and few are marked
+		m.delivered(t)
+	}
 	for lh := byte(1); lh <= modelPods; lh++ {
 		if state := m.pods[lh]; state != m.was[lh] || m.steady[lh].IsZero() {
 			m.steady[lh] = now
+		}
+		if m.was[lh] == "" {
+			m.began[lh] = now
 		}
 	}
 	var closed []map[byte]bool
@@ -328,6 +341,13 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 		}
 		if !again {
 			fail("%s is told again of alerts that no silence covered since", cp)
+		}
+		for _, a := range n.Alerts {
+			lh := m.podOf[a.Fingerprint]
+			isNew := a.Status == "firing" && m.says[cp][lh] == "" && m.covered[lh].Before(m.began[lh])
+			if r[4] == "true" && lh != 0 && a.HeldRuleID == nil && (isNew || a.Status != "firing" && !firing[lh]) {
+				fail("the message about pod %d (%s) is put behind others", lh, a.Status)
+			}
 		}
 		for _, a := range n.Alerts {
 			lh, state := m.podOf[a.Fingerprint], a.Labels["pulsus_state"]

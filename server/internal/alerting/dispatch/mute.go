@@ -456,5 +456,47 @@ func takenOver(win RoutedWindow, prior Last) Last {
 	return Last{Carried: append(membersOf(win.Carried), membersOf(win.Resolved)...), Revs: prior.Revs}
 }
 
-// tellsAfterMute is whether the message of win only tells alerts that come out of a mute, so that those of new alerts go first.
-func tellsAfterMute(last Last, win RoutedWindow) bool { return false }
+// tellsAfterMute is whether the message of win, after the row last, only tells alerts that come out of a mute: so that it goes after those of new
+// alerts. Each alert that it tells for the first time or again must have a mark, and each end in it must be of an alert that goes on in another
+// state and comes out of the mute with it. In doubt it isn't.
+func tellsAfterMute(last Last, win RoutedWindow) bool {
+	if win.Fresh {
+		return false
+	}
+	told := map[[33]byte]bool{}
+	for _, m := range latestMembers(last) {
+		told[m.Bytes()] = true
+	}
+	after := map[[24]byte]bool{}
+	for _, e := range win.Active {
+		if e.MutedBy != "" {
+			after[e.Key] = true
+		} else if !told[e.Bytes()] {
+			return false
+		}
+	}
+	for _, e := range win.Resolved {
+		if !after[e.Key] {
+			return false
+		}
+	}
+	return len(after) > 0
+}
+
+// tellAgain sets on the alerts that the message of this transaction tells after a mute when it does: that is what their copies keep
+// (lookNext), so each later message has it too.
+func (f *flusher) tellAgain(active []Episode) error {
+	if !slices.ContainsFunc(active, func(e Episode) bool { return e.MutedBy != "" }) {
+		return nil
+	}
+	now, err := f.tx.Now(f.ctx())
+	if err != nil {
+		return err
+	}
+	for i := range active {
+		if active[i].MutedBy != "" {
+			active[i].UnmutedAt = &now
+		}
+	}
+	return nil
+}

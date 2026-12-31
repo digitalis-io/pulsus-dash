@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,6 +41,9 @@ func (r *job) rateLimit() *core.ContactPointRateLimit {
 	return d.RateLimit
 }
 
+// newFirstWait is how long a message after a mute lets a new one have the only token before it asks again.
+const newFirstWait = time.Second
+
 // sendToken runs the send log in the mark transaction (§4.4): while the limits are active (the
 // activation row read FOR SHARE to COMMIT) one token of every log of the integration at the
 // Postgres clock, or the wait until the next one (nothing taken). A repaired host is recorded
@@ -65,6 +70,15 @@ func (r *job) sendToken(ctx context.Context, tx *store.OrgTx) (time.Duration, er
 	lim := Limits("s", r.cp.ID, r.integ.UID, r.rateLimit(), r.host, w.o.HostLimits)
 	if len(lim) == 0 {
 		return 0, nil
+	}
+	if r.j.AfterMute {
+		// Half of a limit stays for new alerts, but one message can't be halved: a new one that waits for it goes first.
+		if slices.ContainsFunc(slices.Collect(maps.Values(lim)), func(rl RateLimit) bool { return rl.Count == 1 }) {
+			if first, err := tx.NewWaitsForToken(ctx, r.cp.ID, r.integ.UID, r.host, MsgSendToken); err != nil || first {
+				return newFirstWait, err
+			}
+		}
+		lim = AfterMuteLimits(lim)
 	}
 	w.at(hookBuckets, r.info)
 	ok, due, err := TakeAll(ctx, tx, lim, now, r.j.ClaimToken, false)

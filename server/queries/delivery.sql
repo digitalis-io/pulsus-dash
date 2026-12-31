@@ -9,16 +9,18 @@ SELECT x::uuid AS id FROM public.alerting_org_ids() AS x;
 -- deadline, #600), else now() + its lifetime. A digest job (#633 §4.7) is due by digest_due_at
 -- (now()) with due_at and expires_at 'infinity', so no schema-21 claim selects it, and keeps its
 -- lifetime in digest_lifetime for its first claim. An owner job (#703) names its lineage: the
--- gated-row trigger then keeps it from an older worker's claim (due by gate_due_at).
+-- gated-row trigger then keeps it from an older worker's claim (due by gate_due_at). after_mute: it only tells alerts after a mute (ADR-0098),
+-- and no unfinished job of its lane does more: where only the latest of a lane counts, it replaces that one, and has its news too.
 -- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id, order_key, order_seq)
+  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id, order_key, order_seq, after_mute)
 SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE now() END, u.max_attempts, u.timeout_ms,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)) END,
   u.fencing, u.payload::jsonb, CASE WHEN u.digest THEN now() END,
   CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END, u.lineage,
-  u.order_key, CASE WHEN u.order_key IS NOT NULL THEN nextval('delivery_order_seq') END
+  u.order_key, CASE WHEN u.order_key IS NOT NULL THEN nextval('delivery_order_seq') END,
+  u.after_mute AND NOT EXISTS (SELECT 1 FROM delivery_jobs p WHERE p.org_id = sqlc.arg(org_id)::uuid AND p.order_key = u.order_key AND p.done_at IS NULL AND NOT p.after_mute)
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(idem_keys)::bytea[]),
@@ -35,22 +37,24 @@ FROM ROWS FROM (
     unnest(sqlc.arg(payloads)::text[]),
     unnest(sqlc.arg(digests)::boolean[]),
     unnest(sqlc.arg(lineages)::uuid[]),
-    unnest(sqlc.arg(order_keys)::bytea[]))
-  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage, order_key)
+    unnest(sqlc.arg(order_keys)::bytea[]),
+    unnest(sqlc.arg(after_mutes)::boolean[]))
+  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage, order_key, after_mute)
 ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- EnqueueInLane enqueues a job due now at a given place of its order lane (#790): a refused message's own part
 -- takes the refused job's place, so the later jobs of the lane go on waiting. created_at is given, because the
--- history sorts by it: the own part comes after the refused job and before the later ones. Otherwise as
--- EnqueueDeliveryJobs.
+-- history sorts by it: the own part comes after the refused job and before the later ones. It is marked (after_mute) as the refused
+-- job is now, whose row the caller has locked. Otherwise as EnqueueDeliveryJobs.
 -- name: EnqueueInLane :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at)
+  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at, after_mute)
 VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(idem_key), sqlc.arg(contact_point_id), sqlc.arg(integration_uid), sqlc.arg(integration_idx),
   sqlc.arg(integration_kind), sqlc.arg(kind), now(), sqlc.arg(max_attempts), sqlc.arg(timeout_ms),
   COALESCE(sqlc.narg(expires_at)::timestamptz, now() + make_interval(secs => sqlc.arg(lifetime_ms)::bigint / 1000.0)), sqlc.arg(fencing),
   sqlc.arg(payload)::text::jsonb, sqlc.narg(lineage_id), sqlc.arg(order_key)::bytea, sqlc.arg(order_seq)::bigint,
-  sqlc.arg(created_at)::timestamptz)
+  sqlc.arg(created_at)::timestamptz,
+  coalesce((SELECT r.after_mute FROM delivery_jobs r WHERE r.org_id = sqlc.arg(org_id) AND r.id = sqlc.arg(refused)), false))
 ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- WakeEarlierInLane makes the unfinished, unclaimed jobs before order_seq in the lane due now (#790), but
@@ -61,6 +65,20 @@ UPDATE delivery_jobs SET due_at = CASE WHEN gate_due_at IS NULL THEN now() ELSE 
   gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL ELSE now() END
 WHERE org_id = sqlc.arg(org_id) AND order_key = sqlc.arg(order_key)::bytea AND order_seq < sqlc.arg(order_seq)::bigint AND done_at IS NULL
   AND claim_expires_at IS NULL AND least(due_at, gate_due_at) > now() AND NOT (coalesce(last_error, '') = ANY(sqlc.arg(but)::text[]));
+
+-- A job without the mark is about to stand in the lanes (ADR-0098): the marked ones before it become ordinary, so that it never waits behind one that
+-- waits its turn as marked. LockMarkedInLanes locks these first, the newest first, as a finalise takes its own job and then the earlier ones
+-- (WakeEarlierInLane). A finalise that was under way may have added its job's own part meanwhile, which LiftAfterMute, a statement later, sees.
+-- name: LockMarkedInLanes :exec
+SELECT 1 FROM delivery_jobs WHERE org_id = sqlc.arg(org_id) AND order_key = ANY(sqlc.arg(order_keys)::bytea[]) AND after_mute AND done_at IS NULL
+ORDER BY order_key, order_seq DESC FOR UPDATE;
+
+-- LiftAfterMute takes the mark away. One that waits for a send token is due now: it waited for one of the marked ones' own.
+-- name: LiftAfterMute :exec
+UPDATE delivery_jobs SET after_mute = false,
+  due_at = CASE WHEN gate_due_at IS NULL AND claim_expires_at IS NULL AND last_error = sqlc.arg(token)::text THEN now() ELSE due_at END,
+  gate_due_at = CASE WHEN gate_due_at IS NOT NULL AND claim_expires_at IS NULL AND last_error = sqlc.arg(token)::text THEN now() ELSE gate_due_at END
+WHERE org_id = sqlc.arg(org_id) AND order_key = ANY(sqlc.arg(order_keys)::bytea[]) AND after_mute AND done_at IS NULL;
 
 -- name: NotifyDeliveryJobs :exec
 SELECT pg_notify('dash_delivery_jobs', '');
@@ -78,9 +96,10 @@ SELECT pg_notify('dash_delivery_jobs', '');
 -- its kind is one of latest_kinds or those are not due within pass_ms. A claimed job keeps its due
 -- time, so it blocks too; a gated one is due by gate_due_at. The lane is read newest first: it keeps its
 -- finished jobs for up to 48 h, and they are its oldest.
+-- It claims either the jobs that only tell alerts after a mute (after_mute, ADR-0098) or the others: these first, and of those a bounded number.
 -- name: ClaimDeliveryJobs :many
 WITH a AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, coalesce(d.send_at, d.due_at) AS eff FROM delivery_jobs d
-  WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND coalesce(d.send_at, d.due_at) <= now()
+  WHERE d.org_id = sqlc.arg(org_id) AND d.after_mute = sqlc.arg(after_mute)::boolean AND d.done_at IS NULL AND coalesce(d.send_at, d.due_at) <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
     AND (d.order_key IS NULL OR d.integration_kind = ANY(sqlc.arg(latest_kinds)::text[])
       OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
@@ -88,11 +107,11 @@ WITH a AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, coalesce(d.sen
         ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
   ORDER BY coalesce(d.send_at, d.due_at) LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED),
 b AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.digest_due_at AS eff FROM delivery_jobs d
-  WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND d.digest_due_at <= now()
+  WHERE d.org_id = sqlc.arg(org_id) AND d.after_mute = sqlc.arg(after_mute)::boolean AND d.done_at IS NULL AND d.digest_due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
   ORDER BY d.digest_due_at LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED),
 g AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.gate_due_at AS eff FROM delivery_jobs d
-  WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND d.gate_due_at <= now()
+  WHERE d.org_id = sqlc.arg(org_id) AND d.after_mute = sqlc.arg(after_mute)::boolean AND d.done_at IS NULL AND d.gate_due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
     AND (d.order_key IS NULL OR d.integration_kind = ANY(sqlc.arg(latest_kinds)::text[])
       OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
@@ -110,7 +129,7 @@ RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
   clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated,
   j.token_attempts, j.not_sent_attempts, j.receiver_unknown, j.order_key, j.order_seq,
-  coalesce(j.last_error, '')::text AS last_error;
+  coalesce(j.last_error, '')::text AS last_error, j.after_mute;
 
 -- DisableJIT turns just-in-time compilation off for the rest of the transaction (#772). The planner's cost
 -- of ClaimDeliveryJobs grows with the jobs that wait in a lane, and past PostgreSQL's default limits it
@@ -250,17 +269,25 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg
 -- the database clock: a job at or past expires_at is not held (0 rows), and the worker expires it.
 -- A digest job is held on digest_due_at (#633 §4.7), a gated row (#703) on gate_due_at; a held
 -- send waits for its token the same way.
+-- marked: the job was claimed as one that only tells alerts after a mute (ADR-0098). When a new message took that mark away meanwhile, it is due now.
 -- name: HoldDeliveryJob :execrows
 UPDATE delivery_jobs SET
   due_at = CASE WHEN digest_due_at IS NULL AND gate_due_at IS NULL
-    THEN least(now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0), expires_at) ELSE due_at END,
+    THEN least(now() + make_interval(secs => (CASE WHEN sqlc.arg(marked)::boolean AND NOT after_mute THEN 0 ELSE sqlc.arg(wait_ms)::bigint END) / 1000.0), expires_at) ELSE due_at END,
   gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL
-    ELSE least(now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0), expires_at) END,
+    ELSE least(now() + make_interval(secs => (CASE WHEN sqlc.arg(marked)::boolean AND NOT after_mute THEN 0 ELSE sqlc.arg(wait_ms)::bigint END) / 1000.0), expires_at) END,
   digest_due_at = CASE WHEN digest_due_at IS NULL THEN NULL
-    ELSE least(now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0), expires_at) END,
+    ELSE least(now() + make_interval(secs => (CASE WHEN sqlc.arg(marked)::boolean AND NOT after_mute THEN 0 ELSE sqlc.arg(wait_ms)::bigint END) / 1000.0), expires_at) END,
   last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
   AND expires_at > now();
+
+-- NewWaitsForToken is whether a job that isn't after_mute waits for a send token of the integration, or of its host when host is not ''.
+-- name: NewWaitsForToken :one
+SELECT EXISTS (SELECT 1 FROM delivery_jobs d WHERE d.org_id = sqlc.arg(org_id) AND NOT d.after_mute AND d.done_at IS NULL AND d.last_error = sqlc.arg(token)::text
+  AND (d.contact_point_id = sqlc.arg(contact_point_id) AND d.integration_uid = sqlc.arg(integration_uid)
+    OR sqlc.arg(host)::text <> '' AND EXISTS (SELECT 1 FROM notify_integration_hosts h WHERE h.org_id = d.org_id AND h.contact_point_id = d.contact_point_id
+      AND h.integration_uid = d.integration_uid AND h.host = sqlc.arg(host)::text)))::boolean;
 
 -- SupersedeJob ends a claimed owner job refused at the send gate (#703): expired, with its own
 -- last_error, which the outcome trigger does not count for health; fenced by the claim token.

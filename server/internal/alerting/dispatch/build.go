@@ -88,6 +88,7 @@ func buildPayload(h payloadHead, d Decision, firing, resolved []Episode, sendRes
 			a.Annotations = map[string]string{}
 		}
 		if status == "firing" {
+			a.UnmutedAt = e.UnmutedAt
 			if start := runStart(h.eps, e); start.Before(e.Start) {
 				start = start.UTC()
 				a.RunStart = &start

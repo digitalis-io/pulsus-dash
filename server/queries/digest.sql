@@ -92,12 +92,12 @@ DELETE FROM notify_integration_hosts WHERE org_id = sqlc.arg(org_id) AND contact
 
 -- PendingDigests are the rate_limit digests of the integration, or with the host when it is not
 -- '': open, or sending while their job is pending with no body yet. The integration's own rows
--- are locked.
+-- are locked. Those of alerts after a mute (after_mute, ADR-0098) only count for another such message: a new alert doesn't wait for them.
 -- name: PendingDigests :many
 SELECT d.id, d.job_id, d.contact_point_id, d.integration_uid, d.integration_idx, d.integration_kind, d.cause, d.state,
   coalesce(d.host, '')::text AS host, d.opened_at, d.due_at, d.members, d.sealed
 FROM notify_digests d LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
-WHERE d.org_id = sqlc.arg(org_id) AND d.cause = 'rate_limit'
+WHERE d.org_id = sqlc.arg(org_id) AND (d.cause = 'rate_limit' OR sqlc.arg(after_mute)::boolean AND d.cause = 'after_mute')
   AND ((d.contact_point_id = sqlc.arg(contact_point_id) AND d.integration_uid = sqlc.arg(integration_uid))
        OR (sqlc.arg(host)::text <> '' AND d.host = sqlc.arg(host)::text))
   AND (d.state = 'open' OR (j.id IS NOT NULL AND j.done_at IS NULL AND j.body IS NULL))
@@ -137,18 +137,18 @@ UPDATE notify_digests SET members = sqlc.arg(members), sealed = sealed OR sqlc.a
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
 
 -- DueDigests are the open digests to flush: due by now, or every open one while the limits are
--- not active, or one whose limits are gone (a deleted contact point; a rate_limit digest with no
+-- not active, or one whose limits are gone (a deleted contact point; a rate_limit or after_mute digest with no
 -- rateLimit and no host limit of its host; a schedule digest whose integration has no digest
--- mode); by due time, opening time and id.
+-- mode); by due time, opening time and id, those of alerts after a mute last: a limit may let only one go.
 -- name: DueDigests :many
 SELECT d.id FROM notify_digests d
 LEFT JOIN contact_points c ON c.org_id = d.org_id AND c.id = d.contact_point_id AND c.deleted_at IS NULL
 WHERE d.org_id = sqlc.arg(org_id) AND d.state = 'open'
   AND (d.due_at <= sqlc.arg(now) OR sqlc.arg(inactive)::bool OR c.id IS NULL
-    OR (d.cause = 'rate_limit' AND c.delivery->'rateLimit' IS NULL AND NOT (coalesce(d.host, '') = ANY(sqlc.arg(hosts)::text[])))
+    OR (d.cause IN ('rate_limit', 'after_mute') AND c.delivery->'rateLimit' IS NULL AND NOT (coalesce(d.host, '') = ANY(sqlc.arg(hosts)::text[])))
     OR (d.cause = 'schedule' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(c.integrations) i
         WHERE i->>'uid' = d.integration_uid AND jsonb_typeof(i->'settings'->'digest') = 'object')))
-ORDER BY d.due_at, d.opened_at, d.id
+ORDER BY d.cause = 'after_mute', d.due_at, d.opened_at, d.id
 LIMIT sqlc.arg(n)::int;
 
 -- name: LockDigest :one
