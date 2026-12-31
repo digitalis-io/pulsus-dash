@@ -26,7 +26,7 @@ import (
 
 // traceTimes are the bounds in time of one trace; zero ones are the defaults. Only tests set them.
 type traceTimes struct {
-	all, line       time.Duration // the whole request; taking a megabyte of a line
+	all, line       time.Duration // the whole request, but for the piece that is being written then; taking a piece of a line
 	wait, waitLarge time.Duration // for a place
 }
 
@@ -65,7 +65,7 @@ func newOneTraceRoutes(q *dataRoutes) *oneTraceRoutes {
 	if q.d.PulsusDB != nil {
 		calls = q.d.PulsusDB.PerTenant()
 	}
-	t.reads = newBigReads(bigReadLimits{places: 16, tenant: max(1, min(8, calls/2)), large: 2, waiting: 4, wait: t.times.wait, waitLarge: t.times.waitLarge}, q.d.Registerer)
+	t.reads = newBigReads(bigReadLimits{places: 16, tenant: max(1, min(8, calls/2)), large: 2, waiting: 4, tenantLarge: 1, tenantWaiting: 2, wait: t.times.wait, waitLarge: t.times.waitLarge}, q.d.Registerer)
 	return t
 }
 
@@ -150,23 +150,26 @@ func (t *oneTraceRoutes) serveTrace(w http.ResponseWriter, r *http.Request) {
 func (t *oneTraceRoutes) answer(ctx context.Context, w http.ResponseWriter, r *http.Request, rc *core.RequestCtx, lines *traceLines) {
 	defer func() {
 		if p := recover(); p != nil {
+			if err, ok := p.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+				panic(p) // ours, below, which has been told
+			}
 			// Not p itself: it could hold a part of the trace.
 			t.q.d.Logger.ErrorContext(ctx, "panic", "route", "traces_one", "stack", string(debug.Stack()), "request_id", rc.RequestID)
 			panic(http.ErrAbortHandler)
 		}
 	}()
 	out := newZipped(ctx, w, r, "application/x-ndjson", t.times.line)
-	err := lines.each(out.write)
+	err := lines.each(out)
 	switch {
 	case err == nil:
 		_ = out.close() // a caller that has gone has all lines, or knows that it hasn't
-	case errors.Is(err, os.ErrDeadlineExceeded): // it took nothing for too long; the server has ended the connection by now
+	case errors.Is(err, os.ErrDeadlineExceeded): // it took nothing for too long
 		t.q.d.Logger.WarnContext(ctx, "trace_reader_stopped", "tenant", rc.Tenant.Binding.Slug, "request_id", rc.RequestID)
 		panic(http.ErrAbortHandler)
 	case r.Context().Err() != nil: // it went away
 	case errors.Is(err, context.DeadlineExceeded):
 		out.ctx = r.Context()
-		if out.write(appendErrorLine(nil, t.q.failure(ctx, err).body)) == nil {
+		if out.last(appendErrorLine(nil, t.q.failure(ctx, err).body)) == nil {
 			_ = out.close()
 		}
 	default:

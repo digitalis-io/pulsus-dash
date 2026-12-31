@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.29-rc · 2026-12-31 |
+| **Version** | 1.31-rc · 2026-12-31 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -477,7 +477,11 @@ line has the same rules.
 
 The board library room MUST provide folders, tags, search, starred, recently viewed and owners, and
 MUST rank boards opened in investigations higher ("used during incidents"). Deleting a folder MUST move its
-boards and folders to its parent, never delete them.
+boards and folders to its parent, never delete them. The room MUST show the areas Shared and Personal
+([02](02-information-architecture.md) IA-029) one folder at a time, with the way to it, and one search over both by
+any part of a name or a whole tag, whose results say where each board is. It MUST NOT say that nothing
+is found while it can't know, nor make anything in Shared for a folder that it doesn't know. It MUST be possible to find and open a
+board by typing, an arrow key and Enter alone, and to make a copy of a board in any folder.
 
 *Acceptance:* Given two boards matching a search, when one was opened in three investigations, then
 it ranks first and shows the "used during incidents" signal.
@@ -850,9 +854,9 @@ every step has by definition: name, kind, status, start, duration and parent.
 **MUST** · M-UI2 · Engineer, SRE
 
 A trace of 100,000 steps MUST open and be moved within the frame targets. What isn't sent, joined or not drawn MUST be counted where it is missing. A trace too large to be read whole MUST show what was read as "at least", without naming who held it. One reader MUST NOT
-hold up the others.
+hold up the others, nor one tenant the others: a tenant has one large trace read at a time, its programs included.
 
-*Acceptance:* Given 143,210 steps, then the page says "100,000 of 143,210 steps shown" and its path is of all of them; given a trace past 256 MB, then it says "At least …" and names nobody.
+*Acceptance:* Given 143,210 steps, then the page says "100,000 of 143,210 steps shown" and its path is of all of them; given a trace past 256 MB, then it says "At least …" and names nobody; given a tenant that asks for many large traces at once, then another tenant's opens all the same.
 
 #### SRF-087 — A map of calls
 **MUST** · M-UI2 · SRE, Engineer, Platform
@@ -1379,3 +1383,5 @@ release and in the team channel.
 | 1.27-rc | 2026-12-31 | SRF-030: several queries, an earlier time and a limit on the PromQL page |
 | 1.28-rc | 2026-12-31 | New SRF-083: saved queries |
 | 1.29-rc | 2026-12-31 | Traces: SRF-040, 041, 042, 044, 045 rewritten after the approved pictures, SRF-043 withdrawn, new SRF-084 to SRF-088 |
+| 1.30-rc | 2026-12-31 | #877 part 3: SRF-026 the room by folder and area, the search over both, and copies |
+| 1.31-rc | 2026-12-31 | SRF-086: one tenant doesn't hold up the others |

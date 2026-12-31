@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/tracefacts"
@@ -19,18 +20,42 @@ type traceReader struct {
 	large   func(context.Context) error // asked once
 	refused error                       // what it answered
 	attrs   int                         // bytes of attributes, events, links and resources; at most lim.TraceAttrs
-	names   int                         // bytes of names
-	full    bool                        // the room for the attributes of steps is used up
-	open    int32                       // the number of the block that is being read, -1 before its first step
+	names   textRoom
+	keys    textRoom
+	full    bool  // the room for the attributes of steps is used up
+	open    int32 // the number of the block that is being read, -1 before its first step
 
-	bare, lostPlaces, nameless, over, shortened, others, unusable int // what say tells
+	bare, lostPlaces, nameless, unkeyed, over, shortened, others, unusable, early, endless int // what say tells
 
 	// The step that is being read; used again for each.
 	own, events, links, eventAttrs, rec, val []byte
 }
 
-// errNoRoom: the room for attributes is used up.
-var errNoRoom = errors.New("pulsusdb: no room for attributes")
+// errNoRoom: the room for attributes is used up. errNoKey: that for keys is.
+var (
+	errNoRoom = errors.New("pulsusdb: no room for attributes")
+	errNoKey  = errors.New("pulsusdb: no room for a key")
+)
+
+// textRoom is what is used of the room for names or for keys: at most traceTexts bytes of memory, and as many as they are written.
+type textRoom struct{ held, written int }
+
+// take uses it for b, which takes held bytes, if there is as much of most.
+func (t *textRoom) take(b []byte, held, most int) bool {
+	written := len(b) + 3 // quotes and a comma
+	for _, c := range b {
+		if c == '"' || c == '\\' {
+			written++
+		} else if c < 0x20 {
+			written += 5
+		}
+	}
+	if t.held+held > most || t.written+written > most {
+		return false
+	}
+	t.held, t.written = t.held+held, t.written+written
+	return true
+}
 
 func newTraceReader(ctx context.Context, id string, q TraceQuery, lim Limits) *traceReader {
 	return &traceReader{ctx: ctx, lim: lim, large: q.Large,
@@ -67,10 +92,33 @@ func (r *traceReader) put(d *dictionary, b []byte, resource bool) (uint32, error
 	if at, ok := d.find(b); ok {
 		return at, nil
 	}
-	if err := r.attrRoom(len(b)+textCost, resource); err != nil {
+	if err := r.attrRoom(d.cost(b), resource); err != nil {
 		return 0, err
 	}
 	return d.add(b), nil
+}
+
+// key is the place of a key. Those of steps leave a part of their room for resources, as with attributes.
+func (r *traceReader) key(b []byte, resource bool) (uint32, error) {
+	cuts := r.shortened
+	b = r.cut(b, maxTraceName)
+	if at, ok := r.t.keys.find(b); ok {
+		return at, nil
+	}
+	most := traceTexts
+	if !resource {
+		most -= most / 16
+	}
+	before := r.keys
+	if !r.keys.take(b, r.t.keys.cost(b), most) {
+		r.shortened = cuts // it is left out, which says more
+		return 0, errNoKey
+	}
+	at, err := r.put(&r.t.keys, b, resource)
+	if err != nil {
+		r.keys = before
+	}
+	return at, err
 }
 
 // cut is b, or its beginning when it is longer than most.
@@ -216,44 +264,60 @@ func (r *traceReader) list(d *upstreamDecoder, b []byte, resource bool) (_ []byt
 			return d.Skip()
 		}
 		a := TraceAttr{Type: 'x'}
-		named, valued := false, false
-		keep := func(at *uint32, in *dictionary, text []byte) error {
-			var err error
-			if *at, err = r.put(in, text, resource); errors.Is(err, errNoRoom) {
+		named, valued, unkeyed := false, false, false
+		keep := func(at *uint32, place uint32, err error) error {
+			switch *at = place; {
+			case errors.Is(err, errNoRoom):
 				full, err = true, nil
+			case errors.Is(err, errNoKey):
+				unkeyed, err = true, nil
 			}
 			return err
 		}
-		err := membersOpen(d, func(key string) error {
-			switch key {
+		key := func(text []byte) error {
+			at, err := r.key(text, resource)
+			return keep(&a.Key, at, err)
+		}
+		value := func(text []byte) error {
+			at, err := r.put(&r.t.values, text, resource)
+			return keep(&a.Value, at, err)
+		}
+		err := membersOpen(d, func(member string) error {
+			switch member {
 			case "key":
-				named = true
+				named, unkeyed = true, false
 				t, err := text(d)
 				if err != nil {
 					return err
 				}
-				return keep(&a.Key, &r.t.keys, r.cut(t, maxTraceName))
+				return key(t)
 			case "value":
-				valued = true
+				if valued = true; unkeyed {
+					return skipValue(d)
+				}
 				var err error
 				if a.Type, err = r.value(d); err != nil {
 					return err
 				}
-				return keep(&a.Value, &r.t.values, r.cut(r.val, maxDataString))
+				return value(r.cut(r.val, maxDataString))
 			}
 			return skipValue(d)
 		})
 		if err == nil && !named {
-			err = keep(&a.Key, &r.t.keys, nil)
+			err = key(nil)
 		}
 		if err == nil && !valued {
-			err = keep(&a.Value, &r.t.values, []byte("null"))
+			err = value([]byte("null"))
 		}
 		if err != nil {
 			return err
 		}
 		if full {
 			left()
+			return nil
+		}
+		if unkeyed {
+			r.unkeyed++
 			return nil
 		}
 		n++
@@ -266,31 +330,92 @@ func (r *traceReader) list(d *upstreamDecoder, b []byte, resource bool) (_ []byt
 	return b, n, err
 }
 
-// value reads an AnyValue into val and answers its type.
+// object reads the next value and calls f with each member if it is an object; anything else is skipped.
+func object(d *upstreamDecoder, f func(key string) error) error {
+	k, err := d.Next()
+	if err != nil {
+		return err
+	}
+	if k != tokObjStart {
+		return d.Skip()
+	}
+	return membersOpen(d, f)
+}
+
+// items reads the next value and calls f with the first token of each of its items if it is an array; anything else is skipped.
+func items(d *upstreamDecoder, f func(k tokenKind) error) error {
+	k, err := d.Next()
+	if err != nil {
+		return err
+	}
+	if k != tokArrStart {
+		return d.Skip()
+	}
+	for {
+		if k, err = d.Next(); err != nil || k == tokArrEnd {
+			return err
+		}
+		if err := f(k); err != nil {
+			return err
+		}
+	}
+}
+
+// value reads an AnyValue into val and answers its type. One that isn't what it says is kept as it was written, as JSON.
 func (r *traceReader) value(d *upstreamDecoder) (byte, error) {
 	r.val = append(r.val[:0], "null"...)
 	typ := byte('x')
-	err := objectOrNull(d, func(key string) error {
-		r.val = r.val[:0]
-		var err error
+	err := object(d, func(key string) error {
+		r.val, typ = r.val[:0], 'x'
 		switch key {
 		case "stringValue":
-			typ = 's'
-			var b []byte
-			b, err = text(d)
-			r.val = append(r.val, b...)
+			k, err := d.Next()
+			switch {
+			case err != nil:
+				return err
+			case k == tokString || k == tokNull:
+				typ, r.val = 's', append(r.val, d.Bytes()...)
+				return nil
+			}
+			return r.odd(d)
 		case "intValue", "doubleValue", "boolValue":
-			var s, t string
-			s, t, err = readScalar(d, key)
-			r.val = append(r.val, s...)
-			typ = map[string]byte{"int": 'i', "float": 'd', "bool": 'b'}[t]
-		default:
-			typ = 'x'
-			err = r.json(d, key)
+			s, t, ok, err := scalar(d, key)
+			switch {
+			case err != nil:
+				return err
+			case !ok:
+				return r.odd(d)
+			}
+			typ, r.val = t, append(r.val, s...)
+			return nil
 		}
-		return err
+		return r.json(d, key)
 	})
 	return typ, err
+}
+
+// scalar reads a number or a boolean. If the next value is none of its kind it isn't ok, and only the first token of it was read.
+func scalar(d *upstreamDecoder, key string) (text string, typ byte, ok bool, _ error) {
+	text, name, err := readScalar(d, key)
+	if err != nil {
+		return "", 'x', false, d.err // which only a body that can't be read on has
+	}
+	return text, map[string]byte{"int": 'i', "float": 'd', "bool": 'b'}[name], true, nil
+}
+
+// odd appends the value whose first token was read as it stands, or null for what has parts.
+func (r *traceReader) odd(d *upstreamDecoder) error {
+	switch d.kind {
+	case tokString:
+		r.addText(d.Bytes())
+	case tokNumber:
+		r.add(d.buf...)
+	case tokBool:
+		r.add(strconv.AppendBool(nil, d.b)...)
+	default:
+		r.add([]byte("null")...)
+	}
+	return d.Skip()
 }
 
 // add appends to val while it isn't much longer than what is kept of a value.
@@ -300,39 +425,68 @@ func (r *traceReader) add(b ...byte) {
 	}
 }
 
+// addText appends a string.
+func (r *traceReader) addText(b []byte) {
+	if len(r.val) <= maxDataString {
+		r.val = appendJSONString(r.val, enough(b))
+	}
+}
+
+// enough is what of a string can be seen of a value: with all of it the value is cut before the end.
+func enough(b []byte) []byte { return b[:min(len(b), maxDataString+1)] }
+
 // json appends the member key of an AnyValue to val as plain JSON.
 func (r *traceReader) json(d *upstreamDecoder, key string) error {
 	switch key {
 	case "stringValue", "bytesValue":
-		b, err := text(d)
-		r.add(appendJSONString(nil, b)...)
-		return err
+		k, err := d.Next()
+		switch {
+		case err != nil:
+			return err
+		case k == tokString || k == tokNull:
+			r.addText(d.Bytes())
+			return nil
+		}
+		return r.odd(d)
 	case "intValue", "doubleValue", "boolValue":
-		s, _, err := readScalar(d, key)
+		s, _, ok, err := scalar(d, key)
+		switch {
+		case err != nil:
+			return err
+		case !ok:
+			return r.odd(d)
+		}
 		if f, bad := strconv.ParseFloat(s, 64); key == "doubleValue" && (bad != nil || math.IsNaN(f) || math.IsInf(f, 0)) {
 			s = strconv.Quote(s)
 		}
 		r.add([]byte(s)...)
-		return err
+		return nil
 	case "arrayValue", "kvlistValue":
-		open, shut := byte('['), byte(']')
-		if key == "kvlistValue" {
+		open, shut, pairs := byte('['), byte(']'), key == "kvlistValue"
+		if pairs {
 			open, shut = '{', '}'
 		}
 		r.add(open)
 		n := 0
-		err := objectOrNull(d, func(member string) error {
+		err := object(d, func(member string) error {
 			if member != "values" {
 				return skipValue(d)
 			}
-			return each(d, func() error {
+			return items(d, func(k tokenKind) error {
+				if pairs && k != tokObjStart {
+					return d.Skip()
+				}
 				if n++; n > 1 {
 					r.add(',')
 				}
-				if key == "arrayValue" {
-					return r.element(d)
+				switch {
+				case pairs:
+					return r.pair(d)
+				case k != tokObjStart:
+					r.add([]byte("null")...)
+					return d.Skip()
 				}
-				return r.pair(d)
+				return r.element(d)
 			})
 		})
 		r.add(shut)
@@ -342,47 +496,58 @@ func (r *traceReader) json(d *upstreamDecoder, key string) error {
 	return skipValue(d)
 }
 
-// element appends an AnyValue, its '{' read.
+// element appends an AnyValue, its '{' read. Of several members the last one counts.
 func (r *traceReader) element(d *upstreamDecoder) error {
 	from := len(r.val)
-	err := membersOpen(d, func(key string) error { return r.json(d, key) })
+	err := membersOpen(d, func(key string) error {
+		r.val = r.val[:from]
+		return r.json(d, key)
+	})
 	if len(r.val) == from {
 		r.add([]byte("null")...)
 	}
 	return err
 }
 
-// pair appends a {key, value}, its '{' read, whichever of the two comes first.
+// pair appends a {key, value}, its '{' read, whichever of the two comes first. The key goes into val at once: with one open pair
+// within the other nothing else is held of any of them.
 func (r *traceReader) pair(d *upstreamDecoder) error {
-	from := len(r.val)
-	name := []byte(`"":`)
-	err := membersOpen(d, func(key string) error {
-		switch key {
+	from, head := len(r.val), 0
+	name := func(b []byte) {
+		if from > maxDataString {
+			return // it is cut before this
+		}
+		key := append(appendJSONString(nil, enough(b)), ':')
+		r.val = slices.Replace(r.val, from, from+head, key...)
+		head = len(key)
+	}
+	err := membersOpen(d, func(member string) error {
+		switch member {
 		case "key":
 			b, err := text(d)
-			name = append(appendJSONString(nil, b), ':')
+			if err == nil {
+				name(b)
+			}
 			return err
 		case "value":
-			switch k, err := d.Next(); {
-			case err != nil:
+			r.val = r.val[:from+head]
+			k, err := d.Next()
+			if err != nil {
 				return err
-			case k == tokNull:
-				return nil
-			case k != tokObjStart:
-				return protocolError()
+			}
+			if k != tokObjStart {
+				return d.Skip()
 			}
 			return r.element(d)
 		}
 		return skipValue(d)
 	})
-	if from > maxDataString {
-		return err // it is cut before this
+	if head == 0 {
+		name(nil)
 	}
-	if len(r.val) == from {
+	if len(r.val) == from+head {
 		r.add([]byte("null")...)
 	}
-	tail := append(name, r.val[from:]...)
-	r.val = append(r.val[:from], tail...)
 	return err
 }
 
@@ -395,7 +560,7 @@ func (r *traceReader) step(d *upstreamDecoder, resource int32) error {
 	var s traceRow
 	r.own, r.events, r.links = r.own[:0], r.events[:0], r.links[:0]
 	attrs, events, links, message := 0, 0, 0, uint32(0)
-	other, some, had := false, false, !r.full
+	other, some, had, timed := false, false, !r.full, true
 	skip := func() error {
 		any, err := skipList(d)
 		some = some || any
@@ -431,9 +596,9 @@ func (r *traceReader) step(d *upstreamDecoder, resource int32) error {
 		case "kind":
 			s.Kind, err = readEnum(d, spanKinds, 5)
 		case "startTimeUnixNano":
-			s.Start, err = readTime(d)
+			s.Start, _, err = readTime(d)
 		case "endTimeUnixNano":
-			s.End, err = readTime(d)
+			s.End, timed, err = readTime(d)
 		case "attributes":
 			if r.full {
 				return skip()
@@ -514,7 +679,7 @@ func (r *traceReader) step(d *upstreamDecoder, resource int32) error {
 		r.rec = append(binary.AppendUvarint(r.rec, uint64(links)), r.links...)   //nolint:gosec // as above
 		r.rec = binary.AppendUvarint(r.rec, uint64(message))
 		if !r.full {
-			if err := r.fits(r.attrRoom(len(r.rec)+binary.MaxVarintLen32, false)); err != nil {
+			if err := r.fits(r.attrRoom(r.t.details.cost(len(r.rec)), false)); err != nil {
 				return err
 			}
 		}
@@ -537,6 +702,11 @@ func (r *traceReader) step(d *upstreamDecoder, resource int32) error {
 	if r.t.n%rowsPiece == 0 {
 		r.t.rows = append(r.t.rows, new([rowsPiece]traceRow))
 	}
+	if !timed {
+		r.endless++
+	} else if s.End != 0 && s.End < s.Start {
+		r.early++
+	}
 	r.t.n++
 	*r.t.row(r.t.n - 1) = s
 	return nil
@@ -558,12 +728,11 @@ func (r *traceReader) name(b []byte) (uint32, error) {
 	if at, ok := r.t.names.find(b); ok {
 		return at, nil
 	}
-	n := len(b) + textCost
-	if r.names+n > traceNames {
+	n := r.t.names.cost(b)
+	if !r.names.take(b, n, traceTexts) {
 		r.nameless++
 		return 0, nil
 	}
-	r.names += n
 	if err := r.room(n); err != nil {
 		return 0, err
 	}
@@ -578,7 +747,7 @@ func (r *traceReader) event(d *upstreamDecoder) error {
 		var err error
 		switch key {
 		case "timeUnixNano":
-			at, err = readTime(d)
+			at, _, err = readTime(d)
 		case "name":
 			var b []byte
 			if b, err = text(d); err == nil {
@@ -654,20 +823,21 @@ func hexID(b []byte) (uint64, bool) {
 	return v, true
 }
 
-// readTime reads the next value, ns since the epoch as text or a number. What is no such time is 0, as one that wasn't set.
-func readTime(d *upstreamDecoder) (int64, error) {
+// readTime reads the next value, ns since the epoch as text or a number. What is no such time is 0, as one that wasn't set, and
+// not ok if something else was there.
+func readTime(d *upstreamDecoder) (_ int64, ok bool, _ error) {
 	k, err := d.Next()
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if k != tokString && k != tokNumber {
-		return 0, d.Skip()
+		return 0, k == tokNull, d.Skip()
 	}
 	v, err := strconv.ParseInt(string(d.buf), 10, 64)
 	if err != nil || v < 0 {
-		return 0, nil //nolint:nilerr // a time that says nothing
+		return 0, len(d.buf) == 0, nil //nolint:nilerr // a time that says nothing
 	}
-	return v, nil
+	return v, true, nil
 }
 
 // The kinds and states of a step by their names in JSON.

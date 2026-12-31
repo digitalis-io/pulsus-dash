@@ -211,6 +211,32 @@
   height: min(calc(var(--rows) * var(--size-control) + var(--space-2)), var(--tree-height));
 }
 
+/* In the collapsed menu Boards is a button; its tree opens in a panel of its own, on a plain surface. */
+.railButton {
+  width: 100%;
+  border: 0;
+  min-height: 0;
+  justify-content: flex-start;
+}
+
+/* Clear of the rail. */
+.beside {
+  margin-left: var(--space-2);
+}
+
+.flyout {
+  --sidebar-top: var(--surface-1);
+  --sidebar-bottom: var(--surface-1);
+  --tree-height: min(calc(100vh - var(--space-16) * 4), calc(var(--size-control) * 18));
+
+  position: relative;
+  box-sizing: border-box;
+  width: calc(var(--space-16) * 5);
+  padding: var(--space-2);
+  background: var(--surface-1);
+  outline: none;
+}
+
 .link > [aria-hidden='true'],
 .star {
   flex: none;

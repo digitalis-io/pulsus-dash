@@ -15,23 +15,27 @@ import (
 // BigReads bounds the reads whose size nobody knows before they are done: one trace, later the trees of profiles (T06-031).
 // Each has a place from before the source is asked until its last line is written. A read that turns out to be large needs
 // one of the few large places as well. It asks for that once and never for another small one, so no two wait for each other.
+// Of both kinds a tenant has a share, so that none keeps the others from theirs.
 type BigReads struct {
 	limits  bigReadLimits
 	places  chan struct{}
 	large   chan struct{}
-	tenants sync.Map // binding ID → *tenantPlaces
+	seats   chan struct{} // to wait for a large place on
+	tenants sync.Map      // binding ID → *tenantPlaces
 	small   readCount
 	big     readCount
 }
 
 // bigReadLimits are the places of a server, and how long somebody waits for one.
 type bigReadLimits struct {
-	places, tenant  int // read at once; of those a tenant's
-	large, waiting  int // that keep more than a small read may; that wait for such a place
-	wait, waitLarge time.Duration
+	places, tenant int // read at once; of those a tenant's
+	large, waiting int // that keep more than a small read may; that wait for such a place
+	// A tenant's share of those.
+	tenantLarge, tenantWaiting int
+	wait, waitLarge            time.Duration
 }
 
-type tenantPlaces struct{ all, tokens chan struct{} }
+type tenantPlaces struct{ all, tokens, large, seats chan struct{} }
 
 // readCount is what the operator sees of one kind of place.
 type readCount struct {
@@ -40,7 +44,7 @@ type readCount struct {
 }
 
 func newBigReads(l bigReadLimits, reg prometheus.Registerer) *BigReads {
-	b := &BigReads{limits: l, places: make(chan struct{}, l.places), large: make(chan struct{}, l.large)}
+	b := &BigReads{limits: l, places: make(chan struct{}, l.places), large: make(chan struct{}, l.large), seats: make(chan struct{}, l.waiting)}
 	if reg == nil {
 		return b
 	}
@@ -61,6 +65,7 @@ func newBigReads(l bigReadLimits, reg prometheus.Registerer) *BigReads {
 // Place is one read's place.
 type Place struct {
 	b    *BigReads
+	own  *tenantPlaces
 	mu   sync.Mutex
 	held []chan struct{}
 	big  bool
@@ -72,14 +77,15 @@ type Place struct {
 func (b *BigReads) Enter(ctx context.Context, binding uuid.UUID, token bool) (*Place, error) {
 	v, ok := b.tenants.Load(binding)
 	if !ok {
-		v, _ = b.tenants.LoadOrStore(binding, &tenantPlaces{all: make(chan struct{}, b.limits.tenant), tokens: make(chan struct{}, max(1, b.limits.tenant/2))})
+		v, _ = b.tenants.LoadOrStore(binding, &tenantPlaces{all: make(chan struct{}, b.limits.tenant), tokens: make(chan struct{}, max(1, b.limits.tenant/2)),
+			large: make(chan struct{}, b.limits.tenantLarge), seats: make(chan struct{}, b.limits.tenantWaiting)})
 	}
 	own := v.(*tenantPlaces)
 	lanes := []chan struct{}{own.all, b.places}
 	if token {
 		lanes = []chan struct{}{own.tokens, own.all, b.places}
 	}
-	p := &Place{b: b}
+	p := &Place{b: b, own: own}
 	b.small.waiting.Add(1)
 	defer b.small.waiting.Add(-1)
 	wait := time.NewTimer(b.limits.wait)
@@ -105,15 +111,23 @@ func (placeError) Error() string { return "gateway: no place in time" }
 
 var errNoPlace error = placeError{}
 
+// free puts one into lane if there is room at once.
+func free(lane chan struct{}) bool {
+	select {
+	case lane <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 // take puts one into lane, or fails when the wait is over or ctx ends. Who came first is served first.
 func take(ctx context.Context, lane chan struct{}, over <-chan time.Time) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	select {
-	case lane <- struct{}{}:
+	if free(lane) {
 		return nil
-	default:
 	}
 	select {
 	case lane <- struct{}{}:
@@ -125,34 +139,55 @@ func take(ctx context.Context, lane chan struct{}, over <-chan time.Time) error 
 	}
 }
 
-// Large takes one of the large places, once the read keeps more than a small one may. Only a few may wait for one: each of
-// them holds what it has read so far, and its call at the source.
+// Large takes one of the large places, once the read keeps more than a small one may: the tenant's first, then the server's. Only a
+// few may wait for one, of a tenant fewer still: each of them holds what it has read so far, and its call at the source.
 func (p *Place) Large(ctx context.Context) error {
 	b := p.b
-	refuse := func() error {
+	lanes := []chan struct{}{p.own.large, b.large}
+	var got, seats []chan struct{}
+	leave := func(of []chan struct{}) {
+		for _, lane := range of {
+			<-lane
+		}
+	}
+	refuse := func(err error) error {
+		leave(got)
+		if err != errNoPlace {
+			return err
+		}
 		b.big.refused.Add(1)
 		return &pulsusdb.Error{Kind: pulsusdb.KindBusy, Reason: "large_read_places", RetryAfter: "10", Message: "too many large traces are being read at the moment"}
 	}
-	select {
-	case b.large <- struct{}{}:
-	default:
-		if b.big.waiting.Add(1) > int64(b.limits.waiting) {
-			b.big.waiting.Add(-1)
-			return refuse()
+	for len(got) < len(lanes) && free(lanes[len(got)]) {
+		got = append(got, lanes[len(got)])
+	}
+	if len(got) < len(lanes) {
+		for _, seat := range []chan struct{}{p.own.seats, b.seats} {
+			if !free(seat) {
+				leave(seats)
+				return refuse(errNoPlace)
+			}
+			seats = append(seats, seat)
 		}
+		b.big.waiting.Add(1)
 		wait := time.NewTimer(b.limits.waitLarge)
-		err := take(ctx, b.large, wait.C)
+		var err error
+		for _, lane := range lanes[len(got):] {
+			if err = take(ctx, lane, wait.C); err != nil {
+				break
+			}
+			got = append(got, lane)
+		}
 		wait.Stop()
 		b.big.waiting.Add(-1)
-		if err == errNoPlace {
-			return refuse()
-		} else if err != nil {
-			return err
+		leave(seats)
+		if err != nil {
+			return refuse(err)
 		}
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.held, p.big = append(p.held, b.large), true
+	p.held, p.big = append(p.held, got...), true
 	b.big.taken.Add(1)
 	return nil
 }

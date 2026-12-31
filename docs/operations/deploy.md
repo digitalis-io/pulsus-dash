@@ -241,7 +241,8 @@ same host).
   and logs it, so a proxy that sets one ties its logs to the server's.
 - **Limits.** Request bodies over 2 MiB get 413. Query responses are streamed as they are
   produced, and a query may run for up to 120 s (`timeout_ms`, default 30 s): allow a read timeout
-  of at least 120 s and do not buffer `/api/dash/v1/query/*`.
+  of at least 120 s and do not buffer `/api/dash/v1/query/*` and `/api/dash/v1/traces/trace/*`: their answers
+  come line by line (a trace says so with `X-Accel-Buffering: no`, which not every proxy heeds).
 - **Compression.** The client's files are served pre-compressed (`br` and `gzip`) with strong
   ETags; the proxy need not compress them again.
 - **Path.** Serve the app at the root of its host name. A path prefix is not supported, so `serve`,

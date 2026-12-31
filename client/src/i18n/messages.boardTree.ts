@@ -26,6 +26,7 @@ export const boardTreeMessages = {
   unstar: 'Unstar',
   rename: 'Rename',
   move: 'Move to…',
+  copy: 'Make a copy…',
   delete: 'Delete…',
 
   // What takes the place of rows.
@@ -43,6 +44,41 @@ export const boardTreeMessages = {
   'filter.none': 'No matches',
   'filter.more': 'There are more. Type more letters.',
 
+  // The Boards page.
+  'page.show': 'Show on the Boards page',
+  'page.all': 'Search all boards',
+  'page.area': 'Area',
+  'page.search': 'Search boards',
+  'page.hint': 'Type to find a board',
+  'page.path': 'Folder path',
+  'page.in': 'Boards in {title}',
+  'page.found': 'Boards and folders found',
+  'page.everywhere': 'Everything in Shared and Personal',
+  'page.nothing': 'Nothing here is called “{q}”',
+  'page.noBoard': 'No board is called “{q}”',
+  'page.nothingCut': 'Nothing found for “{q}”',
+  'page.nothingAccents':
+    'Not every board is listed here: type accented letters as they are written.',
+  'page.nothingHint': 'Any part of a name finds a board or a folder. A whole tag finds its boards.',
+  'page.searching': 'Searching…',
+  'page.cut':
+    'Not all boards are shown. Search finds the others too, with accented letters typed as they are written.',
+  'page.matches': 'Showing the 1,000 newest matches. Type more to narrow it.',
+  'page.gone': 'This folder can’t be opened',
+  'page.goneHint':
+    'It may have been deleted. What was in a deleted folder is in the one that was around it.',
+  'page.noTree': 'Could not load the folders. These are the boards without them, newest first.',
+  'page.noList': 'Could not load when the boards were updated.',
+  'page.noSearch': 'The search did not reach every board.',
+  'page.lost': 'Folder not known',
+  'page.emptyFolder': 'This folder is empty',
+  'page.emptyHint': 'New board puts one here. Or move one here from its own menu.',
+
+  // On a board's own page.
+  place: 'Move or copy this board',
+  'place.in': 'In {path}',
+  'place.more': 'More folders',
+
   // The dialogs.
   name: 'Name',
   folder: 'Folder',
@@ -58,6 +94,11 @@ export const boardTreeMessages = {
   'move.go': 'Move',
   'move.ask': 'Move “{title}” to {to}?',
   'move.confirm': 'Move to Personal',
+  'copy.title': 'Make a copy of “{title}”',
+  'copy.name': '{title} (copy)',
+  'copy.go': 'Make a copy',
+  'copy.saved': 'The copy is of the board as it was last saved, without your changes.',
+  'copy.shares': 'Everyone in the organisation will see the copy.',
   'leave.it': 'It leaves Shared.',
   'leave.one': 'Its board leaves Shared.',
   'leave.many': 'Its {n} boards leave Shared.',
@@ -105,6 +146,7 @@ export const boardTreeMessages = {
   // The status line.
   'did.create': 'Created “{title}”',
   'did.rename': 'Renamed to “{title}”',
+  'did.copy': 'Copied as “{title}”',
   'did.move': 'Moved “{title}” to {to}',
   'did.share': 'Shared “{title}”: everyone in the organisation sees it now',
   'did.refused': '“{title}” was not moved. {why}',

@@ -132,10 +132,8 @@ const Row = memo(function Row({ node, at, of, lit }: RowProps) {
   );
 });
 
-/** `look`: its menu has something for who can't change it. */
-function More({ title, look = false }: { title: string; look?: boolean }) {
-  const { mayWrite } = useTree();
-  if (!mayWrite && !look) return null;
+/** Its menu has something for who can't change it too. */
+function More({ title }: { title: string }) {
   return (
     <button
       type="button"
@@ -214,7 +212,7 @@ function BoardRow({ node, id }: { node: BoardNode; id: string }) {
         <Icon name="layout-dashboard" className={cx(styles['board'])} />
         <Name id={id} title={node.title} />
       </a>
-      <More title={node.title} look />
+      <More title={node.title} />
     </div>
   );
 }

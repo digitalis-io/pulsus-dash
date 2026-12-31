@@ -8,6 +8,7 @@ import {
   AREAS,
   currentRows,
   flat,
+  headerDone,
   item,
   openTree,
   rowOf,
@@ -114,6 +115,7 @@ for (const [name, scene] of Object.entries(SCENES)) {
       await seedTree(page, scene.seed, scene.opened, theme);
       await openTree(page, '/t/demo/admin');
       await scene.act(page);
+      await headerDone(page);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.evaluate(() => {
         document.getAnimations().forEach((a) => {

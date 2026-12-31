@@ -181,7 +181,7 @@ test.describe('e2e:board-edit-save', () => {
       await guard.getByRole('button', { name: 'Discard changes' }).click();
       await expect(page).toHaveURL((u) => u.pathname === '/t/demo/boards');
       await expect(
-        page.getByRole('table', { name: 'All boards' }).getByRole('link', { name: title }),
+        page.getByRole('table', { name: 'Boards in Shared' }).getByRole('link', { name: title }),
       ).toBeVisible();
       expect(errors).toEqual([]);
     } finally {

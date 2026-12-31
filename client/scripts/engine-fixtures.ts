@@ -26,6 +26,7 @@ import { styleDrawRows } from './engine-fixtures-draw.ts';
 import { styleInterpRows } from './engine-fixtures-interp.ts';
 import { axesRows } from './engine-fixtures-axes.ts';
 import { alertUnderRows } from './engine-fixtures-alerts.ts';
+import { boxRows } from './engine-fixtures-boxes.ts';
 import { tooltipHoverRows, type HoverModel } from './engine-fixtures-hover.ts';
 
 export const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -1254,6 +1255,7 @@ export async function fixtures(): Promise<Record<string, string>> {
     'style-interp.json': json(await styleInterpRows(CLIENT_ROOT, GALLERY_WINDOW)),
     'axes.json': json(await axesRows(CLIENT_ROOT)),
     'alert-under.json': json(await alertUnderRows(CLIENT_ROOT)),
+    'boxes.json': json(await boxRows(CLIENT_ROOT)),
   };
 }
 

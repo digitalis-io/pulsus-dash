@@ -1,0 +1,369 @@
+/* The Boards page (#877): one bar with the search first, the path of a folder, and the table. */
+.browser {
+  gap: var(--space-3);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.find {
+  flex: 1 1 calc(var(--space-16) * 4);
+  max-width: calc(var(--space-16) * 6);
+}
+
+.adders {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* A button that reads as the text beside it. */
+.line > .retry {
+  min-width: 0;
+  min-height: var(--size-target-min);
+  height: var(--size-target-min);
+  padding: 0 var(--space-1);
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+}
+
+/* The way to the folder. */
+.path ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.path li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--size-target-min);
+  color: var(--text-muted);
+  font-size: var(--font-size-md);
+}
+
+.step,
+.hereName {
+  min-width: 0;
+  max-width: calc(var(--space-16) * 4);
+  overflow: hidden;
+  line-height: var(--size-target-min);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.step {
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: color var(--motion-hover) var(--motion-easing-out);
+}
+
+.step:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.step:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+/* The areas, where the address has a folder that isn't there. */
+.areas {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.areas .step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--accent);
+}
+
+.slash {
+  opacity: var(--opacity-dimmed);
+}
+
+.path .here {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* An elevated card (#282 Part 2a §4.8) with one edge, the elevation's ring, and the card sheen;
+   forced colours draw a border instead. */
+.table {
+  width: 100%;
+  border-radius: var(--radius-md);
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+  table-layout: fixed;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .table {
+    background: var(--surface-1);
+  }
+}
+
+@media (forced-colors: active) {
+  .table {
+    border: var(--border-hairline) solid CanvasText;
+    background: var(--surface-1);
+  }
+}
+
+.table th {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-align: start;
+}
+
+.table td {
+  height: var(--size-list-row);
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.table tbody tr + tr td {
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.table tbody tr:hover td,
+.table tbody tr[data-menu] td {
+  background: var(--surface-hover);
+}
+
+.table tbody tr:last-child td:first-child {
+  border-bottom-left-radius: var(--radius-md);
+}
+
+.table tbody tr:last-child td:last-child {
+  border-bottom-right-radius: var(--radius-md);
+}
+
+/* While the search has the focus, the row that Enter opens. */
+.browser:has(input:focus) .table[data-found] tbody tr:first-child td {
+  background: var(--accent-wash);
+}
+
+.browser:has(input:focus) .table[data-found] tbody tr:first-child td:first-child {
+  box-shadow: inset var(--space-0-5) 0 0 var(--accent);
+}
+
+.name {
+  width: 50%;
+}
+
+.table[data-found] .name {
+  width: 38%;
+}
+
+.place {
+  width: 26%;
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.cell > :first-child {
+  flex: none;
+}
+
+.board {
+  color: var(--text-muted);
+  opacity: var(--opacity-icon);
+}
+
+/* As text, not as a box around one: so a long name ends in "…". */
+.link.link {
+  display: block;
+  line-height: var(--size-target-min);
+}
+
+.link {
+  font-size: var(--font-size-md);
+}
+
+.placeLink.placeLink {
+  max-width: 100%;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}
+
+.placeLink > :first-child {
+  margin-right: var(--space-2);
+}
+
+.placeLink:hover {
+  color: var(--text);
+}
+
+.lead,
+.last {
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.lead {
+  flex: 0 1 auto;
+  min-width: calc(var(--space-16) + var(--space-2));
+}
+
+.last {
+  flex: 0 1 max-content;
+  min-width: calc(var(--space-16) + var(--space-2));
+}
+
+/* The ring stays inside the cell, which clips. */
+.table a:focus-visible {
+  border-radius: var(--radius-xs);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.aside {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.date,
+.by,
+.place {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.hit {
+  border-radius: var(--radius-tag);
+  background: var(--accent-wash);
+  box-shadow: 0 0 0 var(--border-hairline) var(--accent-wash);
+  color: var(--accent);
+  font-weight: var(--font-weight-semibold);
+}
+
+.table .actions {
+  width: calc(var(--size-control) + var(--space-6));
+  text-align: end;
+}
+
+.more {
+  display: inline-grid;
+  flex: none;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  place-items: center;
+  vertical-align: middle;
+}
+
+.more:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+.more:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.hidden {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A phone has room for the name and the day of the last change, or where a match is. */
+@media (width < 480px) {
+  .find {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .adders {
+    width: 100%;
+  }
+
+  .adders > * {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 var(--space-2);
+  }
+
+  .adders > * > [aria-hidden='true'],
+  .time,
+  .lead {
+    display: none;
+  }
+
+  .by,
+  .table[data-found] .date {
+    display: none;
+  }
+
+  .name,
+  .table[data-found] .name {
+    width: 50%;
+  }
+
+  .place {
+    width: auto;
+  }
+}
+
+@media (forced-colors: active) {
+  .hit {
+    background: none;
+    color: inherit;
+    text-decoration: underline;
+  }
+
+  .browser:has(input:focus) .table[data-found] tbody tr:first-child td:first-child {
+    outline: var(--space-0-5) solid Highlight;
+    outline-offset: calc(var(--space-0-5) * -1);
+  }
+}

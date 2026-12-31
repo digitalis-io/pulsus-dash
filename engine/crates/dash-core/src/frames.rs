@@ -896,6 +896,19 @@ impl Frames {
         self.frames.get(&id)?.size
     }
 
+    /// What a scene of boxes (ADR-0100) takes of its frame; None before its size.
+    pub fn box_in(&self, id: u32) -> Option<crate::boxes::BoxIn> {
+        let f = self.frames.get(&id)?;
+        let (css, dpr, _) = f.size?;
+        Some(crate::boxes::BoxIn {
+            css,
+            dpr,
+            view: f.view,
+            hover: f.overlay.hover,
+            theme: f.theme,
+        })
+    }
+
     pub fn dispose(&mut self, id: u32) {
         self.frames.remove(&id);
         self.reported.remove(&id);

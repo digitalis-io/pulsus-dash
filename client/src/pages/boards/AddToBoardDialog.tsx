@@ -34,7 +34,7 @@ import {
   parentAt,
   pathText,
 } from '../../shell/tree/model';
-import styles from './BoardsPage.module.css';
+import styles from './BoardDialogs.module.css';
 
 /** Where a panel went. */
 export interface AddedTo {

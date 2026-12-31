@@ -451,6 +451,23 @@ func TestTraceHostile(t *testing.T) {
 			_, _ = io.WriteString(w, after)
 		}
 	}
+	nested := func(before, key string, keyFirst bool) http.HandlerFunc {
+		level := `{"kvlistValue":{"values":[{"key":"` + key + `","value":`
+		if !keyFirst {
+			level = `{"kvlistValue":{"values":[{"value":{"intValue":1},"key":"` + key + `"},{"value":`
+		}
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, before)
+			for range 240 {
+				if _, err := io.WriteString(w, level); err != nil {
+					return
+				}
+			}
+			_ = http.NewResponseController(w).Flush()
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
 	first := traceJSON(blockJSON(placeA, spanJSON(1, 0, "first", `,"attributes":[`+strJSON("a", "@")+`]`)))
 	before, after, _ := strings.Cut(first, "@")
 	nest, _, _ := strings.Cut(first, `{"stringValue"`)
@@ -467,6 +484,10 @@ func TestTraceHostile(t *testing.T) {
 		"unknown lists": {filled(`{"a":`, "[", ""), false},
 		"empty blocks":  {filled(strings.TrimSuffix(first, "]}")+",", "{},", "{}]}"), true},
 		"no steps":      {filled(strings.TrimSuffix(first, "]}")+",", `{"scopeSpans":[{"spans":[]}]},`, "{}]}"), true},
+		// 240 levels, each with a key as long as one may be, and then nothing for a while.
+		"nested keys":               {nested(nest, strings.Repeat("k", traceString), true), false},
+		"nested keys to escape":     {nested(nest, strings.Repeat(`\u0001`, traceString), true), false},
+		"nested keys, values first": {nested(nest, strings.Repeat("k", traceString), false), false},
 	} {
 		var tr *Trace
 		var err error
@@ -474,9 +495,151 @@ func TestTraceHostile(t *testing.T) {
 		if (err == nil) != c.ok || c.ok && tr.Len() != 1 {
 			t.Errorf("%s: %v", name, err)
 		}
+		t.Logf("%s: %.1f MB held at most", name, float64(most)/1e6)
 		if most > 6<<20 {
 			t.Errorf("%s: %d bytes were held", name, most)
 		}
+	}
+}
+
+// What is counted of a trace is no less than what is held, however badly its parts fit the places they are kept in.
+func TestTraceCounted(t *testing.T) {
+	// Steps of 256 events of 90 attributes each, whose values have high places; 170 KB each as they are kept.
+	attrs := make([]string, 90)
+	for k := range attrs {
+		attrs[k] = strJSON(fmt.Sprint("key ", 200+k), fmt.Sprint(17_000+k))
+	}
+	event := `{"name":"e","attributes":[` + strings.Join(attrs, ",") + `]}`
+	big := `,"events":[` + strings.TrimSuffix(strings.Repeat(event+",", 256), ",") + `]`
+	many := func(n int, text func(i int) string) string {
+		var b strings.Builder
+		for i := range n {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString(text(i))
+		}
+		return b.String()
+	}
+	for name, write := range map[string]func(w io.Writer){
+		"parts that don't fill their place": func(w io.Writer) {
+			for i := range 200 { // 100 keys and 100 values each
+				_, _ = io.WriteString(w, ","+spanJSON(i+2, 1, "one", `,"attributes":[`+many(100, func(k int) string {
+					return strJSON(fmt.Sprint("key ", (i*100+k)%400), fmt.Sprint(i*100+k))
+				})+`]`))
+			}
+			for i := range 100 {
+				_, _ = io.WriteString(w, ","+spanJSON(i+300, 1, "one", big))
+			}
+		},
+		"a little of everything": func(w io.Writer) {
+			for i := range 6000 {
+				_, _ = io.WriteString(w, ","+spanJSON(i+2, 1, fmt.Sprint("name ", i), `,"attributes":[`+strJSON(fmt.Sprint("key ", i), fmt.Sprint(i))+`]`))
+			}
+		},
+	} {
+		u := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"resourceSpans":[{`+placeA+`,"scopeSpans":[{"spans":[`+spanJSON(1, 0, "first", ""))
+			write(w)
+			_, _ = io.WriteString(w, `]}]}]}`)
+		})
+		client := New(Options{})
+		tr, err := client.Trace(ctxWithin(t, 60*time.Second), rcFor(testBinding(u.URL)), TraceQuery{ID: oneTrace, AtMs: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, counted, held := tr.Len(), tr.Kept(), live()
+		runtime.KeepAlive(tr)
+		tr = nil
+		held -= live()
+		t.Logf("%s: %d steps, %d bytes counted, %d held", name, n, counted, held)
+		if held > counted {
+			t.Errorf("%s: %d bytes counted, %d held", name, counted, held)
+		}
+	}
+}
+
+// Keys have a room of their own: what comes with a key for which there is none is left out and counted, all else is kept.
+func TestTraceKeysRunOut(t *testing.T) {
+	var spans []string
+	for i := 1; i <= 60; i++ {
+		var attrs []string
+		for k := range 100 {
+			attrs = append(attrs, strJSON(fmt.Sprintf("%d.%d %s", i, k, strings.Repeat("k", 1000)), "own"))
+		}
+		spans = append(spans, spanJSON(i, i-1, "step", `,"attributes":[`+strJSON("known", fmt.Sprint(i))+","+strings.Join(attrs, ",")+","+`{"value":{"stringValue":"turned"},"key":"known"}],"status":{"message":"why"}`))
+	}
+	tr := mustRead(t, traceJSON(`{"scopeSpans":[{"spans":[`+strings.Join(spans, ",")+`]}],`+placeA+`}`), Options{})
+	n, size := 0, 0
+	for i := range tr.Len() {
+		d := detailOf(tr, i)
+		n += len(d.Attrs) - 2
+		if got := attrText(tr, d.Attrs); got[0] != fmt.Sprintf("known s %d", i+1) || got[len(got)-1] != "known s turned" || string(tr.Value(d.Message)) != "why" {
+			t.Fatalf("step %d lost what there was room for: %.200q", i+1, got)
+		}
+		if got := attrText(tr, tr.ResourceAttrs(tr.Resource(i), nil)); !slices.Equal(got, []string{"place s a"}) {
+			t.Fatalf("step %d has the resource %q", i+1, got)
+		}
+	}
+	for i := range tr.Keys() {
+		size += len(tr.Key(uint32(i))) //nolint:gosec // few
+	}
+	if size > 4_000_000 || size < 3_000_000 || n < 3000 || !has(tr.Completeness.Warnings, fmt.Sprintf("%d attributes were left out: the trace has too many different keys", 6000-n)) || !tr.Completeness.Truncated {
+		t.Errorf("%d bytes of keys, %d attributes, %q", size, n, tr.Completeness.Warnings)
+	}
+}
+
+// Keys and names count as long as they are written, escapes and all.
+func TestTraceEscapesCount(t *testing.T) {
+	var spans []string
+	for i := 1; i <= 2000; i++ {
+		text := fmt.Sprintf("%d%s", i, strings.Repeat(`\u0001`, 1000))
+		spans = append(spans, strings.Replace(spanJSON(i, 0, "@", `,"attributes":[`+strJSON(text, "v")+`]`), "@", text, 1))
+	}
+	tr := mustRead(t, traceJSON(blockJSON(placeA, spans...)), Options{})
+	names, keys := 0, 0
+	for i := range tr.Names() {
+		names += len(appendJSONString(nil, tr.NameText(uint32(i)))) //nolint:gosec // few
+	}
+	for i := range tr.Keys() {
+		keys += len(appendJSONString(nil, tr.Key(uint32(i)))) //nolint:gosec // few
+	}
+	if names > 4_000_000 || keys > 4_000_000 || names < 3_000_000 || keys < 3_000_000 {
+		t.Errorf("%d bytes of names, %d of keys", names, keys)
+	}
+}
+
+// A value that can't be read is kept as it was written, or as null, and takes nothing else with it.
+func TestTraceOddValues(t *testing.T) {
+	odd := []struct{ value, want string }{
+		{`{"doubleValue":null}`, "x null"}, {`{"doubleValue":1e999}`, "x 1e999"}, {`{"doubleValue":"many"}`, `x "many"`}, {`{"intValue":null}`, "x null"},
+		{`{"intValue":"99999999999999999999"}`, `x "99999999999999999999"`}, {`{"intValue":99999999999999999999}`, "x 99999999999999999999"}, {`{"intValue":1.5}`, "x 1.5"},
+		{`{"intValue":{"a":[1]}}`, "x null"}, {`{"boolValue":null}`, "x null"}, {`{"boolValue":"yes"}`, `x "yes"`}, {`{"stringValue":5}`, "x 5"}, {`{"stringValue":true}`, "x true"},
+		{`{"arrayValue":7}`, "x []"}, {`{"arrayValue":{"values":{}}}`, "x []"}, {`{"arrayValue":{"values":[null,3,{"intValue":null},{"doubleValue":1e999},{"bytesValue":[]}]}}`, "x [null,null,null,1e999,null]"},
+		{`{"kvlistValue":{"values":[null,{"key":"a","value":5},{"key":"b"},{"value":{"intValue":1}},{"key":"c","value":{"intValue":2},"key":"d"}]}}`, `x {"a":null,"b":null,"":1,"d":2}`},
+		{`{"kvlistValue":{"values":[{"key":"a","value":{"intValue":1},"value":{"intValue":2,"stringValue":"t"}}]}}`, `x {"a":"t"}`}, {`"bare"`, "x null"}, {`[1]`, "x null"},
+	}
+	var attrs, want []string
+	for _, o := range odd {
+		attrs, want = append(attrs, attrJSON("k", o.value)), append(want, "k "+o.want)
+	}
+	tr := mustRead(t, traceJSON(blockJSON(placeA, spanJSON(1, 0, "first", `,"attributes":[`+strings.Join(attrs, ",")+`]`), spanJSON(2, 1, "second", ""))), Options{})
+	if got := attrText(tr, detailOf(tr, 0).Attrs); tr.Len() != 2 || !slices.Equal(got, want) {
+		t.Errorf("%d steps\n%q, want\n%q", tr.Len(), got, want)
+	}
+}
+
+// Ends that say nothing sensible are told: before the beginning, and what is no time at all.
+func TestTraceOddEnds(t *testing.T) {
+	step := func(id int, end string) string {
+		return fmt.Sprintf(`{"spanId":"%016x","name":"s","startTimeUnixNano":"1000"%s}`, id, end)
+	}
+	tr := mustRead(t, traceJSON(blockJSON(placeA, step(1, `,"endTimeUnixNano":"9000"`), step(2, `,"endTimeUnixNano":"999"`), step(3, `,"endTimeUnixNano":"9223372036854775808"`),
+		step(4, `,"endTimeUnixNano":"-5"`), step(5, `,"endTimeUnixNano":"0"`), step(6, ""), step(7, `,"endTimeUnixNano":null`))), Options{})
+	c := tr.Completeness
+	if tr.Len() != 7 || c.Truncated || !slices.Equal(c.Warnings, []string{"1 step ends before it begins, and is shown without a length", "2 steps have an end that can't be read, and are taken as still running"}) {
+		t.Errorf("%d steps, %+v", tr.Len(), c)
 	}
 }
 
@@ -577,6 +740,15 @@ func TestTraceNotThere(t *testing.T) {
 		if _, _, err := readTrace(t, h, Options{}); !errors.Is(err, ErrNoTrace) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+	// What isn't "no such trace": an address without this route, and steps none of which can be used.
+	for name, h := range map[string]http.HandlerFunc{"no route": answer(404, "404 page not found\n", "Content-Type", "text/plain; charset=utf-8"), "a page": answer(404, "<html><title>Not found</title></html>", "Content-Type", "text/html")} {
+		if _, _, err := readTrace(t, h, Options{}); errors.Is(err, ErrNoTrace) || kindOf(err) != KindProtocol {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, _, err := readTrace(t, answer(200, traceJSON(blockJSON(placeA, spanJSON(0, 1, "no id", "")))), Options{}); kindOf(err) != KindTooBroad || !strings.Contains(err.Error(), "usable id") {
+		t.Errorf("no usable step: %v", err)
 	}
 	u := newUpstream(t, answer(200, `{}`))
 	rc := rcFor(testBinding(u.URL))

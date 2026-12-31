@@ -428,7 +428,7 @@ describe('unit:import-ways-in', () => {
 
   it('files dropped on the Boards page open it with them', async () => {
     renderApp('/t/demo/boards');
-    await screen.findByRole('table', { name: 'All boards' });
+    await screen.findByRole('table', { name: 'Boards in Shared' });
     // Beside the list too: the page is as high as its list, the window is higher.
     const { main, dataTransfer } = { main: screen.getByRole('main'), ...dropped() };
     expect(fireEvent.dragOver(main, { dataTransfer })).toBe(false);
@@ -440,7 +440,7 @@ describe('unit:import-ways-in', () => {
   it('files dropped on New board are imported into its folder; on another dialog nothing happens', async () => {
     const { user } = renderApp('/t/demo/boards');
     // The table's: the row in the menu, which loads in its own time, has a button of the same name.
-    const table = await screen.findByRole('table', { name: 'All boards' });
+    const table = await screen.findByRole('table', { name: 'Boards in Shared' });
     await user.click(
       await within(table).findByRole('button', { name: 'Actions for Service overview' }),
     );
@@ -470,7 +470,7 @@ describe('unit:import-ways-in', () => {
         user: { ...session.user, role: 'viewer' },
       });
     renderApp('/t/demo/boards', { api });
-    await screen.findByRole('table', { name: 'All boards' });
+    await screen.findByRole('table', { name: 'Boards in Shared' });
     expect(screen.queryByRole('button', { name: 'Import dashboards…' })).toBeNull();
     // The browser doesn't open the file in place of the app either.
     expect(fireEvent.drop(screen.getByRole('main'), dropped())).toBe(false);

@@ -78,7 +78,14 @@ func (t *Tree) Path() []Stretch { return t.path(func(step int32) int32 { return 
 
 // path is the path as told by those that by answers for the steps that held.
 func (t *Tree) path(by func(step int32) int32) []Stretch {
-	var out []Stretch
+	// Counted first, so that the longest isn't held twice while it grows.
+	n, last := 0, int32(-2)
+	t.walk(func(step int32, _, _, _ int64) {
+		if step = by(step); n == 0 || step != last {
+			n, last = n+1, step
+		}
+	})
+	out := make([]Stretch, 0, n)
 	t.walk(func(step int32, from, to, unsure int64) {
 		step = by(step)
 		if n := len(out); n > 0 && out[n-1].Step == step {
