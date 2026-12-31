@@ -157,12 +157,12 @@ refusal names the board. A board in another user's [Personal area](boards-api.md
 look as if it never existed, so the filter is in the SQL, in the statement's own snapshot, before any
 limit or count (#879, IA-029).
 
-Every statement on `boards` or `folders` in `server/queries` has a comment that says who it is for:
+Every statement on `boards`, `folders` or `saved_queries` in `server/queries` has a comment that says who it is for:
 
 | Comment | For | The statement |
 |---|---|---|
-| `-- audience: viewer` | one person | compares `folders.owner_id` with `sqlc.arg(viewer)`, the caller's `Actor.ID` |
-| `-- audience: shared` | everyone, so all of alerting | leaves out every folder with an owner |
+| `-- audience: viewer` | one person | compares `owner_id` (of the folder, or of the saved query) with `sqlc.arg(viewer)`, the caller's `Actor.ID` |
+| `-- audience: shared` | everyone, so all of alerting | leaves out every folder, or saved query, with an owner |
 | `-- audience: system` | nobody: a lock or write after a visible read in the same transaction, the tag repair | is in the short list `systemStatements` of the test |
 
 `TestBoardQueryAudience` fails on a statement without the comment or without its filter, and `TestNoBoardSQLInCode` on such a
@@ -179,6 +179,9 @@ other people's Personal areas from a statement that forgets its filter (`TestBoa
 | neither | nobody | Shared alone while sign-in is on; everything while it is off, as the release before, which names nobody |
 
 So a statement for everyone must do without a folder it can't see: a rule left in a Personal folder joins it with `LEFT JOIN` and reads as `root`.
+**[Saved queries](saved-queries.md) follow the same rules** (T11-028): the row itself has the `owner_id`, its statements name their audience, and it has the policy
+`viewer`. There is no function for an administrator.
+
 What an administrator may do about other people's areas goes through functions: `personal_board_counts` (numbers only),
 `leaver_share_area` and `leaver_delete_area`, which refuse anybody who isn't disabled.
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.27-rc · 2026-12-31 |
+| **Version** | 1.28-rc · 2026-12-31 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -632,6 +632,19 @@ page shows on a board, one that is there or a new one, as a panel that draws the
 
 *Acceptance:* The same four choices in any order give one query, over two sources without a label in common; and the first of them can be made by keys alone.
 
+#### SRF-083 — Saved queries
+**MUST** · M-UI1 · Engineer, SRE, Support
+
+What the PromQL or the LogQL page shows MUST be savable under a name, and be found, opened, renamed, changed and deleted there, all by visible
+controls. A saved query is **Personal**, for its owner alone, or **Shared**, for everyone ([02](02-information-architecture.md) IA-029). Everyone who may read
+queries MUST be able to save their own; sharing one, and changing or deleting a shared one, needs the right to write boards, whoever made it.
+Opening one MUST show what was saved; the time range stays the page's. A change MUST NOT be written over one that somebody else made meanwhile.
+
+*Acceptance:* Given a query saved as Personal by one user, when a second user, an administrator too, lists the saved queries or opens it, then it isn't
+there; when its owner shares it, then the second user finds it and opens the same.
+
+> **Note (2026-12-31):** the store and the service are there ([T11](../technical/T11-postgres-schema.md) §4.3); no route or page yet.
+
 #### SRF-032 — Cardinality explorer
 **MUST** · M-UI1 · Platform, Engineer
 
@@ -1227,6 +1240,7 @@ release and in the team channel.
 | SRF-035 | Detected fields | MUST | M-UI2 |
 | SRF-081 | One box for words, fields and queries | MUST | M-UI2 |
 | SRF-082 | Metrics, labels, values and functions beside each other | MUST | M-UI1 |
+| SRF-083 | Saved queries | MUST | M-UI1 |
 | SRF-036 | Log stream | MUST | M-UI2 |
 | SRF-037 | Line expand and links | MUST | M-UI2 |
 | SRF-038 | Live tail | MUST | M-UI2 |
@@ -1326,3 +1340,4 @@ release and in the team channel.
 | 1.25-rc | 2026-12-31 | SRF-079: on the PromQL page the set and the choice are one menu |
 | 1.26-rc | 2026-12-31 | SRF-082: what the PromQL page shows can be put on a board |
 | 1.27-rc | 2026-12-31 | SRF-030: several queries, an earlier time and a limit on the PromQL page |
+| 1.28-rc | 2026-12-31 | New SRF-083: saved queries |
