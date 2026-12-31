@@ -94,13 +94,31 @@ type level struct {
 	from, until int64 // it holds nothing before from; all after until is given away
 }
 
+// stack is the levels in pieces, so that a very deep one isn't copied when it grows.
+type stack struct {
+	pieces [][]level
+	n      int
+}
+
+const stackPiece = 1024
+
+func (s *stack) push(l level) {
+	if s.n == stackPiece*len(s.pieces) {
+		s.pieces = append(s.pieces, make([]level, stackPiece))
+	}
+	s.pieces[s.n/stackPiece][s.n%stackPiece] = l
+	s.n++
+}
+
+func (s *stack) top() *level { return &s.pieces[(s.n-1)/stackPiece][(s.n-1)%stackPiece] }
+
 type interval struct{ from, to int64 }
 
 // walk goes back from the end of the first step and calls hold for each stretch, the last one first. A child holds from its
 // beginning to its end, that which ended last first; what is left is the step's own. The stacks are its own: a trace may be a
 // chain of all its steps.
 func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
-	var levels []level
+	var levels stack
 	var kids []int32
 	var doubts []interval // of each level, the latest first, none touching another
 	enter := func(step int32, from, until int64) {
@@ -121,7 +139,7 @@ func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 			return cmp.Or(cmp.Compare(bTo, aTo), cmp.Compare(bFrom, aFrom), cmp.Compare(a, b))
 		})
 		doubts = append(doubts[:l.doubt], joined(doubts[l.doubt:])...)
-		levels = append(levels, l)
+		levels.push(l)
 	}
 	own := func(l *level, from int64) {
 		if from >= l.until {
@@ -143,8 +161,8 @@ func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 		from, to := t.Times(0)
 		enter(0, from, to)
 	}
-	for len(levels) > 0 {
-		l := &levels[len(levels)-1]
+	for levels.n > 0 {
+		l := levels.top()
 		if l.until > l.from && int(l.next) < len(kids) {
 			k := kids[l.next]
 			from, to := t.Times(k)
@@ -161,7 +179,7 @@ func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 		}
 		own(l, l.from)
 		kids, doubts = kids[:l.kids], doubts[:l.doubt]
-		levels = levels[:len(levels)-1]
+		levels.n--
 	}
 }
 
