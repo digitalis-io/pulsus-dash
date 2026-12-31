@@ -1,8 +1,8 @@
 # Canvas tools: zoom and pan, one draw a frame, names in boxes, strength of a colour
 
 Tools for pictures of boxes that a page draws on a 2D canvas by itself: the flame graph and the
-lanes of one trace. They know neither profiles nor traces. No page uses them yet, so they are in no
-bundle.
+lanes of one trace. They know neither profiles nor traces. The page of one trace uses them
+([traces](traces.md)).
 
 | Module | What it holds |
 |---|---|
@@ -62,6 +62,10 @@ The control stays the same object for as long as the component lives: `view()`, 
   middle. The whole stays the whole. It begins with the whole.
 - **Before there is a canvas size and a picture** nothing happens and nothing is told: `set` and `fly`
   are lost, and the wheel is the page's. Set a view of the address once the content is there.
+- **When the canvas goes away** and the component stays, a movement ends with the last frame seen; `frame`
+  isn't asked.
+- From a whole that is under `least` one zooms in evenly, but outwards it stops at `least`: only `whole()`
+  leads back.
 - Each `set` tells `moving: false`. A position bar that sets at every move ends a movement each time:
   the page knows its own drag.
 - With another number of rows the view keeps its place in proportion, so a root at the bottom moves.

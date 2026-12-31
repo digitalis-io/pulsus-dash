@@ -208,7 +208,9 @@ class PanZoom implements PanZoomControl {
     if (el === this.el) return;
     this.off?.();
     this.off = null;
-    this.stop();
+    // The page may have no canvas to measure any more: it ends with the last frame seen.
+    this.halt();
+    if (this.moving && this.seen !== null) this.put(inside(this.now, this.seen), false);
     this.letGo();
     this.fingers.clear();
     this.pinch = null;
