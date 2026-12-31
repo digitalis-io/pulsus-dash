@@ -4,6 +4,7 @@ import jsxA11y from 'eslint-plugin-jsx-a11y';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import { noBuiltInNames } from './eslint/built-in-names.ts';
 import { stubPlanBoundary } from './eslint/stub-plan-boundary.ts';
 import security from './eslint/security-plugin.ts';
 import tokens from './eslint/tokens-plugin.ts';
@@ -234,6 +235,7 @@ export default tseslint.config(
     },
   },
   stubPlanBoundary,
+  noBuiltInNames,
   {
     files: ['e2e/keyboard.spec.ts', 'e2e/keyboardScript.ts', 'e2e/keyboardBoards.ts'],
     rules: {

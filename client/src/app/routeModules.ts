@@ -10,6 +10,7 @@ export const routeModules = {
     logDecoder.load().catch(() => undefined);
     return import('../pages/explore/LogsPage');
   },
+  traces: () => import('../pages/traces/TracePages'),
   admin: () => import('../pages/admin/AdminPage'),
   users: () => import('../pages/admin/UsersPage'),
   alertRules: () => import('../pages/alerts/RulesPage'),

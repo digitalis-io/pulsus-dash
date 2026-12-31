@@ -1,6 +1,6 @@
 // Command pulsus-fake serves the PulsusDB transcripts of internal/pulsusfake for the dev stack
 // (plan #62 §4.7): pulsus-fake [--listen ADDR] [--transcripts DIR] [--generate=true|false]
-// [--control] [--flip-series N --flip-period P --flip-interval D] [--generate-delay D]
+// [--traces=true|false] [--control] [--flip-series N --flip-period P --flip-interval D] [--generate-delay D]
 // [--max-records N]. --control serves GET /__fake/requests, POST /__fake/reset and the receivers
 // POST /__fake/hook/{status}/{id} (#763) and a Jira site under /__fake/jira/{field}/{id} (#757) for the e2e rig and keeps the newest 1 000 records (plan
 // #63 §3.6). The flip flags and the delay are
@@ -89,6 +89,7 @@ func parseArgs(args []string, stderr io.Writer) (cmdConfig, int) {
 	listen := fs.String("listen", "localhost:9091", "address to listen on")
 	dir := fs.String("transcripts", "", "directory of *.json transcripts (default: the embedded set)")
 	generate := fs.Bool("generate", true, "answer unmatched range and instant queries with a generated series")
+	traces := fs.Bool("traces", true, "answer the routes of traces with made-up ones")
 	control := fs.Bool("control", false, "serve /__fake/requests and /__fake/reset; keep records")
 	clip := fs.Bool("clip-grid", false, "answer a range transcript's matrix with only its samples on the request's grid")
 	flipSeries := fs.Int("flip-series", 0, "answer instant queries with this many flip series (0: off)")
@@ -115,7 +116,7 @@ func parseArgs(args []string, stderr io.Writer) (cmdConfig, int) {
 	case *maxRecords < 0:
 		return bad("--max-records must not be negative")
 	}
-	o := pulsusfake.Options{Generate: *generate, ClipToGrid: *clip, GenerateDelay: *delay, MaxRecords: *maxRecords}
+	o := pulsusfake.Options{Generate: *generate, Traces: *traces, ClipToGrid: *clip, GenerateDelay: *delay, MaxRecords: *maxRecords}
 	// --control keeps 1,000 records unless --max-records is given: an explicit value wins, 0 too
 	// (keep all; #591 code review r1 #3).
 	set := false

@@ -14,6 +14,7 @@ import type { Api } from './Api';
 import type { TokensApi } from './tokens';
 import type { LogFieldsApi } from './logFields';
 import type { PromBrowseApi } from './promBrowse';
+import type { TracesApi } from './traces';
 import type { UsersApi } from './users';
 import type { components, paths } from './gen/schema';
 import {
@@ -908,6 +909,10 @@ export class HttpApi implements Api {
 
   promBrowse(): Promise<PromBrowseApi> {
     return import('./http/promBrowse').then((m) => new m.HttpPromBrowse(this.client));
+  }
+
+  traces(): Promise<TracesApi> {
+    return import('./http/traces').then((m) => new m.HttpTraces(this.client));
   }
 
   users(): Promise<UsersApi> {

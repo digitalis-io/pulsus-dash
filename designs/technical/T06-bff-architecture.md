@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.45-rc · 2026-12-31 |
+| **Version** | 1.46-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -455,6 +455,24 @@ module's substitution (T07-031) and sends only that selector to the label values
 carries it as `planned.match`. Structured `vars` (`{values}`, `{all}`) are checked (bounds, shape)
 before any I/O on every query route.
 
+
+#### T06-031 — Reads of traces are guarded and know no name
+**MUST** — The routes of traces MUST take the tenant from its binding, need `query.read`, and refuse a restricted scope before any read. No value of an attribute, and no trace id, may be logged or stand in an error. The code that plans, reads and answers traces MUST name no attribute
+but what every step has (SRF-085; `ci:no-built-in-names`).
+
+Large reads MUST be bounded together, for a server and for a tenant:
+
+| Bound | Number |
+|---|---|
+| Traces read at once | 16 a server; a tenant half of its places, 8 at most; 5 s of waiting, then 429 |
+| Those that keep over 8 MB | 2 a server, at most 96 MB each; 4 may wait, 10 s |
+| Time | first byte 30 s, reading 90 s, all 120 s; a reader that takes no line for 10 s is cut off |
+| Reads for lists | the lane of T07 §4.16: 4 a tenant, 2 for one request, 20 s in all |
+
+A place MUST be given back when the last line is written, and on an error, a cancel and a panic. Once a body has begun, its read MUST NOT be sent again.
+
+Tests: `itest:trace-guards`, `itest:traceql` (both owed), `ci:no-built-in-names`.
+
 ### 4.4 Caching tiers
 
 ```
@@ -901,6 +919,7 @@ token's data scope applies.
 | `GET /api/dash/v1/prom/cardinality`, `…/cardinality/{metric}` (`?tenant=`) | JSON | The number of series per metric, and of values per label of a metric (T07-034) | `api/openapi.yaml` |
 | `GET /api/dash/v1/prom/start`, `POST /api/dash/v1/prom/{lists,label-heads,values}` (`?tenant=`) | JSON | The lists of the PromQL page: metrics and labels by use, under matchers, the first values of labels, and values by a part of them (T07-036) | `api/openapi.yaml` |
 | `POST /api/dash/v1/prom/{facets,joins,previews}` (`?tenant=`) | JSON request → JSON | The labels and values of a metric with their numbers of series, which labels pair two metrics (T07-037), and small charts of up to 12 metrics (T07-038) | `api/openapi.yaml` |
+| `POST /api/dash/v1/query/traceql/range`, `GET /api/dash/v1/traces/{trace/{id},tags,tag/{tag}/values}`, `POST /api/dash/v1/traces/{splits,groups,compare,held,held/range,calls}` (`?tenant=`) | JSON; one trace JSON lines | **Not there yet** (T06-031): traces of a query or numbers over time; one trace; attributes and their values; what splits, groups and tells requests apart; who held them; who calls whom. Their bodies are in the schemas already | `api/openapi.yaml` (schemas) |
 | `GET /api/dash/v1/datasource/check` (`?tenant=`) | JSON | The binding's `runtimeinfo` check (T06-025): `{state, checked_at}`; never part of readiness (T06-026) | `api/openapi.yaml` (`DatasourceStatus`) |
 
 The log routes accept times up to `maxLogTimeMs` = 9223372036854 ms (2262-04-11T23:47:16.854Z, the
@@ -1124,4 +1143,5 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.42-rc | 2026-12-29 | §5.1 row: the lines and errors of each service (T07-035) |
 | 1.43-rc | 2026-12-30 | §5.1 row: the lists of the PromQL page (T07-036) |
 | 1.44-rc | 2026-12-30 | §5.1 row: facets, joins and small charts of the PromQL page (T07-037, T07-038) |
-| 1.45-rc | 2026-12-31 | New T06-030 and §5.1 row: the routes of saved queries |
+| 1.45-rc | 2026-12-31 | New T06-031: reads of traces are guarded and know no name; §5.1 their routes, not there yet |
+| 1.46-rc | 2026-12-31 | New T06-030 and §5.1 row: the routes of saved queries |
