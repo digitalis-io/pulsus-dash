@@ -140,6 +140,23 @@ func TestPlanFiltersHold(t *testing.T) {
 		"such a pipeline beside another": `({ .a = 1 }) || (count() > 0)`,
 		"behind a pipeline":              `{ .a = 1 } | count() > 0 || by(name)`,
 		"in brackets, first":             `(by(name)) && ({ .a = 1 })`,
+		"numbers beside, in brackets":    `({ }) || (1 > 0)`,
+		"numbers beside":                 `{ } || 1 > 0`,
+		"numbers with a stage, first":    `(1 > 0 | by(name)) || ({ })`,
+		"numbers with a stage, second":   `({ }) || (1 < 2 | count() > 0)`,
+		"numbers first":                  `1 > 0 || { }`,
+		"numbers alone":                  `1 > 0`,
+		"numbers behind an operator":     `{ } >> (1 > 0)`,
+		"numbers behind it, bare":        `{ } > 1 > 0`,
+		"numbers right behind":           `{ } (1 > 0)`,
+		"a number, then a stage":         `1 | rate()`,
+		"brackets in apostrophes":        `{ .a = '(' ) || ( .b = ')' }`,
+		"brackets in comments":           `{ .a = 1 /* ( */ ) || ( /* ) */ .b = 2 }`,
+		"an apostrophe in balance":       `{ .a = 'x' }`,
+		"a comment in balance":           `{ .a = 1 /* x */ }`,
+		"apostrophes in a stage":         `{ } | select('x')`,
+		"a comment in a stage":           `{ } | count() > 1 /* x */`,
+		"a comment between":              `{ } /* x */ || { }`,
 		"brackets around, open":          `({ .a = 1 }`,
 		"brackets around, closed":        `{ .a = 1 })`,
 	}
@@ -165,6 +182,8 @@ func TestPlanFiltersHold(t *testing.T) {
 		`{ } !>> { } | { .a = 1 }`:                          `{ .env = "prod" } !>> { .env = "prod" } | {( .a = 1 ) && .env = "prod" } | select(status)`,
 		`{ } | rate() with (exemplars=true)`:                `{ .env = "prod" } | rate() with (exemplars=true)`,
 		`{ } with (most_recent=true)`:                       `{ .env = "prod" } with (most_recent=true)`,
+		`100 * ({ } | rate())`:                              `100 * ({ .env = "prod" } | rate())`,
+		`{ .a = "'" || .b = "/*" } | rate()`:                `{( .a = "'" || .b = "/*" ) && .env = "prod" } | rate()`,
 		`({ } | rate()) * 100`:                              `({ .env = "prod" } | rate()) * 100`,
 	} {
 		if p := plan(t, Inputs{Query: q, Filters: env}); p.Query != want {
@@ -178,6 +197,10 @@ func TestPlanFiltersHold(t *testing.T) {
 	}
 	if p := plan(t, Inputs{Query: `{ .a = "$v" } | rate()`, Vars: open, Filters: env}); p.Query != `{( .a = "1) || (kind = server" ) && .env = "prod" } | rate()` {
 		t.Errorf("a variable in a string: %s", p.Query)
+	}
+	beside := map[string]vars.Value{"v": vars.Literal(`|| (1 > 0)`)}
+	if got, _ := refusal(t, Inputs{Query: `{ } $v`, Vars: beside, Filters: env}); got != "/query traces.filters_open" {
+		t.Errorf("a variable that is a part: %s", got)
 	}
 	whole := map[string]vars.Value{"v": vars.Literal(`{ .a = 1) || (.b = 2 }`)}
 	if got, _ := refusal(t, Inputs{Query: `$v | rate()`, Vars: whole, Filters: env}); got != "/query traces.filters_open" {
