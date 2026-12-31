@@ -57,7 +57,7 @@ export function useTrace(
     });
     own.start(() => api.traces(), { tenant, id, at: hint.current });
     own.split(first.asked, first.liked);
-     
+
     setNext(own);
     return () => {
       if (kept.current === own) own.stop();

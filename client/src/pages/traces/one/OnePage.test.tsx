@@ -76,7 +76,8 @@ describe('unit:trace-page', () => {
     expect(moment.getByText('Nothing else was at work')).toBeInTheDocument();
     const chain = moment.getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed'));
     expect(chain).toHaveLength(8);
-    expect(chain[0]).toHaveTextContent('has waited 750 ms');
+    // Since the step it waits for began.
+    expect(chain[0]).toHaveTextContent('has waited 720 ms');
     expect(chain[7]).toHaveTextContent('held it for 589 ms');
     expect(await moment.findByText('connection pool exhausted, 40 of 40 in use')).toBeVisible();
     expect(moment.getByText(/pool is full\s+waiting 212/)).toBeInTheDocument();

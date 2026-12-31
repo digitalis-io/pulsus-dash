@@ -64,11 +64,14 @@ export function Moment(p: MomentProps): JSX.Element {
   const left = chain.length - head.length - tail.length;
 
   const button = (i: number): JSX.Element => {
+    // One waits since the step it waits for began.
+    const next = chain[chain.indexOf(i) + 1] ?? i;
+    const since = Math.max(cols.start[i] ?? 0, cols.start[next] ?? 0);
     const holds = i === held;
     const words = holds
       ? to('moment.held', { ns: took(stretch) })
       : held >= 0
-        ? to('moment.waited', { ns: took(Math.max(0, (ns ?? 0) - (cols.start[i] ?? 0))) })
+        ? to('moment.waited', { ns: took(Math.max(0, (ns ?? 0) - since)) })
         : to('moment.took', { ns: took((cols.end[i] ?? 0) - (cols.start[i] ?? 0)) });
     return (
       <button

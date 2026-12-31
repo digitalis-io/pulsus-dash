@@ -208,6 +208,16 @@ describe('unit:findings', () => {
     expect(kinds(read([quick, long]))).not.toContain('silent');
   });
 
+  it('a step whose caller wasn’t received may have been called in the gap', () => {
+    const call = step(root, 'call', 0, 500);
+    const lost = step(null, 'lost', 600, 950, { parent: 'f'.repeat(16) });
+    const steps = [call, step(call, 'part', 0, 100)];
+    expect(kinds(read([...steps, step(root, 'rest', 500, 1000)]))).toContain('silent');
+    const early = { ...lost, start: 150e6, end: 450e6 };
+    expect(kinds(read([...steps, step(root, 'rest', 500, 1000), lost]))).toContain('silent');
+    expect(kinds(read([...steps, step(root, 'rest', 500, 1000), early]))).not.toContain('silent');
+  });
+
   it('a step without children is its own work, not a gap', () => {
     expect(kinds(readSteps([root]))).toEqual([]);
   });

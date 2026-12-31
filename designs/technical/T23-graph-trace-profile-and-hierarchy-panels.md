@@ -376,7 +376,7 @@ thin track. A failure is a `failing` bar at the right end with its word, never a
 | In a row | Eight or more siblings of one name, none overlapping by a grain or more, together 5 % or more |
 | Waited together | Over five steps of one name, each over 10 % of the request, that end within 0.4 % of it; not those that wait for others of which this is told |
 | Errors began in | A failure without a failed child that was, or may have been, waited for, and without steps left out below. Told apart by where they stopped: at the first step above that didn't fail; at the caller; nowhere, since nobody was waiting; or unknown, where a parent wasn't received, a ring was cut or waiting is unsure |
-| Nothing recorded | Over 20 % of the request in a step with children, none of them a server or consumer step, that nothing below it covers |
+| Nothing recorded | Over 20 % of the request in a step with children, none of them a server or consumer step, that nothing below it covers, nor a step whose caller isn't known |
 | Went live | An event of ours in the hour before whose text names a value of the lane that held it |
 
 #### T23-046 — Two traces are matched by their paths

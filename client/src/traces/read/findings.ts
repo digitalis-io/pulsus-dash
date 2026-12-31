@@ -102,7 +102,7 @@ function fatesOf(c: TraceColumns, waited: Uint8Array): (step: number) => Stopped
 
 /**
  * How long nothing was recorded in each step that has children: what is covered by none of them nor by anything below
- * them, whoever waited for it. NaN where it isn't known: steps are missing, or a child is the other side of a call, and
+ * them, whoever waited for it, nor by a step whose caller isn't known: it may have been this one. NaN where it isn't known: steps are missing, or a child is the other side of a call, and
  * between the two lie the way and the clocks.
  */
 function gapsOf(c: TraceColumns, tree: Tree): { ns: Float64Array; of: (i: number) => number[] } {
@@ -132,12 +132,42 @@ function gapsOf(c: TraceColumns, tree: Tree): { ns: Float64Array; of: (i: number
     if (end > at) out.push(at, end);
     return out;
   };
+  // What steps of unknown callers cover, in order and apart, and how much of it lies before each.
+  const strays = Array.from({ length: c.n }, (_, i) => i)
+    .filter((i) => isLost(c, i))
+    .sort((a, b) => (from[a] ?? 0) - (from[b] ?? 0));
+  const begins: number[] = [];
+  const ends: number[] = [];
+  const before = [0];
+  for (const i of strays) {
+    const last = ends.length - 1;
+    if (last >= 0 && (from[i] ?? 0) <= (ends[last] ?? 0))
+      ends[last] = Math.max(ends[last] ?? 0, to[i] ?? 0);
+    else {
+      begins.push(from[i] ?? 0);
+      ends.push(to[i] ?? 0);
+    }
+  }
+  begins.forEach((a, k) => before.push((before[k] ?? 0) + (ends[k] ?? 0) - a));
+  /** How much of the time up to `at` they cover. */
+  const strayed = (at: number): number => {
+    let [lo, hi] = [0, begins.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((begins[mid] ?? 0) < at) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo === 0 ? 0 : (before[lo] ?? 0) - Math.max(0, (ends[lo - 1] ?? 0) - at);
+  };
   const ns = new Float64Array(c.n).fill(NaN);
   for (let i = c.madeUp ? 1 : 0; i < c.n; i++) {
     const kids = kidsOf(tree, i);
     if (kids.length === 0 || known[i] === 0) continue;
     if (kids.some((k) => c.kind[k] === KIND.server || c.kind[k] === KIND.consumer)) continue;
-    ns[i] = of(i).reduce((n, x, k) => (k % 2 === 0 ? n - x : n + x), 0);
+    ns[i] = of(i).reduce((n, x, k) => {
+      const free = x - strayed(x);
+      return k % 2 === 0 ? n - free : n + free;
+    }, 0);
   }
   return { ns, of };
 }
