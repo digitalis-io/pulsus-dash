@@ -498,16 +498,19 @@ function ticksRows(s: Sources): unknown[] {
       out: s.valueTicks(min, max, height, label, base),
     });
   }
-  // Times: spans of a day and more, and below, in each unit.
+  // Times: spans from seconds to years, in each unit.
   const d = stream(s, 3);
   for (const unit of ['s', 'ms', 'us', 'ns'] as const) {
     const base = s.tickBase({ kind: 'time', base: unit });
-    for (let i = 0; i < 40; i++) {
-      const from = i % 4 === 0 ? (d() - 0.5) * 100 * base : 0;
-      const [min, max] = [from, from + 10 ** (-2 + 6 * d()) * base];
+    for (let i = 0; i < 100; i++) {
+      const span = 10 ** (-5 + 9 * d()) * base;
+      const from = i % 4 === 0 ? (d() - 0.6) * 4 * span : 0;
+      const [min, max] = [from, from + span];
       const height = Math.floor(40 + d() * 600);
       const path = ticksPath(s, min, max, height, 14, base);
       const out = s.valueTicks(min, max, height, 14, base);
+      // JSON has no -0, and the engine's test compares bits.
+      if (Object.is(out.max, -0)) continue;
       rows.push({ min, max, height, label: 14, base, path, out });
     }
   }

@@ -384,8 +384,10 @@ also shot in greyscale (`golden:greyscale`).
   amended by #93).
 - **Value axis** (line, bars). Auto: the domain includes 0 and the data (bars: the stacked totals).
   Steps are 1, 2 or 5 × 10^k in units of 1 000^p (1 024^p for bytes), widened until labels are at
-  least label height + 2 px apart. Of a time whose axis spans a day or more they are ¼, ½ or 1, 2 or 5 × 10^k days
-  (`6 h`, `12 h`, `1 d`); a shorter span has those of a number. Grid lines are hairlines. Manual (`valueRange` set): the domain is
+  least label height + 2 px apart. Of a time from a minute on they are those of a clock (`timeSteps`), in the largest unit that the axis
+  reaches: ¼, ½, 1, 2, 5, 10, 15, 30 min; ¼, ½, 1, 2, 3, 6, 12 h; ¼, ½ and 1, 2 or 5 × 10^k d. From 10 of a unit there is no ¼ and
+  from 100 no ½, which three digits couldn't say. An axis under a minute, or that spans less than one of its unit
+  (5 d to 5.5 d), has the steps of a number. Grid lines are hairlines. Manual (`valueRange` set): the domain is
   exactly the range, the ticks are those of the range inside it (1e-9 relative tolerance), and the
   marks are clipped to the plot (`save`, `rect`, `clip`, `restore`); hover dots outside the plot are
   not drawn. `valueTicks` (`canvas2d/valueTicks.ts`, #97) always finishes, for every finite domain:

@@ -52,14 +52,54 @@ fn nice_at_least(x: f64) -> f64 {
     js_pow::pow10(k + 1.0)
 }
 
-/// The step of an axis of days, in days, at least `x` (= TS `dayStep`).
-fn day_step(x: f64) -> f64 {
-    if x <= 0.25 {
-        0.25
-    } else if x <= 0.5 {
-        0.5
-    } else {
-        nice_at_least(x)
+/// The steps of an axis of times (= TS `timeSteps`).
+struct TimeSteps {
+    /// A minute, an hour or a day.
+    unit: f64,
+    /// Those that divide the next larger unit, in this one.
+    steps: &'static [f64],
+    /// None finer: a label of three digits could not say it.
+    finest: f64,
+}
+
+impl TimeSteps {
+    /// None when the axis spans less than one of the largest unit that `far` reaches, or `far` is
+    /// below a minute.
+    fn of(day: f64, far: f64, span: f64) -> Option<Self> {
+        let (unit, steps): (f64, &'static [f64]) = if far >= day {
+            (day, &[0.25, 0.5])
+        } else if far >= day / 24.0 {
+            (day / 24.0, &[0.25, 0.5, 1.0, 2.0, 3.0, 6.0, 12.0, 24.0])
+        } else {
+            (
+                day / 1440.0,
+                &[0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0],
+            )
+        };
+        if far < unit || span < unit {
+            return None;
+        }
+        let finest = if far < 10.0 * unit {
+            0.25
+        } else if far < 100.0 * unit {
+            0.5
+        } else {
+            1.0
+        };
+        Some(Self {
+            unit,
+            steps,
+            finest,
+        })
+    }
+
+    /// The smallest step at least `x`, both in `unit`; past the list 1, 2 or 5 · 10^k.
+    fn at_least(&self, x: f64) -> f64 {
+        self.steps
+            .iter()
+            .copied()
+            .find(|s| *s >= self.finest && *s >= x)
+            .unwrap_or_else(|| nice_at_least(x.max(self.finest)))
     }
 }
 
@@ -94,7 +134,7 @@ const MAX_STEPS: usize = 64;
 /// duplicates fail). A two-tick result on a plot shorter than label + 2 px keeps the end nearer
 /// zero. `round12` is ECMAScript `Number(x.toPrecision(12))`; `**` is V8's (`js_pow`). Parity
 /// (`base`: 1000 or 1024, or above that the length of a day in the unit of a time, whose axis has
-/// steps of days from a span of one on, and else those of base 1000.) Parity
+/// the steps of a clock from a minute on ([`TimeSteps`]), and else those of base 1000.) Parity
 /// with the TS is claimed on the fixture inputs only (`ticks.json`, `ticks-extreme.json`), as
 /// generated under the pinned Node; not on other inputs or runtimes.
 pub fn value_ticks(
@@ -122,21 +162,21 @@ pub fn value_ticks(
         return None;
     }
     let far = lo.abs().max(hi.abs());
-    let day = base as f64;
-    let is_days = base > 1024 && hi - lo >= day && far >= day;
+    let time = if base > 1024 {
+        TimeSteps::of(base as f64, far, hi - lo)
+    } else {
+        None
+    };
     let powers: u32 = if base == 1024 { 1024 } else { 1000 };
     let p = (far.ln() / f64::from(powers).ln()).floor().max(0.0);
-    let unit = if is_days {
-        day
-    } else {
-        js_pow::pow_base(powers, p)?
+    let unit = match &time {
+        Some(t) => t.unit,
+        None => js_pow::pow_base(powers, p)?,
     };
     let target = (hi - lo) / unit / 2f64.max((height_px / (2.5 * label_height_px)).floor());
-    let mut step_units = if is_days {
-        day_step(target)
-    } else {
-        nice_at_least(target)
-    };
+    let mut step_units = time
+        .as_ref()
+        .map_or_else(|| nice_at_least(target), |t| t.at_least(target));
     let (mut min, mut max) = snapped(lo, hi, step_units * unit);
     let mut done = false;
     for _ in 0..MAX_STEPS {
@@ -147,7 +187,9 @@ pub fn value_ticks(
             done = true;
             break;
         }
-        step_units = next_nice(step_units);
+        step_units = time
+            .as_ref()
+            .map_or_else(|| next_nice(step_units), |t| t.at_least(step_units * 1.001));
         (min, max) = snapped(lo, hi, step_units * unit);
     }
     let step = step_units * unit;
