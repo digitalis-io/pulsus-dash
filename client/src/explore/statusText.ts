@@ -35,6 +35,8 @@ export function errorView(error: unknown, diagnostics: readonly Diagnostic[]): E
       return plain(`${t('explore.error.unavailable')}: ${error.message}`);
     case 'network':
       return plain(t('explore.error.network'));
+    case 'partNotLoaded':
+      return plain(t('explore.error.partNotLoaded'));
     case 'notFound':
       return plain(t('explore.error.notFound'));
     case 'queryTooLong':

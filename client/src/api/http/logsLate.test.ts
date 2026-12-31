@@ -1,7 +1,8 @@
 /**
  * unit:logs-decoder-late: the decoder of log answers (`http/logs.ts`) is a chunk of its own. Its
  * import starts together with the request and never holds the request back; a failed import is tried
- * again by the same answer, and by the next request.
+ * again by the same request, and by the next one; one that stays away has an error of its own; an
+ * abort is heard while the decoder is awaited.
  */
 import createClient from 'openapi-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,8 +15,7 @@ import { LogPager } from '../../logs/logPager';
 import type { Api } from '../Api';
 import type { paths } from '../gen/schema';
 import { HttpApi } from '../HttpApi';
-import { isApiError } from '../types';
-import { logDecoder } from './logDecoder';
+import { decoderWait, logDecoder } from './logDecoder';
 
 type Decoder = Awaited<ReturnType<typeof logDecoder.load>>;
 
@@ -64,7 +64,17 @@ async function open(p: Promise<unknown>): Promise<boolean> {
   return !done;
 }
 
+/** What `p` rejects with; null when it does not. */
+const why = (p: Promise<unknown>): Promise<unknown> =>
+  p.then(
+    () => null,
+    (e: unknown) => e,
+  );
+
+const WAIT = decoderWait.ms;
+
 afterEach(() => {
+  decoderWait.ms = WAIT;
   logDecoder.reset();
 });
 
@@ -111,30 +121,63 @@ describe('unit:logs-decoder-late', () => {
     expect(importer).toHaveBeenCalledTimes(2);
   });
 
-  it('fails as the network does, and the next request tries once more', async () => {
-    const gone = new TypeError('Failed to fetch dynamically imported module');
-    logDecoder.reset(() => Promise.reject(gone));
+  it('imports again when the import in flight fails after the answer came', async () => {
+    let fail!: (e: unknown) => void;
+    const importer = vi
+      .fn<() => Promise<Decoder>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            fail = reject;
+          }),
+      )
+      .mockImplementation(() => import('./logs'));
+    logDecoder.reset(importer);
+    const { api, sent } = http({ range: streamsRaw });
+    const lines = api.queryLogs('demo', L);
+    expect(await open(lines)).toBe(true);
+    expect(sent).toEqual(['range']);
+    fail(new TypeError('Failed to fetch dynamically imported module'));
+    expect((await lines).kind).toBe('streams');
+    expect(importer).toHaveBeenCalledTimes(2);
+    expect(sent).toEqual(['range']);
+  });
+
+  it('a decoder that stays away is not the network, and the next request tries once more', async () => {
+    const importer = vi.fn(() =>
+      Promise.reject<Decoder>(new TypeError('Failed to fetch dynamically imported module')),
+    );
+    logDecoder.reset(importer);
     const { api } = http({ range: streamsRaw, volume: volumeRaw });
-    const why = (p: Promise<unknown>) =>
-      p.then(
-        () => null,
-        (e: unknown) => e,
-      );
-    expect(isApiError(await why(api.queryLogs('demo', L)), 'network')).toBe(true);
-    expect(isApiError(await why(api.queryVolume('demo', L)), 'network')).toBe(true);
+    expect(await why(api.queryLogs('demo', L))).toMatchObject({ kind: 'partNotLoaded' });
+    expect(importer).toHaveBeenCalledTimes(2);
+    expect(await why(api.queryVolume('demo', L))).toMatchObject({ kind: 'partNotLoaded' });
     logDecoder.reset();
     expect((await api.queryLogs('demo', L)).kind).toBe('streams');
   });
 
-  it('gives an aborted request its abort, not a late answer', async () => {
+  it('gives an aborted request its abort while the import is still held', async () => {
     const h = held();
-    const { api } = http({ range: streamsRaw });
+    const { api } = http({ range: streamsRaw, volume: volumeRaw });
     const ctrl = new AbortController();
-    const lines = api.queryLogs('demo', L, ctrl.signal);
+    const lines = why(api.queryLogs('demo', L, ctrl.signal));
+    const volume = why(api.queryVolume('demo', L, ctrl.signal));
     expect(await open(lines)).toBe(true);
     ctrl.abort();
+    expect(await open(Promise.all([lines, volume]))).toBe(false);
+    expect(await lines).toMatchObject({ name: 'AbortError' });
+    expect(await volume).toMatchObject({ name: 'AbortError' });
     h.come();
-    await expect(lines).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('a stalled import ends the request after its bound', async () => {
+    held();
+    decoderWait.ms = 20;
+    const { api } = http({ volume: volumeRaw });
+    const volume = why(api.queryVolume('demo', L));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(await open(volume)).toBe(false);
+    expect(await volume).toMatchObject({ kind: 'partNotLoaded' });
   });
 
   it('the pager of the page and of a board: Retry brings the lines', async () => {
