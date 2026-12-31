@@ -2,10 +2,19 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../test/random';
 import { holds, meaningOf, STEPS, type Meaning } from '../../test/traceqlMeaning';
-import { anyCondition, anyCount, anyText, pick, some, typedQuery } from '../../test/traceqlTexts';
+import {
+  anyCondition,
+  anyCount,
+  anyText,
+  firstQuery,
+  pick,
+  some,
+  typedQuery,
+} from '../../test/traceqlTexts';
 import { chipsOf } from './chips';
-import { apply, whyNot, type Edit, type Place } from './edit';
-import { readQuery, type Condition, type Item, type Reading } from './read';
+import { apply, onlyAs, whyNot, type Edit, type Place } from './edit';
+import type { Field } from './field';
+import { readQuery, type Condition, type Item, type Range, type Reading } from './read';
 
 const ROUNDS = 5000;
 
@@ -216,8 +225,12 @@ describe('prop:traceql-roundtrip', () => {
           break;
         }
         case 'negate': {
-          expect(and(now.sets[e.at.step], m.sets[e.at.step] ?? []), after).toEqual([]);
-          expect(apply(readQuery(after), e)).toBe(text);
+          if (own?.kind !== 'condition' || !('not' in own.condition)) throw new Error(after);
+          const without = apply(q, { do: 'remove', at: e.at });
+          const left = readQuery(without).steps.length === q.steps.length;
+          const rest = left ? meaningOf(without)?.sets[e.at.step] : STEPS.map((_, i) => i);
+          const opposite = { ...own.condition, not: !own.condition.not };
+          expect(now.sets[e.at.step], `${text} → ${after}`).toEqual(and(rest, finds([opposite])));
           break;
         }
         case 'removeStep':
@@ -232,6 +245,64 @@ describe('prop:traceql-roundtrip', () => {
     }
     for (const what of ['add', 'replace', 'negate', 'remove', 'addStep', 'removeStep', 'count'])
       expect([what, (done[what] ?? 0) > 100]).toEqual([what, true]);
+  });
+
+  it('“only” finds the requests with the value and nothing else, or is refused', () => {
+    const r = mulberry32(6);
+    const done: Record<string, number> = {};
+    const DURATION: Field = { intrinsic: 'duration' };
+    const WHOLE: Field = { intrinsic: 'trace:duration' };
+    for (let n = 0; n < ROUNDS * 2; n++) {
+      const text = r() < 0.7 ? firstQuery(r) : anyText(r);
+      const q = readQuery(text);
+      const condition = anyCondition(r);
+      const within: Pick<Range, 'min' | 'max'> =
+        r() < 0.5 ? {} : { min: { value: { type: 'duration', value: '1s' }, closed: false } };
+      const e: Edit = { do: 'only', condition, within };
+      const after = apply(q, e);
+      const steps = q.steps.map((s) => known(s.items));
+      const of = steps.findIndex((s) => s.some((c) => c.kind === 'first'));
+      if (whyNot(q, e) !== null) {
+        expect(after).toBe(text);
+        continue;
+      }
+      // What follows would be about other steps than before.
+      if (of >= 0 && after !== text) expect(q.tail, `${text} → ${after}`).toBeNull();
+      const m = q.kind === 'empty' ? meaningOf('{ }') : meaningOf(text);
+      if (m === null) continue;
+      const now = meaningOf(after);
+      if (now === null) throw new Error(`${text} → ${after}`);
+      const as = onlyAs(q);
+      if (as === null) throw new Error(text);
+      done[as] = (done[as] ?? 0) + 1;
+      const range = (field: Field): Condition[] =>
+        within.min === undefined ? [] : [{ kind: 'range', field, ...within }];
+      const want = m.sets.map((x) => [...x]);
+      if (as === 'here') want[0] = and(want[0], finds([condition, ...range(DURATION)]));
+      else if (as === 'instead') {
+        const lengths = (steps[of] ?? []).filter((c) => c.kind === 'range');
+        want[of] = finds([
+          condition,
+          ...lengths.map((c) => ({ ...c, field: WHOLE })),
+          ...range(WHOLE),
+        ]);
+      } else {
+        const own = of < 0 ? [condition, ...range(WHOLE)] : [condition];
+        if (of >= 0) want[of] = and(want[of], finds(range(DURATION)));
+        want.push(finds(own));
+      }
+      // A step that is there already isn't asked for twice.
+      const twice = as === 'beside' && now.sets.length < want.length;
+      if (twice) {
+        const last = want.pop();
+        expect(want, after).toContainEqual(last);
+      }
+      expect(now.sets, `${text} → ${after}`).toEqual(want);
+      expect(now.counted).toEqual(m.counted);
+      if (as !== 'instead') expect(apply(readQuery(after), e), 'the same again').toBe(after);
+    }
+    for (const as of ['here', 'instead', 'beside'])
+      expect([as, (done[as] ?? 0) > 200]).toEqual([as, true]);
   });
 
   it('what is added can be taken out again, and the text is as it was', () => {

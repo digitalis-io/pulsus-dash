@@ -342,6 +342,8 @@ class Editor {
 /** Whether there is an opposite of it that is one condition again. */
 export const canNegate = (c: Condition): boolean => c.kind !== 'range' && c.kind !== 'first';
 
+export const onlyAs = (_r: Reading): 'here' | 'instead' | 'beside' | null => null;
+
 /** Why an edit can't be made, for a control that is off; null when it can. */
 export function whyNot(r: Reading, e: Edit): Refusal | null {
   const done = new Editor(r).run(e);

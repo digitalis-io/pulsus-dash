@@ -195,6 +195,10 @@ function seen({ scope, key }: AskedField, { step: x, trace }: Placed): Seen {
       return typed(x.span[key]);
     case 'event':
       return typed(x.event[key]);
+    // No made-up step has attributes of its instrumentation scope.
+    case 'instrumentation':
+    case 'scope':
+      return null;
     case 'any':
       return typed(x.span[key] ?? x.resource[key]);
   }
@@ -384,7 +388,7 @@ class Source {
     if (own !== undefined) return { scope: '', key: own };
     const dot = t.indexOf('.');
     const scope = t.slice(0, dot);
-    if (dot < 0 || !['', 'resource', 'span', 'event'].includes(scope)) refuse(t);
+    if (dot < 0 || !['', 'resource', 'span', 'event', 'instrumentation'].includes(scope)) refuse(t);
     const key = t.slice(dot + 1);
     return {
       scope: scope === '' ? 'any' : scope,

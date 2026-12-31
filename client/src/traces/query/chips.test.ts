@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chipsOf, whyWords } from './chips';
+import { chipsOf, onlyWords, whyWords } from './chips';
 import { readQuery } from './read';
 
 const words = (query: string): string[] =>
@@ -24,9 +24,20 @@ describe('unit:traceql-chips: words', () => {
     ['status = error', 'failed'],
     ['status != error', 'didn’t fail'],
     ['status = ok', 'status is ok'],
-    ['.status = "error"', 'status is “error”'],
-    ['name =~ ".*b.*"', 'name contains “b”'],
-    ['name !~ ".*b.*"', 'name doesn’t contain “b”'],
+    ['.status = "error"', 'status (step or resource) is “error”'],
+    ['name = "x"', 'name is x'],
+    ['.name = "x"', 'name (step or resource) is x'],
+    ['span.name = "x"', 'name (step) is x'],
+    ['resource.name = "x"', 'name (resource) is x'],
+    ['event.name = "x"', 'name (event) is x'],
+    ['instrumentation.name = "x"', 'name (instrumentation) is x'],
+    ['.a = "nothing"', 'a is “nothing”'],
+    ['.a = "empty"', 'a is “empty”'],
+    ['.a = "b or c"', 'a is “b or c”'],
+    ['.a = "b, c"', 'a is “b, c”'],
+    ['(.a = 1 || .a = "nothing")', 'a is 1 or “nothing”'],
+    ['name =~ "(?s).*b.*"', 'name contains “b”'],
+    ['name !~ "(?s).*b.*"', 'name doesn’t contain “b”'],
     ['name =~ "b.*"', 'name matches b.*'],
     ['name !~ "b.*"', 'name doesn’t match b.*'],
     ['duration > 2000ms', 'duration over 2s'],
@@ -41,6 +52,19 @@ describe('unit:traceql-chips: words', () => {
     ['!.a = 1', 'Written by hand'],
   ])('%s: %s', (inside, said) => {
     expect(words(`{ ${inside} }`)).toEqual([said]);
+  });
+
+  it('one key in two places says which, and each chip has its field as written', () => {
+    const q = readQuery('{ span.a = 1 && resource.b = 2 } && { resource.a = 1 }');
+    expect(
+      chipsOf(q)
+        .steps.flat()
+        .map((c) => [c.words, c.field]),
+    ).toEqual([
+      ['a (step) is 1', 'span.a'],
+      ['b is 2', 'resource.b'],
+      ['a (resource) is 1', 'resource.a'],
+    ]);
   });
 
   it('what a press may do to each', () => {
@@ -66,12 +90,21 @@ describe('unit:traceql-chips: words', () => {
     const all = '{ } >> { }';
     expect(chipsOf(readQuery(all))).toEqual({
       steps: [],
-      hand: { at: null, words: 'Written by hand', condition: null, can: [], from: 0, to: 10 },
+      hand: {
+        at: null,
+        words: 'Written by hand',
+        field: null,
+        condition: null,
+        can: [],
+        from: 0,
+        to: 10,
+      },
     });
     expect(chipsOf(readQuery(' '))).toEqual({ steps: [], hand: null });
   });
 
   it('says why a control is off', () => {
     expect(whyWords('two-steps')).toBe('Can’t be counted over two steps');
+    expect(onlyWords('beside')).toBe('Asks it of another step of the same request');
   });
 });

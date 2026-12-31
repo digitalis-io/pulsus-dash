@@ -57,7 +57,7 @@ const TIMES = ['0s', '1us', '604ms', '2.84s', '1m', '25h', '1.500005ms', '90061.
 const NAMES = ['GET /a.b', 'GET /aXb', 'read', 'read (all)', 'a|b', 'alone'];
 
 const field = (r: Random): Field => ({
-  scope: pick(r, ['resource', 'span', 'event', 'any'] as const),
+  scope: pick(r, ['resource', 'span', 'event', 'scope', 'any'] as const),
   key: pick(r, KEYS),
 });
 const text = (value: string): Value => ({ type: 'string', value });
@@ -266,6 +266,19 @@ export const typedQuery = (r: Random): string =>
     ).join(pick(r, [' && ', '&&'])),
     r() < 0.4 ? pick(r, SPACES) + typedTail(r) : '',
   ].join('');
+
+/** A query about the first steps of requests, with anything after its braces. */
+export function firstQuery(r: Random): string {
+  const more = some(r, 0, 2, () =>
+    pick(r, [' && duration > 604ms', ' && duration<=60s', ` && ${typedCondition(r, 1)}`]),
+  );
+  const own = `{ nestedSetParent < 0${more.join('')} }`;
+  const query =
+    r() < 0.3 ? pick(r, [`${own} && { .region = "south" }`, `{ .region != nil } && ${own}`]) : own;
+  return r() < 0.5
+    ? query
+    : `${query} ${pick(r, [typedTail(r), '| count() > 2', '| avg(duration) > 1s'])}`;
+}
 
 const PIECES = [
   '{',

@@ -74,6 +74,14 @@ describe('unit:traces-params', () => {
     expect(writeTwo([], { a: null, b: null, split: null })).toEqual([]);
   });
 
+  it('a part of a unit is rounded outwards, so that it can be read', () => {
+    const one = { split: null, step: null, view: { from: 0.5, to: 3.25 }, at: 7.6 };
+    expect(readOne(writeOne([], one))).toEqual({ ...one, view: { from: 0, to: 4 }, at: 8 });
+    const sel = { from: 1.5, to: 2.5, min: 0.5, max: 5.1 };
+    const find = { q: '', by: null, sel, show: '', stands: false };
+    expect(readFind(writeFind([], find)).sel).toEqual({ from: 1, to: 3, min: 0, max: 6 });
+  });
+
   it('the first of two counts', () => {
     expect(
       readFind([

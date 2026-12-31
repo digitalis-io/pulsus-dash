@@ -52,7 +52,10 @@ describe('unit:traceql-chips: reading', () => {
       'name =~ "(?s).*a\\\\.b.*"',
       { kind: 'contains', field: { intrinsic: 'name' }, not: false, text: 'a.b' },
     ],
-    ['name !~ ".*ab.*"', { kind: 'contains', field: { intrinsic: 'name' }, not: true, text: 'ab' }],
+    [
+      'name !~ "(?s).*ab.*"',
+      { kind: 'contains', field: { intrinsic: 'name' }, not: true, text: 'ab' },
+    ],
     [
       'name =~ "a.*"',
       { kind: 'matches', field: { intrinsic: 'name' }, not: false, pattern: 'a.*' },
@@ -83,6 +86,12 @@ describe('unit:traceql-chips: reading', () => {
         max: { value: v('float', '2.5'), closed: false },
       },
     ],
+    // It misses a text of several lines, which “contains” finds.
+    [
+      'name =~ ".*ab.*"',
+      { kind: 'matches', field: { intrinsic: 'name' }, not: false, pattern: '.*ab.*' },
+    ],
+    ['instrumentation.a = 1', is({ scope: 'scope', key: 'a' }, v('int', '1'))],
     ['nestedSetParent < 0', { kind: 'first' }],
     ['nestedSetParent = -1', { kind: 'first' }],
   ])('%s', (inside, condition) => {
@@ -111,6 +120,7 @@ describe('unit:traceql-chips: reading', () => {
     'span.a:b = 1',
     'parent.a = 1',
     'link.a = 1',
+    'scope.a = 1',
     'span.a = 5ms',
     'span.a = error',
     'span.a > "x"',
@@ -254,6 +264,7 @@ describe('unit:traceql-chips: fields', () => {
     [{ scope: 'span', key: 'a.' }, 'span."a."'],
     [{ scope: 'span', key: 'say "hi"\\' }, 'span."say \\"hi\\"\\\\"'],
     [{ scope: 'event', key: '$HOME' }, 'event."\\x24HOME"'],
+    [{ scope: 'scope', key: 'a b' }, 'instrumentation."a b"'],
     [{ intrinsic: 'trace:duration' }, 'trace:duration'],
   ])('%j is %s and back', (field, written) => {
     expect(fieldText(field)).toBe(written);

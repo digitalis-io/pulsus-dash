@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apply, whyNot, type Edit, type Refusal } from './edit';
+import { apply, onlyAs, whyNot, type Edit, type Refusal } from './edit';
 import type { Field } from './field';
 import { readQuery, type Condition, type Count } from './read';
 import type { Value } from './value';
@@ -181,11 +181,48 @@ describe('unit:traceql-chips: edits', () => {
       ['.a = nil', '.a != nil'],
       ['.a = "$x = b"', '.a != "$x = b"'],
       ['.a =~ ".*x.*"', '.a !~ ".*x.*"'],
+      ['.a =~ "(?s).*x.*"', '.a !~ "(?s).*x.*"'],
       ['(.a = 1 || .a = -2)', '(.a != 1 && .a != -2)'],
     ]) {
       expect(after(`{ ${a ?? ''} }`, { do: 'negate', at: on(0) })).toBe(`{ ${b ?? ''} }`);
       expect(after(`{ ${b ?? ''} }`, { do: 'negate', at: on(0) })).toBe(`{ ${a ?? ''} }`);
     }
+  });
+
+  it('“isn’t” of a list that was typed as a pattern is about numbers too', () => {
+    const e: Edit = { do: 'negate', at: on(0) };
+    expect(after('{ .a =~ "1|2" }', e)).toBe('{ (.a != "1" && .a != "2") }');
+    expect(after('{ .a =~ "1" }', e)).toBe('{ .a != "1" }');
+    expect(after('{ .a !~ "1|2" }', e)).toBe('{ .a =~ "1|2" }');
+    expect(after('{ .a =~ "$x|2" }', e)).toBe('{ .a !~ "$x|2" }');
+  });
+
+  it('a step that is there already isn’t added again, nor a range in two parts', () => {
+    const two = '{ .a = 1 } && { status=error && .b = 2 }';
+    expect(
+      after(two, {
+        do: 'addStep',
+        conditions: [FAILED, is({ scope: 'any', key: 'b' }, { type: 'int', value: '2' })],
+      }),
+    ).toBe(two);
+    const parts = '{ duration <= 2s && duration > 1s }';
+    expect(
+      after(
+        parts,
+        add({
+          kind: 'range',
+          field: duration,
+          min: { value: time('1s'), closed: false },
+          max: { value: time('2s'), closed: true },
+        }),
+      ),
+    ).toBe(parts);
+  });
+
+  it('“contains” is added beside a pattern that misses texts of several lines', () => {
+    expect(
+      after('{ name =~ ".*b.*" }', add({ kind: 'contains', field: name, not: false, text: 'b' })),
+    ).toBe('{ name =~ ".*b.*" && name =~ "(?s).*b.*" }');
   });
 
   it('a step without conditions goes, but for the last one', () => {
@@ -263,9 +300,9 @@ describe('unit:traceql-chips: only', () => {
     expect(after('{ nestedSetParent < 0 }', only)).toBe(
       '{ resource.region = "eu" && trace:duration > 1s && trace:duration <= 4s }',
     );
-    expect(
-      after('{ nestedSetParent < 0 && duration > 500ms } | rate()', { ...only, within: {} }),
-    ).toBe('{ resource.region = "eu" && trace:duration > 500ms } | rate()');
+    expect(after('{ nestedSetParent < 0 && duration > 500ms }', { ...only, within: {} })).toBe(
+      '{ resource.region = "eu" && trace:duration > 500ms }',
+    );
   });
 
   it('asks another step for it where the first has more to meet, so that the list stays exact', () => {
@@ -283,5 +320,59 @@ describe('unit:traceql-chips: only', () => {
     );
     expect(after('', { ...only, within: {} })).toBe('{ resource.region = "eu" }');
     expect(whyNot(readQuery('{ .a = 1 } | select(.b)'), only)).toBeNull();
+    expect(after('{ .a = 1 } | rate()', { ...only, within: {} })).toBe(
+      '{ .a = 1 && resource.region = "eu" } | rate()',
+    );
+  });
+
+  it.each<[Refusal, string]>([
+    ['two-steps', '| rate()'],
+    ['two-steps', '| count_over_time() by (.a) | topk(5)'],
+    ['two-steps', '| quantile_over_time(duration, 0.95)'],
+    ['two-steps', '| histogram_over_time(duration)'],
+    ['two-steps', '| avg_over_time(span.a)'],
+    ['by-hand', '| avg(duration) > 1s'],
+    ['by-hand', '| count() > 2'],
+    ['by-hand', '| select(.a)'],
+  ])('is refused as %s where what follows is about first steps: %s', (why, tail) => {
+    for (const own of [
+      '{ nestedSetParent < 0 }',
+      '{ nestedSetParent < 0 && duration > 1s }',
+      '{ nestedSetParent < 0 && .a = 1 }',
+    ]) {
+      const q = readQuery(`${own} ${tail}`);
+      expect(whyNot(q, only)).toBe(why);
+      expect(apply(q, only)).toBe(q.text);
+    }
+  });
+
+  it('finds the first step in any of the braces', () => {
+    expect(after('{ .a = 1 } && { nestedSetParent < 0 }', { ...only, within: {} })).toBe(
+      '{ .a = 1 } && { resource.region = "eu" }',
+    );
+    expect(after('{ .a = 1 } && { .b = 2 }', only)).toBe(
+      '{ .a = 1 } && { .b = 2 } && { resource.region = "eu" && trace:duration > 1s && trace:duration <= 4s }',
+    );
+  });
+
+  it('the same one twice is once', () => {
+    for (const q of [
+      '{ name = "x" }',
+      '{ nestedSetParent < 0 && name = "x" }',
+      '{ .a = 1 } && { .b = 2 }',
+    ]) {
+      const once = after(q, only);
+      expect(after(once, only)).toBe(once);
+    }
+  });
+
+  it('says beforehand which form it takes', () => {
+    const as = (q: string) => onlyAs(readQuery(q));
+    expect(as('')).toBe('here');
+    expect(as('{ .a = 1 } | rate()')).toBe('here');
+    expect(as('{ nestedSetParent < 0 && duration > 1s }')).toBe('instead');
+    expect(as('{ nestedSetParent < 0 && .a = 1 }')).toBe('beside');
+    expect(as('{ .a = 1 } && { .b = 2 }')).toBe('beside');
+    expect(as('{ } >> { }')).toBeNull();
   });
 });

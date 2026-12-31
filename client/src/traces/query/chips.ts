@@ -12,6 +12,7 @@ export interface Chip extends Span {
   readonly at: Place | null;
   /** In words, such as “duration over 2s”. */
   readonly words: string;
+  readonly field?: string | null;
   /** Null: written by hand. */
   readonly condition: Condition | null;
   readonly can: readonly ChipAction[];
@@ -78,6 +79,8 @@ export function conditionWords(c: Condition): string {
     }
   }
 }
+
+export const onlyWords = (as: string): string => as;
 
 /** Why a control is off. */
 export const whyWords = (why: Refusal): string => tc(`why.${why}`);
