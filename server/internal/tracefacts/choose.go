@@ -34,9 +34,8 @@ func (t *Tree) Choose(most, ofPath int) *Choice {
 			left--
 		}
 	}
-	// Two beginnings, if there are so many, show that there are several.
 	choose(0)
-	if k := t.End[0]; int(k) < n {
+	if k := t.End[0]; t.MadeUp && int(k) < n { // two beginnings show that there are several
 		choose(k)
 	}
 	for _, i := range t.longest(ofPath) {
@@ -89,13 +88,17 @@ func (t *Tree) longest(most int) []int32 {
 	return slices.Clone(out[:min(most, len(out))])
 }
 
-// levels are the places of the steps by how far they are from the top.
+// levels are the places of the steps by how far they are from the top. In the tree's order none is more than one level below
+// the lowest before it.
 func (t *Tree) levels() iter.Seq[[]int32] {
 	depth := make([]int32, len(t.Order))
 	var ends []int32 // of each level in all
 	for i, p := range t.Parent {
-		if p >= 0 {
+		switch {
+		case p >= 0:
 			depth[i] = depth[p] + 1
+		case i > 0 && !t.MadeUp: // it is taken as below the first step
+			depth[i] = 1
 		}
 		if int(depth[i]) == len(ends) {
 			ends = append(ends, 0)

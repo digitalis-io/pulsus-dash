@@ -202,6 +202,12 @@ func TestChooseOrder(t *testing.T) {
 	if got := ids(tr.Choose(11, 0)); slices.Contains(got, 3) {
 		t.Errorf("level by level: %v", got)
 	}
+	// A step whose parent is lost, and all below it, count for the first step when they are left out.
+	lost := []Step{{ID: 1, Start: 1, End: 1000}, {ID: 2, Parent: 1, Start: 1, End: 900}, {ID: 3, Parent: 1, Start: 1, End: 800},
+		{ID: 4, Parent: 99, Start: 5, End: 700}, {ID: 5, Parent: 98, Start: 6, End: 50}, {ID: 6, Parent: 5, Start: 6, End: 40}, {ID: 7, Parent: 6, Start: 6, End: 30}}
+	if c := treeOf(lost).Choose(4, 0); !slices.Equal(c.Hidden, []int32{3, 0, 0, 0}) {
+		t.Errorf("hidden %v", c.Hidden)
+	}
 	two := []Step{{ID: 1, Start: 1, End: 1000}, {ID: 2, Start: 2000, End: 2001}}
 	for i := uint64(3); i < 20; i++ {
 		two = append(two, Step{ID: i, Parent: 1, Start: 1, End: 900})

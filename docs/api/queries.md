@@ -486,6 +486,7 @@ jq '.query = "{ nestedSetParent < 0 } | quantile_over_time(duration, .95) by (st
 
 Both forms take `vars` and `filters`, as the other queries. A filter is added to every `{ … }` as `.name = "value"`, the attribute of just this name with a text as its value.
 So that filters hold for all that is found, a query with filters is refused with `traces.filters_open` when a bracket, brace or quote in it isn't closed or closes nothing, when a part of it, such as `count() > 2` or `1 > 0`, has no `{ … }` of its own, or when `'` or `/*` stands outside a text.
+Write a limit as a stage: `{ … } | rate() > 100`, not `({ … } | rate()) > 100`.
 A text in `"…"` has no line breaks then; write `\n`.
 `planned.query` is what was sent. **That may be 7,168 bytes long once URL-encoded**, or the answer is 413.
 
@@ -529,7 +530,7 @@ jq -s '(map(select(.t == "head"))[0].names) as $names
   `[key, type, text]`, with the type `s` (text), `i` (whole number), `d` (number), `b` (boolean) or `x` (anything else, as JSON).
 - Times are nanoseconds after `start_ns`, which is a text, since the number is too long for many programs.
 - **`flags`** adds up what is odd about a step: 1 its parent wasn't received, 2 a ring of parents was cut, 4 its id is there twice, 8 it begins before its parent, 16 it still runs.
-- At most 100,000 steps are sent: those that held the request longest and what is above them, then level by level. `total` says how many were read, and `hidden` how many were left out below each. Then `path` says who held the request, worked out from all.
+- At most 100,000 steps are sent: those that held the request longest and what is above them, then level by level. `total` says how many were read, and `hidden` how many were left out below each. Those without a parent that were left out, and all below them, count for the first step. Then `path` says who held the request, worked out from all.
 - Reading stops at 256 MB or 250,000 steps. `cut` then says `bytes` or `spans`, and `total` is "at least".
 - A step has at most 128 attributes, 256 events and 128 links here, a value 4,096 bytes, and all attributes together 64 MB. What was left out is in `completeness`.
 - `at`, about when the trace was, in milliseconds, may help the source to find an old one. Without it, it looks everywhere.

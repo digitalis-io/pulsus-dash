@@ -347,7 +347,7 @@ before its children, and times MUST be exact ns from `head.start_ns`. A reader M
 so nothing is sent twice.
 
 The line `path` is there when steps were left out and the trace was read to its end. It MUST be worked out from all steps that were read, by T23-040. A stretch of a step that isn't sent goes to the next step above it that is, `-1` is nobody, between several beginnings, and `unsure` is how much of a stretch lies
-under steps of which nobody can tell whether they were waited for. Without `path`, a trace with `cut` names nobody (SRF-086). A step without a parent may come anywhere among those at the top; the server sends the first step first.
+under steps of which nobody can tell whether they were waited for. Without `path`, a trace with `cut` names nobody (SRF-086). Each step that is left out counts once, in the `hidden` of the nearest one above it that is sent; one whose parent wasn't received or where a ring was cut, with all below it, in that of the first step. With several beginnings those count for nobody, and `total` alone says it. A step without a parent may come anywhere among those at the top; the server sends the first step first.
 
 A line SHOULD end at 256 KB of texts, resources or attributes. A time of 2^53 ns or more after the start can't be sent: such a trace is refused with `trace.too_long`.
 
