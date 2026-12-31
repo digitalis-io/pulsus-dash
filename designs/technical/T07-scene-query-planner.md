@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.37-rc · 2026-12-31 |
+| **Version** | 1.38-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -143,8 +143,8 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [SRF-080](../product/04-surfaces.md#srf-080--titles-show-the-picked-values) | T07-013 (a pick in a title asks for nothing), `client/src/boards/shownTitle.ts` | `unit:shown-title`, `unit:board-titles`, `e2e:board-variables` |
 | [PRF-025](../product/09-performance-contract.md#prf-025--local-first-analytics) | §4.5 (local placement), §4.12 (Postgres fallback pyramids) | `itest:planner-local-first` (Exact answerability issues no remote query; server refinement uses the same `LogicalQuery`); `itest:no-pulsusdb-writes` |
 | [EST-043](../product/15-estate-navigation.md#est-043--fetch-plan-budgets-and-timing) | §4.1, §4.8 (Background and Prefetch budgets per level) | `itest:fetch-plan-levels` ([T12](T12-entity-catalogue.md) co-owns Table 15-6) |
-| [SRF-044](../product/04-surfaces.md#srf-044--traceql-metrics-and-service-graph-slice) | §4.12 (R5, service-graph slice) | `itest:service-graph-slice`: a TraceQL metrics query and its service-graph slice plan to one `traceql_metrics_range` and one `service_graph` call |
-| [SRF-041](../product/04-surfaces.md#srf-041--selection-vs-baseline-compare) | §4.12 (R6; TraceQL `compare()` native) | `itest:compare-native-and-r6` |
+| [SRF-044](../product/04-surfaces.md#srf-044--traceql-metrics-and-service-graph-slice), [SRF-087](../product/04-surfaces.md#srf-087--a-map-of-calls) | §4.16, T07-039 | `unit:calls` (owed): calls between the values of the chosen attribute, from a sample that is named |
+| [SRF-041](../product/04-surfaces.md#srf-041--selection-vs-baseline-compare) | §4.12 (R6), §4.16, T07-039 | `unit:compare-requests` (owed): a value that one inner step carries counts for its request<br>`itest:compare-native-and-r6` |
 | [SRF-034](../product/04-surfaces.md#srf-034--patterns-as-the-default-for-large-results) | §4.12 (R9 pattern diff, NEW verification) | `itest:pattern-diff-verify` |
 | [SRF-035](../product/04-surfaces.md#srf-035--detected-fields) | §4.16, T07-033 (the server part) | `unit:log-fields`: made-up lines give each field its source, parser, type and values, with the sample they are of |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) (the places to begin with) | §4.16, T07-035 | `unit:log-places`: each service has its lines and errors, or is said to be too big or not counted; whatever is too big, one read is enough in the end |
@@ -1267,6 +1267,18 @@ of series can't be learned, MUST NOT be read. A chart that isn't there MUST say 
 
 Tests: `unit:prom-preview-query`, `itest:prom-previews`.
 
+#### T07-039 — What is worked out from a sample of traces says so
+**MUST** — What the source can count, it counts: requests by duration, numbers by attribute. What it can't is worked out from traces that are read: which attribute splits them (200 traces), what tells the selected from the others (200 requests of each), who held them over time (20 a slice), and who calls whom (up to 1,000). Each
+such answer MUST say from how many, and a sample MUST be spread over the time that was asked about. A part that isn't there when the time is over MUST be marked as missing. A finished slice of time MAY be kept, for its tenant and scope alone, from 5 minutes after its end.
+
+A query of two steps of one request can be searched but not counted: the routes that count MUST refuse it with `traces.two_steps`.
+
+A value of an attribute MUST be answered with its type (`TraceValue`), since TraceQL tells `"1"` from `1`: a page makes a condition from what is pressed as it is. The source leaves out the label of an attribute that a step lacks, so labels MUST be read by their keys, never by their places; a missing one is null.
+
+A filter of a board is added to every `{ … }` as `.name = "value"`: the attribute of just this name, on the step or its resource, with the value as text. All routes that take a query take filters. A name isn't translated, so `a_b` doesn't meet `a.b`; a panel MUST show the filters it follows.
+
+Tests (owed): `unit:splits-parity`, `unit:held-parity`, `unit:compare-requests`, `unit:calls`.
+
 **Known limits of the comparison (2026-12-29).** Its findings are hints from two samples, and a page MUST word them so. The standard errors
 assume lines that come one by one; a burst can pass them.
 
@@ -1545,3 +1557,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.33-rc | 2026-12-29 | §4.16, T07-035: the lines and errors of each service, counted once for everybody; Satisfies row SRF-081 |
 | 1.32-rc | 2026-12-29 | §4.16, T07-033, T07-034: the fields of log lines, what differs between two stretches, and the number of series; Satisfies rows SRF-032 and SRF-035 |
 | 1.33-rc | 2026-12-29 | #888 part D5: T07-031 what a typed text is sent as |
+| 1.38-rc | 2026-12-31 | New T07-039: what is worked out from a sample of traces says so; Satisfies SRF-041, SRF-044, SRF-087. Values have their type, labels are read by key, filters of a board |

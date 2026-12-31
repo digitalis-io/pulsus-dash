@@ -1797,6 +1797,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/silences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List silences: active, planned or ended
+         * @description The silences of the organisation (ALR-077, ALR-078, ADR-0098): first those that are not over, by the end of their last window, the soonest first, then those that are, the last to end first. Without state: all that are not over. rule keeps those that cover the rule or one of its alerts. A page can have fewer items than limit, also none, and still a nextCursor. Hand-written handler; excluded from server generation.
+         */
+        get: operations["listSilences"];
+        put?: never;
+        /**
+         * Silence alerts: now, later or repeatedly
+         * @description Make a silence: nobody is told about the alerts that it covers while one of its windows lasts (ALR-077, ALR-078, ADR-0098). States, history and incidents go on. Once this has answered no message is decided about them; messages decided before (onTheirWay) still arrive. A schedule in minutes begins now, by the time of the server's database. With a uid of your own the request can be sent again: the second one is refused with silence.uid.taken. A broad silence needs confirmRules: one that covers everything, 25 rules, half of the enabled rules (from 3 on) or 50 alerts that fire now. Of the rules of which nobody can say now whether it covers them (unsure) those count as covered for which only isNot conditions are open: is and startsWith name what they cover. A confirmRules that is sent holds for any silence. One silence.create audit event. Body at most 256 KiB. Hand-written handler; excluded from server generation.
+         */
+        post: operations["createSilence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/silences/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a silence would mute now
+         * @description What a silence with this body would do: exact counts of the alerts and rules that it covers now, the rules that cannot be judged now, at most 100 of the alerts, its next five windows, and warnings. The body is that of createSilence; reason and confirmRules are not looked at, and schedule may be absent. With the uid of a silence that is not over it is the preview of a change of that one. Nothing is stored or audited. Hand-written handler; excluded from server generation.
+         */
+        post: operations["previewSilence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/silences/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Labels and values of the alerts of now, to choose from
+         * @description The names of the labels that alerts have now (firing, nodata, error or pending; of the rules the caller can read), or with name the values of that label, each with the number of alerts that have it, the most frequent first, at most 200. A label with a value that the redaction policy masks is left out, and asking for its values is refused, as a condition on it is. Hand-written handler; excluded from server generation.
+         */
+        get: operations["listSilenceLabels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/silences/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a silence
+         * @description One silence, in any state. Hand-written handler; excluded from server generation.
+         */
+        get: operations["getSilence"];
+        /**
+         * Change a silence that is not over
+         * @description Save the whole silence. Anybody with the permission may change any silence. Windows that are over stay as they are; the one in progress keeps its start and gets the end of the new schedule, or ends now when that does not cover now; those ahead are written anew. Times less than 15 minutes apart are one: a silence in progress that is moved to begin within 15 minutes goes on without a break. A window that somebody ended does not start again before the end that it would have had. A scope that is sent whole as it was read stays as it is, also when a part of it is gone or is shown masked; a scope with a masked condition cannot be changed otherwise (silence.label.masked). What is let through again is looked at within seconds. A change of the scope or the schedule of a broad silence needs confirmRules as createSilence does. Sending what is there writes nothing (changed false). One silence.update audit event. Hand-written handler; excluded from server generation.
+         */
+        put: operations["updateSilence"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/silences/{uid}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End a silence, or its present window
+         * @description End all of a silence (which: all), or only the window in progress (which: window): a repeating one then goes on with its next window. Anybody with the permission may end any silence. An alert that still fires is told again within seconds. Ending all of a silence that is over changes nothing (changed false), so the request can be sent again. It needs neither the secret store nor the redaction policy. One silence.end audit event. Hand-written handler; excluded from server generation.
+         */
+        post: operations["endSilence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/silences/{uid}/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move the end of a silence
+         * @description Move the end of a silence that does not repeat by some minutes, counted from its present end. Each request moves it again: send If-Match to be sure that it is done once. One silence.extend audit event. Hand-written handler; excluded from server generation.
+         */
+        post: operations["extendSilence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/notification-policy": {
         parameters: {
             query?: never;
@@ -1872,7 +2000,7 @@ export interface paths {
         put?: never;
         /**
          * Where an alert with given labels would go
-         * @description Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route's default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). inhibition (#635) is the version's inhibition rules over the given sources, else the live ones: inhibitedBy and each rule's step; a caller who does not read every rule is answered from the sources of the rules it reads only (scope readable, with note, T16-036). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.
+         * @description Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route's default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). silencedBy are the silences that hold an alert with these labels back now (ADR-0098): one of rules, folders or boards needs pulsus_rule_uid, one of single alerts all labels of a present alert; a rule that the caller may not read is as one that does not exist. inhibition (#635) is the version's inhibition rules over the given sources, else the live ones: inhibitedBy and each rule's step; a caller who does not read every rule is answered from the sources of the rules it reads only (scope readable, with note, T16-036). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.
          */
         post: operations["simulateRouting"];
         delete?: never;
@@ -3183,6 +3311,490 @@ export interface components {
             places: components["schemas"]["LogPlace"][];
             complete: boolean;
             more: boolean;
+        };
+        /** @enum {string} */
+        TraceScope: "resource" | "span" | "event" | "scope";
+        /** @description Something steps are told apart by: an attribute with its scope, or what every step has by definition. */
+        TraceAttribute: components["schemas"]["TraceKeyAttribute"] | components["schemas"]["TraceIntrinsicAttribute"];
+        TraceKeyAttribute: {
+            scope: components["schemas"]["TraceScope"];
+            key: string;
+        };
+        TraceIntrinsicAttribute: {
+            /** @enum {string} */
+            intrinsic: "name" | "kind" | "status";
+        };
+        /** @description What the server planned and sent for a TraceQL query (ADR-0021, T06-029). */
+        TraceqlPlannedQuery: {
+            query: string;
+            expanded: string;
+            bytes: number;
+            /** Format: int64 */
+            step_ms: number;
+        };
+        TraceqlRangeRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            width_px: number;
+            /** Format: int64 */
+            min_step_ms?: number;
+            /** @description The most traces of a search; 50 when left out */
+            limit?: number;
+            /** @description 30000 when left out */
+            timeout_ms?: number;
+            filters?: components["schemas"]["TraceFilters"];
+        };
+        /** @description The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated. */
+        TraceFilters: components["schemas"]["LabelFilters"];
+        TraceSummary: {
+            trace_id: string;
+            /** @description Of the first step; null when it was not received */
+            name: string | null;
+            start_ns: string;
+            /** Format: int64 */
+            duration_ns: number;
+            /** @description How many of its steps the query found */
+            matched: number;
+            /** @description Whether a step that was found failed; null when the search does not say */
+            failed: boolean | null;
+        };
+        TraceqlTracesResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "traces";
+            planned: components["schemas"]["TraceqlPlannedQuery"];
+            /** Format: int64 */
+            start: number;
+            /** Format: int64 */
+            end: number;
+            /** @description The most recent first */
+            traces: components["schemas"]["TraceSummary"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceqlSeriesResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "series";
+            planned: components["schemas"]["TraceqlPlannedQuery"];
+            /** Format: int64 */
+            start: number;
+            /** Format: int64 */
+            end: number;
+            /** Format: int64 */
+            step: number;
+            frames: components["schemas"]["SeriesFrame"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceqlRangeResponse: components["schemas"]["TraceqlTracesResponse"] | components["schemas"]["TraceqlSeriesResponse"];
+        TraceTagsResponse: {
+            tags: components["schemas"]["TraceKeyAttribute"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        /** @enum {string} */
+        TraceValueType: "string" | "int" | "float" | "bool" | "duration" | "keyword";
+        /** @description A value of an attribute with its type, as TraceQL tells "1" from 1: a condition can be made from it as it is. `value` is its text; a duration as TraceQL writes it. The values of `kind` and `status` are keywords. */
+        TraceValue: {
+            type: components["schemas"]["TraceValueType"];
+            value: string;
+        };
+        /** @description null: steps without the attribute */
+        TraceValueOrNone: components["schemas"]["TraceValue"] | null;
+        TraceTagValuesResponse: {
+            values: components["schemas"]["TraceValue"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceLine: components["schemas"]["TraceHeadLine"] | components["schemas"]["TraceResourceLine"] | components["schemas"]["TraceTextsLine"] | components["schemas"]["TraceTreeLine"] | components["schemas"]["TracePathLine"] | components["schemas"]["TraceDetailLine"] | components["schemas"]["TraceEndLine"] | components["schemas"]["TraceErrorLine"];
+        /** @description An attribute: its place in `keys`, its type (s text, i whole number, d number, b boolean, x anything else as JSON), and the place of its value in the texts. */
+        TraceAttr: [
+            number,
+            "s" | "i" | "d" | "b" | "x",
+            number
+        ];
+        /** @description An event: ns after the trace began, its name, its attributes. The time is null when it says nothing: it was 0, or it is 2^53 ns or more away from the beginning. The event is sent all the same. */
+        TraceEvent: [
+            number | null,
+            string,
+            components["schemas"]["TraceAttr"][]
+        ];
+        /** @description A link: the trace and the step it names. */
+        TraceLink: [
+            string,
+            string
+        ];
+        TraceHeadLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "head";
+            trace_id: string;
+            /** @description When the earliest step began; every other time counts from here */
+            start_ns: string;
+            /** @description Steps that are sent */
+            spans: number;
+            /** @description Steps that were read; with `cut` the trace has at least so many */
+            total: number;
+            names: string[];
+            keys: string[];
+            /**
+             * @description Why reading stopped early; null when the trace was read to its end
+             * @enum {string|null}
+             */
+            cut: "bytes" | "spans" | null;
+        };
+        TraceResourceLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "resource";
+            /** @description Place of the first one */
+            at: number;
+            attrs: components["schemas"]["TraceAttr"][][];
+        };
+        TraceTextsLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "texts";
+            /** @description Place of the first one */
+            at: number;
+            v: string[];
+        };
+        /** @description Up to 10,000 steps in columns, depth first. Each parent comes before its children. */
+        TraceTreeLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "tree";
+            /** @description Place of the first step */
+            at: number;
+            span_id: string[];
+            /** @description Place of the parent, -1 for none */
+            parent: number[];
+            /** @description The first place after all that is below the step */
+            end: number[];
+            /** @description ns after start_ns */
+            start: number[];
+            /** @description ns */
+            dur: number[];
+            /** @description Place in names */
+            name: number[];
+            /** @description 0 not said, 1 internal, 2 server, 3 client, 4 producer, 5 consumer */
+            kind: number[];
+            /** @description 0 not said, 1 ok, 2 failed */
+            status: number[];
+            /** @description Place among the resources, -1 when it did not come */
+            resource: number[];
+            /** @description How many steps below this one were left out */
+            hidden: number[];
+            /** @description Added up: 1 the parent was not received, 2 a ring was cut here, 4 the id is there twice, 8 the clock differs, 16 still running */
+            flags: number[];
+        };
+        /** @description Who held the request, one stretch after the other; only when steps were left out, and then worked out from all that were read. */
+        TracePathLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "path";
+            span: number[];
+            from: number[];
+            to: number[];
+        };
+        /** @description Attributes, events, links and messages of up to 2,000 steps. `attrs` are the own ones of the step: those of its instrumentation scope are not sent, so neither they nor those of events can split one trace. */
+        TraceDetailLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "detail";
+            /** @description Place of the first step */
+            at: number;
+            attrs: components["schemas"]["TraceAttr"][][];
+            events: components["schemas"]["TraceEvent"][][];
+            links: components["schemas"]["TraceLink"][][];
+            message: string[];
+        };
+        TraceEndLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "end";
+            completeness: components["schemas"]["Completeness"];
+        };
+        /** @description The read failed after the 200 had gone out */
+        TraceErrorLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "error";
+            error: components["schemas"]["ErrorBody"];
+        };
+        TraceSplitsRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["TraceFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+        };
+        TraceSplit: {
+            attribute: components["schemas"]["TraceAttribute"];
+            values: number;
+            /** @description Share of the steps that have it */
+            coverage: number;
+            /** @description Share of the remote calls where it changes, less the share of the inner ones */
+            score: number;
+        };
+        TraceSplitsResponse: {
+            /** @description The best first */
+            items: components["schemas"]["TraceSplit"][];
+            /** @description How many traces were looked at */
+            traces: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceGroupsRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["TraceFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+            by: components["schemas"]["TraceAttribute"][];
+            /** @description Also the same length of time a day before; false when left out */
+            usual?: boolean;
+            /** @description Points of the small line of each row; 0, no line, when left out */
+            points?: number;
+        };
+        TraceGroupNumbers: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            p50_ns: number | null;
+            /** Format: int64 */
+            p95_ns: number | null;
+        };
+        TraceGroup: {
+            /** @description One for each of `by`, in its order */
+            values: components["schemas"]["TraceValueOrNone"][];
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            p50_ns: number | null;
+            /** Format: int64 */
+            p95_ns: number | null;
+            usual?: components["schemas"]["TraceGroupNumbers"];
+            line?: number[];
+        };
+        TraceGroupsResponse: {
+            rows: components["schemas"]["TraceGroup"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceSelection: {
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /**
+             * Format: int64
+             * @description Longer than this
+             */
+            min_ns: number;
+            /**
+             * Format: int64
+             * @description At most this
+             */
+            max_ns: number;
+        };
+        TraceCompareRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["TraceFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+            selection: components["schemas"]["TraceSelection"];
+            /** @enum {string} */
+            of: "requests" | "steps";
+        };
+        TraceCompareSample: {
+            selected: number;
+            others: number;
+            /** @description The selected ones first */
+            at_ms: number[];
+            duration_ns: number[];
+        };
+        TraceCompareRow: {
+            attribute: components["schemas"]["TraceAttribute"];
+            value: components["schemas"]["TraceValue"];
+            /** @description Share of the selected requests that have it */
+            selected: number;
+            others: number;
+            /** @description Places of the rows that are always there together with this one */
+            with: number[];
+            /** @description Which requests of the sample have it, a bit each from the lowest of the first byte on, in base64 */
+            has: string;
+        };
+        TraceCompareResponse: {
+            /** Format: int64 */
+            selected: number;
+            /** Format: int64 */
+            others: number;
+            sample: components["schemas"]["TraceCompareSample"];
+            rows: components["schemas"]["TraceCompareRow"][];
+            /** @description How many values differ too little to be listed */
+            same: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceHeldRequest: {
+            trace_ids: string[];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            split: components["schemas"]["TraceAttribute"];
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+        };
+        /** @description A stretch of a trace: who held it (null: a step without the attribute), from and to in ns after the trace began. */
+        TraceHeldStretch: [
+            components["schemas"]["TraceValueOrNone"],
+            number,
+            number
+        ];
+        TraceHeldMost: {
+            value: components["schemas"]["TraceValueOrNone"];
+            share: number;
+        };
+        TraceHeld: {
+            trace_id: string;
+            /** Format: int64 */
+            duration_ns: number;
+            errors: number;
+            /** @description Worked out from a part of its steps */
+            about: boolean;
+            strip: components["schemas"]["TraceHeldStretch"][];
+            most: components["schemas"]["TraceHeldMost"] | null;
+        };
+        TraceHeldResponse: {
+            /** @description In the order asked; one that is no longer kept is left out */
+            traces: components["schemas"]["TraceHeld"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceHeldRangeRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["TraceFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+            split: components["schemas"]["TraceAttribute"];
+            slices: number;
+        };
+        TraceHeldSlice: {
+            /**
+             * Format: int64
+             * @description When it begins, ms since the epoch
+             */
+            at: number;
+            /** @description How many it was worked out from */
+            traces: number;
+            held: components["schemas"]["TraceHeldBy"][];
+        };
+        TraceHeldBy: {
+            value: components["schemas"]["TraceValueOrNone"];
+            /**
+             * Format: int64
+             * @description The median over the traces of the slice
+             */
+            ns: number;
+        };
+        TraceHeldRangeResponse: {
+            slices: components["schemas"]["TraceHeldSlice"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceCallsRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["TraceFilters"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+            split: components["schemas"]["TraceAttribute"];
+            /** @description How many traces to count from */
+            traces: number;
+        };
+        /** @description The same numbers of the same length of time a day before (T23-047). */
+        TraceCallUsual: {
+            /** Format: int64 */
+            count: number;
+            failed: number;
+            /** Format: int64 */
+            p95_ns: number | null;
+        };
+        TraceCallNode: {
+            /** @description What the calls name it by */
+            id: number;
+            value: components["schemas"]["TraceValueOrNone"];
+            attribute?: components["schemas"]["TraceAttribute"];
+            /** @description Calls between it and an entry */
+            tier: number;
+            /** Format: int64 */
+            count: number;
+            /** @description Calls a second */
+            rate: number;
+            /** @description Share of its calls */
+            failed: number;
+            /** Format: int64 */
+            p95_ns: number | null;
+            usual?: components["schemas"]["TraceCallUsual"];
+            /** @description false: it is only known from those that call it */
+            recorded: boolean;
+        };
+        TraceCall: {
+            from: number;
+            to: number;
+            rate: number;
+            failed: number;
+        };
+        TraceCallsResponse: {
+            nodes: components["schemas"]["TraceCallNode"][];
+            calls: components["schemas"]["TraceCall"][];
+            /** @description How many it was counted from */
+            traces: number;
+            completeness: components["schemas"]["Completeness"];
         };
         PromMatcher: {
             label: string;
@@ -5879,6 +6491,235 @@ export interface components {
          * @enum {string}
          */
         DestinationNobody: "no_default" | "missing" | "no_integration";
+        /** @description What a silence covers. An alert must satisfy every part that is there; in a part any entry will do, but every condition must hold. everything excludes the other parts. There is no way to say nothing: a scope without a part is refused */
+        SilenceScope: {
+            /**
+             * @description All alerts
+             * @enum {boolean}
+             */
+            everything?: true;
+            /** @description These alerts: the rule's uid and the instance, both as listAlertInstances has them */
+            alerts?: {
+                rule: string;
+                instance: string;
+            }[];
+            /** @description Every alert of these rules, NoData and Error too */
+            rules?: string[];
+            /** @description The rules in these folders and the folders below; root is every rule */
+            folders?: string[];
+            /** @description The rules that are linked to a panel of these boards */
+            boards?: string[];
+            /** @description Conditions on labels, those by which alerts are routed (the alert's own, and severity, alertname, pulsus_state). An alert without the label satisfies none, not even isNot */
+            conditions?: {
+                label: string;
+                /** @enum {string} */
+                op: "is" | "isNot" | "startsWith";
+                /** @description One of them will do; case counts */
+                values: string[];
+            }[];
+        };
+        /** @description When a silence holds, in one of three forms: minutes from now; until a time, from another or from now; or repeat. What is stored of minutes is the from and until that they stand for */
+        SilenceSchedule: {
+            /** Format: int64 */
+            minutes?: number;
+            from?: components["schemas"]["EpochMs"];
+            until?: components["schemas"]["EpochMs"];
+            repeat?: components["schemas"]["SilenceRepeat"];
+        };
+        /** @description At local times of a zone, on days that come back. The whole day is 00:00 to 24:00 */
+        SilenceRepeat: {
+            /** @description A name of the time zone database, such as Europe/London */
+            zone: string;
+            /** @enum {string} */
+            unit: "day" | "week" | "month";
+            /** @description Every how many of them, counted from firstDay */
+            every: number;
+            /** @description With week, and only then */
+            weekdays?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+            /** @description With month, or nth: a day that a month lacks is its last */
+            monthDay?: number | "last";
+            /** @description With month, or monthDay: the first to fourth, or the last, such weekday */
+            nth?: {
+                week: number | "last";
+                /** @enum {string} */
+                weekday: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+            };
+            start: string;
+            end: string;
+            /**
+             * @description How many days after the start it ends. With 0 an end before the start is on the next day
+             * @default 0
+             */
+            endDay: number;
+            /** Format: date */
+            firstDay: string;
+            /**
+             * Format: date
+             * @description The last day on which it starts; at most 366 days ahead
+             */
+            lastDay: string;
+        };
+        /** @description A silence as it is sent. To save one, schedule and reason are required too */
+        SilenceInput: {
+            /** @description Your own choice; absent: the server's. Not labels or preview */
+            uid?: string;
+            scope: components["schemas"]["SilenceScope"];
+            schedule?: components["schemas"]["SilenceSchedule"];
+            /** @description Why; everybody who may read alerts sees it. It is in no message */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description The number of rules that you know it covers or may cover (a preview's confirmRules): refused with silence.confirm when there are more by now. Needed for a broad silence
+             */
+            confirmRules?: number;
+        };
+        /** @description From start until before end, ms */
+        SilenceWindow: {
+            /** Format: int64 */
+            start: number;
+            /** Format: int64 */
+            end: number;
+        };
+        /** @description A thing that the scope names, for people */
+        SilenceRef: {
+            /** @enum {string} */
+            kind: "alert" | "rule" | "folder" | "board";
+            /** @description Of an alert: its rule's */
+            uid: string;
+            /** @description Of an alert */
+            instance?: string;
+            /** @description Of an alert: its rule's */
+            title?: string;
+            /** @description Of an alert that is still known */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * @description It was deleted, is no longer in Shared, or is not the caller's to read. What is deleted or not in Shared covers nothing
+             * @enum {boolean}
+             */
+            missing?: true;
+        };
+        Silence: {
+            uid: string;
+            etag: string;
+            /**
+             * @description unreadable: written by another release, it mutes nothing here and can only be ended; scope and schedule are then absent
+             * @enum {string}
+             */
+            state: "active" | "planned" | "ended" | "unreadable";
+            reason: string;
+            scope?: components["schemas"]["SilenceScope"];
+            schedule?: components["schemas"]["SilenceSchedule"];
+            /** @description The window in progress, else the next one; absent when it is over */
+            window?: components["schemas"]["SilenceWindow"];
+            /**
+             * Format: int64
+             * @description The end of its last window, or when all of it was ended; ms
+             */
+            last: number;
+            /** @description How many alerts it covers now (firing, nodata or error), of the rules that the caller may read; 0 unless it is active */
+            muting: number;
+            refs: components["schemas"]["SilenceRef"][];
+            /** Format: int64 */
+            createdAt: number;
+            createdBy: components["schemas"]["Author"];
+            /** Format: int64 */
+            updatedAt: number;
+            updatedBy: components["schemas"]["Author"];
+            /**
+             * Format: int64
+             * @description When somebody ended all of it; absent when its time ran out
+             */
+            endedAt?: number;
+            endedBy?: components["schemas"]["Author"];
+        };
+        SilenceList: {
+            items: components["schemas"]["Silence"][];
+            nextCursor?: string;
+        };
+        SilenceSaved: {
+            silence: components["schemas"]["Silence"];
+            /** @description False: it was so already, and nothing was written */
+            changed: boolean;
+            /**
+             * Format: int64
+             * @description Messages about the covered alerts that were decided before and still arrive; 0 unless it is active. null: not known, since so many wait that they could not be counted in time; the silence is saved
+             */
+            onTheirWay: number | null;
+            unsure: components["schemas"]["SilenceUnsure"];
+        };
+        SilenceEnd: {
+            /** @enum {string} */
+            which: "window" | "all";
+        };
+        SilenceExtend: {
+            /** Format: int64 */
+            minutes: number;
+        };
+        SilenceChanged: {
+            uid: string;
+            etag: string;
+            /** @enum {string} */
+            state: "active" | "planned" | "ended" | "unreadable";
+            /** @description The window in progress, else the next one; absent when it is over */
+            window?: components["schemas"]["SilenceWindow"];
+            /**
+             * Format: int64
+             * @description The end of its last window, or when all of it was ended; ms
+             */
+            last: number;
+            /** @description False: it was over already, and nothing was written */
+            changed: boolean;
+        };
+        SilenceConflict: {
+            error: components["schemas"]["ErrorBody"];
+            /** @description The present silence, when hint.reason is stale */
+            current?: components["schemas"]["Silence"];
+        };
+        /** @description Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules. In confirmRules, and for broad, those count for which every condition on a label that they do not set is an isNot: it names what is not covered, so it may cover anything else. is and startsWith name what they cover, and ask for nothing more */
+        SilenceUnsure: {
+            count: number;
+            /** @description The first of them, by uid */
+            rules: components["schemas"]["SilenceRef"][];
+        };
+        SilencePreview: {
+            /** @description Exact counts of now, of the rules that the caller may read (for others see the warning otherRules). alerts is firing, nodata and error together: those of which people are told. rules are those that it covers whether they fire or not, as far as their place, their own labels and their alerts of now tell. Alerts of rules that never notify are not counted */
+            covers: {
+                alerts: number;
+                rules: number;
+                firing: number;
+                pending: number;
+                nodata: number;
+                error: number;
+            };
+            unsure: components["schemas"]["SilenceUnsure"];
+            /** @description The covered alerts, those that fire first, then error, nodata and pending */
+            items: components["schemas"]["AlertInstance"][];
+            /** @description The window in progress and the next ones */
+            windows: components["schemas"]["SilenceWindow"][];
+            /**
+             * Format: int64
+             * @description Messages about the covered alerts that are decided and still arrive; 0 when it begins later. null: not known, since they could not be counted in time
+             */
+            onTheirWay: number | null;
+            /**
+             * Format: int64
+             * @description Alerts that it does not cover but that an inhibition rule holds back because of one that it covers. They stay held back
+             */
+            heldBack: number;
+            /** @description nothingNow: it covers no alert now. ruleLevelNotCovered: a rule's own NoData or Error alert lacks a label that a condition asks for, so it is still sent. unsureRules: of some rules it cannot be said now whether it covers them (unsure). otherRules: it may also cover alerts of rules that the caller may not read; nothing else is said of them. broad: the save needs confirmRules. overlaps: another silence covers some of the alerts now */
+            warnings: ("nothingNow" | "ruleLevelNotCovered" | "unsureRules" | "otherRules" | "broad" | "overlaps")[];
+            /** @description What to send as confirmRules with the save: covers.rules, and those of unsure for which only isNot conditions are open. A broad silence needs it */
+            confirmRules: number;
+        };
+        SilenceLabels: {
+            items: {
+                value: string;
+                alerts: number;
+            }[];
+            truncated: boolean;
+        };
         RoutingSimulateRequest: {
             labels: {
                 [key: string]: string;
@@ -5892,6 +6733,13 @@ export interface components {
             }[];
         };
         RoutingSimulation: {
+            /** @description The silences that hold such an alert back now, the one that ends last first; until is when its present window ends, ms */
+            silencedBy: {
+                uid: string;
+                reason: string;
+                /** Format: int64 */
+                until: number;
+            }[];
             /**
              * Format: int64
              * @description The version routed; for a draft, the head
@@ -14240,6 +15088,585 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listSilences: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated: active (it holds messages back now), planned (it does later, also between two times of a repeating one), ended, unreadable (this release cannot read it, so it mutes nothing). Default active,planned,unreadable */
+                state?: string;
+                /** @description A rule uid */
+                rule?: string;
+                limit?: number;
+                /** @description The nextCursor of the page before, with the same state and rule */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of silences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SilenceList"];
+                };
+            };
+            /** @description A bad parameter (silence.query.state.invalid, .rule.invalid, .limit.invalid or .cursor.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createSilence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SilenceInput"];
+            };
+        };
+        responses: {
+            /** @description The silence, with Location and ETag */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SilenceSaved"];
+                };
+            };
+            /** @description Not a silence: an unknown, repeated or null member, or a value of the wrong form (silence.schema.invalid at its pointer) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason silence.confirm (broad, and confirmRules is absent or lower than the rules it covers now; hint.confirmRules is the number to confirm, hint.unsure how many of those rules cannot be judged now, hint.alerts the alerts) or silence.uid.taken; nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Body over 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description It can't be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked, or with a mask such as [redacted] as its label or value, as a silence is shown when the policy hides one: it is never taken for the real value), silence.unknown (a rule, folder, board or alert that doesn't exist, isn't in Shared or isn't the caller's to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window, silence.reason, silence.limit (500 silences that are not over, or 400 windows) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    previewSilence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SilenceInput"];
+            };
+        };
+        responses: {
+            /** @description The preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SilencePreview"];
+                };
+            };
+            /** @description Not a silence: an unknown, repeated or null member, or a value of the wrong form (silence.schema.invalid at its pointer) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Body over 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description It can't be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked, or with a mask such as [redacted] as its label or value, as a silence is shown when the policy hides one: it is never taken for the real value), silence.unknown (a rule, folder, board or alert that doesn't exist, isn't in Shared or isn't the caller's to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listSilenceLabels: {
+        parameters: {
+            query?: {
+                /** @description A label name: list its values */
+                name?: string;
+                /** @description Only those with this text in them, in any case */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The names or values */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SilenceLabels"];
+                };
+            };
+            /** @description A bad parameter (silence.query.name.invalid or .q.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The label has masked values (silence.label.masked at /name) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getSilence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The silence, with its ETag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Silence"];
+                };
+            };
+            /** @description Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such silence */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateSilence: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The ETag of the silence that was read */
+                "If-Match": string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SilenceInput"];
+            };
+        };
+        responses: {
+            /** @description The silence, with its ETag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SilenceSaved"];
+                };
+            };
+            /** @description Not a silence: an unknown, repeated or null member, or a value of the wrong form (silence.schema.invalid at its pointer), another uid than the path's, or a malformed If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such silence */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason stale (with current), silence.ended (it is over: make a new one), silence.unreadable (it can only be ended) or silence.confirm (as createSilence); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SilenceConflict"];
+                };
+            };
+            /** @description Body over 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description It can't be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked, or with a mask such as [redacted] as its label or value, as a silence is shown when the policy hides one: it is never taken for the real value), silence.unknown (a rule, folder, board or alert that doesn't exist, isn't in Shared or isn't the caller's to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window, silence.reason, silence.limit (400 windows) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is missing */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    endSilence: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Only when the silence is still this version */
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SilenceEnd"];
+            };
+        };
+        responses: {
+            /** @description What became of it, with its ETag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SilenceChanged"];
+                };
+            };
+            /** @description which is absent or unknown (silence.schema.invalid at /which), or a malformed If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such silence */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason stale, or silence.ended (which: window, of a silence that is over) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No window is in progress (silence.no_window; which: window) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again) or query_timeout */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    extendSilence: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Only when the silence is still this version */
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SilenceExtend"];
+            };
+        };
+        responses: {
+            /** @description What became of it, with its ETag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SilenceChanged"];
+                };
+            };
+            /** @description minutes is absent or no number from 1 on (silence.schema.invalid at /minutes), or a malformed If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such silence */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason stale, silence.ended, silence.repeats (change its last day instead) or silence.unreadable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description It would last over 30 days without a break, from its start (silence.too_long) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again) or query_timeout */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -3664,16 +3664,16 @@ func (e RetentionPolicyDomain) Valid() bool {
 
 // Defines values for RetentionPolicyUnit.
 const (
-	Day   RetentionPolicyUnit = "day"
-	Month RetentionPolicyUnit = "month"
+	RetentionPolicyUnitDay   RetentionPolicyUnit = "day"
+	RetentionPolicyUnitMonth RetentionPolicyUnit = "month"
 )
 
 // Valid indicates whether the value is a known member of the RetentionPolicyUnit enum.
 func (e RetentionPolicyUnit) Valid() bool {
 	switch e {
-	case Day:
+	case RetentionPolicyUnitDay:
 		return true
-	case Month:
+	case RetentionPolicyUnitMonth:
 		return true
 	default:
 		return false
@@ -4031,6 +4031,294 @@ const (
 func (e SignInOptionsMethods) Valid() bool {
 	switch e {
 	case Password:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceState.
+const (
+	SilenceStateActive     SilenceState = "active"
+	SilenceStateEnded      SilenceState = "ended"
+	SilenceStatePlanned    SilenceState = "planned"
+	SilenceStateUnreadable SilenceState = "unreadable"
+)
+
+// Valid indicates whether the value is a known member of the SilenceState enum.
+func (e SilenceState) Valid() bool {
+	switch e {
+	case SilenceStateActive:
+		return true
+	case SilenceStateEnded:
+		return true
+	case SilenceStatePlanned:
+		return true
+	case SilenceStateUnreadable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceChangedState.
+const (
+	SilenceChangedStateActive     SilenceChangedState = "active"
+	SilenceChangedStateEnded      SilenceChangedState = "ended"
+	SilenceChangedStatePlanned    SilenceChangedState = "planned"
+	SilenceChangedStateUnreadable SilenceChangedState = "unreadable"
+)
+
+// Valid indicates whether the value is a known member of the SilenceChangedState enum.
+func (e SilenceChangedState) Valid() bool {
+	switch e {
+	case SilenceChangedStateActive:
+		return true
+	case SilenceChangedStateEnded:
+		return true
+	case SilenceChangedStatePlanned:
+		return true
+	case SilenceChangedStateUnreadable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceEndWhich.
+const (
+	SilenceEndWhichAll    SilenceEndWhich = "all"
+	SilenceEndWhichWindow SilenceEndWhich = "window"
+)
+
+// Valid indicates whether the value is a known member of the SilenceEndWhich enum.
+func (e SilenceEndWhich) Valid() bool {
+	switch e {
+	case SilenceEndWhichAll:
+		return true
+	case SilenceEndWhichWindow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilencePreviewWarnings.
+const (
+	Broad               SilencePreviewWarnings = "broad"
+	NothingNow          SilencePreviewWarnings = "nothingNow"
+	OtherRules          SilencePreviewWarnings = "otherRules"
+	Overlaps            SilencePreviewWarnings = "overlaps"
+	RuleLevelNotCovered SilencePreviewWarnings = "ruleLevelNotCovered"
+	UnsureRules         SilencePreviewWarnings = "unsureRules"
+)
+
+// Valid indicates whether the value is a known member of the SilencePreviewWarnings enum.
+func (e SilencePreviewWarnings) Valid() bool {
+	switch e {
+	case Broad:
+		return true
+	case NothingNow:
+		return true
+	case OtherRules:
+		return true
+	case Overlaps:
+		return true
+	case RuleLevelNotCovered:
+		return true
+	case UnsureRules:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRefKind.
+const (
+	SilenceRefKindAlert  SilenceRefKind = "alert"
+	SilenceRefKindBoard  SilenceRefKind = "board"
+	SilenceRefKindFolder SilenceRefKind = "folder"
+	SilenceRefKindRule   SilenceRefKind = "rule"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRefKind enum.
+func (e SilenceRefKind) Valid() bool {
+	switch e {
+	case SilenceRefKindAlert:
+		return true
+	case SilenceRefKindBoard:
+		return true
+	case SilenceRefKindFolder:
+		return true
+	case SilenceRefKindRule:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRefMissing.
+const (
+	SilenceRefMissingTrue SilenceRefMissing = true
+)
+
+// Valid indicates whether the value is a known member of the SilenceRefMissing enum.
+func (e SilenceRefMissing) Valid() bool {
+	switch e {
+	case SilenceRefMissingTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRepeatMonthDay1.
+const (
+	SilenceRepeatMonthDay1Last SilenceRepeatMonthDay1 = "last"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRepeatMonthDay1 enum.
+func (e SilenceRepeatMonthDay1) Valid() bool {
+	switch e {
+	case SilenceRepeatMonthDay1Last:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRepeatNthWeek1.
+const (
+	SilenceRepeatNthWeek1Last SilenceRepeatNthWeek1 = "last"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRepeatNthWeek1 enum.
+func (e SilenceRepeatNthWeek1) Valid() bool {
+	switch e {
+	case SilenceRepeatNthWeek1Last:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRepeatNthWeekday.
+const (
+	SilenceRepeatNthWeekdayFri SilenceRepeatNthWeekday = "fri"
+	SilenceRepeatNthWeekdayMon SilenceRepeatNthWeekday = "mon"
+	SilenceRepeatNthWeekdaySat SilenceRepeatNthWeekday = "sat"
+	SilenceRepeatNthWeekdaySun SilenceRepeatNthWeekday = "sun"
+	SilenceRepeatNthWeekdayThu SilenceRepeatNthWeekday = "thu"
+	SilenceRepeatNthWeekdayTue SilenceRepeatNthWeekday = "tue"
+	SilenceRepeatNthWeekdayWed SilenceRepeatNthWeekday = "wed"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRepeatNthWeekday enum.
+func (e SilenceRepeatNthWeekday) Valid() bool {
+	switch e {
+	case SilenceRepeatNthWeekdayFri:
+		return true
+	case SilenceRepeatNthWeekdayMon:
+		return true
+	case SilenceRepeatNthWeekdaySat:
+		return true
+	case SilenceRepeatNthWeekdaySun:
+		return true
+	case SilenceRepeatNthWeekdayThu:
+		return true
+	case SilenceRepeatNthWeekdayTue:
+		return true
+	case SilenceRepeatNthWeekdayWed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRepeatUnit.
+const (
+	SilenceRepeatUnitDay   SilenceRepeatUnit = "day"
+	SilenceRepeatUnitMonth SilenceRepeatUnit = "month"
+	SilenceRepeatUnitWeek  SilenceRepeatUnit = "week"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRepeatUnit enum.
+func (e SilenceRepeatUnit) Valid() bool {
+	switch e {
+	case SilenceRepeatUnitDay:
+		return true
+	case SilenceRepeatUnitMonth:
+		return true
+	case SilenceRepeatUnitWeek:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRepeatWeekdays.
+const (
+	SilenceRepeatWeekdaysFri SilenceRepeatWeekdays = "fri"
+	SilenceRepeatWeekdaysMon SilenceRepeatWeekdays = "mon"
+	SilenceRepeatWeekdaysSat SilenceRepeatWeekdays = "sat"
+	SilenceRepeatWeekdaysSun SilenceRepeatWeekdays = "sun"
+	SilenceRepeatWeekdaysThu SilenceRepeatWeekdays = "thu"
+	SilenceRepeatWeekdaysTue SilenceRepeatWeekdays = "tue"
+	SilenceRepeatWeekdaysWed SilenceRepeatWeekdays = "wed"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRepeatWeekdays enum.
+func (e SilenceRepeatWeekdays) Valid() bool {
+	switch e {
+	case SilenceRepeatWeekdaysFri:
+		return true
+	case SilenceRepeatWeekdaysMon:
+		return true
+	case SilenceRepeatWeekdaysSat:
+		return true
+	case SilenceRepeatWeekdaysSun:
+		return true
+	case SilenceRepeatWeekdaysThu:
+		return true
+	case SilenceRepeatWeekdaysTue:
+		return true
+	case SilenceRepeatWeekdaysWed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceScopeConditionsOp.
+const (
+	Is         SilenceScopeConditionsOp = "is"
+	IsNot      SilenceScopeConditionsOp = "isNot"
+	StartsWith SilenceScopeConditionsOp = "startsWith"
+)
+
+// Valid indicates whether the value is a known member of the SilenceScopeConditionsOp enum.
+func (e SilenceScopeConditionsOp) Valid() bool {
+	switch e {
+	case Is:
+		return true
+	case IsNot:
+		return true
+	case StartsWith:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceScopeEverything.
+const (
+	SilenceScopeEverythingTrue SilenceScopeEverything = true
+)
+
+// Valid indicates whether the value is a known member of the SilenceScopeEverything enum.
+func (e SilenceScopeEverything) Valid() bool {
+	switch e {
+	case SilenceScopeEverythingTrue:
 		return true
 	default:
 		return false
@@ -4505,6 +4793,129 @@ func (e TooltipOptionsSort) Valid() bool {
 	case TooltipOptionsSortDesc:
 		return true
 	case TooltipOptionsSortNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceCompareRequestOf.
+const (
+	Requests TraceCompareRequestOf = "requests"
+	Steps    TraceCompareRequestOf = "steps"
+)
+
+// Valid indicates whether the value is a known member of the TraceCompareRequestOf enum.
+func (e TraceCompareRequestOf) Valid() bool {
+	switch e {
+	case Requests:
+		return true
+	case Steps:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceIntrinsicAttributeIntrinsic.
+const (
+	TraceIntrinsicAttributeIntrinsicKind   TraceIntrinsicAttributeIntrinsic = "kind"
+	TraceIntrinsicAttributeIntrinsicName   TraceIntrinsicAttributeIntrinsic = "name"
+	TraceIntrinsicAttributeIntrinsicStatus TraceIntrinsicAttributeIntrinsic = "status"
+)
+
+// Valid indicates whether the value is a known member of the TraceIntrinsicAttributeIntrinsic enum.
+func (e TraceIntrinsicAttributeIntrinsic) Valid() bool {
+	switch e {
+	case TraceIntrinsicAttributeIntrinsicKind:
+		return true
+	case TraceIntrinsicAttributeIntrinsicName:
+		return true
+	case TraceIntrinsicAttributeIntrinsicStatus:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceScope.
+const (
+	Event    TraceScope = "event"
+	Resource TraceScope = "resource"
+	Scope    TraceScope = "scope"
+	Span     TraceScope = "span"
+)
+
+// Valid indicates whether the value is a known member of the TraceScope enum.
+func (e TraceScope) Valid() bool {
+	switch e {
+	case Event:
+		return true
+	case Resource:
+		return true
+	case Scope:
+		return true
+	case Span:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceValueType.
+const (
+	TraceValueTypeBool     TraceValueType = "bool"
+	TraceValueTypeDuration TraceValueType = "duration"
+	TraceValueTypeFloat    TraceValueType = "float"
+	TraceValueTypeInt      TraceValueType = "int"
+	TraceValueTypeKeyword  TraceValueType = "keyword"
+	TraceValueTypeString   TraceValueType = "string"
+)
+
+// Valid indicates whether the value is a known member of the TraceValueType enum.
+func (e TraceValueType) Valid() bool {
+	switch e {
+	case TraceValueTypeBool:
+		return true
+	case TraceValueTypeDuration:
+		return true
+	case TraceValueTypeFloat:
+		return true
+	case TraceValueTypeInt:
+		return true
+	case TraceValueTypeKeyword:
+		return true
+	case TraceValueTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceqlSeriesResponseKind.
+const (
+	TraceqlSeriesResponseKindSeries TraceqlSeriesResponseKind = "series"
+)
+
+// Valid indicates whether the value is a known member of the TraceqlSeriesResponseKind enum.
+func (e TraceqlSeriesResponseKind) Valid() bool {
+	switch e {
+	case TraceqlSeriesResponseKindSeries:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceqlTracesResponseKind.
+const (
+	TraceqlTracesResponseKindTraces TraceqlTracesResponseKind = "traces"
+)
+
+// Valid indicates whether the value is a known member of the TraceqlTracesResponseKind enum.
+func (e TraceqlTracesResponseKind) Valid() bool {
+	switch e {
+	case TraceqlTracesResponseKindTraces:
 		return true
 	default:
 		return false
@@ -10716,6 +11127,13 @@ type RoutingSimulation struct {
 			RepeatIntervalMs int64 `json:"repeatIntervalMs"`
 		} `json:"timings"`
 	} `json:"matches"`
+
+	// SilencedBy The silences that hold such an alert back now, the one that ends last first; until is when its present window ends, ms
+	SilencedBy []struct {
+		Reason string `json:"reason"`
+		Uid    string `json:"uid"`
+		Until  int64  `json:"until"`
+	} `json:"silencedBy"`
 	Trace []struct {
 		// At A route's place in the tree: the child indexes from the root ([] is the root)
 		At        PolicyRouteAt `json:"at"`
@@ -11017,6 +11435,321 @@ type SignOut struct {
 // SignedIn defines model for SignedIn.
 type SignedIn struct {
 	UserId openapi_types.UUID `json:"user_id"`
+}
+
+// Silence defines model for Silence.
+type Silence struct {
+	CreatedAt int64 `json:"createdAt"`
+
+	// CreatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	CreatedBy Author `json:"createdBy"`
+
+	// EndedAt When somebody ended all of it; absent when its time ran out
+	EndedAt *int64 `json:"endedAt,omitempty"`
+
+	// EndedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	EndedBy *Author `json:"endedBy,omitempty"`
+	Etag    string  `json:"etag"`
+
+	// Last The end of its last window, or when all of it was ended; ms
+	Last int64 `json:"last"`
+
+	// Muting How many alerts it covers now (firing, nodata or error), of the rules that the caller may read; 0 unless it is active
+	Muting int          `json:"muting"`
+	Reason string       `json:"reason"`
+	Refs   []SilenceRef `json:"refs"`
+
+	// Schedule When a silence holds, in one of three forms: minutes from now; until a time, from another or from now; or repeat. What is stored of minutes is the from and until that they stand for
+	Schedule *SilenceSchedule `json:"schedule,omitempty"`
+
+	// Scope What a silence covers. An alert must satisfy every part that is there; in a part any entry will do, but every condition must hold. everything excludes the other parts. There is no way to say nothing: a scope without a part is refused
+	Scope *SilenceScope `json:"scope,omitempty"`
+
+	// State unreadable: written by another release, it mutes nothing here and can only be ended; scope and schedule are then absent
+	State     SilenceState `json:"state"`
+	Uid       string       `json:"uid"`
+	UpdatedAt int64        `json:"updatedAt"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	UpdatedBy Author `json:"updatedBy"`
+
+	// Window The window in progress, else the next one; absent when it is over
+	Window *SilenceWindow `json:"window,omitempty"`
+}
+
+// SilenceState unreadable: written by another release, it mutes nothing here and can only be ended; scope and schedule are then absent
+type SilenceState string
+
+// SilenceChanged defines model for SilenceChanged.
+type SilenceChanged struct {
+	// Changed False: it was over already, and nothing was written
+	Changed bool   `json:"changed"`
+	Etag    string `json:"etag"`
+
+	// Last The end of its last window, or when all of it was ended; ms
+	Last  int64               `json:"last"`
+	State SilenceChangedState `json:"state"`
+	Uid   string              `json:"uid"`
+
+	// Window The window in progress, else the next one; absent when it is over
+	Window *SilenceWindow `json:"window,omitempty"`
+}
+
+// SilenceChangedState defines model for SilenceChanged.State.
+type SilenceChangedState string
+
+// SilenceConflict defines model for SilenceConflict.
+type SilenceConflict struct {
+	// Current The present silence, when hint.reason is stale
+	Current *Silence  `json:"current,omitempty"`
+	Error   ErrorBody `json:"error"`
+}
+
+// SilenceEnd defines model for SilenceEnd.
+type SilenceEnd struct {
+	Which SilenceEndWhich `json:"which"`
+}
+
+// SilenceEndWhich defines model for SilenceEnd.Which.
+type SilenceEndWhich string
+
+// SilenceExtend defines model for SilenceExtend.
+type SilenceExtend struct {
+	Minutes int64 `json:"minutes"`
+}
+
+// SilenceInput A silence as it is sent. To save one, schedule and reason are required too
+type SilenceInput struct {
+	// ConfirmRules The number of rules that you know it covers or may cover (a preview's confirmRules): refused with silence.confirm when there are more by now. Needed for a broad silence
+	ConfirmRules *int64 `json:"confirmRules,omitempty"`
+
+	// Reason Why; everybody who may read alerts sees it. It is in no message
+	Reason *string `json:"reason,omitempty"`
+
+	// Schedule When a silence holds, in one of three forms: minutes from now; until a time, from another or from now; or repeat. What is stored of minutes is the from and until that they stand for
+	Schedule *SilenceSchedule `json:"schedule,omitempty"`
+
+	// Scope What a silence covers. An alert must satisfy every part that is there; in a part any entry will do, but every condition must hold. everything excludes the other parts. There is no way to say nothing: a scope without a part is refused
+	Scope SilenceScope `json:"scope"`
+
+	// Uid Your own choice; absent: the server's. Not labels or preview
+	Uid *string `json:"uid,omitempty"`
+}
+
+// SilenceLabels defines model for SilenceLabels.
+type SilenceLabels struct {
+	Items []struct {
+		Alerts int    `json:"alerts"`
+		Value  string `json:"value"`
+	} `json:"items"`
+	Truncated bool `json:"truncated"`
+}
+
+// SilenceList defines model for SilenceList.
+type SilenceList struct {
+	Items      []Silence `json:"items"`
+	NextCursor *string   `json:"nextCursor,omitempty"`
+}
+
+// SilencePreview defines model for SilencePreview.
+type SilencePreview struct {
+	// ConfirmRules What to send as confirmRules with the save: covers.rules, and those of unsure for which only isNot conditions are open. A broad silence needs it
+	ConfirmRules int `json:"confirmRules"`
+
+	// Covers Exact counts of now, of the rules that the caller may read (for others see the warning otherRules). alerts is firing, nodata and error together: those of which people are told. rules are those that it covers whether they fire or not, as far as their place, their own labels and their alerts of now tell. Alerts of rules that never notify are not counted
+	Covers struct {
+		Alerts  int `json:"alerts"`
+		Error   int `json:"error"`
+		Firing  int `json:"firing"`
+		Nodata  int `json:"nodata"`
+		Pending int `json:"pending"`
+		Rules   int `json:"rules"`
+	} `json:"covers"`
+
+	// HeldBack Alerts that it does not cover but that an inhibition rule holds back because of one that it covers. They stay held back
+	HeldBack int64 `json:"heldBack"`
+
+	// Items The covered alerts, those that fire first, then error, nodata and pending
+	Items []AlertInstance `json:"items"`
+
+	// OnTheirWay Messages about the covered alerts that are decided and still arrive; 0 when it begins later. null: not known, since they could not be counted in time
+	OnTheirWay *int64 `json:"onTheirWay"`
+
+	// Unsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules. In confirmRules, and for broad, those count for which every condition on a label that they do not set is an isNot: it names what is not covered, so it may cover anything else. is and startsWith name what they cover, and ask for nothing more
+	Unsure SilenceUnsure `json:"unsure"`
+
+	// Warnings nothingNow: it covers no alert now. ruleLevelNotCovered: a rule's own NoData or Error alert lacks a label that a condition asks for, so it is still sent. unsureRules: of some rules it cannot be said now whether it covers them (unsure). otherRules: it may also cover alerts of rules that the caller may not read; nothing else is said of them. broad: the save needs confirmRules. overlaps: another silence covers some of the alerts now
+	Warnings []SilencePreviewWarnings `json:"warnings"`
+
+	// Windows The window in progress and the next ones
+	Windows []SilenceWindow `json:"windows"`
+}
+
+// SilencePreviewWarnings defines model for SilencePreview.Warnings.
+type SilencePreviewWarnings string
+
+// SilenceRef A thing that the scope names, for people
+type SilenceRef struct {
+	// Instance Of an alert
+	Instance *string        `json:"instance,omitempty"`
+	Kind     SilenceRefKind `json:"kind"`
+
+	// Labels Of an alert that is still known
+	Labels *map[string]string `json:"labels,omitempty"`
+
+	// Missing It was deleted, is no longer in Shared, or is not the caller's to read. What is deleted or not in Shared covers nothing
+	Missing *SilenceRefMissing `json:"missing,omitempty"`
+
+	// Title Of an alert: its rule's
+	Title *string `json:"title,omitempty"`
+
+	// Uid Of an alert: its rule's
+	Uid string `json:"uid"`
+}
+
+// SilenceRefKind defines model for SilenceRef.Kind.
+type SilenceRefKind string
+
+// SilenceRefMissing It was deleted, is no longer in Shared, or is not the caller's to read. What is deleted or not in Shared covers nothing
+type SilenceRefMissing bool
+
+// SilenceRepeat At local times of a zone, on days that come back. The whole day is 00:00 to 24:00
+type SilenceRepeat struct {
+	End string `json:"end"`
+
+	// EndDay How many days after the start it ends. With 0 an end before the start is on the next day
+	EndDay *int `json:"endDay,omitempty"`
+
+	// Every Every how many of them, counted from firstDay
+	Every    int                `json:"every"`
+	FirstDay openapi_types.Date `json:"firstDay"`
+
+	// LastDay The last day on which it starts; at most 366 days ahead
+	LastDay openapi_types.Date `json:"lastDay"`
+
+	// MonthDay With month, or nth: a day that a month lacks is its last
+	MonthDay *SilenceRepeat_MonthDay `json:"monthDay,omitempty"`
+
+	// Nth With month, or monthDay: the first to fourth, or the last, such weekday
+	Nth *struct {
+		Week    SilenceRepeat_Nth_Week  `json:"week"`
+		Weekday SilenceRepeatNthWeekday `json:"weekday"`
+	} `json:"nth,omitempty"`
+	Start string            `json:"start"`
+	Unit  SilenceRepeatUnit `json:"unit"`
+
+	// Weekdays With week, and only then
+	Weekdays *[]SilenceRepeatWeekdays `json:"weekdays,omitempty"`
+
+	// Zone A name of the time zone database, such as Europe/London
+	Zone string `json:"zone"`
+}
+
+// SilenceRepeatMonthDay0 defines model for SilenceRepeat.MonthDay.0.
+type SilenceRepeatMonthDay0 = int
+
+// SilenceRepeatMonthDay1 defines model for SilenceRepeat.MonthDay.1.
+type SilenceRepeatMonthDay1 string
+
+// SilenceRepeat_MonthDay With month, or nth: a day that a month lacks is its last
+type SilenceRepeat_MonthDay struct {
+	union json.RawMessage
+}
+
+// SilenceRepeatNthWeek0 defines model for SilenceRepeat.Nth.Week.0.
+type SilenceRepeatNthWeek0 = int
+
+// SilenceRepeatNthWeek1 defines model for SilenceRepeat.Nth.Week.1.
+type SilenceRepeatNthWeek1 string
+
+// SilenceRepeat_Nth_Week defines model for SilenceRepeat.Nth.Week.
+type SilenceRepeat_Nth_Week struct {
+	union json.RawMessage
+}
+
+// SilenceRepeatNthWeekday defines model for SilenceRepeat.Nth.Weekday.
+type SilenceRepeatNthWeekday string
+
+// SilenceRepeatUnit defines model for SilenceRepeat.Unit.
+type SilenceRepeatUnit string
+
+// SilenceRepeatWeekdays defines model for SilenceRepeat.Weekdays.
+type SilenceRepeatWeekdays string
+
+// SilenceSaved defines model for SilenceSaved.
+type SilenceSaved struct {
+	// Changed False: it was so already, and nothing was written
+	Changed bool `json:"changed"`
+
+	// OnTheirWay Messages about the covered alerts that were decided before and still arrive; 0 unless it is active. null: not known, since so many wait that they could not be counted in time; the silence is saved
+	OnTheirWay *int64  `json:"onTheirWay"`
+	Silence    Silence `json:"silence"`
+
+	// Unsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules. In confirmRules, and for broad, those count for which every condition on a label that they do not set is an isNot: it names what is not covered, so it may cover anything else. is and startsWith name what they cover, and ask for nothing more
+	Unsure SilenceUnsure `json:"unsure"`
+}
+
+// SilenceSchedule When a silence holds, in one of three forms: minutes from now; until a time, from another or from now; or repeat. What is stored of minutes is the from and until that they stand for
+type SilenceSchedule struct {
+	// From ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
+	From    *EpochMs `json:"from,omitempty"`
+	Minutes *int64   `json:"minutes,omitempty"`
+
+	// Repeat At local times of a zone, on days that come back. The whole day is 00:00 to 24:00
+	Repeat *SilenceRepeat `json:"repeat,omitempty"`
+
+	// Until ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
+	Until *EpochMs `json:"until,omitempty"`
+}
+
+// SilenceScope What a silence covers. An alert must satisfy every part that is there; in a part any entry will do, but every condition must hold. everything excludes the other parts. There is no way to say nothing: a scope without a part is refused
+type SilenceScope struct {
+	// Alerts These alerts: the rule's uid and the instance, both as listAlertInstances has them
+	Alerts *[]struct {
+		Instance string `json:"instance"`
+		Rule     string `json:"rule"`
+	} `json:"alerts,omitempty"`
+
+	// Boards The rules that are linked to a panel of these boards
+	Boards *[]string `json:"boards,omitempty"`
+
+	// Conditions Conditions on labels, those by which alerts are routed (the alert's own, and severity, alertname, pulsus_state). An alert without the label satisfies none, not even isNot
+	Conditions *[]struct {
+		Label string                   `json:"label"`
+		Op    SilenceScopeConditionsOp `json:"op"`
+
+		// Values One of them will do; case counts
+		Values []string `json:"values"`
+	} `json:"conditions,omitempty"`
+
+	// Everything All alerts
+	Everything *SilenceScopeEverything `json:"everything,omitempty"`
+
+	// Folders The rules in these folders and the folders below; root is every rule
+	Folders *[]string `json:"folders,omitempty"`
+
+	// Rules Every alert of these rules, NoData and Error too
+	Rules *[]string `json:"rules,omitempty"`
+}
+
+// SilenceScopeConditionsOp defines model for SilenceScope.Conditions.Op.
+type SilenceScopeConditionsOp string
+
+// SilenceScopeEverything All alerts
+type SilenceScopeEverything bool
+
+// SilenceUnsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules. In confirmRules, and for broad, those count for which every condition on a label that they do not set is an isNot: it names what is not covered, so it may cover anything else. is and startsWith name what they cover, and ask for nothing more
+type SilenceUnsure struct {
+	Count int `json:"count"`
+
+	// Rules The first of them, by uid
+	Rules []SilenceRef `json:"rules"`
+}
+
+// SilenceWindow From start until before end, ms
+type SilenceWindow struct {
+	End   int64 `json:"end"`
+	Start int64 `json:"start"`
 }
 
 // SlackIntegration defines model for SlackIntegration.
@@ -11380,6 +12113,578 @@ type TooltipOptionsMode string
 
 // TooltipOptionsSort defines model for TooltipOptions.Sort.
 type TooltipOptionsSort string
+
+// TraceAttr An attribute: its place in `keys`, its type (s text, i whole number, d number, b boolean, x anything else as JSON), and the place of its value in the texts.
+type TraceAttr = json.RawMessage
+
+// TraceAttribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+type TraceAttribute struct {
+	union json.RawMessage
+}
+
+// TraceCall defines model for TraceCall.
+type TraceCall struct {
+	Failed float32 `json:"failed"`
+	From   int     `json:"from"`
+	Rate   float32 `json:"rate"`
+	To     int     `json:"to"`
+}
+
+// TraceCallNode defines model for TraceCallNode.
+type TraceCallNode struct {
+	// Attribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Attribute *TraceAttribute `json:"attribute,omitempty"`
+	Count     int64           `json:"count"`
+
+	// Failed Share of its calls
+	Failed float32 `json:"failed"`
+
+	// Id What the calls name it by
+	Id    int    `json:"id"`
+	P95Ns *int64 `json:"p95_ns"`
+
+	// Rate Calls a second
+	Rate float32 `json:"rate"`
+
+	// Recorded false: it is only known from those that call it
+	Recorded bool `json:"recorded"`
+
+	// Tier Calls between it and an entry
+	Tier int `json:"tier"`
+
+	// Usual The same numbers of the same length of time a day before (T23-047).
+	Usual *TraceCallUsual `json:"usual,omitempty"`
+
+	// Value null: steps without the attribute
+	Value *TraceValueOrNone `json:"value"`
+}
+
+// TraceCallUsual The same numbers of the same length of time a day before (T23-047).
+type TraceCallUsual struct {
+	Count  int64   `json:"count"`
+	Failed float32 `json:"failed"`
+	P95Ns  *int64  `json:"p95_ns"`
+}
+
+// TraceCallsRequest defines model for TraceCallsRequest.
+type TraceCallsRequest struct {
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters *TraceFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Query   string        `json:"query"`
+
+	// Split Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Split TraceAttribute `json:"split"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Traces How many traces to count from
+	Traces int `json:"traces"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// TraceCallsResponse defines model for TraceCallsResponse.
+type TraceCallsResponse struct {
+	Calls        []TraceCall     `json:"calls"`
+	Completeness Completeness    `json:"completeness"`
+	Nodes        []TraceCallNode `json:"nodes"`
+
+	// Traces How many it was counted from
+	Traces int `json:"traces"`
+}
+
+// TraceCompareRequest defines model for TraceCompareRequest.
+type TraceCompareRequest struct {
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters   *TraceFilters         `json:"filters,omitempty"`
+	From      int64                 `json:"from"`
+	Of        TraceCompareRequestOf `json:"of"`
+	Query     string                `json:"query"`
+	Selection TraceSelection        `json:"selection"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// TraceCompareRequestOf defines model for TraceCompareRequest.Of.
+type TraceCompareRequestOf string
+
+// TraceCompareResponse defines model for TraceCompareResponse.
+type TraceCompareResponse struct {
+	Completeness Completeness      `json:"completeness"`
+	Others       int64             `json:"others"`
+	Rows         []TraceCompareRow `json:"rows"`
+
+	// Same How many values differ too little to be listed
+	Same     int                `json:"same"`
+	Sample   TraceCompareSample `json:"sample"`
+	Selected int64              `json:"selected"`
+}
+
+// TraceCompareRow defines model for TraceCompareRow.
+type TraceCompareRow struct {
+	// Attribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Attribute TraceAttribute `json:"attribute"`
+
+	// Has Which requests of the sample have it, a bit each from the lowest of the first byte on, in base64
+	Has    string  `json:"has"`
+	Others float32 `json:"others"`
+
+	// Selected Share of the selected requests that have it
+	Selected float32 `json:"selected"`
+
+	// Value A value of an attribute with its type, as TraceQL tells "1" from 1: a condition can be made from it as it is. `value` is its text; a duration as TraceQL writes it. The values of `kind` and `status` are keywords.
+	Value TraceValue `json:"value"`
+
+	// With Places of the rows that are always there together with this one
+	With []int `json:"with"`
+}
+
+// TraceCompareSample defines model for TraceCompareSample.
+type TraceCompareSample struct {
+	// AtMs The selected ones first
+	AtMs       []int64 `json:"at_ms"`
+	DurationNs []int64 `json:"duration_ns"`
+	Others     int     `json:"others"`
+	Selected   int     `json:"selected"`
+}
+
+// TraceDetailLine Attributes, events, links and messages of up to 2,000 steps. `attrs` are the own ones of the step: those of its instrumentation scope are not sent, so neither they nor those of events can split one trace.
+type TraceDetailLine struct {
+	// At Place of the first step
+	At      int            `json:"at"`
+	Attrs   [][]TraceAttr  `json:"attrs"`
+	Events  [][]TraceEvent `json:"events"`
+	Links   [][]TraceLink  `json:"links"`
+	Message []string       `json:"message"`
+	T       string         `json:"t"`
+}
+
+// TraceEndLine defines model for TraceEndLine.
+type TraceEndLine struct {
+	Completeness Completeness `json:"completeness"`
+	T            string       `json:"t"`
+}
+
+// TraceErrorLine The read failed after the 200 had gone out
+type TraceErrorLine struct {
+	Error ErrorBody `json:"error"`
+	T     string    `json:"t"`
+}
+
+// TraceEvent An event: ns after the trace began, its name, its attributes. The time is null when it says nothing: it was 0, or it is 2^53 ns or more away from the beginning. The event is sent all the same.
+type TraceEvent = json.RawMessage
+
+// TraceFilters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+type TraceFilters = LabelFilters
+
+// TraceGroup defines model for TraceGroup.
+type TraceGroup struct {
+	Count  int64              `json:"count"`
+	Failed int64              `json:"failed"`
+	Line   *[]float32         `json:"line,omitempty"`
+	P50Ns  *int64             `json:"p50_ns"`
+	P95Ns  *int64             `json:"p95_ns"`
+	Usual  *TraceGroupNumbers `json:"usual,omitempty"`
+
+	// Values One for each of `by`, in its order
+	Values []*TraceValueOrNone `json:"values"`
+}
+
+// TraceGroupNumbers defines model for TraceGroupNumbers.
+type TraceGroupNumbers struct {
+	Count  int64  `json:"count"`
+	Failed int64  `json:"failed"`
+	P50Ns  *int64 `json:"p50_ns"`
+	P95Ns  *int64 `json:"p95_ns"`
+}
+
+// TraceGroupsRequest defines model for TraceGroupsRequest.
+type TraceGroupsRequest struct {
+	By []TraceAttribute `json:"by"`
+
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters *TraceFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+
+	// Points Points of the small line of each row; 0, no line, when left out
+	Points *int   `json:"points,omitempty"`
+	Query  string `json:"query"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Usual Also the same length of time a day before; false when left out
+	Usual *bool `json:"usual,omitempty"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// TraceGroupsResponse defines model for TraceGroupsResponse.
+type TraceGroupsResponse struct {
+	Completeness Completeness `json:"completeness"`
+	Rows         []TraceGroup `json:"rows"`
+}
+
+// TraceHeadLine defines model for TraceHeadLine.
+type TraceHeadLine struct {
+	// Cut Why reading stopped early; null when the trace was read to its end
+	Cut   *string  `json:"cut"`
+	Keys  []string `json:"keys"`
+	Names []string `json:"names"`
+
+	// Spans Steps that are sent
+	Spans int `json:"spans"`
+
+	// StartNs When the earliest step began; every other time counts from here
+	StartNs string `json:"start_ns"`
+	T       string `json:"t"`
+
+	// Total Steps that were read; with `cut` the trace has at least so many
+	Total   int    `json:"total"`
+	TraceId string `json:"trace_id"`
+}
+
+// TraceHeld defines model for TraceHeld.
+type TraceHeld struct {
+	// About Worked out from a part of its steps
+	About      bool               `json:"about"`
+	DurationNs int64              `json:"duration_ns"`
+	Errors     int                `json:"errors"`
+	Most       *TraceHeldMost     `json:"most"`
+	Strip      []TraceHeldStretch `json:"strip"`
+	TraceId    string             `json:"trace_id"`
+}
+
+// TraceHeldBy defines model for TraceHeldBy.
+type TraceHeldBy struct {
+	// Ns The median over the traces of the slice
+	Ns int64 `json:"ns"`
+
+	// Value null: steps without the attribute
+	Value *TraceValueOrNone `json:"value"`
+}
+
+// TraceHeldMost defines model for TraceHeldMost.
+type TraceHeldMost struct {
+	Share float32 `json:"share"`
+
+	// Value null: steps without the attribute
+	Value *TraceValueOrNone `json:"value"`
+}
+
+// TraceHeldRangeRequest defines model for TraceHeldRangeRequest.
+type TraceHeldRangeRequest struct {
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters *TraceFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Query   string        `json:"query"`
+	Slices  int           `json:"slices"`
+
+	// Split Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Split TraceAttribute `json:"split"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// TraceHeldRangeResponse defines model for TraceHeldRangeResponse.
+type TraceHeldRangeResponse struct {
+	Completeness Completeness     `json:"completeness"`
+	Slices       []TraceHeldSlice `json:"slices"`
+}
+
+// TraceHeldRequest defines model for TraceHeldRequest.
+type TraceHeldRequest struct {
+	From int64 `json:"from"`
+
+	// Split Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Split TraceAttribute `json:"split"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int     `json:"timeout_ms,omitempty"`
+	To        int64    `json:"to"`
+	TraceIds  []string `json:"trace_ids"`
+}
+
+// TraceHeldResponse defines model for TraceHeldResponse.
+type TraceHeldResponse struct {
+	Completeness Completeness `json:"completeness"`
+
+	// Traces In the order asked; one that is no longer kept is left out
+	Traces []TraceHeld `json:"traces"`
+}
+
+// TraceHeldSlice defines model for TraceHeldSlice.
+type TraceHeldSlice struct {
+	// At When it begins, ms since the epoch
+	At   int64         `json:"at"`
+	Held []TraceHeldBy `json:"held"`
+
+	// Traces How many it was worked out from
+	Traces int `json:"traces"`
+}
+
+// TraceHeldStretch A stretch of a trace: who held it (null: a step without the attribute), from and to in ns after the trace began.
+type TraceHeldStretch = json.RawMessage
+
+// TraceIntrinsicAttribute defines model for TraceIntrinsicAttribute.
+type TraceIntrinsicAttribute struct {
+	Intrinsic TraceIntrinsicAttributeIntrinsic `json:"intrinsic"`
+}
+
+// TraceIntrinsicAttributeIntrinsic defines model for TraceIntrinsicAttribute.Intrinsic.
+type TraceIntrinsicAttributeIntrinsic string
+
+// TraceKeyAttribute defines model for TraceKeyAttribute.
+type TraceKeyAttribute struct {
+	Key   string     `json:"key"`
+	Scope TraceScope `json:"scope"`
+}
+
+// TraceLine defines model for TraceLine.
+type TraceLine struct {
+	union json.RawMessage
+}
+
+// TraceLink A link: the trace and the step it names.
+type TraceLink = json.RawMessage
+
+// TracePathLine Who held the request, one stretch after the other; only when steps were left out, and then worked out from all that were read.
+type TracePathLine struct {
+	From []int64 `json:"from"`
+	Span []int   `json:"span"`
+	T    string  `json:"t"`
+	To   []int64 `json:"to"`
+}
+
+// TraceResourceLine defines model for TraceResourceLine.
+type TraceResourceLine struct {
+	// At Place of the first one
+	At    int           `json:"at"`
+	Attrs [][]TraceAttr `json:"attrs"`
+	T     string        `json:"t"`
+}
+
+// TraceScope defines model for TraceScope.
+type TraceScope string
+
+// TraceSelection defines model for TraceSelection.
+type TraceSelection struct {
+	From int64 `json:"from"`
+
+	// MaxNs At most this
+	MaxNs int64 `json:"max_ns"`
+
+	// MinNs Longer than this
+	MinNs int64 `json:"min_ns"`
+	To    int64 `json:"to"`
+}
+
+// TraceSplit defines model for TraceSplit.
+type TraceSplit struct {
+	// Attribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Attribute TraceAttribute `json:"attribute"`
+
+	// Coverage Share of the steps that have it
+	Coverage float32 `json:"coverage"`
+
+	// Score Share of the remote calls where it changes, less the share of the inner ones
+	Score  float32 `json:"score"`
+	Values int     `json:"values"`
+}
+
+// TraceSplitsRequest defines model for TraceSplitsRequest.
+type TraceSplitsRequest struct {
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters *TraceFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Query   string        `json:"query"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// TraceSplitsResponse defines model for TraceSplitsResponse.
+type TraceSplitsResponse struct {
+	Completeness Completeness `json:"completeness"`
+
+	// Items The best first
+	Items []TraceSplit `json:"items"`
+
+	// Traces How many traces were looked at
+	Traces int `json:"traces"`
+}
+
+// TraceSummary defines model for TraceSummary.
+type TraceSummary struct {
+	DurationNs int64 `json:"duration_ns"`
+
+	// Failed Whether a step that was found failed; null when the search does not say
+	Failed *bool `json:"failed"`
+
+	// Matched How many of its steps the query found
+	Matched int `json:"matched"`
+
+	// Name Of the first step; null when it was not received
+	Name    *string `json:"name"`
+	StartNs string  `json:"start_ns"`
+	TraceId string  `json:"trace_id"`
+}
+
+// TraceTagValuesResponse defines model for TraceTagValuesResponse.
+type TraceTagValuesResponse struct {
+	Completeness Completeness `json:"completeness"`
+	Values       []TraceValue `json:"values"`
+}
+
+// TraceTagsResponse defines model for TraceTagsResponse.
+type TraceTagsResponse struct {
+	Completeness Completeness        `json:"completeness"`
+	Tags         []TraceKeyAttribute `json:"tags"`
+}
+
+// TraceTextsLine defines model for TraceTextsLine.
+type TraceTextsLine struct {
+	// At Place of the first one
+	At int      `json:"at"`
+	T  string   `json:"t"`
+	V  []string `json:"v"`
+}
+
+// TraceTreeLine Up to 10,000 steps in columns, depth first. Each parent comes before its children.
+type TraceTreeLine struct {
+	// At Place of the first step
+	At int `json:"at"`
+
+	// Dur ns
+	Dur []int64 `json:"dur"`
+
+	// End The first place after all that is below the step
+	End []int `json:"end"`
+
+	// Flags Added up: 1 the parent was not received, 2 a ring was cut here, 4 the id is there twice, 8 the clock differs, 16 still running
+	Flags []int `json:"flags"`
+
+	// Hidden How many steps below this one were left out
+	Hidden []int `json:"hidden"`
+
+	// Kind 0 not said, 1 internal, 2 server, 3 client, 4 producer, 5 consumer
+	Kind []int `json:"kind"`
+
+	// Name Place in names
+	Name []int `json:"name"`
+
+	// Parent Place of the parent, -1 for none
+	Parent []int `json:"parent"`
+
+	// Resource Place among the resources, -1 when it did not come
+	Resource []int    `json:"resource"`
+	SpanId   []string `json:"span_id"`
+
+	// Start ns after start_ns
+	Start []int64 `json:"start"`
+
+	// Status 0 not said, 1 ok, 2 failed
+	Status []int  `json:"status"`
+	T      string `json:"t"`
+}
+
+// TraceValue A value of an attribute with its type, as TraceQL tells "1" from 1: a condition can be made from it as it is. `value` is its text; a duration as TraceQL writes it. The values of `kind` and `status` are keywords.
+type TraceValue struct {
+	Type  TraceValueType `json:"type"`
+	Value string         `json:"value"`
+}
+
+// TraceValueOrNone null: steps without the attribute
+type TraceValueOrNone = TraceValue
+
+// TraceValueType defines model for TraceValueType.
+type TraceValueType string
+
+// TraceqlPlannedQuery What the server planned and sent for a TraceQL query (ADR-0021, T06-029).
+type TraceqlPlannedQuery struct {
+	Bytes    int    `json:"bytes"`
+	Expanded string `json:"expanded"`
+	Query    string `json:"query"`
+	StepMs   int64  `json:"step_ms"`
+}
+
+// TraceqlRangeRequest defines model for TraceqlRangeRequest.
+type TraceqlRangeRequest struct {
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters *TraceFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+
+	// Limit The most traces of a search; 50 when left out
+	Limit     *int   `json:"limit,omitempty"`
+	MinStepMs *int64 `json:"min_step_ms,omitempty"`
+	Query     string `json:"query"`
+
+	// TimeoutMs 30000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars    *QueryVars `json:"vars,omitempty"`
+	WidthPx int        `json:"width_px"`
+}
+
+// TraceqlRangeResponse defines model for TraceqlRangeResponse.
+type TraceqlRangeResponse struct {
+	union json.RawMessage
+}
+
+// TraceqlSeriesResponse defines model for TraceqlSeriesResponse.
+type TraceqlSeriesResponse struct {
+	Completeness Completeness              `json:"completeness"`
+	End          int64                     `json:"end"`
+	Frames       []SeriesFrame             `json:"frames"`
+	Kind         TraceqlSeriesResponseKind `json:"kind"`
+
+	// Planned What the server planned and sent for a TraceQL query (ADR-0021, T06-029).
+	Planned TraceqlPlannedQuery `json:"planned"`
+	Start   int64               `json:"start"`
+	Step    int64               `json:"step"`
+}
+
+// TraceqlSeriesResponseKind defines model for TraceqlSeriesResponse.Kind.
+type TraceqlSeriesResponseKind string
+
+// TraceqlTracesResponse defines model for TraceqlTracesResponse.
+type TraceqlTracesResponse struct {
+	Completeness Completeness              `json:"completeness"`
+	End          int64                     `json:"end"`
+	Kind         TraceqlTracesResponseKind `json:"kind"`
+
+	// Planned What the server planned and sent for a TraceQL query (ADR-0021, T06-029).
+	Planned TraceqlPlannedQuery `json:"planned"`
+	Start   int64               `json:"start"`
+
+	// Traces The most recent first
+	Traces []TraceSummary `json:"traces"`
+}
+
+// TraceqlTracesResponseKind defines model for TraceqlTracesResponse.Kind.
+type TraceqlTracesResponseKind string
 
 // TreeBoard defines model for TreeBoard.
 type TreeBoard struct {
@@ -14128,6 +15433,610 @@ func (t SecretInput) MarshalJSON() ([]byte, error) {
 }
 
 func (t *SecretInput) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsSilenceRepeatMonthDay0 returns the union data inside the SilenceRepeat_MonthDay as a SilenceRepeatMonthDay0
+func (t SilenceRepeat_MonthDay) AsSilenceRepeatMonthDay0() (SilenceRepeatMonthDay0, error) {
+	var body SilenceRepeatMonthDay0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSilenceRepeatMonthDay0 overwrites any union data inside the SilenceRepeat_MonthDay as the provided SilenceRepeatMonthDay0
+func (t *SilenceRepeat_MonthDay) FromSilenceRepeatMonthDay0(v SilenceRepeatMonthDay0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSilenceRepeatMonthDay0 performs a merge with any union data inside the SilenceRepeat_MonthDay, using the provided SilenceRepeatMonthDay0
+func (t *SilenceRepeat_MonthDay) MergeSilenceRepeatMonthDay0(v SilenceRepeatMonthDay0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSilenceRepeatMonthDay1 returns the union data inside the SilenceRepeat_MonthDay as a SilenceRepeatMonthDay1
+func (t SilenceRepeat_MonthDay) AsSilenceRepeatMonthDay1() (SilenceRepeatMonthDay1, error) {
+	var body SilenceRepeatMonthDay1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSilenceRepeatMonthDay1 overwrites any union data inside the SilenceRepeat_MonthDay as the provided SilenceRepeatMonthDay1
+func (t *SilenceRepeat_MonthDay) FromSilenceRepeatMonthDay1(v SilenceRepeatMonthDay1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSilenceRepeatMonthDay1 performs a merge with any union data inside the SilenceRepeat_MonthDay, using the provided SilenceRepeatMonthDay1
+func (t *SilenceRepeat_MonthDay) MergeSilenceRepeatMonthDay1(v SilenceRepeatMonthDay1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SilenceRepeat_MonthDay) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SilenceRepeat_MonthDay) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsSilenceRepeatNthWeek0 returns the union data inside the SilenceRepeat_Nth_Week as a SilenceRepeatNthWeek0
+func (t SilenceRepeat_Nth_Week) AsSilenceRepeatNthWeek0() (SilenceRepeatNthWeek0, error) {
+	var body SilenceRepeatNthWeek0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSilenceRepeatNthWeek0 overwrites any union data inside the SilenceRepeat_Nth_Week as the provided SilenceRepeatNthWeek0
+func (t *SilenceRepeat_Nth_Week) FromSilenceRepeatNthWeek0(v SilenceRepeatNthWeek0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSilenceRepeatNthWeek0 performs a merge with any union data inside the SilenceRepeat_Nth_Week, using the provided SilenceRepeatNthWeek0
+func (t *SilenceRepeat_Nth_Week) MergeSilenceRepeatNthWeek0(v SilenceRepeatNthWeek0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSilenceRepeatNthWeek1 returns the union data inside the SilenceRepeat_Nth_Week as a SilenceRepeatNthWeek1
+func (t SilenceRepeat_Nth_Week) AsSilenceRepeatNthWeek1() (SilenceRepeatNthWeek1, error) {
+	var body SilenceRepeatNthWeek1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSilenceRepeatNthWeek1 overwrites any union data inside the SilenceRepeat_Nth_Week as the provided SilenceRepeatNthWeek1
+func (t *SilenceRepeat_Nth_Week) FromSilenceRepeatNthWeek1(v SilenceRepeatNthWeek1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSilenceRepeatNthWeek1 performs a merge with any union data inside the SilenceRepeat_Nth_Week, using the provided SilenceRepeatNthWeek1
+func (t *SilenceRepeat_Nth_Week) MergeSilenceRepeatNthWeek1(v SilenceRepeatNthWeek1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SilenceRepeat_Nth_Week) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SilenceRepeat_Nth_Week) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsTraceKeyAttribute returns the union data inside the TraceAttribute as a TraceKeyAttribute
+func (t TraceAttribute) AsTraceKeyAttribute() (TraceKeyAttribute, error) {
+	var body TraceKeyAttribute
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceKeyAttribute overwrites any union data inside the TraceAttribute as the provided TraceKeyAttribute
+func (t *TraceAttribute) FromTraceKeyAttribute(v TraceKeyAttribute) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTraceKeyAttribute performs a merge with any union data inside the TraceAttribute, using the provided TraceKeyAttribute
+func (t *TraceAttribute) MergeTraceKeyAttribute(v TraceKeyAttribute) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceIntrinsicAttribute returns the union data inside the TraceAttribute as a TraceIntrinsicAttribute
+func (t TraceAttribute) AsTraceIntrinsicAttribute() (TraceIntrinsicAttribute, error) {
+	var body TraceIntrinsicAttribute
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceIntrinsicAttribute overwrites any union data inside the TraceAttribute as the provided TraceIntrinsicAttribute
+func (t *TraceAttribute) FromTraceIntrinsicAttribute(v TraceIntrinsicAttribute) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTraceIntrinsicAttribute performs a merge with any union data inside the TraceAttribute, using the provided TraceIntrinsicAttribute
+func (t *TraceAttribute) MergeTraceIntrinsicAttribute(v TraceIntrinsicAttribute) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t TraceAttribute) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *TraceAttribute) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsTraceHeadLine returns the union data inside the TraceLine as a TraceHeadLine
+func (t TraceLine) AsTraceHeadLine() (TraceHeadLine, error) {
+	var body TraceHeadLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceHeadLine overwrites any union data inside the TraceLine as the provided TraceHeadLine
+func (t *TraceLine) FromTraceHeadLine(v TraceHeadLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"head"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceHeadLine performs a merge with any union data inside the TraceLine, using the provided TraceHeadLine
+func (t *TraceLine) MergeTraceHeadLine(v TraceHeadLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"head"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceResourceLine returns the union data inside the TraceLine as a TraceResourceLine
+func (t TraceLine) AsTraceResourceLine() (TraceResourceLine, error) {
+	var body TraceResourceLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceResourceLine overwrites any union data inside the TraceLine as the provided TraceResourceLine
+func (t *TraceLine) FromTraceResourceLine(v TraceResourceLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"resource"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceResourceLine performs a merge with any union data inside the TraceLine, using the provided TraceResourceLine
+func (t *TraceLine) MergeTraceResourceLine(v TraceResourceLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"resource"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceTextsLine returns the union data inside the TraceLine as a TraceTextsLine
+func (t TraceLine) AsTraceTextsLine() (TraceTextsLine, error) {
+	var body TraceTextsLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceTextsLine overwrites any union data inside the TraceLine as the provided TraceTextsLine
+func (t *TraceLine) FromTraceTextsLine(v TraceTextsLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"texts"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceTextsLine performs a merge with any union data inside the TraceLine, using the provided TraceTextsLine
+func (t *TraceLine) MergeTraceTextsLine(v TraceTextsLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"texts"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceTreeLine returns the union data inside the TraceLine as a TraceTreeLine
+func (t TraceLine) AsTraceTreeLine() (TraceTreeLine, error) {
+	var body TraceTreeLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceTreeLine overwrites any union data inside the TraceLine as the provided TraceTreeLine
+func (t *TraceLine) FromTraceTreeLine(v TraceTreeLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"tree"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceTreeLine performs a merge with any union data inside the TraceLine, using the provided TraceTreeLine
+func (t *TraceLine) MergeTraceTreeLine(v TraceTreeLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"tree"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTracePathLine returns the union data inside the TraceLine as a TracePathLine
+func (t TraceLine) AsTracePathLine() (TracePathLine, error) {
+	var body TracePathLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTracePathLine overwrites any union data inside the TraceLine as the provided TracePathLine
+func (t *TraceLine) FromTracePathLine(v TracePathLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"path"}`))
+	t.union = b
+	return err
+}
+
+// MergeTracePathLine performs a merge with any union data inside the TraceLine, using the provided TracePathLine
+func (t *TraceLine) MergeTracePathLine(v TracePathLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"path"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceDetailLine returns the union data inside the TraceLine as a TraceDetailLine
+func (t TraceLine) AsTraceDetailLine() (TraceDetailLine, error) {
+	var body TraceDetailLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceDetailLine overwrites any union data inside the TraceLine as the provided TraceDetailLine
+func (t *TraceLine) FromTraceDetailLine(v TraceDetailLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"detail"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceDetailLine performs a merge with any union data inside the TraceLine, using the provided TraceDetailLine
+func (t *TraceLine) MergeTraceDetailLine(v TraceDetailLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"detail"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceEndLine returns the union data inside the TraceLine as a TraceEndLine
+func (t TraceLine) AsTraceEndLine() (TraceEndLine, error) {
+	var body TraceEndLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceEndLine overwrites any union data inside the TraceLine as the provided TraceEndLine
+func (t *TraceLine) FromTraceEndLine(v TraceEndLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"end"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceEndLine performs a merge with any union data inside the TraceLine, using the provided TraceEndLine
+func (t *TraceLine) MergeTraceEndLine(v TraceEndLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"end"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceErrorLine returns the union data inside the TraceLine as a TraceErrorLine
+func (t TraceLine) AsTraceErrorLine() (TraceErrorLine, error) {
+	var body TraceErrorLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceErrorLine overwrites any union data inside the TraceLine as the provided TraceErrorLine
+func (t *TraceLine) FromTraceErrorLine(v TraceErrorLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"error"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceErrorLine performs a merge with any union data inside the TraceLine, using the provided TraceErrorLine
+func (t *TraceLine) MergeTraceErrorLine(v TraceErrorLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"error"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t TraceLine) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"t"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t TraceLine) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "detail":
+		return t.AsTraceDetailLine()
+	case "end":
+		return t.AsTraceEndLine()
+	case "error":
+		return t.AsTraceErrorLine()
+	case "head":
+		return t.AsTraceHeadLine()
+	case "path":
+		return t.AsTracePathLine()
+	case "resource":
+		return t.AsTraceResourceLine()
+	case "texts":
+		return t.AsTraceTextsLine()
+	case "tree":
+		return t.AsTraceTreeLine()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t TraceLine) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *TraceLine) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsTraceqlTracesResponse returns the union data inside the TraceqlRangeResponse as a TraceqlTracesResponse
+func (t TraceqlRangeResponse) AsTraceqlTracesResponse() (TraceqlTracesResponse, error) {
+	var body TraceqlTracesResponse
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceqlTracesResponse overwrites any union data inside the TraceqlRangeResponse as the provided TraceqlTracesResponse
+func (t *TraceqlRangeResponse) FromTraceqlTracesResponse(v TraceqlTracesResponse) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"traces"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceqlTracesResponse performs a merge with any union data inside the TraceqlRangeResponse, using the provided TraceqlTracesResponse
+func (t *TraceqlRangeResponse) MergeTraceqlTracesResponse(v TraceqlTracesResponse) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"traces"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceqlSeriesResponse returns the union data inside the TraceqlRangeResponse as a TraceqlSeriesResponse
+func (t TraceqlRangeResponse) AsTraceqlSeriesResponse() (TraceqlSeriesResponse, error) {
+	var body TraceqlSeriesResponse
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceqlSeriesResponse overwrites any union data inside the TraceqlRangeResponse as the provided TraceqlSeriesResponse
+func (t *TraceqlRangeResponse) FromTraceqlSeriesResponse(v TraceqlSeriesResponse) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"series"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceqlSeriesResponse performs a merge with any union data inside the TraceqlRangeResponse, using the provided TraceqlSeriesResponse
+func (t *TraceqlRangeResponse) MergeTraceqlSeriesResponse(v TraceqlSeriesResponse) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"series"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t TraceqlRangeResponse) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"kind"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t TraceqlRangeResponse) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "series":
+		return t.AsTraceqlSeriesResponse()
+	case "traces":
+		return t.AsTraceqlTracesResponse()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t TraceqlRangeResponse) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *TraceqlRangeResponse) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

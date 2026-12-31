@@ -45,7 +45,7 @@ func (setAuthz) BoardAllowed(context.Context, *core.RequestCtx, core.Permission,
 // rolePermissions is ENT-003 as the operators' guide has it: the permissions each role adds to the one before.
 var rolePermissions = map[string][]core.Permission{
 	core.RoleViewer:    {"query.read", "board.read", "annotation.read", "alert.rule.read"},
-	core.RoleResponder: {"alert.ack"},
+	core.RoleResponder: {"alert.ack", "alert.silence"},
 	core.RoleEditor:    {"board.write", "annotation.write", "alert.rule.write", "alert.contact.read", "alert.policy.read"},
 	core.RoleAdmin:     {"alert.contact.write", "alert.policy.write", "redaction.write", "retention.write", "user.manage"},
 }

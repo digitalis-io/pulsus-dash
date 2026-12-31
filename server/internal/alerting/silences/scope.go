@@ -159,6 +159,9 @@ func (a AlertRef) hash() (h [8]byte, ok bool) {
 // CheckMasked refuses a condition on a label that masking changes: its name, a value that an alert has now, or a value
 // of the condition. Otherwise the count of a preview would tell, letter by letter, what the mask hides. alerts are the
 // labels of the live alerts. Such an alert is silenced by naming it.
+//
+// It refuses a mask as a label or a value too, whether or not an alert has the label: it was shown in place of the real one,
+// and "isNot" the mask would cover the very alerts that the real value leaves out.
 func (s Scope) CheckMasked(alerts []map[string]string, p redact.Policy) error {
 	for i, c := range s.Conditions {
 		check := func(key, v string) error {
@@ -174,7 +177,16 @@ func (s Scope) CheckMasked(alerts []map[string]string, p redact.Policy) error {
 		if err := check("", c.Label); err != nil {
 			return err
 		}
-		for _, v := range c.Values {
+		if err := check(c.Label, ""); err != nil { // the policy hides whatever the label has
+			return err
+		}
+		if redact.HasMask(c.Label) {
+			return refuse(CodeMasked, "/conditions/"+strconv.Itoa(i)+"/label")
+		}
+		for n, v := range c.Values {
+			if redact.HasMask(v) {
+				return refuse(CodeMasked, "/conditions/"+strconv.Itoa(i)+"/values/"+strconv.Itoa(n))
+			}
 			if err := check(c.Label, v); err != nil {
 				return err
 			}
@@ -223,13 +235,18 @@ func (m Matcher) NeedsPlaces() bool { return len(m.folders) > 0 || len(m.boards)
 
 // Match is whether the scope covers a. In doubt it doesn't, and the alert is sent.
 func (m Matcher) Match(a Alert) bool {
+	return m.match(a, func() bool { return m.keys[a.Key] }, func(c Condition) bool { return c.holds(a.Labels) })
+}
+
+// match is Match with the answers for the alerts that the scope names and for its conditions (nil: they aren't asked).
+func (m Matcher) match(a Alert, named func() bool, holds func(Condition) bool) bool {
 	s := m.scope
 	if s.Everything {
 		return true
 	}
 	given := false
 	if len(s.Alerts) > 0 {
-		if given = true; !m.keys[a.Key] {
+		if given = true; !named() {
 			return false
 		}
 	}
@@ -249,7 +266,7 @@ func (m Matcher) Match(a Alert) bool {
 		}
 	}
 	for _, c := range s.Conditions {
-		if given = true; !c.holds(a.Labels) {
+		if given = true; holds != nil && !holds(c) {
 			return false
 		}
 	}

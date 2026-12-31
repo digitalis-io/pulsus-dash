@@ -185,7 +185,7 @@ Flags sit beside the state, so an alert can be Firing and flapping at once:
 | flapping | 6 or more state changes fall in the last 60 minutes. It clears when the count drops below 6 |
 | stale | the last tick kept the state under a `keepLast` policy |
 | acked | someone acknowledged the alert in its current episode ([acknowledging](#acknowledging-an-alert)) |
-| silenced, maintenance | never yet. Silences are being built; planned work will be a silence too, so `maintenance` goes away |
+| silenced, maintenance | never yet: a [silence](#silences) doesn't show here so far. Planned work is a silence too, so `maintenance` goes away |
 
 **Damping.** With `damping: true`, a flapping instance still records every state change in its
 history, but holds its notifications: the next notification goes out only when two consecutive
@@ -877,7 +877,7 @@ was sent (`notificationReason`):
 | `some_resolved` | some alerts resolved while others still fire (only with `sendResolved`) |
 | `all_resolved` | every alert of the last notification resolved (sent only with `sendResolved`) |
 | `repeat` | nothing changed for the repeat interval |
-| `unmuted` | a silence that covered an alert of the group is over, and the alert, which you were told of before, still fires. Silences are being built: nobody can make one yet |
+| `unmuted` | a silence that covered an alert of the group is over, and the alert, which you were told of before, still fires |
 
 **NoData and Error notify too.** An alert in NoData or Error is sent like a firing one, with the
 label `pulsus_state` set to `firing`, `nodata` or `error`; when it changes from one to another,
@@ -1717,6 +1717,46 @@ To verify a signed request, recompute the HMAC over the exact bytes received and
 constant time; reject timestamps far from your clock and drop repeated idempotency keys
 ([example](../server/webhook.md#the-request)).
 
+## Silences
+
+While a **silence** lasts, nobody is told about the alerts that it covers. Use one for planned work, or when a fault is known and somebody is on it. It can begin now, begin later, or repeat every
+night, week or month. A silence always has a reason and an end.
+
+**The screens for it are being built.** Until then silences are made, listed and ended [over the API](../api/silences.md), which has an example for each task. Anybody with the role Responder or
+higher may silence alerts, and may change or end the silence of somebody else.
+
+**What goes on.** The alert is evaluated as before. It stays in the lists and on the charts, and its history and incidents go on. Alerts that [an inhibition rule](#routing-notifications) holds back because of a silenced one stay held back:
+the fault is still there.
+
+**What you hear:**
+
+| The alert | You hear |
+|---|---|
+| begins and ends in the silence | nothing |
+| begins in it, and still fires at its end | the alert, with its true start, within seconds |
+| was told before, and still fires at the end | it again (`unmuted`), also when the next reminder isn't due yet |
+| was told before, and ends in the silence | its end, so an on-call incident closes |
+| was told before, and changes between Firing, NoData and Error | nothing until the silence is over, then the new state |
+| isn't covered | what you always do, also when it is in one group with one that is |
+
+A message that was decided just before the silence still arrives.
+
+**What a silence can cover:** single alerts, rules, folders, boards, alerts with certain labels, or everything. When several of these are given, an alert must fit all of them. In doubt an alert is sent:
+
+- An alert without a label isn't covered by a condition on that label. So a silence of one server doesn't cover the NoData alert of the whole rule. The preview says so.
+- A rule that is moved out of a silenced folder is told about again within 5 minutes.
+- Messages about [alerting itself](#when-alerting-itself-fails), the heartbeat and test sends are never silenced.
+
+**A silence that covers a lot** has to be confirmed with the number of rules: everything, 25 rules or more, half of the rules that aren't paused, or 50 alerts that fire now.
+When you silence by a label, the preview also names the rules whose query gives nothing while all is well: nobody can say yet which alerts they will have. They count too when you say only what is *not* to be silenced.
+
+**Limits:** 30 days without a break; a repeating silence for at most a year ahead, and each time of it for at most 7 days. A repeating silence keeps its local time when the clocks change.
+
+**Ending.** End only tonight's window of a repeating silence, or all of it. What somebody has ended doesn't start again by itself or by a later change before its planned end. A silence that is over can't be
+opened again: make a new one.
+
+Every silence, change and end is in the audit log, with who did it and why.
+
 ## Notification templates
 
 Every notification carries a rendered **title** and **text**. The webhook sends them as `title`
@@ -2137,7 +2177,7 @@ lines, the firing tint and the problem series ([on the chart](#on-the-chart)).
   other links stay; see [who may detach](#who-may-add-edit-and-detach-rules)). A rule managed from
   its source says "This rule is managed from its source and can't be detached here."; without the
   right to edit the rule or the board the row says so. **History** lists the rule's alerts over the board's time
-  range; with several rules, the one on top lists those of all of them. Silence is not available yet.
+  range; with several rules, the one on top lists those of all of them. To silence an alert, use [the API](#silences) so far.
 - **The Inspector.** Inspecting a panel shows the same rows in its **Alerts** section.
 - **Refresh.** The board reads the rules once for the whole board and again every 15 seconds, and
   at once with **Refresh now**. A refresh or a zoom in keeps the alerts on screen while they are read again; another time range shows them once they are read. If the read fails, every badge and row is removed, an open list says
@@ -2581,5 +2621,6 @@ here.
 | Importing rules from YAML, restoring a deleted rule | available ([importing rules](#importing-rules)) |
 | Git sync, Terraform and Propose change | designed ([T11](../../designs/technical/T11-postgres-schema.md) §4.9), not yet scheduled |
 | Who may add, edit and link rules | available, by role ([who may](#who-may-add-edit-and-detach-rules)); per team or folder is not built |
-| Silences, planned work and quiet hours | being built, part by part; nothing can be silenced yet ([ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.md)) |
+| Silences and planned work | available over the API ([silences](#silences)); the screens are being built |
+| Quiet hours of a receiver | being built |
 | Other rule kinds (entity templates, journey, composite), SLO objects and TraceQL rules | designed ([07](../../designs/product/07-alerting.md) §3.1), not yet scheduled |

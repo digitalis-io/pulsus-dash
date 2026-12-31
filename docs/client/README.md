@@ -601,7 +601,9 @@ become `null`. Anything else throws `DecodeError` with the JSON pointer of the f
 for example `/frames/0/values/3`. The output is fresh `Float64Array`s in `SeriesFrame`
 (`data/frames.ts`).
 
-`decodeLogs` decodes the log range body (plan #65 Part B §3.5). Both kinds require `planned`, the
+`decodeLogs` and `decodeVolume` are in a chunk of their own, `api/http/logs.ts`
+([when it loads](code-splitting.md#the-decoder-of-log-answers)); every other decoder is in the first
+load. `decodeLogs` decodes the log range body (plan #65 Part B §3.5). Both kinds require `planned`, the
 LogQL plan the server sent, decoded by `decodeLogqlPlanned` (`query`, `expanded`, `bytes`, `stepMs`;
 T06-029, #116). A `kind: 'series'` body is a LogQL metric result: `planned` and the grid, frames
 and completeness of `decodeRangeFrame`. `decodeRange` is `decodeRangeFrame` plus the required
@@ -1000,7 +1002,7 @@ trusted-types pulsus-sanitised pulsus-engine pulsus-app-workers
 |---|---|---|
 | `pulsus-sanitised` | `src/security/trusted-types.ts` | sanitised HTML only (`createHTML`) |
 | `pulsus-engine` | `src/engine/wasm/workers.ts` | the chart engine's three worker scripts of the build (render, pool, ST render; `src/engine/wasm/workerUrls.ts`) |
-| `pulsus-app-workers` | `src/workers/policy.ts` | the application worker scripts of the build (`src/workers/urls.ts`): the table view worker, the histogram worker, the backtest's shard worker and the dashboard importer |
+| `pulsus-app-workers` | `src/workers/policy.ts` | the application worker scripts of the build (`src/workers/urls.ts`): the table view worker, the histogram worker, the backtest's shard worker, the dashboard importer and the reader of traces (it reads none yet) |
 
 `new Worker` is a Trusted Types sink, so under the production CSP a worker starts only from a URL
 one of the two worker policies admits. Each worker policy has only `createScriptURL`. It resolves
@@ -1031,10 +1033,11 @@ worker cannot hide a broken CSP.
 // src/workers/urls.ts
 import backtest from '../alerts/sim/backtest.worker.ts?worker&url';
 import importer from '../import/importer.worker.ts?worker&url';
+import trace from '../traces/read/trace.worker.ts?worker&url';
 import table from '../vis/table/table.worker.ts?worker&url';
 import histogram from '../vis/transforms/histogram.worker.ts?worker&url';
 
-export const APP_WORKERS = { table, histogram, backtest, importer } as const satisfies Readonly<
+export const APP_WORKERS = { table, histogram, backtest, importer, trace } as const satisfies Readonly<
   Record<string, string>
 >;
 ```

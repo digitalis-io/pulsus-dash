@@ -5,6 +5,7 @@ export const PERMISSIONS = [
   'board.write',
   'alert.rule.write',
   'alert.ack',
+  'alert.silence',
   'alert.contact.read',
   'alert.contact.write',
   'alert.policy.read',

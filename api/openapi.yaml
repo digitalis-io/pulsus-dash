@@ -1779,6 +1779,141 @@ paths:
         '409': { description: 'Changed since it was read (NotificationTemplateConflict, hint.reason stale, with current), or a saved override or entry calls it (ErrorEnvelope, hint.reason template_in_use, hint.refs)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/NotificationTemplateConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/silences:
+    get:
+      operationId: listSilences
+      summary: 'List silences: active, planned or ended'
+      tags: [alerting]
+      description: 'The silences of the organisation (ALR-077, ALR-078, ADR-0098): first those that are not over, by the end of their last window, the soonest first, then those that are, the last to end first. Without state: all that are not over. rule keeps those that cover the rule or one of its alerts. A page can have fewer items than limit, also none, and still a nextCursor. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: state, in: query, required: false, description: 'Comma-separated: active (it holds messages back now), planned (it does later, also between two times of a repeating one), ended, unreadable (this release cannot read it, so it mutes nothing). Default active,planned,unreadable', schema: { type: string } }
+        - { name: rule, in: query, required: false, description: A rule uid, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, required: false, description: 'The nextCursor of the page before, with the same state and rule', schema: { type: string } }
+      responses:
+        '200': { description: A page of silences, content: { application/json: { schema: { $ref: '#/components/schemas/SilenceList' } } } }
+        '400': { description: 'A bad parameter (silence.query.state.invalid, .rule.invalid, .limit.invalid or .cursor.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    post:
+      operationId: createSilence
+      summary: 'Silence alerts: now, later or repeatedly'
+      tags: [alerting]
+      description: 'Make a silence: nobody is told about the alerts that it covers while one of its windows lasts (ALR-077, ALR-078, ADR-0098). States, history and incidents go on. Once this has answered no message is decided about them; messages decided before (onTheirWay) still arrive. A schedule in minutes begins now, by the time of the server''s database. With a uid of your own the request can be sent again: the second one is refused with silence.uid.taken. A broad silence needs confirmRules: one that covers everything, 25 rules, half of the enabled rules (from 3 on) or 50 alerts that fire now. Of the rules of which nobody can say now whether it covers them (unsure) those count as covered for which only isNot conditions are open: is and startsWith name what they cover. A confirmRules that is sent holds for any silence. One silence.create audit event. Body at most 256 KiB. Hand-written handler; excluded from server generation.'
+      x-permission: alert.silence
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SilenceInput' } } } }
+      responses:
+        '201': { description: 'The silence, with Location and ETag', content: { application/json: { schema: { $ref: '#/components/schemas/SilenceSaved' } } } }
+        '400': { description: 'Not a silence: an unknown, repeated or null member, or a value of the wrong form (silence.schema.invalid at its pointer)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason silence.confirm (broad, and confirmRules is absent or lower than the rules it covers now; hint.confirmRules is the number to confirm, hint.unsure how many of those rules cannot be judged now, hint.alerts the alerts) or silence.uid.taken; nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: 'Body over 256 KiB', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'It can''t be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked, or with a mask such as [redacted] as its label or value, as a silence is shown when the policy hides one: it is never taken for the real value), silence.unknown (a rule, folder, board or alert that doesn''t exist, isn''t in Shared or isn''t the caller''s to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window, silence.reason, silence.limit (500 silences that are not over, or 400 windows)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/silences/preview:
+    post:
+      operationId: previewSilence
+      summary: 'What a silence would mute now'
+      tags: [alerting]
+      description: 'What a silence with this body would do: exact counts of the alerts and rules that it covers now, the rules that cannot be judged now, at most 100 of the alerts, its next five windows, and warnings. The body is that of createSilence; reason and confirmRules are not looked at, and schedule may be absent. With the uid of a silence that is not over it is the preview of a change of that one. Nothing is stored or audited. Hand-written handler; excluded from server generation.'
+      x-permission: alert.silence
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SilenceInput' } } } }
+      responses:
+        '200': { description: The preview, content: { application/json: { schema: { $ref: '#/components/schemas/SilencePreview' } } } }
+        '400': { description: 'Not a silence: an unknown, repeated or null member, or a value of the wrong form (silence.schema.invalid at its pointer)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: 'Body over 256 KiB', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'It can''t be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked, or with a mask such as [redacted] as its label or value, as a silence is shown when the policy hides one: it is never taken for the real value), silence.unknown (a rule, folder, board or alert that doesn''t exist, isn''t in Shared or isn''t the caller''s to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/silences/labels:
+    get:
+      operationId: listSilenceLabels
+      summary: 'Labels and values of the alerts of now, to choose from'
+      tags: [alerting]
+      description: 'The names of the labels that alerts have now (firing, nodata, error or pending; of the rules the caller can read), or with name the values of that label, each with the number of alerts that have it, the most frequent first, at most 200. A label with a value that the redaction policy masks is left out, and asking for its values is refused, as a condition on it is. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: name, in: query, required: false, description: 'A label name: list its values', schema: { type: string, minLength: 1, maxLength: 1024 } }
+        - { name: q, in: query, required: false, description: 'Only those with this text in them, in any case', schema: { type: string, maxLength: 1024 } }
+      responses:
+        '200': { description: The names or values, content: { application/json: { schema: { $ref: '#/components/schemas/SilenceLabels' } } } }
+        '400': { description: 'A bad parameter (silence.query.name.invalid or .q.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'The label has masked values (silence.label.masked at /name)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/silences/{uid}:
+    get:
+      operationId: getSilence
+      summary: 'Read a silence'
+      tags: [alerting]
+      description: 'One silence, in any state. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+      responses:
+        '200': { description: 'The silence, with its ETag', content: { application/json: { schema: { $ref: '#/components/schemas/Silence' } } } }
+        '403': { description: 'Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such silence', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    put:
+      operationId: updateSilence
+      summary: 'Change a silence that is not over'
+      tags: [alerting]
+      description: 'Save the whole silence. Anybody with the permission may change any silence. Windows that are over stay as they are; the one in progress keeps its start and gets the end of the new schedule, or ends now when that does not cover now; those ahead are written anew. Times less than 15 minutes apart are one: a silence in progress that is moved to begin within 15 minutes goes on without a break. A window that somebody ended does not start again before the end that it would have had. A scope that is sent whole as it was read stays as it is, also when a part of it is gone or is shown masked; a scope with a masked condition cannot be changed otherwise (silence.label.masked). What is let through again is looked at within seconds. A change of the scope or the schedule of a broad silence needs confirmRules as createSilence does. Sending what is there writes nothing (changed false). One silence.update audit event. Hand-written handler; excluded from server generation.'
+      x-permission: alert.silence
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: If-Match, in: header, required: true, description: 'The ETag of the silence that was read', schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SilenceInput' } } } }
+      responses:
+        '200': { description: 'The silence, with its ETag', content: { application/json: { schema: { $ref: '#/components/schemas/SilenceSaved' } } } }
+        '400': { description: 'Not a silence: an unknown, repeated or null member, or a value of the wrong form (silence.schema.invalid at its pointer), another uid than the path''s, or a malformed If-Match', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such silence', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason stale (with current), silence.ended (it is over: make a new one), silence.unreadable (it can only be ended) or silence.confirm (as createSilence); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/SilenceConflict' } } } }
+        '413': { description: 'Body over 256 KiB', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'It can''t be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked, or with a mask such as [redacted] as its label or value, as a silence is shown when the policy hides one: it is never taken for the real value), silence.unknown (a rule, folder, board or alert that doesn''t exist, isn''t in Shared or isn''t the caller''s to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window, silence.reason, silence.limit (400 windows)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '428': { description: 'If-Match is missing', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again), query_timeout, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/silences/{uid}/end:
+    post:
+      operationId: endSilence
+      summary: 'End a silence, or its present window'
+      tags: [alerting]
+      description: 'End all of a silence (which: all), or only the window in progress (which: window): a repeating one then goes on with its next window. Anybody with the permission may end any silence. An alert that still fires is told again within seconds. Ending all of a silence that is over changes nothing (changed false), so the request can be sent again. It needs neither the secret store nor the redaction policy. One silence.end audit event. Hand-written handler; excluded from server generation.'
+      x-permission: alert.silence
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: If-Match, in: header, required: false, description: 'Only when the silence is still this version', schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SilenceEnd' } } } }
+      responses:
+        '200': { description: 'What became of it, with its ETag', content: { application/json: { schema: { $ref: '#/components/schemas/SilenceChanged' } } } }
+        '400': { description: 'which is absent or unknown (silence.schema.invalid at /which), or a malformed If-Match', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such silence', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason stale, or silence.ended (which: window, of a silence that is over)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'No window is in progress (silence.no_window; which: window)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again) or query_timeout', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/silences/{uid}/extend:
+    post:
+      operationId: extendSilence
+      summary: 'Move the end of a silence'
+      tags: [alerting]
+      description: 'Move the end of a silence that does not repeat by some minutes, counted from its present end. Each request moves it again: send If-Match to be sure that it is done once. One silence.extend audit event. Hand-written handler; excluded from server generation.'
+      x-permission: alert.silence
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
+        - { name: If-Match, in: header, required: false, description: 'Only when the silence is still this version', schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SilenceExtend' } } } }
+      responses:
+        '200': { description: 'What became of it, with its ETag', content: { application/json: { schema: { $ref: '#/components/schemas/SilenceChanged' } } } }
+        '400': { description: 'minutes is absent or no number from 1 on (silence.schema.invalid at /minutes), or a malformed If-Match', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'Without the permission (forbidden), or a restricted data scope (hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such silence', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason stale, silence.ended, silence.repeats (change its last day instead) or silence.unreadable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'It would last over 30 days without a break, from its start (silence.too_long)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason store_unavailable (also when messages were being decided for longer than 2 s: nothing was written, try again) or query_timeout', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/notification-policy:
     get:
       operationId: getNotificationPolicy
@@ -1843,7 +1978,7 @@ paths:
       operationId: simulateRouting
       summary: 'Where an alert with given labels would go'
       tags: [alerting]
-      description: 'Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route''s default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). inhibition (#635) is the version''s inhibition rules over the given sources, else the live ones: inhibitedBy and each rule''s step; a caller who does not read every rule is answered from the sources of the rules it reads only (scope readable, with note, T16-036). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.'
+      description: 'Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route''s default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). silencedBy are the silences that hold an alert with these labels back now (ADR-0098): one of rules, folders or boards needs pulsus_rule_uid, one of single alerts all labels of a present alert; a rule that the caller may not read is as one that does not exist. inhibition (#635) is the version''s inhibition rules over the given sources, else the live ones: inhibitedBy and each rule''s step; a caller who does not read every rule is answered from the sources of the rules it reads only (scope readable, with note, T16-036). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.'
       x-permission: alert.policy.read
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RoutingSimulateRequest' } } } }
       responses:
@@ -2963,6 +3098,475 @@ components:
         places: { type: array, items: { $ref: '#/components/schemas/LogPlace' } }   # by name, at most 1,000; none longer than 256 bytes
         complete: { type: boolean }                    # false: some are not_counted, or missing. Asked again, the count goes on
         more: { type: boolean }                        # the label has more values than these: over 1,000, too long, or with a reserved name such as ALERTS in them
+    # ---- Traces (SRF-040 to 048, SRF-084 to 088; T06-031, ADR-0099, ADR-0101). The routes follow one by one; until a
+    # route is there, its bodies stand here alone. No attribute has a meaning of its own: which one splits a trace, a
+    # list or the map is in the request or worked out from the data (SRF-085).
+    TraceScope: { type: string, enum: [resource, span, event, scope] }
+    TraceAttribute:
+      description: 'Something steps are told apart by: an attribute with its scope, or what every step has by definition.'
+      oneOf: [ { $ref: '#/components/schemas/TraceKeyAttribute' }, { $ref: '#/components/schemas/TraceIntrinsicAttribute' } ]
+    TraceKeyAttribute: { type: object, additionalProperties: false, required: [scope, key], properties: { scope: { $ref: '#/components/schemas/TraceScope' }, key: { type: string, minLength: 1, maxLength: 1024 } } }
+    TraceIntrinsicAttribute: { type: object, additionalProperties: false, required: [intrinsic], properties: { intrinsic: { type: string, enum: [name, kind, status] } } }
+    TraceqlPlannedQuery:
+      description: What the server planned and sent for a TraceQL query (ADR-0021, T06-029).
+      type: object
+      additionalProperties: false
+      required: [query, expanded, bytes, step_ms]
+      properties:
+        query: { type: string }
+        expanded: { type: string }   # the text with the variables put in
+        bytes: { type: integer }
+        step_ms: { type: integer, format: int64 }
+    TraceqlRangeRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, width_px]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        from: { type: integer, format: int64, minimum: 0 }                    # ms since the epoch
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        width_px: { type: integer, minimum: 1, maximum: 10000 }
+        min_step_ms: { type: integer, format: int64, minimum: 1000, maximum: 86400000 }   # the least step (#888)
+        limit: { type: integer, minimum: 1, maximum: 1000, description: 'The most traces of a search; 50 when left out' }
+        timeout_ms: { type: integer, minimum: 200, maximum: 120000, description: '30000 when left out' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+    TraceFilters:
+      description: 'The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.'
+      allOf: [ { $ref: '#/components/schemas/LabelFilters' } ]
+    TraceSummary:
+      type: object
+      additionalProperties: false
+      required: [trace_id, name, start_ns, duration_ns, matched, failed]
+      properties:
+        trace_id: { type: string, pattern: '^[0-9a-f]{32}$' }
+        name: { type: [string, 'null'], description: 'Of the first step; null when it was not received' }
+        start_ns: { type: string, pattern: '^(0|[1-9][0-9]{0,18})$' }
+        duration_ns: { type: integer, format: int64, minimum: 0 }
+        matched: { type: integer, minimum: 0, description: 'How many of its steps the query found' }
+        failed: { type: [boolean, 'null'], description: 'Whether a step that was found failed; null when the search does not say' }
+    TraceqlTracesResponse:
+      type: object
+      additionalProperties: false
+      required: [kind, planned, start, end, traces, completeness]
+      properties:
+        kind: { type: string, enum: [traces] }
+        planned: { $ref: '#/components/schemas/TraceqlPlannedQuery' }
+        start: { type: integer, format: int64 }
+        end: { type: integer, format: int64 }
+        traces: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/TraceSummary' }, description: The most recent first }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceqlSeriesResponse:
+      type: object
+      additionalProperties: false
+      required: [kind, planned, start, end, step, frames, completeness]
+      properties:
+        kind: { type: string, enum: [series] }
+        planned: { $ref: '#/components/schemas/TraceqlPlannedQuery' }
+        start: { type: integer, format: int64 }
+        end: { type: integer, format: int64 }
+        step: { type: integer, format: int64 }
+        frames: { type: array, items: { $ref: '#/components/schemas/SeriesFrame' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceqlRangeResponse:
+      oneOf:
+        - { $ref: '#/components/schemas/TraceqlTracesResponse' }
+        - { $ref: '#/components/schemas/TraceqlSeriesResponse' }
+      discriminator: { propertyName: kind, mapping: { traces: '#/components/schemas/TraceqlTracesResponse', series: '#/components/schemas/TraceqlSeriesResponse' } }
+    TraceTagsResponse:
+      type: object
+      additionalProperties: false
+      required: [tags, completeness]
+      properties:
+        tags: { type: array, maxItems: 10000, items: { $ref: '#/components/schemas/TraceKeyAttribute' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceValueType: { type: string, enum: [string, int, float, bool, duration, keyword] }
+    TraceValue:
+      description: 'A value of an attribute with its type, as TraceQL tells "1" from 1: a condition can be made from it as it is. `value` is its text; a duration as TraceQL writes it. The values of `kind` and `status` are keywords.'
+      type: object
+      additionalProperties: false
+      required: [type, value]
+      properties: { type: { $ref: '#/components/schemas/TraceValueType' }, value: { type: string } }
+    TraceValueOrNone: { description: 'null: steps without the attribute', oneOf: [ { $ref: '#/components/schemas/TraceValue' }, { type: 'null' } ] }
+    TraceTagValuesResponse:
+      type: object
+      additionalProperties: false
+      required: [values, completeness]
+      properties:
+        values: { type: array, maxItems: 10000, items: { $ref: '#/components/schemas/TraceValue' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    # One trace, a JSON object a line (ADR-0099). A body without the line `end` is not a finished trace.
+    TraceLine:
+      oneOf:
+        - { $ref: '#/components/schemas/TraceHeadLine' }
+        - { $ref: '#/components/schemas/TraceResourceLine' }
+        - { $ref: '#/components/schemas/TraceTextsLine' }
+        - { $ref: '#/components/schemas/TraceTreeLine' }
+        - { $ref: '#/components/schemas/TracePathLine' }
+        - { $ref: '#/components/schemas/TraceDetailLine' }
+        - { $ref: '#/components/schemas/TraceEndLine' }
+        - { $ref: '#/components/schemas/TraceErrorLine' }
+      discriminator:
+        propertyName: t
+        mapping:
+          head: '#/components/schemas/TraceHeadLine'
+          resource: '#/components/schemas/TraceResourceLine'
+          texts: '#/components/schemas/TraceTextsLine'
+          tree: '#/components/schemas/TraceTreeLine'
+          path: '#/components/schemas/TracePathLine'
+          detail: '#/components/schemas/TraceDetailLine'
+          end: '#/components/schemas/TraceEndLine'
+          error: '#/components/schemas/TraceErrorLine'
+    TraceAttr:
+      description: 'An attribute: its place in `keys`, its type (s text, i whole number, d number, b boolean, x anything else as JSON), and the place of its value in the texts.'
+      type: array
+      minItems: 3
+      maxItems: 3
+      prefixItems: [ { type: integer, minimum: 0 }, { type: string, enum: [s, i, d, b, x] }, { type: integer, minimum: 0 } ]
+      x-go-type: json.RawMessage
+    TraceEvent:
+      description: 'An event: ns after the trace began, its name, its attributes. The time is null when it says nothing: it was 0, or it is 2^53 ns or more away from the beginning. The event is sent all the same.'
+      type: array
+      minItems: 3
+      maxItems: 3
+      prefixItems: [ { type: [integer, 'null'], format: int64 }, { type: string }, { type: array, items: { $ref: '#/components/schemas/TraceAttr' } } ]
+      x-go-type: json.RawMessage
+    TraceLink:
+      description: 'A link: the trace and the step it names.'
+      type: array
+      minItems: 2
+      maxItems: 2
+      prefixItems: [ { type: string }, { type: string } ]
+      x-go-type: json.RawMessage
+    TraceHeadLine:
+      type: object
+      additionalProperties: false
+      required: [t, trace_id, start_ns, spans, total, names, keys, cut]
+      properties:
+        t: { type: string, enum: [head], x-go-type: string }
+        trace_id: { type: string, pattern: '^[0-9a-f]{32}$' }
+        start_ns: { type: string, pattern: '^(0|[1-9][0-9]{0,18})$', description: 'When the earliest step began; every other time counts from here' }
+        spans: { type: integer, minimum: 0, maximum: 100000, description: Steps that are sent }
+        total: { type: integer, minimum: 0, description: 'Steps that were read; with `cut` the trace has at least so many' }
+        names: { type: array, items: { type: string } }
+        keys: { type: array, items: { type: string } }
+        cut: { type: [string, 'null'], enum: [bytes, spans, null], x-go-type: string, description: 'Why reading stopped early; null when the trace was read to its end' }
+    TraceResourceLine:
+      type: object
+      additionalProperties: false
+      required: [t, at, attrs]
+      properties:
+        t: { type: string, enum: [resource], x-go-type: string }
+        at: { type: integer, minimum: 0, description: Place of the first one }
+        attrs: { type: array, items: { type: array, items: { $ref: '#/components/schemas/TraceAttr' } } }
+    TraceTextsLine:
+      type: object
+      additionalProperties: false
+      required: [t, at, v]
+      properties:
+        t: { type: string, enum: [texts], x-go-type: string }
+        at: { type: integer, minimum: 0, description: Place of the first one }
+        v: { type: array, items: { type: string } }
+    TraceTreeLine:
+      description: 'Up to 10,000 steps in columns, depth first. Each parent comes before its children.'
+      type: object
+      additionalProperties: false
+      required: [t, at, span_id, parent, end, start, dur, name, kind, status, resource, hidden, flags]
+      properties:
+        t: { type: string, enum: [tree], x-go-type: string }
+        at: { type: integer, minimum: 0, description: Place of the first step }
+        span_id: { type: array, maxItems: 10000, items: { type: string } }
+        parent: { type: array, maxItems: 10000, items: { type: integer, minimum: -1 }, description: 'Place of the parent, -1 for none' }
+        end: { type: array, maxItems: 10000, items: { type: integer }, description: 'The first place after all that is below the step' }
+        start: { type: array, maxItems: 10000, items: { type: integer, format: int64 }, description: ns after start_ns }
+        dur: { type: array, maxItems: 10000, items: { type: integer, format: int64 }, description: ns }
+        name: { type: array, maxItems: 10000, items: { type: integer }, description: Place in names }
+        kind: { type: array, maxItems: 10000, items: { type: integer, minimum: 0, maximum: 5 }, description: '0 not said, 1 internal, 2 server, 3 client, 4 producer, 5 consumer' }
+        status: { type: array, maxItems: 10000, items: { type: integer, minimum: 0, maximum: 2 }, description: '0 not said, 1 ok, 2 failed' }
+        resource: { type: array, maxItems: 10000, items: { type: integer, minimum: -1 }, description: 'Place among the resources, -1 when it did not come' }
+        hidden: { type: array, maxItems: 10000, items: { type: integer, minimum: 0 }, description: How many steps below this one were left out }
+        flags: { type: array, maxItems: 10000, items: { type: integer }, description: 'Added up: 1 the parent was not received, 2 a ring was cut here, 4 the id is there twice, 8 the clock differs, 16 still running' }
+    TracePathLine:
+      description: 'Who held the request, one stretch after the other; only when steps were left out, and then worked out from all that were read.'
+      type: object
+      additionalProperties: false
+      required: [t, span, from, to]
+      properties:
+        t: { type: string, enum: [path], x-go-type: string }
+        span: { type: array, items: { type: integer, minimum: 0 } }
+        from: { type: array, items: { type: integer, format: int64 } }
+        to: { type: array, items: { type: integer, format: int64 } }
+    TraceDetailLine:
+      description: 'Attributes, events, links and messages of up to 2,000 steps. `attrs` are the own ones of the step: those of its instrumentation scope are not sent, so neither they nor those of events can split one trace.'
+      type: object
+      additionalProperties: false
+      required: [t, at, attrs, events, links, message]
+      properties:
+        t: { type: string, enum: [detail], x-go-type: string }
+        at: { type: integer, minimum: 0, description: Place of the first step }
+        attrs: { type: array, maxItems: 2000, items: { type: array, items: { $ref: '#/components/schemas/TraceAttr' } } }
+        events: { type: array, maxItems: 2000, items: { type: array, items: { $ref: '#/components/schemas/TraceEvent' } } }
+        links: { type: array, maxItems: 2000, items: { type: array, items: { $ref: '#/components/schemas/TraceLink' } } }
+        message: { type: array, maxItems: 2000, items: { type: string } }
+    TraceEndLine: { type: object, additionalProperties: false, required: [t, completeness], properties: { t: { type: string, enum: [end], x-go-type: string }, completeness: { $ref: '#/components/schemas/Completeness' } } }
+    TraceErrorLine: { type: object, additionalProperties: false, required: [t, error], description: 'The read failed after the 200 had gone out', properties: { t: { type: string, enum: [error], x-go-type: string }, error: { $ref: '#/components/schemas/ErrorBody' } } }
+    # Lists about many traces. Each request has query, from, to and may have vars, filters and timeout_ms; `held` has ids instead of a query.
+    TraceSplitsRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+    TraceSplit:
+      type: object
+      additionalProperties: false
+      required: [attribute, values, coverage, score]
+      properties:
+        attribute: { $ref: '#/components/schemas/TraceAttribute' }
+        values: { type: integer, minimum: 0 }
+        coverage: { type: number, minimum: 0, maximum: 1, description: Share of the steps that have it }
+        score: { type: number, minimum: -1, maximum: 1, description: 'Share of the remote calls where it changes, less the share of the inner ones' }
+    TraceSplitsResponse:
+      type: object
+      additionalProperties: false
+      required: [items, traces, completeness]
+      properties:
+        items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/TraceSplit' }, description: The best first }
+        traces: { type: integer, minimum: 0, description: How many traces were looked at }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceGroupsRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, by]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+        by: { type: array, minItems: 1, maxItems: 3, items: { $ref: '#/components/schemas/TraceAttribute' } }
+        usual: { type: boolean, description: 'Also the same length of time a day before; false when left out' }
+        points: { type: integer, minimum: 0, maximum: 48, description: 'Points of the small line of each row; 0, no line, when left out' }
+    TraceGroupNumbers:
+      type: object
+      additionalProperties: false
+      required: [count, failed, p50_ns, p95_ns]
+      properties:
+        count: { type: integer, format: int64, minimum: 0 }
+        failed: { type: integer, format: int64, minimum: 0 }
+        p50_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+        p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+    TraceGroup:
+      type: object
+      additionalProperties: false
+      required: [values, count, failed, p50_ns, p95_ns]
+      properties:
+        values: { type: array, minItems: 1, maxItems: 3, items: { $ref: '#/components/schemas/TraceValueOrNone' }, description: 'One for each of `by`, in its order' }
+        count: { type: integer, format: int64, minimum: 0 }
+        failed: { type: integer, format: int64, minimum: 0 }
+        p50_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+        p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+        usual: { $ref: '#/components/schemas/TraceGroupNumbers' }
+        line: { type: array, maxItems: 48, items: { type: number } }
+    TraceGroupsResponse:
+      type: object
+      additionalProperties: false
+      required: [rows, completeness]
+      properties:
+        rows: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/TraceGroup' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceSelection:
+      type: object
+      additionalProperties: false
+      required: [from, to, min_ns, max_ns]
+      properties:
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        min_ns: { type: integer, format: int64, minimum: 0, description: Longer than this }
+        max_ns: { type: integer, format: int64, minimum: 0, description: At most this }
+    TraceCompareRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, selection, of]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+        selection: { $ref: '#/components/schemas/TraceSelection' }
+        of: { type: string, enum: [requests, steps] }
+    TraceCompareSample:
+      type: object
+      additionalProperties: false
+      required: [selected, others, at_ms, duration_ns]
+      properties:
+        selected: { type: integer, minimum: 0, maximum: 200 }
+        others: { type: integer, minimum: 0, maximum: 200 }
+        at_ms: { type: array, maxItems: 400, items: { type: integer, format: int64 }, description: The selected ones first }
+        duration_ns: { type: array, maxItems: 400, items: { type: integer, format: int64 } }
+    TraceCompareRow:
+      type: object
+      additionalProperties: false
+      required: [attribute, value, selected, others, with, has]
+      properties:
+        attribute: { $ref: '#/components/schemas/TraceAttribute' }
+        value: { $ref: '#/components/schemas/TraceValue' }
+        selected: { type: number, minimum: 0, maximum: 1, description: Share of the selected requests that have it }
+        others: { type: number, minimum: 0, maximum: 1 }
+        with: { type: array, items: { type: integer, minimum: 0 }, description: Places of the rows that are always there together with this one }
+        has: { type: string, maxLength: 68, description: 'Which requests of the sample have it, a bit each from the lowest of the first byte on, in base64' }
+    TraceCompareResponse:
+      type: object
+      additionalProperties: false
+      required: [selected, others, sample, rows, same, completeness]
+      properties:
+        selected: { type: integer, format: int64, minimum: 0 }
+        others: { type: integer, format: int64, minimum: 0 }
+        sample: { $ref: '#/components/schemas/TraceCompareSample' }
+        rows: { type: array, maxItems: 12, items: { $ref: '#/components/schemas/TraceCompareRow' } }
+        same: { type: integer, minimum: 0, description: How many values differ too little to be listed }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceHeldRequest:
+      type: object
+      additionalProperties: false
+      required: [trace_ids, from, to, split]
+      properties:
+        trace_ids: { type: array, minItems: 1, maxItems: 50, items: { type: string, pattern: '^[0-9a-f]{32}$' } }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        split: { $ref: '#/components/schemas/TraceAttribute' }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+    TraceHeldStretch:
+      description: 'A stretch of a trace: who held it (null: a step without the attribute), from and to in ns after the trace began.'
+      type: array
+      minItems: 3
+      maxItems: 3
+      prefixItems: [ { $ref: '#/components/schemas/TraceValueOrNone' }, { type: integer, format: int64 }, { type: integer, format: int64 } ]
+      x-go-type: json.RawMessage
+    TraceHeldMost:
+      type: object
+      additionalProperties: false
+      required: [value, share]
+      properties:
+        value: { $ref: '#/components/schemas/TraceValueOrNone' }
+        share: { type: number, minimum: 0, maximum: 1 }
+    TraceHeld:
+      type: object
+      additionalProperties: false
+      required: [trace_id, duration_ns, errors, about, strip, most]
+      properties:
+        trace_id: { type: string, pattern: '^[0-9a-f]{32}$' }
+        duration_ns: { type: integer, format: int64, minimum: 0 }
+        errors: { type: integer, minimum: 0 }
+        about: { type: boolean, description: Worked out from a part of its steps }
+        strip: { type: array, maxItems: 64, items: { $ref: '#/components/schemas/TraceHeldStretch' } }
+        most: { oneOf: [ { $ref: '#/components/schemas/TraceHeldMost' }, { type: 'null' } ] }
+    TraceHeldResponse:
+      type: object
+      additionalProperties: false
+      required: [traces, completeness]
+      properties:
+        traces: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/TraceHeld' }, description: 'In the order asked; one that is no longer kept is left out' }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceHeldRangeRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, split, slices]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+        split: { $ref: '#/components/schemas/TraceAttribute' }
+        slices: { type: integer, minimum: 1, maximum: 48 }
+    TraceHeldSlice:
+      type: object
+      additionalProperties: false
+      required: [at, traces, held]
+      properties:
+        at: { type: integer, format: int64, description: 'When it begins, ms since the epoch' }
+        traces: { type: integer, minimum: 0, maximum: 20, description: How many it was worked out from }
+        held: { type: array, items: { $ref: '#/components/schemas/TraceHeldBy' } }
+    TraceHeldBy:
+      type: object
+      additionalProperties: false
+      required: [value, ns]
+      properties:
+        value: { $ref: '#/components/schemas/TraceValueOrNone' }
+        ns: { type: integer, format: int64, minimum: 0, description: The median over the traces of the slice }
+    TraceHeldRangeResponse:
+      type: object
+      additionalProperties: false
+      required: [slices, completeness]
+      properties:
+        slices: { type: array, maxItems: 48, items: { $ref: '#/components/schemas/TraceHeldSlice' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceCallsRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, split, traces]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+        split: { $ref: '#/components/schemas/TraceAttribute' }
+        traces: { type: integer, minimum: 1, maximum: 1000, description: How many traces to count from }
+    TraceCallUsual:
+      description: The same numbers of the same length of time a day before (T23-047).
+      type: object
+      additionalProperties: false
+      required: [count, failed, p95_ns]
+      properties:
+        count: { type: integer, format: int64, minimum: 0 }
+        failed: { type: number, minimum: 0, maximum: 1 }
+        p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+    TraceCallNode:
+      type: object
+      additionalProperties: false
+      required: [id, value, tier, count, rate, failed, p95_ns, recorded]
+      properties:
+        id: { type: integer, minimum: 0, description: What the calls name it by }
+        value: { $ref: '#/components/schemas/TraceValueOrNone' }
+        attribute: { $ref: '#/components/schemas/TraceAttribute' }   # what an unrecorded one is named by; absent: the split
+        tier: { type: integer, minimum: 0, description: Calls between it and an entry }
+        count: { type: integer, format: int64, minimum: 0 }
+        rate: { type: number, minimum: 0, description: Calls a second }
+        failed: { type: number, minimum: 0, maximum: 1, description: Share of its calls }
+        p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+        usual: { $ref: '#/components/schemas/TraceCallUsual' }   # absent: there is no day before
+        recorded: { type: boolean, description: 'false: it is only known from those that call it' }
+    TraceCall:
+      type: object
+      additionalProperties: false
+      required: [from, to, rate, failed]
+      properties:
+        from: { type: integer, minimum: 0 }
+        to: { type: integer, minimum: 0 }
+        rate: { type: number, minimum: 0 }
+        failed: { type: number, minimum: 0, maximum: 1 }
+    TraceCallsResponse:
+      type: object
+      additionalProperties: false
+      required: [nodes, calls, traces, completeness]
+      properties:
+        nodes: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/TraceCallNode' } }
+        calls: { type: array, maxItems: 2000, items: { $ref: '#/components/schemas/TraceCall' } }
+        traces: { type: integer, minimum: 0, description: How many it was counted from }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    # ---- End of the traces.
     PromMatcher:
       type: object
       additionalProperties: false
@@ -5530,6 +6134,151 @@ components:
         - { type: 'null' }
         - { type: object, additionalProperties: false, required: [uid, name], properties: { uid: { type: string }, name: { type: string } } }
     DestinationNobody: { type: string, enum: [no_default, missing, no_integration], description: 'Why nobody is notified: there is no default contact point, the contact point is gone, or none of its integrations is enabled' }
+    SilenceScope:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 'What a silence covers. An alert must satisfy every part that is there; in a part any entry will do, but every condition must hold. everything excludes the other parts. There is no way to say nothing: a scope without a part is refused'
+      properties:
+        everything: { type: boolean, enum: [true], description: All alerts }
+        alerts: { type: array, minItems: 1, maxItems: 200, description: 'These alerts: the rule''s uid and the instance, both as listAlertInstances has them', items: { type: object, additionalProperties: false, required: [rule, instance], properties: { rule: { type: string }, instance: { type: string, pattern: '^[0-9a-f]{32}$' } } } }
+        rules: { type: array, minItems: 1, maxItems: 200, items: { type: string, minLength: 1 }, description: 'Every alert of these rules, NoData and Error too' }
+        folders: { type: array, minItems: 1, maxItems: 200, items: { type: string, minLength: 1 }, description: 'The rules in these folders and the folders below; root is every rule' }
+        boards: { type: array, minItems: 1, maxItems: 200, items: { type: string, minLength: 1 }, description: The rules that are linked to a panel of these boards }
+        conditions:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: 'Conditions on labels, those by which alerts are routed (the alert''s own, and severity, alertname, pulsus_state). An alert without the label satisfies none, not even isNot'
+          items: { type: object, additionalProperties: false, required: [label, op, values], properties: { label: { type: string, minLength: 1 }, op: { type: string, enum: [is, isNot, startsWith] }, values: { type: array, minItems: 1, maxItems: 100, items: { type: string, minLength: 1 }, description: One of them will do; case counts } } }
+    SilenceSchedule:
+      type: object
+      additionalProperties: false
+      description: 'When a silence holds, in one of three forms: minutes from now; until a time, from another or from now; or repeat. What is stored of minutes is the from and until that they stand for'
+      properties:
+        minutes: { type: integer, format: int64, minimum: 1, maximum: 43200 }
+        from: { $ref: '#/components/schemas/EpochMs' }
+        until: { $ref: '#/components/schemas/EpochMs' }
+        repeat: { $ref: '#/components/schemas/SilenceRepeat' }
+    SilenceRepeat:
+      type: object
+      additionalProperties: false
+      required: [zone, unit, every, start, end, firstDay, lastDay]
+      description: 'At local times of a zone, on days that come back. The whole day is 00:00 to 24:00'
+      properties:
+        zone: { type: string, description: 'A name of the time zone database, such as Europe/London' }
+        unit: { type: string, enum: [day, week, month] }
+        every: { type: integer, minimum: 1, maximum: 366, description: 'Every how many of them, counted from firstDay' }
+        weekdays: { type: array, items: { type: string, enum: [mon, tue, wed, thu, fri, sat, sun] }, description: 'With week, and only then' }
+        monthDay: { oneOf: [{ type: integer, minimum: 1, maximum: 31 }, { type: string, enum: [last] }], description: 'With month, or nth: a day that a month lacks is its last' }
+        nth: { type: object, additionalProperties: false, required: [week, weekday], properties: { week: { oneOf: [{ type: integer, minimum: 1, maximum: 4 }, { type: string, enum: [last] }] }, weekday: { type: string, enum: [mon, tue, wed, thu, fri, sat, sun] } }, description: 'With month, or monthDay: the first to fourth, or the last, such weekday' }
+        start: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+        end: { type: string, pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$' }
+        endDay: { type: integer, minimum: 0, maximum: 6, default: 0, description: 'How many days after the start it ends. With 0 an end before the start is on the next day' }
+        firstDay: { type: string, format: date }
+        lastDay: { type: string, format: date, description: 'The last day on which it starts; at most 366 days ahead' }
+    SilenceInput:
+      type: object
+      additionalProperties: false
+      required: [scope]
+      description: 'A silence as it is sent. To save one, schedule and reason are required too'
+      properties:
+        uid: { type: string, pattern: '^[a-z0-9-]{1,40}$', description: 'Your own choice; absent: the server''s. Not labels or preview' }
+        scope: { $ref: '#/components/schemas/SilenceScope' }
+        schedule: { $ref: '#/components/schemas/SilenceSchedule' }
+        reason: { type: string, minLength: 3, maxLength: 500, description: Why; everybody who may read alerts sees it. It is in no message }
+        confirmRules: { type: integer, format: int64, minimum: 0, description: 'The number of rules that you know it covers or may cover (a preview''s confirmRules): refused with silence.confirm when there are more by now. Needed for a broad silence' }
+    SilenceWindow: { type: object, additionalProperties: false, required: [start, end], description: 'From start until before end, ms', properties: { start: { type: integer, format: int64 }, end: { type: integer, format: int64 } } }
+    SilenceRef:
+      type: object
+      additionalProperties: false
+      required: [kind, uid]
+      description: 'A thing that the scope names, for people'
+      properties:
+        kind: { type: string, enum: [alert, rule, folder, board] }
+        uid: { type: string, description: 'Of an alert: its rule''s' }
+        instance: { type: string, description: Of an alert }
+        title: { type: string, description: 'Of an alert: its rule''s' }
+        labels: { type: object, additionalProperties: { type: string }, description: 'Of an alert that is still known' }
+        missing: { type: boolean, enum: [true], description: 'It was deleted, is no longer in Shared, or is not the caller''s to read. What is deleted or not in Shared covers nothing' }
+    Silence:
+      type: object
+      additionalProperties: false
+      required: [uid, etag, state, reason, last, muting, refs, createdAt, createdBy, updatedAt, updatedBy]
+      properties:
+        uid: { type: string }
+        etag: { type: string }
+        state: { type: string, enum: [active, planned, ended, unreadable], description: 'unreadable: written by another release, it mutes nothing here and can only be ended; scope and schedule are then absent' }
+        reason: { type: string }
+        scope: { $ref: '#/components/schemas/SilenceScope' }
+        schedule: { $ref: '#/components/schemas/SilenceSchedule' }
+        window: { allOf: [{ $ref: '#/components/schemas/SilenceWindow' }], description: 'The window in progress, else the next one; absent when it is over' }
+        last: { type: integer, format: int64, description: 'The end of its last window, or when all of it was ended; ms' }
+        muting: { type: integer, description: 'How many alerts it covers now (firing, nodata or error), of the rules that the caller may read; 0 unless it is active' }
+        refs: { type: array, items: { $ref: '#/components/schemas/SilenceRef' } }
+        createdAt: { type: integer, format: int64 }
+        createdBy: { $ref: '#/components/schemas/Author' }
+        updatedAt: { type: integer, format: int64 }
+        updatedBy: { $ref: '#/components/schemas/Author' }
+        endedAt: { type: integer, format: int64, description: 'When somebody ended all of it; absent when its time ran out' }
+        endedBy: { $ref: '#/components/schemas/Author' }
+    SilenceList: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Silence' } }, nextCursor: { type: string } } }
+    SilenceSaved:
+      type: object
+      additionalProperties: false
+      required: [silence, changed, onTheirWay, unsure]
+      properties:
+        silence: { $ref: '#/components/schemas/Silence' }
+        changed: { type: boolean, description: 'False: it was so already, and nothing was written' }
+        onTheirWay: { type: [integer, 'null'], format: int64, description: 'Messages about the covered alerts that were decided before and still arrive; 0 unless it is active. null: not known, since so many wait that they could not be counted in time; the silence is saved' }
+        unsure: { $ref: '#/components/schemas/SilenceUnsure' }
+    SilenceEnd: { type: object, additionalProperties: false, required: [which], properties: { which: { type: string, enum: [window, all] } } }
+    SilenceExtend: { type: object, additionalProperties: false, required: [minutes], properties: { minutes: { type: integer, format: int64, minimum: 1, maximum: 43200 } } }
+    SilenceChanged:
+      type: object
+      additionalProperties: false
+      required: [uid, etag, state, last, changed]
+      properties:
+        uid: { type: string }
+        etag: { type: string }
+        state: { type: string, enum: [active, planned, ended, unreadable] }
+        window: { allOf: [{ $ref: '#/components/schemas/SilenceWindow' }], description: 'The window in progress, else the next one; absent when it is over' }
+        last: { type: integer, format: int64, description: 'The end of its last window, or when all of it was ended; ms' }
+        changed: { type: boolean, description: 'False: it was over already, and nothing was written' }
+    SilenceConflict: { type: object, additionalProperties: false, required: [error], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { allOf: [{ $ref: '#/components/schemas/Silence' }], description: 'The present silence, when hint.reason is stale' } } }
+    SilenceUnsure:
+      type: object
+      additionalProperties: false
+      required: [count, rules]
+      description: 'Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules. In confirmRules, and for broad, those count for which every condition on a label that they do not set is an isNot: it names what is not covered, so it may cover anything else. is and startsWith name what they cover, and ask for nothing more'
+      properties:
+        count: { type: integer }
+        rules: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/SilenceRef' }, description: 'The first of them, by uid' }
+    SilencePreview:
+      type: object
+      additionalProperties: false
+      required: [covers, unsure, items, windows, onTheirWay, heldBack, warnings, confirmRules]
+      properties:
+        covers:
+          type: object
+          additionalProperties: false
+          required: [alerts, rules, firing, pending, nodata, error]
+          description: 'Exact counts of now, of the rules that the caller may read (for others see the warning otherRules). alerts is firing, nodata and error together: those of which people are told. rules are those that it covers whether they fire or not, as far as their place, their own labels and their alerts of now tell. Alerts of rules that never notify are not counted'
+          properties: { alerts: { type: integer }, rules: { type: integer }, firing: { type: integer }, pending: { type: integer }, nodata: { type: integer }, error: { type: integer } }
+        unsure: { $ref: '#/components/schemas/SilenceUnsure' }
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/AlertInstance' }, description: 'The covered alerts, those that fire first, then error, nodata and pending' }
+        windows: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/SilenceWindow' }, description: The window in progress and the next ones }
+        onTheirWay: { type: [integer, 'null'], format: int64, description: 'Messages about the covered alerts that are decided and still arrive; 0 when it begins later. null: not known, since they could not be counted in time' }
+        heldBack: { type: integer, format: int64, description: 'Alerts that it does not cover but that an inhibition rule holds back because of one that it covers. They stay held back' }
+        warnings: { type: array, items: { type: string, enum: [nothingNow, ruleLevelNotCovered, unsureRules, otherRules, broad, overlaps] }, description: 'nothingNow: it covers no alert now. ruleLevelNotCovered: a rule''s own NoData or Error alert lacks a label that a condition asks for, so it is still sent. unsureRules: of some rules it cannot be said now whether it covers them (unsure). otherRules: it may also cover alerts of rules that the caller may not read; nothing else is said of them. broad: the save needs confirmRules. overlaps: another silence covers some of the alerts now' }
+        confirmRules: { type: integer, description: 'What to send as confirmRules with the save: covers.rules, and those of unsure for which only isNot conditions are open. A broad silence needs it' }
+    SilenceLabels:
+      type: object
+      additionalProperties: false
+      required: [items, truncated]
+      properties:
+        items: { type: array, maxItems: 200, items: { type: object, additionalProperties: false, required: [value, alerts], properties: { value: { type: string }, alerts: { type: integer } } } }
+        truncated: { type: boolean }
     RoutingSimulateRequest:
       type: object
       additionalProperties: false
@@ -5542,8 +6291,9 @@ components:
     RoutingSimulation:
       type: object
       additionalProperties: false
-      required: [version, draft, matches, trace, inhibition]
+      required: [version, draft, matches, trace, inhibition, silencedBy]
       properties:
+        silencedBy: { type: array, description: 'The silences that hold such an alert back now, the one that ends last first; until is when its present window ends, ms', items: { type: object, additionalProperties: false, required: [uid, reason, until], properties: { uid: { type: string }, reason: { type: string }, until: { type: integer, format: int64 } } } }
         version: { type: integer, format: int64, minimum: 0, description: 'The version routed; for a draft, the head' }
         draft: { type: boolean }
         matches:

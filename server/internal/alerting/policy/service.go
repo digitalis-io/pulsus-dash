@@ -480,6 +480,8 @@ type SimResult struct {
 	Matches    []SimMatch
 	Trace      []Step
 	Inhibition SimInhibition
+	// SilencedBy are the silences that hold such an alert back now (ADR-0098), the one that ends last first.
+	SilencedBy []SimSilence
 }
 
 // Simulate routes labels as the dispatcher would (§3.4): through the routed version (the
@@ -560,6 +562,9 @@ func (s *Service) simulate(ctx context.Context, tx *store.OrgTx, org core.OrgID,
 		return SimResult{}, err
 	}
 	res.Inhibition = inh
+	if res.SilencedBy, err = simSilences(ctx, tx, req.Labels, req.Readable); err != nil {
+		return SimResult{}, err
+	}
 	return res, nil
 }
 

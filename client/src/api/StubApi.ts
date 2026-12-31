@@ -71,6 +71,7 @@ import {
 } from './stubData';
 import type { LogFieldsApi } from './logFields';
 import type { PromBrowseApi } from './promBrowse';
+import type { TracesApi } from './traces';
 import type {
   Completeness,
   InstantResult,
@@ -1456,6 +1457,10 @@ export class StubApi implements Api {
 
   promBrowse(): Promise<PromBrowseApi> {
     return import('./stub/promBrowse').then((m) => m.stubPromBrowse);
+  }
+
+  traces(): Promise<TracesApi> {
+    return import('./stub/traces').then((m) => m.stubTraces);
   }
 
   /** The stub's users (#60). */

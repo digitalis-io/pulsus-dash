@@ -130,6 +130,13 @@ type (
 		Matches    []simMatchJSON    `json:"matches"`
 		Trace      []policy.Step     `json:"trace"`
 		Inhibition simInhibitionJSON `json:"inhibition"`
+		SilencedBy []simSilenceJSON  `json:"silencedBy"`
+	}
+	// simSilenceJSON is a silence that holds such an alert back now, until (ms) its present window ends.
+	simSilenceJSON struct {
+		UID    string `json:"uid"`
+		Reason string `json:"reason"`
+		Until  int64  `json:"until"`
 	}
 	// simInhibitionJSON is a simulation's inhibition (#635 §3.3).
 	simInhibitionJSON struct {
@@ -396,6 +403,10 @@ func (a *policyRoutes) simulate(w http.ResponseWriter, r *http.Request) {
 	}
 	if by := res.Inhibition.InhibitedBy; by != nil {
 		out.Inhibition.InhibitedBy = &simInhibitedByJSON{ID: by.ID, Name: by.Name, Source: by.Source}
+	}
+	out.SilencedBy = make([]simSilenceJSON, 0, len(res.SilencedBy))
+	for _, s := range res.SilencedBy {
+		out.SilencedBy = append(out.SilencedBy, simSilenceJSON{UID: s.UID, Reason: s.Reason, Until: s.Until.UnixMilli()})
 	}
 	for _, m := range res.Matches {
 		out.Matches = append(out.Matches, simMatchJSON{RouteID: m.RouteID, At: m.At, RoutePath: m.RoutePath, Name: m.Name,

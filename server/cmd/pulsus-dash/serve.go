@@ -29,6 +29,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/preview"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/provision"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/silenceapi"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/watchdog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/annotations"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
@@ -174,6 +175,13 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	install, code, msg := checkDatabase(ctx, db)
 	if code != exitOK {
 		return fail(e, code, msg)
+	}
+	// Without its index the check before each send reads every kept message: slow, and on a large table no message goes out. The server can still do all the rest.
+	if ok, err := db.DigestIndexReady(ctx); err != nil {
+		logger.Warn("alerting_delivery_index_unknown", "error", err.Error())
+	} else if !ok {
+		logger.Error("alerting_delivery_index_missing", "index", "delivery_jobs_digests",
+			"help", "each alert that is sent reads all kept messages, and with many of them alerts are late or expire unsent; build the index: run pulsus-dash migrate with this version")
 	}
 	// 7b. The secret store's KEK (T18-019, T19-010, #571 §4.5): refused when unreadable or
 	// malformed; absent = the store is disabled. No database read.
@@ -352,7 +360,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boardSvc, BoardQueries: boardSvc.SharedPromQueries, Folders: boardSvc, BoardImports: boardSvc, Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: polSvc, AlertPreviews: previews,
-			AlertHistory: hist, AlertIncidents: hist, AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
+			AlertHistory: hist, AlertIncidents: hist, Silences: silenceapi.New(silenceapi.Options{DB: db, History: hist, Authz: az, Logger: logger}), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status, Retention: ret,
 			// The incidents the grouper writes (#678): the backtest's recall and lead time.
 			Incidents:   incidents.NewSource(db),

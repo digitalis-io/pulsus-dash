@@ -102,6 +102,9 @@ viewer
 	GET /api/dash/v1/alerting/explore/overlays
 	GET /api/dash/v1/alerting/jobs/{job}/attempts
 	GET /api/dash/v1/alerting/state-at
+	GET /api/dash/v1/alerting/silences
+	GET /api/dash/v1/alerting/silences/labels
+	GET /api/dash/v1/alerting/silences/{uid}
 	GET /a/{uid}/{fp}/{win}
 	* /a/*
 responder
@@ -110,6 +113,11 @@ responder
 	POST /api/dash/v1/alerting/incidents/{id}/ack
 	POST /api/dash/v1/alerting/incidents/{id}/unack
 	POST /api/dash/v1/alerting/incidents/{id}/resolve
+	POST /api/dash/v1/alerting/silences
+	POST /api/dash/v1/alerting/silences/preview
+	PUT /api/dash/v1/alerting/silences/{uid}
+	POST /api/dash/v1/alerting/silences/{uid}/end
+	POST /api/dash/v1/alerting/silences/{uid}/extend
 editor
 	POST /api/dash/v1/boards
 	PUT /api/dash/v1/boards/{uid}

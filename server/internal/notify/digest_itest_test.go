@@ -55,6 +55,9 @@ func (e *env) digestJobOf(t *testing.T, cp uuid.UUID, kind string, members []not
 	for i, m := range members {
 		k := sha256.Sum256([]byte(id.String() + fmt.Sprint(i)))
 		keys = append(keys, k[:])
+		if m.Seq == 0 { // as the dispatcher gives it when it collects the message
+			m.Seq = storetest.QueryInt(t, e.tdb.SuperURL, "SELECT nextval('delivery_order_seq')")
+		}
 		d.Members = append(d.Members, m)
 		d.Keys = append(d.Keys, hex.EncodeToString(k[:]))
 	}

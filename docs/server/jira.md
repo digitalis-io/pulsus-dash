@@ -50,6 +50,7 @@ deployment and the email. A save that keeps the token while one of them changes 
 | Label | `pulsus-` and the first 32 digits of the group's incident key: **the mark**. A lost ticket is found by it, so leave it on the ticket |
 | Priority, with `auto` | critical `Highest`, error `High`, warning `Medium`, info `Low`, from the worst severity when the ticket is made |
 | Comment, a new alert | "New alert in this group. 3 firing now." and the text |
+| Comment, an alert that still fires at the end of a [silence](silences.md) | "Still firing after a silence. 3 firing now in this group." and the text. With a new alert in the same message it is the line above |
 | Comment, when the history could not be read ([news](tickets.md#news)) | "3 firing now in this group." and the text |
 | Comment, the end | "All alerts of this group have ended." and the text; for a group that was re-routed or emptied, that it no longer reports here |
 
@@ -107,7 +108,8 @@ The two ticket reasons are in the attempt's `reason`. The API gives them as `rea
 | Some alerts end, a repeat, or a change between firing, NoData and Error | is unchanged |
 | All end; the group is re-routed or emptied | gets a comment and is moved to the resolved status |
 | The group fires again later | a **new** ticket |
-| Closed or deleted by hand while the alert fires | is left alone. When a new alert joins, a new ticket |
+| A silence covers an alert that was told | stays as it is. If the alert still fires at the end, it gets a comment; if it ends in the silence and nothing else fires, the ticket is closed as usual |
+| Closed or deleted by hand while the alert fires | is left alone. When a new alert joins, or at the end of a silence on an alert that still fires, a new ticket |
 | Moved to another project | is followed by its id |
 | The URL is changed, or the integration disabled, removed or deleted | stays open: the form says so |
 

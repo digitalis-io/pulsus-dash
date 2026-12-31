@@ -1,7 +1,7 @@
 # Silences
 
-**In parts.** The tables, what a silence matches, its schedules and the decisions of the [dispatcher](alert-dispatcher.md#silences) are there: it holds back the
-messages of a stored silence and tells an alert that still fires when it ends. There is no API or screen yet, so nobody can save one.
+**In parts.** The tables, what a silence matches, its schedules, the decisions of the [dispatcher](alert-dispatcher.md#silences) and [the API](#the-api) are there.
+The screens, the marks in the alert lists and quiet hours follow. How to use the API: [the guide](../api/silences.md).
 
 Nobody is told about the alerts that a silence matches while one of its windows lasts. Planned work is a silence that starts later or
 repeats. States, history and incidents go on as if there were none.
@@ -12,8 +12,11 @@ Design: [ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.m
 
 | Code | What it does |
 |---|---|
-| `server/internal/alerting/silences` | the scope (`scope.go`), the schedule (`schedule.go`) and the windows (`windows.go`); no I/O |
-| `server/internal/store/silences.go`, `server/queries/silences.sql` | the statements |
+| `server/internal/alerting/silences` | the scope (`scope.go`), the schedule (`schedule.go`), the windows (`windows.go`) and a silence as it is sent (`input.go`); no I/O |
+| `server/internal/alerting/silenceapi` | the API's service: saves, ends and extensions (`service.go`), what a scope covers (`cover.go`), the list, preview and labels (`read.go`), the JSON (`wire.go`) |
+| `server/internal/gateway/silences.go` | the routes |
+| `server/internal/alerting/policy/simsilences.go` | the simulator's `silencedBy` |
+| `server/internal/store/silences.go`, `silenceapi.go`, `server/queries/silences.sql` | the statements |
 | `server/migrations/00053_silences.sql` | the [tables](database.md#schema-migration-53) |
 
 ## What a silence matches
@@ -23,7 +26,7 @@ Design: [ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.m
 | Part | Matches | At most |
 |---|---|---|
 | `everything: true` | all alerts; no other part beside it | |
-| `alerts: [{rule, instance}]` | these alerts: the rule's uid and the labels hash in hex | 200 |
+| `alerts: [{rule, instance}]` | these alerts: the rule's uid and, as stored, the labels hash in hex. In the API `instance` is [the id of the alert](alert-history-api.md), never the hash | 200 |
 | `rules: [uid]` | every alert of these rules, NoData and Error too | 200 |
 | `folders: [uid]` | rules in these folders and below; `root` is every rule | 200 |
 | `boards: [uid]` | rules linked to a panel of these boards | 200 |
@@ -38,6 +41,8 @@ Design: [ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.m
 - **Masked labels.** `CheckMasked` refuses a condition on a label when the [redaction policy](redaction.md) changes its name, a value that an alert
   has now, or a value of the condition (`silence.label.masked`). Otherwise the counts of a preview would tell, letter by letter, what the
   mask hides. Such an alert can be silenced by naming it.
+  A mask itself (`redact.HasMask`: `[redacted]`, `[redacted-email]` and so on, of any policy) is refused as a label or a value, whether or not an alert has the label. It was shown in place of a value; `isNot` it
+  would cover the alerts that the value leaves out.
 - **Several silences on one alert:** the one whose window ends last counts, then the lowest uid (`Covering`).
 
 **A stored silence that can't be read** mutes nothing. `Load` leaves it out, reports it and goes on with the others. This can happen when an
@@ -102,6 +107,62 @@ first.
 
 A save that ends, narrows or shortens a silence passes `wake` to `UpdateSilence`: the leader then [looks](alert-dispatcher.md#looks) at the groups that it muted in its next pass.
 
+## The API
+
+Under `/api/dash/v1/alerting`. Shapes, codes and statuses: `api/openapi.yaml`.
+
+| Route | Permission | Least role | What it does |
+|---|---|---|---|
+| `GET /silences?state=&rule=&limit=&cursor=` | `alert.rule.read` | Viewer | Those that aren't over by the end of their last window, the soonest first, then, when `state` asks for them, the ended ones, the last first |
+| `POST /silences` | `alert.silence` | Responder | Makes one; a `uid` of the caller's makes a retry safe (409 `silence.uid.taken`) |
+| `POST /silences/preview` | `alert.silence` | Responder | What it would cover, its next five windows, warnings; writes nothing |
+| `GET /silences/labels?name=&q=` | `alert.rule.read` | Viewer | Names of labels, or the values of one, from the alerts of now, with counts; at most 200 |
+| `GET /silences/{uid}` | `alert.rule.read` | Viewer | One, with its `ETag` |
+| `PUT /silences/{uid}` | `alert.silence` | Responder | Changes it; `If-Match` is required, and a stale one is 409 `stale` with `current`, as everywhere in this API |
+| `POST /silences/{uid}/end` | `alert.silence` | Responder | `{"which": "window"}` or `"all"`; `If-Match` if you like |
+| `POST /silences/{uid}/extend` | `alert.silence` | Responder | `{"minutes": n}` from its end; `If-Match` if you like |
+
+Anybody with the permission may change, extend and end any silence: its author may be asleep. `labels` and `preview` can't be uids.
+
+**What is covered** (`cover.go`) is counted over the rules that the caller may read and all their instances, in one read:
+
+- *Alerts* are instances in Firing, NoData or Error of rules that notify. The dispatcher mutes the same ones: `TestSilencePreviewEqualsDecision` compares both for 60 random scopes. Pending ones are
+  counted apart, compared as if they fired.
+- *Rules* are those that the scope covers by their uid, their place or the labels that they set themselves, and those with an instance in any state that matches, a normal one too. So a condition on a team's label counts its rules
+  though nothing fires.
+- *Unsure* rules are in the scope's places and pass the conditions as far as their own labels tell, but a condition asks for a label that they don't set, and they have no instance of a series (at most
+  the evaluator's placeholder, `is_placeholder`). Nobody can say what labels their alerts will have. `unsure` has their number and the first 100; the preview and the save both answer it, and
+  the preview warns `unsureRules`. One of them *has to be confirmed* only when each condition on a label that it doesn't set is an `isNot` (`Matcher.OnlyExcludes`): that names what isn't covered, and so may cover whatever the rule will
+  send. `is` and `startsWith` name what they cover. If they counted too, any silence of one server would be broad once 25 rules had no series, and a rule that loses its series would refuse a save.
+- **Rules that the caller may not read** (T16-036) aren't read into the counts at all: not into `covers`, `unsure`, `heldBack`, `onTheirWay`, `muting`, `confirmRules` or the question which labels are masked. Otherwise `startsWith` would
+  spell out the labels of their alerts, letter by letter. The preview only warns `otherRules`, by the form of the scope alone: whenever it doesn't name its rules. The silence covers them all the same, and the audit log
+  counts them. No built-in role is limited like that.
+
+**Broad** is: `everything`; 25 rules; half of the rules that aren't paused, from 3 on; or 50 alerts now. Unsure rules count when only `isNot` conditions are open for them. Then a save needs `confirmRules` of at least the number of these and the covered ones at the time of the save (the preview's `confirmRules`), else 409 `silence.confirm` with the
+counts. A `confirmRules` that is sent holds for a small silence too. A `PUT` asks again when the scope or the schedule changes, not for the reason alone.
+
+**A save** finds out what is covered first, then takes [the lock](#the-lock) for at most 2 s (else 503 `store_unavailable`, nothing written), and counts by the database's time after it. `minutes` is stored as the `from` and `until` that it stands
+for; `from` and `until` are stored as sent. `onTheirWay` are the notifications decided and not finished that name a covered alert, those collected in a digest too. They are counted after COMMIT, in a transaction of their own of at most 2 s (0.5 s for a preview): the count unpacks the payload of every waiting job, which
+takes seconds in a storm, and neither the save nor a deadline waits for it. When it fails the save stands, `onTheirWay` is `null` and the log says `silence_messages_not_counted`. A preview counts them the same way.
+
+**A scope that is sent back as it was shown stays as it is stored**, also when a rule or board in it is gone or a label has become masked. Only a scope that differs is resolved and checked again. Otherwise somebody could no longer
+correct the reason or the time. A scope that differs in any part is refused while a condition in it is masked (`TestSilenceMaskIsNoValue`).
+
+**Ending always works.** `end` and `extend` need neither the secret store nor the redaction policy, and `end` works for a silence that this release can't read. Their answers therefore have no scope. Ending all of one that is over
+changes nothing and is 200.
+
+**Waking.** An `end`, and a `PUT` that changes the scope or the schedule, pass `wake`. Whether the change makes the silence smaller isn't asked: a look at a group that is still silenced costs little. A new reason and an extension don't.
+
+**Titles** of what the scope names are in `refs`. `missing` covers deleted, no longer in Shared and not the caller's to read, in one word. Titles, labels and the values of conditions are masked by the redaction policy.
+
+**Audit:** `silence.create`, `.update`, `.extend` and `.end`, with the scope as stored, the schedule, the reason, `until` (the end of the last window) and `covered: {rules, unsure, alerts}` of all rules. For `end` and `extend` that count is taken before the lock
+and left out when it takes longer than a second. A silence whose time runs out writes nothing. The log line `silence_changed` has the uid, never the reason.
+
+**Limits:** 500 silences that aren't over (`silence.limit`), a body of 256 KiB, pages of 200. A preview over 50,000 instances of 2,000 rules takes about 0.15 s.
+
+**The routing simulator** answers `silencedBy: [{uid, reason, until}]` for its label set. A silence of rules, folders or boards needs `pulsus_rule_uid` among the labels, one of single alerts all labels of a present alert. A rule that the caller
+may not read is as one that doesn't exist.
+
 ## What is told
 
 | The alert | What a contact point hears |
@@ -114,6 +175,21 @@ A save that ends, narrows or shortens a silence passes `wake` to `UpdateSilence`
 | was told, and goes to another group in it, by its state or a new policy | nothing; at the end the new group's contact point hears the alert, and then the old one its end (or its incident closes) |
 | of the group, that no silence covers | what it always does |
 
+**On each kind of contact point**, at the end of a silence, an alert that was told before and still fires:
+
+| Kind | Still open there | Closed there by a person |
+|---|---|---|
+| Webhook, Slack, Teams, email, push | a new firing message, or a place in the digest where the contact point uses one | the same |
+| [PagerDuty](pagerduty.md) | a trigger with the same dedup key: the incident is updated | the same key opens a new incident |
+| [incident.io](incidentio.md) | a firing event with the same key: the alert goes on | the same key opens a new alert, by its published API; never tried on the real service |
+| [Jira](jira.md) | a comment: "Still firing after a silence" | a new ticket; also when it was deleted there |
+
+A repeat after that is as any repeat. An alert that began in the silence and joins a group with an open ticket is a comment there too.
+
+**After a broad silence new alerts go first**, from the decision to the send: see the [dispatcher](alert-dispatcher.md#new-alerts-first) and the [worker](alert-delivery.md#messages-after-a-mute).
+The rest follows as fast as the receivers take it. A paging tool limited to 30 messages a minute gets 2,000 groups in over two hours, at half its limit.
+What isn't sent within the delivery lifetime (24 h) is told by the group's next repeat.
+
 A message that was decided before the silence still arrives. A silenced alert still inhibits others. The heartbeat, alerts about alerting itself and test messages never
 pass the dispatcher's groups, so no silence covers them. At the end of a silence an alert is told within seconds, by the database's clock; when something else moves it
 out of a silence (a label, its folder or board), within 5 minutes.
@@ -123,3 +199,4 @@ out of a silence (a label, its folder or board), within 5 minutes.
 `TestScope…`, `TestLoadUnreadable`, `TestWindows…` and `TestEndedStaysEnded` in the package; `TestSilenceTablesTenancy`, `TestSilenceStore`, `TestSilencesLock`,
 `TestRulePlaces`, `TestSilencedAlertNotice`, `TestMigrationKeepsData`, `TestMigration53BesideWriter` and `TestClaimPlanAfter53` against PostgreSQL 15 and 16.
 The decisions are tested in the [dispatcher](alert-dispatcher.md#tests).
+The API is tested over the whole gateway in `silenceapi` (`TestSilence…`, `TestSimulatorSilences`), where each answer is also held against `api/openapi.yaml`; the guide's examples run in `TestAPIGuide`.

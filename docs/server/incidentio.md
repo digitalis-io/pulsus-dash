@@ -93,6 +93,7 @@ The goldens are `server/internal/notify/incidentio/testdata/` `firing.json`, `re
 | The last alert ends | `resolved`, the same key | the alert resolves |
 | The group fires again later | `firing`, a new key | a new alert, which can page |
 | Somebody resolves it there while it still fires here | `firing`, the same key, at the next change or repeat | a new alert |
+| A [silence](silences.md) on an alert that still fires is over | `firing`, the same key | the alert goes on; a new one if somebody resolved it there. That is by the published API and was never tried on the real service |
 | The alerts are re-routed, or the group empties | `resolved` | the old alert closes |
 | The URL is changed, or the integration disabled, removed or deleted | nothing at the old source | the alert stays open there: resolve it by hand. The form says so |
 

@@ -181,6 +181,15 @@ func (r *EventsRoute) Events() []Event {
 	return append([]Event(nil), r.events...)
 }
 
+// ResolveByHand resolves every open incident, as a person does there.
+func (r *EventsRoute) ResolveByHand() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, in := range r.incidents {
+		in.Resolved = true
+	}
+}
+
 // Incidents returns copies of the incidents, in creation order.
 func (r *EventsRoute) Incidents() []Incident {
 	r.mu.Lock()

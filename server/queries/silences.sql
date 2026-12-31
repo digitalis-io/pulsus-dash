@@ -35,6 +35,72 @@ SELECT r.id, coalesce(f.path, '/')::text AS path,
 FROM alert_rules r LEFT JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id AND f.deleted_at IS NULL AND f.owner_id IS NULL
 WHERE r.org_id = sqlc.arg(org_id) AND r.id = ANY(sqlc.arg(rule_ids)::uuid[]);
 
+-- The API's reads (ALR-077). now is the database's time.
+
+-- SilencesPage is a batch of the silences after the cursor (after_end, after_uid), with the window in progress at now, else the next one.
+-- Those that aren't over come by the end of their last window, the soonest first; with ended those that are, the last to end first.
+-- With a uid it is that one alone, whatever ended says.
+-- name: SilencesPage :many
+SELECT s.id, s.uid, s.etag, s.scope::text AS scope, s.schedule::text AS schedule, s.alert_keys, s.reason, s.last_end, s.created_at, s.created_by_kind,
+  s.created_by, s.updated_at, s.updated_by_kind, s.updated_by, s.ended_at, s.ended_by_kind, s.ended_by, w.starts_at, w.ends_at
+FROM silences s LEFT JOIN LATERAL (SELECT x.starts_at, x.ends_at FROM silence_windows x WHERE x.org_id = s.org_id AND x.silence_id = s.id
+    AND x.ends_at > sqlc.arg(now)::timestamptz ORDER BY x.starts_at LIMIT 1) w ON true
+WHERE s.org_id = sqlc.arg(org_id) AND CASE WHEN sqlc.arg(uid)::text <> '' THEN s.uid = sqlc.arg(uid)::text
+  WHEN sqlc.arg(ended)::boolean THEN s.last_end <= sqlc.arg(now)::timestamptz
+    AND (sqlc.arg(after_uid)::text = '' OR (s.last_end, s.uid COLLATE "C") < (sqlc.arg(after_end)::timestamptz, sqlc.arg(after_uid)::text COLLATE "C"))
+  ELSE s.last_end > sqlc.arg(now)::timestamptz
+    AND (sqlc.arg(after_uid)::text = '' OR (s.last_end, s.uid COLLATE "C") > (sqlc.arg(after_end)::timestamptz, sqlc.arg(after_uid)::text COLLATE "C")) END
+ORDER BY CASE WHEN NOT sqlc.arg(ended)::boolean THEN s.last_end END, CASE WHEN NOT sqlc.arg(ended)::boolean THEN s.uid COLLATE "C" END,
+  s.last_end DESC, s.uid COLLATE "C" DESC
+LIMIT sqlc.arg(n)::int;
+
+-- name: CountOpenSilences :one
+SELECT count(*)::bigint AS n FROM silences WHERE org_id = sqlc.arg(org_id) AND last_end > sqlc.arg(now)::timestamptz;
+
+-- SilenceRules are the live rules as a silence sees them.
+-- name: SilenceRules :many
+SELECT r.id, r.uid, r.title, r.paused, coalesce(v.spec->'labels', '{}'::jsonb)::text AS labels, coalesce(v.spec->>'severity', '')::text AS severity,
+  coalesce((v.spec->>'notify')::boolean, true)::boolean AS notify, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL ORDER BY r.uid COLLATE "C";
+
+-- SilenceAlerts are the instances of the live rules in one of the states (none given: all), of the rule when one is given.
+-- name: SilenceAlerts :many
+SELECT i.rule_id, i.labels_hash, i.state, i.state_since, i.labels::text AS labels, i.is_placeholder
+FROM alert_instances i JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+WHERE i.org_id = sqlc.arg(org_id) AND (cardinality(sqlc.arg(states)::text[]) = 0 OR i.state = ANY(sqlc.arg(states)::text[]))
+  AND (sqlc.narg(rule_id)::uuid IS NULL OR i.rule_id = sqlc.narg(rule_id)::uuid);
+
+-- SilencedLabels are the labels of the instances that the keys (rule id, labels hash) name.
+-- name: SilencedLabels :many
+SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
+FROM ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[])) AS u(rule_id, labels_hash)
+JOIN alert_instances i ON i.org_id = sqlc.arg(org_id) AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash;
+
+-- SharedPlaces are those of the folders and boards that are live and in Shared: anything else is unknown to a silence.
+-- name: SharedPlaces :many
+-- audience: shared
+SELECT 'folder'::text AS kind, f.uid, f.title FROM folders f
+WHERE f.org_id = sqlc.arg(org_id) AND f.uid = ANY(sqlc.arg(folders)::text[]) AND f.deleted_at IS NULL AND f.owner_id IS NULL
+UNION ALL
+SELECT 'board'::text, b.uid, b.title FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = sqlc.arg(org_id) AND b.uid = ANY(sqlc.arg(boards)::text[]) AND b.deleted_at IS NULL AND f.owner_id IS NULL;
+
+-- MessagesOnTheirWay counts the notifications that are decided and not finished, those collected in a digest too, and name one of the
+-- alerts (keys in hex, as the payloads have them).
+-- name: MessagesOnTheirWay :one
+WITH m AS (
+  SELECT j.id::text AS message, v.value AS payload FROM delivery_jobs j
+  CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(j.payload#>'{digest,members}') = 'array' THEN j.payload#>'{digest,members}'
+    ELSE jsonb_build_array(j.payload) END) AS v(value)
+  WHERE j.org_id = sqlc.arg(org_id) AND j.done_at IS NULL AND j.kind = 'notification'
+  UNION ALL
+  SELECT d.job_id::text, x.payload FROM notify_digests d JOIN notify_digest_members x ON x.org_id = d.org_id AND x.digest_id = d.id
+  WHERE d.org_id = sqlc.arg(org_id))
+SELECT count(DISTINCT m.message)::bigint AS n FROM m
+CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.payload->'alerts') = 'array' THEN m.payload->'alerts' ELSE '[]'::jsonb END) AS a(value)
+WHERE a.value->>'key' = ANY(sqlc.arg(keys)::text[]);
+
 -- InsertSilence writes nothing when the uid is taken.
 -- name: InsertSilence :execrows
 INSERT INTO silences (org_id, id, uid, scope, schedule, alert_keys, reason, last_end, created_at, created_by_kind, created_by,
@@ -96,17 +162,37 @@ UPDATE notify_alerts a SET muted_by = NULL, unmuted_at = now()
 FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[])) AS u(k, s)
 WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = sqlc.arg(group_hash) AND a.alert_key = u.k AND a.starts_at = u.s;
 
+-- TxNow is the time of the transaction: that of its jobs, and of ToldAfterMute.
+-- name: TxNow :one
+SELECT now()::timestamptz AS at;
+
 -- CopiesElsewhere are the copies, in other groups, of the episodes that run at w. told: the latest row of the group's open lineage has it. can_tell:
 -- the group's contact point, as it was decided last, has an integration that is enabled; true as long as the group was never decided. due is when
--- the group is decided or looked at next. members name the episodes as nflog does.
+-- the group is decided or looked at next. waiting_since: when the group's latest row was decided, if its message to an integration still waits its turn, so nobody there has
+-- heard of it yet. members name the episodes as nflog does.
+-- A message is found by its key (notify.JobKey), which the row's key and the integration's index at that time give: all indexes are tried (a contact point has at most 20
+-- integrations), since the contact point may have been edited. In a lane it waits as long as it, one before it or its own part is put behind others (after_mute) or was put off or
+-- tried by the worker (last_error): an ordinary one that is due now counts as sent, as everywhere. In a digest that a rate limit made it waits until that was sent. The digest's
+-- members have the key until the worker freezes its body, then the digest's message names it, its short form too (digests).
 -- name: CopiesElsewhere :many
+WITH digests AS MATERIALIZED (SELECT decode(k, 'hex') AS key FROM delivery_jobs j, jsonb_array_elements_text(j.payload#>'{digest,keys}') k
+  WHERE j.org_id = sqlc.arg(org_id) AND j.done_at IS NULL AND j.order_key IS NULL AND j.payload#>>'{digest,cause}' <> 'schedule')
 SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean AS marked,
   least(g.next_flush_at, coalesce(g.look_at, g.next_flush_at))::timestamptz AS due,
   EXISTS (SELECT 1 FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
     WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
       AND (n.firing @> u.m::jsonb OR n.carried @> u.m::jsonb))::boolean AS told,
   (NOT g.decided OR EXISTS (SELECT 1 FROM contact_points p, jsonb_array_elements(p.integrations) i
-    WHERE p.org_id = a.org_id AND p.id = g.receiver AND p.deleted_at IS NULL AND i->'disabled' IS DISTINCT FROM 'true'::jsonb))::boolean AS can_tell
+    WHERE p.org_id = a.org_id AND p.id = g.receiver AND p.deleted_at IS NULL AND i->'disabled' IS DISTINCT FROM 'true'::jsonb))::boolean AS can_tell,
+  (SELECT max(n.sent_at) FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
+    CROSS JOIN LATERAL generate_series(0, 19) i
+    CROSS JOIN LATERAL (SELECT sha256('d1'::bytea || int4send(32) || n.idem_key || int2send(i::smallint)) AS key) k
+    WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
+      AND (EXISTS (SELECT 1 FROM delivery_jobs j JOIN delivery_jobs p ON p.org_id = j.org_id AND p.order_key = j.order_key AND p.order_seq <= j.order_seq
+          WHERE j.org_id = l.org_id AND j.idem_key = k.key AND j.status <> 'delivered' AND p.done_at IS NULL AND (p.after_mute OR p.last_error IS NOT NULL))
+        OR EXISTS (SELECT 1 FROM notify_digest_members m JOIN notify_digests d ON d.org_id = m.org_id AND d.id = m.digest_id
+          WHERE m.org_id = l.org_id AND m.idem_key = k.key AND d.state = 'open' AND d.cause <> 'schedule')
+        OR EXISTS (SELECT 1 FROM digests x WHERE x.key = k.key)))::timestamptz AS waiting_since
 FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[]), unnest(sqlc.arg(members)::text[])) AS u(k, s, m)
 JOIN notify_alerts a ON a.org_id = sqlc.arg(org_id) AND a.alert_key = u.k AND a.starts_at = u.s
 JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
