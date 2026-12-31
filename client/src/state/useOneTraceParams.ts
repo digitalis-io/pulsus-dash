@@ -9,7 +9,7 @@ import {
   useNavigate,
 } from 'react-router';
 import { contextSearchString, readContextSearch } from './contextSearch';
-import { readOne, writeOne, type OneAsks } from './oneTraceParams';
+import { readOne, writeOne, type OneAsks } from './tracesParams';
 import { useTimeContext } from './useTimeContext';
 
 export function useOneTraceParams(): {

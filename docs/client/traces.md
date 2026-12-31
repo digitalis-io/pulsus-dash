@@ -137,7 +137,7 @@ A trace is read in an application worker of its own and drawn on a 2D canvas; th
 | `pages/traces/one/Lanes.tsx`, `lanesView.ts` | The canvas with its buttons and bar; what the hand does with it ([canvas tools](pan-zoom.md)) |
 | `pages/traces/one/Head.tsx`, `Moment.tsx`, `StepSheet.tsx`, `StepTable.tsx`, `StepTip.tsx` | The parts. `StepActions.tsx` is the row of ways on from a step |
 | `pages/traces/one/useBefore.ts`, `useLogs.ts` | What is usual and what changed before; the way to the logs. Read once all steps are here |
-| `state/oneTraceParams.ts` | The keys `split`, `step`, `view`, `at` (T09-023) |
+| `state/useOneTraceParams.ts` | The keys `split`, `step`, `view`, `at` (T09-023) |
 
 ### Reading
 
