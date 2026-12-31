@@ -61,4 +61,28 @@ describe('unit:log-page steps', () => {
     s.undo();
     expect(s.beside).toBe('raw');
   });
+
+  it('an entry that Back leads to is no run of the page, also when it was one', () => {
+    const s = ran('a');
+    s.run('b');
+    s.run('c');
+    // Before anything was drawn.
+    expect(s.went('b')).toBe(true);
+    expect([s.now, s.canUndo]).toEqual(['b', true]);
+    // It is drawn then, or a press after it first.
+    s.run('d');
+    expect(s.arrived('b')).toBe(false);
+    expect(s.now).toBe('d');
+    expect(s.arrived('d')).toBe(false);
+    expect([s.undo(), s.undo()]).toEqual(['b', 'a']);
+  });
+
+  it('Back after a press and Undo goes to the query of the press', () => {
+    const s = ran('a');
+    s.run('b');
+    s.undo();
+    expect(s.went('b')).toBe(true);
+    expect([s.now, s.undo()]).toEqual(['b', 'a']);
+    expect(ran('a', 'b').went('b')).toBe(false);
+  });
 });

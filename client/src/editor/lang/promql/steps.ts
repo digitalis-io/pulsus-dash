@@ -579,6 +579,8 @@ function hasAll(w: Work, root: PromNode, arg: FnArg): boolean {
       const window = w.text.slice(n.window.from, n.window.to);
       return isRated && isRate(n) && n.sub === null && window === RATE_WINDOW && isKept(n.of);
     }
+    // `absent` has one line of its own, with none of the labels.
+    if (n.kind === 'call' && n.fn === 'absent') return false;
     if (n.kind !== 'selector') return madeLabel(n) === null && childrenOf(n).every(isKept);
     return (
       n.metric === metric &&

@@ -28,6 +28,7 @@
       "src/pages/board/PanelEditor.tsx",
       "src/pages/board/WidgetEditor.tsx",
       "src/pages/board/PanelAlertDialogs.tsx",
+      "src/pages/boards/AddToBoardDialog.tsx",
       "src/pages/board/EventPicker.tsx",
       "src/pages/alerts/history/EventPage.tsx",
       "src/pages/alerts/history/HistoryPage.tsx",

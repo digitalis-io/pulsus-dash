@@ -131,7 +131,7 @@ The query under the lists is an editor, coloured like them. The lists follow as 
 - **A bracket missing at the end** is closed with **Close the bracket**.
 - **If the editor cannot load**, the query box is plain text with a message to reload; the lists still work. Without query support, queries are drawn over time: a
   single value shows as a flat line, and a text value (a string) cannot be shown and reports the server's error.
-- **Alert me** and **Copy link** are under **Save**.
+- **Alert me**, **Add to a board** and **Copy link** are under **Save**.
 
 The server builds the query it sends: it applies the rate of a bare counter, fills in `$__interval`, `$__rate_interval` and `$__range` (with `$__range_s` and
 `$__range_ms`, from the time range), and checks the size.
@@ -153,6 +153,8 @@ A failed query shows its message under the text, and the previous result stays d
 - A query with a variable (`$name` or `${name}`), such as a board panel's query pasted
   here, fails with "The query failed: no value for variable $name": this page has no variables.
   Replace the variable with a value and run it again.
+
+After you choose another metric, the labels and values of the last one stand there until its own are read. If you press one and they can't be read, the page says so and leaves the query as it is.
 
 ## How the result is drawn
 
@@ -224,6 +226,35 @@ line chart draws them as a board panel does: the firing tint, the alert line and
 under the plot with ⚠ at each onset, and ⚠ before each problem series in the table. Press the
 badge for the list of rules. Nothing is read while you type, and everything is hidden while another
 query's run is pending or after it failed. See [alerts in Query](alerting.md#alerts-in-query).
+
+## Add to a board
+
+**Save › Add to a board** puts what you see on a board as a panel. It is there if your role may change boards, and can be chosen once the query runs.
+
+1. Type a part of the board's name, or of the folder it is in, and press **Enter**: the first match is chosen. **↑** and **↓** choose another. Shared and Personal boards are listed.
+   For a board that isn't there yet, choose **New board**, give it a name and say which folder it goes into.
+2. Change the **Panel title** if you like.
+3. Press **Enter**, or **Add**.
+
+The page then says where the panel went. **Open** and the board's name takes you there, with the time range you had.
+
+The panel draws the same lines. It keeps the kind of chart, the unit, how a top chooses its lines, and the table as its legend. The label filters over the query become part of the panel's query, so the panel keeps them whatever the board is
+filtered by. It goes into the first free place, and nothing else on the board changes, also when somebody else is changing it.
+
+| Message | What to do |
+|---|---|
+| Board is full | It has 200 panels, or no room. Choose another board |
+| Others are changing this board just now | Try again in a moment |
+| This board was saved by a newer version | Reload the page, then add the panel |
+| This board was deleted | Choose another one |
+| The board couldn't be saved | The page has looked, and the panel isn't there. Try again |
+| No answer came, so it may be there or not | Press **Add** again, also after closing the window. The page looks for the panel first, and doesn't add it twice |
+| No answer came, so the board may still be made | Look at the list of boards before you press **Add** again. The page looks too, but a board that the server is slow to make can come later, and then there are two |
+| A board was made after all | It is there under the name you gave first, with the panel. Press **Add** again only if you want another one |
+| This query is too long to write the label filters into it | Take the label filters away, or write them into the query |
+
+The page looks only for the panel it sent itself, never for one of somebody else that looks the same. If you gave the panel another title on the board meanwhile, it keeps that. The page forgets what it has sent when you reload it, or when something is
+added to that board: the same query once more is then another panel.
 
 ## Inspect and select
 
