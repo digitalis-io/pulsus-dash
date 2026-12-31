@@ -1,7 +1,7 @@
 /**
  * `e2e:a11y-rooms` keyboard script (plan #57 §5.3, IA-015, T01-007, T08-008, INT-032; plan #58 L22;
  * plan #61 Part B L23–L28, Appendix B-A §A.5; Part C L29–L31, Appendix C-A §A.3; plan #63 L32;
- * plan #66 Part C L33; plan #67 L34): loops L1–L34, keyboard only, as nine independent parts,
+ * plan #66 Part C L33; plan #67 L34): loops L1–L37, keyboard only, as nine independent parts,
  * K1–K9 (#130, #411). Input goes through `press` and `type` of `keyboardCoverage.ts` (ESLint bans other input
  * here). Each part that passes writes what it collected, operated and visited (`keyboardParts.ts`);
  * the coverage check over all nine (`scripts/keyboard-coverage.ts`, run by the reporter at the end of
@@ -99,11 +99,17 @@ test.describe('e2e:a11y-rooms keyboard', () => {
       await b.viewTools('b-1', { titles: B1_FIRST, view: false });
     },
   );
-  part('K6', 'b-1 view tools 2, legend colours (L24 b-1, L27)', ['@kbd', '@kbd-b'], async (s) => {
-    const b = boardSteps(s);
-    await b.viewTools('b-1', { titles: B1_SECOND, shell: false });
-    await b.legendColours();
-  });
+  part(
+    'K6',
+    'b-1 view tools 2, legend colours, folders (L24 b-1, L27, L37)',
+    ['@kbd', '@kbd-b'],
+    async (s) => {
+      const b = boardSteps(s);
+      await b.folders();
+      await b.viewTools('b-1', { titles: B1_SECOND, shell: false });
+      await b.legendColours();
+    },
+  );
   // K4 and K7 are the two halves of the `kbd-c` shard, split at the L24/L25 boundary (plan §3.5).
   // K4 has the PromQL page too: with the functions of a query it took K5 past its timeout.
   part('K4', 'b-3 and b-2 view tools, PromQL (L24 b-3 b-2, L32)', ['@kbd', '@kbd-c'], async (s) => {
@@ -196,7 +202,7 @@ const sidebarEdge = (page: Page) => page.getByRole('separator', { name: 'Sidebar
 /** L1–L19, L21, L20, L22: the shell, the time controls, every page's chrome and the chart frames. */
 async function shellLoops(s: Script): Promise<void> {
   const { page, h } = s;
-  const { press } = h;
+  const { press, type } = h;
   const nav = page.getByRole('navigation', { name: 'Main' });
   const navWidth = async (): Promise<number> => (await nav.boundingBox())?.width ?? 0;
 
@@ -233,9 +239,12 @@ async function shellLoops(s: Script): Promise<void> {
       'button "Refresh now"',
       'button "Auto-refresh interval: Off"',
       'button "AA, user menu: Ada Admin"',
+      'searchbox "Search boards"',
+      'radio "Shared"',
+      'button "New folder"',
       'button "Import dashboards…"',
       'button "New board"',
-      'link "Service overview" #2',
+      'link "Checkout latency"',
     ];
     for (const [i, name] of want.entries()) {
       await press('Tab');
@@ -283,7 +292,7 @@ async function shellLoops(s: Script): Promise<void> {
       await s.ready();
     }
     // The board list, in order: each board then appears first in Recent.
-    for (const [i, uid] of ['b-1', 'b-2', 'b-3'].entries()) {
+    for (const [i, uid] of ['b-2', 'b-3', 'b-1'].entries()) {
       await s.goto('/t/demo/boards?from=now-6h&to=now&refresh=30s');
       const link = page.getByRole('main').getByRole('link').nth(i);
       const title = await link.textContent();
@@ -307,6 +316,10 @@ async function shellLoops(s: Script): Promise<void> {
       .getByRole('navigation', { name: 'Breadcrumb' })
       .getByRole('link', { name: 'Boards' });
     await crumb.waitFor();
+    await page.getByRole('button', { name: 'Move or copy this board' }).waitFor();
+    await s.on('button "Move or copy this board"');
+    await expect(page.getByRole('menu', { name: 'Move or copy this board' })).toBeVisible();
+    await press('Escape');
     await s.focus('link "Boards" #2');
     await expect(crumb).toBeFocused();
     await press('Enter');
@@ -321,6 +334,26 @@ async function shellLoops(s: Script): Promise<void> {
     const toggle = page.getByRole('button', { name: 'Expand sidebar' });
     await expect(toggle).toBeFocused();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // The boards beside the rail (#877): Escape clears the filter, then closes them.
+    const beside = page.getByRole('dialog', { name: 'Boards', exact: true });
+    await s.on('button "Boards"', 'Enter', { back: true });
+    await expect(beside.getByRole('searchbox', { name: 'Filter boards' })).toBeFocused();
+    await type('over');
+    await s.on('button "Clear the filter"');
+    await expect(beside.getByRole('searchbox', { name: 'Filter boards' })).toBeFocused();
+    await s.on('tree "Boards"', 'ArrowDown');
+    await s.on('button "New board or folder"');
+    await expect(page.getByRole('menu', { name: 'New board or folder' })).toBeVisible();
+    await press('Escape');
+    await s.on('link "Boards"');
+    await expect(beside).toHaveCount(0);
+    await s.on('button "Boards"', 'Enter', { back: true });
+    await expect(beside.getByRole('searchbox', { name: 'Filter boards' })).toBeFocused();
+    await type('over');
+    await press('Escape');
+    await press('Escape');
+    await expect(beside).toHaveCount(0);
+    await s.focus('button "Expand sidebar"');
     await press('Enter');
     await expect.poll(navWidth).toBe(212);
     const again = page.getByRole('button', { name: 'Collapse sidebar' });

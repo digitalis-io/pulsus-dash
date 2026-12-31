@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { StubApi } from '../../api/StubApi';
-import { ApiError, BoardConflictError, type BoardPage } from '../../api/types';
+import { ApiError, BoardConflictError } from '../../api/types';
 import { formatDate, formatTime } from '../../i18n/format';
+import { dialog } from '../../test/boardTree';
 import { failingApi } from '../../test/failingApi';
 import { seedWith } from '../../test/seeds';
 import { locationOf, renderApp } from '../../test/renderApp';
@@ -10,7 +11,7 @@ import { locationOf, renderApp } from '../../test/renderApp';
 const EDGE = 'Edge gateway, eu-west-1: p99 latency by pod and region after the last deploy';
 
 async function table() {
-  return screen.findByRole('table', { name: 'All boards' });
+  return screen.findByRole('table', { name: 'Boards in Shared' });
 }
 
 function bodyRows(t: HTMLElement): HTMLElement[] {
@@ -26,10 +27,6 @@ async function rowTitles(): Promise<string[]> {
 
 /** The page itself: the menu lists the boards too (#877). */
 const page = async () => within(await screen.findByRole('main'));
-
-async function dialog(name: string) {
-  return screen.findByRole('dialog', { name });
-}
 
 /** The New board dialog, once its code is there. */
 async function newBoardDialog() {
@@ -48,7 +45,12 @@ describe('board list', () => {
     const rows = bodyRows(await table());
     expect(rows).toHaveLength(3);
     const ms = Date.parse('2026-11-18T09:30:00.000Z');
-    const cells = within(rows[0] ?? document.body).getAllByRole('cell');
+    // By name, as in the menu.
+    expect(await rowTitles()).toEqual(['Checkout latency', EDGE, 'Service overview']);
+    await waitFor(() => {
+      expect(rows[2]).toHaveTextContent('Ada Admin');
+    });
+    const cells = within(rows[2] ?? document.body).getAllByRole('cell');
     expect(cells.map((c) => c.textContent)).toEqual([
       'Service overview',
       `${formatDate(ms, 'Europe/London')}, ${formatTime(ms, 'Europe/London')}`,
@@ -56,11 +58,10 @@ describe('board list', () => {
       '',
     ]);
     expect(
-      within(rows[0] ?? document.body).getByRole('button', {
+      within(rows[2] ?? document.body).getByRole('button', {
         name: 'Actions for Service overview',
       }),
     ).toBeInTheDocument();
-    expect(await rowTitles()).toEqual(['Service overview', 'Checkout latency', EDGE]);
   });
 
   it('creates a board and opens it in edit mode', async () => {
@@ -101,18 +102,17 @@ describe('board list', () => {
     await user.clear(name);
     await user.type(name, 'Checkout p99');
     await user.click(within(r).getByRole('button', { name: 'Save' }));
-    // Most recently updated first, as the API lists them.
     await waitFor(async () => {
-      expect(await rowTitles()).toEqual(['Checkout p99', 'Service overview', EDGE]);
+      expect(await rowTitles()).toEqual(['Checkout p99', EDGE, 'Service overview']);
     });
 
     await user.click((await page()).getByRole('button', { name: 'Actions for Checkout p99' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
     const d = await dialog('Delete board?');
     expect(d).toHaveTextContent('“Checkout p99” and its versions will be removed from the list.');
     await user.click(within(d).getByRole('button', { name: 'Delete' }));
     await waitFor(async () => {
-      expect(await rowTitles()).toEqual(['Service overview', EDGE]);
+      expect(await rowTitles()).toEqual([EDGE, 'Service overview']);
     });
   });
 
@@ -142,21 +142,11 @@ describe('board list', () => {
     });
   });
 
-  it('empty and truncated', async () => {
+  it('empty', async () => {
     const empty = renderApp('/t/demo/boards', { api: new StubApi(seedWith({ boards: [] })) });
     expect(await (await page()).findByText('No boards yet')).toBeInTheDocument();
     expect((await page()).getByRole('button', { name: 'New board' })).toBeInTheDocument();
     empty.view.unmount();
-
-    class Truncated extends StubApi {
-      override async listBoards(tenant: string, signal?: AbortSignal): Promise<BoardPage> {
-        return { ...(await super.listBoards(tenant, signal)), truncated: true };
-      }
-    }
-    renderApp('/t/demo/boards', { api: new Truncated() });
-    expect(
-      await screen.findByText('Showing the 1 000 most recently updated boards'),
-    ).toBeInTheDocument();
   });
 });
 
@@ -218,7 +208,9 @@ describe('list flow failures', () => {
   });
 
   it('Rename: deleted elsewhere', async () => {
-    const api = failingApi({ getBoard: [new ApiError('notFound', 'gone')] });
+    // The menu asks for its import first.
+    const gone = () => new ApiError('notFound', 'gone');
+    const api = failingApi({ getBoard: [gone(), gone()] });
     const { user } = renderApp('/t/demo/boards', { api });
     await table();
     await user.click((await page()).getByRole('button', { name: 'Actions for Checkout latency' }));
@@ -226,7 +218,7 @@ describe('list flow failures', () => {
     const r = await dialog('Rename board');
     await user.type(within(r).getByRole('textbox', { name: 'Name' }), ' 2');
     await user.click(within(r).getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('This board was deleted.')).toBeVisible();
+    expect(await screen.findByText('This was deleted meanwhile.')).toBeVisible();
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Rename board' })).toBeNull();
     });
@@ -243,7 +235,7 @@ describe('list flow failures', () => {
     const { user } = renderApp('/t/demo/boards', { api });
     await table();
     await user.click((await page()).getByRole('button', { name: 'Actions for Checkout latency' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
     const d = await dialog('Delete board?');
     const del = within(d).getByRole('button', { name: 'Delete' });
     await user.click(del);
@@ -261,11 +253,11 @@ describe('list flow failures', () => {
     });
 
     await user.click((await page()).getByRole('button', { name: 'Actions for Checkout latency' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
     const d2 = await dialog('Delete board?');
     await user.click(within(d2).getByRole('button', { name: 'Delete' }));
     await waitFor(async () => {
-      expect(await rowTitles()).toEqual(['Service overview', EDGE]);
+      expect(await rowTitles()).toEqual([EDGE, 'Service overview']);
     });
   });
 });

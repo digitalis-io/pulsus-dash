@@ -232,7 +232,8 @@ test.describe('kit chrome (#282)', () => {
     // The sidebar's current row, expanded then collapsed: one shared indicator slides under it in
     // the muted `row-selected` fill (the solid accent only while the sidebar has keyboard focus).
     const current = async (state: string): Promise<void> => {
-      const row = nav(page).locator('a[aria-current="page"]');
+      // Collapsed, Boards is a button.
+      const row = nav(page).locator(':is(a, button)[aria-current="page"]');
       await expect(row).toHaveCount(1);
       const indicator = nav(page).locator(':scope > span[aria-hidden="true"]');
       await expect(nav(page)).toHaveAttribute('data-indicator', 'live');
