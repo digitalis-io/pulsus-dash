@@ -14,8 +14,8 @@ import { decodePng, type Rgba } from './png.ts';
 
 const goldenOf = (name: string): string =>
   new URL(`../../engine/crates/dash-golden/goldens/boxes-${name}.png`, import.meta.url).pathname;
-/** The browser's rasteriser is the goldens' on WebGL2. */
-const LIMIT = 0.003;
+/** On WebGL2 the browser has the goldens' own rasteriser, on WebGPU another. */
+const LIMIT = { own: 0.001, other: 0.01 };
 
 const scene = (page: Page): Locator => page.locator('[data-box-scene]');
 const to3d = (page: Page): Promise<void> => page.getByRole('radio', { name: '3D' }).click();
@@ -36,9 +36,11 @@ async function goTo(page: Page, id: string, query: string, theme = 'dark'): Prom
 async function shot(page: Page, path?: string): Promise<Rgba> {
   const box = scene(page);
   await box.scrollIntoViewIfNeeded();
-  await page.addStyleTag({
-    content:
-      '[data-box-scene] > :last-child, [data-box-scene] canvas ~ * { visibility: hidden !important }',
+  // Through the CSSOM: the page's policy takes no style element.
+  await box.evaluate((host) => {
+    const over = host.querySelectorAll('canvas ~ *');
+    for (const el of [host.lastElementChild, ...over])
+      if (el instanceof HTMLElement) el.style.visibility = 'hidden';
   });
   // Clipped to whole px: an element's own screenshot takes a row that is partly covered.
   const b = await box.boundingBox();
@@ -91,7 +93,9 @@ test('golden:boxes standing, against the native renderer', async ({ browser }, i
         await page.waitForTimeout(500);
         const path = info.outputPath(`${id}-${theme}.png`);
         await shot(page, path);
-        const r = compareImages(goldenOf(`${id}-stand-${theme}`), path, { max: LIMIT });
+        const r = compareImages(goldenOf(`${id}-stand-${theme}`), path, {
+          max: tier.goldens ? LIMIT.own : LIMIT.other,
+        });
         expect.soft(r.code, `${id} ${theme}: ${r.out}`).toBe(0);
         console.log(`golden:boxes ${tier.engine} ${id} ${theme}: ${r.out.trim()}`);
         await ctx.close();

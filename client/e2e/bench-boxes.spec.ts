@@ -4,7 +4,7 @@
  * run), three of an orbit by hand, and the turn; the pictures' intervals, the worker's time a
  * picture and the page's long tasks, on the browser's GPU. Then with nothing moving: no picture.
  *
- * The results go to `test-results/bench/boxes-1e4.json`.
+ * The same for the map of calls, the size a page shows. The results go to `test-results/bench/boxes-1e4.json`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
@@ -69,10 +69,12 @@ test('bench:boxes-1e4 (report only)', async ({ page }, info) => {
   const scene = page.locator('[data-box-scene]');
   const results: Record<string, unknown> = {};
   for (const [leg, query] of [
-    ['webgl2', '&engine=wasm&mode=t2'],
-    ['webgpu', '&engine=wasm'],
+    ['webgl2', '&scene=most&engine=wasm&mode=t2'],
+    ['webgpu', '&scene=most&engine=wasm'],
+    ['webgl2 map', '&scene=map&engine=wasm&mode=t2'],
+    ['webgpu map', '&scene=map&engine=wasm'],
   ] as const) {
-    await open(page, `${GALLERY_URL}&set=boxes&scene=most${query}`);
+    await open(page, `${GALLERY_URL}&set=boxes${query}`);
     const turn = await during(page, async () => {
       await page.getByRole('radio', { name: '3D' }).click();
       await expect(scene).toHaveAttribute('data-box-scene', 'shown', { timeout: 60_000 });
@@ -90,7 +92,7 @@ test('bench:boxes-1e4 (report only)', async ({ page }, info) => {
       }
       await page.mouse.up();
     });
-    await open(page, `${GALLERY_URL}&set=boxes&scene=most&still=1${query}`);
+    await open(page, `${GALLERY_URL}&set=boxes&still=1${query}`);
     await page.getByRole('radio', { name: '3D' }).click();
     await expect(scene).toHaveAttribute('data-box-scene', 'shown', { timeout: 60_000 });
     await page.waitForTimeout(2_000);
