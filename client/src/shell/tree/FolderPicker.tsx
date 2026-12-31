@@ -1,50 +1,83 @@
 /**
- * The folders as a tree to choose one from (#877, "Move to…"): all open, under the area they are in.
- * A folder that can't be chosen says why. The selection follows the arrow keys, which pass over none:
- * a folder that can't be chosen takes the focus, so its reason is read, and leaves nothing chosen.
- * Enter sends the form around it. With many folders there is a filter over them (#877 part 2).
+ * A tree to choose one thing from, all of it open: the folders ("Move to…", #877), each under the area it is in, or the boards
+ * of the PromQL page's "Add to a board". What can't be chosen says why, or is only there to show where the others are. The
+ * selection follows the arrow keys, which pass over none: a row that can't be chosen takes the focus, so it is read, and leaves
+ * nothing chosen. Enter sends the form around it. With many rows there is a filter over them (#877 part 2).
  */
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { cx } from '../../kit/cx';
+import { Icon } from '../../kit/Icon';
 import { fold } from './filter';
 import { FilterField } from './FilterField';
 import { AreaGlyph, FolderGlyph } from './FolderGlyph';
-import { allFolders, ancestors, areaOf, type AreaNode, type ParentNode } from './model';
+import {
+  allFolders,
+  ancestors,
+  areaOf,
+  type AreaNode,
+  type ParentNode,
+  type RowNode,
+} from './model';
 import { tt } from './text';
 import styles from './FolderPicker.module.css';
 
 /** So many places are seen at a glance, and need no filter. */
 const GLANCE_MAX = 10;
 
-export function FolderPicker({
+/** The rows that a tree shows for the words typed ('' for none, folded). */
+export interface Rows<R extends RowNode> {
+  readonly rows: readonly (R | RowNode)[];
+  /** What was looked for, in order; `n`: all of it, drawn or not. */
+  readonly hits: readonly R[];
+  readonly n: number;
+}
+
+export function TreePicker<R extends RowNode>({
+  id,
   label,
-  areas,
+  filter,
+  rowsFor,
   value,
   start,
   blocked,
   onChange,
+  opens = false,
+  note = null,
 }: {
+  /** Of its label. */
+  id: string;
   label: string;
-  areas: readonly AreaNode[];
+  /** The name of the filter; null: too few rows for one. */
+  filter: string | null;
+  rowsFor: (query: string) => Rows<R>;
+  /** The key of the row chosen. */
   value: string | null;
-  /** The folder that has the focus first. */
+  /** The key of the row that has the focus first. */
   start: string;
-  /** Why something can't move there, else null. */
-  blocked: (to: ParentNode) => string | null;
-  onChange: (to: ParentNode | null) => void;
+  /** Why something can't be chosen; '' for what is only there to show where others are; null: it can. */
+  blocked: (to: RowNode) => string | null;
+  onChange: (to: R | null) => void;
+  /** The filter takes the focus as it opens. */
+  opens?: boolean;
+  /** Below the rows. */
+  note?: ReactNode;
 }) {
-  const all = areas.flatMap((a): ParentNode[] => [a, ...allFolders(a.items)]);
   const [text, setText] = useState('');
   const query = fold(text.trim());
-  const hits = query === '' ? [] : all.filter((r) => fold(r.title).includes(query));
-  /** The matches, with what is around them. */
-  const near = new Set(hits.flatMap((r) => [r, areaOf(r), ...ancestors(r)].map((n) => n.key)));
-  const rows = query === '' ? all : all.filter((r) => near.has(r.key));
+  const { rows, hits, n } = useMemo(() => rowsFor(query), [rowsFor, query]);
   const list = useRef<HTMLDivElement>(null);
   const [stop, setStop] = useState(start);
   const at = Math.max(
     0,
-    rows.findIndex((r) => r.uid === stop),
+    rows.findIndex((r) => r.key === stop),
   );
   useLayoutEffect(() => {
     const el = list.current?.children[at];
@@ -53,8 +86,9 @@ export function FolderPicker({
   }, [at]);
   const choose = (r: (typeof rows)[number] | undefined): void => {
     if (r === undefined) return;
-    setStop(r.uid);
-    onChange(blocked(r) === null ? r : null);
+    setStop(r.key);
+    // Whatever isn't blocked is one of those to choose from.
+    onChange(blocked(r) === null ? (r as R) : null);
   };
   const first = (): void => {
     const to = query === '' ? rows[at] : hits[0];
@@ -80,14 +114,15 @@ export function FolderPicker({
   };
   return (
     <div className={cx(styles['field'])}>
-      <span className={cx(styles['label'])} id="folder-picker-label">
+      <span className={cx(styles['label'])} id={id}>
         {label}
       </span>
-      {all.length > GLANCE_MAX && (
+      {filter !== null && (
         <FilterField
-          label={tt('filter.folders')}
+          label={filter}
+          autoFocus={opens}
           text={text}
-          count={query === '' ? null : hits.length}
+          count={query === '' ? null : n}
           onText={(next) => {
             setText(next);
             // Nothing moves to where it can't be seen.
@@ -98,14 +133,17 @@ export function FolderPicker({
             onChange(null);
           }}
           onDown={first}
-          onEnter={first}
+          onEnter={() => {
+            // A key held down since the menu chooses nothing.
+            if (query !== '') first();
+          }}
         />
       )}
       <div
         ref={list}
         role="tree"
         tabIndex={-1}
-        aria-labelledby="folder-picker-label"
+        aria-labelledby={id}
         className={cx(styles['list'])}
         onKeyDown={onKeyDown}
       >
@@ -113,13 +151,13 @@ export function FolderPicker({
           const why = blocked(r);
           return (
             <div
-              key={r.uid}
+              key={r.key}
               role="treeitem"
               tabIndex={i === at ? 0 : -1}
               aria-level={r.level + 1}
               data-depth={r.level}
-              aria-selected={value === r.uid}
-              aria-disabled={why !== null}
+              aria-selected={value === r.key}
+              {...(why === '' ? {} : { 'aria-disabled': why !== null })}
               className={cx(styles['row'])}
               onClick={() => {
                 choose(r);
@@ -128,19 +166,64 @@ export function FolderPicker({
             >
               {r.kind === 'area' ? (
                 <AreaGlyph personal={r.personal} />
+              ) : r.kind === 'board' ? (
+                <Icon name="layout-dashboard" />
               ) : (
                 // Chosen, it has the colour of the text on the row's fill.
                 <FolderGlyph
-                  open={value === r.uid}
-                  personal={areaOf(r).personal && value !== r.uid}
+                  open={value === r.key}
+                  personal={areaOf(r).personal && value !== r.key}
                 />
               )}
               <span className={cx(styles['name'])}>{r.title}</span>{' '}
-              {why !== null && <span className={cx(styles['why'])}>{why}</span>}
+              {why !== null && why !== '' && <span className={cx(styles['why'])}>{why}</span>}
             </div>
           );
         })}
       </div>
+      {hits.length < n && <p className={cx(styles['more'])}>{tt('filter.more')}</p>}
+      {note}
     </div>
+  );
+}
+
+export function FolderPicker({
+  areas,
+  ...p
+}: {
+  label: string;
+  areas: readonly AreaNode[];
+  value: string | null;
+  /** The folder that has the focus first. */
+  start: string;
+  /** Why something can't move there, else null. */
+  blocked: (to: ParentNode) => string | null;
+  onChange: (to: ParentNode | null) => void;
+}) {
+  const all = useMemo(
+    () => areas.flatMap((a): ParentNode[] => [a, ...allFolders(a.items)]),
+    [areas],
+  );
+  const rowsFor = useCallback(
+    (query: string): Rows<ParentNode> => {
+      if (query === '') return { rows: all, hits: [], n: 0 };
+      const hits = all.filter((r) => fold(r.title).includes(query));
+      /** The matches, with what is around them. */
+      const near = new Set(hits.flatMap((r) => [r, areaOf(r), ...ancestors(r)].map((n) => n.key)));
+      return { rows: all.filter((r) => near.has(r.key)), hits, n: hits.length };
+    },
+    [all],
+  );
+  const keyOf = (uid: string | null) => all.find((r) => r.uid === uid)?.key ?? null;
+  return (
+    <TreePicker
+      {...p}
+      value={keyOf(p.value)}
+      start={keyOf(p.start) ?? ''}
+      id="folder-picker-label"
+      filter={all.length > GLANCE_MAX ? tt('filter.folders') : null}
+      rowsFor={rowsFor}
+      blocked={(r) => (r.kind === 'board' ? '' : p.blocked(r))}
+    />
   );
 }

@@ -4,7 +4,7 @@
  * menu says it and changes it. Where the server can't, nothing here would change the chart: then there are only words.
  */
 import type { JSX } from 'react';
-import { MenuTrigger } from 'react-aria-components';
+import { Focusable, MenuTrigger } from 'react-aria-components';
 import { mayRank, RANK_BY, rankedKind, type PlannedRank, type RankBy } from '../../boards/rank';
 import { count, tq } from '../../i18n/messages.promPage';
 import { Button } from '../../kit/Button';
@@ -12,6 +12,7 @@ import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
+import { Tooltip } from '../../kit/Tooltip';
 import own from './prom/PromPage.module.css';
 
 export interface RankMenuProps {
@@ -28,7 +29,8 @@ export interface RankMenuProps {
 function wordsOf(p: RankMenuProps): string {
   const { planned } = p;
   if (p.value === 'step') return tq('rank.moment');
-  if (planned?.applied !== true) return tq('rank.top', { by: tq(`rank.by.${p.value}`) });
+  // Whether they are the highest or the lowest is known with the answer.
+  if (planned?.applied !== true) return tq(`rank.by.${p.value}`);
   return tq(planned.op === 'topk' ? 'rank.highest' : 'rank.lowest', {
     k: count(planned.k),
     each: planned.grouped ? tq('rank.each') : '',
@@ -42,15 +44,21 @@ export function RankMenu(p: RankMenuProps): JSX.Element | null {
   if (p.value !== 'step' && planned?.applied === false) {
     const why = `${tq('rank.moment')}: ${tq(`rank.no.${planned.reason}`)}`;
     return (
-      <span
-        role="note"
-        className={cx(own['outcome'])}
-        aria-label={why}
-        title={why}
-        data-rank-note=""
-      >
-        {tq('rank.moment')}
-      </span>
+      <Tooltip label={why} placement="bottom end" wide>
+        <Focusable>
+          <span
+            role="note"
+            // The reason shows by the keys too.
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+            tabIndex={0}
+            className={cx(own['outcome'])}
+            aria-label={why}
+            data-rank-note=""
+          >
+            {tq('rank.moment')}
+          </span>
+        </Focusable>
+      </Tooltip>
     );
   }
   const words = wordsOf(p);

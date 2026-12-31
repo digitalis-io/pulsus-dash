@@ -388,13 +388,17 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     await waitText(p, 'avg(http_requests_in_flight)');
   });
 
+  /** The router has the entry; what it draws waits for the end of `act`. */
+  const inHistory = () => new Promise((r) => setTimeout(r, 0));
   it('Back by one of two presses, before the page has drawn either', async () => {
     const p = await openProm('sum(http_requests_in_flight)');
     const max = await row('function', /^max, /);
     const min = await row('function', /^min, /);
     await act(async () => {
       fireEvent.click(max);
+      await inHistory();
       fireEvent.click(min);
+      await inHistory();
       await p.router.navigate(-1);
     });
     await waitText(p, 'max(http_requests_in_flight)');
@@ -416,7 +420,9 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     const max = await row('function', /^max, /);
     await act(async () => {
       fireEvent.click(max);
+      await inHistory();
       fireEvent.click(button('Undo'));
+      await inHistory();
       await p.router.navigate(-1);
     });
     await waitText(p, 'max(http_requests_in_flight)');

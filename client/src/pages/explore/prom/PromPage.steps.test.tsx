@@ -761,6 +761,7 @@ describe('unit:prom-page-rank which lines a top keeps', () => {
     );
     expect(screen.queryByRole('button', { name: /^Lines kept/ })).toBeNull();
     // By the keys the reason shows too.
+    fireEvent.keyDown(document.body, { key: 'Tab' });
     act(() => {
       note.focus();
     });

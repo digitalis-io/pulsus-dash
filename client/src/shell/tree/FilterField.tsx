@@ -11,6 +11,7 @@ export function FilterField({
   text,
   count,
   over = false,
+  autoFocus = false,
   onText,
   onClear,
   onDown,
@@ -23,6 +24,8 @@ export function FilterField({
   count: number | null;
   /** It lies over the Boards row, and takes the focus as it opens. */
   over?: boolean;
+  /** It takes the focus as it opens. */
+  autoFocus?: boolean;
   onText: (text: string) => void;
   /** By Escape or its button. */
   onClear: () => void;
@@ -39,9 +42,9 @@ export function FilterField({
   }, [announce, now]);
   const focus = useCallback(
     (el: HTMLInputElement | null): void => {
-      if (over) el?.focus();
+      if (over || autoFocus) el?.focus();
     },
-    [over],
+    [over, autoFocus],
   );
   const onKeyDown = (e: KeyboardEvent): void => {
     // Keys that choose among an input method's words are not for the list.

@@ -65,7 +65,31 @@ its selector then, and the form says so.
 **Which lines a top keeps** (`RankMenu`, SRF-079). The server chooses one set over the whole range, by `rank` in the address, so the choice changes what is drawn. One menu in the header of the chart says it and changes it. Where the server ranks
 at each step all the same, the choice would change nothing: there are only words, with the reason as their hint. Boards keep their note and *Rank series by*.
 
-**Back within one drawing.** The router draws in a transition. A press and the browser's Back before that is drawn end at the entry that is on the screen, so React commits nothing. `useTextQuery` therefore listens to the router too, and puts the text back.
+**Back within one drawing.** The router draws in a transition, so a press and the browser's Back can both be over before anything is drawn. `useTextQuery` therefore follows Back and Forward by the router itself (`Steps.went`), at once: the text and Undo are where the
+address is by the next press, also when the entry was a run of the page that was never drawn. What is drawn later is no news then. The log page has the same.
+
+**Adding to a board** (*Save*, only with `board.write`):
+
+| Module | What it does |
+|---|---|
+| `explore/prom/toPanel.ts` | Pure: what the page shows as a panel (below) |
+| `boards/addPanel.ts` | `BoardAdder`: reads the board, puts the panel in the first free place at the top level with `boardReducer`, checks and saves it, or makes a new board with it. A conflict brings the head, on which it tries once more. It remembers what it has sent, so that trying again after a lost answer adds nothing twice |
+| `pages/boards/AddToBoardDialog.tsx` | The dialog, a chunk of its own. It knows nothing of PromQL: any page that has a `NewPanel` can open it. It can't be closed while a save is out |
+| `shell/tree/BoardPicker.tsx` | The boards in their folders with a search, which also finds the boards of a folder by its name; 100 of each area are drawn. `TreePicker` is shared with *Move to…* |
+
+The server plans a panel as it plans the page. `panelOf` writes down what differs:
+
+| On the page | In the panel |
+|---|---|
+| Label filters of the address (`f=`) | conditions of every selector. A `$` in a value is written `\x24`, or a board would read a variable |
+| `rate=off` on a bare counter | the selector in brackets: only a bare one is rated |
+| The kind that is drawn, also by Auto | `vis.kind`; before there is an answer the choice, or Auto |
+| The unit worked out from the metric | `vis.unit`. Under a rate that the server adds, a board makes the unit one for each second itself |
+| `rank` | `rankBy`; `step` for a kind that shows one value a line, where the page runs a top as written |
+| The table and its order | a legend table on the right, below where it doesn't fit |
+| Short names | `legendFormat`, only where the lines have no label but those they are grouped by |
+
+Not kept: a line shown alone, 3D, the size of the numbers in a heatmap's cells (a board has no unit for them). The link to the board has the time of the page, so the panel shows the same span.
 
 **When it runs.** A text whose selectors all have a metric runs by itself. One without a metric is in the text and the address, but the tiles of the metrics that fit show
 instead; *Run* runs it. A selector of everything (`{}`) is never sent.
@@ -131,7 +155,7 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 - **Hints** are one element for all rows (`Tip`), by `data-tip` and `data-tip-title`. With `data-tip-cut` it shows only when the words are cut.
 - **Colours** are the `query-*` tokens ([VL-030](../../designs/product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query)). The page gives them to the editor on its own host only (`--syn-*`).
 - **The Inspector's Only and Not** on a series come by `LineActionsContext` (`ofSeries`), as on the log page. *Only* takes away whatever else was asked of the label.
-- **Not here yet:** several queries; adding to a board.
+- **Not here yet:** several queries.
 
 ## Reader and edits
 
@@ -250,6 +274,7 @@ press: all or none.
 | `unit:prom-value-unit`, `unit:prom-page-result` | `explore/prom/valueUnit.test.ts`, `PromPage.lists.test.tsx`: units, and the order of the table |
 | `unit:prom-blanks`, `e2e:prom-typing` | `blanks.test.ts`, `e2e/prom-typing.spec.ts`: what is typed stays |
 | `unit:prom-browse-api` | `api/http/promBrowse.test.ts`, `api/stub/promJoins.test.ts` |
+| `unit:add-to-board`, `e2e:prom-page-add` | `toPanel.test.ts`, `addPanel.test.ts`, `PromPage.addToBoard.test.tsx`, `e2e/prom-page-add.spec.ts`: by keys alone, the same numbers on the board, somebody else who saves at the same time |
 | `e2e:prom-page-steps` | `e2e/prom-page-steps.spec.ts` |
 | `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews` | `usePreviews.test.ts`, `MiniLine.test.tsx`, `PromPage.previews.test.tsx`: when small charts are read and what stays meanwhile, the line, what is said |
 | `e2e:prom-page-reads`, `e2e:prom-page-charts` | `e2e/prom-page-reads.spec.ts`: 500 rows scrolled past; `e2e/prom-page.spec.ts`: rows and charts keep their place |

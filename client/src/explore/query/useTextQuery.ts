@@ -69,24 +69,32 @@ export function useTextQuery(
     if (beside !== undefined && steps.now === q) steps.note(beside);
   }, [draft, steps, q, key, beside]);
 
-  // Back, before the page has drawn the query that a press has just run: the entry drawn is the one that the history is at
-  // again, so nothing is committed and the effect above says nothing. The router does.
+  // Back and Forward, as the router says it: the page may draw the entry later, or never when it is the one drawn already, and
+  // the text and Undo must be where the address is by the next press.
   const router = useContext(DataRouterContext)?.router;
-  const drawn = useRef(key);
+  const { pathname } = useLocation();
+  const page = useRef(pathname);
   useLayoutEffect(() => {
-    drawn.current = key;
-  }, [key]);
-  useLayoutEffect(
-    () =>
-      router?.subscribe(({ historyAction, location, navigation }) => {
-        if (historyAction !== NavigationType.Pop || navigation.state !== 'idle') return;
-        const { q: text, steps: all } = seen.current;
-        if (location.key !== drawn.current || !all.arrived(text)) return;
-        editor.current?.reset(text);
-        draft.set(text);
-      }),
-    [router, editor, draft],
-  );
+    page.current = pathname;
+  }, [pathname]);
+  useLayoutEffect(() => {
+    if (router === undefined) return undefined;
+    // What else the router says comes with the action of the last navigation. One that Back has overtaken never arrives: then
+    // the entry is the one it was.
+    let at = router.state.location.key;
+    let isUnderWay = false;
+    return router.subscribe(({ historyAction, location, navigation }) => {
+      const hasArrived = isUnderWay || location.key !== at;
+      isUnderWay = navigation.state !== 'idle';
+      if (isUnderWay || !hasArrived) return;
+      at = location.key;
+      if (historyAction !== NavigationType.Pop || location.pathname !== page.current) return;
+      const text = new URLSearchParams(location.search).get('q') ?? '';
+      if (!seen.current.steps.went(text)) return;
+      editor.current?.reset(text);
+      draft.set(text);
+    });
+  }, [router, editor, draft]);
 
   const send = useCallback(
     (text: string): boolean => {

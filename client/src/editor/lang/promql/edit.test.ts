@@ -586,8 +586,8 @@ describe('unit:prom-edit functions', () => {
       'label_replace(g, "z", "$1", "y", "(.*)") unless g',
     ],
     // Its one line has none of their labels.
-    ['absent(g)', [less('g')], 'absent(g) unless g'],
-    ['max(absent(g))', [less('g')], 'max(absent(g)) unless g'],
+    ['absent(g)', [less('g')], '! unpaired'],
+    ['max(absent(g))', [less('g')], 'max(absent(g)) unless max(g)'],
   ]);
   it('counts no partners where the query does more with its lines', () => {
     const j = join({ metric: 'k', paired: 5 });

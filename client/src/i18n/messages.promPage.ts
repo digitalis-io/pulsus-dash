@@ -232,7 +232,6 @@ export const promPageMessages = {
   // Which lines a top keeps.
   'rank.title': 'Lines kept over the whole range',
   'rank.name': 'Lines kept: {words}',
-  'rank.top': 'Top {by}',
   'rank.highest': 'Top {k}{each} {by}',
   'rank.lowest': 'Lowest {k}{each} {by}',
   'rank.each': ' of each',

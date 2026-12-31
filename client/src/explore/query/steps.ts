@@ -74,15 +74,19 @@ export class Steps {
     this.#sent = this.#sent.slice(own + 1);
     if (own >= 0 || text === this.now) return false;
     this.#sent = [];
-    if (text === this.#all[this.#at - 1]?.text) this.#go(this.#at - 1);
-    else if (text === this.#all[this.#at + 1]?.text) this.#go(this.#at + 1);
-    else this.#push(text);
+    this.#follow(text);
     return true;
   }
 
-  /** The browser's Back or Forward leads to an entry with `text`; false when that is the query already. */
+  /**
+   * The browser's Back or Forward has led to an entry with `text`, whether or not that was a run of this page; false when it is
+   * the query already. The entry may be drawn later, after more presses: it is no news then.
+   */
   went(text: string): boolean {
-    return this.arrived(text);
+    this.#sent = [text];
+    if (text === this.now) return false;
+    this.#follow(text);
+    return true;
   }
 
   #move(by: number): string | null {
@@ -91,6 +95,12 @@ export class Steps {
     this.#sent.push(text);
     this.#go(this.#at + by);
     return text;
+  }
+
+  #follow(text: string): void {
+    if (text === this.#all[this.#at - 1]?.text) this.#go(this.#at - 1);
+    else if (text === this.#all[this.#at + 1]?.text) this.#go(this.#at + 1);
+    else this.#push(text);
   }
 
   #push(text: string): void {

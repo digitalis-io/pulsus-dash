@@ -23,6 +23,7 @@ afterEach(() => {
 const Q = 'sum by (route) (rate(http_requests_total[5m]))';
 type User = ReturnType<typeof userEvent.setup>;
 
+/** `runs`: it has a result. */
 async function open(o: { api?: StubApi; q?: string; extra?: string; permissions?: string[] } = {}) {
   const api = o.api ?? personalApi();
   if (o.permissions !== undefined) {
@@ -57,18 +58,18 @@ const shown = (d: HTMLElement) =>
   within(d)
     .getAllByRole('treeitem')
     .map((r) => r.textContent.trim());
+const done = () => document.querySelector('[data-added]')?.textContent;
 const add = (d: HTMLElement) => within(d).getByRole('button', { name: 'Add' });
 const spec = async (api: StubApi, uid: string): Promise<BoardSpec> =>
   (await api.getBoard('demo', uid)).spec;
 
 describe('unit:add-to-board from the page', () => {
   it('finds a board by name, puts the panel there and says so, by keys alone', async () => {
-    const { user, api, router } = await open({ extra: '&f=job%3Dcheckout' });
+    const { user, api, router } = await open({ extra: '&f=series%3D0' });
     const d = await openDialog(user);
     expect(shown(d)).toEqual([
       'Shared',
       'Infra',
-      'Empty one',
       'Kafka',
       'Lag',
       'Topics',
@@ -77,7 +78,6 @@ describe('unit:add-to-board from the page', () => {
       'Overview',
       'Payments',
       'Personal',
-      'Drafts',
       'Mine',
     ]);
     const search = within(d).getByRole('searchbox', { name: 'Find a board' });
@@ -92,7 +92,7 @@ describe('unit:add-to-board from the page', () => {
     await user.keyboard('{Enter}');
     await noDialog();
     const link = await screen.findByRole('link', { name: 'Open Lag' });
-    expect(screen.getByText(/Added to Infra \/ Kafka \/ Lag/)).toBeInTheDocument();
+    expect(done()).toContain('Added to Infra / Kafka / Lag.');
     // The next key opens it, with the time that the page has.
     await waitFor(() => {
       expect(document.activeElement).toBe(link);
@@ -105,7 +105,7 @@ describe('unit:add-to-board from the page', () => {
       title: 'http_requests_total by route',
       query: {
         lang: 'promql',
-        text: 'sum by (route) (rate(http_requests_total{job="checkout"}[5m]))',
+        text: 'sum by (route) (rate(http_requests_total{series="0"}[5m]))',
       },
       vis: { kind: 'line', unit: { id: 'perSecond' } },
     });
@@ -165,7 +165,7 @@ describe('unit:add-to-board from the page', () => {
     const d = await openDialog(user);
     await user.click(within(d).getByRole('radio', { name: 'New board' }));
     await user.click(add(d));
-    expect(within(d).getByText('Enter a title')).toBeInTheDocument();
+    expect(within(d).getByText('Enter a name')).toBeInTheDocument();
     await user.type(within(d).getByRole('textbox', { name: 'Name' }), 'Fresh');
     await user.click(within(d).getByRole('button', { name: /Folder/ }));
     await user.click(await screen.findByRole('option', { name: 'Personal / Drafts' }));
@@ -173,7 +173,7 @@ describe('unit:add-to-board from the page', () => {
     expect(d.querySelector('[data-not-private]')).not.toBeNull();
     await user.click(add(d));
     await screen.findByRole('link', { name: 'Open Fresh' });
-    expect(screen.getByText(/Added to Personal \/ Drafts \/ Fresh/)).toBeInTheDocument();
+    expect(done()).toContain('Added to Personal / Drafts / Fresh.');
     expect(create.mock.calls.map((c) => c[2])).toEqual(['drafts']);
     expect(create.mock.calls[0]?.[1].panels).toHaveLength(1);
   });
@@ -239,7 +239,7 @@ describe('unit:add-to-board from the page', () => {
     const app = renderApp(url('{job="a"}'), { api: personalApi() });
     await ready();
     const m = await saveMenu(app.user);
-    expect(within(m).getByRole('menuitem', { name: 'Add to a board' })).toHaveAttribute(
+    expect(within(m).getByRole('menuitem', { name: /^Add to a board/ })).toHaveAttribute(
       'aria-disabled',
       'true',
     );
