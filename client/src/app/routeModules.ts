@@ -1,9 +1,15 @@
+import { logDecoder } from '../api/http/logDecoder';
+
 /** Route module importers, shared by the router's `lazy` and by preloading on hover and focus. */
 export const routeModules = {
   boards: () => import('../pages/boards/BoardsPage'),
   board: () => import('../pages/board/BoardPage'),
   metrics: () => import('../pages/explore/prom/PromPage'),
-  logs: () => import('../pages/explore/LogsPage'),
+  logs: () => {
+    // The page's first answer needs it; a request asks for it again if this fails.
+    logDecoder.load().catch(() => undefined);
+    return import('../pages/explore/LogsPage');
+  },
   admin: () => import('../pages/admin/AdminPage'),
   users: () => import('../pages/admin/UsersPage'),
   alertRules: () => import('../pages/alerts/RulesPage'),

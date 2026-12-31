@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -512,8 +513,8 @@ func TestMigration53BesideWriter(t *testing.T) {
 	}
 }
 
-// TestClaimPlanAfter53: with 100 000 jobs, 5 000 of them unfinished, the claim of schema 52 still reads the unfinished ones over an index and is as
-// quick; and the unmarked jobs, which the next claim takes first, come in order from the new index, past a backlog of marked ones.
+// TestClaimPlanAfter53: with 100 000 jobs, 5 000 of them unfinished, the claim of schema 52, which an older worker runs, still reads the unfinished ones over
+// an index and is as quick; and the claim of new alerts reads them alone by the new index, however many marked ones wait.
 func TestClaimPlanAfter53(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -523,23 +524,31 @@ func TestClaimPlanAfter53(t *testing.T) {
 				plan string
 				took time.Duration
 			}
+			old, err := os.ReadFile("testdata/claim_v52.sql")
+			if err != nil {
+				t.Fatal(err)
+			}
 			rec := &planRecorder{}
 			_, _ = dbgen.New(rec).ClaimDeliveryJobs(itestCtx(t), dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(uuid.New()), OrgID: pgUUID(org), N: 32,
 				LatestKinds: testOrder.LatestKinds, PassMs: testOrder.PassAfter.Milliseconds()})
+			oldArgs := []any{uuid.New(), o, testOrder.LatestKinds, testOrder.PassAfter.Milliseconds(), 32}
 			claim := func() (r result) {
 				d := openApp(t, db)
 				for i := range 5 {
 					err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-						if err := tx.tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+rec.sql, rec.args...).Scan(&r.plan); err != nil {
+						if err := tx.tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+string(old), oldArgs...).Scan(&r.plan); err != nil {
+							return err
+						}
+						if err := tx.DisableJIT(ctx); err != nil { // as the claim does
 							return err
 						}
 						t0 := time.Now()
-						got, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 32, testOrder)
+						got, err := tx.tx.Exec(ctx, string(old), oldArgs...)
 						if took := time.Since(t0); i == 0 || took < r.took {
 							r.took = took
 						}
-						if len(got) != 32 {
-							t.Errorf("claimed %d jobs, want 32", len(got))
+						if got.RowsAffected() != 32 {
+							t.Errorf("claimed %d jobs, want 32", got.RowsAffected())
 						}
 						return err
 					})
@@ -593,18 +602,39 @@ func TestClaimPlanAfter53(t *testing.T) {
 			storetest.Exec(t, db.SuperURL, "ANALYZE delivery_jobs")
 			var plan string
 			if err := openApp(t, db).Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-				return tx.tx.QueryRow(ctx, `EXPLAIN (FORMAT JSON) SELECT id FROM delivery_jobs WHERE org_id = $1 AND NOT after_mute AND done_at IS NULL AND coalesce(send_at, due_at) <= now()
-					ORDER BY coalesce(send_at, due_at) LIMIT 32`, o).Scan(&plan)
+				return tx.tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+rec.sql, rec.args...).Scan(&plan)
 			}); err != nil {
 				t.Fatal(err)
 			}
-			claimIndex, sorts := false, false
+			byMark := false
 			nodes(plan, func(n planNode) {
-				claimIndex, sorts = claimIndex || n.Index == "delivery_jobs_claim", sorts || n.Type == "Sort"
+				byMark = byMark || n.Index == "delivery_jobs_claim" && strings.Contains(n.IndexCond, "after_mute")
 			})
-			if !claimIndex || sorts {
-				t.Errorf("the unmarked jobs aren't read in order over an index: %s", plan)
+			if !byMark {
+				t.Errorf("the claim of the unmarked jobs reads the marked ones too: %s", plan)
 			}
+			var took time.Duration
+			for i := range 5 {
+				if err := openApp(t, db).Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					o, t0 := testOrder, time.Now()
+					o.AfterMute = 8
+					got, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 16, o)
+					if d := time.Since(t0); i == 0 || d < took {
+						took = d
+					}
+					if len(got) == 0 {
+						t.Error("nothing is claimed")
+					}
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Logf("a claim with a backlog of marked jobs took %v", took)
+			if took > 3*before.took+20*time.Millisecond {
+				t.Errorf("the claim with a backlog of marked jobs is slower: %v", took)
+			}
+
 		})
 	}
 }

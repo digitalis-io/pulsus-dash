@@ -212,4 +212,38 @@ test.describe('e2e:lazy-views', () => {
     await expectFocusIn(p);
     await expectStayed(page);
   });
+
+  test('the decoder of log answers is gone: the lines and the chart ask for a reload, and a refresh brings them', async ({
+    page,
+    request,
+  }) => {
+    const line: PanelInput = {
+      ...LOGS,
+      id: 'p3',
+      title: 'Counted',
+      text: 'sum by (level) (count_over_time({app="checkout"}[1m]))',
+      grid: [0, 18, 12, 8],
+      vis: { kind: 'line' },
+    };
+    uid = await createBoard(request, `LV ${crypto.randomUUID()}`, [LOGS, line]);
+    const failing = await abort(page, js('logs'));
+    // The hour of the fake's answers: 2026-01-01 12:00 UTC.
+    await open(page, LOGS.title, 1767268800000, 1767272400000);
+    const [lines, chart] = [panel(page, 'p2'), panel(page, 'p3')];
+    for (const p of [lines, chart]) {
+      await p.scrollIntoViewIfNeeded();
+      const said = p.getByRole('alert').first();
+      await expect(said).toContainText('A new version may have been released');
+      await expect(said).toContainText('reload the page');
+      await expect(p.getByText('could not be reached')).toHaveCount(0);
+    }
+    await failing.end();
+    await page.getByRole('button', { name: 'Refresh now' }).click();
+    for (const p of [lines, chart]) {
+      await p.scrollIntoViewIfNeeded();
+      await expect(p.getByText('A new version may have been released')).toHaveCount(0);
+    }
+    await expect(lines.getByRole('list', { name: `Log lines: ${LOGS.title}` })).toBeVisible();
+    await expectStayed(page);
+  });
 });

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.73-rc · 2026-12-31 |
+| **Version** | 1.75-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1040,7 +1040,7 @@ CREATE TABLE nflog (org_id uuid, lineage_id uuid, seq bigint, idem_key bytea NOT
 Windows are exact instants, so "active" is `starts_at <= t AND ends_at > t` on the database's clock. The statements never rewrite or delete a
 window with a `planned_end`. A save takes the advisory lock `pulsus.silences:<org>` alone, a deadline shares it. Also `notify_alerts.muted_by` and
 `unmuted_at`; `notify_groups.look_at`, `muted_by` and `regular_at`; `delivery_jobs.after_mute`; the reason `unmuted` and the digest cause `after_mute`. The
-follow-up step (T11-013) builds `notify_alerts_open`, `notify_groups_look` and `delivery_jobs_claim` and validates the two CHECKs. Nothing writes the new columns yet. Quiet hours are part
+follow-up step (T11-013) builds `notify_alerts_open`, `notify_groups_look` and `delivery_jobs_claim` and validates the two CHECKs. The claim takes the jobs without `after_mute` first, each kind by that index. Quiet hours are part
 of the policy's `tree`, not a table.
 
 **#572 subset** (migration 11, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)):
@@ -1158,7 +1158,7 @@ tables with the RLS template and `SELECT, INSERT, UPDATE, DELETE` for `pulsus_ap
 `notify_rate_buckets (org_id, bucket)` (a limit's spent tokens `sent_at timestamptz[]`, at most
 1000, `updated_at`, `fencing`); `notify_integration_hosts (org_id, contact_point_id,
 integration_uid)` (`host`, the `cp_version` it was derived from); `notify_digests (org_id, id)`
-(unique `job_id`; `cause` rate_limit or schedule, `state` open or sending, `opened_at`, `due_at`,
+(unique `job_id`; `cause` rate_limit, after_mute (migration 53) or schedule, `state` open or sending, `opened_at`, `due_at`,
 `members` 0–100, `sealed`, `host`; one unsealed digest per integration and cause); and
 `notify_digest_members (org_id, digest_id, seq)` (unique `(org_id, idem_key)`, the member's
 payload, cascading). Metadata only (T11-012): a constant default, nullable columns, a `NOT VALID`
@@ -1335,6 +1335,9 @@ earlier job in flight (`OrderLaneState`). `SupersedeByNewer` ends a job `expired
 plus that text) counts as no health outcome unless the job had a known failed attempt and no newer job of its lane
 was delivered. `pulsus_app` holds `USAGE` on the sequence. A
 schema-40 binary never writes the columns.
+
+*ADR-0086 §10, no migration:* a digest's member takes its place from the same sequence (`seq` in its payload). Before each send the worker reads what was delivered after a message's place (`SentAfter`), in lanes by
+`delivery_jobs_order` and in digests by `delivery_jobs_digests (org_id, contact_point_id, integration_uid, done_at) WHERE order_key IS NULL`, which migrate's follow-up step (T11-013) builds.
 
 *#772 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md)), no migration:* every job of the
 dispatcher has an `order_key`. For a kind that is not latest-wins it is SHA-256 of the contact point, the
@@ -2670,6 +2673,8 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.69-rc | 2026-12-29 | #423 part B1: T11-016 the value mappings of fields on a newer board |
 | 1.70-rc | 2026-12-29 | #422 part D: T11-016 a cut panel loses the thresholds of its fields too |
 | 1.71-rc | 2026-12-30 | Migration 53, [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): §4.6 `silences`, `silence_windows` and `silenced_alerts`, the marks of a mute; no `maintenance_windows` and `mute_timings` |
+| 1.74-rc | 2026-12-31 | [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §10: §4.6 a digest's member has a place from `delivery_order_seq`; T11-013 the follow-up index `delivery_jobs_digests`; no migration |
+| 1.73-rc | 2026-12-31 | §4.6 what `delivery_jobs.after_mute` and the digest cause `after_mute` do ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4) |
 | 1.72-rc | 2026-12-31 | Migration 54: §4.3 `saved_queries` and new T11-028; §3 SRF-083 |
-| 1.73-rc | 2026-12-31 | §4.3 saved queries of leavers: what the audit log has |
+| 1.75-rc | 2026-12-31 | §4.3 saved queries of leavers: what the audit log has |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |

@@ -94,6 +94,20 @@ func (b *back) remove() {
 	}
 }
 
+// makeDue makes the newest tick of the deleted rule one that has yet to run when the rule is back. The evaluator reads a rule's last tick from
+// the database only for a rule that it does not have, so it must have seen that this one is gone: for a rule that is back sooner it knows that
+// the newest tick was done, and the next is due an interval after it, as if the rule had never been away. The organisation has no other rule,
+// so it leaves the evaluator's progress with this one.
+func (b *back) makeDue() {
+	b.t.Helper()
+	waitFor(b.t, 20*time.Second, "the evaluator without the deleted rule", func() bool {
+		p, ok := b.node.ev.Progress()
+		_, has := p.Orgs[b.org]
+		return ok && !has
+	})
+	storetest.Exec(b.t, b.tdb.SuperURL, "UPDATE alert_rules SET last_eval_at = last_eval_at - interval '10 minutes' WHERE id = $1", b.rule)
+}
+
 // The ways back of a deleted rule, each to where it runs again.
 var waysBack = map[string]func(b *back, forDur string){
 	"created live": func(b *back, forDur string) { b.create(forDur, false) },
@@ -195,8 +209,8 @@ func TestRuleBackToldAtOnce(t *testing.T) {
 				b.rc.Wait(t, 1, 30*time.Second)
 				b.remove()
 				b.rc.Wait(t, 2, 20*time.Second)
-				// The rule's newest tick is due, from before it is back. The clock then stands still: there is no second one.
-				storetest.Exec(t, b.tdb.SuperURL, "UPDATE alert_rules SET last_eval_at = last_eval_at - interval '10 minutes' WHERE id = $1", b.rule)
+				b.makeDue()
+				// The clock then stands still: there is no second tick.
 				waysBack[way](b, "0")
 				b.ev.Set(time.Now().UTC().Add(100 * time.Millisecond))
 				b.rc.Wait(t, 3, 20*time.Second)
@@ -326,7 +340,7 @@ func TestRuleBackIsFiring(t *testing.T) {
 				b.rc.Wait(t, 1, 60*time.Second)
 				b.remove()
 				b.rc.Wait(t, 2, 20*time.Second)
-				storetest.Exec(t, b.tdb.SuperURL, "UPDATE alert_rules SET last_eval_at = last_eval_at - interval '10 minutes' WHERE id = $1", b.rule)
+				b.makeDue()
 				b.create("0", false)
 				b.rc.Wait(t, 3, 60*time.Second)
 				early := b.q(`SELECT coalesce(max(extract(epoch FROM d.restored_at - i.state_since) * 1000)::text, '') FROM alert_instances i JOIN alert_rule_deletions d USING (org_id, rule_id)

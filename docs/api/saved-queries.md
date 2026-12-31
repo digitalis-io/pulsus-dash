@@ -77,7 +77,7 @@ api "$PULSUSIX/api/dash/v1/saved-queries?lang=promql" | jq '.items[] | {uid, tit
 
 ```sh
 api "$PULSUSIX/api/dash/v1/saved-queries/errors-by-job" > saved.json
-jq .spec.queries[0] saved.json
+jq '.spec.queries[0]' saved.json
 ```
 
 ```json

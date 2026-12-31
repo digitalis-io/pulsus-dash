@@ -36,6 +36,24 @@ describe('colour scale (T30-007)', () => {
     expect(swatchPaint(s, 60)).toEqual({ kind: 'colour', colour: rampColour('dark', 0.5) });
   });
 
+  it('ticks of times say days, hours and minutes (unit:value-ticks-times)', () => {
+    const of = (hi: number, height = 200) => {
+      const spec = line({
+        unit: { kind: 'time', base: 's' },
+        thresholds: [],
+        colourBy: { d2: 'value', d3: 'value', axis: 'left' },
+      });
+      const s = colourScaleOf(spec, '2d', summary(0, hi), null, 'dark');
+      if (s === null) throw new Error('no scale');
+      const m = barModel(s, height, null);
+      return { labels: m.ticks.map((k) => k.label), chip: m.chip };
+    };
+    expect(of(5 * 86_400).labels).toEqual(['0 s', '1 d', '2 d', '3 d', '4 d', '5 d']);
+    expect(of(5 * 86_400).chip).toContain('5 d');
+    expect(of(3 * 3600).labels).toContain('2 h');
+    expect(of(75).labels).toEqual(['0 s', '15 s', '30 s', '45 s', '60 s', '75 s']);
+  });
+
   it('thresholds: the bands at the plot rows with glyphs, the steps as ticks, band names', () => {
     const spec = line({ colourBy: { d2: 'thresholds', d3: 'thresholds', axis: 'left' } });
     const s = colourScaleOf(spec, '2d', summary(0, 100), null, 'light');

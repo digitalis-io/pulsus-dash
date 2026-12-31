@@ -104,6 +104,53 @@ func TestBacklogGauges(t *testing.T) {
 			if o, j := testutil.ToFloat64(r.outbox), testutil.ToFloat64(r.jobs); o != 1 || j != 1 {
 				t.Errorf("after B drained: outbox %v jobs %v, want 1 and 1", o, j)
 			}
+			// Messages after a silence wait for hours at a receiver with a low limit (ADR-0098): they have gauges of their own, so they don't hide a backlog of new alerts.
+			storetest.Exec(t, db.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid,
+				integration_idx, kind, due_at, max_attempts, timeout_ms, expires_at, fencing, payload, after_mute)
+				SELECT $1, gen_random_uuid(), sha256(int4send(g)), gen_random_uuid(), 'hook', 0, 'notification', now() - interval '2 hours', 6, 10000, now() + interval '1 day', 1, '{}', true
+				FROM generate_series(1, 5) g`, orgs[0])
+			if err := r.Refresh(ctx); err != nil {
+				t.Fatal(err)
+			}
+			gauge := func(name string) float64 {
+				mfs, err := reg.Gather()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, mf := range mfs {
+					if mf.GetName() == name {
+						return mf.GetMetric()[0].GetGauge().GetValue()
+					}
+				}
+				return -1
+			}
+			if got := gauge("dash_alerting_delivery_jobs_pending"); got != 1 {
+				t.Errorf("%v jobs pending beside those after a silence, want 1", got)
+			}
+			if got := gauge("dash_alerting_delivery_oldest_due_seconds"); got < 25 || got > 90 {
+				t.Errorf("the oldest due job beside those after a silence waits for %v s, want about 30", got)
+			}
+			if got := gauge("dash_alerting_delivery_after_mute_jobs_pending"); got != 5 {
+				t.Errorf("%v jobs after a silence pending, want 5", got)
+			}
+			if got := gauge("dash_alerting_delivery_after_mute_oldest_due_seconds"); got < 7195 || got > 7300 {
+				t.Errorf("the oldest due job after a silence waits for %v s, want about 7200", got)
+			}
+			// All that wait after a silence are those of owners, which are due by gate_due_at alone (#703).
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET due_at = 'infinity', gate_due_at = now() - interval '3 hours' WHERE after_mute")
+			if err := r.Refresh(ctx); err != nil {
+				t.Errorf("with owners' jobs alone: %v", err)
+			}
+			if got := gauge("dash_alerting_delivery_after_mute_oldest_due_seconds"); got < 10795 || got > 10900 {
+				t.Errorf("the oldest due owner's job after a silence waits for %v s, want about 10800", got)
+			}
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET due_at = 'infinity', gate_due_at = now() - interval '1 hour' WHERE NOT after_mute AND done_at IS NULL")
+			if err := r.Refresh(ctx); err != nil {
+				t.Errorf("with owners' jobs alone: %v", err)
+			}
+			if got := gauge("dash_alerting_delivery_oldest_due_seconds"); got < 3595 || got > 3700 {
+				t.Errorf("the oldest due owner's job waits for %v s, want about 3600", got)
+			}
 		})
 	}
 }

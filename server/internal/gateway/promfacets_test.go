@@ -301,7 +301,6 @@ func TestPromTableChecks(t *testing.T) {
 		{previewsPath, sel("", `,"names":[]`), "invalid", "/names", "field.range"},
 		{previewsPath, sel("", `,"names":["a","b","c","d","e","f","g","h","i","j","k","l","m"]`), "invalid", "/names", "field.range"},
 		{previewsPath, sel("", `,"names":["a",""]`), "invalid", "/names/1", "field.range"},
-		{previewsPath, sel("", `,"names":["ALERTS"]`), "virtual_unsupported", "/names", "query.reserved"},
 	} {
 		wantError(t, c.path+" "+c.body[:min(len(c.body), 200)], v.ask(context.Background(), c.path, c.body), 400, c.code, c.at, c.key)
 	}

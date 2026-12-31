@@ -5,7 +5,6 @@ package model
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -48,7 +47,7 @@ const DigestGroupKeyPrefix = "@digest|"
 
 // Digest is a digest job's members (#633, T16-015): the notifications coalesced into it, each
 // with its full alerts, in coalescing order, and their delivery keys (hex, parallel to Members).
-// Cause is rate_limit or schedule; Host the destination host the limit was taken for ("" none);
+// Cause is rate_limit, after_mute (the same, of messages that only tell alerts after a mute, ADR-0098) or schedule; Host the destination host the limit was taken for ("" none);
 // From and To the first and last coalescing time. A member is never itself a digest.
 type Digest struct {
 	Cause   string         `json:"cause"`
@@ -60,8 +59,6 @@ type Digest struct {
 	// Sent is how many of Members the frozen body has (#806). Short is set on a refused digest's short form: the refusal.
 	Sent  int    `json:"sent,omitempty"`
 	Short string `json:"short,omitempty"`
-	// Says is what a short form's stored body says, as the history records it at the job's end.
-	Says json.RawMessage `json:"says,omitempty"`
 }
 
 // Notification is the payload of a delivery job (delivery_jobs.payload, written by #601): one
@@ -92,15 +89,21 @@ type Notification struct {
 	Carried []AlertRef `json:"carried,omitempty"`
 	// Took are the alerts of Alerts that the worker took over from messages this one passed (#790), set when it
 	// freezes the body. Alone is set on a refused message's own part, sent again without them: it takes over
-	// nothing (ADR-0086 §7). Neither is ever emitted by an integration.
-	Took []AlertRef `json:"took,omitempty"`
+	// nothing (ADR-0086 §7); and on what is left of one that had old news (§10). Neither is ever emitted by an integration.
+	Took []TookRef `json:"took,omitempty"`
 	// MarksFailed is set by the worker with the marks (Alert.New, #783) when the history could not be read:
 	// which alerts are new is then not known (#757). Never emitted by an integration.
 	MarksFailed bool `json:"marksFailed,omitempty"`
 	Alone       bool `json:"alone,omitempty"`
+	// GroupFires is set by the worker on what is left of a message that had old news (ADR-0086 §10): the newer news has an alert of the group as firing or muted, so a receiver isn't told that the group is
+	// over, whatever Status, which is that of Alerts, says. The webhook's status goes by it.
+	GroupFires bool `json:"groupFires,omitempty"`
 	// CollectedAt is set on a digest's member (#789): the database's time when the dispatcher collected it. A
 	// message of the group that was queued later may have told its alerts. Never emitted by an integration.
 	CollectedAt *time.Time `json:"collectedAt,omitempty"`
+	// Seq is set on a digest's member with CollectedAt: its place among its group's messages, from the same sequence as a job's order_seq
+	// (ADR-0086 §10). Never emitted by an integration.
+	Seq int64 `json:"seq,omitempty"`
 	// Digest is set on a digest job (#633): its members; Alerts is then empty.
 	Digest *Digest `json:"digest,omitempty"`
 	// Incident is set on an incident group's notification (#694): its incident's number only.
@@ -118,6 +121,13 @@ type AlertRef struct {
 	Key      string    `json:"key"`
 	State    string    `json:"state"`
 	StartsAt time.Time `json:"startsAt"`
+}
+
+// TookRef is an alert that was taken over, with the place in the lane and the time of the message that told it: its news is as old as that (ADR-0086 §10).
+type TookRef struct {
+	AlertRef
+	Seq int64     `json:"seq,omitempty"`
+	At  time.Time `json:"at"`
 }
 
 // Alert is one alert of a notification. Fingerprint is 16 hex of the instance's labels_hash.
@@ -147,6 +157,9 @@ type Alert struct {
 	// dispatcher when it is earlier than StartsAt (the start in its present state). The worker reads it
 	// to set New; never emitted by an integration.
 	RunStart *time.Time `json:"runStart,omitempty"`
+	// UnmutedAt is when the alert was last told after a mute (ADR-0098), by the database's clock, set by the dispatcher in that message and in
+	// every later one: a ticket's kind counts it as told only by a message that was decided since. Never emitted by an integration.
+	UnmutedAt *time.Time `json:"unmutedAt,omitempty"`
 }
 
 // TemplateOverrides are a contact point's own title and text templates (nil: the default).

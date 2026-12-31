@@ -93,6 +93,9 @@ func (d *Db) AlertingStatus(ctx context.Context, org core.OrgID) (core.AlertingS
 type Backlog struct {
 	Events, Jobs                int64
 	EventsAgeSec, JobsDueAgeSec float64
+	// The jobs that only tell alerts after a mute (ADR-0098), which Jobs and JobsDueAgeSec leave out.
+	MutedJobs      int64
+	MutedDueAgeSec float64
 }
 
 // BacklogProbe reads the organisation's backlog (the backlog gauges, #580): its pending outbox
@@ -102,7 +105,8 @@ func (t *OrgTx) BacklogProbe(ctx context.Context) (Backlog, error) {
 	if err != nil {
 		return Backlog{}, fmt.Errorf("store: backlog probe: %w", err)
 	}
-	return Backlog{Events: r.Events, Jobs: r.Jobs, EventsAgeSec: r.EventsAgeS, JobsDueAgeSec: r.JobsDueAgeS}, nil
+	return Backlog{Events: r.Events, Jobs: r.Jobs, EventsAgeSec: r.EventsAgeS, JobsDueAgeSec: r.JobsDueAgeS,
+		MutedJobs: r.MutedJobs, MutedDueAgeSec: r.MutedDueAgeS}, nil
 }
 
 // APILimitsState is the API's name of a delivery_activation state (#633): pending is

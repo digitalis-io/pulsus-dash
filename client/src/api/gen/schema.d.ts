@@ -10620,7 +10620,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description It is Shared, or would come from there or go there, and the caller lacks board.write (hint.reason, with hint.request_access.role) */
+            /** @description It is Shared, and the caller lacks board.write (hint.reason, with hint.request_access.role) */
             403: {
                 headers: {
                     [name: string]: unknown;

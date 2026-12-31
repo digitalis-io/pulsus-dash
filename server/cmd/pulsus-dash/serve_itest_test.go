@@ -173,6 +173,27 @@ func TestServeRefusesBypassRole(t *testing.T) {
 	}
 }
 
+// TestServeWithoutDigestIndex: a server whose database lacks the index that the check before each send needs starts, and says what that means and what to do.
+func TestServeWithoutDigestIndex(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, cfg, env := migratedDB(t, c, "")
+			for _, missing := range []bool{false, true} {
+				if missing {
+					storetest.Exec(t, db.SuperURL, "DROP INDEX delivery_jobs_digests")
+				}
+				s := startServe(t, cfg, env)
+				s.waitReady(t)
+				s.stop(t)
+				log := s.stdout.String() + s.stderr.String()
+				if got := strings.Contains(log, `"level":"ERROR","msg":"alerting_delivery_index_missing"`) && strings.Contains(log, "pulsus-dash migrate"); got != missing {
+					t.Errorf("index missing %v: said so %v; log %s", missing, got, log)
+				}
+			}
+		})
+	}
+}
+
 func TestReadyzIgnoresPulsusDB(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {

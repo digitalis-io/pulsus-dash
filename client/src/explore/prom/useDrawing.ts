@@ -70,7 +70,7 @@ export interface Drawing {
   /** The highest last value on the axis on the left, where a limit begins. */
   readonly highest: number | null;
   readonly earlier: EarlierLines;
-  /** Lines that one of the two times hasn't, of `all` now whose earlier time was read; null: not known, or not asked. */
+  /** Lines that one of the two times hasn't, as far as the earlier one was read, of `all` that are drawn; null: not known, or not asked. */
   readonly missing: (ReturnType<typeof coverageOf> & { readonly all: number }) | null;
 }
 
@@ -127,11 +127,11 @@ export function useDrawing(p: DrawingInput): Drawing {
       title: t('explore.result.title'),
       perStep: shown.planned.rateApplied || perStep(shown.text, 'promql'),
     };
-    // One of them shown alone is one number.
+    // One of them shown alone is one number, while it is there: its query may have been hidden since.
+    const isOne =
+      shown.result.kind === 'series' && shown.result.series.some((s) => s.key === isolatedKey);
     const tiles = (unit: Unit, formats: FieldFormats | null) =>
-      vis === 'stat' && isolatedKey === null
-        ? tilesPlan(shown.result, { title: o.title, unit, formats })
-        : null;
+      vis === 'stat' && !isOne ? tilesPlan(shown.result, { title: o.title, unit, formats }) : null;
     if (merged === null)
       return {
         plan:
@@ -185,7 +185,8 @@ export function useDrawing(p: DrawingInput): Drawing {
       merged === null
         ? present
         : present.filter((s) => of.includes(merged.lines.get(s.key)?.at ?? -1));
-    return { ...coverageOf(lines, series), all: lines.length };
+    // Of all that are drawn: one whose earlier time isn't read leaves it open whether there was any data.
+    return { ...coverageOf(lines, series), all: present.length };
   }, [ago, earlier.settled, earlier.read, present, merged]);
   const formats = drawing?.formats ?? null;
   const highest = useMemo(() => {

@@ -20,7 +20,7 @@ import (
 
 // TestToldInGroup (#757 code review r2 #12): an alert was told in a group when a delivered message of that
 // group carried it as firing since its run began, whatever another group's messages carried; one condition
-// at a time.
+// at a time. With Since only messages decided since then count (ADR-0098).
 func TestToldInGroup(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -43,14 +43,19 @@ func TestToldInGroup(t *testing.T) {
 				return s
 			}
 			for i, x := range []struct {
-				name string
-				ms   []msg
-				told bool
+				name  string
+				ms    []msg
+				told  bool
+				since time.Duration // from the run's start; 0: none
 			}{
-				{"told here", []msg{{}}, true}, {"told in another group", []msg{{group: "h"}}, false}, {"told in both", []msg{{}, {group: "h"}}, true},
-				{"told here as no data", []msg{{state: "nodata", start: time.Minute}}, true}, {"never told", nil, false},
-				{"told here in an older run", []msg{{start: -time.Minute}}, false}, {"told here as ended", []msg{{sentAs: "resolved"}}, false},
-				{"failed here", []msg{{outcome: "failed", last: "failed"}}, false}, {"another integration", []msg{{uid: "other"}}, false},
+				{"told here", []msg{{}}, true, 0}, {"told in another group", []msg{{group: "h"}}, false, 0}, {"told in both", []msg{{}, {group: "h"}}, true, 0},
+				{"told here as no data", []msg{{state: "nodata", start: time.Minute}}, true, 0}, {"never told", nil, false, 0},
+				{"told here in an older run", []msg{{start: -time.Minute}}, false, 0}, {"told here as ended", []msg{{sentAs: "resolved"}}, false, 0},
+				{"failed here", []msg{{outcome: "failed", last: "failed"}}, false, 0}, {"another integration", []msg{{uid: "other"}}, false, 0},
+				// The messages here are decided 2, 3 minutes after the run's start.
+				{"told here before a mute", []msg{{}}, false, 2*time.Minute + time.Millisecond}, {"told here by the message at its end", []msg{{}}, true, 2 * time.Minute},
+				{"told here before it and since", []msg{{}, {}}, true, 150 * time.Second}, {"told elsewhere since", []msg{{}, {group: "h"}}, false, 150 * time.Second},
+				{"failed here since", []msg{{}, {outcome: "failed", last: "failed"}}, false, 150 * time.Second},
 			} {
 				rule := uuid.New()
 				lh := [8]byte{7: byte(i + 1)}
@@ -63,7 +68,11 @@ func TestToldInGroup(t *testing.T) {
 					storetest.Exec(t, db.SuperURL, "INSERT INTO alert_notifications VALUES ($1, 13, $2, $3, $4, $5, $6, $7, $8)", uuid.UUID(org), at, job, rule, lh[:],
 						run.Add(m.start), or(m.sentAs, "firing"), or(m.state, "firing"))
 				}
-				as, want, names = append(as, ToldAlert{Rule: rule, LabelsHash: lh, RunStart: run}), append(want, x.told), append(names, x.name)
+				ask := ToldAlert{Rule: rule, LabelsHash: lh, RunStart: run}
+				if x.since > 0 {
+					ask.Since = run.Add(x.since)
+				}
+				as, want, names = append(as, ask), append(want, x.told), append(names, x.name)
 			}
 			err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
 				got, err := tx.ToldInGroup(ctx, cp, "hook", group, as)

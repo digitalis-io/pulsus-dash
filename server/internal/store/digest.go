@@ -195,11 +195,11 @@ func (t *OrgTx) DeleteIntegrationHosts(ctx context.Context, cp uuid.UUID, keep [
 	return nil
 }
 
-// PendingDigests are the rate_limit digests pending for the integration (cp, uid), or with host
+// PendingDigests are the rate_limit digests, with afterMute the after_mute ones too, pending for the integration (cp, uid), or with host
 // when host is not "": open, or sending while their job has no body. The rows are locked. own are
 // the integration's; maxDue is the latest due time of all (nil: none).
-func (t *OrgTx) PendingDigests(ctx context.Context, cp uuid.UUID, uid, host string) ([]Digest, *time.Time, error) {
-	rows, err := t.q.PendingDigests(ctx, dbgen.PendingDigestsParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: uid, Host: host})
+func (t *OrgTx) PendingDigests(ctx context.Context, cp uuid.UUID, uid, host string, afterMute bool) ([]Digest, *time.Time, error) {
+	rows, err := t.q.PendingDigests(ctx, dbgen.PendingDigestsParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: uid, Host: host, AfterMute: afterMute})
 	if err != nil {
 		return nil, nil, fmt.Errorf("store: pending digests: %w", err)
 	}
@@ -390,15 +390,11 @@ func (t *OrgTx) LimitsState(ctx context.Context) (string, error) {
 	return APILimitsState(s), nil
 }
 
-// ToldNewer are the alerts of a digest job, by index of the member and of its alert, that newer messages, delivered or waiting, make old (#806).
-func (t *OrgTx) ToldNewer(ctx context.Context, job uuid.UUID) (map[[2]int]bool, error) {
-	rows, err := t.q.ToldNewer(ctx, dbgen.ToldNewerParams{OrgID: pgUUID(t.org), ID: pgUUID(job)})
+// NextOrderSeq is the place of a digest's member among its group's messages, taken under the group's lock (ADR-0086 §10).
+func (t *OrgTx) NextOrderSeq(ctx context.Context) (int64, error) {
+	seq, err := t.q.NextOrderSeq(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("store: told newer: %w", err)
+		return 0, fmt.Errorf("store: order seq: %w", err)
 	}
-	out := make(map[[2]int]bool, len(rows))
-	for _, r := range rows {
-		out[[2]int{int(r.Member), int(r.Alert)}] = true
-	}
-	return out, nil
+	return seq, nil
 }

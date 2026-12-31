@@ -27,6 +27,22 @@ const maxLookWait = 5 * time.Minute
 // movedMark is the mark of a copy whose alert was held back before it came to this group, which has decided nothing about it yet.
 const movedMark = "moved"
 
+// askedMark is the mark of a copy that another group, where the alert was held back, waits for (await), and that no decision here found held back. The alert may
+// also have ended there and begun anew, so the message that tells it is as good as a new alert's (tellsAfterMute).
+const askedMark = "asked"
+
+// cameWith is the mark of a copy in a group that its alert came to from others, whose copies have the marks was (what earlier ones gave) and mark: movedMark, but askedMark when
+// that is all that any of them has: the alert still may have begun anew.
+func cameWith(was, mark string) string {
+	switch {
+	case mark == "":
+		return was
+	case mark == askedMark && (was == "" || was == askedMark):
+		return askedMark
+	}
+	return movedMark
+}
+
 // lookTime is when a group with a mute until end, asked at now, is looked at next.
 func lookTime(end, now time.Time) time.Time {
 	at := end.Add(time.Second)
@@ -207,10 +223,14 @@ func (q *quietness) find(ctx context.Context, tx *store.OrgTx, group [32]byte, h
 // waitTold is how soon a group asks again whether an alert was told where it runs now.
 const waitTold = 5 * time.Second
 
+// waitSent is the longest that it waits to ask again whether the message that told it was sent: as long as that one has waited so far, and a second at the least.
+const waitSent = 30 * time.Second
+
 // await finds which of the alerts, that run in other groups and that nothing mutes any more, a group there hasn't told. Their end isn't
 // told here before (waits): else a contact point would hear that an alert is over which still runs, and nobody that it does. A copy
 // there without a mark gets one, and its group a look, so that this doesn't take until its regular deadline. Once one group has told
-// the alert, one that has nobody to tell isn't waited for.
+// the alert, one that has nobody to tell isn't waited for. A group whose message still waits its turn, behind those of new alerts (tellsAfterMute), for a token, for another
+// attempt or in a digest, has told nobody yet (WaitingSince): the end here would arrive first.
 func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, held map[[24]byte]bool, testNow *time.Time) error {
 	var ms []store.RunningMember
 	for k := range held {
@@ -226,14 +246,22 @@ func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, 
 	if err != nil {
 		return err
 	}
-	told := map[[24]byte]bool{}
+	told, found := map[[24]byte]bool{}, map[[24]byte]bool{}
 	for _, c := range copies {
-		told[c.Key] = told[c.Key] || c.Told
+		found[c.Key], told[c.Key] = true, told[c.Key] || c.Told && c.WaitingSince == nil
+	}
+	wait := func(key [24]byte, at time.Time) {
+		if was := q.waits[key]; was == nil || at.Before(*was) {
+			q.waits[key] = &at
+		}
 	}
 	var marks []store.CopyRef
 	var groups [][32]byte
 	for _, c := range copies {
 		if c.Told {
+			if c.WaitingSince != nil {
+				wait(c.Key, q.t.Add(min(max(q.t.Sub(*c.WaitingSince), time.Second), waitSent)))
+			}
 			continue
 		}
 		if !c.Marked {
@@ -247,11 +275,15 @@ func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, 
 		if last := q.t.Add(maxLookWait); at.After(last) {
 			at = last
 		}
-		if was := q.waits[c.Key]; was == nil || at.Before(*was) {
-			q.waits[c.Key] = &at
+		wait(c.Key, at)
+	}
+	for _, m := range ms {
+		// A leader whose clock is behind the last one's: at w the alert runs in a state that is over by the events, of which no group keeps a copy. Who is to tell the one after it is known at a later w.
+		if !found[m.Key] {
+			wait(m.Key, q.t.Add(waitTold))
 		}
 	}
-	if err := tx.MarkCopies(ctx, movedMark, marks); err != nil {
+	if err := tx.MarkCopies(ctx, askedMark, marks); err != nil {
 		return err
 	}
 	return tx.LookSoon(ctx, groups, testNow)
@@ -340,7 +372,7 @@ func (f *flusher) mark(eps []Episode, win RoutedWindow, rules map[uuid.UUID]Rule
 			m = f.q.mute(run)
 		}
 		if m != nil {
-			if runs && (e.MutedBy == "" || e.MutedBy == movedMark) {
+			if runs && (e.MutedBy == "" || e.MutedBy == movedMark || e.MutedBy == askedMark) {
 				err := f.tx.InsertDeliveryDecision(f.ctx(), store.DeliveryAttempt{Status: "silenced", Reason: m.reason, ContactPointID: contactPoint,
 					GroupKey: gk[:], RouteID: f.routeID, RoutePath: routePath, Fencing: f.fence.Token, RuleID: ruleOf(e.Key), LabelsHash: e.Key[16:]})
 				if err != nil {
@@ -454,4 +486,50 @@ func retire(win RoutedWindow, same bool) retirement {
 // end, and those that have just ended, whose end its first message tells.
 func takenOver(win RoutedWindow, prior Last) Last {
 	return Last{Carried: append(membersOf(win.Carried), membersOf(win.Resolved)...), Revs: prior.Revs}
+}
+
+// tellsAfterMute is whether the message of win, after the row last, only tells alerts that come out of a mute: so that it goes after those of new
+// alerts. Each alert that it tells for the first time or again must have a mark, and each end in it must be of an alert that goes on in another
+// state and comes out of the mute with it. In doubt it isn't.
+func tellsAfterMute(last Last, win RoutedWindow) bool {
+	if win.Fresh {
+		return false
+	}
+	told := map[[33]byte]bool{}
+	for _, m := range latestMembers(last) {
+		told[m.Bytes()] = true
+	}
+	after := map[[24]byte]bool{}
+	for _, e := range win.Active {
+		switch {
+		case e.MutedBy == askedMark, e.MutedBy == "" && !told[e.Bytes()]:
+			return false
+		case e.MutedBy != "":
+			after[e.Key] = true
+		}
+	}
+	for _, e := range win.Resolved {
+		if !after[e.Key] {
+			return false
+		}
+	}
+	return len(after) > 0
+}
+
+// tellAgain sets on the alerts that the message of this transaction tells after a mute when it does: that is what their copies keep
+// (lookNext), so each later message has it too.
+func (f *flusher) tellAgain(active []Episode) error {
+	if !slices.ContainsFunc(active, func(e Episode) bool { return e.MutedBy != "" }) {
+		return nil
+	}
+	now, err := f.tx.Now(f.ctx())
+	if err != nil {
+		return err
+	}
+	for i := range active {
+		if active[i].MutedBy != "" {
+			active[i].UnmutedAt = &now
+		}
+	}
+	return nil
 }

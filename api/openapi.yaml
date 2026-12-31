@@ -682,7 +682,7 @@ paths:
       responses:
         '204': { description: Deleted }
         '400': { description: A malformed If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '403': { description: 'It is Shared, or would come from there or go there, and the caller lacks board.write (hint.reason, with hint.request_access.role)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'It is Shared, and the caller lacks board.write (hint.reason, with hint.request_access.role)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: 'No such saved query, or one of somebody else''s Personal: the answer is the same', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'It changed since it was read (hint.reason stale, with current); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/SavedQueryConflict' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
