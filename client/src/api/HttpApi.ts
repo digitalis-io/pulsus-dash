@@ -3,7 +3,8 @@
  * `api/openapi.yaml`. The session comes from `GET /api/dash/v1/bootstrap`; boards from the boards
  * API (`docs/server/boards-api.md`, plan #61 Part B §3.3); Starred and Recent from the `/me/…`
  * routes (Part C §3.2). Board panels and Explore use the same query routes (plan #64). PromQL and
- * LogQL query responses are decoded at the one seam, `data/decode.ts`; failures map to `ApiError`
+ * LogQL query responses are decoded at the one seam, `data/decode.ts` (log lines and volumes by
+ * `http/logs.ts`, loaded with the first such request); failures map to `ApiError`
  * kinds (plan #62 §4.5, plan #65 Part B §4.4).
  */
 import createClient, { type Client } from 'openapi-fetch';
@@ -20,12 +21,10 @@ import {
   decodeInstant,
   decodeRulePreview,
   decodeLogqlPlanned,
-  decodeLogs,
   decodeMetadata,
   decodeRange,
   decodeSeriesSet,
   decodeValues,
-  decodeVolume,
   type InstantResult,
   type LogsResult,
   type PromMetadata,
@@ -123,6 +122,7 @@ import type { AlertRuleSpec } from '../alerts/spec';
 import { errorFromRow, rangeFromDecoded } from '../data/dsfRange';
 import { HttpContacts } from './http/contacts';
 import { eventMessages, eventSeries, getEvent, listEvents, setAck } from './http/events';
+import { wantLogDecoder } from './http/logDecoder';
 import { HttpRouting } from './http/routing';
 import { messageOf, queryError } from './queryError';
 import { refusal, USER_HEADER, type SessionGate } from './sessionGate';
@@ -1107,6 +1107,7 @@ export class HttpApi implements Api {
       ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
       ...filtersMember(req.filters),
     } as LogsBody;
+    const decoder = wantLogDecoder();
     const { data, error, response } = await send(() =>
       this.client.POST('/api/dash/v1/query/logql/range', {
         params: { query: { tenant } },
@@ -1115,7 +1116,7 @@ export class HttpApi implements Api {
       }),
     );
     if (data === undefined) throw refusedQuery(response, error, decodeLogqlPlanned);
-    return decoded(decodeLogs, data);
+    return decoded((await decoder(signal)).decodeLogs, data);
   }
 
   /** POST …/query/logql/volume. */
@@ -1133,6 +1134,7 @@ export class HttpApi implements Api {
       ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
       ...filtersMember(req.filters),
     } as VolumeBody;
+    const decoder = wantLogDecoder();
     const { data, error, response } = await send(() =>
       this.client.POST('/api/dash/v1/query/logql/volume', {
         params: { query: { tenant } },
@@ -1141,7 +1143,7 @@ export class HttpApi implements Api {
       }),
     );
     if (data === undefined) throw refusedQuery(response, error, decodeLogqlPlanned);
-    return decoded(decodeVolume, data);
+    return decoded((await decoder(signal)).decodeVolume, data);
   }
 
   /**

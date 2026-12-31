@@ -25,6 +25,7 @@ Markdown packages).
 | Panel kinds | the Text widget's Markdown (`TextMarkdown`), the geomap host (`GeoMapFrame`) and scene, the 3D workspace | as a panel of that kind mounts |
 | A panel's description (VIZ-152) | `TextMarkdown`, the Text widget's chunk with the Markdown renderer | as somebody presses the first description's button; until then the plain text stands there |
 | Query languages | `editor-*` chunks: the PromQL and LogQL languages (`LANGUAGES`, `useQueryLanguage`) | PromQL at route start on Query › PromQL and on a board, beside the board's read (#649), unless a cached copy of that board (the page's board query cache) shows no PromQL panel (#752). Another language (LogQL) starts as its first panel mounts |
+| Decoder of log answers | `logs-*` (`api/http/logs.ts`) with the LogQL scanner | with the LogQL page's route, and beside the first request for log lines or a volume; see [below](#the-decoder-of-log-answers) |
 | Query editor UI | `editor-ui-*` chunks: the CodeMirror editors (`src/editor/editor.ts`, `logqlEditor.ts`), named apart from the languages by `vite.config.ts` (still `editor-*` for the editor closure) | as a query field renders (Explore, the panel editor) |
 | On demand (#752) | the panel editor (`PanelEditor-*`), the widget editor (`WidgetEditor-*`), the log stream (`LogStream-*`) and a panel's alert window and dialogs (`PanelAlertDialogs-*`) | when the user starts that work; see below |
 | Engine | `dash-engine-*` | after the first paint of a chart route (`chartWarmup.ts`) |
@@ -95,6 +96,27 @@ Each on-demand view follows one pattern, so it neither leaves a blank frame nor 
 
 Query › LogQL imports `LogStream` statically: its first view is the stream. The rule editor page
 imports the alert-editing modules statically: they are that route's first view.
+
+### The decoder of log answers
+
+Log lines, LogQL metric results and volumes are decoded by `api/http/logs.ts`, which only pages and
+panels with logs need. `logDecoder` (`api/http/logDecoder.ts`, a `chunkLoader`) loads it:
+
+- **Never in the request's way.** `HttpApi.queryLogs` and `queryVolume` start the import and send the
+  request in the same step. The answer is decoded once both are in. The LogQL page's route starts the
+  import together with the page's own chunk, so a hover over the menu item loads both.
+- **A failed import is tried again**: once by the same request, whether it failed before or after the
+  answer came, then by the next request.
+- **A decoder that stays away has its own error**, `partNotLoaded`: "A part of the page could not be
+  loaded. A new version may have been released: save your changes, then reload the page." A release
+  removes the files of the one before, so only a reload helps then. An answer waits 30 s for its
+  decoder at most (`decoderWait`), as a stalled import never ends by itself.
+- **An abort is heard at once**, also while the decoder is awaited, so a query that was given up frees
+  its place in the board's scheduler.
+
+`unit:logs-decoder-late` (`api/http/logsLate.test.ts`, and `logsGone.test.tsx` for the text on a board
+and on the LogQL page) covers these, and `e2e:lazy-views` in a browser. The move took 2 336 bytes out of
+the initial JS (238 431 to 236 095) and added 773 to the total; the error of its own took about 250 back.
 
 To add an on-demand view inside a page, load it through a `chunkLoader` and `useChunk`, never `React.lazy`.
 To add an on-demand dialog, give it a module of its own that the route imports only with

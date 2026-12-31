@@ -6,16 +6,15 @@ import {
   DecodeError,
   decodeInstant,
   decodeLogqlPlanned,
-  decodeLogs,
   decodeMetadata,
   decodeRange,
   decodeRangeFrame,
   decodeSeriesSet,
   decodeValue,
   decodeValues,
-  decodeVolume,
   type LogsResult,
 } from './decode';
+import { decodeLogs, decodeVolume } from '../api/http/logs';
 import { keyHash } from '../dev/keyHash';
 import { LOG_LEVELS } from './logFrame';
 
