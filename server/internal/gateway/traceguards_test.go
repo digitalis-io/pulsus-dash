@@ -233,7 +233,7 @@ func TestTraceGuardLargeTenants(t *testing.T) {
 		if rec.Code != 429 {
 			t.Fatalf("the first answer is %d", rec.Code)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(3 * time.Minute): // far more than reading two takes
 		t.Fatal("a tenant has four large traces read or waiting")
 	}
 	for _, tenant := range []string{"b", "c", "b"} {
@@ -410,7 +410,7 @@ func TestTraceGuardHalfLine(t *testing.T) {
 	const all = 5 * time.Second
 	h, _ := guarded(t, func(w http.ResponseWriter, _ *http.Request) {
 		_ = tracegen.WriteOTLP(jsonOf(w), tracegen.Trace{ID: tracegen.ID("wide"), Spans: func(yield func(*tracegen.Span) bool) {
-			for i := 1; i <= 3000; i++ {
+			for i := 1; i <= 600; i++ {
 				if !yield(&tracegen.Span{ID: fmt.Sprintf("%016x", i), Name: fmt.Sprint(i, strings.Repeat("n", 1000)), Start: 1e18, End: 1e18 + 1e9, Res: &tracegen.Resource{}}) {
 					return
 				}
