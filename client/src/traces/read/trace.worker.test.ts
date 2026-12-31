@@ -166,6 +166,26 @@ describe('unit:trace-read', () => {
     expect(sum(facts.held)).toBeCloseTo(500e6);
   });
 
+  it('what stands before the first step is put behind it, with its attributes', () => {
+    const lost = step(null, 'lost', 20, 30, { parent: 'ffffffffffffffff', attrs: { n: 'lost' } });
+    const inner = step(lost, 'inner', 22, 28, { attrs: { n: 'inner' } });
+    const root = step(null, 'root', 0, 100, { attrs: { n: 'root' } });
+    const child = step(root, 'child', 40, 60, { attrs: { n: 'child' } });
+    const late = step(null, 'late', 70, 80, { parent: 'ffffffffffffffff', attrs: { n: 'late' } });
+    const r = readSteps([lost, inner, root, child, late]);
+    const name = (i: number) => r.cols.names[r.cols.name[i] ?? 0];
+    expect([0, 1, 2, 3, 4].map(name)).toEqual(['root', 'child', 'lost', 'inner', 'late']);
+    expect([...r.cols.parent]).toEqual([-1, 0, 0, 2, 0]);
+    expect(pathWords(r)).toEqual(['root 0-40', 'child 40-60', 'root 60-100']);
+    for (let i = 0; i < 5; i++) {
+      expect(r.ask({ t: 'span', i })).toMatchObject([{ detail: { attrs: [['n', name(i)]] } }]);
+      expect(r.cols.names[r.cols.name[stepOf(r.cols, idOf(r.cols, i))] ?? 0]).toBe(name(i));
+    }
+    r.ask({ t: 'split', asked: { scope: 'span', key: 'n' }, liked: null });
+    const facts = r.said.findLast((m) => m.t === 'facts')?.facts;
+    expect(facts?.lanes.map((l) => l.value)).toEqual(['root', 'lost', 'inner', 'child', 'late']);
+  });
+
   it('several beginnings get one first step, and what lies between is nobody’s', () => {
     const [a, b] = [step(null, 'a', 0, 40), step(null, 'b', 60, 100)];
     const r = readSteps([a, b, step(b, 'c', 70, 80)]);
