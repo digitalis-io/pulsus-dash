@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
 )
@@ -23,6 +24,7 @@ const (
 	savedQueryCompareInvalid  = "savedQueries.compare.invalid"
 	savedQueryTextBytes       = 65_536
 	savedQueryRefs            = "ABCDEF"
+	savedQueryCompareLength   = 64
 	savedQueryCompareShortest = 1000
 	savedQueryCompareLongest  = 5 * 31_536_000_000
 )
@@ -128,7 +130,7 @@ func (q SavedQuery) problem() *FieldError {
 		switch {
 		case len(x.Ref) != 1 || !strings.Contains(savedQueryRefs[:most], x.Ref) || x.Ref <= last:
 			return wrong(at + "/ref")
-		case strings.TrimSpace(x.Text) == "":
+		case isBlank(x.Text):
 			return &FieldError{at + "/text", savedQueryTextRequired}
 		case strings.ContainsRune(x.Text, 0):
 			return &FieldError{at + "/text", savedQueryTextInvalid}
@@ -187,9 +189,14 @@ func (q SavedQuery) problem() *FieldError {
 	return nil
 }
 
-// isCompareTime reports a time from 1 s to 5 years, summed in floating point like the client's.
+// isBlank reports a text of white space alone, as the server or the page sees it: to the page U+FEFF is white space too.
+func isBlank(s string) bool {
+	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }) == ""
+}
+
+// isCompareTime reports a time of at most 64 characters, from 1 s to 5 years, summed in floating point like the client's.
 func isCompareTime(s string) bool {
-	if !compareTime.MatchString(s) {
+	if len(s) > savedQueryCompareLength || !compareTime.MatchString(s) {
 		return false
 	}
 	sum := 0.0

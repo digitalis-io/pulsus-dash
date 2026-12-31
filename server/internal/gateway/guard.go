@@ -160,6 +160,27 @@ func (g *guard) deny(w http.ResponseWriter, r *http.Request, route string, p cor
 	writeReqError(w, errRole(p, role))
 }
 
+// denied is the refusal of a caller by a service that asks for a permission itself, in the form of the route's own check.
+type denied struct {
+	errResponse
+	lacks core.Permission
+}
+
+func deniedFor(p core.Permission) denied {
+	return denied{errResponse{status: http.StatusForbidden, body: api.ErrorEnvelope{Error: errRole(p, authz.LeastRole(p)).body}}, p}
+}
+
+// noteDenied says in the log and the counter which generated operations answered denied.
+func (g *guard) noteDenied(next api.StrictHandlerFunc, _ string) api.StrictHandlerFunc {
+	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, req any) (any, error) {
+		resp, err := next(ctx, w, r, req)
+		if d, ok := resp.(denied); ok {
+			g.log(r, r.Method+" "+chi.RouteContext(ctx).RoutePattern(), string(d.lacks))
+		}
+		return resp, err
+	}
+}
+
 // log says in the log and the counter who was refused, and what they lack; "x-token" is a route closed to tokens.
 func (g *guard) log(r *http.Request, route, lacks string) {
 	rc := rcFrom(r.Context())

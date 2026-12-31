@@ -64,7 +64,7 @@ api "$PULSUSIX/api/dash/v1/bootstrap" | jq '{principal, permissions, token, defa
 ## What a token can't do
 
 - Manage users, service accounts and tokens, or change a password.
-- Star boards. A service account has no stars, no recent boards and **no Personal area**: Personal boards don't exist for it (404). Save into Shared.
+- Star boards. A service account has no stars, no recent boards and **no Personal area**: Personal boards and saved queries don't exist for it (404). Save into Shared.
 - More than its role. You can't limit a token to one board or one team.
 
 The [list of all operations](reference.md) says for each whether a token may call it.
@@ -109,9 +109,9 @@ Each role may do what the one before it may, and more:
 
 | Role | May |
 |---|---|
-| `viewer` | Read boards, annotations, alert rules, alerts and incidents; run queries |
+| `viewer` | Read boards, annotations, alert rules, alerts, incidents and shared saved queries; run queries; a person also keeps [saved queries of their own](saved-queries.md) |
 | `responder` | Also acknowledge and silence alerts, and acknowledge and resolve incidents |
-| `editor` | Also create, change, move and delete boards, folders, annotations and alert rules; read contact points, message templates and the notification policy |
+| `editor` | Also create, change, move and delete boards, folders, shared saved queries, annotations and alert rules; read contact points, message templates and the notification policy |
 | `admin` | Also change contact points, templates and the notification policy, what is masked in messages, how long history is kept; test sends. A person also manages users |
 
 | Your script | Role |
@@ -259,7 +259,8 @@ access or more of it, or takes an administrator's away: adding or enabling someb
 
 ### A token of your own
 
-A program that acts for you, such as an assistant that opens your boards, takes a token of yours. It begins with `pulsus_pat_`, does what your role allows and no more than its own, and **sees your Personal boards**.
+A program that acts for you, such as an assistant that opens your boards, takes a token of yours. It begins with `pulsus_pat_`, does what your role allows and no more than its own, and **sees your Personal boards and saved queries**. Even with
+the role `viewer` it can change and delete those saved queries, as you can.
 Everybody who is signed in can make one:
 
 ```sh

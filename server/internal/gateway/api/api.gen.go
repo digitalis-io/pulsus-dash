@@ -4007,6 +4007,204 @@ func (e RuleState) Valid() bool {
 	}
 }
 
+// Defines values for SavedQueryArea.
+const (
+	Personal SavedQueryArea = "personal"
+	Shared   SavedQueryArea = "shared"
+)
+
+// Valid indicates whether the value is a known member of the SavedQueryArea enum.
+func (e SavedQueryArea) Valid() bool {
+	switch e {
+	case Personal:
+		return true
+	case Shared:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SavedQueryLang.
+const (
+	SavedQueryLangLogql  SavedQueryLang = "logql"
+	SavedQueryLangPromql SavedQueryLang = "promql"
+)
+
+// Valid indicates whether the value is a known member of the SavedQueryLang enum.
+func (e SavedQueryLang) Valid() bool {
+	switch e {
+	case SavedQueryLangLogql:
+		return true
+	case SavedQueryLangPromql:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SavedQuerySpecChartRankBy.
+const (
+	SavedQuerySpecChartRankByLast SavedQuerySpecChartRankBy = "last"
+	SavedQuerySpecChartRankByMax  SavedQuerySpecChartRankBy = "max"
+	SavedQuerySpecChartRankByMean SavedQuerySpecChartRankBy = "mean"
+	SavedQuerySpecChartRankByP95  SavedQuerySpecChartRankBy = "p95"
+	SavedQuerySpecChartRankByStep SavedQuerySpecChartRankBy = "step"
+)
+
+// Valid indicates whether the value is a known member of the SavedQuerySpecChartRankBy enum.
+func (e SavedQuerySpecChartRankBy) Valid() bool {
+	switch e {
+	case SavedQuerySpecChartRankByLast:
+		return true
+	case SavedQuerySpecChartRankByMax:
+		return true
+	case SavedQuerySpecChartRankByMean:
+		return true
+	case SavedQuerySpecChartRankByP95:
+		return true
+	case SavedQuerySpecChartRankByStep:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SavedQuerySpecChartVis.
+const (
+	SavedQuerySpecChartVisBarchart      SavedQuerySpecChartVis = "barchart"
+	SavedQuerySpecChartVisBars          SavedQuerySpecChartVis = "bars"
+	SavedQuerySpecChartVisHeatmap       SavedQuerySpecChartVis = "heatmap"
+	SavedQuerySpecChartVisLine          SavedQuerySpecChartVis = "line"
+	SavedQuerySpecChartVisPie           SavedQuerySpecChartVis = "pie"
+	SavedQuerySpecChartVisStat          SavedQuerySpecChartVis = "stat"
+	SavedQuerySpecChartVisStateTimeline SavedQuerySpecChartVis = "stateTimeline"
+)
+
+// Valid indicates whether the value is a known member of the SavedQuerySpecChartVis enum.
+func (e SavedQuerySpecChartVis) Valid() bool {
+	switch e {
+	case SavedQuerySpecChartVisBarchart:
+		return true
+	case SavedQuerySpecChartVisBars:
+		return true
+	case SavedQuerySpecChartVisHeatmap:
+		return true
+	case SavedQuerySpecChartVisLine:
+		return true
+	case SavedQuerySpecChartVisPie:
+		return true
+	case SavedQuerySpecChartVisStat:
+		return true
+	case SavedQuerySpecChartVisStateTimeline:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SavedQuerySpecLinesBaseline.
+const (
+	SavedQuerySpecLinesBaselineN1d  SavedQuerySpecLinesBaseline = "1d"
+	SavedQuerySpecLinesBaselinePrev SavedQuerySpecLinesBaseline = "prev"
+)
+
+// Valid indicates whether the value is a known member of the SavedQuerySpecLinesBaseline enum.
+func (e SavedQuerySpecLinesBaseline) Valid() bool {
+	switch e {
+	case SavedQuerySpecLinesBaselineN1d:
+		return true
+	case SavedQuerySpecLinesBaselinePrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SavedQuerySpecLinesDedupe.
+const (
+	SavedQuerySpecLinesDedupeExact     SavedQuerySpecLinesDedupe = "exact"
+	SavedQuerySpecLinesDedupeNumbers   SavedQuerySpecLinesDedupe = "numbers"
+	SavedQuerySpecLinesDedupeSignature SavedQuerySpecLinesDedupe = "signature"
+)
+
+// Valid indicates whether the value is a known member of the SavedQuerySpecLinesDedupe enum.
+func (e SavedQuerySpecLinesDedupe) Valid() bool {
+	switch e {
+	case SavedQuerySpecLinesDedupeExact:
+		return true
+	case SavedQuerySpecLinesDedupeNumbers:
+		return true
+	case SavedQuerySpecLinesDedupeSignature:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SavedQuerySpecLinesOrder.
+const (
+	SavedQuerySpecLinesOrderNewest SavedQuerySpecLinesOrder = "newest"
+	SavedQuerySpecLinesOrderOldest SavedQuerySpecLinesOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the SavedQuerySpecLinesOrder enum.
+func (e SavedQuerySpecLinesOrder) Valid() bool {
+	switch e {
+	case SavedQuerySpecLinesOrderNewest:
+		return true
+	case SavedQuerySpecLinesOrderOldest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SavedQuerySpecLinesView.
+const (
+	SavedQuerySpecLinesViewPatterns SavedQuerySpecLinesView = "patterns"
+)
+
+// Valid indicates whether the value is a known member of the SavedQuerySpecLinesView enum.
+func (e SavedQuerySpecLinesView) Valid() bool {
+	switch e {
+	case SavedQuerySpecLinesViewPatterns:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SavedQueryTextRef.
+const (
+	SavedQueryTextRefA SavedQueryTextRef = "A"
+	SavedQueryTextRefB SavedQueryTextRef = "B"
+	SavedQueryTextRefC SavedQueryTextRef = "C"
+	SavedQueryTextRefD SavedQueryTextRef = "D"
+	SavedQueryTextRefE SavedQueryTextRef = "E"
+	SavedQueryTextRefF SavedQueryTextRef = "F"
+)
+
+// Valid indicates whether the value is a known member of the SavedQueryTextRef enum.
+func (e SavedQueryTextRef) Valid() bool {
+	switch e {
+	case SavedQueryTextRefA:
+		return true
+	case SavedQueryTextRefB:
+		return true
+	case SavedQueryTextRefC:
+		return true
+	case SavedQueryTextRefD:
+		return true
+	case SavedQueryTextRefE:
+		return true
+	case SavedQueryTextRefF:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SecretKeepKeep.
 const (
 	SecretKeepKeepTrue SecretKeepKeep = true
@@ -5641,16 +5839,16 @@ func (e VisOptionsNulls) Valid() bool {
 
 // Defines values for VisOptionsOrder.
 const (
-	Newest VisOptionsOrder = "newest"
-	Oldest VisOptionsOrder = "oldest"
+	VisOptionsOrderNewest VisOptionsOrder = "newest"
+	VisOptionsOrderOldest VisOptionsOrder = "oldest"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsOrder enum.
 func (e VisOptionsOrder) Valid() bool {
 	switch e {
-	case Newest:
+	case VisOptionsOrderNewest:
 		return true
-	case Oldest:
+	case VisOptionsOrderOldest:
 		return true
 	default:
 		return false
@@ -6044,6 +6242,24 @@ const (
 func (e WebhookIntegrationWriteKind) Valid() bool {
 	switch e {
 	case WebhookIntegrationWriteKindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListSavedQueriesParamsLang.
+const (
+	ListSavedQueriesParamsLangLogql  ListSavedQueriesParamsLang = "logql"
+	ListSavedQueriesParamsLangPromql ListSavedQueriesParamsLang = "promql"
+)
+
+// Valid indicates whether the value is a known member of the ListSavedQueriesParamsLang enum.
+func (e ListSavedQueriesParamsLang) Valid() bool {
+	switch e {
+	case ListSavedQueriesParamsLangLogql:
+		return true
+	case ListSavedQueriesParamsLangPromql:
 		return true
 	default:
 		return false
@@ -11317,6 +11533,165 @@ type RuleQueryRef string
 // RuleState paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
 type RuleState string
 
+// SavedQuery defines model for SavedQuery.
+type SavedQuery struct {
+	// Area personal: its owner alone sees it; shared: everybody
+	Area      SavedQueryArea  `json:"area"`
+	Etag      string          `json:"etag"`
+	Spec      json.RawMessage `json:"spec"`
+	Title     string          `json:"title"`
+	Uid       string          `json:"uid"`
+	UpdatedAt time.Time       `json:"updated_at"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	UpdatedBy Author `json:"updated_by"`
+}
+
+// SavedQueryArea personal: its owner alone sees it; shared: everybody
+type SavedQueryArea string
+
+// SavedQueryConflict A saved query that is not changed or deleted; current is there with hint.reason stale
+type SavedQueryConflict struct {
+	Current *SavedQuery `json:"current,omitempty"`
+	Error   ErrorBody   `json:"error"`
+}
+
+// SavedQueryCreate defines model for SavedQueryCreate.
+type SavedQueryCreate struct {
+	// Area personal: its owner alone sees it; shared: everybody
+	Area SavedQueryArea  `json:"area"`
+	Spec json.RawMessage `json:"spec"`
+
+	// Title Trimmed; 1–200 characters, no Cc
+	Title string `json:"title"`
+
+	// Uid The uid of the saved query to make; absent, the server chooses one. That of a deleted one is free
+	Uid *string `json:"uid,omitempty"`
+}
+
+// SavedQueryLang defines model for SavedQueryLang.
+type SavedQueryLang string
+
+// SavedQueryList defines model for SavedQueryList.
+type SavedQueryList struct {
+	Items []SavedQuerySummary `json:"items"`
+
+	// Private Whether personal ones are kept from other people; false until people sign in
+	Private bool `json:"private"`
+}
+
+// SavedQuerySaveResult defines model for SavedQuerySaveResult.
+type SavedQuerySaveResult struct {
+	Changed    bool       `json:"changed"`
+	SavedQuery SavedQuery `json:"saved_query"`
+}
+
+// SavedQuerySpec What the address of a query page says, in named fields. All texts together have at most 65,536 bytes. The syntax of a query is not checked.
+type SavedQuerySpec struct {
+	// Chart PromQL only
+	Chart *struct {
+		// Compare An earlier time drawn beside the present, such as 1d or 1h30m; from 1 s to 5 years
+		Compare *string `json:"compare,omitempty"`
+
+		// Limit A line at this value
+		Limit *float64 `json:"limit,omitempty"`
+
+		// RankBy By what a top chooses its series; absent: mean
+		RankBy *SavedQuerySpecChartRankBy `json:"rankBy,omitempty"`
+
+		// Vis Absent: the page chooses
+		Vis *SavedQuerySpecChartVis `json:"vis,omitempty"`
+	} `json:"chart,omitempty"`
+
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters  `json:"filters,omitempty"`
+	Lang    SavedQueryLang `json:"lang"`
+
+	// Lines LogQL only
+	Lines *struct {
+		// Baseline What patterns are compared with: the range before, or a day ago; absent: a week ago
+		Baseline *SavedQuerySpecLinesBaseline `json:"baseline,omitempty"`
+
+		// Dedupe Repeated lines are shown once; absent: each is shown
+		Dedupe *SavedQuerySpecLinesDedupe `json:"dedupe,omitempty"`
+
+		// Order Which lines come first; absent: newest
+		Order *SavedQuerySpecLinesOrder `json:"order,omitempty"`
+
+		// View Patterns in place of lines; absent: lines
+		View *SavedQuerySpecLinesView `json:"view,omitempty"`
+	} `json:"lines,omitempty"`
+
+	// Queries Their refs ascend. LogQL has one, A
+	Queries []SavedQueryText `json:"queries"`
+}
+
+// SavedQuerySpecChartRankBy By what a top chooses its series; absent: mean
+type SavedQuerySpecChartRankBy string
+
+// SavedQuerySpecChartVis Absent: the page chooses
+type SavedQuerySpecChartVis string
+
+// SavedQuerySpecLinesBaseline What patterns are compared with: the range before, or a day ago; absent: a week ago
+type SavedQuerySpecLinesBaseline string
+
+// SavedQuerySpecLinesDedupe Repeated lines are shown once; absent: each is shown
+type SavedQuerySpecLinesDedupe string
+
+// SavedQuerySpecLinesOrder Which lines come first; absent: newest
+type SavedQuerySpecLinesOrder string
+
+// SavedQuerySpecLinesView Patterns in place of lines; absent: lines
+type SavedQuerySpecLinesView string
+
+// SavedQuerySummary defines model for SavedQuerySummary.
+type SavedQuerySummary struct {
+	// Area personal: its owner alone sees it; shared: everybody
+	Area SavedQueryArea `json:"area"`
+	Etag string         `json:"etag"`
+	Lang SavedQueryLang `json:"lang"`
+
+	// Queries How many queries it has
+	Queries int64 `json:"queries"`
+
+	// Text How the first query begins, at most 300 characters
+	Text      string    `json:"text"`
+	Title     string    `json:"title"`
+	Uid       string    `json:"uid"`
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	UpdatedBy Author `json:"updated_by"`
+}
+
+// SavedQueryText defines model for SavedQueryText.
+type SavedQueryText struct {
+	// Hidden PromQL only; absent: false
+	Hidden *bool `json:"hidden,omitempty"`
+
+	// Rate PromQL only: whether a bare counter is drawn as its rate; absent: true
+	Rate *bool             `json:"rate,omitempty"`
+	Ref  SavedQueryTextRef `json:"ref"`
+
+	// Text Not blank, no U+0000
+	Text string `json:"text"`
+}
+
+// SavedQueryTextRef defines model for SavedQueryText.Ref.
+type SavedQueryTextRef string
+
+// SavedQueryUpdate defines model for SavedQueryUpdate.
+type SavedQueryUpdate struct {
+	// Area personal: its owner alone sees it; shared: everybody
+	Area *SavedQueryArea `json:"area,omitempty"`
+
+	// Spec The whole of it, in the same language
+	Spec *json.RawMessage `json:"spec,omitempty"`
+
+	// Title Trimmed; 1–200 characters, no Cc
+	Title *string `json:"title,omitempty"`
+}
+
 // SecretInput Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 type SecretInput struct {
 	union json.RawMessage
@@ -13456,6 +13831,27 @@ type GetPromSeriesParams struct {
 	Limit *Limit   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListSavedQueriesParams defines parameters for ListSavedQueries.
+type ListSavedQueriesParams struct {
+	// Lang Only those of this language; absent, of both
+	Lang *ListSavedQueriesParamsLang `form:"lang,omitempty" json:"lang,omitempty"`
+}
+
+// ListSavedQueriesParamsLang defines parameters for ListSavedQueries.
+type ListSavedQueriesParamsLang string
+
+// DeleteSavedQueryParams defines parameters for DeleteSavedQuery.
+type DeleteSavedQueryParams struct {
+	// IfMatch Required: the ETag of the saved query as it was read; without it the answer is 428
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
+// UpdateSavedQueryParams defines parameters for UpdateSavedQuery.
+type UpdateSavedQueryParams struct {
+	// IfMatch Required: the ETag of the saved query as it was read; without it the answer is 428
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
 // LookupBoardImportsJSONRequestBody defines body for LookupBoardImports for application/json ContentType.
 type LookupBoardImportsJSONRequestBody = BoardImportLookup
 
@@ -13473,6 +13869,12 @@ type CreateFolderJSONRequestBody = FolderCreate
 
 // UpdateFolderJSONRequestBody defines body for UpdateFolder for application/json ContentType.
 type UpdateFolderJSONRequestBody = FolderUpdate
+
+// CreateSavedQueryJSONRequestBody defines body for CreateSavedQuery for application/json ContentType.
+type CreateSavedQueryJSONRequestBody = SavedQueryCreate
+
+// UpdateSavedQueryJSONRequestBody defines body for UpdateSavedQuery for application/json ContentType.
+type UpdateSavedQueryJSONRequestBody = SavedQueryUpdate
 
 // AsAlertFeedClient0 returns the union data inside the AlertFeedClient as a AlertFeedClient0
 func (t AlertFeedClient) AsAlertFeedClient0() (AlertFeedClient0, error) {
@@ -16186,6 +16588,21 @@ type ServerInterface interface {
 	// GetPromSeries List the series that match a selector
 	// (GET /api/dash/v1/prom/series)
 	GetPromSeries(w http.ResponseWriter, r *http.Request, params GetPromSeriesParams)
+	// ListSavedQueries List saved queries, yours and the shared ones
+	// (GET /api/dash/v1/saved-queries)
+	ListSavedQueries(w http.ResponseWriter, r *http.Request, params ListSavedQueriesParams)
+	// CreateSavedQuery Save a query under a name
+	// (POST /api/dash/v1/saved-queries)
+	CreateSavedQuery(w http.ResponseWriter, r *http.Request)
+	// DeleteSavedQuery Delete a saved query
+	// (DELETE /api/dash/v1/saved-queries/{uid})
+	DeleteSavedQuery(w http.ResponseWriter, r *http.Request, uid string, params DeleteSavedQueryParams)
+	// GetSavedQuery Read a saved query
+	// (GET /api/dash/v1/saved-queries/{uid})
+	GetSavedQuery(w http.ResponseWriter, r *http.Request, uid string)
+	// UpdateSavedQuery Rename, change, share or take back a saved query
+	// (PATCH /api/dash/v1/saved-queries/{uid})
+	UpdateSavedQuery(w http.ResponseWriter, r *http.Request, uid string, params UpdateSavedQueryParams)
 	// GetVersion The server's version and commit
 	// (GET /api/dash/v1/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
@@ -16363,6 +16780,36 @@ func (_ Unimplemented) GetPromMetadata(w http.ResponseWriter, r *http.Request, p
 // GetPromSeries List the series that match a selector
 // (GET /api/dash/v1/prom/series)
 func (_ Unimplemented) GetPromSeries(w http.ResponseWriter, r *http.Request, params GetPromSeriesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListSavedQueries List saved queries, yours and the shared ones
+// (GET /api/dash/v1/saved-queries)
+func (_ Unimplemented) ListSavedQueries(w http.ResponseWriter, r *http.Request, params ListSavedQueriesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateSavedQuery Save a query under a name
+// (POST /api/dash/v1/saved-queries)
+func (_ Unimplemented) CreateSavedQuery(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteSavedQuery Delete a saved query
+// (DELETE /api/dash/v1/saved-queries/{uid})
+func (_ Unimplemented) DeleteSavedQuery(w http.ResponseWriter, r *http.Request, uid string, params DeleteSavedQueryParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetSavedQuery Read a saved query
+// (GET /api/dash/v1/saved-queries/{uid})
+func (_ Unimplemented) GetSavedQuery(w http.ResponseWriter, r *http.Request, uid string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateSavedQuery Rename, change, share or take back a saved query
+// (PATCH /api/dash/v1/saved-queries/{uid})
+func (_ Unimplemented) UpdateSavedQuery(w http.ResponseWriter, r *http.Request, uid string, params UpdateSavedQueryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17593,6 +18040,179 @@ func (siw *ServerInterfaceWrapper) GetPromSeries(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListSavedQueries operation middleware
+func (siw *ServerInterfaceWrapper) ListSavedQueries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSavedQueriesParams
+
+	// ------------- Optional query parameter "lang" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "lang", r.URL.Query(), &params.Lang, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lang"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lang", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSavedQueries(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSavedQuery operation middleware
+func (siw *ServerInterfaceWrapper) CreateSavedQuery(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSavedQuery(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSavedQuery operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSavedQuery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteSavedQueryParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSavedQuery(w, r, uid, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSavedQuery operation middleware
+func (siw *ServerInterfaceWrapper) GetSavedQuery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSavedQuery(w, r, uid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateSavedQuery operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSavedQuery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateSavedQueryParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateSavedQuery(w, r, uid, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetVersion operation middleware
 func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Request) {
 
@@ -17815,6 +18435,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/api/dash/v1/folders/{uid}", wrapper.UpdateFolder)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/saved-queries", wrapper.ListSavedQueries)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/dash/v1/saved-queries", wrapper.CreateSavedQuery)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/dash/v1/saved-queries/{uid}", wrapper.DeleteSavedQuery)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/saved-queries/{uid}", wrapper.GetSavedQuery)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/dash/v1/saved-queries/{uid}", wrapper.UpdateSavedQuery)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/dash/v1/me/starred-boards", wrapper.ListStarredBoards)
@@ -19557,6 +20192,455 @@ func (response GetPromSeriesdefaultJSONResponse) VisitGetPromSeriesResponse(w ht
 	return err
 }
 
+type ListSavedQueriesRequestObject struct {
+	Params ListSavedQueriesParams
+}
+
+type ListSavedQueriesResponseObject interface {
+	VisitListSavedQueriesResponse(w http.ResponseWriter) error
+}
+
+type ListSavedQueries200JSONResponse SavedQueryList
+
+func (response ListSavedQueries200JSONResponse) VisitListSavedQueriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSavedQueries400JSONResponse ErrorEnvelope
+
+func (response ListSavedQueries400JSONResponse) VisitListSavedQueriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSavedQueries503JSONResponse ErrorEnvelope
+
+func (response ListSavedQueries503JSONResponse) VisitListSavedQueriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSavedQueryRequestObject struct {
+	Body *CreateSavedQueryJSONRequestBody
+}
+
+type CreateSavedQueryResponseObject interface {
+	VisitCreateSavedQueryResponse(w http.ResponseWriter) error
+}
+
+type CreateSavedQuery201ResponseHeaders struct {
+	ETag     *string
+	Location *string
+}
+
+type CreateSavedQuery201JSONResponse struct {
+	Body    SavedQuery
+	Headers CreateSavedQuery201ResponseHeaders
+}
+
+func (response CreateSavedQuery201JSONResponse) VisitCreateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	if response.Headers.Location != nil {
+		w.Header().Set("Location", fmt.Sprint(*response.Headers.Location))
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSavedQuery400JSONResponse ErrorEnvelope
+
+func (response CreateSavedQuery400JSONResponse) VisitCreateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSavedQuery403JSONResponse ErrorEnvelope
+
+func (response CreateSavedQuery403JSONResponse) VisitCreateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSavedQuery409JSONResponse ErrorEnvelope
+
+func (response CreateSavedQuery409JSONResponse) VisitCreateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSavedQuery413JSONResponse ErrorEnvelope
+
+func (response CreateSavedQuery413JSONResponse) VisitCreateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSavedQuery503JSONResponse ErrorEnvelope
+
+func (response CreateSavedQuery503JSONResponse) VisitCreateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSavedQueryRequestObject struct {
+	Uid    string `json:"uid"`
+	Params DeleteSavedQueryParams
+}
+
+type DeleteSavedQueryResponseObject interface {
+	VisitDeleteSavedQueryResponse(w http.ResponseWriter) error
+}
+
+type DeleteSavedQuery204Response struct {
+}
+
+func (response DeleteSavedQuery204Response) VisitDeleteSavedQueryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSavedQuery400JSONResponse ErrorEnvelope
+
+func (response DeleteSavedQuery400JSONResponse) VisitDeleteSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSavedQuery403JSONResponse ErrorEnvelope
+
+func (response DeleteSavedQuery403JSONResponse) VisitDeleteSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSavedQuery404JSONResponse ErrorEnvelope
+
+func (response DeleteSavedQuery404JSONResponse) VisitDeleteSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSavedQuery409JSONResponse SavedQueryConflict
+
+func (response DeleteSavedQuery409JSONResponse) VisitDeleteSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSavedQuery428JSONResponse ErrorEnvelope
+
+func (response DeleteSavedQuery428JSONResponse) VisitDeleteSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(428)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSavedQuery503JSONResponse ErrorEnvelope
+
+func (response DeleteSavedQuery503JSONResponse) VisitDeleteSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSavedQueryRequestObject struct {
+	Uid string `json:"uid"`
+}
+
+type GetSavedQueryResponseObject interface {
+	VisitGetSavedQueryResponse(w http.ResponseWriter) error
+}
+
+type GetSavedQuery200ResponseHeaders struct {
+	ETag *string
+}
+
+type GetSavedQuery200JSONResponse struct {
+	Body    SavedQuery
+	Headers GetSavedQuery200ResponseHeaders
+}
+
+func (response GetSavedQuery200JSONResponse) VisitGetSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSavedQuery404JSONResponse ErrorEnvelope
+
+func (response GetSavedQuery404JSONResponse) VisitGetSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSavedQuery503JSONResponse ErrorEnvelope
+
+func (response GetSavedQuery503JSONResponse) VisitGetSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSavedQueryRequestObject struct {
+	Uid    string `json:"uid"`
+	Params UpdateSavedQueryParams
+	Body   *UpdateSavedQueryJSONRequestBody
+}
+
+type UpdateSavedQueryResponseObject interface {
+	VisitUpdateSavedQueryResponse(w http.ResponseWriter) error
+}
+
+type UpdateSavedQuery200ResponseHeaders struct {
+	ETag *string
+}
+
+type UpdateSavedQuery200JSONResponse struct {
+	Body    SavedQuerySaveResult
+	Headers UpdateSavedQuery200ResponseHeaders
+}
+
+func (response UpdateSavedQuery200JSONResponse) VisitUpdateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSavedQuery400JSONResponse ErrorEnvelope
+
+func (response UpdateSavedQuery400JSONResponse) VisitUpdateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSavedQuery403JSONResponse ErrorEnvelope
+
+func (response UpdateSavedQuery403JSONResponse) VisitUpdateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSavedQuery404JSONResponse ErrorEnvelope
+
+func (response UpdateSavedQuery404JSONResponse) VisitUpdateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSavedQuery409JSONResponse SavedQueryConflict
+
+func (response UpdateSavedQuery409JSONResponse) VisitUpdateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSavedQuery413JSONResponse ErrorEnvelope
+
+func (response UpdateSavedQuery413JSONResponse) VisitUpdateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSavedQuery428JSONResponse ErrorEnvelope
+
+func (response UpdateSavedQuery428JSONResponse) VisitUpdateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(428)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSavedQuery503JSONResponse ErrorEnvelope
+
+func (response UpdateSavedQuery503JSONResponse) VisitUpdateSavedQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetVersionRequestObject struct {
 }
 
@@ -19755,6 +20839,21 @@ type StrictServerInterface interface {
 	// GetPromSeries List the series that match a selector
 	// (GET /api/dash/v1/prom/series)
 	GetPromSeries(ctx context.Context, request GetPromSeriesRequestObject) (GetPromSeriesResponseObject, error)
+	// ListSavedQueries List saved queries, yours and the shared ones
+	// (GET /api/dash/v1/saved-queries)
+	ListSavedQueries(ctx context.Context, request ListSavedQueriesRequestObject) (ListSavedQueriesResponseObject, error)
+	// CreateSavedQuery Save a query under a name
+	// (POST /api/dash/v1/saved-queries)
+	CreateSavedQuery(ctx context.Context, request CreateSavedQueryRequestObject) (CreateSavedQueryResponseObject, error)
+	// DeleteSavedQuery Delete a saved query
+	// (DELETE /api/dash/v1/saved-queries/{uid})
+	DeleteSavedQuery(ctx context.Context, request DeleteSavedQueryRequestObject) (DeleteSavedQueryResponseObject, error)
+	// GetSavedQuery Read a saved query
+	// (GET /api/dash/v1/saved-queries/{uid})
+	GetSavedQuery(ctx context.Context, request GetSavedQueryRequestObject) (GetSavedQueryResponseObject, error)
+	// UpdateSavedQuery Rename, change, share or take back a saved query
+	// (PATCH /api/dash/v1/saved-queries/{uid})
+	UpdateSavedQuery(ctx context.Context, request UpdateSavedQueryRequestObject) (UpdateSavedQueryResponseObject, error)
 	// GetVersion The server's version and commit
 	// (GET /api/dash/v1/version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
@@ -20540,6 +21639,150 @@ func (sh *strictHandler) GetPromSeries(w http.ResponseWriter, r *http.Request, p
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetPromSeriesResponseObject); ok {
 		if err := validResponse.VisitGetPromSeriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSavedQueries operation middleware
+func (sh *strictHandler) ListSavedQueries(w http.ResponseWriter, r *http.Request, params ListSavedQueriesParams) {
+	var request ListSavedQueriesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListSavedQueries(ctx, request.(ListSavedQueriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSavedQueries")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSavedQueriesResponseObject); ok {
+		if err := validResponse.VisitListSavedQueriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSavedQuery operation middleware
+func (sh *strictHandler) CreateSavedQuery(w http.ResponseWriter, r *http.Request) {
+	var request CreateSavedQueryRequestObject
+
+	var body CreateSavedQueryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateSavedQuery(ctx, request.(CreateSavedQueryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSavedQuery")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSavedQueryResponseObject); ok {
+		if err := validResponse.VisitCreateSavedQueryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSavedQuery operation middleware
+func (sh *strictHandler) DeleteSavedQuery(w http.ResponseWriter, r *http.Request, uid string, params DeleteSavedQueryParams) {
+	var request DeleteSavedQueryRequestObject
+
+	request.Uid = uid
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteSavedQuery(ctx, request.(DeleteSavedQueryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSavedQuery")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSavedQueryResponseObject); ok {
+		if err := validResponse.VisitDeleteSavedQueryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSavedQuery operation middleware
+func (sh *strictHandler) GetSavedQuery(w http.ResponseWriter, r *http.Request, uid string) {
+	var request GetSavedQueryRequestObject
+
+	request.Uid = uid
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSavedQuery(ctx, request.(GetSavedQueryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSavedQuery")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSavedQueryResponseObject); ok {
+		if err := validResponse.VisitGetSavedQueryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateSavedQuery operation middleware
+func (sh *strictHandler) UpdateSavedQuery(w http.ResponseWriter, r *http.Request, uid string, params UpdateSavedQueryParams) {
+	var request UpdateSavedQueryRequestObject
+
+	request.Uid = uid
+	request.Params = params
+
+	var body UpdateSavedQueryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateSavedQuery(ctx, request.(UpdateSavedQueryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateSavedQuery")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateSavedQueryResponseObject); ok {
+		if err := validResponse.VisitUpdateSavedQueryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -605,6 +605,88 @@ paths:
         '404': { description: Folder not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'The folder or one in it is managed from its source (hint.reason managed), or something is in it and ifEmpty was given (not_empty; what it is, or how much, is not told), or it is not as If-Match says (stale, with current); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/FolderConflict' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  # Saved queries (SRF-083, T06-030, T11-028). All five ask query.read of the route; the service then asks board.write
+  # wherever Shared is written. A personal saved query of somebody else is answered as one that does not exist.
+  /api/dash/v1/saved-queries:
+    get:
+      operationId: listSavedQueries
+      summary: 'List saved queries, yours and the shared ones'
+      x-permission: query.read
+      tags: [saved-queries]
+      description: 'Those in Shared and those in the caller''s own Personal area, the last changed first. There are no pages: at most 500 of each.'
+      parameters:
+        - { name: lang, in: query, required: false, description: 'Only those of this language; absent, of both', schema: { type: string, enum: [promql, logql] } }
+      responses:
+        '200': { description: The saved queries that the caller may see, content: { application/json: { schema: { $ref: '#/components/schemas/SavedQueryList' } } } }
+        '400': { description: Another lang (savedQueries.schema.invalid), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    post:
+      operationId: createSavedQuery
+      summary: 'Save a query under a name'
+      x-permission: query.read
+      tags: [saved-queries]
+      description: 'Into Personal with any role, into Shared with board.write. A service account has no Personal area. At most 500 in Shared and 500 of each person.'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SavedQueryCreate' } } } }
+      responses:
+        '201':
+          description: Saved
+          headers:
+            ETag: { description: 'Strong entity tag: the etag in quotes', schema: { type: string } }
+            Location: { description: URL of the new saved query, schema: { type: string } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/SavedQuery' } } }
+        '400': { description: 'Refused, with the field and its message key (savedQueries.*)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'Into Shared without board.write (hint.reason, with hint.request_access.role)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The uid is taken (hint.reason uid_taken; hint.uid when the caller may see the saved query that has it); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: The request body is over 256 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/saved-queries/{uid}:
+    get:
+      operationId: getSavedQuery
+      summary: 'Read a saved query'
+      x-permission: query.read
+      tags: [saved-queries]
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The saved query, headers: { ETag: { description: 'Strong entity tag: the etag in quotes', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/SavedQuery' } } } }
+        '404': { description: 'No such saved query, or one of somebody else''s Personal: the answer is the same', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    patch:
+      operationId: updateSavedQuery
+      summary: 'Rename, change, share or take back a saved query'
+      x-permission: query.read
+      tags: [saved-queries]
+      description: 'What is sent changes, the rest stays. One''s own in Personal with any role; board.write for one in Shared, whoever made it, and for a change of the area. Taken to Personal it belongs to the caller. The language can''t change.'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: false, description: 'Required: the ETag of the saved query as it was read; without it the answer is 428', schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SavedQueryUpdate' } } } }
+      responses:
+        '200': { description: 'Changed, or unchanged when it is so already', headers: { ETag: { description: 'Strong entity tag: the etag in quotes', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/SavedQuerySaveResult' } } } }
+        '400': { description: 'Refused, with the field and its message key (savedQueries.*), or a malformed If-Match', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'It is Shared, or would come from there or go there, and the caller lacks board.write (hint.reason, with hint.request_access.role)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such saved query, or one of somebody else''s Personal: the answer is the same', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'It changed since it was read (hint.reason stale, with current); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/SavedQueryConflict' } } } }
+        '413': { description: The request body is over 256 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    delete:
+      operationId: deleteSavedQuery
+      summary: 'Delete a saved query'
+      x-permission: query.read
+      tags: [saved-queries]
+      description: 'One''s own in Personal with any role; board.write for one in Shared, whoever made it. It can''t be brought back, and its uid is free.'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: false, description: 'Required: the ETag of the saved query as it was read; without it the answer is 428', schema: { type: string } }
+      responses:
+        '204': { description: Deleted }
+        '400': { description: A malformed If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'It is Shared, and the caller lacks board.write (hint.reason, with hint.request_access.role)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such saved query, or one of somebody else''s Personal: the answer is the same', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'It changed since it was read (hint.reason stale, with current); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/SavedQueryConflict' } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/me/starred-boards:
     get:
       operationId: listStarredBoards
@@ -4705,6 +4787,54 @@ components:
     FolderDeleted: { type: object, additionalProperties: false, required: [parent, boards, folders], properties: { parent: { type: string, description: Where the contents went }, boards: { type: integer, format: int64 }, folders: { type: integer, format: int64 } } }
     TreeBoard: { type: object, additionalProperties: false, required: [uid, title, folder], properties: { uid: { type: string }, title: { type: string }, folder: { type: string, description: 'The uid of the folder it is in; root or personal at the top level' } } }
     BoardTree: { type: object, additionalProperties: false, required: [folders, boards, truncated], properties: { folders: { type: array, items: { $ref: '#/components/schemas/Folder' } }, boards: { type: array, items: { $ref: '#/components/schemas/TreeBoard' } }, truncated: { type: boolean, description: Boards past the first 2000 of an area were left out }, private: { type: boolean, description: Whether personal boards are kept from other people; false until people sign in } } }
+    # Saved queries (SRF-083, T11-028): what a query page shows, under a name.
+    SavedQueryArea: { type: string, enum: [personal, shared], description: 'personal: its owner alone sees it; shared: everybody' }
+    SavedQuery: { type: object, additionalProperties: false, required: [uid, title, area, etag, updated_at, updated_by, spec], properties: { uid: { type: string }, title: { type: string }, area: { $ref: '#/components/schemas/SavedQueryArea' }, etag: { type: string }, updated_at: { type: string, format: date-time }, updated_by: { $ref: '#/components/schemas/Author' }, spec: { allOf: [ { $ref: '#/components/schemas/SavedQuerySpec' } ], x-go-type: json.RawMessage } } }
+    SavedQuerySummary: { type: object, additionalProperties: false, required: [uid, title, area, etag, updated_at, updated_by, lang, text, queries], properties: { uid: { type: string }, title: { type: string }, area: { $ref: '#/components/schemas/SavedQueryArea' }, etag: { type: string }, updated_at: { type: string, format: date-time }, updated_by: { $ref: '#/components/schemas/Author' }, lang: { $ref: '#/components/schemas/SavedQueryLang' }, text: { type: string, description: 'How the first query begins, at most 300 characters' }, queries: { type: integer, format: int64, description: How many queries it has } } }
+    SavedQueryList: { type: object, additionalProperties: false, required: [items, private], properties: { items: { type: array, items: { $ref: '#/components/schemas/SavedQuerySummary' } }, private: { type: boolean, description: Whether personal ones are kept from other people; false until people sign in } } }
+    SavedQueryCreate: { type: object, additionalProperties: false, required: [title, area, spec], properties: { uid: { type: string, pattern: '^[a-z0-9-]{1,40}$', description: 'The uid of the saved query to make; absent, the server chooses one. That of a deleted one is free' }, title: { type: string, description: 'Trimmed; 1–200 characters, no Cc' }, area: { $ref: '#/components/schemas/SavedQueryArea' }, spec: { allOf: [ { $ref: '#/components/schemas/SavedQuerySpec' } ], x-go-type: json.RawMessage } } }
+    SavedQueryUpdate: { type: object, additionalProperties: false, minProperties: 1, properties: { title: { type: string, description: 'Trimmed; 1–200 characters, no Cc' }, area: { $ref: '#/components/schemas/SavedQueryArea' }, spec: { allOf: [ { $ref: '#/components/schemas/SavedQuerySpec' } ], x-go-type: json.RawMessage, description: 'The whole of it, in the same language' } } }
+    SavedQuerySaveResult: { type: object, additionalProperties: false, required: [saved_query, changed], properties: { saved_query: { $ref: '#/components/schemas/SavedQuery' }, changed: { type: boolean } } }
+    SavedQueryConflict: { type: object, additionalProperties: false, required: [error], description: 'A saved query that is not changed or deleted; current is there with hint.reason stale', properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/SavedQuery' } } }
+    SavedQueryLang: { type: string, enum: [promql, logql] }
+    # Its rules beyond this shape are the server's (server/internal/spec/savedquery.go); examples that both sides test are in
+    # api/fixtures/saved-queries.
+    SavedQuerySpec:
+      description: 'What the address of a query page says, in named fields. All texts together have at most 65,536 bytes. The syntax of a query is not checked.'
+      type: object
+      additionalProperties: false
+      required: [lang, queries]
+      properties:
+        lang: { $ref: '#/components/schemas/SavedQueryLang' }
+        queries: { type: array, minItems: 1, maxItems: 6, items: { $ref: '#/components/schemas/SavedQueryText' }, description: 'Their refs ascend. LogQL has one, A' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }   # each name once
+        chart:
+          description: PromQL only
+          type: object
+          additionalProperties: false
+          properties:
+            vis: { type: string, enum: [line, bars, heatmap, stat, barchart, pie, stateTimeline], description: 'Absent: the page chooses' }
+            rankBy: { type: string, enum: [mean, max, p95, last, step], description: 'By what a top chooses its series; absent: mean' }
+            compare: { type: string, pattern: '^([0-9]+(ms|[smhdwy]))+$', maxLength: 64, description: 'An earlier time drawn beside the present, such as 1d or 1h30m; from 1 s to 5 years' }
+            limit: { type: number, format: double, description: A line at this value }
+        lines:
+          description: LogQL only
+          type: object
+          additionalProperties: false
+          properties:
+            order: { type: string, enum: [newest, oldest], description: 'Which lines come first; absent: newest' }
+            dedupe: { type: string, enum: [exact, numbers, signature], description: 'Repeated lines are shown once; absent: each is shown' }
+            view: { type: string, enum: [patterns], description: 'Patterns in place of lines; absent: lines' }
+            baseline: { type: string, enum: [prev, 1d], description: 'What patterns are compared with: the range before, or a day ago; absent: a week ago' }
+    SavedQueryText:
+      type: object
+      additionalProperties: false
+      required: [ref, text]
+      properties:
+        ref: { type: string, enum: [A, B, C, D, E, F] }
+        text: { type: string, minLength: 1, description: 'Not blank, no U+0000' }
+        rate: { type: boolean, description: 'PromQL only: whether a bare counter is drawn as its rate; absent: true' }
+        hidden: { type: boolean, description: 'PromQL only; absent: false' }
     BoardRef: { type: object, additionalProperties: false, required: [uid, title], properties: { uid: { type: string }, title: { type: string }, personal: { type: boolean, description: 'true for a board in the caller''s own Personal area; absent for a shared one (#879)' } } }
     BoardRefList: { type: object, additionalProperties: false, required: [items, applied, truncated], properties: { items: { type: array, items: { $ref: '#/components/schemas/BoardRef' } }, applied: { $ref: '#/components/schemas/BoardRefApplied' }, truncated: { type: boolean } } }
     BoardRefApplied: { type: object, additionalProperties: false, properties: {} }
