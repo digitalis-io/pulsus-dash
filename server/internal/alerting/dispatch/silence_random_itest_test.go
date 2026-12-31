@@ -175,7 +175,7 @@ type silenceModel struct {
 	inPage             map[string]map[byte]bool
 	mutedSince, steady map[byte]time.Time
 	heldBack           map[byte]bool
-	began              map[byte]time.Time // since when the pod runs, in whatever state
+	began, over        map[byte]time.Time // since when the pod runs, in whatever state, and when it ended last by the leader's clock
 }
 
 // modelStep is the state from a time of the database on.
@@ -193,7 +193,7 @@ func newSilenceModel(t *testing.T, c storetest.Cluster, kind modelKind) *silence
 	m := &silenceModel{silEnv: x, kind: kind, last: "-infinity", seen: map[string]bool{}, sils: map[string]*modelSilence{}, pods: map[byte]string{}, nodes: map[byte]bool{},
 		open: map[string]map[byte]bool{}, says: map[string]map[byte]string{}, at: map[string]map[byte]time.Time{}, pages: map[string]bool{},
 		podOf: map[string]byte{}, cps: x.cpUIDs(t), quietSince: map[byte]time.Time{}, owed: map[byte]time.Time{}, free: map[byte]time.Time{}, was: map[byte]string{}, covered: map[byte]time.Time{}, slow: map[byte]bool{},
-		inPage: map[string]map[byte]bool{}, mutedSince: map[byte]time.Time{}, steady: map[byte]time.Time{}, heldBack: map[byte]bool{}, began: map[byte]time.Time{}}
+		inPage: map[string]map[byte]bool{}, mutedSince: map[byte]time.Time{}, steady: map[byte]time.Time{}, heldBack: map[byte]bool{}, began: map[byte]time.Time{}, over: map[byte]time.Time{}}
 	for lh := byte(1); lh <= modelPods; lh++ {
 		m.podOf[x.fpOf(lh)] = lh
 	}
@@ -293,7 +293,7 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 		if state := m.pods[lh]; state != m.was[lh] || m.steady[lh].IsZero() {
 			m.steady[lh] = now
 		}
-		if m.was[lh] == "" {
+		if m.pods[lh] != "" && m.was[lh] == "" && m.clock.Now().After(m.over[lh]) { // else, by the clock of a leader behind the last one, it goes on from where it ended
 			m.began[lh] = now
 		}
 	}
@@ -525,6 +525,9 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 		}
 		m.logf("pod %d is %q", lh, to)
 		m.pods[lh] = to
+		if to == "" {
+			m.over[lh] = m.clock.Now()
+		}
 		emit(lh, to)
 	}
 	skew := func(d int) {
