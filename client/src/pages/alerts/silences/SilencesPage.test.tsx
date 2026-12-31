@@ -1,5 +1,5 @@
 /** `unit:silence-list` and `unit:silence-form` (ALR-077, ALR-078): the list, and the page that makes and changes one. */
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { StubSilenceSeed } from '../../../api/stub/silences';
 import { ApiError } from '../../../api/types';
@@ -332,6 +332,77 @@ describe('the form', () => {
         schedule: { repeat: { weekdays: ['sun'], start: '02:15', end: '04:15' } },
       });
     });
+  });
+
+  it('a repeating one that is moved back to today shows today, and says that it begins at once', async () => {
+    const { user } = await openSilences('silences/patch', { silences: SEEDS });
+    const today = () => document.querySelector('[data-today]');
+    const block = await screen.findByRole('slider');
+    expect(today()).toBeNull();
+    expect(screen.queryByText(/^It begins at once/)).toBeNull();
+    act(() => {
+      block.focus();
+    });
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(today()).not.toBeNull();
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Today 13:03 to 15:03');
+    expect(screen.getByRole('slider')).toHaveFocus();
+    expect(screen.getByText('It begins at once and mutes until 15:03.')).toBeInTheDocument();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.queryByText(/^It begins at once/)).toBeNull();
+  });
+
+  it.each(['a press on a free place', 'a drag'])('%s shows what comes of it', async (how) => {
+    await openSilences('silences/patch', { silences: SEEDS });
+    const block = await screen.findByRole('slider');
+    const week = screen.getByRole('group', { name: 'The week' });
+    week.setPointerCapture = () => undefined;
+    const days = block.parentElement as HTMLElement;
+    // 100 px a day from Friday the 20th, 10 px an hour.
+    days.getBoundingClientRect = () => new DOMRect(0, 0, 700, 240);
+    const at = (x: number, y: number) => ({ clientX: x, clientY: y, pointerId: 1, button: 0 });
+    if (how === 'a drag') {
+      fireEvent.pointerDown(block, at(150, 25));
+      fireEvent.pointerMove(week, at(-50, 25));
+      fireEvent.pointerUp(week, at(-50, 25));
+    } else {
+      // Thursday the 26th: the nearest Saturday is the 28th, so the 21st goes to today.
+      fireEvent.pointerDown(week, at(650, 130));
+      fireEvent.pointerUp(week, at(650, 130));
+    }
+    expect(document.querySelector('[data-today]')).not.toBeNull();
+    expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toMatch(/^Today 13:0[03]/);
+    expect(screen.getByText(/^It begins at once and mutes until/)).toBeInTheDocument();
+  });
+
+  it('a planned one that is changed to begin now says so too', async () => {
+    const { user } = await openSilences('silences/net', { silences: SEEDS });
+    await user.click(await screen.findByRole('button', { name: 'Now' }));
+    expect(screen.getByText('It begins at once and mutes until 16:03.')).toBeInTheDocument();
+    cleanup();
+    // One that holds already begins no more, and of a new one the button says it.
+    await openSilences('silences/soon', { silences: SEEDS });
+    await screen.findByRole('textbox', { name: 'Reason' });
+    expect(screen.queryByText(/^It begins at once/)).toBeNull();
+  });
+
+  it('says when the other silences aren’t known, or are old', async () => {
+    const app = await openSilences('silences/new', {
+      silences: SEEDS,
+      unread: new ApiError('unavailable', 'x'),
+    });
+    const when = within(await screen.findByRole('region', { name: 'When' }));
+    expect(await when.findByText(/^The silences could not be read\. Some/)).toBeInTheDocument();
+    delete app.stub.failure.list;
+    await act(() => app.queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(when.queryByText(/^The silences could not be read/)).toBeNull();
+    });
+    app.stub.failure.list = new ApiError('unavailable', 'x');
+    await act(() => app.queryClient.invalidateQueries());
+    expect(
+      await when.findByText(/^The silences could not be read again\. This is as of \d\d:\d\d/),
+    ).toBeInTheDocument();
   });
 
   it('the end time of a whole weekend keeps its day', async () => {

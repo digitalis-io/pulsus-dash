@@ -288,6 +288,23 @@ describe('changes', () => {
     ).toContain('2027-01-11');
   });
 
+  it('an end in the hour that comes twice is the next day’s when its clock time isn’t after the start', () => {
+    const w = fromSchedule(
+      repeat({
+        zone: 'Europe/London',
+        firstDay: '2026-10-25',
+        lastDay: '2026-11-30',
+        start: '01:45',
+        end: '03:00',
+      }),
+      'UTC',
+    );
+    const now = at('2026-10-20 12:00');
+    // The second 01:30 of that night, after the first 01:45.
+    const r = toSchedule(withEnd(w, at('2026-10-25 01:30'), now)).repeat;
+    expect(r).toMatchObject({ start: '01:45', end: '01:30', endDay: 1 });
+  });
+
   it('that no longer repeats, or repeats otherwise, goes on from its next time', () => {
     expect(toSchedule(withUnit(saturdays, null, NOW))).toEqual({
       from: at('2027-01-02 02:00'),

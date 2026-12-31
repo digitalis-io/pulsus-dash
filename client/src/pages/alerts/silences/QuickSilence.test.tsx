@@ -348,6 +348,30 @@ describe('from an alert', () => {
     });
   });
 
+  it('says when the present silences aren’t known, or are old', async () => {
+    const { form, queryClient, stub } = await open({ unread: new ApiError('unavailable', 'x') });
+    expect(await form.findByText(/^The silences could not be read\. Some/)).toBeInTheDocument();
+    delete stub.failure.list;
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(form.queryByText(/^The silences could not be read/)).toBeNull();
+    });
+    stub.failure.list = new ApiError('unavailable', 'x');
+    await act(() => queryClient.invalidateQueries());
+    expect(await form.findByText(/^The silences could not be read again/)).toBeInTheDocument();
+  });
+
+  it('a daily one that holds from now on says so', async () => {
+    const { form, user } = await open();
+    await user.click(form.getByRole('button', { name: /^Another time/ }));
+    await user.click(form.getByRole('radio', { name: 'Daily' }));
+    expect(form.queryByText(/^It begins at once/)).toBeNull();
+    const time = form.getByRole('textbox', { name: 'Start time' });
+    await user.clear(time);
+    await user.type(time, '12:45{Enter}');
+    expect(form.getByText('It begins at once and mutes until 13:45.')).toBeInTheDocument();
+  });
+
   it('an Undo that fails can be pressed again', async () => {
     const { form, user, stub } = await open();
     await user.type(form.getByRole('textbox', { name: 'Reason' }), 'Known');
