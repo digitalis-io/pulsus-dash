@@ -782,6 +782,21 @@ func (q *Queries) FinishTicket(ctx context.Context, arg FinishTicketParams) erro
 	return err
 }
 
+const gateDeliveryJob = `-- name: GateDeliveryJob :exec
+UPDATE delivery_jobs SET gate_due_at = now(), gate_expires_at = now() + digest_lifetime WHERE org_id = $1 AND id = $2
+`
+
+type GateDeliveryJobParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// GateDeliveryJob gates a digest job that was just enqueued (#703), as the trigger does at an insert with a member that has a lineage: due by gate_due_at, which the trigger takes from digest_due_at.
+func (q *Queries) GateDeliveryJob(ctx context.Context, arg GateDeliveryJobParams) error {
+	_, err := q.db.Exec(ctx, gateDeliveryJob, arg.OrgID, arg.ID)
+	return err
+}
+
 const groupsInFlight = `-- name: GroupsInFlight :one
 
 SELECT greatest(
@@ -1712,15 +1727,40 @@ func (q *Queries) TokenRetry(ctx context.Context, arg TokenRetryParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const unmarkEarlierInLane = `-- name: UnmarkEarlierInLane :exec
+UPDATE delivery_jobs SET after_mute = false,
+  due_at = CASE WHEN last_error = $1::text AND claim_expires_at IS NULL AND gate_due_at IS NULL THEN now() ELSE due_at END,
+  gate_due_at = CASE WHEN last_error = $1::text AND claim_expires_at IS NULL AND gate_due_at IS NOT NULL THEN now() ELSE gate_due_at END
+WHERE org_id = $2 AND order_key = $3::bytea AND order_seq < $4::bigint AND done_at IS NULL AND after_mute
+`
+
+type UnmarkEarlierInLaneParams struct {
+	Token    string
+	OrgID    pgtype.UUID
+	OrderKey []byte
+	OrderSeq int64
+}
+
+// UnmarkEarlierInLane: no unfinished job before order_seq in the lane only tells alerts after a mute any more, whatever it waits for: an ordinary message that passed them was refused, and its own part waits for
+// them now. One that waits for a token (last_error token) is due now: it waited for one of those that are for messages after a mute.
+func (q *Queries) UnmarkEarlierInLane(ctx context.Context, arg UnmarkEarlierInLaneParams) error {
+	_, err := q.db.Exec(ctx, unmarkEarlierInLane,
+		arg.Token,
+		arg.OrgID,
+		arg.OrderKey,
+		arg.OrderSeq,
+	)
+	return err
+}
+
 const wakeEarlierInLane = `-- name: WakeEarlierInLane :execrows
 UPDATE delivery_jobs SET due_at = CASE WHEN gate_due_at IS NULL THEN now() ELSE due_at END,
-  gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL ELSE now() END, after_mute = after_mute AND NOT $1::boolean
-WHERE org_id = $2 AND order_key = $3::bytea AND order_seq < $4::bigint AND done_at IS NULL
-  AND claim_expires_at IS NULL AND (least(due_at, gate_due_at) > now() OR after_mute AND $1::boolean) AND NOT (coalesce(last_error, '') = ANY($5::text[]))
+  gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL ELSE now() END
+WHERE org_id = $1 AND order_key = $2::bytea AND order_seq < $3::bigint AND done_at IS NULL
+  AND claim_expires_at IS NULL AND least(due_at, gate_due_at) > now() AND NOT (coalesce(last_error, '') = ANY($4::text[]))
 `
 
 type WakeEarlierInLaneParams struct {
-	Ordinary bool
 	OrgID    pgtype.UUID
 	OrderKey []byte
 	OrderSeq int64
@@ -1729,10 +1769,9 @@ type WakeEarlierInLaneParams struct {
 
 // WakeEarlierInLane makes the unfinished, unclaimed jobs before order_seq in the lane due now (#790), but
 // those whose last_error is in but: they wait for something other than the receiver. A gated job is due by
-// gate_due_at. ordinary: the refused message is one, and so are the ones that only tell alerts after a mute from here on: its own part passed them, and waits for them now.
+// gate_due_at.
 func (q *Queries) WakeEarlierInLane(ctx context.Context, arg WakeEarlierInLaneParams) (int64, error) {
 	result, err := q.db.Exec(ctx, wakeEarlierInLane,
-		arg.Ordinary,
 		arg.OrgID,
 		arg.OrderKey,
 		arg.OrderSeq,

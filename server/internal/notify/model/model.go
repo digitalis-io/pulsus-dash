@@ -95,6 +95,9 @@ type Notification struct {
 	// which alerts are new is then not known (#757). Never emitted by an integration.
 	MarksFailed bool `json:"marksFailed,omitempty"`
 	Alone       bool `json:"alone,omitempty"`
+	// GroupFires is set by the worker on what is left of a message that had old news (ADR-0086 §10): the newer news has an alert of the group as firing or muted, so a receiver isn't told that the group is
+	// over, whatever Status, which is that of Alerts, says. The webhook's status goes by it.
+	GroupFires bool `json:"groupFires,omitempty"`
 	// CollectedAt is set on a digest's member (#789): the database's time when the dispatcher collected it. A
 	// message of the group that was queued later may have told its alerts. Never emitted by an integration.
 	CollectedAt *time.Time `json:"collectedAt,omitempty"`

@@ -81,7 +81,7 @@ type said struct {
 	keys  map[string]bool   // their keys, in whatever state
 }
 
-// OldNews are the alerts of n that are older than what was delivered to its integration since, by notification (a digest's members, else n itself) and alert, and whether there are any:
+// OldNews are the alerts of n that are older than what was delivered to its integration since, by notification (a digest's members, else n itself) and alert, and whether n has old news:
 //
 //   - one that fires, if the latest message since then has it neither as firing in the same state from the same start nor as carried: it is over, or goes on in another state or from another
 //     start, which that message or one before it told. One that the latest has too is news no longer, but true, and that message may have cut it from its text: it stays;
@@ -91,6 +91,8 @@ type said struct {
 // over, or is over which runs again. One that goes on in another state stays: nobody told that yet.
 //
 // So nothing is left out that nobody else tells, but the end of an alert that began again, and an alert that began and ended without the receiver hearing of it.
+//
+// It sets n.GroupFires, of a single message with old news: whether the latest message since has any alert of the group as firing or carried. That it did and does no more is old news too.
 func OldNews(ctx context.Context, tx *store.OrgTx, of NewsOf, n *Notification) ([][]bool, bool, error) {
 	parts, seqs := []Notification{*n}, []int64{of.Seq}
 	var lanes [][]byte
@@ -167,12 +169,28 @@ func OldNews(ctx context.Context, tx *store.OrgTx, of NewsOf, n *Notification) (
 			found = found || old[i][k]
 		}
 	}
+	if n.Digest == nil {
+		if l := latestSent(sent[n.GroupKey], of.Seq); l != nil && (found || n.GroupFires) {
+			fires := len(l.runs) > 0
+			found, n.GroupFires = found || !fires, fires
+		}
+	}
 	return old, found, nil
+}
+
+// latestSent is the latest message of sent that was delivered, if it is later than the place seq.
+func latestSent(sent []said, seq int64) (latest *said) {
+	for i := range sent {
+		if s := &sent[i]; !s.waits && s.seq > seq && (latest == nil || s.seq > latest.seq) {
+			latest = s
+		}
+	}
+	return latest
 }
 
 // isOld is OldNews for the alert a of a message at the place seq.
 func isOld(a *Alert, seq int64, sent []said) bool {
-	var latest, delivered *said
+	var latest *said
 	for i := range sent {
 		s := &sent[i]
 		if s.seq <= seq {
@@ -184,10 +202,8 @@ func isOld(a *Alert, seq int64, sent []said) bool {
 		if latest == nil || s.seq > latest.seq {
 			latest = s
 		}
-		if !s.waits && (delivered == nil || s.seq > delivered.seq) {
-			delivered = s
-		}
 	}
+	delivered := latestSent(sent, seq)
 	return a.Status == "firing" && (latest != nil && !latest.keys[a.Key] || delivered != nil && !delivered.runs[refOf(a)])
 }
 
@@ -250,7 +266,9 @@ func (r *job) leaveOut(ctx context.Context, tx *store.OrgTx, old [][]bool) (int6
 		if !r.short() { // a digest's job stays one, which a rule's resume wakes; its first claim makes the expiry of the lifetime that is left
 			next.DigestDue, next.Lifetime = true, max(r.remaining(), time.Second)
 		}
-		_, err = tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{next})
+		if _, err = tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{next}); err == nil && r.j.Gated {
+			err = tx.GateDeliveryJob(ctx, next.ID) // the members' lineages went with the freeze
+		}
 	} else {
 		_, err = tx.EnqueueInLane(ctx, []store.LaneJob{{NewDeliveryJob: next, Seq: *r.j.OrderSeq, CreatedAt: r.j.CreatedAt.Add(time.Microsecond)}})
 	}

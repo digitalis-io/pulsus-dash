@@ -845,13 +845,27 @@ func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error
 	return n, nil
 }
 
+// GateDeliveryJob gates a job that was just enqueued, as one of an owner-of-origin group is (#703).
+func (t *OrgTx) GateDeliveryJob(ctx context.Context, id uuid.UUID) error {
+	if err := t.q.GateDeliveryJob(ctx, dbgen.GateDeliveryJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: gate delivery job: %w", err)
+	}
+	return nil
+}
+
 // WakeEarlierInLane makes due now the jobs before the place seq in the lane key that wait for a later time (#790),
-// except those whose last_error is one of except; it returns their number. ordinary: those of them that are AfterMute aren't any more.
+// except those whose last_error is one of except; it returns their number. ordinary: none of the lane's unfinished jobs before seq is
+// AfterMute any more, and one that was and waits for a token, by its last_error token, is due now first.
 func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, ordinary bool, token string, except []string) (int64, error) {
+	if ordinary {
+		if err := t.q.UnmarkEarlierInLane(ctx, dbgen.UnmarkEarlierInLaneParams{OrgID: pgUUID(t.org), OrderKey: key, OrderSeq: seq, Token: token}); err != nil {
+			return 0, fmt.Errorf("store: unmark earlier in lane: %w", err)
+		}
+	}
 	if except == nil {
 		except = []string{} // NULL would match no job
 	}
-	n, err := t.q.WakeEarlierInLane(ctx, dbgen.WakeEarlierInLaneParams{OrgID: pgUUID(t.org), OrderKey: key, OrderSeq: seq, Ordinary: ordinary, But: except})
+	n, err := t.q.WakeEarlierInLane(ctx, dbgen.WakeEarlierInLaneParams{OrgID: pgUUID(t.org), OrderKey: key, OrderSeq: seq, But: except})
 	if err != nil {
 		return 0, fmt.Errorf("store: wake earlier in lane: %w", err)
 	}
