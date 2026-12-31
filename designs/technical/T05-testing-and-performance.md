@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.250-rc · 2026-12-31 |
+| **Version** | 1.251-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -918,6 +918,9 @@ the merge train), nightly (release blocker).
 | `unit:text-errors` | `text/plain` error bodies on both route families: 400 and 422 texts, `at byte N` positions, redaction, cleaning, the 64 KiB cap; a text 503 is not retried (#65, T09-009, PRF-031) |
 | `unit:query-hash` | `keyhash.Text` is xxh3-64 (seed 0) of the bytes (#65) |
 | `unit:contract-window` | The reference-window setup of the `logql` contract subtest: at most 20 requests, none under 1 ms, the kept half holds the newest timestamp, the empty and too-dense skips with their exact texts, more than 5 000 entries fails (#65) |
+| `unit:self-profiles` | T19-020 (`internal/selfprofile`): each kind arrives with its name, labels and headers; only what is new of what grows; the language's own tool reads what is sent and finds no label, path or program in it; 16,000 stacks and 4 MiB with the total kept; broken input never panics; a source that refuses, redirects, hangs or is away is said once, without its address, and the end comes within 2 s | Per PR; blocks |
+| `itest:self-profiles` | T19-020: `serve` sends nothing without the option, and with it once an interval; a source that refuses leaves `/readyz` at 200 | Per PR; blocks |
+| `unit:send-traces` | The developers' sender of made-up traces (`cmd/pulsus-send-traces`): every place bears `made-up-`, times are of now, ids are new; it needs an address and a time, keeps to its rate, total and time, and is no part of the product | Per PR; blocks |
 | `unit:config-strict` | BFF configuration (T06-019): an unknown or repeated YAML key, a second YAML document, an unknown `PULSUS_DASH_*` variable (other than the client tooling's) or a wrong type fails with the key and line or the variable; precedence defaults → file → environment; secret references refuse literals unless `allow_inline_secrets` and never print a value (T19-010) |
 | `unit:board-spec` | Board spec v1 (plan #61): the shared fixtures `api/fixtures/board-spec/v1-{minimal,full}.json` parse and round-trip through canonical JSON; the minimal fixture's canonical form and SHA-256 are fixed; every case of `invalid.json` returns exactly its JSON-pointer field errors in order (unknown, wrongly cased, repeated, missing and `null` keys, wrong types, non-integer grid values, and each semantic rule); the upcaster accepts v1 unchanged and refuses newer versions; the RFC 6902 patch applies back to the target. The client's `checkBoardSpec` (`client/src/boards/spec.test.ts`, plan #61 Part B) runs the same fixtures and returns the same pointers and message keys in the same order; the six cases that exist only as JSON text (not JSON, trailing data, empty body, duplicate key, `6.5` and `1e2` as integers) are the server's alone. Board spec v2 (#64 Part B): `v2-full.json` and `v2-threshold-bounds.json` round-trip on both sides, the threshold and legend rows of `invalid.json` match (the raw `1e400` row is `board.json.type` on both), and a value outside 0 or 1e-9…1e15 in size is `board.thresholds.value.range` on both |
 | `unit:thresholds` | `vis/thresholds.ts`: crossing, state, next step and display text per the B.4 table; seam lines skip non-finite values (#64 Part B) |
@@ -2319,3 +2322,4 @@ Meta-testing:
 | 1.248-rc | 2026-12-31 | §7.1 `unit:trace-decode`, `unit:trace-over`, `unit:held-parity`, `unit:trace-cut`, `unit:big-reads`, `itest:trace-guards`, `bench:trace-server-1e5`; `unit:trace-lines` and `itest:traceql` have the route of one trace |
 | 1.249-rc | 2026-12-31 | §7.1 `unit:trace-over`, `unit:big-reads` and `itest:trace-guards` after the review of the reads of one trace |
 | 1.250-rc | 2026-12-31 | §7.1 the gates of the page of one trace: `unit:trace-read`, `prop:path-covers`, `unit:held`, `unit:findings`, `unit:splits`, `unit:trace-lanes`, `unit:trace-took`, `unit:trace-page`, `unit:trace-address`, `e2e:trace-page`, `e2e:trace-page-http`, `golden:trace-lanes`, `bench:trace-worker-1e5`, `bench:trace-lanes-1e5` |
+| 1.251-rc | 2026-12-31 | §7.1 `unit:self-profiles`, `itest:self-profiles`, `unit:send-traces` |
