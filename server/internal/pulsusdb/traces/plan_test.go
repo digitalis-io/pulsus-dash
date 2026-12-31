@@ -129,6 +129,7 @@ func TestPlanFiltersHold(t *testing.T) {
 		"a quote within a name":          `{ .a"b = 1) || (.c" = 2 }`,
 		"a backtick within a name":       "{ .a` = 1) || (.b` = 2 }",
 		"a backtick as a name":           "{ .` = 1) || (.b` = 2 }",
+		"a quote behind a sign":          `{ .a-"b = 1) || (.c-" = 2 }`,
 		"a quote behind a string":        `{ .a = "x"") || ("" }`,
 		"a backslash":                    `{ .a\" = 1) || (.b\" = 2 }`,
 		"no braces":                      `kind = server | rate()`,

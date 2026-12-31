@@ -64,7 +64,7 @@ func (q *dataRoutes) serveTraceqlRange(w http.ResponseWriter, r *http.Request) {
 	var b []byte
 	if planned.Class.Kind == traceplan.KindMetrics {
 		series, c, err := q.d.PulsusDB.TraceMetricsRange(ctx, rc, pulsusdb.TraceMetricsQuery{Query: planned.Query, Grid: lw.grid,
-			OfSteps: planned.Class.OfSteps(), Ranked: planned.Class.Ranked})
+			OfSteps: planned.Class.OfSteps(), Time: planned.Class.Time, Ranked: planned.Class.Ranked})
 		if err != nil {
 			q.failTracePlanned(w, r, err, planned)
 			return
@@ -73,7 +73,7 @@ func (q *dataRoutes) serveTraceqlRange(w http.ResponseWriter, r *http.Request) {
 		b = append(appendCompleteness(b, c, q.dataAge(c)), '}')
 	} else {
 		res, err := q.d.PulsusDB.TraceSearch(ctx, rc, pulsusdb.TraceSearchQuery{Query: planned.Query,
-			StartNs: lw.from * 1_000_000, EndNs: lw.to * 1_000_000, Limit: int(limit)})
+			StartNs: lw.from * 1_000_000, EndNs: lw.to * 1_000_000, Limit: int(limit), Status: planned.Status})
 		if err != nil {
 			q.failTracePlanned(w, r, err, planned)
 			return

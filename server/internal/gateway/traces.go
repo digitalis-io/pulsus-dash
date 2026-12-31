@@ -52,13 +52,13 @@ func (t *traces) GetTraceTags(ctx context.Context, req api.GetTraceTagsRequestOb
 	return api.GetTraceTagsdefaultJSONResponse{Body: e.envelope(), StatusCode: e.status}, nil
 }
 
-// traceQueryParam checks the optional query of a values lookup, which is sent as it is.
-func traceQueryParam(q *string) (string, *reqError) {
+// traceQueryParam checks the optional query of a lookup of tag's values, which is sent as it is.
+func traceQueryParam(tag string, q *string) (string, *reqError) {
 	if q == nil {
 		return "", nil
 	}
-	if traceplan.EncodedTooLong(*q) {
-		e := fieldError("/query", "query.sent_too_large", "the query is over 7168 bytes once URL-encoded")
+	if traceplan.LookupTooLong(tag, *q) {
+		e := fieldError("/query", "query.sent_too_large", "the query and the attribute are over 7168 bytes together once URL-encoded")
 		e.status = http.StatusRequestEntityTooLarge
 		return "", e
 	}
@@ -74,7 +74,7 @@ func (t *traces) GetTraceTagValues(ctx context.Context, req api.GetTraceTagValue
 		te = fieldError("/tag", "field.pattern", "tag must be name, kind, status, or an attribute with its scope: resource., span., event. or instrumentation.")
 	}
 	limit, le := limitParam(pr.Limit)
-	query, qe := traceQueryParam(pr.Query)
+	query, qe := traceQueryParam(attribute.Tag(), pr.Query)
 	vq := pulsusdb.TraceValuesQuery{Tag: attribute.Tag(), Keyword: attribute.Keyword(), Query: query,
 		StartNs: pr.From * 1_000_000, EndNs: pr.To * 1_000_000, Limit: limit}
 	body, e := completion(ctx, t.deps, pr.Tenant, firstError(tenantOf(pr.Tenant), te, logWindowParams(pr.From, pr.To), qe, le), reservedQuery(query),

@@ -69,8 +69,8 @@ func macrosAt(stepMs, rangeMs int64) macroText {
 }
 
 // lexState is the lexical state of the substitution scan, the LogQL planner's (TraceQL strings are
-// "…" with Go escapes and `…` verbatim). TraceQL has no comments: a '#' is an ordinary byte, and
-// PulsusDB refuses it with a position.
+// "…" with Go escapes and `…` verbatim). TraceQL has no comments: '#' and '/' are ordinary bytes, and
+// PulsusDB refuses `//` with a position (asked on 2026-12-31).
 type lexState int
 
 const (

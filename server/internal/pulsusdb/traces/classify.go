@@ -1,6 +1,11 @@
 package traces
 
-import "slices"
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+)
 
 // Kind is what a TraceQL query asks for.
 type Kind int
@@ -93,6 +98,68 @@ func call(text string, i int) string {
 	return ""
 }
 
+// measuresTime reports whether the first argument of the call at text[i:] is a duration, which every step has.
+func measuresTime(text string, i int) bool {
+	_, args, _ := strings.Cut(text[i:], "(")
+	args = strings.TrimLeftFunc(args, unicode.IsSpace)
+	for j := range len(args) {
+		if !isNameByte(args[j]) && args[j] != ':' && args[j] != '.' {
+			args = args[:j]
+			break
+		}
+	}
+	return args == "duration" || args == "span:duration" || args == "trace:duration" || args == "traceDuration"
+}
+
+// status is the name of what every step has, and of which `failed` is told.
+const status = "status"
+
+// namesStatus reports whether word names an attribute, in any scope, whose key is `status`; the status itself has no dot.
+func namesStatus(word string) bool {
+	if word == "parent."+status {
+		return true
+	}
+	scope, key, _ := strings.Cut(strings.TrimPrefix(word, "parent."), ".")
+	switch scope {
+	case "", "resource", "span", "event", "link", "scope", instrumentation:
+		return key == status
+	}
+	return false
+}
+
+// statusOf reads whether a stage of text selects the status, and whether text names another attribute that is called so.
+func statusOf(text string) (selected, other bool) {
+	in := false // the arguments of select
+	for i := 0; i < len(text); {
+		c := text[i]
+		if c == '"' || c == '`' {
+			i = skipString(text, i)
+			continue
+		}
+		if isSpace(c) || strings.IndexByte("{}()=~!<>&|^,", c) >= 0 {
+			in = in && c != ')'
+			i++
+			continue
+		}
+		from := i
+		for i < len(text) && !isSpace(text[i]) && strings.IndexByte("{}()=~!<>&|^,\"`", text[i]) < 0 {
+			i++
+		}
+		word := text[from:i]
+		if i < len(text) && text[i] == '"' && strings.HasSuffix(word, ".") {
+			end := skipString(text, i)
+			if key, err := strconv.Unquote(text[i:end]); err == nil {
+				word += key
+			}
+			i = end
+		}
+		in = in || word == "select" && call(text, from) == word
+		selected = selected || in && word == status
+		other = other || namesStatus(word)
+	}
+	return selected, other
+}
+
 // Classify reads the shape of a query, outside its strings.
 func Classify(text string) Class {
 	c := Class{Kind: KindSearch}
@@ -119,7 +186,7 @@ func Classify(text string) Class {
 			name := call(text, i+1)
 			switch {
 			case c.Kind == KindSearch && slices.Contains(metricFuncs, name):
-				c.Kind, c.Func = KindMetrics, name
+				c.Kind, c.Func, c.Time = KindMetrics, name, measuresTime(text, i+1)
 			case name == "topk" || name == "bottomk":
 				top = true
 			}

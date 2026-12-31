@@ -3,6 +3,8 @@
 package pulsusdb
 
 import (
+	"errors"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -22,13 +24,13 @@ func TestTraceqlContract(t *testing.T) {
 	c, rc := New(Options{}), rcFor(b)
 	end := time.Now().Truncate(time.Minute)
 	start := end.Add(-30 * time.Minute)
-	search := func(q string) (*TraceSearchResult, error) {
-		return c.TraceSearch(ctxWithin(t, 30*time.Second), rc, TraceSearchQuery{Query: q, StartNs: start.UnixNano(), EndNs: end.UnixNano(), Limit: 2})
+	search := func(q string, limit int) (*TraceSearchResult, error) {
+		return c.TraceSearch(ctxWithin(t, 30*time.Second), rc, TraceSearchQuery{Query: q, StartNs: start.UnixNano(), EndNs: end.UnixNano(), Limit: limit, Status: true})
 	}
 	// Names in quotes are taken, those with a dot and those with a space; a pattern may begin with (?s) and have
 	// alternatives. A search answers the status of its steps, an id, a time and a length.
 	t.Run("names in quotes, (?s)", func(t *testing.T) {
-		r, err := search(`{ resource."host.name" =~ "(?s).+" && (span."a b" = "x" || name =~ "(?s).*") } | select(status)`)
+		r, err := search(`{ resource."host.name" =~ "(?s).+" && (span."a b" = "x" || name =~ "(?s).*") } | select(status)`, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -41,36 +43,48 @@ func TestTraceqlContract(t *testing.T) {
 			}
 		}
 	})
-	// Every name has a first letter, so a pattern that met a part would find all of longer names.
+	// Every name has a first letter, so a pattern that met a part would find all of longer names. The most traces that the
+	// API gives are asked for with one more, and the source takes that number.
 	t.Run("a pattern meets the whole text", func(t *testing.T) {
-		r, err := search(`{ name =~ "[A-Za-z/]" } | select(status)`)
+		r, err := search(`{ name =~ "[A-Za-z/]" } | select(status)`, MaxTraceLimit)
 		if err != nil || len(r.Traces) != 0 {
 			t.Errorf("a pattern of one letter finds %v, %v", r, err)
 		}
 	})
-	t.Run("the instrumentation scope", func(t *testing.T) {
-		if _, err := search(`{ scope.x = "y" }`); kindOf(err) != KindQueryInvalid {
-			t.Errorf("scope.x: %v", err)
+	// The place of the error says whether a string may have a line feed: the scope comes behind it.
+	t.Run("the instrumentation scope, a line feed in a string", func(t *testing.T) {
+		const q = "{ .zzz = \"a\nb\" && scope.x = \"y\" }"
+		_, err := search(q, 1)
+		var pe *Error
+		if !errors.As(err, &pe) || pe.Kind != KindQueryInvalid || pe.Position == nil {
+			t.Fatalf("scope.x: %v", err)
 		}
+		t.Logf("refused at %d; the string is at %d, the scope at %d", pe.Position.Offset, strings.Index(q, `"`), strings.Index(q, "scope"))
 	})
 	// The label of an attribute that steps lack isn't there, and a minute without steps has no value.
 	t.Run("numbers", func(t *testing.T) {
 		g := Grid{Start: start.UnixMilli(), End: end.UnixMilli(), Step: 60_000}
 		ss, comp, err := c.TraceMetricsRange(ctxWithin(t, 30*time.Second), rc,
-			TraceMetricsQuery{Query: `{ duration > 12ms } | quantile_over_time(duration, .5) by (kind, span."a b")`, Grid: g, OfSteps: true})
+			TraceMetricsQuery{Query: `{ duration > 12ms } | quantile_over_time(duration, .5) by (kind, span."a b")`, Grid: g, OfSteps: true, Time: true})
 		if err != nil || len(ss) == 0 || comp.Truncated {
 			t.Fatalf("%d series, %+v, %v", len(ss), comp, err)
 		}
+		least := math.Inf(1)
 		for _, s := range ss {
 			if !slices.Equal(s.Types, []string{"keyword", "float"}) || s.Labels[0].Name != "kind" || s.Labels[1].Name != "p" {
 				t.Errorf("types %v", s.Types)
 			}
 			for i, v := range s.Values {
-				if s.Present[i] && v < 0.012 {
+				// Durations are counted in doublings, from 8.192 to 16.384 ms here, and a percentile is worked out within one.
+				if s.Present[i] && v < 0.008192 {
 					t.Errorf("a quantile of %v of steps over 12 ms", v)
+				}
+				if s.Present[i] {
+					least = min(least, v)
 				}
 			}
 		}
+		t.Logf("the least median of steps over 12 ms: %v s", least)
 	})
 	t.Run("tags", func(t *testing.T) {
 		seen := map[string]bool{}

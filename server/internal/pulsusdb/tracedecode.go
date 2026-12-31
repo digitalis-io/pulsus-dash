@@ -117,15 +117,15 @@ func (j *jobCount) mark(b *compBuilder) {
 	}
 }
 
-// readSummary reads one trace of a search, its '{' read. A step says whether it failed by the attribute `status`, which
-// the planner selects.
-func readSummary(d *upstreamDecoder) (TraceSummary, error) {
+// readSummary reads one trace of a search, its '{' read. A step says whether it failed by the attribute `status`, when the query
+// asked for it (asked).
+func readSummary(d *upstreamDecoder, asked bool) (TraceSummary, error) {
 	var s TraceSummary
 	var ms, longest, matched int64
 	hasID, failed, told := false, false, int64(0)
 	step := func() error {
 		var status string
-		said := 0
+		agreed := asked
 		err := membersOpen(d, func(key string) error {
 			switch key {
 			case "durationNanos":
@@ -136,16 +136,15 @@ func readSummary(d *upstreamDecoder) (TraceSummary, error) {
 				return eachElement(d, func() error {
 					l, _, err := readAttribute(d)
 					if l.Name == "status" {
+						agreed = agreed && (status == "" || status == l.Value)
 						status = l.Value
-						said++
 					}
 					return err
 				}, tokObjStart)
 			}
 			return skipValue(d)
 		})
-		// Twice: the query selected an attribute of the same name, too.
-		if said == 1 {
+		if agreed && (status == "unset" || status == "ok" || status == "error") {
 			told++
 			failed = failed || status == "error"
 		}
@@ -210,7 +209,10 @@ func readSummary(d *upstreamDecoder) (TraceSummary, error) {
 type metricsDecoder struct {
 	grid    Grid
 	max     int     // points of all series
-	ofSteps bool    // a sample without a value had no steps
+	ofSteps bool    // a sample without a value has no number
+	time    bool    // the numbers are durations
+	unsaid  bool    // a sample had no value, and its number may be 0
+	left    bool    // a series was left out
 	ts      []int64 // the grid timestamps, shared by every series
 	emitted int     // grid points of the series kept
 	out     []*TraceSeries
@@ -232,14 +234,13 @@ func (m *metricsDecoder) series(d *upstreamDecoder, b *compBuilder) error {
 		}
 		s := &TraceSeries{Series: Series{Timestamps: m.ts, Values: make([]float64, n), Present: make([]bool, n)}}
 		var labels []typedLabel
+		named := true // each label is one that a query can name
 		err := membersOpen(d, func(key string) error {
 			switch key {
 			case "labels":
 				return eachElement(d, func() error {
 					l, typ, err := readAttribute(d)
-					if typ == "" && err == nil {
-						err = protocolError()
-					}
+					named = named && typ != ""
 					labels = append(labels, typedLabel{l, labelType(l.Name, typ)})
 					return err
 				}, tokObjStart)
@@ -250,6 +251,10 @@ func (m *metricsDecoder) series(d *upstreamDecoder, b *compBuilder) error {
 		})
 		if err != nil {
 			return err
+		}
+		if !named {
+			m.left = true
+			return nil
 		}
 		s.label(labels)
 		m.emitted += n
@@ -293,6 +298,17 @@ func (s *TraceSeries) label(ls []typedLabel) {
 	s.Key = keyhash.Labels(keyed)
 }
 
+// mark says in b what the numbers leave open: series that were left out, and values that the source didn't write.
+func (m *metricsDecoder) mark(b *compBuilder) {
+	if m.left {
+		b.c.Truncated = true
+		b.c.Warnings = append(b.c.Warnings, seriesLeft)
+	}
+	if m.unsaid {
+		b.c.Infos = append(b.c.Infos, noValueInfo)
+	}
+}
+
 // sample places one sample, its '{' read: on the grid and not repeated, else KindProtocol.
 func (m *metricsDecoder) sample(d *upstreamDecoder, b *compBuilder, s *Series) error {
 	var ms int64
@@ -324,6 +340,7 @@ func (m *metricsDecoder) sample(d *upstreamDecoder, b *compBuilder, s *Series) e
 		return protocolError()
 	}
 	if !hasValue && m.ofSteps {
+		m.unsaid = m.unsaid || !m.time
 		return nil
 	}
 	s.Values[j], s.Present[j] = v, true
@@ -392,7 +409,7 @@ func readScalar(d *upstreamDecoder, key string) (text, typ string, err error) {
 		if err == nil && !ok {
 			err = protocolError()
 		}
-		return strconv.FormatFloat(v, 'g', -1, 64), "float", err
+		return strconv.FormatFloat(v, 'f', -1, 64), "float", err
 	case "boolValue":
 		k, err := d.Next()
 		if err == nil && k != tokBool {

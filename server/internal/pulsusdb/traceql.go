@@ -95,7 +95,7 @@ func (c *Client) TraceSearch(ctx context.Context, rc *core.RequestCtx, q TraceSe
 		switch key {
 		case "traces":
 			return eachElement(d, func() error {
-				s, err := readSummary(d)
+				s, err := readSummary(d, q.Status)
 				switch {
 				case err != nil:
 				case len(out.Traces) < q.Limit:
@@ -132,7 +132,8 @@ func (c *Client) TraceSearch(ctx context.Context, rc *core.RequestCtx, q TraceSe
 type TraceMetricsQuery struct {
 	Query string // the planned text
 	Grid  Grid
-	// OfSteps: the function measures steps, so a point without a value had none; else it is 0.
+	// OfSteps: the function measures steps, so a point without a value has no number; else it is 0. The source may leave out
+	// a measure of 0, too, so for all but durations Completeness says that it isn't known.
 	OfSteps bool
 	// Time: it measures a duration, which is hardly ever 0.
 	Time bool
@@ -158,7 +159,7 @@ func (c *Client) TraceMetricsRange(ctx context.Context, rc *core.RequestCtx, q T
 	cl := call{route: "traces_metrics", method: http.MethodGet, path: "/api/traces/v1/metrics/query_range", query: q.Query,
 		form:   url.Values{"q": {q.Query}, "start": {nsParam(g.Start * 1e6)}, "end": {nsParam(g.End * 1e6)}, "step": {stepParam(g)}},
 		inputs: []guardInput{{"query", q.Query}}, limit: c.o.Limits.DataBody, capped: true, retry: true, noSeries: q.Ranked}
-	md := &metricsDecoder{grid: g, max: min(c.o.Limits.MaxPoints, MaxTracePoints), ofSteps: q.OfSteps, out: []*TraceSeries{}}
+	md := &metricsDecoder{grid: g, max: min(c.o.Limits.MaxPoints, MaxTracePoints), ofSteps: q.OfSteps, time: q.Time, out: []*TraceSeries{}}
 	var jobs jobCount
 	comp, err := c.traceObject(ctx, rc, cl, 0, func(d *upstreamDecoder, b *compBuilder, key string) error {
 		switch key {
@@ -168,7 +169,10 @@ func (c *Client) TraceMetricsRange(ctx context.Context, rc *core.RequestCtx, q T
 			return jobs.read(d)
 		}
 		return skipValue(d)
-	}, jobs.mark)
+	}, func(b *compBuilder) {
+		jobs.mark(b)
+		md.mark(b)
+	})
 	var pe *Error
 	if errors.As(err, &pe) && pe.noSeries {
 		b := newComp(upstreamHeaders{QueryID: pe.QueryID, ReadCacheThroughMs: -1}, c.o.Limits)

@@ -192,7 +192,7 @@ func TestTraceqlRange(t *testing.T) {
 			t.Errorf("%s: nothing was found", query)
 		}
 	}
-	if a = ask(`{ } | min_over_time(span.attempt)`, ""); !slices.ContainsFunc(a.Completeness.Infos, func(s string) bool { return strings.Contains(s, "or the number was 0") }) {
+	if a = ask(rare+` | min_over_time(span.attempt)`, ""); !slices.ContainsFunc(a.Completeness.Infos, func(s string) bool { return strings.Contains(s, "or the number was 0") }) {
 		t.Errorf("a least number that may be 0: %+v", a.Completeness)
 	}
 	// Two steps of one request are searched.
@@ -209,7 +209,7 @@ func TestTraceFiltersHold(t *testing.T) {
 	values := []string{`1) || (kind = server`, `1 || kind = server`, `x" || true || .a = "`, `1 } || { true`, `"`, "`", `)`, `(`, "\n", `1) || (true) || (.a = 1`}
 	rnd := rand.New(rand.NewPCG(1, 2))
 	answered, refused := 0, 0
-	for i := range 4000 {
+	for i := range 20_000 {
 		q := whole[rnd.IntN(len(whole))]
 		for range rnd.IntN(4) {
 			at := rnd.IntN(len(q) + 1)
@@ -235,7 +235,7 @@ func TestTraceFiltersHold(t *testing.T) {
 			t.Errorf("found with a filter that nothing meets: %q, sent %q", q, a.Planned.Query)
 		}
 	}
-	if answered < 500 || refused < 500 {
+	if answered < 2000 || refused < 2000 {
 		t.Errorf("%d answered, %d refused: that proves little", answered, refused)
 	}
 }

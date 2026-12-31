@@ -34,7 +34,8 @@ const (
 )
 
 // statusStage asks a search for the status of the steps it answers: only so can it say whether one failed. What the
-// query selects itself is answered beside it.
+// query selects itself is answered beside it. It isn't added when the status is selected already, nor when the query names
+// another attribute that is called `status`, which the answer couldn't tell from it.
 const statusStage = " | select(status)"
 
 // Inputs are what a route hands the planner: the raw text and the request members.
@@ -101,9 +102,9 @@ func RateWindowMs(stepMs int64) int64 {
 var durationUnits = []struct {
 	unit string
 	ms   int64
-}{{"d", 86_400_000}, {"h", 3_600_000}, {"m", 60_000}, {"s", 1_000}}
+}{{"h", 3_600_000}, {"m", 60_000}, {"s", 1_000}}
 
-// FormatDuration is the largest of d, h, m, s that divides ms (> 0), else "<ms>ms".
+// FormatDuration is the largest of h, m, s that divides ms (> 0), else "<ms>ms". Days are written in hours: TraceQL has no unit for them.
 func FormatDuration(ms int64) string {
 	for _, u := range durationUnits {
 		if ms > 0 && ms%u.ms == 0 {
@@ -237,7 +238,8 @@ func (p *Prepared) Substituted() string { return p.substituted }
 
 // Plan substitutes the step macros at stepMs and the range macros from the window, adds the filters, tells a search from
 // numbers over time, and applies the processing cap and the encoded-size limit. Numbers of a query about two steps of one
-// request, or with an operator between steps, are refused: the source counts one `{ … }` only.
+// request, or with an operator between steps, are refused: the source counts one `{ … }` only. So is a query that the filters
+// wouldn't hold for.
 func (p *Prepared) Plan(stepMs int64) (Planned, *PlanError) {
 	if stepMs <= 0 {
 		return Planned{}, inputError("/step_ms", "field.range", "step_ms must be positive")
@@ -247,16 +249,20 @@ func (p *Prepared) Plan(stepMs int64) (Planned, *PlanError) {
 		return Planned{}, processingCap()
 	}
 	sub := substitute(p.in.Query, p.in.Vars, m, true, nil)
-	text, flt, capped := applyFilters(sub.text, p.in.Filters)
-	if capped {
-		return Planned{}, processingCap()
+	text, flt, refused := applyFilters(sub.text, p.in.Filters)
+	if refused != nil {
+		return Planned{}, refused
 	}
 	out := Planned{Query: text, Expanded: sub.text, StepMs: stepMs, Class: Classify(text), sub: sub.segs, flt: flt, filtered: len(text)}
 	if e := out.Class.countable(); e != nil {
 		return Planned{}, e
 	}
-	if out.Class.Kind == KindSearch && !out.Class.Hints {
-		out.Query += statusStage
+	if selected, other := statusOf(text); out.Class.Kind == KindSearch && !other {
+		if !selected && !out.Class.Hints {
+			out.Query += statusStage
+			selected = true
+		}
+		out.Status = selected
 	}
 	out.Bytes = len(out.Query)
 	if EncodedTooLong(out.Query) {
@@ -269,6 +275,12 @@ func (p *Prepared) Plan(stepMs int64) (Planned, *PlanError) {
 
 // EncodedTooLong reports whether text is over MaxEncodedBytes once URL-encoded.
 func EncodedTooLong(text string) bool { return len(url.QueryEscape(text)) > MaxEncodedBytes }
+
+// LookupTooLong reports whether an attribute and a query of its values are over MaxEncodedBytes together once URL-encoded:
+// both stand in the request line.
+func LookupTooLong(tag, query string) bool {
+	return len(url.PathEscape(tag))+len(url.QueryEscape(query)) > MaxEncodedBytes
+}
 
 // Plan is Prepare, then Plan at in.StepMs.
 func Plan(in Inputs) (Planned, *PlanError) {
