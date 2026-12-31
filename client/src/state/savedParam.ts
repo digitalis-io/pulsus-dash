@@ -12,12 +12,17 @@ export interface SavedParam {
   readonly etag: string | null;
 }
 
+/** The largest ETag of the server (int64). Above it `If-Match` is refused as malformed. */
+const LAST_ETAG = '9223372036854775807';
 const FORM = /^([a-z0-9-]{1,40})(?:\.([1-9]\d{0,18}))?$/;
 
 /** The first value; null: there is none, or it can't be read. */
 export function readSaved(rest: readonly SearchParamPair[]): SavedParam | null {
   const [, uid, etag = null] = FORM.exec(rest.find(([k]) => k === SAVED_PARAM)?.[1] ?? '') ?? [];
-  return uid === undefined ? null : { uid, etag };
+  if (uid === undefined) return null;
+  // Digits without a leading zero: of the same length they compare as text.
+  const known = etag !== null && (etag.length < LAST_ETAG.length || etag <= LAST_ETAG);
+  return { uid, etag: known ? etag : null };
 }
 
 /** `rest` with `saved` in place of the one it had, sorted by key; null takes it out. */
