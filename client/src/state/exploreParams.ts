@@ -30,7 +30,7 @@ export const DEFAULT_EXPLORE: ExploreParams = Object.freeze({
   rank: 'mean',
 });
 
-const EXPLORE_KEYS: readonly string[] = ['q', 'rank', 'vis', 'rate'];
+export const EXPLORE_KEYS: readonly string[] = ['q', 'rank', 'vis', 'rate'];
 const VIS_VALUES: readonly string[] = [
   'line',
   'bars',

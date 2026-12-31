@@ -52,7 +52,7 @@ export function agoMs(text: string): number | null {
   return sum >= 1000 && sum <= LONGEST ? sum : null;
 }
 
-const KEYS: readonly string[] = ['q', 'letters', 'hide', 'rate', 'rateOff', 'cmp', 'line'];
+export const PROM_KEYS: readonly string[] = ['q', 'letters', 'hide', 'rate', 'rateOff', 'cmp', 'line'];
 
 const isBlank = (x: { readonly text: string }): boolean => x.text.trim() === '';
 
@@ -93,7 +93,7 @@ export function readPromAsks(rest: readonly SearchParamPair[]): PromAsks {
 
 /** `rest` with `a` in place of what it asked for, sorted by key; what is as usual isn't written. */
 export function writePromAsks(rest: readonly SearchParamPair[], a: PromAsks): SearchParamPair[] {
-  const out: SearchParamPair[] = rest.filter(([k]) => !KEYS.includes(k));
+  const out: SearchParamPair[] = rest.filter(([k]) => !PROM_KEYS.includes(k));
   const { queries } = a;
   const letters = (of: (x: PromQuery, i: number) => boolean): string =>
     queries
