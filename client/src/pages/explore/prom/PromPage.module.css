@@ -314,7 +314,9 @@
 }
 
 .status p {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .status [role='alert'] {
@@ -421,6 +423,18 @@
 .host {
   flex: 1;
   min-height: 0;
+}
+
+/* On a phone they need a line of their own, so that nothing of them is cut. */
+@media (width < 700px) {
+  .tools:has([data-rank-menu], [data-rank-note]) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .tools:has([data-rank-menu], [data-rank-note]) > [role='status'] {
+    flex: 1 0 100%;
+  }
 }
 
 /* The chart of the query before, while another one is worked out. */

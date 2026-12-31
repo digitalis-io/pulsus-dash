@@ -139,6 +139,45 @@ test.describe('e2e:prom-page-steps', () => {
     );
   });
 
+  for (const width of [1440, 390])
+    test(`a long name and the number beside it are whole, ${String(width)} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width > 700 ? 900 : 844 });
+      const long = 'cluster:namespace:pod_cpu:active:kube_pod_container_resource_limits:sum';
+      await open(
+        page,
+        PAGE('demo', `container_memory_cache / on (namespace) group_left () ${long} * 100`),
+      );
+      if (width < 700) await page.getByRole('radio', { name: 'Functions' }).click();
+      const row = step(page, 'share_of');
+      const pairs = row.getByRole('button', { name: 'How they pair' });
+      await expect(pairs).toHaveText(/^0 of [\d,]+$/);
+      await expect(row).toContainText(long);
+      const cut = await row
+        .locator('span')
+        .evaluateAll(
+          (all) => all.filter((x) => x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 0).length,
+        );
+      expect(cut).toBe(0);
+      await expectTidy(page);
+    });
+
+  test('which lines a top keeps is one small menu in the header of the chart', async ({ page }) => {
+    await open(page, PAGE('demo', `topk(3, rate(http_requests_total${W}))`));
+    const menu = page.getByRole('button', { name: /^Lines kept: / });
+    await expect(menu).toBeVisible();
+    const kind = page.getByRole('button', { name: /^Kind of chart/ });
+    expect((await menu.boundingBox())?.height).toBe((await kind.boundingBox())?.height);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const words = menu.locator('b');
+    await expect.poll(() => words.evaluate((x) => x.scrollWidth - x.clientWidth)).toBeLessThan(2);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await menu.click();
+    await page.getByRole('menuitemradio', { name: 'by highest value' }).click();
+    await expect.poll(() => searchOf(page)['rank']).toBe('max');
+  });
+
   test('on a phone the rows fit, and nothing scrolls sideways', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(

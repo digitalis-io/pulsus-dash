@@ -1,5 +1,5 @@
 /** The other metric of a sign with two sides, and how many series find a partner there (T07-037). */
-import type { JSX } from 'react';
+import { Fragment, type JSX } from 'react';
 import type { Pairing } from '../../../../api/promBrowse';
 import { isGrouped } from '../../../../editor/lang/promql/group';
 import { uncounted, type Uncounted } from '../../../../editor/lang/promql/labels';
@@ -99,8 +99,14 @@ export function Pairs({ b, row }: { readonly b: Browsing; readonly row: Row }): 
       )}
       <span className={cx(styles['other'])}>
         {isJoin && <small>{ts('from')}</small>}
-        <span className={cx(styles['metric'])} data-tip={metric} data-tip-cut="">
-          {metric}
+        <span className={cx(styles['metric'])}>
+          {/* It goes on in the next line after a part of the name. */}
+          {metric.split(/(?<=[_:])/).map((part, i) => (
+            <Fragment key={i}>
+              {i > 0 && <wbr />}
+              {part}
+            </Fragment>
+          ))}
         </span>
         {data !== undefined && isCounted && (
           <Opens

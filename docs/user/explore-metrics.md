@@ -55,11 +55,11 @@ What the query does stands on top of **Functions**, a row each, in the order in 
 |---|---|
 | `rate`, `irate` | The time it looks at (**auto** suits the chart), and whether it is per second, minute or hour |
 | `increase`, `max_over_time`, … | The time. Of something already worked out also how often it looks |
-| `sum`, `avg`, … | **By** some labels, or by **All but** some |
+| `sum`, `avg`, … | **By** some labels, or by **All but** some. `le`, the limit of a histogram's buckets, is one of them, but under a percentile, which always needs it |
 | `topk`, `bottomk` | How many, and whether of all or of each value of a label. The highest of each are chosen anew at each moment |
 | `>`, `<`, … | The number, and whether to show **only these** or 1 and 0 |
 | `offset`, `@` | How far back; the moment: the start, the end, or one that you type |
-| `label_replace`, `label_join` | From which label, which part of it, and the new name. The form shows what a value of yours gives |
+| `label_replace`, `label_join` | From which label, which part of it, and the new name. The form shows what a value of yours gives. A pattern that only the database can read has no example |
 
 - The arrows move a function earlier or later (`Alt+↑`, `Alt+↓`). A dim arrow says why it can't: a rate, for one, comes before anything else.
 - **After** beside *sum*, *max* and the like puts one more round what is added up already: the highest of the sums.
@@ -75,6 +75,7 @@ Choose what you want under **Two metrics**, such as *in % of another metric*, th
 
 - **Its filters.** Those of the first metric go along where the other one has the label; untick what doesn't belong there. To see what share of all something is, choose the same metric *without* that filter.
 - **How many series have a partner**, and by which labels they are paired: *612 of 683 series have a partner. The other 71 don’t show.* The same stands in its row afterwards.
+- **When the query already has several metrics**, or makes one of the labels itself, the page can't know how many lines have a partner, and says so.
 - **Several on both sides** can't be compared one by one. The page offers to add up both sides by the labels that they share.
 
 Where nothing fits it says so, and **Add** can't be pressed.
@@ -86,6 +87,8 @@ Click one to bring it over, or **Group by** to have a line for each of its value
 
 Only metrics whose name ends in `_info` are offered. For any other, choose `group_left` under **Two metrics** and type its name. A label with several values for one series can't be brought; if your filters
 make it one, the other metric is filtered too, and the page says so before.
+
+The values stay as they are: only the label comes over, whatever the other metric measures.
 
 ### Sizes, and on a phone
 
@@ -113,7 +116,7 @@ tabs.
 - Up to 200 values are listed, 20 before there is a metric. Type to find any other; without a label in hand the search goes through all labels in steps, **Look further**
   goes on.
 - Filters that only leave something out can't always be looked up before there is a metric. The page says so and shows all metrics; add a filter that says what you want.
-- The change since a day ago can't be asked of a query with `or` in it, nor of one that puts lines together after choosing some of them. Write it in the text.
+- The change since a day ago can't be asked of a query with `or` in it, nor of one that works on lines after choosing some of them, such as `abs(topk(3, x))` or `(x > 3) * 2`. `sum(topk(3, x))` works. Write the others in the text.
 - How many series pair is told of the last 24 hours at most.
 
 ## Writing a query
@@ -190,10 +193,9 @@ in `_total` are rated and a warning says so under **Warnings**.
 
 `topk(k, …)` and `bottomk(k, …)` pick one set of series over the whole time range, as on boards
 ([Top-k over the range](boards.md#top-k-over-the-range)), when the chart is Auto, a line, bars, a
-heatmap or a state timeline. **Rank series by**, over the chart, chooses Mean over the range
-(the default), Max, p95, Last value or Per step (raw PromQL); the address keeps a choice other than
-Mean (`&rank=max`). The note beside it says which set is drawn, or why the query ran per step, and
-what was sent, on pointing at the number of series, has the inner query sent to the data source. A stat, bar chart or pie runs the
+heatmap or a state timeline. The menu over the chart says which are kept, such as **Top 5 by average**. Choose **by highest value**, **by 95th percentile** or
+**by latest value** to keep others, or **chosen anew at each moment** for what the language itself does: many more lines then come and go. The address keeps the choice (`&rank=max`).
+**Top at each moment** without a menu means that they can't be kept for this query; point at it for the reason. Pointing at the number of series shows what was sent to the data source. A stat, bar chart or pie runs the
 query as written.
 
 ## The series table

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2026-12-30 |
+| **Version** | 1.25-rc · 2026-12-31 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -575,7 +575,8 @@ bar chart, pie, bullet, gauge, bar gauge, and a stat or table on a range query) 
 set of k, ranked by its own reducer: last value for `last`, mean for `mean`, max for `max`, and last
 value for any other reducer; an explicit per-query statistic still wins. Nested top-k, instant
 queries and alert evaluation are unchanged. The board spec gains the per-query option at the next
-free version.
+free version. On the PromQL page the set and the choice are one menu in the header of the chart, in plain
+words ("Top 10 by average"); where the choice would change nothing there are only the words, with the reason.
 
 *Acceptance:* Given a 6 h range, when a line panel runs `topk(10, X)`, then at most 10 series are
 drawn, each continuous, and they are the top 10 of X by mean over the window; and the note reads
@@ -1319,3 +1320,4 @@ release and in the team channel.
 | 1.22-rc | 2026-12-30 | SRF-029 rewritten: no builder behind a toggle, but controls beside the text for every task |
 | 1.23-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): SRF-059 planned work is a silence, no maintenance windows |
 | 1.24-rc | 2026-12-30 | New SRF-082: the PromQL page's four lists. SRF-031: what its numbers are about |
+| 1.25-rc | 2026-12-31 | SRF-079: on the PromQL page the set and the choice are one menu |

@@ -560,12 +560,16 @@ functions about the samples or the series themselves (`absent`, `changes`, `time
   histogram are never treated as one: such a press names a side, or is refused.
 
 **Two metrics.** The second one is chosen by its name. Before anything is written, the page shows its filters (those of the first where it has the label, each may be left out), how many series have a partner and by which labels
-(T07-037), and where several on both sides match offers to add up both. Only where there is nothing to say or to choose is it written at once. Afterwards the number stands in the row of the sign, and what was left out is said.
+(T07-037), and where several on both sides match offers to add up both. Only where there is nothing to say or to choose is it written at once. Afterwards the number stands in the row of the sign, and what was left out is said. No number is given where the lines aren't the first metric's series: with several metrics, or a label written by the query itself.
 
-**A label of another metric** is written as `x * on (p) group_left (n) max by (p, n) (b_info)`. It is offered only if it has one value for every pair, among the labels and by name. The one side of a join keeps one line for each pair: a press that would give it several is refused.
+**A label of another metric** is written as `x * on (p) group_left (n) group by (p, n) (b)`. `group` is 1 whatever the metric is, so a press for a label never changes the values. In a text, `max by (…)` round a metric named `_info`, or that metric alone, is read as the same; with any other metric it multiplies, and shows so. It is offered only if it has one value for every pair, among the labels and by name. The one side of a join keeps one line for each pair: a press that would give it several is refused.
 
 **The functions show as rows**, in the order they work, each with its values as fields. What is one thing to a person is one row, though the text has several steps for it: the unit of a rate, a label that is lent, a share in %, the average of a histogram, the change since
-a day ago. In the last two both sides are the same but for what is compared, so they show once and are changed together. A row can be moved where the order of work allows it; where not, it says why.
+a day ago. In the last two both sides are the same but for what is compared, so they show once and are changed together, also when an average is compared with before; what can't go from all of them is refused. A row can be moved where the order of work allows it; where not, it says why.
+
+**The limit of a bucket** (`le`) is a label like any other where no percentile needs it. Under one it stays, unseen.
+
+**Which lines a top keeps** (SRF-079) changes what is drawn, so the page has it, in one menu in the header of the chart and in plain words: *Top 5 by average*.
 
 **The unit of a rate**, `* 60` or `* 3600`, belongs to the rate: it changes with it, and goes with it, which is said.
 
@@ -590,7 +594,7 @@ Beside a line stands no number: the number of series and what is drawn are in th
 `bench:prom-browse` (a key in the search over 10,000 metrics: 16 ms).
 
 **A filter that a pattern on the same selector shuts out** is refused, as is taking off one whose label a step round it writes over (`label_replace`), in every way that a filter can be taken off.
-Tests of the page: `unit:applied-steps`, `prop:applied-steps`, `unit:pattern-form`, `unit:two-metrics`, `unit:prom-page-line`, `e2e:prom-page-steps`, `unit:prom-page-press`, `unit:prom-value-unit`, `unit:prom-page-result`, `unit:prom-blanks`, `e2e:prom-typing`, `unit:prom-lists`, `unit:prom-page-sync`, `unit:prom-page-hand`, `unit:prom-typing-reads`, `unit:prom-reads`, `unit:prom-states`, `unit:prom-browse-api`.
+Tests of the page: `unit:prom-page-rank`, `unit:relabel-parts`, `unit:applied-steps`, `prop:applied-steps`, `unit:pattern-form`, `unit:two-metrics`, `unit:prom-page-line`, `e2e:prom-page-steps`, `unit:prom-page-press`, `unit:prom-value-unit`, `unit:prom-page-result`, `unit:prom-blanks`, `e2e:prom-typing`, `unit:prom-lists`, `unit:prom-page-sync`, `unit:prom-page-hand`, `unit:prom-typing-reads`, `unit:prom-reads`, `unit:prom-states`, `unit:prom-browse-api`.
 
 #### T09-013 — Builder round-trips or explains
 Withdrawn in 1.27-rc: there is no builder with a state of its own. Replaced by T09-020.
@@ -910,4 +914,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.28-rc | 2026-12-30 | §4.9 the page: presses, what runs, its reads; Satisfies rows SRF-082 and VL-030 |
 | 1.29-rc | 2026-12-30 | §4.9 the page: presses wait for each other and end with their text; units; the order of the table |
 | 1.30-rc | 2026-12-30 | §4.9 the page: small charts in the rows and on the tiles |
-| 1.31-rc | 2026-12-30 | §4.9: two metrics, a label of another metric, functions as rows with their values and order; the last press counts |
+| 1.31-rc | 2026-12-30 | §4.9: two metrics, a label of another metric, functions as rows with their values and order; the last press counts; which lines a top keeps, in one menu |
