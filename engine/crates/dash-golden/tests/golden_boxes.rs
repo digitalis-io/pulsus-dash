@@ -170,8 +170,21 @@ fn golden_boxes_pick_is_the_picture() {
         p.spec.corner = 0.0;
         let mut wrong = Vec::new();
         let mut seen = 0;
-        for pose in BoxPose::ALL {
-            let view = pose.view(&p.spec);
+        let mut views: Vec<_> = BoxPose::ALL
+            .iter()
+            .map(|pose| (pose.name(), pose.view(&p.spec)))
+            .collect();
+        // As low and as far down as a hand gets: boxes from below.
+        views.push((
+            "below",
+            BoxView {
+                pitch: 0.12,
+                distance: 0.6,
+                target: [0.0, -0.25, 0.0],
+                ..BoxView::home(&p.spec, 1.0)
+            },
+        ));
+        for (name, view) in views {
             let cam = p.camera(&view);
             let img = render_boxes(&t, &p.data, &p.draw(&view, 1.0, 0.0, None));
             for y in (3..img.h - 3).step_by(11) {
@@ -213,10 +226,7 @@ fn golden_boxes_pick_is_the_picture() {
                     };
                     seen += usize::from(want.is_some());
                     if !ok {
-                        wrong.push(format!(
-                            "{} ({x}, {y}): {here:?}, picked {want:?}",
-                            pose.name()
-                        ));
+                        wrong.push(format!("{name} ({x}, {y}): {here:?}, picked {want:?}"));
                     }
                 }
             }
@@ -285,6 +295,27 @@ fn golden_boxes_ribbons_and_boxes_hide_each_other() {
         shot(&format!(r#"{{{span},"under":true}}"#), &slab, &[on], 0.0),
         0
     );
+}
+
+/// In the plan a ribbon with dashes is the caller's line, whole; they come with the turn.
+#[test]
+fn golden_boxes_dashes_come_with_the_turn() {
+    let t = ctx(Tier::T1);
+    let css = Size64 { w: 600.0, h: 400.0 };
+    let r: Straight = ([0.5, 0.0, 5.0], [9.5, 0.0, 5.0], RED, 6.0);
+    let far = [([0.0, 0.0, 10.0, 0.1, 0.0, 0.1], GREY)];
+    let mut p = page(r#"{"span":[0,0,10,10],"moving":true}"#, &far, &[r], css);
+    let reds_at = |p: &BoxPage, t_: f64| {
+        let d = p.draw(&BoxView::home(&p.spec, t_), 1.0, 0.3, None);
+        reds(&render_boxes(&t, &p.data, &d))
+    };
+    let whole = reds_at(&p, 0.0);
+    p.data.ribbons[0].speed = 1.0;
+    p.data.rev += 1;
+    assert!(whole > 2000, "{whole}");
+    assert_eq!(reds_at(&p, 0.0), whole);
+    let standing = reds_at(&p, 1.0);
+    assert!(standing < whole / 2, "{standing} of {whole}");
 }
 
 /// A ribbon is as wide on screen near and far, and without a gap.

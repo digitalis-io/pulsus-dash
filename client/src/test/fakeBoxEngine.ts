@@ -19,20 +19,22 @@ export interface FakeBoxFrame extends BoxEngineFrame {
 export interface FakeBoxEngine extends ChartEngine {
   readonly frames: FakeBoxFrame[];
   asked: number;
+  /** Why there is no engine from now on; null: there is one. */
+  off: string | null;
 }
 
-/** `off`: why there is no engine. */
 export function fakeBoxEngine(off: string | null = null): FakeBoxEngine {
   const frames: FakeBoxFrame[] = [];
   const engine: FakeBoxEngine = {
     frames,
     asked: 0,
+    off,
     createFrame: () => {
       throw new Error('no charts here');
     },
     boxes: () => {
       engine.asked += 1;
-      if (off !== null) return Promise.resolve(off);
+      if (engine.off !== null) return Promise.resolve(engine.off);
       return Promise.resolve({
         name: 'wasm-webgl2',
         createBoxes: (canvas, _id, onFail) => {

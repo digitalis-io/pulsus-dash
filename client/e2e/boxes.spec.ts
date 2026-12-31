@@ -20,12 +20,18 @@ const LIMIT = { own: 0.001, other: 0.01 };
 const scene = (page: Page): Locator => page.locator('[data-box-scene]');
 const to3d = (page: Page): Promise<void> => page.getByRole('radio', { name: '3D' }).click();
 
-async function goTo(page: Page, id: string, query: string, theme = 'dark'): Promise<void> {
+async function goTo(
+  page: Page,
+  id: string,
+  query: string,
+  theme = 'dark',
+  still = '1',
+): Promise<void> {
   await page.addInitScript((t) => {
     localStorage.setItem('pulsus-dash.theme', t);
   }, theme);
   // Not `open`: its fixed clock takes the page's performance marks away.
-  const url = `${GALLERY_URL}&set=boxes&scene=${id}&still=1${query}`;
+  const url = `${GALLERY_URL}&set=boxes&scene=${id}&still=${still}${query}`;
   await page.goto(url);
   await waitReady(page, url);
   await expect(scene(page)).toHaveAttribute('data-box-scene', 'flat');
@@ -181,6 +187,35 @@ test('e2e:boxes turns, moves by hand, picks, rests and turns back', async ({ pag
     await expect(scene(page).locator('[data-box-flat]')).toBeVisible();
     await expect(name).toBeHidden();
     expect(errors).toEqual([]);
+  });
+});
+
+test('e2e:boxes with its dashes running it turns back into the same 2D picture', async ({
+  page,
+}, info) => {
+  test.setTimeout(120_000);
+  await leg(info, async () => {
+    await goTo(page, 'map', tierOf(info).query, 'dark', '0');
+    const before = await shot(page);
+    await countDraws(page);
+    await scene(page).focus();
+    await page.keyboard.press('t');
+    await expect(scene(page)).toHaveAttribute('data-box-scene', 'shown', { timeout: 30_000 });
+    await page.waitForTimeout(1_000);
+    const n = await draws(page);
+    await page.waitForTimeout(500);
+    expect(await draws(page), 'the dashes run').toBeGreaterThan(n);
+    await page.keyboard.press('t');
+    await expect(scene(page)).toHaveAttribute('data-box-scene', 'flat', { timeout: 15_000 });
+    // The engine draws once more, with the dashes held: that picture must not be seen.
+    await page.waitForTimeout(500);
+    await expect(scene(page).locator('canvas[data-engine]')).toBeHidden();
+    const rest = await draws(page);
+    const after = await shot(page);
+    expect([after.w, after.h]).toEqual([before.w, before.h]);
+    expect(Buffer.compare(Buffer.from(after.px), Buffer.from(before.px)), 'the picture').toBe(0);
+    await page.waitForTimeout(500);
+    expect(await draws(page)).toBe(rest);
   });
 });
 

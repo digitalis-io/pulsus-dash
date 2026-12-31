@@ -217,6 +217,26 @@ fn the_nearest_box_is_picked_and_furniture_never() {
     assert_eq!(c.pick(&d, shown(&c, [5.0, 0.0, 1.5])), Some(1));
 }
 
+/// From inside a box none of its faces is drawn, so what is picked lies beyond it.
+#[test]
+fn a_box_around_the_eye_is_not_picked() {
+    let s = spec(r#"{"span":[0,0,10,10],"home":[0,0.3]}"#);
+    let mut row = [
+        [4.0, 1.0, 2.0, 1.0, 0.0, 3.0],
+        [4.0, 7.0, 2.0, 1.0, 0.0, 3.0],
+    ];
+    let d = boxes(&row, &[]);
+    let f = fit(&s, &d, CSS);
+    let c = BoxCamera::new(&f, &BoxView::home(&s, 1.0));
+    let front = shown(&c, [5.0, 1.0, 8.0]);
+    assert_eq!(c.pick(&d, front), Some(1));
+    // The other one is now a room around the whole scene and the eye.
+    row[0] = [-500.0, -500.0, 1000.0, 1000.0, -500.0, 1000.0];
+    let room = boxes(&row, &[]);
+    assert_eq!(c.pick(&room, front), Some(1));
+    assert_eq!(c.pick(&room, DVec2::new(1.0, 1.0)), None);
+}
+
 #[test]
 fn distance_and_target_count_in_what_fits() {
     let s = spec(SPAN);

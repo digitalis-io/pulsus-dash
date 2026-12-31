@@ -101,6 +101,20 @@ async function standing(engine = fakeBoxEngine(), p: Partial<BoxSceneProps> = {}
   return { f, engine, page };
 }
 const lastView = (f: FakeBoxFrame) => f.views.at(-1);
+const again = (page: ReturnType<typeof show>, engine: FakeBoxEngine, p: Partial<BoxSceneProps>) => {
+  page.rerender(
+    <ChartEngineContext.Provider value={engine}>
+      <Page {...p} />
+    </ChartEngineContext.Provider>,
+  );
+};
+/** Turned back and lying flat. */
+function back(f: FakeBoxFrame): void {
+  fireEvent.keyDown(scene(), { key: 't' });
+  pass(600);
+  act(f.draw);
+  expect(state()).toBe('flat');
+}
 
 describe('turning', () => {
   it('asks for the engine with the first turn only', async () => {
@@ -158,6 +172,89 @@ describe('turning', () => {
     act(f.draw);
     pass(600);
     expect(lastView(f)?.t).toBe(1);
+  });
+
+  it('back in 2D no later picture of the engine comes over the page’s own', async () => {
+    const { f, engine, page } = await standing();
+    expect(f.canvas.style.visibility).toBe('');
+    back(f);
+    const hidden = (): void => {
+      act(f.draw);
+      expect(f.canvas.style.visibility).toBe('hidden');
+      expect(state()).toBe('flat');
+    };
+    // The one that the held dashes ask for, then new content and another size.
+    hidden();
+    again(page, engine, { frame: { ...map.frame } });
+    hidden();
+    vi.stubGlobal('devicePixelRatio', 2);
+    fireEvent(window, new Event('resize'));
+    hidden();
+  });
+
+  it('T twice while the engine loads leaves the 2D picture', async () => {
+    const engine = fakeBoxEngine();
+    show(engine);
+    await act(async () => {
+      fireEvent.keyDown(scene(), { key: 't' });
+      fireEvent.keyDown(scene(), { key: 't' });
+      await Promise.resolve();
+    });
+    expect(engine.frames).toHaveLength(0);
+    expect(state()).toBe('flat');
+    // Three times: one scene, not two.
+    await act(async () => {
+      for (let i = 0; i < 3; i++) fireEvent.keyDown(scene(), { key: 't' });
+      await Promise.resolve();
+    });
+    expect(engine.frames).toHaveLength(1);
+    expect(state()).toBe('waiting');
+  });
+
+  it('some time after the turn back the engine’s picture goes, and the next turn makes another', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { f, engine } = await standing();
+      vi.advanceTimersByTime(60_000);
+      expect(f.disposed).toBe(false);
+      back(f);
+      vi.advanceTimersByTime(5_000);
+      expect(f.disposed).toBe(false);
+      // A turn in time keeps it.
+      await press3d();
+      act(f.draw);
+      pass(600);
+      vi.advanceTimersByTime(60_000);
+      expect(f.disposed).toBe(false);
+      back(f);
+      vi.advanceTimersByTime(30_000);
+      expect(f.disposed).toBe(true);
+      expect(f.canvas.isConnected).toBe(false);
+      await press3d();
+      const g = engine.frames[1];
+      if (g === undefined) throw new Error('no second frame');
+      expect(g.sent[0]?.frame).toBe(map.frame);
+      act(g.draw);
+      pass(600);
+      expect(lastView(g)?.t).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes the focus along when it covers what had it', async () => {
+    const engine = fakeBoxEngine();
+    show(engine, { flat: <button>a node</button> });
+    const node = screen.getByRole('button', { name: 'a node' });
+    node.focus();
+    await act(async () => {
+      fireEvent.keyDown(node, { key: 't' });
+      await Promise.resolve();
+    });
+    expect(node).toHaveFocus();
+    act(() => engine.frames[0]?.draw());
+    expect(state()).toBe('shown');
+    expect(scene()).toHaveFocus();
   });
 
   it('turns round half way', async () => {
@@ -259,6 +356,49 @@ describe('the hand', () => {
     expect(lastView(f)?.pose).toEqual(home);
   });
 
+  it('a press that trembles is a press, however many moves it makes', async () => {
+    const { f } = await standing();
+    const n = f.views.length;
+    fireEvent.pointerDown(stage(), at(100, 100));
+    for (const [x, y] of [
+      [101, 100],
+      [101, 102],
+      [100, 102],
+      [102, 101],
+      [100, 100],
+    ] as const)
+      fireEvent.pointerMove(stage(), at(x, y));
+    expect(f.views).toHaveLength(n);
+    fireEvent.pointerUp(stage(), at(100, 100));
+    expect(f.presses).toEqual([[100, 100]]);
+  });
+
+  it('a slow drag turns by the whole way, and back at its start it is still no press', async () => {
+    const { f } = await standing();
+    const yaw = lastView(f)?.pose.yaw ?? 0;
+    fireEvent.pointerDown(stage(), at(100, 100));
+    for (let x = 101; x <= 110; x++) fireEvent.pointerMove(stage(), at(x, 100));
+    expect(lastView(f)?.pose.yaw).toBeCloseTo(yaw - 0.05);
+    for (let x = 109; x >= 100; x--) fireEvent.pointerMove(stage(), at(x, 100));
+    expect(lastView(f)?.pose.yaw).toBeCloseTo(yaw);
+    fireEvent.pointerUp(stage(), at(100, 100));
+    expect(f.presses).toEqual([]);
+  });
+
+  it('T during a drag turns back, whatever the hand still does', async () => {
+    const { f } = await standing();
+    fireEvent.pointerDown(stage(), at(100, 100));
+    fireEvent.pointerMove(stage(), at(140, 100));
+    fireEvent.keyDown(scene(), { key: 't' });
+    pass(200);
+    fireEvent.pointerMove(stage(), at(180, 100));
+    expect(stage()).not.toHaveAttribute('data-dragging');
+    pass(500);
+    expect(lastView(f)?.t).toBe(0);
+    act(f.draw);
+    expect(state()).toBe('flat');
+  });
+
   it('a press asks which box, and the page is told', async () => {
     const onSelect = vi.fn();
     const { f } = await standing(undefined, { onSelect });
@@ -307,7 +447,22 @@ describe('the hand', () => {
     pass(400);
     expect(lastView(f)?.pose.distance).toBe(1);
     const n = f.views.length;
-    expect(fireEvent.keyDown(scene(), { key: 'ArrowRight' })).toBe(true);
+    expect(fireEvent.keyDown(scene(), { key: 'PageDown' })).toBe(true);
+    expect(f.views).toHaveLength(n);
+  });
+
+  it('arrows turn, but not from the switch, which has its own use for them', async () => {
+    const { f } = await standing();
+    const home = lastView(f)?.pose;
+    if (home === undefined) throw new Error('no view');
+    // As the hand to the left: the scene's right side comes to the front.
+    expect(fireEvent.keyDown(scene(), { key: 'ArrowRight' })).toBe(false);
+    expect(lastView(f)?.pose.yaw).toBeCloseTo(home.yaw + 0.1);
+    fireEvent.keyDown(scene(), { key: 'ArrowUp' });
+    expect(lastView(f)?.pose.pitch).toBeCloseTo(home.pitch + 0.1);
+    expect(lastView(f)?.pose.target).toEqual(home.target);
+    const n = f.views.length;
+    fireEvent.keyDown(screen.getByRole('radio', { name: '3D' }), { key: 'ArrowRight' });
     expect(f.views).toHaveLength(n);
   });
 });
@@ -348,16 +503,78 @@ describe('without the engine', () => {
   it('an engine that begins again gets the scene on a new canvas, as it stood', async () => {
     const { f, engine } = await standing();
     const old = f.canvas;
-    act(() => {
+    act(f.draw);
+    await act(async () => {
       f.fail('restart');
+      await Promise.resolve();
     });
+    // Until the new picture is there the page's own one is seen.
+    expect(flat()).not.toHaveAttribute('data-behind');
     const g = engine.frames[1];
     if (g === undefined) throw new Error('no second frame');
     expect(old.isConnected).toBe(false);
     expect(g.canvas.isConnected).toBe(true);
     expect(g.sent[0]?.frame).toBe(map.frame);
     expect(lastView(g)?.t).toBe(1);
+    act(g.draw);
     expect(state()).toBe('shown');
+    expect(g.canvas.style.visibility).toBe('');
+  });
+
+  it('WebGPU lost and WebGL2 in its place: the scene goes on there', async () => {
+    const { f, engine } = await standing();
+    await act(async () => {
+      f.fail('tier');
+      await Promise.resolve();
+    });
+    expect(engine.asked).toBe(2);
+    act(() => engine.frames[1]?.draw());
+    expect(state()).toBe('shown');
+    expect(screen.getByRole('radio', { name: '3D' })).toBeEnabled();
+  });
+
+  it('begins again while it turns back: it lies flat', async () => {
+    const { f, engine } = await standing();
+    fireEvent.keyDown(scene(), { key: 't' });
+    pass(200);
+    await act(async () => {
+      f.fail('restart');
+      await Promise.resolve();
+    });
+    pass(600);
+    expect(state()).toBe('flat');
+    expect(engine.frames).toHaveLength(1);
+    await press3d();
+    expect(engine.frames[1]?.views.map((v) => v.t)).toEqual([0]);
+  });
+
+  it('an engine that died while the scene lay flat is not waited for', async () => {
+    const engine = fakeBoxEngine();
+    const { page } = await standing(engine);
+    again(page, engine, { frame: { ...map.frame, id: new Uint32Array(10_001) } });
+    engine.off = 'trap';
+    await act(async () => {
+      again(page, engine, {});
+      await Promise.resolve();
+    });
+    expect(state()).toBe('off');
+    expect(scene()).toHaveAttribute('data-engine-reason', 'trap');
+  });
+
+  it('when the picture goes nothing is under the pointer any more', async () => {
+    const onHover = vi.fn();
+    const { f } = await standing(undefined, { onHover });
+    const place = stage();
+    fireEvent.pointerMove(place, { clientX: 30, clientY: 40, pointerId: 1 });
+    act(() => {
+      f.tell('box', { id: 7, click: false });
+    });
+    expect(place).toHaveAttribute('data-box');
+    act(() => {
+      f.fail('trap');
+    });
+    expect(onHover).toHaveBeenLastCalledWith(null, { x: 30, y: 40 });
+    expect(place).not.toHaveAttribute('data-box');
   });
 
   it('one that fails brings the flat picture back', async () => {
@@ -381,6 +598,45 @@ describe('without the engine', () => {
     expect(f.disposed).toBe(true);
     expect(state()).toBe('flat');
     expect(flat()).not.toHaveAttribute('data-behind');
+  });
+
+  it('content that is wrong while it stands is said, and the next that is right stands up', async () => {
+    const engine = fakeBoxEngine();
+    const { page } = await standing(engine);
+    const box = map.frame.box.slice();
+    box[3] = NaN;
+    again(page, engine, { frame: { ...map.frame, box } });
+    expect(state()).toBe('flat');
+    expect(flat()).not.toHaveAttribute('data-behind');
+    expect(screen.getByText('3D can’t show this: a number is missing or wrong')).toBeVisible();
+    const right = { ...map.frame };
+    await act(async () => {
+      again(page, engine, { frame: right });
+      await Promise.resolve();
+    });
+    const g = engine.frames[1];
+    if (g === undefined) throw new Error('no second frame');
+    expect(g.sent[0]?.frame).toBe(right);
+    act(g.draw);
+    expect(state()).toBe('shown');
+  });
+
+  it('an empty map says that there is nothing to show', () => {
+    const { x0, z0, z1 } = map.spec.span;
+    show(fakeBoxEngine(), { spec: { ...map.spec, span: { x0, z0, x1: x0, z1 } } });
+    expect(screen.getByText('There is nothing to show in 3D')).toBeVisible();
+    expect(screen.getByRole('radio', { name: '3D' })).toBeDisabled();
+  });
+
+  it('two floors of one name are two', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const floors = [
+      { y: 0, name: 'db' },
+      { y: 2, name: 'db' },
+    ];
+    show(fakeBoxEngine(), { spec: { ...map.spec, floors } });
+    expect(screen.getAllByText('db')).toHaveLength(2);
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('too much is refused at the seam, in words', () => {
