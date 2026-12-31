@@ -92,7 +92,8 @@ type said struct {
 //
 // So nothing is left out that nobody else tells, but the end of an alert that began again, and an alert that began and ended without the receiver hearing of it.
 //
-// It sets n.GroupFires, of a single message with old news: whether the latest message since has any alert of the group as firing or carried. That it did and does no more is old news too.
+// It sets n.GroupFires, of a single message with old news: whether the latest message since has any alert of the group as firing or carried. That it did and does no more is old news too, and so is that the group is
+// over ("resolved") when that message has one.
 func OldNews(ctx context.Context, tx *store.OrgTx, of NewsOf, n *Notification) ([][]bool, bool, error) {
 	parts, seqs := []Notification{*n}, []int64{of.Seq}
 	var lanes [][]byte
@@ -170,9 +171,9 @@ func OldNews(ctx context.Context, tx *store.OrgTx, of NewsOf, n *Notification) (
 		}
 	}
 	if n.Digest == nil {
-		if l := latestSent(sent[n.GroupKey], of.Seq); l != nil && (found || n.GroupFires) {
+		if l := latestSent(sent[n.GroupKey], of.Seq); l != nil && (found || n.GroupFires || n.Status == "resolved") {
 			fires := len(l.runs) > 0
-			found, n.GroupFires = found || !fires, fires
+			found, n.GroupFires = found || fires != n.GroupFires, fires
 		}
 	}
 	return old, found, nil
