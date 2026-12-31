@@ -23,8 +23,9 @@ const (
 	signInLive = time.Minute
 	// marksSeen is how long a request that points at a wrong proxy is reported.
 	marksSeen = 24 * time.Hour
-	// signInSchema is the schema that the plan of the switch reads: row security by viewer (migration 50) and the tokens (51).
-	signInSchema = 51
+	// signInSchema is the schema that the plan of the switch reads: row security by viewer (migration 50), the tokens (51)
+	// and the saved queries (54).
+	signInSchema = 54
 )
 
 // SawHostMismatch notes a request whose Origin wasn't its Host, which is refused once sign-in is on.
@@ -216,6 +217,9 @@ func (s *Service) switchPlan(ctx context.Context, tx *store.OrgTx) (SwitchPlan, 
 			p.Personal += n
 		}
 	}
+	if p.LocalQueries, err = tx.CountSavedQueries(ctx, core.LocalPrincipalID, core.SavedQueryPersonal); err != nil {
+		return p, err
+	}
 	tokens, err := tx.Tokens(ctx)
 	if err != nil {
 		return p, err
@@ -271,7 +275,7 @@ type Area interface {
 var ErrSwitched = errors.New("the switch is so already")
 
 // TurnOn requires sign-in from now on. It checks again, under the locks of those who change users, that nobody is kept out
-// (*RefusedError), makes the local principal's Personal area a shared folder and ends every session. The service's Db is the owner's.
+// (*RefusedError), makes the local principal's Personal area a shared folder and its saved queries Shared, and ends every session. The service's Db is the owner's.
 func (s *Service) TurnOn(ctx context.Context, by core.Actor, areas Area) (core.AreaShared, error) {
 	var out core.AreaShared
 	err := s.changing(ctx, by, nil, func(ctx context.Context, tx *store.OrgTx) error {
@@ -298,7 +302,14 @@ func (s *Service) TurnOn(ctx context.Context, by core.Actor, areas Area) (core.A
 		if out, _, err = areas.ShareLocalArea(ctx, tx); err != nil {
 			return err
 		}
+		// Their creates and moves take the tree lock as well, and read the switch under it.
+		if out.Queries, err = tx.ShareLocalSavedQueries(ctx); err != nil {
+			return err
+		}
 		diff := map[string]any{}
+		if out.Queries > 0 {
+			diff["saved_queries"] = out.Queries
+		}
 		if out.Folder != "" {
 			diff["folder"], diff["boards"] = out.Folder, out.Boards
 		}

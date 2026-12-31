@@ -1,14 +1,30 @@
 package spec
 
 import (
-	"errors"
+	"encoding/json"
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
 )
 
 // Message keys of a saved query's spec (SRF-083). SavedQueryInvalid is also that of any other member of the wrong shape.
 const (
-	SavedQueryInvalid = "savedQueries.schema.invalid"
+	SavedQueryInvalid         = "savedQueries.schema.invalid"
+	savedQueryTextRequired    = "savedQueries.text.required"
+	savedQueryTextInvalid     = "savedQueries.text.invalid"
+	savedQueryTextTooLong     = "savedQueries.text.tooLong"
+	savedQueryFilterRepeated  = "savedQueries.filters.repeated"
+	savedQueryFilterInvalid   = "savedQueries.filters.invalid"
+	savedQueryCompareInvalid  = "savedQueries.compare.invalid"
+	savedQueryTextBytes       = 65_536
+	savedQueryRefs            = "ABCDEF"
+	savedQueryCompareShortest = 1000
+	savedQueryCompareLongest  = 5 * 31_536_000_000
 )
 
 // SavedQuery is what a saved query holds: what the address of a query page says, in named fields.
@@ -44,8 +60,145 @@ type SavedQueryLines struct {
 	Baseline *string `json:"baseline,omitempty"`
 }
 
-// ParseSavedQuery reads and checks a saved query's spec. Not built yet.
-func ParseSavedQuery([]byte) (SavedQuery, *FieldError) { return SavedQuery{}, nil }
+var (
+	savedQueryShape = valueType{kind: kObject, shape: []field{{"lang", true, tString},
+		{"queries", true, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: []field{{"ref", true, tString}, {"text", true, tString},
+			{"rate", false, tBool}, {"hidden", false, tBool}}}}},
+		{"filters", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: []field{{"name", true, tString}, {"value", true, tString}}}}},
+		{"chart", false, valueType{kind: kObject, shape: []field{{"vis", false, tString}, {"rankBy", false, tString}, {"compare", false, tString}, {"limit", false, tNumber}}}},
+		{"lines", false, valueType{kind: kObject, shape: []field{{"order", false, tString}, {"dedupe", false, tString}, {"view", false, tString}, {"baseline", false, tString}}}}}}
 
-// StoredSavedQuery reads a spec that was stored. Not built yet.
-func StoredSavedQuery([]byte) (SavedQuery, error) { return SavedQuery{}, errors.New("not built yet") }
+	// The values are those of the address: client/src/state/exploreParams.ts and logsParams.ts.
+	savedQueryKinds     = []string{"line", "bars", "heatmap", "stat", "barchart", "pie", "stateTimeline"}
+	savedQueryOrders    = []string{"newest", "oldest"}
+	savedQueryDedupes   = []string{"exact", "numbers", "signature"}
+	savedQueryViews     = []string{"patterns"}
+	savedQueryBaselines = []string{"prev", "1d"}
+
+	// A time such as 1d or 1h30m, as agoMs of client/src/state/promParams.ts reads it.
+	compareTime  = regexp.MustCompile(`^([0-9]+(ms|[smhdwy]))+$`)
+	comparePart  = regexp.MustCompile(`([0-9]+)(ms|[smhdwy])`)
+	compareUnits = map[string]float64{"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000, "w": 604_800_000, "y": 31_536_000_000}
+)
+
+// ParseSavedQuery reads and checks a saved query's spec. The problem, nil for none, is the first one, with a pointer in the spec. The
+// syntax of the queries isn't looked at: a half-written one can be saved.
+func ParseSavedQuery(raw []byte) (SavedQuery, *FieldError) {
+	if fields := checkValue(raw, savedQueryShape); len(fields) > 0 {
+		return SavedQuery{}, &FieldError{fields[0].Pointer, SavedQueryInvalid}
+	}
+	var q SavedQuery
+	if err := json.Unmarshal(raw, &q); err != nil {
+		return SavedQuery{}, &FieldError{"", SavedQueryInvalid}
+	}
+	if q.Chart != nil && q.Chart.Limit != nil && *q.Chart.Limit == 0 {
+		*q.Chart.Limit = 0 // jsonb has no -0
+	}
+	if p := q.problem(); p != nil {
+		return SavedQuery{}, p
+	}
+	return q, nil
+}
+
+// StoredSavedQuery reads a spec that was stored. It isn't checked again: a later rule doesn't close what was saved before it.
+func StoredSavedQuery(raw []byte) (SavedQuery, error) {
+	var q SavedQuery
+	if err := json.Unmarshal(raw, &q); err != nil {
+		return SavedQuery{}, fmt.Errorf("spec: stored saved query: %w", err)
+	}
+	return q, nil
+}
+
+func (q SavedQuery) problem() *FieldError {
+	wrong := func(pointer string) *FieldError { return &FieldError{pointer, SavedQueryInvalid} }
+	most := 1
+	switch q.Lang {
+	case "promql":
+		most = len(savedQueryRefs)
+	case "logql":
+	default:
+		return wrong("/lang")
+	}
+	if len(q.Queries) < 1 || len(q.Queries) > most {
+		return wrong("/queries")
+	}
+	bytes, last := 0, ""
+	for i, x := range q.Queries {
+		at := "/queries/" + strconv.Itoa(i)
+		switch {
+		case len(x.Ref) != 1 || !strings.Contains(savedQueryRefs[:most], x.Ref) || x.Ref <= last:
+			return wrong(at + "/ref")
+		case strings.TrimSpace(x.Text) == "":
+			return &FieldError{at + "/text", savedQueryTextRequired}
+		case strings.ContainsRune(x.Text, 0):
+			return &FieldError{at + "/text", savedQueryTextInvalid}
+		case x.Rate != nil && q.Lang != "promql":
+			return wrong(at + "/rate")
+		case x.Hidden != nil && q.Lang != "promql":
+			return wrong(at + "/hidden")
+		}
+		bytes += len(x.Text)
+		last = x.Ref
+	}
+	if bytes > savedQueryTextBytes {
+		return &FieldError{"/queries", savedQueryTextTooLong}
+	}
+	if p := labelfilter.Check(q.Filters); p != nil {
+		return wrong(p.Pointer)
+	}
+	names := map[string]bool{}
+	for i, f := range q.Filters {
+		at := "/filters/" + strconv.Itoa(i)
+		if names[f.Name] {
+			return &FieldError{at + "/name", savedQueryFilterRepeated}
+		}
+		if strings.ContainsRune(f.Value, 0) {
+			return &FieldError{at + "/value", savedQueryFilterInvalid}
+		}
+		names[f.Name] = true
+	}
+	type choice struct {
+		pointer string
+		value   *string
+		of      []string
+	}
+	var choices []choice
+	if c := q.Chart; c != nil {
+		if q.Lang != "promql" {
+			return wrong("/chart")
+		}
+		if c.Compare != nil && !isCompareTime(*c.Compare) {
+			return &FieldError{"/chart/compare", savedQueryCompareInvalid}
+		}
+		choices = append(choices, choice{"/chart/vis", c.Vis, savedQueryKinds}, choice{"/chart/rankBy", c.RankBy, rankStats})
+	}
+	if l := q.Lines; l != nil {
+		if q.Lang != "logql" {
+			return wrong("/lines")
+		}
+		choices = append(choices, choice{"/lines/order", l.Order, savedQueryOrders}, choice{"/lines/dedupe", l.Dedupe, savedQueryDedupes},
+			choice{"/lines/view", l.View, savedQueryViews}, choice{"/lines/baseline", l.Baseline, savedQueryBaselines})
+	}
+	for _, c := range choices {
+		if c.value != nil && !slices.Contains(c.of, *c.value) {
+			return wrong(c.pointer)
+		}
+	}
+	return nil
+}
+
+// isCompareTime reports a time from 1 s to 5 years, summed in floating point like the client's.
+func isCompareTime(s string) bool {
+	if !compareTime.MatchString(s) {
+		return false
+	}
+	sum := 0.0
+	for _, m := range comparePart.FindAllStringSubmatch(s, -1) {
+		n, err := strconv.ParseFloat(m[1], 64)
+		if err != nil {
+			n = math.Inf(1) // out of range
+		}
+		sum += n * compareUnits[m[2]]
+	}
+	return sum >= savedQueryCompareShortest && sum <= savedQueryCompareLongest
+}
