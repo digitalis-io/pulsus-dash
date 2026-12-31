@@ -589,7 +589,7 @@ jq '. + {of: "requests", selection: {from: .from, to: .to, min_ns: 1000000000, m
 ```
 
 - **The shares are of requests**, counted over all steps of up to 200 of each side, spread over the time: a request has a value when one of its steps has it. `sample` says how many there were. At most 12 values come back, the greatest difference first, none that differs by less than 5 of 100.
-- `min_ns` itself isn't in the selection, `max_ns` is. `of` says whose length counts: the whole request's (`requests`) or that of the step that the query finds (`steps`).
+- `min_ns` itself isn't in the selection, `max_ns` is. `of` says whose length counts: the whole request's (`requests`) or that of the step that the query finds (`steps`). With `steps` a request may have some on both sides; if it was sampled as selected, it is one of those.
 - `with` are the places of rows that the same requests have. `has` marks which requests of `sample` have the value, a bit each, in base64.
 
 **Who held each of up to 50 traces**, by the values of one attribute:

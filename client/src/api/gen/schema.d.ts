@@ -17812,7 +17812,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Attributes */
+            /** @description Attributes, the best first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17848,7 +17848,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Groups */
+            /** @description Groups, those with the most steps first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17884,7 +17884,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Values */
+            /** @description Values, the greatest difference first */
             200: {
                 headers: {
                     [name: string]: unknown;
