@@ -18,7 +18,7 @@ organisation. A role the release doesn't know, or none, holds nothing.
 | `board.write`, `annotation.write`, `alert.rule.write`, `alert.contact.read`, `alert.policy.read` | | | x | x |
 | `alert.contact.write`, `alert.policy.write`, `redaction.write`, `retention.write`, `user.manage` | | | | x |
 
-- `board.write` covers the caller's own Personal area too: a Viewer can't make boards there. Starring a board and the
+- `board.write` covers the caller's own Personal area too: a Viewer can't make boards there. [Saved queries](saved-queries.md#who-may-do-what) differ: everybody keeps their own. Starring a board and the
   list of recent boards need a session only.
 - **No role opens somebody else's Personal area**, Admin included. That isn't asked here, but filtered in the SQL
   ([below](#boards-and-folders-who-a-statement-is-for)): such a board looks as if it didn't exist.
@@ -74,6 +74,10 @@ exists, doesn't, or is somebody's own:
 `permission_denied` at WARN with `user_id`, `role`, `permission`, `route` (the pattern), the client's `address` and `request_id`, and counts in
 `dash_permission_denied_total{permission}`. It isn't in the audit log: that is a chain with one lock for the organisation, and
 somebody without a permission must not be able to hold it, as with failed sign-ins. An authoriser that fails is 503.
+
+**Saved queries ask twice** (T06-030). Their five routes declare `query.read`, since everybody may keep queries of their own. The service asks
+`board.write` where a shared one is written, after it has looked for the row: so a refusal can only be about one that the caller sees, and somebody's
+personal one is 404. A handler answers it with `deniedFor`, and `guard.noteDenied` logs and counts it like the refusals above.
 
 **Nobody.** A request without a principal is 401. `rcFrom` returns a context that holds no permission when there is none; it never
 falls back to the local user.
