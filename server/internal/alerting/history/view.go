@@ -5,6 +5,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/json"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -61,6 +62,58 @@ func (v *View) block(rule uuid.UUID) cipher.Block {
 
 // InstanceID is the opaque id of rule's instance lh under K.
 func (v *View) InstanceID(rule uuid.UUID, lh [8]byte) string { return idOf(v.block(rule), lh) }
+
+// OpenInstance is the labels hash of the rule's instance with the id, or false for an id that isn't one of the rule's.
+func (v *View) OpenInstance(rule uuid.UUID, id string) ([8]byte, bool) {
+	lh, err := parseInstanceID(v.rd.k, rule, id)
+	return lh, err == nil
+}
+
+// Policy is the organisation's redaction policy, by which every shown value goes.
+func (v *View) Policy() redact.Policy { return v.rd.pol }
+
+// Instances are the encoded instances of recs, whose keys and labels are given, in their order and as the instance list has them. One that is
+// gone meanwhile is left out.
+func (v *View) Instances(ctx context.Context, recs []store.InstanceScanRow) ([]json.RawMessage, error) {
+	keys, rules := make([]core.InstanceKey, len(recs)), make([]uuid.UUID, 0, len(recs))
+	for i, r := range recs {
+		keys[i] = core.InstanceKey{Rule: r.Rule, LabelsHash: r.LabelsHash}
+		if !slices.Contains(rules, r.Rule) {
+			rules = append(rules, r.Rule)
+		}
+	}
+	rows, err := v.Tx.InstancesByKeys(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	displays, err := v.Tx.RuleDisplays(ctx, rules)
+	if err != nil {
+		return nil, err
+	}
+	heads := make(map[uuid.UUID]instanceHead, len(rules))
+	for id, d := range displays {
+		if heads[id], err = v.rd.head(d.Severity, d.Title, d.Annotations); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]json.RawMessage, 0, len(recs))
+	for i, k := range keys {
+		r, ok := rows[k]
+		if !ok {
+			continue
+		}
+		labels, err := redactMap(v.rd.pol, recs[i].Labels)
+		if err != nil {
+			return nil, err
+		}
+		b, err := EncodeInstance(v.rd.instance(r, labels, heads[k.Rule]))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, nil
+}
 
 // Row is the feed's encoded row of r (AlertFeedRow: the part A instance without annotations and
 // last notification, labels redacted, the ack only when effective) under severity.

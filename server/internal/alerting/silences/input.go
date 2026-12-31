@@ -1,30 +1,70 @@
 package silences
 
 import (
+	"bytes"
 	"encoding/json"
+	"slices"
 
 	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 )
 
-// Input is a silence as it is sent.
+// Input is a silence as it is sent. Scope and Schedule are as they came: ParseScope and ParseSchedule read them. ConfirmRules is how many
+// rules the sender saw that it covers.
 type Input struct {
-	UID             *string
-	Scope, Schedule json.RawMessage
-	Reason          *string
-	ConfirmRules    *int64
+	UID          *string         `json:"uid"`
+	Scope        json.RawMessage `json:"scope"`
+	Schedule     json.RawMessage `json:"schedule"`
+	Reason       *string         `json:"reason"`
+	ConfirmRules *int64          `json:"confirmRules"`
 }
 
-// ParseInput reads a silence as it is sent.
-func ParseInput([]byte) (Input, error) { return Input{}, nil }
+var inputShape = &redact.Shape{Keys: map[string]*redact.Shape{"uid": nil, "scope": scopeShape, "schedule": scheduleShape, "reason": nil, "confirmRules": nil}}
 
-// CoversRule is whether the scope covers what the rule itself raises.
-func (m Matcher) CoversRule(uuid.UUID, Alert) bool { return false }
+// ParseInput reads a silence as it is sent: its form alone, and which members are there is for the caller to ask. An error's pointer is
+// inside the whole.
+func ParseInput(raw []byte) (Input, error) {
+	var in Input
+	if err := decode(raw, inputShape, &in); err != nil {
+		return Input{}, err
+	}
+	for _, p := range []struct {
+		name string
+		raw  json.RawMessage
+	}{{"scope", in.Scope}, {"schedule", in.Schedule}} {
+		if p.raw != nil && !bytes.HasPrefix(bytes.TrimSpace(p.raw), []byte("{")) {
+			return Input{}, refuse(CodeSchema, "/"+p.name)
+		}
+	}
+	if in.ConfirmRules != nil && *in.ConfirmRules < 0 {
+		return Input{}, refuse(CodeSchema, "/confirmRules")
+	}
+	return in, nil
+}
 
-// InPlace is Match without the conditions.
-func (m Matcher) InPlace(Alert) bool { return false }
+// NeedsLabels is whether the scope has conditions, so that Match looks at labels.
+func (m Matcher) NeedsLabels() bool { return len(m.scope.Conditions) > 0 }
 
 // Reads is whether a condition is on the label.
-func (m Matcher) Reads(string) bool { return false }
+func (m Matcher) Reads(label string) bool {
+	return slices.ContainsFunc(m.scope.Conditions, func(c Condition) bool { return c.Label == label })
+}
 
-// NeedsLabels is whether the scope has conditions.
-func (m Matcher) NeedsLabels() bool { return false }
+// InPlace is Match without the conditions.
+func (m Matcher) InPlace(a Alert) bool {
+	return m.match(a, func() bool { return m.keys[a.Key] }, false)
+}
+
+// CoversRule is whether the scope covers the rule's alerts, at least one that it names or all that have no more labels than a's: those that
+// the rule sets itself. A label that only a series has isn't among them, so alerts can be covered of a rule that isn't.
+func (m Matcher) CoversRule(rule uuid.UUID, a Alert) bool {
+	return m.match(a, func() bool {
+		for k := range m.keys {
+			if bytes.Equal(k[:16], rule[:]) {
+				return true
+			}
+		}
+		return false
+	}, true)
+}

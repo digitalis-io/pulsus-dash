@@ -141,6 +141,22 @@ func (q *Queries) CopiesElsewhere(ctx context.Context, arg CopiesElsewhereParams
 	return items, nil
 }
 
+const countOpenSilences = `-- name: CountOpenSilences :one
+SELECT count(*)::bigint AS n FROM silences WHERE org_id = $1 AND last_end > $2::timestamptz
+`
+
+type CountOpenSilencesParams struct {
+	OrgID pgtype.UUID
+	Now   pgtype.Timestamptz
+}
+
+func (q *Queries) CountOpenSilences(ctx context.Context, arg CountOpenSilencesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenSilences, arg.OrgID, arg.Now)
+	var n int64
+	err := row.Scan(&n)
+	return n, err
+}
+
 const dropSilenceWindows = `-- name: DropSilenceWindows :exec
 DELETE FROM silence_windows WHERE org_id = $1 AND silence_id = $2 AND planned_end IS NULL
   AND starts_at <> ALL($3::timestamptz[])
@@ -337,6 +353,34 @@ func (q *Queries) MarkCopies(ctx context.Context, arg MarkCopiesParams) error {
 	return err
 }
 
+const messagesOnTheirWay = `-- name: MessagesOnTheirWay :one
+WITH m AS (
+  SELECT j.id::text AS message, v.value AS payload FROM delivery_jobs j
+  CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(j.payload#>'{digest,members}') = 'array' THEN j.payload#>'{digest,members}'
+    ELSE jsonb_build_array(j.payload) END) AS v(value)
+  WHERE j.org_id = $2 AND j.done_at IS NULL AND j.kind = 'notification'
+  UNION ALL
+  SELECT d.job_id::text, x.payload FROM notify_digests d JOIN notify_digest_members x ON x.org_id = d.org_id AND x.digest_id = d.id
+  WHERE d.org_id = $2)
+SELECT count(DISTINCT m.message)::bigint AS n FROM m
+CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.payload->'alerts') = 'array' THEN m.payload->'alerts' ELSE '[]'::jsonb END) AS a(value)
+WHERE a.value->>'key' = ANY($1::text[])
+`
+
+type MessagesOnTheirWayParams struct {
+	Keys  []string
+	OrgID pgtype.UUID
+}
+
+// MessagesOnTheirWay counts the notifications that are decided and not finished, those collected in a digest too, and name one of the
+// alerts (keys in hex, as the payloads have them).
+func (q *Queries) MessagesOnTheirWay(ctx context.Context, arg MessagesOnTheirWayParams) (int64, error) {
+	row := q.db.QueryRow(ctx, messagesOnTheirWay, arg.Keys, arg.OrgID)
+	var n int64
+	err := row.Scan(&n)
+	return n, err
+}
+
 const putSilenceWindows = `-- name: PutSilenceWindows :exec
 INSERT INTO silence_windows AS w (org_id, silence_id, starts_at, ends_at, planned_end, ended_by_kind, ended_by)
 SELECT $1::uuid, $2::uuid, u.s, u.e, u.p, nullif(u.k, ''), u.b
@@ -470,6 +514,96 @@ func (q *Queries) SetMutedBy(ctx context.Context, arg SetMutedByParams) error {
 	return err
 }
 
+const sharedPlaces = `-- name: SharedPlaces :many
+SELECT 'folder'::text AS kind, f.uid, f.title FROM folders f
+WHERE f.org_id = $1 AND f.uid = ANY($2::text[]) AND f.deleted_at IS NULL AND f.owner_id IS NULL
+UNION ALL
+SELECT 'board'::text, b.uid, b.title FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = $1 AND b.uid = ANY($3::text[]) AND b.deleted_at IS NULL AND f.owner_id IS NULL
+`
+
+type SharedPlacesParams struct {
+	OrgID   pgtype.UUID
+	Folders []string
+	Boards  []string
+}
+
+type SharedPlacesRow struct {
+	Kind  string
+	Uid   string
+	Title string
+}
+
+// SharedPlaces are those of the folders and boards that are live and in Shared: anything else is unknown to a silence.
+// audience: shared
+func (q *Queries) SharedPlaces(ctx context.Context, arg SharedPlacesParams) ([]SharedPlacesRow, error) {
+	rows, err := q.db.Query(ctx, sharedPlaces, arg.OrgID, arg.Folders, arg.Boards)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SharedPlacesRow
+	for rows.Next() {
+		var i SharedPlacesRow
+		if err := rows.Scan(&i.Kind, &i.Uid, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const silenceAlerts = `-- name: SilenceAlerts :many
+SELECT i.rule_id, i.labels_hash, i.state, i.state_since, i.labels::text AS labels
+FROM alert_instances i JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
+WHERE i.org_id = $1 AND (cardinality($2::text[]) = 0 OR i.state = ANY($2::text[]))
+  AND ($3::uuid IS NULL OR i.rule_id = $3::uuid)
+`
+
+type SilenceAlertsParams struct {
+	OrgID  pgtype.UUID
+	States []string
+	RuleID pgtype.UUID
+}
+
+type SilenceAlertsRow struct {
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	State      string
+	StateSince pgtype.Timestamptz
+	Labels     string
+}
+
+// SilenceAlerts are the instances of the live rules in one of the states (none given: all), of the rule when one is given.
+func (q *Queries) SilenceAlerts(ctx context.Context, arg SilenceAlertsParams) ([]SilenceAlertsRow, error) {
+	rows, err := q.db.Query(ctx, silenceAlerts, arg.OrgID, arg.States, arg.RuleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SilenceAlertsRow
+	for rows.Next() {
+		var i SilenceAlertsRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.LabelsHash,
+			&i.State,
+			&i.StateSince,
+			&i.Labels,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const silenceClock = `-- name: SilenceClock :one
 SELECT clock_timestamp()::timestamptz AS at
 `
@@ -540,6 +674,54 @@ func (q *Queries) SilenceForUpdate(ctx context.Context, arg SilenceForUpdatePara
 	return i, err
 }
 
+const silenceRules = `-- name: SilenceRules :many
+SELECT r.id, r.uid, r.title, r.paused, coalesce(v.spec->'labels', '{}'::jsonb)::text AS labels, coalesce(v.spec->>'severity', '')::text AS severity,
+  coalesce((v.spec->>'notify')::boolean, true)::boolean AS notify, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = $1 AND r.deleted_at IS NULL ORDER BY r.uid COLLATE "C"
+`
+
+type SilenceRulesRow struct {
+	ID        pgtype.UUID
+	Uid       string
+	Title     string
+	Paused    bool
+	Labels    string
+	Severity  string
+	Notify    bool
+	OwnerTeam string
+}
+
+// SilenceRules are the live rules as a silence sees them.
+func (q *Queries) SilenceRules(ctx context.Context, orgID pgtype.UUID) ([]SilenceRulesRow, error) {
+	rows, err := q.db.Query(ctx, silenceRules, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SilenceRulesRow
+	for rows.Next() {
+		var i SilenceRulesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.Title,
+			&i.Paused,
+			&i.Labels,
+			&i.Severity,
+			&i.Notify,
+			&i.OwnerTeam,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const silenceWindows = `-- name: SilenceWindows :many
 SELECT starts_at, ends_at, planned_end, ended_by_kind, ended_by FROM silence_windows
 WHERE org_id = $1 AND silence_id = $2 ORDER BY starts_at
@@ -573,6 +755,145 @@ func (q *Queries) SilenceWindows(ctx context.Context, arg SilenceWindowsParams) 
 			&i.PlannedEnd,
 			&i.EndedByKind,
 			&i.EndedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const silencedLabels = `-- name: SilencedLabels :many
+SELECT i.rule_id, i.labels_hash, i.labels::text AS labels
+FROM ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[])) AS u(rule_id, labels_hash)
+JOIN alert_instances i ON i.org_id = $3 AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
+`
+
+type SilencedLabelsParams struct {
+	RuleIds      []pgtype.UUID
+	LabelsHashes [][]byte
+	OrgID        pgtype.UUID
+}
+
+type SilencedLabelsRow struct {
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	Labels     string
+}
+
+// SilencedLabels are the labels of the instances that the keys (rule id, labels hash) name.
+func (q *Queries) SilencedLabels(ctx context.Context, arg SilencedLabelsParams) ([]SilencedLabelsRow, error) {
+	rows, err := q.db.Query(ctx, silencedLabels, arg.RuleIds, arg.LabelsHashes, arg.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SilencedLabelsRow
+	for rows.Next() {
+		var i SilencedLabelsRow
+		if err := rows.Scan(&i.RuleID, &i.LabelsHash, &i.Labels); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const silencesPage = `-- name: SilencesPage :many
+
+SELECT s.id, s.uid, s.etag, s.scope::text AS scope, s.schedule::text AS schedule, s.alert_keys, s.reason, s.last_end, s.created_at, s.created_by_kind,
+  s.created_by, s.updated_at, s.updated_by_kind, s.updated_by, s.ended_at, s.ended_by_kind, s.ended_by, w.starts_at, w.ends_at
+FROM silences s LEFT JOIN LATERAL (SELECT x.starts_at, x.ends_at FROM silence_windows x WHERE x.org_id = s.org_id AND x.silence_id = s.id
+    AND x.ends_at > $1::timestamptz ORDER BY x.starts_at LIMIT 1) w ON true
+WHERE s.org_id = $2 AND CASE WHEN $3::text <> '' THEN s.uid = $3::text
+  WHEN $4::boolean THEN s.last_end <= $1::timestamptz
+    AND ($5::text = '' OR (s.last_end, s.uid COLLATE "C") < ($6::timestamptz, $5::text COLLATE "C"))
+  ELSE s.last_end > $1::timestamptz
+    AND ($5::text = '' OR (s.last_end, s.uid COLLATE "C") > ($6::timestamptz, $5::text COLLATE "C")) END
+ORDER BY CASE WHEN NOT $4::boolean THEN s.last_end END, CASE WHEN NOT $4::boolean THEN s.uid COLLATE "C" END,
+  s.last_end DESC, s.uid COLLATE "C" DESC
+LIMIT $7::int
+`
+
+type SilencesPageParams struct {
+	Now      pgtype.Timestamptz
+	OrgID    pgtype.UUID
+	Uid      string
+	Ended    bool
+	AfterUid string
+	AfterEnd pgtype.Timestamptz
+	N        int32
+}
+
+type SilencesPageRow struct {
+	ID            pgtype.UUID
+	Uid           string
+	Etag          int64
+	Scope         string
+	Schedule      string
+	AlertKeys     [][]byte
+	Reason        string
+	LastEnd       pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	CreatedByKind string
+	CreatedBy     pgtype.UUID
+	UpdatedAt     pgtype.Timestamptz
+	UpdatedByKind string
+	UpdatedBy     pgtype.UUID
+	EndedAt       pgtype.Timestamptz
+	EndedByKind   pgtype.Text
+	EndedBy       pgtype.UUID
+	StartsAt      pgtype.Timestamptz
+	EndsAt        pgtype.Timestamptz
+}
+
+// The API's reads (ALR-077). now is the database's time.
+// SilencesPage is a batch of the silences after the cursor (after_end, after_uid), with the window in progress at now, else the next one.
+// Those that aren't over come by the end of their last window, the soonest first; with ended those that are, the last to end first.
+// With a uid it is that one alone, whatever ended says.
+func (q *Queries) SilencesPage(ctx context.Context, arg SilencesPageParams) ([]SilencesPageRow, error) {
+	rows, err := q.db.Query(ctx, silencesPage,
+		arg.Now,
+		arg.OrgID,
+		arg.Uid,
+		arg.Ended,
+		arg.AfterUid,
+		arg.AfterEnd,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SilencesPageRow
+	for rows.Next() {
+		var i SilencesPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.Etag,
+			&i.Scope,
+			&i.Schedule,
+			&i.AlertKeys,
+			&i.Reason,
+			&i.LastEnd,
+			&i.CreatedAt,
+			&i.CreatedByKind,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.UpdatedByKind,
+			&i.UpdatedBy,
+			&i.EndedAt,
+			&i.EndedByKind,
+			&i.EndedBy,
+			&i.StartsAt,
+			&i.EndsAt,
 		); err != nil {
 			return nil, err
 		}

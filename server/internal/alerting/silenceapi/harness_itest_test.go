@@ -54,6 +54,7 @@ type env struct {
 	boards *boards.Service
 	rules  *rules.Service
 	pol    redact.Loader
+	ring   *secrets.Keyring
 	h      http.Handler
 	who    core.Principal
 	actor  core.Actor
@@ -116,9 +117,9 @@ func newEnv(t *testing.T, c storetest.Cluster) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, tdb: tdb, db: db, org: st.BootstrapOrg, boards: boards.New(db, nil), rules: rules.New(db, nil), pol: pol, ids: map[string]uuid.UUID{},
+	e := &env{t: t, tdb: tdb, db: db, org: st.BootstrapOrg, boards: boards.New(db, nil), rules: rules.New(db, nil), pol: pol, ring: keyring(t), ids: map[string]uuid.UUID{},
 		who: core.LocalPrincipal, actor: core.LocalActor()}
-	e.h = e.gateway(nil, secrets.New(db, keyring(t), slog.New(slog.DiscardHandler)))
+	e.h = e.gateway(nil, secrets.New(db, e.ring, slog.New(slog.DiscardHandler)))
 	return e
 }
 
@@ -261,6 +262,7 @@ func (e *env) send(h http.Handler, method, path, body string, kv ...string) (int
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		e.t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
 	}
+	conforms(e.t, method, path, body, w.Code, w.Body.Bytes())
 	return w.Code, w.Header(), out
 }
 

@@ -98,6 +98,11 @@ func TestSilenceCRUD(t *testing.T) {
 		if s.str("state") != "ended" || s.has("window") || s.num("muting") != 0 || !near(s.num("endedAt"), 0) || s.obj("endedBy").str("kind") != "local" {
 			t.Errorf("after the end: %v", s)
 		}
+		// Made again from what is shown of it, though the alert is over and forgotten.
+		storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM alert_instances WHERE rule_id = $1", e.ids["disk"])
+		if s := e.add("again", scope, forHour); s.num("muting") != 0 || s.list("refs")[0].has("labels") || s.list("refs")[0].str("title") != "disk" {
+			t.Errorf("made again: %v", s)
+		}
 		if o := e.do("POST", route+"/"+uid+"/end", `{"which":"all"}`, 200); o["changed"] != false || o.str("etag") != s.str("etag") {
 			t.Errorf("ended twice: %v", o)
 		}
@@ -179,7 +184,9 @@ func TestSilenceList(t *testing.T) {
 				t.Errorf("%s: %d %v", q, status, o)
 			}
 		}
-		// It can be ended all the same.
+		// Nobody can have seen what a change would replace; it can be ended all the same.
+		e.refused("PUT", route+"/later-release", silence(`{"rules":["disk"]}`, forHour), 409, "silence.unreadable", "If-Match", `"1"`)
+		e.refused("POST", route+"/later-release/extend", `{"minutes":5}`, 409, "silence.unreadable")
 		if o := e.do("POST", route+"/later-release/end", `{"which":"all"}`, 200); o.str("state") != "ended" {
 			t.Errorf("the end of one that can't be read: %v", o)
 		}
@@ -233,7 +240,7 @@ func TestSilenceValidation(t *testing.T) {
 			{"repeats for two years", silence(disk, repeat(`{"lastDay":"`+time.Now().Add(700*day).Format(time.DateOnly)+`"}`)), 422, "silence.too_far /schedule/repeat/lastDay"},
 			{"equal times", silence(disk, repeat(`{"end":"01:00"}`)), 422, "silence.times_equal /schedule/repeat/end"},
 			{"no such zone", silence(disk, repeat(`{"zone":"Europe/Atlantis"}`)), 422, "silence.zone /schedule/repeat/zone"},
-			{"over already", silence(disk, `{"from":1,"until":2}`), 422, "silence.no_window /schedule/until"},
+			{"over already", silence(disk, `{"from":1,"until":2}`), 422, "silence.no_window /schedule"},
 			{"no such rule", silence(`{"rules":["disk","dusk"]}`, forHour), 422, "silence.unknown /scope/rules/1"},
 			{"no such folder", silence(`{"folders":["f"]}`, forHour), 422, "silence.unknown /scope/folders/0"},
 			{"no such board", silence(`{"boards":["b"]}`, forHour), 422, "silence.unknown /scope/boards/0"},
@@ -478,6 +485,7 @@ func TestSilencePreview(t *testing.T) {
 		shop(e)
 		e.rule("quiet", func(r *rulespec.Rule) { no := false; r.Notify = &no })
 		e.alert("quiet", 1, "firing", "server", "db-1")
+		e.preview(`{"rules":["disk"]}`) // the first request makes the key of the alerts' ids
 		before := e.n("SELECT count(*) FROM audit_events")
 		for _, c := range []struct{ scope, want, warn string }{
 			{`{"rules":["disk"]}`, "2 alerts of 1 rules: 2 firing, 1 pending, 0 nodata, 0 error", ""},
@@ -820,8 +828,8 @@ func TestSilencePersonal(t *testing.T) {
 			t.Fatal(err)
 		}
 		storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET folder_id = (SELECT id FROM folders WHERE uid = $1) WHERE uid = 'checkout'", f.UID)
-		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, origin, link_state, source_board_version, source_query_hash, rule_query_hash, panel_query_hash, refs, checked_at,
-			checked_board_version) SELECT r.org_id, r.id, $1, 'p', true, 'inSync', 1, sha256('x'), sha256('x'), sha256('x'), '{A}', now(), 1 FROM alert_rules r WHERE r.uid = 'disk'`, b.UID)
+		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash)
+			SELECT r.org_id, r.id, $1, 'p', '{A}', true, 1, sha256('x'), sha256('x') FROM alert_rules r WHERE r.uid = 'disk'`, b.UID)
 		e.refused("POST", route+"/preview", silence(`{"folders":["`+mine.UID+`"]}`, forHour), 422, "silence.unknown /scope/folders/0")
 		s := e.add("board", `{"boards":["`+b.UID+`"]}`, forHour)
 		if r := s.list("refs")[0]; r.str("title") != "Payroll of Kim" || r.str("kind") != "board" || s.num("muting") != 2 {
@@ -878,8 +886,7 @@ func TestSilenceScopedReader(t *testing.T) {
 		e.alert("payroll", 1, "firing", "server", "db-1", "person", "kim")
 		id := e.instances("payroll", "server")["db-1"]
 		e.add("theirs", `{"alerts":[{"rule":"payroll","instance":"`+id+`"}]}`, forHour)
-		e.h = e.gateway(scoped{e, "shop"}, secrets.New(e.db, keyring(t), slog.New(slog.DiscardHandler)))
-		storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM secrets") // the ids are made with this gateway's key from here on
+		e.h = e.gateway(scoped{e, "shop"}, secrets.New(e.db, e.ring, slog.New(slog.DiscardHandler)))
 		e.refused("POST", route+"/preview", silence(`{"rules":["payroll"]}`, forHour), 422, "silence.unknown /scope/rules/0")
 		e.refused("POST", route+"/preview", silence(`{"alerts":[{"rule":"payroll","instance":"`+id+`"}]}`, forHour), 422, "silence.unknown /scope/alerts/0/rule")
 		p := e.preview(`{"conditions":[{"label":"server","op":"is","values":["db-1"]}]}`)
@@ -912,7 +919,9 @@ func TestSilenceHeldBack(t *testing.T) {
 		tree := `{"receiver":"@default","groupBy":["alertname"],"groupWait":"30s","groupInterval":"5m","repeatInterval":"4h","routes":[],"inhibitRules":[{"name":"node","sourceMatchers":[{"name":"alertname","op":"=","value":"node-down"}],` +
 			`"targetMatchers":[{"name":"alertname","op":"=","value":"pod-down"}],"equal":["node"]}]}`
 		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO notification_policies (org_id, version, tree, created_at, created_by_kind) VALUES ($1, 1, $2::jsonb, now(), 'local')`, uuid.UUID(e.org), tree)
-		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO dispatch_state (org_id, enabled_at, policy_version) VALUES ($1, now(), 1)`, uuid.UUID(e.org))
+		dispatcher := storetest.OpenSession(t, e.tdb.SuperURL)
+		dispatcher.String("SELECT set_config('pulsus.dispatcher', '3', false)")
+		dispatcher.String("INSERT INTO dispatch_state (org_id, enabled_at, policy_version) VALUES ($1, now(), 1) RETURNING 'ok'", uuid.UUID(e.org))
 		for scope, want := range map[string]int64{
 			`{"rules":["node-down"]}`:                                                           4,
 			`{"conditions":[{"label":"node","op":"is","values":["n1"]}]}`:                       0, // its pods are silenced themselves
@@ -1044,5 +1053,33 @@ func TestSilenceDispatcherReads(t *testing.T) {
 		if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT encode(alert_keys[1], 'hex') FROM silences WHERE uid = 'a'"); got != want {
 			t.Errorf("the alert is stored as %s, want %s", got, want)
 		}
+	})
+}
+
+// TestSilencePreviewManyAlerts: a preview over 50,000 instances of 2,000 rules answers within a time that somebody waits for. The plan's aim is
+// 500 ms; the test allows for a loaded machine.
+func TestSilencePreviewManyAlerts(t *testing.T) {
+	clusters(t, func(t *testing.T, e *env) {
+		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard)
+			SELECT f.org_id, gen_random_uuid(), 'r-' || n, f.id, gen_random_uuid(), 'Rule ' || n, 'threshold', 1, 1, 0 FROM folders f, generate_series(1, 2000) n WHERE f.uid = 'root'`)
+		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source)
+			SELECT org_id, id, 1, jsonb_build_object('title', title, 'severity', 'SEV2', 'labels', jsonb_build_object('team', 'shop')), 1, sha256('x'), 'local', 'ui' FROM alert_rules`)
+		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since, last_eval_at, flags, fencing, eval_state, history_since)
+			SELECT r.org_id, r.id, int8send(n), l, l, CASE WHEN n % 10 = 0 THEN 'firing' ELSE 'normal' END, now(), now(), 0, 1, '{}', now() FROM alert_rules r, generate_series(1, 25) n,
+			  LATERAL (SELECT jsonb_build_object('team', 'shop', 'server', r.uid || '-' || n, 'site', 'ams', 'cluster', 'c-' || n, 'job', 'node', 'env', 'prod') AS l) x`)
+		storetest.Exec(t, e.tdb.SuperURL, "ANALYZE")
+		e.preview(`{"rules":["r-1"]}`)
+		for _, scope := range []string{`{"everything":true}`, `{"conditions":[{"label":"server","op":"startsWith","values":["r-1"]},{"label":"site","op":"is","values":["ams"]}]}`} {
+			began := time.Now()
+			p := e.preview(scope)
+			d := time.Since(began)
+			t.Logf("%s: %v, %s", scope, d, covers(p))
+			if d > 3*time.Second || p.obj("covers").num("alerts") == 0 {
+				t.Errorf("%s took %v: %s", scope, d, covers(p))
+			}
+		}
+		began := time.Now()
+		e.do("GET", route+"/labels", "", 200)
+		t.Logf("labels: %v", time.Since(began))
 	})
 }

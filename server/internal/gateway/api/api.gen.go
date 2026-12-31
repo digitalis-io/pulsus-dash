@@ -3664,16 +3664,16 @@ func (e RetentionPolicyDomain) Valid() bool {
 
 // Defines values for RetentionPolicyUnit.
 const (
-	Day   RetentionPolicyUnit = "day"
-	Month RetentionPolicyUnit = "month"
+	RetentionPolicyUnitDay   RetentionPolicyUnit = "day"
+	RetentionPolicyUnitMonth RetentionPolicyUnit = "month"
 )
 
 // Valid indicates whether the value is a known member of the RetentionPolicyUnit enum.
 func (e RetentionPolicyUnit) Valid() bool {
 	switch e {
-	case Day:
+	case RetentionPolicyUnitDay:
 		return true
-	case Month:
+	case RetentionPolicyUnitMonth:
 		return true
 	default:
 		return false
@@ -4031,6 +4031,288 @@ const (
 func (e SignInOptionsMethods) Valid() bool {
 	switch e {
 	case Password:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceState.
+const (
+	SilenceStateActive     SilenceState = "active"
+	SilenceStateEnded      SilenceState = "ended"
+	SilenceStatePlanned    SilenceState = "planned"
+	SilenceStateUnreadable SilenceState = "unreadable"
+)
+
+// Valid indicates whether the value is a known member of the SilenceState enum.
+func (e SilenceState) Valid() bool {
+	switch e {
+	case SilenceStateActive:
+		return true
+	case SilenceStateEnded:
+		return true
+	case SilenceStatePlanned:
+		return true
+	case SilenceStateUnreadable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceChangedState.
+const (
+	SilenceChangedStateActive     SilenceChangedState = "active"
+	SilenceChangedStateEnded      SilenceChangedState = "ended"
+	SilenceChangedStatePlanned    SilenceChangedState = "planned"
+	SilenceChangedStateUnreadable SilenceChangedState = "unreadable"
+)
+
+// Valid indicates whether the value is a known member of the SilenceChangedState enum.
+func (e SilenceChangedState) Valid() bool {
+	switch e {
+	case SilenceChangedStateActive:
+		return true
+	case SilenceChangedStateEnded:
+		return true
+	case SilenceChangedStatePlanned:
+		return true
+	case SilenceChangedStateUnreadable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceEndWhich.
+const (
+	SilenceEndWhichAll    SilenceEndWhich = "all"
+	SilenceEndWhichWindow SilenceEndWhich = "window"
+)
+
+// Valid indicates whether the value is a known member of the SilenceEndWhich enum.
+func (e SilenceEndWhich) Valid() bool {
+	switch e {
+	case SilenceEndWhichAll:
+		return true
+	case SilenceEndWhichWindow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilencePreviewWarnings.
+const (
+	Broad               SilencePreviewWarnings = "broad"
+	NothingNow          SilencePreviewWarnings = "nothingNow"
+	Overlaps            SilencePreviewWarnings = "overlaps"
+	RuleLevelNotCovered SilencePreviewWarnings = "ruleLevelNotCovered"
+)
+
+// Valid indicates whether the value is a known member of the SilencePreviewWarnings enum.
+func (e SilencePreviewWarnings) Valid() bool {
+	switch e {
+	case Broad:
+		return true
+	case NothingNow:
+		return true
+	case Overlaps:
+		return true
+	case RuleLevelNotCovered:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRefKind.
+const (
+	SilenceRefKindAlert  SilenceRefKind = "alert"
+	SilenceRefKindBoard  SilenceRefKind = "board"
+	SilenceRefKindFolder SilenceRefKind = "folder"
+	SilenceRefKindRule   SilenceRefKind = "rule"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRefKind enum.
+func (e SilenceRefKind) Valid() bool {
+	switch e {
+	case SilenceRefKindAlert:
+		return true
+	case SilenceRefKindBoard:
+		return true
+	case SilenceRefKindFolder:
+		return true
+	case SilenceRefKindRule:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRefMissing.
+const (
+	SilenceRefMissingTrue SilenceRefMissing = true
+)
+
+// Valid indicates whether the value is a known member of the SilenceRefMissing enum.
+func (e SilenceRefMissing) Valid() bool {
+	switch e {
+	case SilenceRefMissingTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRepeatMonthDay1.
+const (
+	SilenceRepeatMonthDay1Last SilenceRepeatMonthDay1 = "last"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRepeatMonthDay1 enum.
+func (e SilenceRepeatMonthDay1) Valid() bool {
+	switch e {
+	case SilenceRepeatMonthDay1Last:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRepeatNthWeek1.
+const (
+	SilenceRepeatNthWeek1Last SilenceRepeatNthWeek1 = "last"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRepeatNthWeek1 enum.
+func (e SilenceRepeatNthWeek1) Valid() bool {
+	switch e {
+	case SilenceRepeatNthWeek1Last:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRepeatNthWeekday.
+const (
+	SilenceRepeatNthWeekdayFri SilenceRepeatNthWeekday = "fri"
+	SilenceRepeatNthWeekdayMon SilenceRepeatNthWeekday = "mon"
+	SilenceRepeatNthWeekdaySat SilenceRepeatNthWeekday = "sat"
+	SilenceRepeatNthWeekdaySun SilenceRepeatNthWeekday = "sun"
+	SilenceRepeatNthWeekdayThu SilenceRepeatNthWeekday = "thu"
+	SilenceRepeatNthWeekdayTue SilenceRepeatNthWeekday = "tue"
+	SilenceRepeatNthWeekdayWed SilenceRepeatNthWeekday = "wed"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRepeatNthWeekday enum.
+func (e SilenceRepeatNthWeekday) Valid() bool {
+	switch e {
+	case SilenceRepeatNthWeekdayFri:
+		return true
+	case SilenceRepeatNthWeekdayMon:
+		return true
+	case SilenceRepeatNthWeekdaySat:
+		return true
+	case SilenceRepeatNthWeekdaySun:
+		return true
+	case SilenceRepeatNthWeekdayThu:
+		return true
+	case SilenceRepeatNthWeekdayTue:
+		return true
+	case SilenceRepeatNthWeekdayWed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRepeatUnit.
+const (
+	SilenceRepeatUnitDay   SilenceRepeatUnit = "day"
+	SilenceRepeatUnitMonth SilenceRepeatUnit = "month"
+	SilenceRepeatUnitWeek  SilenceRepeatUnit = "week"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRepeatUnit enum.
+func (e SilenceRepeatUnit) Valid() bool {
+	switch e {
+	case SilenceRepeatUnitDay:
+		return true
+	case SilenceRepeatUnitMonth:
+		return true
+	case SilenceRepeatUnitWeek:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceRepeatWeekdays.
+const (
+	SilenceRepeatWeekdaysFri SilenceRepeatWeekdays = "fri"
+	SilenceRepeatWeekdaysMon SilenceRepeatWeekdays = "mon"
+	SilenceRepeatWeekdaysSat SilenceRepeatWeekdays = "sat"
+	SilenceRepeatWeekdaysSun SilenceRepeatWeekdays = "sun"
+	SilenceRepeatWeekdaysThu SilenceRepeatWeekdays = "thu"
+	SilenceRepeatWeekdaysTue SilenceRepeatWeekdays = "tue"
+	SilenceRepeatWeekdaysWed SilenceRepeatWeekdays = "wed"
+)
+
+// Valid indicates whether the value is a known member of the SilenceRepeatWeekdays enum.
+func (e SilenceRepeatWeekdays) Valid() bool {
+	switch e {
+	case SilenceRepeatWeekdaysFri:
+		return true
+	case SilenceRepeatWeekdaysMon:
+		return true
+	case SilenceRepeatWeekdaysSat:
+		return true
+	case SilenceRepeatWeekdaysSun:
+		return true
+	case SilenceRepeatWeekdaysThu:
+		return true
+	case SilenceRepeatWeekdaysTue:
+		return true
+	case SilenceRepeatWeekdaysWed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceScopeConditionsOp.
+const (
+	Is         SilenceScopeConditionsOp = "is"
+	IsNot      SilenceScopeConditionsOp = "isNot"
+	StartsWith SilenceScopeConditionsOp = "startsWith"
+)
+
+// Valid indicates whether the value is a known member of the SilenceScopeConditionsOp enum.
+func (e SilenceScopeConditionsOp) Valid() bool {
+	switch e {
+	case Is:
+		return true
+	case IsNot:
+		return true
+	case StartsWith:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilenceScopeEverything.
+const (
+	SilenceScopeEverythingTrue SilenceScopeEverything = true
+)
+
+// Valid indicates whether the value is a known member of the SilenceScopeEverything enum.
+func (e SilenceScopeEverything) Valid() bool {
+	switch e {
+	case SilenceScopeEverythingTrue:
 		return true
 	default:
 		return false
@@ -10716,6 +10998,13 @@ type RoutingSimulation struct {
 			RepeatIntervalMs int64 `json:"repeatIntervalMs"`
 		} `json:"timings"`
 	} `json:"matches"`
+
+	// SilencedBy The silences that hold such an alert back now, the one that ends last first; until is when its present window ends, ms
+	SilencedBy []struct {
+		Reason string `json:"reason"`
+		Uid    string `json:"uid"`
+		Until  int64  `json:"until"`
+	} `json:"silencedBy"`
 	Trace []struct {
 		// At A route's place in the tree: the child indexes from the root ([] is the root)
 		At        PolicyRouteAt `json:"at"`
@@ -11017,6 +11306,310 @@ type SignOut struct {
 // SignedIn defines model for SignedIn.
 type SignedIn struct {
 	UserId openapi_types.UUID `json:"user_id"`
+}
+
+// Silence defines model for Silence.
+type Silence struct {
+	CreatedAt int64 `json:"createdAt"`
+
+	// CreatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	CreatedBy Author `json:"createdBy"`
+
+	// EndedAt When somebody ended all of it; absent when its time ran out
+	EndedAt *int64 `json:"endedAt,omitempty"`
+
+	// EndedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	EndedBy *Author `json:"endedBy,omitempty"`
+	Etag    string  `json:"etag"`
+
+	// Last The end of its last window, or when all of it was ended; ms
+	Last int64 `json:"last"`
+
+	// Muting How many alerts it covers now (firing, nodata or error); 0 unless it is active
+	Muting int          `json:"muting"`
+	Reason string       `json:"reason"`
+	Refs   []SilenceRef `json:"refs"`
+
+	// Schedule When a silence holds, in one of three forms: minutes from now; until a time, from another or from now; or repeat. What is stored of minutes is the from and until that they stand for
+	Schedule *SilenceSchedule `json:"schedule,omitempty"`
+
+	// Scope What a silence covers. An alert must satisfy every part that is there; in a part any entry will do, but every condition must hold. everything excludes the other parts. There is no way to say nothing: a scope without a part is refused
+	Scope *SilenceScope `json:"scope,omitempty"`
+
+	// State unreadable: written by another release, it mutes nothing here and can only be ended; scope and schedule are then absent
+	State     SilenceState `json:"state"`
+	Uid       string       `json:"uid"`
+	UpdatedAt int64        `json:"updatedAt"`
+
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	UpdatedBy Author `json:"updatedBy"`
+
+	// Window The window in progress, else the next one; absent when it is over
+	Window *SilenceWindow `json:"window,omitempty"`
+}
+
+// SilenceState unreadable: written by another release, it mutes nothing here and can only be ended; scope and schedule are then absent
+type SilenceState string
+
+// SilenceChanged defines model for SilenceChanged.
+type SilenceChanged struct {
+	// Changed False: it was over already, and nothing was written
+	Changed bool   `json:"changed"`
+	Etag    string `json:"etag"`
+
+	// Last The end of its last window, or when all of it was ended; ms
+	Last  int64               `json:"last"`
+	State SilenceChangedState `json:"state"`
+	Uid   string              `json:"uid"`
+
+	// Window The window in progress, else the next one; absent when it is over
+	Window *SilenceWindow `json:"window,omitempty"`
+}
+
+// SilenceChangedState defines model for SilenceChanged.State.
+type SilenceChangedState string
+
+// SilenceConflict defines model for SilenceConflict.
+type SilenceConflict struct {
+	// Current The present silence, when hint.reason is stale
+	Current *Silence  `json:"current,omitempty"`
+	Error   ErrorBody `json:"error"`
+}
+
+// SilenceEnd defines model for SilenceEnd.
+type SilenceEnd struct {
+	Which SilenceEndWhich `json:"which"`
+}
+
+// SilenceEndWhich defines model for SilenceEnd.Which.
+type SilenceEndWhich string
+
+// SilenceExtend defines model for SilenceExtend.
+type SilenceExtend struct {
+	Minutes int64 `json:"minutes"`
+}
+
+// SilenceInput A silence as it is sent. To save one, schedule and reason are required too
+type SilenceInput struct {
+	// ConfirmRules The number of rules that you know it covers (a preview's covers.rules): refused with silence.confirm when there are more by now. Needed for a broad silence
+	ConfirmRules *int64 `json:"confirmRules,omitempty"`
+
+	// Reason Why; everybody who may read alerts sees it. It is in no message
+	Reason *string `json:"reason,omitempty"`
+
+	// Schedule When a silence holds, in one of three forms: minutes from now; until a time, from another or from now; or repeat. What is stored of minutes is the from and until that they stand for
+	Schedule *SilenceSchedule `json:"schedule,omitempty"`
+
+	// Scope What a silence covers. An alert must satisfy every part that is there; in a part any entry will do, but every condition must hold. everything excludes the other parts. There is no way to say nothing: a scope without a part is refused
+	Scope SilenceScope `json:"scope"`
+
+	// Uid Your own choice; absent: the server's. Not labels or preview
+	Uid *string `json:"uid,omitempty"`
+}
+
+// SilenceLabels defines model for SilenceLabels.
+type SilenceLabels struct {
+	Items []struct {
+		Alerts int    `json:"alerts"`
+		Value  string `json:"value"`
+	} `json:"items"`
+	Truncated bool `json:"truncated"`
+}
+
+// SilenceList defines model for SilenceList.
+type SilenceList struct {
+	Items      []Silence `json:"items"`
+	NextCursor *string   `json:"nextCursor,omitempty"`
+}
+
+// SilencePreview defines model for SilencePreview.
+type SilencePreview struct {
+	// ConfirmRules Present when it is broad: send it with the save
+	ConfirmRules *int `json:"confirmRules,omitempty"`
+
+	// Covers Exact counts of now, of all rules, also those that the caller may not read. alerts is firing, nodata and error together: those of which people are told. rules are those that it covers whether they fire or not, as far as their place, their own labels and their alerts of now tell. Alerts of rules that never notify are not counted
+	Covers struct {
+		Alerts  int `json:"alerts"`
+		Error   int `json:"error"`
+		Firing  int `json:"firing"`
+		Nodata  int `json:"nodata"`
+		Pending int `json:"pending"`
+		Rules   int `json:"rules"`
+	} `json:"covers"`
+
+	// HeldBack Alerts that it does not cover but that an inhibition rule holds back because of one that it covers. They stay held back
+	HeldBack int64 `json:"heldBack"`
+
+	// Hidden How many covered alerts are of rules that the caller may not read
+	Hidden int `json:"hidden"`
+
+	// Items The covered alerts, those that fire first, then error, nodata and pending
+	Items []AlertInstance `json:"items"`
+
+	// OnTheirWay Messages about the covered alerts that are decided and still arrive; 0 when it begins later
+	OnTheirWay int64 `json:"onTheirWay"`
+
+	// Warnings nothingNow: it covers no alert now. ruleLevelNotCovered: a rule's own NoData or Error alert lacks a label that a condition asks for, so it is still sent. broad: confirmRules is needed. overlaps: another silence covers some of the alerts now
+	Warnings []SilencePreviewWarnings `json:"warnings"`
+
+	// Windows The window in progress and the next ones
+	Windows []SilenceWindow `json:"windows"`
+}
+
+// SilencePreviewWarnings defines model for SilencePreview.Warnings.
+type SilencePreviewWarnings string
+
+// SilenceRef A thing that the scope names, for people
+type SilenceRef struct {
+	// Instance Of an alert
+	Instance *string        `json:"instance,omitempty"`
+	Kind     SilenceRefKind `json:"kind"`
+
+	// Labels Of an alert that is still known
+	Labels *map[string]string `json:"labels,omitempty"`
+
+	// Missing It was deleted, is no longer in Shared, or is not the caller's to read. What is deleted or not in Shared covers nothing
+	Missing *SilenceRefMissing `json:"missing,omitempty"`
+
+	// Title Of an alert: its rule's
+	Title *string `json:"title,omitempty"`
+
+	// Uid Of an alert: its rule's
+	Uid string `json:"uid"`
+}
+
+// SilenceRefKind defines model for SilenceRef.Kind.
+type SilenceRefKind string
+
+// SilenceRefMissing It was deleted, is no longer in Shared, or is not the caller's to read. What is deleted or not in Shared covers nothing
+type SilenceRefMissing bool
+
+// SilenceRepeat At local times of a zone, on days that come back. The whole day is 00:00 to 24:00
+type SilenceRepeat struct {
+	End string `json:"end"`
+
+	// EndDay How many days after the start it ends. With 0 an end before the start is on the next day
+	EndDay *int `json:"endDay,omitempty"`
+
+	// Every Every how many of them, counted from firstDay
+	Every    int                `json:"every"`
+	FirstDay openapi_types.Date `json:"firstDay"`
+
+	// LastDay The last day on which it starts; at most 366 days ahead
+	LastDay openapi_types.Date `json:"lastDay"`
+
+	// MonthDay With month, or nth: a day that a month lacks is its last
+	MonthDay *SilenceRepeat_MonthDay `json:"monthDay,omitempty"`
+
+	// Nth With month, or monthDay: the first to fourth, or the last, such weekday
+	Nth *struct {
+		Week    SilenceRepeat_Nth_Week  `json:"week"`
+		Weekday SilenceRepeatNthWeekday `json:"weekday"`
+	} `json:"nth,omitempty"`
+	Start string            `json:"start"`
+	Unit  SilenceRepeatUnit `json:"unit"`
+
+	// Weekdays With week, and only then
+	Weekdays *[]SilenceRepeatWeekdays `json:"weekdays,omitempty"`
+
+	// Zone A name of the time zone database, such as Europe/London
+	Zone string `json:"zone"`
+}
+
+// SilenceRepeatMonthDay0 defines model for SilenceRepeat.MonthDay.0.
+type SilenceRepeatMonthDay0 = int
+
+// SilenceRepeatMonthDay1 defines model for SilenceRepeat.MonthDay.1.
+type SilenceRepeatMonthDay1 string
+
+// SilenceRepeat_MonthDay With month, or nth: a day that a month lacks is its last
+type SilenceRepeat_MonthDay struct {
+	union json.RawMessage
+}
+
+// SilenceRepeatNthWeek0 defines model for SilenceRepeat.Nth.Week.0.
+type SilenceRepeatNthWeek0 = int
+
+// SilenceRepeatNthWeek1 defines model for SilenceRepeat.Nth.Week.1.
+type SilenceRepeatNthWeek1 string
+
+// SilenceRepeat_Nth_Week defines model for SilenceRepeat.Nth.Week.
+type SilenceRepeat_Nth_Week struct {
+	union json.RawMessage
+}
+
+// SilenceRepeatNthWeekday defines model for SilenceRepeat.Nth.Weekday.
+type SilenceRepeatNthWeekday string
+
+// SilenceRepeatUnit defines model for SilenceRepeat.Unit.
+type SilenceRepeatUnit string
+
+// SilenceRepeatWeekdays defines model for SilenceRepeat.Weekdays.
+type SilenceRepeatWeekdays string
+
+// SilenceSaved defines model for SilenceSaved.
+type SilenceSaved struct {
+	// Changed False: it was so already, and nothing was written
+	Changed bool `json:"changed"`
+
+	// OnTheirWay Messages about the covered alerts that were decided before and still arrive; 0 unless it is active
+	OnTheirWay int64   `json:"onTheirWay"`
+	Silence    Silence `json:"silence"`
+}
+
+// SilenceSchedule When a silence holds, in one of three forms: minutes from now; until a time, from another or from now; or repeat. What is stored of minutes is the from and until that they stand for
+type SilenceSchedule struct {
+	// From ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
+	From    *EpochMs `json:"from,omitempty"`
+	Minutes *int64   `json:"minutes,omitempty"`
+
+	// Repeat At local times of a zone, on days that come back. The whole day is 00:00 to 24:00
+	Repeat *SilenceRepeat `json:"repeat,omitempty"`
+
+	// Until ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
+	Until *EpochMs `json:"until,omitempty"`
+}
+
+// SilenceScope What a silence covers. An alert must satisfy every part that is there; in a part any entry will do, but every condition must hold. everything excludes the other parts. There is no way to say nothing: a scope without a part is refused
+type SilenceScope struct {
+	// Alerts These alerts: the rule's uid and the instance, both as listAlertInstances has them
+	Alerts *[]struct {
+		Instance string `json:"instance"`
+		Rule     string `json:"rule"`
+	} `json:"alerts,omitempty"`
+
+	// Boards The rules that are linked to a panel of these boards
+	Boards *[]string `json:"boards,omitempty"`
+
+	// Conditions Conditions on labels, those by which alerts are routed (the alert's own, and severity, alertname, pulsus_state). An alert without the label satisfies none, not even isNot
+	Conditions *[]struct {
+		Label string                   `json:"label"`
+		Op    SilenceScopeConditionsOp `json:"op"`
+
+		// Values One of them will do; case counts
+		Values []string `json:"values"`
+	} `json:"conditions,omitempty"`
+
+	// Everything All alerts
+	Everything *SilenceScopeEverything `json:"everything,omitempty"`
+
+	// Folders The rules in these folders and the folders below; root is every rule
+	Folders *[]string `json:"folders,omitempty"`
+
+	// Rules Every alert of these rules, NoData and Error too
+	Rules *[]string `json:"rules,omitempty"`
+}
+
+// SilenceScopeConditionsOp defines model for SilenceScope.Conditions.Op.
+type SilenceScopeConditionsOp string
+
+// SilenceScopeEverything All alerts
+type SilenceScopeEverything bool
+
+// SilenceWindow From start until before end, ms
+type SilenceWindow struct {
+	End   int64 `json:"end"`
+	Start int64 `json:"start"`
 }
 
 // SlackIntegration defines model for SlackIntegration.
@@ -14128,6 +14721,130 @@ func (t SecretInput) MarshalJSON() ([]byte, error) {
 }
 
 func (t *SecretInput) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsSilenceRepeatMonthDay0 returns the union data inside the SilenceRepeat_MonthDay as a SilenceRepeatMonthDay0
+func (t SilenceRepeat_MonthDay) AsSilenceRepeatMonthDay0() (SilenceRepeatMonthDay0, error) {
+	var body SilenceRepeatMonthDay0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSilenceRepeatMonthDay0 overwrites any union data inside the SilenceRepeat_MonthDay as the provided SilenceRepeatMonthDay0
+func (t *SilenceRepeat_MonthDay) FromSilenceRepeatMonthDay0(v SilenceRepeatMonthDay0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSilenceRepeatMonthDay0 performs a merge with any union data inside the SilenceRepeat_MonthDay, using the provided SilenceRepeatMonthDay0
+func (t *SilenceRepeat_MonthDay) MergeSilenceRepeatMonthDay0(v SilenceRepeatMonthDay0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSilenceRepeatMonthDay1 returns the union data inside the SilenceRepeat_MonthDay as a SilenceRepeatMonthDay1
+func (t SilenceRepeat_MonthDay) AsSilenceRepeatMonthDay1() (SilenceRepeatMonthDay1, error) {
+	var body SilenceRepeatMonthDay1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSilenceRepeatMonthDay1 overwrites any union data inside the SilenceRepeat_MonthDay as the provided SilenceRepeatMonthDay1
+func (t *SilenceRepeat_MonthDay) FromSilenceRepeatMonthDay1(v SilenceRepeatMonthDay1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSilenceRepeatMonthDay1 performs a merge with any union data inside the SilenceRepeat_MonthDay, using the provided SilenceRepeatMonthDay1
+func (t *SilenceRepeat_MonthDay) MergeSilenceRepeatMonthDay1(v SilenceRepeatMonthDay1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SilenceRepeat_MonthDay) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SilenceRepeat_MonthDay) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsSilenceRepeatNthWeek0 returns the union data inside the SilenceRepeat_Nth_Week as a SilenceRepeatNthWeek0
+func (t SilenceRepeat_Nth_Week) AsSilenceRepeatNthWeek0() (SilenceRepeatNthWeek0, error) {
+	var body SilenceRepeatNthWeek0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSilenceRepeatNthWeek0 overwrites any union data inside the SilenceRepeat_Nth_Week as the provided SilenceRepeatNthWeek0
+func (t *SilenceRepeat_Nth_Week) FromSilenceRepeatNthWeek0(v SilenceRepeatNthWeek0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSilenceRepeatNthWeek0 performs a merge with any union data inside the SilenceRepeat_Nth_Week, using the provided SilenceRepeatNthWeek0
+func (t *SilenceRepeat_Nth_Week) MergeSilenceRepeatNthWeek0(v SilenceRepeatNthWeek0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSilenceRepeatNthWeek1 returns the union data inside the SilenceRepeat_Nth_Week as a SilenceRepeatNthWeek1
+func (t SilenceRepeat_Nth_Week) AsSilenceRepeatNthWeek1() (SilenceRepeatNthWeek1, error) {
+	var body SilenceRepeatNthWeek1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSilenceRepeatNthWeek1 overwrites any union data inside the SilenceRepeat_Nth_Week as the provided SilenceRepeatNthWeek1
+func (t *SilenceRepeat_Nth_Week) FromSilenceRepeatNthWeek1(v SilenceRepeatNthWeek1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSilenceRepeatNthWeek1 performs a merge with any union data inside the SilenceRepeat_Nth_Week, using the provided SilenceRepeatNthWeek1
+func (t *SilenceRepeat_Nth_Week) MergeSilenceRepeatNthWeek1(v SilenceRepeatNthWeek1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SilenceRepeat_Nth_Week) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SilenceRepeat_Nth_Week) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

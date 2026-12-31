@@ -223,13 +223,18 @@ func (m Matcher) NeedsPlaces() bool { return len(m.folders) > 0 || len(m.boards)
 
 // Match is whether the scope covers a. In doubt it doesn't, and the alert is sent.
 func (m Matcher) Match(a Alert) bool {
+	return m.match(a, func() bool { return m.keys[a.Key] }, true)
+}
+
+// match is Match with the answer for the alerts that the scope names, and with or without its conditions.
+func (m Matcher) match(a Alert, named func() bool, conditions bool) bool {
 	s := m.scope
 	if s.Everything {
 		return true
 	}
 	given := false
 	if len(s.Alerts) > 0 {
-		if given = true; !m.keys[a.Key] {
+		if given = true; !named() {
 			return false
 		}
 	}
@@ -249,7 +254,7 @@ func (m Matcher) Match(a Alert) bool {
 		}
 	}
 	for _, c := range s.Conditions {
-		if given = true; !c.holds(a.Labels) {
+		if given = true; conditions && !c.holds(a.Labels) {
 			return false
 		}
 	}
