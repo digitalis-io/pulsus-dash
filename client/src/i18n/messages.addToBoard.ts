@@ -16,6 +16,7 @@ const addToBoardMessages = {
   none: 'There are no boards yet.',
   first: 'The query has to run first.',
 
+  limit: 'Limit',
   'title.by': '{what} by {by}',
 
   'no.board': 'Choose a board first.',

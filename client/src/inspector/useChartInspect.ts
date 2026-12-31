@@ -16,19 +16,28 @@ export interface ChartInspect extends Pick<ChartFrameProps, 'onInspect' | 'onEmp
   readonly onSelect?: (s: Selection | null, kind: SelectionSource['kind']) => void;
 }
 
-export function useChartInspect(o: Omit<InspectOrigin, 'window'>): ChartInspect {
+export function useChartInspect(
+  o: Omit<InspectOrigin, 'window'>,
+  /** Of a chart of several queries: the one that a series is of, or null for one that can't be inspected. */
+  queryOf?: (key: string) => InspectOrigin['query'],
+): ChartInspect {
   const api = useInspector();
   const { window: win } = useTimeContext();
-  const latest = useRef({ o, win });
+  const latest = useRef({ o, win, queryOf });
   useLayoutEffect(() => {
-    latest.current = { o, win };
+    latest.current = { o, win, queryOf };
   });
   const panelId = o.panelId;
   return useMemo(() => {
     if (api === null) return {};
     return {
       onInspect: (target, source, returnFocus) => {
-        const { o: origin, win: w } = latest.current;
+        const { o: all, win: w, queryOf: of } = latest.current;
+        const selection = selectionOf(target);
+        const [key] = selection.keys;
+        const own = of === undefined || key === undefined ? all.query : of(key);
+        if (own === null && all.query !== null) return;
+        const origin = { ...all, query: own };
         // A state run names its query (T21 §5 `StateInspectorTarget`): the origin's.
         const q = origin.query;
         const filled =
@@ -38,7 +47,7 @@ export function useChartInspect(o: Omit<InspectOrigin, 'window'>): ChartInspect 
         api.inspect({
           origin: { ...origin, window: { fromMs: w.fromMs, toMs: w.toMs } },
           target: filled,
-          selection: selectionOf(target),
+          selection,
           source,
           returnFocus,
         });

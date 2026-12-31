@@ -12,6 +12,11 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 | `pages/explore/prom/PromLists.tsx` | What the four lists know: the text as it reads now, the label in hand, the reads |
 | `MetricsTray`, `LabelsTray`, `ValuesTray`, `FunctionsTray`, `AppliedSteps`, `MetricTiles`, `QueryLine`, `SaveMenu` | The parts, beside it |
 | `pages/explore/prom/fields/` | What stands in the row of a function and what it opens: a value to type over, a choice, labels to tick, the other metric (`SecondMetric`), labels of another metric (`LentLabels`), the limits of a histogram, the forms for `label_replace`, `label_join` and patterns. `Ask` opens them at the row of a function that must be told something first |
+| `pages/explore/prom/PageLines.tsx` | The rows of *earlier* and *limit* among the functions |
+| `state/promParams.ts`, `usePromAsks.ts` | What the page asks for in the address: the queries, an earlier time, a limit. Read with the page, not with the shell |
+| `explore/prom/asks.ts` | Pure: that as one text for Undo, and which query is in hand (`Hand`) |
+| `explore/prom/useLines.ts` | Work on another query, add, copy, hide, take out; their keys |
+| `explore/prom/several.ts`, `useSeveral.ts`, `useDrawing.ts`, `notes.ts` | The lines of several queries as one result, their runs, what is drawn of it all, what is said beside it |
 | `explore/prom/view.ts` | Pure: the functions of a query as rows (below) |
 | `explore/prom/second.ts`, `lent.ts`, `parts.ts` | Pure: what is asked about a second metric, which labels can be brought over, parts of a value |
 | `pages/explore/browse/` | The cards themselves: sizes, tabs of a phone, lists that draw only what is in sight, keys, hints. **They know no language**; the log page can use them |
@@ -58,7 +63,24 @@ added up: their lines are no series. Nor where the query has several metrics, or
 **Labels of another metric** (`prom/joins` without `with`) are read last of all, for a query with one metric; each label once, from the metric that pairs most. A label in `clash` is offered only when the filters on labels of `on`, given to the lender too, take the clash away. They are written into
 its selector then, and the form says so.
 
-**What a step of Undo keeps:** the query, and `rate=off` as it was with it (`beside` in `explore/query/`).
+**What a step of Undo keeps:** all that the page asks for: every query, each with whether it is drawn without its rate, the earlier time and the limit (`Whole` in `explore/query/useTextQuery.ts`; the log page has its text alone). `act` changes it as a step, `amend` without one, `turn` puts another query in the field.
+
+### Several queries
+
+- **One is in hand** (`Hand`). The lists, `usePress`, the field and *Alert me* are about that one alone. Which it is isn't in the address: a link begins with the first. After Undo, Back or a removal it is the query that changed (`handAfter`). The address follows a press a moment later, so `Hand.at` remembers the one of each text that was asked for lately: what is drawn never shows one query under the letter of another.
+- **A letter is the query's own** and stays when another goes; `letters=` is in the address only when they aren't the first ones. A new one gets the next letter, then the first that is free. Only `A` alone shows none (`isAlone`).
+- **What can be done with them** is in `useLines`: work on another, add, make once more, hide, take out, each with its key.
+- **A tick** (`Press.add`) is a press like any other and waits in the same line. It makes the edit *another metric* on the text in hand and puts the result beside it.
+- **Each has its own `useExploreRun`**, six in all, of which those that are blank or hidden ask for nothing. `mergeAnswers` makes one result of their answers; `useWhole` one run, so `ResultCard` draws it as it draws any other. While only one has a text (`isOfSeveral`) nothing of this is used, and it is drawn as before: an empty B changes nothing on the chart.
+- **Hidden ones count**: the lines keep their letters, and `useMerged` remembers what a hidden query showed, so that the others keep their colours.
+- **Keys** of the queries from B on are XORed with a constant of their letter (`keyOf`), twice gives them back. The name of a line begins with its letter (`A · {…}`); the tooltip reads names of that form apart, so it says the labels once (`rowLabels`).
+- **Units:** `scalesOf` says which queries stand on the axis on the right. `panelOf` uses the same, so a board has the same axes.
+
+### An earlier time, and a limit
+
+- `useEarlier` asks each query's `runAt` for the window moved back, once the present has come (`run.current`). Its key has the run's `runScope`, so a refresh reads it once more and a new text or time lets go of the read before. It isn't under `['data']`, whose queries the refresh asks for itself.
+- `withEarlier` puts the lines into the plan of the present; the table, *All labels* and the colours know only the lines now. The Inspector isn't opened for one of an earlier time.
+- `withLimit` is a threshold line of the chart.
 
 **Labels of an aggregation.** `le` is hidden in its field only under a percentile that needs it, and stays then. Anywhere else it is a label like any other: it shows, can be unticked, and is offered.
 
@@ -93,11 +115,13 @@ The server plans a panel as it plans the page. `panelOf` writes down what differ
 | `rate=off` on a bare counter | the selector in brackets: only a bare one is rated |
 | The kind that is drawn, also by Auto | `vis.kind`; before there is an answer the choice, or Auto |
 | The unit worked out from the metric | `vis.unit`. Under a rate that the server adds, a board makes the unit one for each second itself |
+| Several queries | `queries`, those that are shown, with the letters of the page (`refsOf`: from A on when one of them is E or F); four at most. Those on the axis on the right by an override of their query |
+| `line=` | A threshold |
 | `rank` | `rankBy`; `step` for a kind that shows one value a line, where the page runs a top as written |
 | The table and its order | a legend table on the right, below where it doesn't fit |
 | Short names | `legendFormat`, only where the lines have no label but those they are grouped by |
 
-Not kept: a line shown alone, 3D, the size of the numbers in a heatmap's cells (a board has no unit for them). The link to the board has the time of the page, so the panel shows the same span.
+Not kept: the lines of an earlier time (*Save* says so), a line shown alone, 3D, the size of the numbers in a heatmap's cells (a board has no unit for them). The link to the board has the time of the page, so the panel shows the same span.
 
 **When it runs.** A text whose selectors all have a metric runs by itself. One without a metric is in the text and the address, but the tiles of the metrics that fit show
 instead; *Run* runs it. A selector of everything (`{}`) is never sent.
@@ -116,6 +140,7 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 
 | Read | When | Kept |
 |---|---|---|
+| The queries | each that is shown one read; with an earlier time one more each, after it | as on boards |
 | `prom/start`, metrics and labels, each its own | on opening | 5 min |
 | `prom/lists`, names and labels | filters without a metric; names with one too | 5 min |
 | `prom/label-heads` | before a metric, for the rows in sight that have rested 120 ms, twelve labels a read, one read after the other | for the visit |
@@ -126,7 +151,7 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 
 - **At most four at once** for the page (`ReadGate`): the query, then facets and pairs, then lists and values, then label names, then heads, then labels of other metrics, then small charts.
 - **A press reads at once.** Typing, in the query or a search, reads 300 ms after the last key, and only if the filters or the words are new.
-- **An auto-refresh reads the query only**: a key has the range as written, not its times. A hidden tab reads nothing.
+- **An auto-refresh reads the queries only**: a key has the range as written, not its times. A hidden tab reads nothing.
 - A read that is refused because the tenant is busy is sent again by itself, up to three times (`whenFree`), `prom/start` too.
 - **Two sides are read by two reads, which end at different times.** The stub answers about each metric at a time of its own, so that tests see it.
 - A source with more than 10,000 metrics is asked by the longest word of a search, and the page looks for the others in the answer.

@@ -39,6 +39,11 @@ export interface PressNotice {
 export interface Press {
   /** All of the edits, or none. After those that wait. `seen`: the text that they are about; the one now when absent. */
   readonly press: (edits: readonly PromEdit[] | Make, seen?: string) => void;
+  /**
+   * Another query beside those there are: the one in hand with this metric in place of its own, so with the filters, groups
+   * and functions that it can have.
+   */
+  readonly add: (metric: string) => void;
   /** On or off, against what is seen or, when the same was pressed and waits, against that. */
   readonly toggle: (t: Toggle, seen: string) => void;
   /** The steps of a text that were set for the person in this visit. */
@@ -76,6 +81,8 @@ interface Job {
   /** Where it puts another metric, when it does nothing else. */
   readonly place: string | null;
   readonly kept: boolean;
+  /** It makes a query of its own, with this metric. */
+  readonly beside?: string;
 }
 
 /** Presses made one after the other, on the text that the one before left. */
@@ -153,7 +160,21 @@ export function useMetricsNow(scope: PromScope): Metrics {
   );
 }
 
-export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Press {
+/** The page's query in hand, and how to put another one beside it. */
+export interface PressedQuery extends TextQuery {
+  readonly add: (text: string) => boolean;
+}
+
+/** What another query begins with: the one in hand when it is about a single metric, else nothing. */
+function baseOf(text: string): string {
+  const r = reading(text);
+  const [only, second] = r.selectors;
+  return r.error === null && only !== undefined && only.metric !== null && second === undefined
+    ? text
+    : '';
+}
+
+export function usePress(scope: PromScope, query: PressedQuery, rate: boolean): Press {
   const [autos] = useState(() => new Map<string, readonly AutoStep[]>());
   const [notice, setNotice] = useState<PressNotice | null>(null);
   const [waits, setWaits] = useState(false);
@@ -190,6 +211,21 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
     [scope, stop],
   );
 
+  /** Puts `text` beside the queries, in hand; `changes`: how it came of the one before, or null when it didn't. */
+  const putBeside = useCallback(
+    (mine: Line, q: PressedQuery, text: string, changes: readonly Change[] | null) => {
+      mine.on = text;
+      trail.current = changes === null ? [] : [...trail.current, ...changes];
+      isWriting.current = true;
+      try {
+        if (q.add(text)) mine.steps++;
+      } finally {
+        isWriting.current = false;
+      }
+    },
+    [],
+  );
+
   /**
    * Makes the press on the text as it is, or gives what must be read before. `asked`: what was read for it last; null: it is
    * made with what is known.
@@ -197,19 +233,31 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
   const make = useCallback(
     (mine: Line, job: Job, asked: string | null): readonly FactNeed[] | null => {
       const { scope: about, query: q, rate: isRated } = latest.current;
-      const r = reading(mine.on);
-      const edits = job.make(r, carryOf(trail.current, job.seen, mine.on));
+      const isBeside = job.beside !== undefined;
+      let on = isBeside ? baseOf(mine.on) : mine.on;
+      let r = reading(on);
+      const edits = isBeside
+        ? ([{ do: 'metric', name: job.beside }] as const)
+        : job.make(r, carryOf(trail.current, job.seen, on));
       if (edits === null) {
         mine.no = 'gone';
         return null;
       }
-      const needs: FactNeed[] = [];
-      const facts = factsFor(r, about.facts, metricsNow(about), needs);
-      const done = editProm(mine.on, edits, facts, {
-        auto: autos.get(mine.on) ?? [],
-        // Another metric begins anew.
-        rate: isRated || edits.some((e) => e.do === 'metric'),
-      });
+      let needs: FactNeed[] = [];
+      const edit = () =>
+        editProm(on, edits, factsFor(r, about.facts, metricsNow(about), needs), {
+          auto: autos.get(on) ?? [],
+          // Another metric begins anew.
+          rate: isRated || edits.some((e) => e.do === 'metric'),
+        });
+      let done = edit();
+      if (isBeside && !done.ok && done.reason !== 'same' && needs.length === 0) {
+        // What stands there can't be about that metric: it begins on its own.
+        on = '';
+        r = reading(on);
+        needs = [];
+        done = edit();
+      }
       // An answer that leaves the same open will leave it so again.
       const isNew = asked !== null && JSON.stringify(needs) !== asked;
       if (needs.length > 0 && isNew && matters(edits, r, needs)) return needs;
@@ -219,13 +267,21 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
         return null;
       }
       if (!done.ok) {
-        mine.no = done.reason;
-        if (done.reason === 'same' && mine.on !== q.now()) q.run(mine.on); // typed, and never run
+        // The same once more, to be changed from there.
+        if (isBeside && done.reason === 'same') putBeside(mine, q, on, []);
+        else mine.no = done.reason;
+        if (!isBeside && done.reason === 'same' && mine.on !== q.now()) q.run(mine.on); // typed, and never run
         return null;
       }
       const before = mine.on;
       const { splices, text } = done;
       remember(autos, text, done.auto);
+      if (isBeside) {
+        const isFrom = on === before;
+        putBeside(mine, q, text, isFrom ? [{ before, after: text, splices }] : null);
+        mine.said = [...mine.said, ...done.said];
+        return null;
+      }
       mine.on = text;
       mine.said = [...mine.said, ...done.said];
       trail.current = [...trail.current, { before, after: text, splices }].slice(-MOST_CHANGES);
@@ -237,7 +293,7 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
       }
       return null;
     },
-    [autos],
+    [autos, putBeside],
   );
   const work = useCallback(
     async (mine: Line): Promise<void> => {
@@ -297,6 +353,19 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
     },
     [add],
   );
+  const beside = useCallback<Press['add']>(
+    (metric) => {
+      add({
+        make: () => null,
+        beside: metric,
+        seen: latest.current.query.draft.get(),
+        toggle: null,
+        place: null,
+        kept: false,
+      });
+    },
+    [add],
+  );
   const toggle = useCallback<Press['toggle']>(
     (t, seen) => {
       const waiting = (line.current?.waiting ?? []).flatMap((j) => j.toggle ?? []);
@@ -318,7 +387,7 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
   );
   const autoOf = useCallback((text: string) => autos.get(text) ?? NO_AUTO, [autos]);
   return useMemo(
-    () => ({ press, toggle, autoOf, notice, stop, waits }),
-    [press, toggle, autoOf, notice, stop, waits],
+    () => ({ press, add: beside, toggle, autoOf, notice, stop, waits }),
+    [press, beside, toggle, autoOf, notice, stop, waits],
   );
 }

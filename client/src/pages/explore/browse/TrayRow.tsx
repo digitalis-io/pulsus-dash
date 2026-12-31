@@ -85,7 +85,7 @@ export function SmallButton({
   ...rest
 }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'type'> & {
   readonly tab?: Tab;
-  readonly icon?: 'x' | 'chevron-up' | 'chevron-down' | 'pencil';
+  readonly icon?: 'x' | 'plus' | 'copy' | 'eye' | 'chevron-up' | 'chevron-down' | 'pencil';
   readonly on?: boolean;
 }): JSX.Element {
   return (

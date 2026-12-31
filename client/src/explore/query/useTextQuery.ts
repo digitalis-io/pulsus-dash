@@ -35,25 +35,51 @@ export interface TextQuery {
   readonly undo: (by?: number) => boolean;
   readonly redo: () => boolean;
   readonly canUndo: boolean;
+  /**
+   * Changes what the page asks for beside the text in the field, as a step of its own, with what is typed in it; false when
+   * nothing changed.
+   */
+  readonly act: (change: (whole: string) => string) => boolean;
+  /** `to` chooses which text the field has; what was typed in it runs first. No step. */
+  readonly turn: (to: (whole: string) => void) => void;
+  /** Changes it without a step. */
+  readonly amend: (change: (whole: string) => string) => void;
 }
 
-/** Puts a query in the address. `beside`: what it had there, when Undo and Redo go back to it. */
-export type SetQuery = (
-  p: { readonly q: string; readonly beside?: string },
-  o: { readonly replace: boolean },
-) => void;
+/** Puts what is asked for in the address. */
+export type SetQuery = (p: { readonly q: string }, o: { readonly replace: boolean }) => void;
+
+/**
+ * A page that asks for more than the text in its field, all of it in one string: that is what Undo and Back go through. The
+ * string holds the text, and which of several it is, is for the page to say.
+ */
+export interface Whole {
+  readonly textOf: (whole: string) => string;
+  /** `whole` with another text in the field. */
+  readonly withText: (whole: string, text: string) => string;
+  /** One is about to take the place of another, before `textOf` is asked about it. */
+  readonly moved: (was: string, to: string) => void;
+}
+const TEXT_ALONE: Whole = {
+  textOf: (whole) => whole,
+  withText: (_, text) => text,
+  moved: () => undefined,
+};
+const readQ = (search: URLSearchParams): string => search.get('q') ?? '';
 
 export function useTextQuery(
+  /** What the address asks for: the text, or all of it (`whole`). */
   q: string,
   set: SetQuery,
   editor: RefObject<QueryEditorHandle | null>,
   /** Whose queries Undo goes through. */
   tenant: string,
-  /** What the address has beside the query that belongs to it. */
-  beside?: string,
+  /** Of a page that asks for more, and how it reads that from an address. Both stay the same. */
+  whole: Whole = TEXT_ALONE,
+  read: (search: URLSearchParams) => string = readQ,
 ): TextQuery {
   const { key } = useLocation();
-  const [draft] = useState(() => new Draft(q));
+  const [draft] = useState(() => new Draft(whole.textOf(q)));
   // Another tenant begins a list of its own, with the query it comes with.
   const [own, setOwn] = useState(() => ({ tenant, steps: new Steps(q) }));
   if (own.tenant !== tenant) setOwn({ tenant, steps: new Steps(q) });
@@ -65,9 +91,12 @@ export function useTextQuery(
   useLayoutEffect(() => {
     const before = seen.current;
     seen.current = { steps, q };
-    if (steps.arrived(q) || (before.steps !== steps && before.q !== q)) draft.set(q);
-    if (beside !== undefined && steps.now === q) steps.note(beside);
-  }, [draft, steps, q, key, beside]);
+    const was = steps.now;
+    if (steps.arrived(q) || (before.steps !== steps && before.q !== q)) {
+      whole.moved(was, q);
+      draft.set(whole.textOf(q));
+    }
+  }, [draft, steps, q, key, whole]);
 
   // Back and Forward, as the router says it: the page may draw the entry later, or never when it is the one drawn already, and
   // the text and Undo must be where the address is by the next press.
@@ -89,66 +118,110 @@ export function useTextQuery(
       if (isUnderWay || !hasArrived) return;
       at = location.key;
       if (historyAction !== NavigationType.Pop || location.pathname !== page.current) return;
-      const text = new URLSearchParams(location.search).get('q') ?? '';
-      if (!seen.current.steps.went(text)) return;
+      const to = read(new URLSearchParams(location.search));
+      const { steps: mine } = seen.current;
+      const was = mine.now;
+      if (!mine.went(to)) return;
+      whole.moved(was, to);
+      const text = whole.textOf(to);
       editor.current?.reset(text);
       draft.set(text);
     });
-  }, [router, editor, draft]);
+  }, [router, editor, draft, whole, read]);
 
+  /** Asks for `to` when the field has `text`; false when that is so already. */
   const send = useCallback(
-    (text: string): boolean => {
-      draft.set(text);
-      if (!steps.run(text)) return false;
-      set({ q: text }, { replace: false });
+    (to: string, text: string, from = steps.now): boolean => {
+      whole.moved(from, to);
+      const next = whole.textOf(to);
+      if (next !== text) editor.current?.reset(next);
+      draft.set(next);
+      if (!steps.run(to)) return false;
+      set({ q: to }, { replace: false });
       return true;
     },
-    [draft, steps, set],
+    [draft, steps, set, editor, whole],
   );
   const run = useCallback(
     (text: string) => {
       const typed = draft.get() !== text;
       // The address doesn't change, so the field wouldn't follow it.
-      if (!send(text) && typed) editor.current?.reset(text);
+      if (!send(whole.withText(steps.now, text), text) && typed) editor.current?.reset(text);
     },
-    [draft, editor, send],
+    [draft, editor, send, steps, whole],
   );
   const change = useCallback(
     (text: string, c: TextChange) => {
       editor.current?.change(c);
-      return send(text);
+      return send(whole.withText(steps.now, text), text);
     },
-    [editor, send],
+    [editor, send, steps, whole],
+  );
+
+  const act = useCallback(
+    (make: (whole: string) => string) => {
+      const text = draft.get();
+      // Two changes: which text the field has goes by the second one.
+      const typed = whole.withText(steps.now, text);
+      whole.moved(steps.now, typed);
+      return send(make(typed), text, typed);
+    },
+    [draft, send, steps, whole],
+  );
+  const turn = useCallback(
+    (to: (whole: string) => void) => {
+      const typed = draft.get();
+      if (typed !== whole.textOf(steps.now)) send(whole.withText(steps.now, typed), typed);
+      to(steps.now);
+      const text = whole.textOf(steps.now);
+      editor.current?.reset(text);
+      draft.set(text);
+    },
+    [draft, send, steps, editor, whole],
+  );
+  const amend = useCallback(
+    (make: (whole: string) => string) => {
+      const to = make(steps.now);
+      steps.amend(to);
+      set({ q: to }, { replace: true });
+    },
+    [set, steps],
   );
 
   const go = useCallback(
-    (text: string | null): boolean => {
-      if (text === null) return false;
+    (was: string, to: string | null): boolean => {
+      if (to === null) return false;
+      whole.moved(was, to);
+      const text = whole.textOf(to);
       editor.current?.reset(text);
       draft.set(text);
-      const { beside: had } = steps;
-      set({ q: text, ...(had === undefined ? {} : { beside: had }) }, { replace: false });
+      set({ q: to }, { replace: false });
       return true;
     },
-    [draft, set, editor, steps],
+    [draft, set, editor, whole],
   );
   const undo = useCallback(
     (by = 1) => {
+      const was = steps.now;
+      const ran = whole.textOf(was);
       // Typed and never run: that goes first.
-      if (draft.get() !== steps.now && editor.current !== null) {
-        editor.current.reset(steps.now);
-        draft.set(steps.now);
+      if (draft.get() !== ran && editor.current !== null) {
+        editor.current.reset(ran);
+        draft.set(ran);
         return true;
       }
-      return go(steps.undo(by));
+      return go(was, steps.undo(by));
     },
-    [draft, steps, editor, go],
+    [draft, steps, editor, go, whole],
   );
-  const redo = useCallback(() => go(steps.redo()), [steps, go]);
-  const now = useCallback(() => steps.now, [steps]);
+  const redo = useCallback(() => {
+    const was = steps.now;
+    return go(was, steps.redo());
+  }, [steps, go]);
+  const now = useCallback(() => whole.textOf(steps.now), [steps, whole]);
 
   return useMemo(
-    () => ({ draft, now, change, run, undo, redo, canUndo }),
-    [draft, now, change, run, undo, redo, canUndo],
+    () => ({ draft, now, change, run, undo, redo, canUndo, act, turn, amend }),
+    [draft, now, change, run, undo, redo, canUndo, act, turn, amend],
   );
 }

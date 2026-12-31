@@ -17,6 +17,7 @@ import {
   needOf,
   reading as readOnce,
 } from '../../../explore/prom/asked';
+import { isAlone } from '../../../explore/prom/asks';
 import { carried } from '../../../explore/prom/carry';
 import { pairingNeed } from '../../../explore/prom/facts';
 import { lentLabels, type Lent } from '../../../explore/prom/lent';
@@ -42,6 +43,7 @@ import { isCompared, takenOut, viewOf, type Row } from '../../../explore/prom/vi
 import { useDraftText } from '../../../explore/query/draft';
 import type { TextQuery } from '../../../explore/query/useTextQuery';
 import { count, tq } from '../../../i18n/messages.promPage';
+import { MOST_QUERIES, type PromQuery } from '../../../state/promParams';
 import { Trays } from '../browse/Trays';
 import type { TraysControl } from '../browse/traysContext';
 import { AppliedSteps } from './AppliedSteps';
@@ -49,6 +51,7 @@ import { dryRun, type Browsing } from './browsing';
 import { FunctionsTray } from './FunctionsTray';
 import { LabelsTray } from './LabelsTray';
 import { MetricsTray, useMetricsList } from './MetricsTray';
+import { PageLines, type Beside } from './PageLines';
 import { MOST_VALUES, ValuesTray } from './ValuesTray';
 
 const SIZES_KEY = 'pulsus-dash.promLists';
@@ -77,6 +80,12 @@ export interface PromListsProps {
   readonly control: (c: TraysControl) => void;
   /** The metrics that fit, for the tiles; whenever they change. */
   readonly onFit: (f: PromFit) => void;
+  /** All queries, and which one the lists are about. */
+  readonly queries: readonly PromQuery[];
+  readonly hand: number;
+  readonly onOut: (at: number) => void;
+  /** What is drawn beside them. */
+  readonly beside: Beside;
 }
 
 export interface PromFit {
@@ -123,6 +132,7 @@ function placeOf(id: FnId): string | null {
 export function PromLists(p: PromListsProps): JSX.Element {
   const { scope, query, all, rate, onFit, onAll } = p;
   const { press, toggle, autoOf } = p.press;
+  const { queries, hand: inQuery, onOut, beside } = p;
   const visible = useVisible();
   const start = useQuery({ ...startMetrics(scope), enabled: visible });
   const allLabels = useQuery({ ...startLabels(scope), enabled: visible });
@@ -152,6 +162,13 @@ export function PromLists(p: PromListsProps): JSX.Element {
 
   // The label in hand: the one pressed, else the first that is asked about.
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  // Another query has a label of its own in hand, and sides of its own.
+  const [seenQuery, setSeenQuery] = useState(inQuery);
+  if (seenQuery !== inQuery) {
+    setSeenQuery(inQuery);
+    setPicked(undefined);
+    setSide(null);
+  }
   const first = [...filtersOf(selectors).keys()][0] ?? groupsOf(reading.root)[0] ?? null;
   const hand = picked === undefined ? first : picked;
   const [own, setOwn] = useState({ metric: '', label: '', value: '', function: '' });
@@ -345,6 +362,18 @@ export function PromLists(p: PromListsProps): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `answers` is new each time; `stamp` says when one is
   }, [stamp, hand, isOneSided]);
 
+  const otherQueries = useMemo(() => {
+    const by = new Map<string, string[]>();
+    queries.forEach(({ text, letter }, at) => {
+      if (at === inQuery) return;
+      const names = readOnce(text).selectors.flatMap((s) =>
+        s.metric === null ? [] : [metrics.listed(s.metric)?.name ?? s.metric],
+      );
+      for (const name of new Set(names)) by.set(name, [...(by.get(name) ?? []), letter]);
+    });
+    return by;
+  }, [queries, inQuery, metrics]);
+
   const labelNames = useMemo(() => (labels ?? []).map((l) => l.name), [labels]);
   const base = {
     scope,
@@ -361,6 +390,16 @@ export function PromLists(p: PromListsProps): JSX.Element {
     labels: labelNames,
     labelsOf: (metric: string) => scope.facts.labelsOf(metric),
     all,
+    queries: {
+      letter: isAlone(queries) ? null : (queries[inQuery]?.letter ?? null),
+      others: otherQueries,
+      isFull: queries.length >= MOST_QUERIES,
+      // The words of the search stay: often there is another one to tick.
+      add: p.press.add,
+      out: (letter: string) => {
+        onOut(queries.findIndex((x) => x.letter === letter));
+      },
+    },
   };
   const { dry, may } = useMemo(
     // While somebody types nobody presses: each row in sight would be tried at each key.
@@ -605,12 +644,25 @@ export function PromLists(p: PromListsProps): JSX.Element {
               }}
               isServerRate={isServerRate}
               rows={rows}
+              page={{
+                on: new Set([
+                  ...(beside.cmp === null ? [] : (['earlier'] as const)),
+                  ...(beside.line === null ? [] : (['limit'] as const)),
+                ]),
+                toggle: (id) => {
+                  if (id === 'earlier') beside.set({ cmp: beside.cmp === null ? '1d' : null });
+                  else beside.set({ line: beside.line === null ? Number(limitOf(p.last)) : null });
+                },
+              }}
               steps={
                 <AppliedSteps
                   b={b}
                   rows={rows}
                   onServerRate={isServerRate ? p.onServerRate : null}
                   onEdit={p.onEdit}
+                  own={
+                    beside.cmp === null && beside.line === null ? null : <PageLines b={beside} />
+                  }
                 />
               }
             />
