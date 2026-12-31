@@ -205,6 +205,107 @@ describe('unit:add-to-board saving', () => {
     expect((await titles(api)).filter((t) => t === 'Up')).toHaveLength(1);
   });
 
+  /** Somebody changes the board on its own page. */
+  const byHand = async (api: StubApi, f: (s: BoardSpec) => BoardSpec) => {
+    const head = await api.getBoard('demo', 'b');
+    await api.saveBoard('demo', 'b', head.etag, f(head.spec));
+  };
+  const fail = (api: StubApi, what: 'saveBoard' | 'createBoard' = 'saveBoard') =>
+    vi.spyOn(api, what).mockRejectedValueOnce(lost());
+
+  it('each panel has an id that nobody else can get, on a new board too', async () => {
+    const api = boards();
+    const a = adder(api);
+    const ids: string[] = [];
+    for (const r of [await a.add('b', P), await a.add('b', P), await a.create('New', 'root', P)])
+      if (r.ok) ids.push(r.panel);
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect(id).toMatch(/^q-[0-9a-f]{32}$/);
+  });
+
+  it('a second try keeps the id, and is forgotten once it succeeds', async () => {
+    const api = boards();
+    const sent = sentMemory();
+    const save = fail(api);
+    expect(await adder(api, sent).add('b', P)).toMatchObject({ reason: 'failed' });
+    const second = await adder(api, sent).add('b', P);
+    if (!second.ok) throw new Error(second.reason);
+    expect(save.mock.calls.map((c) => c[3].panels.at(-1)?.id)).toEqual([
+      second.panel,
+      second.panel,
+    ]);
+    const third = await adder(api, sent).add('b', P);
+    expect(third).toMatchObject({ ok: true });
+    expect(third).not.toMatchObject({ panel: second.panel });
+    expect(await titles(api)).toEqual(['One', 'Three', 'Up', 'Up']);
+    expect((await adder(api, sent).add('b', { ...P, title: 'Second' })).ok).toBe(true);
+    expect(await titles(api)).toEqual(['One', 'Three', 'Up', 'Up', 'Second']);
+  });
+
+  it('a new board after one that failed and one that was made is another one', async () => {
+    const api = boards();
+    const a = adder(api);
+    fail(api, 'createBoard');
+    expect(await a.create('New', 'root', P)).toMatchObject({ reason: 'maybe' });
+    expect((await a.create('New', 'root', P)).ok).toBe(true);
+    expect((await a.create('New', 'root', { ...P, title: 'Second' })).ok).toBe(true);
+    expect(await count(api, 'New')).toBe(2);
+  });
+
+  it('the same panel of somebody else is theirs', async () => {
+    const api = boards();
+    const a = adder(api);
+    fail(api);
+    await a.add('b', P);
+    await byHand(api, (s) => {
+      const r = withPanel(s, { ...P, title: 'Theirs' });
+      if (!r.ok) throw new Error(r.reason);
+      // As the board's own page numbers them.
+      const panels = r.spec.panels.map((x) => (x.id === r.panel ? { ...x, id: 'p-8' } : x));
+      return { ...r.spec, panels };
+    });
+    expect((await a.add('b', { ...P, title: 'Mine' })).ok).toBe(true);
+    expect(await titles(api)).toEqual(['One', 'Three', 'Theirs', 'Mine']);
+  });
+
+  it('a title given by hand since stays, and so does what else was changed', async () => {
+    const api = boards();
+    const sent = sentMemory();
+    await inTheDark(api, sent);
+    await byHand(api, (s) => ({
+      ...s,
+      panels: s.panels.map((x) => (x.title === 'Up' ? { ...x, title: 'By hand' } : x)),
+    }));
+    expect((await adder(api, sent).add('b', P)).ok).toBe(true);
+    expect(await titles(api)).toEqual(['One', 'Three', 'By hand']);
+  });
+
+  it('a new title for a panel that had arrived changes nothing else of it', async () => {
+    const api = boards();
+    const sent = sentMemory();
+    await inTheDark(api, sent);
+    await byHand(api, (s) => ({
+      ...s,
+      panels: s.panels.map((x) => (x.title === 'Up' ? { ...x, vis: { kind: 'bars' } } : x)),
+    }));
+    expect((await adder(api, sent).add('b', { ...P, title: 'Right' })).ok).toBe(true);
+    const mine = (await specOf(api)).panels.slice(2);
+    expect(mine).toMatchObject([{ title: 'Right', vis: { kind: 'bars' } }]);
+  });
+
+  it('a board of that name and query that somebody else made is theirs', async () => {
+    const api = boards();
+    const a = adder(api);
+    fail(api, 'createBoard');
+    await a.create('New', 'root', P);
+    const theirs = await adder(api).create('New', 'personal', P);
+    if (!theirs.ok) throw new Error(theirs.reason);
+    const mine = await a.create('New', 'root', P);
+    if (!mine.ok) throw new Error(mine.reason);
+    expect(mine.board.uid).not.toBe(theirs.board.uid);
+    expect(await count(api, 'New')).toBe(2);
+  });
+
   it.each([
     ['notFound', 'gone'],
     ['forbidden', 'denied'],

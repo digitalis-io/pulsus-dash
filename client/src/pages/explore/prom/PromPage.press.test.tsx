@@ -219,6 +219,76 @@ describe('unit:prom-page-press a row under the pointer', () => {
   });
 });
 
+describe('unit:prom-page-press a kept row whose labels can’t be read', () => {
+  const REFUSED = 'The labels couldn’t be read, so nothing was changed.';
+  /** The page at `http_requests_total` or `q`, with `route` in hand or not, whose next reads fail at `fail`. */
+  async function failing(hand: boolean, q = 'http_requests_total') {
+    let fail = (): void => undefined;
+    const failed = new Promise<void>((r) => {
+      fail = r;
+    });
+    let isHeld = false;
+    const { api } = listApi({
+      facets: async (...a) => {
+        if (!isHeld) return stubPromBrowse.facets(...a);
+        await failed;
+        throw new Error('no answer');
+      },
+    });
+    const p = await openProm(q, { api });
+    if (hand) await press('label', /^route,/);
+    return {
+      ...p,
+      hold: () => {
+        isHeld = true;
+      },
+      fail,
+    };
+  }
+
+  it.each([
+    ['label', false, 'Group by route'],
+    ['value', true, /^route \/pay/],
+    ['value', true, /^Not \/pay/],
+  ] as const)('a %s is refused in words', async (list, hand, name) => {
+    const p = await failing(hand);
+    await row(list, name);
+    p.hold();
+    await press('metric', /^http_requests_in_flight, /);
+    await waitFor(() => {
+      expect(p.text()).toContain('in_flight');
+    });
+    const before = p.text();
+    await press(list, name);
+    p.fail();
+    await waitFor(
+      () => {
+        expect(said()).toContain(REFUSED);
+      },
+      { timeout: 5000 },
+    );
+    expect(p.text()).toBe(before);
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  it('nor is a label written that was pressed while the metric still waited', async () => {
+    const p = await failing(false, 'http_requests_total{service="checkout"}');
+    await row('label', 'Group by code');
+    p.hold();
+    await press('metric', /^http_requests_in_flight, /);
+    await screen.findByText(WAITS);
+    await press('label', 'Group by code');
+    p.fail();
+    await waitFor(
+      () => {
+        expect(said()).toContain(REFUSED);
+      },
+      { timeout: 5000 },
+    );
+    expect(p.text()).not.toContain('code');
+  });
+});
+
 describe('unit:prom-page-press several presses', () => {
   it('wait for each other, and each is made in its turn', async () => {
     const p = await held();
