@@ -630,8 +630,13 @@ func (e *Evaluator) runJob(t *term, j *job) *result {
 	}
 	// Every mark carries the epoch the tick read (#682): a restore committed since moves the
 	// rule's epoch, and the commit then writes nothing of this tick.
+	// One that was due before a resume, but read the rule after it, settles the pause just after the resume.
 	for i := range res.b.Marks {
-		res.b.Marks[i].Epoch = st.Epoch
+		m := &res.b.Marks[i]
+		m.Epoch, m.SettleAt = st.Epoch, m.At
+		if st.Back.After(m.At) {
+			m.SettleAt = st.Back
+		}
 	}
 	return res
 }
