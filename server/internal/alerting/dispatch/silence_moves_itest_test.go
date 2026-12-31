@@ -215,21 +215,70 @@ func TestSilencedMove(t *testing.T) {
 	}
 }
 
-// TestSilencedMoveNeverTold: an alert that began in the silence and moves to a group that has no deadline in it is told at its end.
+// TestSilencedMoveNeverTold: an alert that began in the silence and moves to a group that has no deadline in it is told at its end, also when
+// it changed its state in its first group before that, with no deadline in between.
 func TestSilencedMoveNeverTold(t *testing.T) {
+	state := silTree(longTiming, byState, "")
+	stay, move := silTree(longTiming, podTo("shop-2"), ""), silTree(longTiming, podTo("shop-2", "shop-3"), "")
+	for _, k := range []struct {
+		name, tree string
+		run        func(t *testing.T, x *silEnv)
+		want       string
+	}{
+		{"by its state", state, func(t *testing.T, x *silEnv) {
+			x.podIs(t, 3, "n3", "nodata", moveFirst+60)
+			x.pass(t, moveFirst+60)
+		}, "second new_alerts[shop-2:nodata shop-3:nodata|]"},
+		{"by its state, after another change", state, func(t *testing.T, x *silEnv) {
+			x.podIs(t, 3, "n3", "error", moveFirst+60)
+			x.pass(t, moveFirst+60, moveFirst+62)
+			x.podIs(t, 3, "n3", "nodata", moveFirst+120)
+			x.pass(t, moveFirst+120)
+		}, "second new_alerts[shop-2:nodata shop-3:nodata|]"},
+		{"by the policy, after a change of its state", stay, func(t *testing.T, x *silEnv) {
+			x.podIs(t, 3, "n3", "error", moveFirst+60)
+			x.pass(t, moveFirst+60, moveFirst+62)
+			x.clock.Set(x.at(moveFirst + 120))
+			x.route(t, x.d, x.w, x.org, move)
+		}, "second new_alerts[shop-2:nodata shop-3:error|]"},
+	} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(k.name+"/"+c.Name, func(t *testing.T) {
+				t.Parallel()
+				x := moved(t, c, moveCase{tree: k.tree})
+				x.silence(t, "s", podScope(3), moveFrom, moveUntil)
+				x.podIs(t, 3, "n3", "firing", moveFrom+50)
+				x.pass(t, moveFrom+50, moveFirst)
+				x.takeOver(t)
+				k.run(t, x)
+				x.wants(t, nil)
+				x.takeOver(t)
+				for s := range 5 {
+					x.pass(t, moveUntil+2+s)
+				}
+				x.wants(t, []string{k.want})
+			})
+		}
+	}
+}
+
+// TestSilencedMoveOneCanTell: an alert goes to two groups, and one of them has nobody to tell: the old group waits for the other only.
+func TestSilencedMoveOneCanTell(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			x := moved(t, c, moveCase{tree: silTree(longTiming, byState, "")})
-			x.silence(t, "s", podScope(3), moveFrom, moveUntil)
-			x.podIs(t, 3, "n3", "firing", moveFrom+50)
-			x.pass(t, moveFrom+50, moveFirst)
-			x.podIs(t, 3, "n3", "nodata", moveFirst+60)
-			x.pass(t, moveFirst+60)
-			x.wants(t, nil)
-			for s := range 5 {
+			x.setDisabled(t, x.org, uuid.MustParse(x.q("SELECT id::text FROM contact_points WHERE org_id = $1 AND uid = 'third'", uuid.UUID(x.org))), true)
+			x.clock.Set(x.at(hour + 10))
+			x.route(t, x.d, x.w, x.org, silTree(longTiming, strings.Replace(byState, "}],", `}],"continue":true,`, 1)+","+strings.Replace(byState, "second", "third", 1), ""))
+			x.pass(t, hour+12)
+			x.silence(t, "s", podScope(1), moveFrom, moveUntil)
+			x.podIs(t, 1, "n1", "nodata", 5*hour)
+			x.pass(t, 5*hour, moveFirst)
+			x.wants(t, []string{"open"})
+			for s := range 12 {
 				x.pass(t, moveUntil+2+s)
 			}
-			x.wants(t, []string{"second new_alerts[shop-2:nodata shop-3:nodata|]"})
+			x.wants(t, []string{"second new_alerts[shop-1:nodata shop-2:nodata|]", "oncall " + over1, "closed"})
 		})
 	}
 }
@@ -351,6 +400,25 @@ func TestLookAfterChange(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestLookAfterTwoChanges: the same when it changes its state twice between two deadlines, and the longer silence covers the first two states.
+func TestLookAfterTwoChanges(t *testing.T) {
+	bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
+		x := newSilEnv(t, c, silOptions{interim: interim, timing: longTiming})
+		x.told(t)
+		x.silence(t, "two", `{"conditions":[{"label":"pulsus_state","op":"is","values":["firing","error"]}]}`, 10, 40*hour)
+		x.silence(t, "all", `{"everything":true}`, 10, moveFirst+100)
+		x.pass(t, moveFirst)
+		x.podIs(t, 1, "n1", "error", moveFirst+60)
+		x.pass(t, moveFirst+60, moveFirst+62)
+		x.takeOver(t)
+		x.podIs(t, 1, "n1", "nodata", moveFirst+70)
+		x.pass(t, moveFirst+70, moveFirst+72)
+		x.heard(t, "in the silence", "trigger", first1)
+		x.pass(t, moveFirst+102, moveFirst+103)
+		x.heard(t, "after it", "trigger,trigger", first1, "new_alerts[shop-1:nodata|shop-1:firing]")
+	})
 }
 
 // TestLookRecovers: looks at many groups fail for a while; once they work again all are told in as many passes as if they never had failed.

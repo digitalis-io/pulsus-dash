@@ -34,14 +34,20 @@ import (
 //
 // DASH_SILENCE_RUNS sets the runs per version of PostgreSQL (150), DASH_SILENCE_FIRST the first seed (0, a multiple of 5); a failure
 // names its seed, and the environment of five seeds that it belongs to.
-func TestSilenceNeverLoses(t *testing.T) { neverLoses(t, modelKinds, 150) }
+func TestSilenceNeverLoses(t *testing.T) { neverLoses(t, modelKinds, 0, 150) }
+
+// TestSilenceNeverLosesFound: a run that once found a fault: two changes of the state between two deadlines.
+func TestSilenceNeverLosesFound(t *testing.T) {
+	t.Setenv("DASH_SILENCE_RUNS", "")
+	t.Setenv("DASH_SILENCE_FIRST", "")
+	neverLoses(t, modelKinds, 91310, 5)
+}
 
 // TestSilenceNeverLosesMoves: the same where alerts move between groups, by their state and by the policy, that are decided once a minute:
 // so the end of a mute comes between the deadlines of both.
-func TestSilenceNeverLosesMoves(t *testing.T) { neverLoses(t, moveKinds, 60) }
+func TestSilenceNeverLosesMoves(t *testing.T) { neverLoses(t, moveKinds, 0, 60) }
 
-func neverLoses(t *testing.T, kinds []modelKind, runs int) {
-	from := 0
+func neverLoses(t *testing.T, kinds []modelKind, from, runs int) {
 	for name, v := range map[string]*int{"DASH_SILENCE_RUNS": &runs, "DASH_SILENCE_FIRST": &from} {
 		if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
 			*v = n
