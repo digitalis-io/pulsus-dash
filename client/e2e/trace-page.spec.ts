@@ -94,7 +94,7 @@ test.describe('e2e:trace-page', () => {
     const fraud = b.y + b.height * 0.72;
     await page.mouse.click(b.at(1.4 / 2.84), fraud);
     await expect(moment(page)).toContainText('At 1.4');
-    await expect(moment(page).getByRole('button', { name: /wait for connection/ })).toBeVisible();
+    await expect(moment(page)).toContainText('wait for connection');
     await page.mouse.dblclick(b.at(1.4 / 2.84), fraud);
     await expect.poll(() => view(page)[0]).toBeGreaterThan(1_040_000);
     const [from, to] = view(page);

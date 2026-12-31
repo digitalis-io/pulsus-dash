@@ -25,6 +25,7 @@ import { moment, took } from '../../../traces/draw/took';
 import { idOf } from '../../../traces/read/columns';
 import { FAILED, WAIT_BIT, type Pair, type SpanDetail } from '../../../traces/read/protocol';
 import { seriesPalette } from '../../../styles/tokens';
+import { CalledBy, hasCallers } from './CalledBy';
 import { hue } from './hue';
 import { StepActions } from './StepActions';
 import { oddities } from './StepTip';
@@ -78,6 +79,8 @@ export function StepSheet(p: {
   readonly pressed: boolean;
   /** The lanes may make room for it: no second click comes any more. */
   readonly onSettled: () => void;
+  /** Goes to a step that called it. */
+  readonly onGo: (i: number) => void;
   readonly onClose: () => void;
 }): JSX.Element {
   const { scene, i, detail, usual, onSettled, onClose } = p;
@@ -183,6 +186,11 @@ export function StepSheet(p: {
               {to('step.error')}
               {known !== null && known.message !== '' && `: ${known.message}`}
             </section>
+          )}
+          {hasCallers(scene, i) && (
+            <Section icon="git-branch" title="step.callers">
+              <CalledBy scene={scene} i={i} onGo={p.onGo} />
+            </Section>
           )}
           <Section icon="list" title="step.facts">
             <dl className={cx(inspector['facts'])}>

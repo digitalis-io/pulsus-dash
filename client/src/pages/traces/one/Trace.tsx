@@ -282,9 +282,6 @@ export function Trace(p: {
         selected={at.selected}
         details={read.details}
         logs={logs}
-        onSelect={(i) => {
-          setAt((a) => ({ ...a, selected: i }));
-        }}
         onOpen={() => {
           openStep(shown);
         }}
@@ -299,6 +296,10 @@ export function Trace(p: {
           logs={openLogs}
           pressed={pressed}
           onSettled={settle}
+          onGo={(i) => {
+            go(i);
+            openStep(i);
+          }}
           onClose={closeStep}
         />
       )}

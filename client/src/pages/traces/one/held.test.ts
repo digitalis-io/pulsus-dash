@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MadeStep, MadeTrace } from '../../../api/stub/traces/build';
 import { readSteps, step, type ReadTrace } from '../../../test/traceKit';
-import { chainOf, holderAt, stretchAt, waitsOf } from '../../../traces/draw/find';
+import { stretchAt } from '../../../traces/draw/find';
 import { sceneOf } from '../../../traces/draw/scene';
 import { waitedFor } from '../../../traces/read/path';
 import { oddities } from './StepTip';
@@ -264,27 +264,6 @@ describe('what is said of one step', () => {
     expect(of([job, step(job, 'on', 50, 200, { kind: 1 })])('on')).toEqual([
       'Went on after the first step had ended',
     ]);
-  });
-});
-
-describe('at a moment', () => {
-  const chainAt = (name: string, ms: number) => {
-    const c = cases.find(([id]) => id === name)?.[1];
-    if (c === undefined) throw new Error(name);
-    const { r } = read(c);
-    const scene = sceneOf(r.cols, r.facts, 'dark');
-    const chain = chainOf(scene, holderAt(scene, ns(ms)));
-    return waitsOf(scene, chain, ns(ms))
-      .slice(0, -1)
-      .map((x) => x / 1e6);
-  };
-
-  it.each([
-    ['attempts', 500, [480]],
-    ['clock-ahead', 100, [90, 55, 50]],
-    ['clock-behind', 60, [40, 40]],
-  ])('%s, %i ms: each has waited since it began, less what it held itself', (name, ms, waits) => {
-    expect(chainAt(name, ms)).toEqual(waits);
   });
 });
 

@@ -32,7 +32,7 @@ for a step below. A red end is a failure, hatching a step whose caller wasn't re
 
 **Usually** stands only beside the time of a whole step, never beside a part of it: a box that says *180 ms* alone is one of several stretches of its step.
 
-**The row at the bottom** is one moment: who waited for whom, down to the one that held it, what else was at work, and the last thing that step said.
+**The line at the bottom** is one moment: who held the request then, what else was at work, and the last thing that step said.
 
 ## Moving
 
@@ -57,7 +57,7 @@ starts with your choice, if it can be split by it.
 
 ## A step
 
-The details of a step show how long it took, how much of that was its own work or wait, how long it held the request, its attributes, where it ran, its events and its links to other traces.
+The details of a step show who called it, from the first step down (press one to go there), how long it took, how much of that was its own work or wait, how long it held the request, its attributes, where it ran, its events and its links to other traces.
 
 **Logs of this moment** goes to the log lines five seconds around the moment that carry the trace's id, from where the step ran. It is off, and says why, when the logs have no label for that.
 
