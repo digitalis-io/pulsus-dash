@@ -562,6 +562,7 @@ type pnode struct {
 	l      *lease.Lease
 	cand   *leader.Candidate
 	d      *Dispatcher
+	ev     *eval.Evaluator
 	h      *hookDB
 	passes atomic.Int64
 	cancel context.CancelFunc
@@ -592,6 +593,7 @@ func (e *henv) startNode(t *testing.T, o pnodeOpts) *pnode {
 	self := core.Member{Instance: uuid.New(), Name: o.name, Version: "test", Roles: []string{"all"}, StartedAt: time.Now()}
 	n.l = lease.New(lease.FromDB(db), core.JobAlertingLeader, self.Instance, itestParams, lease.Options{Logger: logger})
 	ev := eval.New(eval.Options{DB: db, Source: o.src, Clock: o.evalClock, Logger: logger})
+	n.ev = ev
 	n.d, err = New(Options{DB: db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", JobLifetime: 24 * time.Hour, Timing: o.timing,
 		Logger: logger})
 	if err != nil {
