@@ -2,14 +2,27 @@ package gateway
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 )
 
 // BigReads bounds the reads whose size nobody knows before they are done: one trace, later the trees of profiles (T06-031).
-type BigReads struct{}
+// Each has a place from before the source is asked until its last line is written. A read that turns out to be large needs
+// one of the few large places as well. It asks for that once and never for another small one, so no two wait for each other.
+type BigReads struct {
+	limits  bigReadLimits
+	places  chan struct{}
+	large   chan struct{}
+	tenants sync.Map // binding ID → *tenantPlaces
+	small   readCount
+	big     readCount
+}
 
 // bigReadLimits are the places of a server, and how long somebody waits for one.
 type bigReadLimits struct {
@@ -18,18 +31,150 @@ type bigReadLimits struct {
 	wait, waitLarge time.Duration
 }
 
-func newBigReads(l bigReadLimits, reg prometheus.Registerer) *BigReads { return &BigReads{} }
+type tenantPlaces struct{ all, tokens chan struct{} }
 
-// Place is one read's place.
-type Place struct{}
-
-// Enter waits for a place, before the source is asked. token: an access token asks; all of them together get half of a tenant's.
-func (b *BigReads) Enter(ctx context.Context, binding uuid.UUID, token bool) (*Place, error) {
-	return &Place{}, nil
+// readCount is what the operator sees of one kind of place.
+type readCount struct {
+	taken, waiting atomic.Int64
+	refused        atomic.Int64
 }
 
-// Large takes one of the large places, once the read keeps more than a small one may.
-func (p *Place) Large(ctx context.Context) error { return nil }
+func newBigReads(l bigReadLimits, reg prometheus.Registerer) *BigReads {
+	b := &BigReads{limits: l, places: make(chan struct{}, l.places), large: make(chan struct{}, l.large)}
+	if reg == nil {
+		return b
+	}
+	for kind, c := range map[string]*readCount{"read": &b.small, "large": &b.big} {
+		labels := prometheus.Labels{"kind": kind}
+		value := func(v *atomic.Int64) func() float64 { return func() float64 { return float64(v.Load()) } }
+		reg.MustRegister(
+			prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "dash_big_reads_taken", ConstLabels: labels,
+				Help: "Places taken by large reads (traces), by kind of place."}, value(&c.taken)),
+			prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "dash_big_reads_waiting", ConstLabels: labels,
+				Help: "Large reads (traces) that wait for a place, by kind of place."}, value(&c.waiting)),
+			prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "dash_big_reads_refused_total", ConstLabels: labels,
+				Help: "Large reads (traces) refused because no place was free in time, by kind of place."}, value(&c.refused)))
+	}
+	return b
+}
+
+// Place is one read's place.
+type Place struct {
+	b    *BigReads
+	mu   sync.Mutex
+	held []chan struct{}
+	big  bool
+	over bool
+}
+
+// Enter waits for a place, before the source is asked. token: an access token asks; all of them together get half of a tenant's.
+// A tenant's own places come first, so who waits for those keeps none of the server's.
+func (b *BigReads) Enter(ctx context.Context, binding uuid.UUID, token bool) (*Place, error) {
+	v, ok := b.tenants.Load(binding)
+	if !ok {
+		v, _ = b.tenants.LoadOrStore(binding, &tenantPlaces{all: make(chan struct{}, b.limits.tenant), tokens: make(chan struct{}, max(1, b.limits.tenant/2))})
+	}
+	own := v.(*tenantPlaces)
+	lanes := []chan struct{}{own.all, b.places}
+	if token {
+		lanes = []chan struct{}{own.tokens, own.all, b.places}
+	}
+	p := &Place{b: b}
+	b.small.waiting.Add(1)
+	defer b.small.waiting.Add(-1)
+	wait := time.NewTimer(b.limits.wait)
+	defer wait.Stop()
+	for _, lane := range lanes {
+		if err := take(ctx, lane, wait.C); err != nil {
+			p.free()
+			if err == errNoPlace {
+				b.small.refused.Add(1)
+				err = &pulsusdb.Error{Kind: pulsusdb.KindBusy, Reason: "read_places", RetryAfter: "5", Message: "too many traces are being read at the moment"}
+			}
+			return nil, err
+		}
+		p.held = append(p.held, lane)
+	}
+	b.small.taken.Add(1)
+	return p, nil
+}
+
+type placeError struct{}
+
+func (placeError) Error() string { return "gateway: no place in time" }
+
+var errNoPlace error = placeError{}
+
+// take puts one into lane, or fails when the wait is over or ctx ends. Who came first is served first.
+func take(ctx context.Context, lane chan struct{}, over <-chan time.Time) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	select {
+	case lane <- struct{}{}:
+		return nil
+	default:
+	}
+	select {
+	case lane <- struct{}{}:
+		return nil
+	case <-over:
+		return errNoPlace
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Large takes one of the large places, once the read keeps more than a small one may. Only a few may wait for one: each of
+// them holds what it has read so far, and its call at the source.
+func (p *Place) Large(ctx context.Context) error {
+	b := p.b
+	refuse := func() error {
+		b.big.refused.Add(1)
+		return &pulsusdb.Error{Kind: pulsusdb.KindBusy, Reason: "large_read_places", RetryAfter: "10", Message: "too many large traces are being read at the moment"}
+	}
+	select {
+	case b.large <- struct{}{}:
+	default:
+		if b.big.waiting.Add(1) > int64(b.limits.waiting) {
+			b.big.waiting.Add(-1)
+			return refuse()
+		}
+		wait := time.NewTimer(b.limits.waitLarge)
+		err := take(ctx, b.large, wait.C)
+		wait.Stop()
+		b.big.waiting.Add(-1)
+		if err == errNoPlace {
+			return refuse()
+		} else if err != nil {
+			return err
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.held, p.big = append(p.held, b.large), true
+	b.big.taken.Add(1)
+	return nil
+}
 
 // Release gives back all that p holds. It may be called again.
-func (p *Place) Release() {}
+func (p *Place) Release() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.over {
+		return
+	}
+	p.over = true
+	p.b.small.taken.Add(-1)
+	if p.big {
+		p.b.big.taken.Add(-1)
+	}
+	p.free()
+}
+
+func (p *Place) free() {
+	for _, lane := range p.held {
+		<-lane
+	}
+	p.held = nil
+}

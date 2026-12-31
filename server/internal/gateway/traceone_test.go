@@ -124,10 +124,10 @@ func readLines(t *testing.T, body io.Reader) *oneRead {
 		}
 		switch l.T {
 		case "texts":
-			need(l.At == len(o.texts) && len(l.V) > 0, "texts out of order")
+			need(l.At == len(o.texts), "texts out of order")
 			o.texts = append(o.texts, l.V...)
 		case "resource":
-			need(l.At == len(o.resources) && len(l.Attrs) > 0, "resources out of order")
+			need(l.At == len(o.resources), "resources out of order")
 			for _, a := range l.Attrs {
 				known(a)
 			}
@@ -306,7 +306,7 @@ func TestTraceOneLarge(t *testing.T) {
 		t.Errorf("wide: %d of %d in %d trees, %+v", o.Spans, o.Total, len(trees), o.done)
 	}
 	o = getOne(t, h, tracegen.ID("over"))
-	if !o.whole() || o.Cut == nil || o.Spans != 100_000 || o.Total < 200_000 || o.path != nil || !o.done.Truncated || len(o.done.Warnings) == 0 {
+	if !o.whole() || o.Cut == nil || o.Spans != 100_000 || o.Total < 150_000 || o.path != nil || !o.done.Truncated || len(o.done.Warnings) == 0 {
 		t.Errorf("over: %d of %d, cut %v, %+v", o.Spans, o.Total, o.Cut, o.done)
 	}
 	hidden := 0

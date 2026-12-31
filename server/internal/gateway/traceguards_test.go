@@ -282,7 +282,7 @@ func TestTraceGuardTenant(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		close(free)
-		if rec := traceOf(h, "a"); rec.Code != 404 { // a place is free: the source says nothing now
+		if rec := traceOf(h, "a"); rec.Code != 502 { // a place is free: the source was asked, and answers nothing now
 			t.Errorf("%d calls: afterwards %d", c.calls, rec.Code)
 		}
 	}
