@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.45-rc · 2026-12-31 |
+| **Version** | 1.46-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -95,6 +95,7 @@ and the external API surface. Two components get their own documents: the scene 
 | [ENT-027](../product/11-enterprise.md#ent-027--one-deployment-many-pulsusdb-tenants) | §4.7, T06-006 | `itest:multi-tenant-headers`: fuzzed queries for an org bound to two databases; every outbound request carries the bound `X-Pulsus-Database` / `X-Scope-OrgID`; switching tenant switches the header |
 | [ENT-028](../product/11-enterprise.md#ent-028--single-binary-static-assets-helm) | §4.2, T06-003 | `ci:single-binary`: the release build produces one `pulsus-dash` binary plus static assets; `e2e:helm-default-shell` (T19 co-owns): the default install serves the application shell with no redirect to a login page |
 | [SRF-063](../product/04-surfaces.md#srf-063--admin-rooms) | §4.11, §5.1 (datasource bindings, OIDC), T06-025 | `itest:datasource-binding`: binding a seeded PulsusDB runs the `runtimeinfo` check and stores the binding; a wrong URL is refused with a positioned field error |
+| [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | §5.1, T06-030 | `unit:saved-query-routes`; `itest:saved-queries-api` |
 | [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.5, §4.6, T06-015 | `sim:lease-fencing` (turmoil: partitions, clock skew, paused processes) and `load:kill-replica` (3 replicas, one killed mid-evaluation: no missed interval, no duplicate notification) |
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.2 (audit sink), §8, T06-004 | `itest:audit-append-only`: config edit, ack and AI tool call appear in `audit_events`; UPDATE/DELETE by the application role fail |
 | [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.8, T06-017 | `itest:no-pulsusdb-writes` (as above) during the alerting suite |
@@ -839,6 +840,12 @@ allows the operation, beside its `x-permission` (#530: detach by `alert.rule.wri
 `board.write`).)* *(2026-12-28, #60:)* `x-token` says whether an access token may call it: `any`, `user` (a person's only) or `none`. Every `x-access: session` MUST declare it; `user.manage` is
 always `none`; another permission is `any` unless it says less. `security` MUST say the same, or the generator fails. A closed route is 403 `token.not_allowed`.
 
+#### T06-030 — The routes of saved queries
+**MUST** — The routes of saved queries (SRF-083) MUST declare `query.read`, since everybody may keep their own. The service MUST ask `board.write` wherever a
+shared one is written, or one goes from one area to the other. It MUST look for the query before it asks: somebody else's personal one ([T11](T11-postgres-schema.md) T11-028)
+answers on each route exactly like a uid that never was, whatever the role, the body and the `If-Match`, and only a create on its uid says `uid_taken`,
+without `hint.uid`. A change and a delete MUST have `If-Match`. A body is at most 256 KiB. A refusal for lack of the permission MUST have the form of T06-023, and be logged and counted like one.
+
 #### T06-024 — Credentials never reach the browser
 **MUST** — Datasource credentials, IdP client secrets and notification secrets MUST NOT be sent to
 the browser in any response. Admin APIs treat them as write-only fields.
@@ -881,6 +888,7 @@ token's data scope applies.
 | Path | Protocol | Purpose | Owner of body schema |
 |---|---|---|---|
 | `GET /api/dash/v1/board-tree`; `POST /api/dash/v1/folders`; `GET/PATCH/DELETE /api/dash/v1/folders/{uid}`; `PUT /api/dash/v1/boards/{uid}/folder` (#877) | REST/JSON: checked under the tree lock; a folder has an ETag and `If-Match` is optional, without it the later write wins; a taken title or uid is 409 with the uid of what has it, if the caller may see that; `ifEmpty` on a delete; a move to Personal may need `confirm` (409 with the counts, #879) | The boards' folders and areas; `root` and `personal` name the top levels | T11 §4.3 |
+| `GET/POST /api/dash/v1/saved-queries`; `GET/PATCH/DELETE /api/dash/v1/saved-queries/{uid}` (T06-030) | REST/JSON, `ETag`; `If-Match` required on a change and a delete | Saved queries, personal and shared; the list is whole, at most 500 of each area | T11 §4.3 |
 | `GET/POST/PUT/PATCH/DELETE /api/dash/v1/{boards,lens-templates,perspectives,waypoints,journeys,alert-rules,contact-points,routing,silences,investigations,datasources,…}` | REST/JSON, `ETag`/`If-Match` optimistic concurrency, cursor pagination | Config CRUD | T11 (schemas), T16 (alerting objects), T17 (draft) (investigations) |
 | `GET/PUT /api/dash/v1/prefs` | JSON, `ETag` | User preferences, keymap, dock layout ([T08](T08-dom-component-kit.md)) | T08 (`Prefs` schema) |
 | `GET /api/dash/v1/search?q=&kinds=` | JSON | ⌘K remote providers (entities, boards, alerts, investigations, waypoints) | T08 |
@@ -1136,3 +1144,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.43-rc | 2026-12-30 | §5.1 row: the lists of the PromQL page (T07-036) |
 | 1.44-rc | 2026-12-30 | §5.1 row: facets, joins and small charts of the PromQL page (T07-037, T07-038) |
 | 1.45-rc | 2026-12-31 | New T06-031: reads of traces are guarded and know no name; §5.1 their routes, not there yet |
+| 1.46-rc | 2026-12-31 | New T06-030 and §5.1 row: the routes of saved queries |

@@ -143,7 +143,7 @@ func TestSignInCommand(t *testing.T) {
 			faulty.stop(t)
 
 			want("off, no terminal", cli(t, good, env, nil, "", "sign-in", "off"), 2, "Everyone who can reach this site becomes an administrator", "use --confirm")
-			want("off, a wrong slug", cli(t, good, env, []string{"yes"}, "", "sign-in", "off"), 1, "Personal boards (1 board) stay", "not the organisation's slug")
+			want("off, a wrong slug", cli(t, good, env, []string{"yes"}, "", "sign-in", "off"), 1, "Personal boards (1 board) stay, and so do personal saved queries, but nobody sees either", "not the organisation's slug")
 			if !on() {
 				t.Fatal("turned off by a refusal")
 			}

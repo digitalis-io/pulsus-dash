@@ -12,6 +12,9 @@ describe('saved (unit:saved-param)', () => {
       ['0', { uid: '0', etag: null }],
       ['a'.repeat(40) + '.1', { uid: 'a'.repeat(40), etag: '1' }],
       ['a.9223372036854775807', { uid: 'a', etag: '9223372036854775807' }],
+      // Above what an ETag of the server can be: no state is known.
+      ['a.9223372036854775808', { uid: 'a', etag: null }],
+      ['a.9999999999999999999', { uid: 'a', etag: null }],
     ] as const)
       expect(readSaved([['saved', value]]), value).toEqual(want);
   });

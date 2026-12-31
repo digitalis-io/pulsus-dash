@@ -1,11 +1,13 @@
 # Saved queries
 
-**In parts.** The table, the service and what turning sign-in on does are there. There is no route and no page yet, so nobody can save one.
+**In parts.** The table, the service, what turning sign-in on does and the [routes](#the-routes) are there. There is no page yet.
 
 A saved query is what the PromQL or the LogQL page shows, kept under a name: for its owner alone (Personal) or for everybody (Shared). It is one row, without versions
 or folders.
 
-Design: SRF-083 in [04](../../designs/product/04-surfaces.md), IA-029 in [02](../../designs/product/02-information-architecture.md), §4.3 and T11-028 in
+How a program uses them: [the API guide](../api/saved-queries.md).
+
+Design: SRF-083 in [04](../../designs/product/04-surfaces.md), T06-030 in [T06](../../designs/technical/T06-bff-architecture.md), IA-029 in [02](../../designs/product/02-information-architecture.md), §4.3 and T11-028 in
 [T11](../../designs/technical/T11-postgres-schema.md).
 
 | Where | What |
@@ -14,6 +16,7 @@ Design: SRF-083 in [04](../../designs/product/04-surfaces.md), IA-029 in [02](..
 | `server/queries/savedqueries.sql`, `internal/store/savedqueries.go` | the statements, each with its [audience](authorization.md#boards-and-folders-who-a-statement-is-for) |
 | `internal/spec/savedquery.go` | reads and checks a spec |
 | `internal/savedqueries` | the service, `core.SavedQueries` |
+| `internal/gateway/savedqueries.go` | the routes |
 | `internal/auth/switch.go` | `TurnOn` shares the local principal's rows |
 
 ## Who may do what
@@ -33,6 +36,31 @@ with the viewer, and the database's policy `viewer` does it again. While sign-in
 `mayWrite` in the service is the one place that decides about a shared query. **Who made it** is in `created_by_kind` and `created_by`: written by the create, and changed by nothing
 after it, neither by another Editor, nor by taking it to Personal and sharing it again, nor by turning sign-in on. No answer has it yet.
 
+## The routes
+
+Generated from `api/openapi.yaml`, with the forms and refusals of the boards' routes. All five declare `query.read` and take access tokens.
+
+| Operation | Route | Answers |
+|---|---|---|
+| `listSavedQueries` | `GET /api/dash/v1/saved-queries?lang=` | 200, last changed first, never cut off; another `lang` is 400 `/lang` |
+| `createSavedQuery` | `POST /api/dash/v1/saved-queries` | 201 with `ETag` and `Location` |
+| `getSavedQuery` | `GET …/{uid}` | 200 with `ETag` |
+| `updateSavedQuery` | `PATCH …/{uid}`, `If-Match` | 200 `{saved_query, changed}` with `ETag` |
+| `deleteSavedQuery` | `DELETE …/{uid}`, `If-Match` | 204 |
+
+| From the service | Answer |
+|---|---|
+| `*core.SavedQueryError` | 400, its pointer and key |
+| `*core.ForbiddenError` | 403 as from the route's own check, [logged and counted](authorization.md#every-route-declares-its-access) |
+| `core.ErrNotFound`, and a uid of no shape | 404 "saved query not found" |
+| `*core.SavedQueryConflictError` | 409 `stale` with `current` |
+| `*core.UIDTakenError` | 409 `uid_taken`, with `hint.uid` only if the caller sees it |
+| `core.ErrSignInOn` | 401 `signed_out` |
+| anything else | 503, and a line in the log |
+
+`boardBody` reads a body of at most 256 KiB (413) and checks its shape with that of its spec (400). Then come the uid's shape, `If-Match` (428 missing, 400 malformed) and the service, as with
+the boards.
+
 ## The spec
 
 What the address of the page says, in named fields. Unknown members, `null`, a member twice and another case are refused.
@@ -42,8 +70,10 @@ What the address of the page says, in named fields. Unknown members, `null`, a m
 | `lang` | `promql` or `logql`. It never changes: another one is `savedQueries.lang.fixed` |
 | `queries` | One to six, each with `ref` (`A` to `F`, ascending) and `text`; for PromQL also `rate` (absent: true) and `hidden` (absent: false). LogQL has one, `A` |
 | `filters` | The filters over the query, `{name, value}`, at most 20 and each name once; bounds as on the query routes |
-| `chart` | PromQL only: `vis` (`line`, `bars`, `heatmap`, `stat`, `barchart`, `pie`, `stateTimeline`), `rankBy` (`mean`, `max`, `p95`, `last`, `step`), `compare` (an earlier time such as `1d` or `1h30m`, 1 s to 5 years), `limit` (a number) |
+| `chart` | PromQL only: `vis` (`line`, `bars`, `heatmap`, `stat`, `barchart`, `pie`, `stateTimeline`), `rankBy` (`mean`, `max`, `p95`, `last`, `step`), `compare` (an earlier time such as `1d` or `1h30m`, 1 s to 5 years, at most 64 characters), `limit` (a number) |
 | `lines` | LogQL only: `order` (`newest`, `oldest`), `dedupe` (`exact`, `numbers`, `signature`), `view` (`patterns`), `baseline` (`prev`, `1d`) |
+
+`api/fixtures/saved-queries/specs.json` has specs that are taken and refused. The server, the schema in `api/openapi.yaml` and the client are tested with the same ones.
 
 The syntax of a query isn't checked: a half-written one can be saved. The time range isn't part of it. The stored form is canonical JSON, so the same spec in another order
 or notation is no change.
@@ -52,13 +82,13 @@ or notation is no change.
 |---|---|---|
 | Any other wrong shape or value; a uid that isn't `^[a-z0-9-]{1,40}$`; a change of nothing | the member | `savedQueries.schema.invalid` |
 | The title (trimmed) is empty, over 200 characters, or has a control character | `/title` | `savedQueries.title.required`, `.tooLong`, `.invalid` |
-| A text is blank or has U+0000 | `/spec/queries/<i>/text` | `savedQueries.text.required`, `.invalid` |
+| A text is blank (white space or U+FEFF alone) or has U+0000 | `/spec/queries/<i>/text` | `savedQueries.text.required`, `.invalid` |
 | All texts together are over 65,536 bytes | `/spec/queries` | `savedQueries.text.tooLong` |
 | A filter's name comes twice; U+0000 in a value | `/spec/filters/<i>/name`, `/value` | `savedQueries.filters.repeated`, `.invalid` |
 | `compare` isn't such a time | `/spec/chart/compare` | `savedQueries.compare.invalid` |
 | Over 500 | `/area` | `savedQueries.tooMany` |
 
-A write is checked in this order: its body, whether the query is there, the role, the ETag, the language, the bound. Only the first problem is told.
+The service checks a write in this order: its body, whether the query is there, the role, the ETag, the language, the bound. Only the first problem is told.
 
 ## ETags
 
@@ -93,5 +123,6 @@ Each write appends one event in its transaction: `saved_query.create`, `.update`
 
 ## Tests
 
-`unit:saved-query-spec` (`internal/spec/savedquery_test.go`), `itest:saved-queries-private`, `-roles`, `-etag`, `-bound` and `-audit` (`internal/savedqueries/service_itest_test.go`),
+`unit:saved-query-spec` (`internal/spec/savedquery_test.go`), `unit:saved-query-routes` (`internal/gateway/savedqueries_test.go`), `itest:saved-queries-api`
+(`internal/gateway/savedqueries_itest_test.go`), `itest:saved-queries-private`, `-roles`, `-etag`, `-bound` and `-audit` (`internal/savedqueries/service_itest_test.go`),
 `itest:saved-queries-switch` (`internal/auth/switch_itest_test.go`), `unit:board-query-audience` (`internal/store/audience_test.go`).

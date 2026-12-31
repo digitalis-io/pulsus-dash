@@ -63,6 +63,8 @@ type Deps struct {
 	// BoardImports is the import half of the boards service (#888); nil (or a zero Org) answers the import
 	// routes, and a create or save with an import, with 503.
 	BoardImports core.BoardImports
+	// SavedQueries is the saved queries service (SRF-083); nil (or a zero Org) answers its routes with 503.
+	SavedQueries core.SavedQueries
 	// Annotations is the annotations service; nil (or a zero Org) answers every annotation route
 	// with 503.
 	Annotations core.Annotations
@@ -220,7 +222,7 @@ func New(d Deps) http.Handler {
 		}
 		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
 	}
-	strict := api.NewStrictHandlerWithOptions(&routes{health: health{deps: d}, meta: meta{deps: d}, boards: boards{deps: d}, folders: folders{boards{deps: d}}, imports: imports{boards{deps: d}}, prom: prom{deps: d}, logs: logs{deps: d}, datasource: datasource{deps: d}}, nil, api.StrictHTTPServerOptions{
+	strict := api.NewStrictHandlerWithOptions(&routes{health: health{deps: d}, meta: meta{deps: d}, boards: boards{deps: d}, folders: folders{boards{deps: d}}, imports: imports{boards{deps: d}}, prom: prom{deps: d}, logs: logs{deps: d}, datasource: datasource{deps: d}, savedQueries: savedQueries{boards{deps: d}}}, []api.StrictMiddlewareFunc{r.noteDenied}, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: badRequest,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			d.Logger.ErrorContext(r.Context(), "response error", "error", err.Error())
@@ -230,7 +232,7 @@ func New(d Deps) http.Handler {
 	return api.HandlerWithOptions(strict, api.ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: badRequest})
 }
 
-// routes implements every generated operation: the probes, the meta routes, the boards, their folders and imports, the
+// routes implements every generated operation: the probes, the meta routes, the boards, their folders and imports, the saved queries, the
 // PulsusDB completion routes (PromQL and LogQL) and the data-source check.
 type routes struct {
 	health
@@ -241,6 +243,7 @@ type routes struct {
 	prom
 	logs
 	datasource
+	savedQueries
 }
 
 // WriteError writes the error envelope {"error":{"code":…,"message":…}} (T06 §5.2).
