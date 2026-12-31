@@ -351,6 +351,7 @@ describe('unit:prom-lists', () => {
     expect(rows('function')).toEqual([
       'offset, as it was earlier',
       '/ offset, change since then in %',
+      'earlier, yesterday, or another time, beside it',
     ]);
   });
 

@@ -73,6 +73,7 @@ const drawn = (o: Drawn = {}): Seen['drawn'] => ({
   units: { value: o.unit ?? NONE, count: NONE },
 });
 const seen = (text: string, o: Partial<Seen> = {}): Seen => ({
+  letter: 'A',
   text,
   filters: [],
   rate: true,
@@ -200,5 +201,67 @@ describe('unit:add-to-board the panel', () => {
     expect(made('{job="a"}').title).toBe('');
     const long = Array.from({ length: 30 }, (_, i) => `metric_${String(i)}_total`).join(' + ');
     expect(Array.from(made(long).title).length).toBeLessThanOrEqual(200);
+  });
+
+  const BYTES: Unit = { kind: 'bytes' };
+  it('of several queries has each with its own settings, by the letters of the page', () => {
+    const p = made('sum by (route) (a_bytes)', {
+      filters: [F('env', 'prod')],
+      line: 90,
+      drawn: drawn({ labels: [{ route: '/a' }], unit: BYTES }),
+      others: [
+        {
+          letter: 'B',
+          text: 'b_total',
+          rate: false,
+          drawn: drawn({ rateCandidate: true, unit: BYTES }),
+        },
+        { letter: 'C', text: 'topk(3, c)', rate: true, drawn: drawn() },
+      ],
+      rank: 'max',
+    });
+    expect(p.query).toBeUndefined();
+    expect(p.queries).toEqual([
+      {
+        ref: 'A',
+        lang: 'promql',
+        text: 'sum by (route) (a_bytes{env="prod"})',
+        legendFormat: '{{route}}',
+      },
+      { ref: 'B', lang: 'promql', text: '(b_total{env="prod"})' },
+      { ref: 'C', lang: 'promql', text: 'topk(3, c{env="prod"})', rankBy: 'max' },
+    ]);
+    expect(p.title).toBe('a_bytes by route, b_total, c');
+    expect(p.vis).toMatchObject({
+      unit: { id: 'bytes' },
+      thresholds: { direction: 'above', steps: [{ value: 90, state: 'degraded', label: 'Limit' }] },
+      fields: {
+        overrides: [
+          {
+            match: { by: 'query', ref: 'C' },
+            set: { unit: { id: 'none' }, axisPlacement: 'right' },
+          },
+        ],
+      },
+    });
+    expect(p.vis.legendFormat).toBeUndefined();
+  });
+
+  it('holds four queries; a limit only where a board draws one', () => {
+    const of = (letter: string) => ({ letter, text: 'b', rate: true, drawn: drawn() });
+    const other = of('B');
+    expect(made('a', { others: [of('B'), of('C'), of('D')] }).queries).toHaveLength(4);
+    expect(panelOf(seen('a', { others: [other, other, other, other] }))).toBeNull();
+    expect(panelOf(seen('a', { others: [{ ...other, text: 'sum(b' }] }))).toBeNull();
+    // By the letters of the page, unless a panel hasn't one of them.
+    const refs = (...letters: [string, string]) =>
+      made('a', { letter: letters[0], others: [of(letters[1])] }).queries?.map((q) => q.ref);
+    expect([refs('B', 'D'), refs('B', 'E')]).toEqual([
+      ['B', 'D'],
+      ['A', 'B'],
+    ]);
+    const stat = drawn({ vis: 'stat' });
+    expect(made('a', { line: 5, drawn: stat }).vis.thresholds).toBeUndefined();
+    expect(made('a', { line: 5 }).vis.thresholds?.steps).toHaveLength(1);
   });
 });

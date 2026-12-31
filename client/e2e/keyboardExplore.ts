@@ -132,6 +132,20 @@ export async function promqlLoop(s: Script): Promise<void> {
     await s.on('button "Undo"');
     await expect.poll(() => s.search()['q']).toBe('http_requests_total');
 
+    // Another query, empty at first; the same once more; one hidden, shown, worked on and taken out.
+    const queries = () => new URL(page.url()).searchParams.getAll('q').length;
+    await s.on('button "Add query"');
+    await expect.poll(queries).toBe(2);
+    await s.on('button "Take query B out"');
+    await expect.poll(queries).toBe(1);
+    await s.on('button "Copy query A as another one"');
+    await expect.poll(queries).toBe(2);
+    await s.on('button "Hide query B"');
+    await s.on('button "Show query B"');
+    await s.on('button "Query A: http_requests_total"');
+    await s.on('button "Take query B out"');
+    await expect.poll(queries).toBe(1);
+
     await s.on('slider "Crosshair: Query result"', 'ArrowRight');
 
     await s.on('button "3 series"');

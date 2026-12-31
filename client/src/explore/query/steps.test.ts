@@ -49,17 +49,17 @@ describe('unit:log-page steps', () => {
     expect(s.undo()).toBe('c');
   });
 
-  it('goes back by several, and keeps with a query what its address had beside it', () => {
+  it('goes back by several, and a step that was amended is what it became', () => {
     const s = ran('a', 'b', 'c');
     expect(s.undo(2)).toBe('a');
     expect(s.undo(2)).toBeNull();
     s.arrived('a');
-    s.note('raw');
+    s.amend('a, drawn as it is');
+    expect(s.arrived('a, drawn as it is')).toBe(false);
     s.run('d');
     s.arrived('d');
-    expect(s.beside).toBeUndefined();
-    s.undo();
-    expect(s.beside).toBe('raw');
+    expect(s.undo()).toBe('a, drawn as it is');
+    expect(s.canUndo).toBe(false);
   });
 
   it('an entry that Back leads to is no run of the page, also when it was one', () => {

@@ -196,6 +196,30 @@ describe('unit:tooltip-options ChartTooltip', () => {
     expect(names(el)).toEqual(['web, web-1', 'web, web-2', 'db, –']);
   });
 
+  it('several queries and an earlier time: the letter first, how much earlier last', () => {
+    const shown = (...names_: string[]) => {
+      const el = card({
+        hover: pointer({ rows: names_.map((x, i) => ({ ...row(x, 9 - i), name: x })) }),
+      });
+      return [el.querySelector('[data-label]')?.textContent ?? null, ...names(el)];
+    };
+    expect(
+      shown('A · {pod="a"}', 'A · {pod="b"} · 1d earlier', 'B · up{pod="a"}', 'B · up{pod="b"}'),
+    ).toEqual(['pod', 'A · a', 'A · b · 1d earlier', 'B · a', 'B · b']);
+    expect(shown('A · m_total', 'B · other', 'A · m_total · 1d earlier')).toEqual([
+      null,
+      'A · m_total',
+      'B · other',
+      'A · m_total · 1d earlier',
+    ]);
+    // A line and the same earlier: its long name once.
+    expect(shown('{pod="a", job="b"}', '{pod="a", job="b"} · 1d earlier')).toEqual([
+      null,
+      '{pod="a", job="b"}',
+      '1d earlier',
+    ]);
+  });
+
   it('says how to copy, also with a mouse: C, and Ctrl+C from a text field', () => {
     const hint = () => card({ hover: pointer() }).querySelector('[data-copy-hint]');
     expect(hint()).toHaveTextContent('C to copy values');
