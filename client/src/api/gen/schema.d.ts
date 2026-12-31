@@ -604,6 +604,55 @@ export interface paths {
         patch: operations["updateFolder"];
         trace?: never;
     };
+    "/api/dash/v1/saved-queries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List saved queries, yours and the shared ones
+         * @description Those in Shared and those in the caller's own Personal area, the last changed first. There are no pages: at most 500 of each.
+         */
+        get: operations["listSavedQueries"];
+        put?: never;
+        /**
+         * Save a query under a name
+         * @description Into Personal with any role, into Shared with board.write. A service account has no Personal area. At most 500 in Shared and 500 of each person.
+         */
+        post: operations["createSavedQuery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/saved-queries/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a saved query */
+        get: operations["getSavedQuery"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a saved query
+         * @description One's own in Personal with any role; board.write for one in Shared, whoever made it. It can't be brought back, and its uid is free.
+         */
+        delete: operations["deleteSavedQuery"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename, change, share or take back a saved query
+         * @description What is sent changes, the rest stays. One's own in Personal with any role; board.write for one in Shared, whoever made it, and for a change of the area. Taken to Personal it belongs to the caller. The language can't change.
+         */
+        patch: operations["updateSavedQuery"];
+        trace?: never;
+    };
     "/api/dash/v1/me/starred-boards": {
         parameters: {
             query?: never;
@@ -4363,6 +4412,129 @@ export interface components {
             truncated: boolean;
             /** @description Whether personal boards are kept from other people; false until people sign in */
             private?: boolean;
+        };
+        /**
+         * @description personal: its owner alone sees it; shared: everybody
+         * @enum {string}
+         */
+        SavedQueryArea: "personal" | "shared";
+        SavedQuery: {
+            uid: string;
+            title: string;
+            area: components["schemas"]["SavedQueryArea"];
+            etag: string;
+            /** Format: date-time */
+            updated_at: string;
+            updated_by: components["schemas"]["Author"];
+            spec: components["schemas"]["SavedQuerySpec"];
+        };
+        SavedQuerySummary: {
+            uid: string;
+            title: string;
+            area: components["schemas"]["SavedQueryArea"];
+            etag: string;
+            /** Format: date-time */
+            updated_at: string;
+            updated_by: components["schemas"]["Author"];
+            lang: components["schemas"]["SavedQueryLang"];
+            /** @description How the first query begins, at most 300 characters */
+            text: string;
+            /**
+             * Format: int64
+             * @description How many queries it has
+             */
+            queries: number;
+        };
+        SavedQueryList: {
+            items: components["schemas"]["SavedQuerySummary"][];
+            /** @description Whether personal ones are kept from other people; false until people sign in */
+            private: boolean;
+        };
+        SavedQueryCreate: {
+            /** @description The uid of the saved query to make; absent, the server chooses one. That of a deleted one is free */
+            uid?: string;
+            /** @description Trimmed; 1–200 characters, no Cc */
+            title: string;
+            area: components["schemas"]["SavedQueryArea"];
+            spec: components["schemas"]["SavedQuerySpec"];
+        };
+        SavedQueryUpdate: {
+            /** @description Trimmed; 1–200 characters, no Cc */
+            title?: string;
+            area?: components["schemas"]["SavedQueryArea"];
+            /** @description The whole of it, in the same language */
+            spec?: components["schemas"]["SavedQuerySpec"];
+        };
+        SavedQuerySaveResult: {
+            saved_query: components["schemas"]["SavedQuery"];
+            changed: boolean;
+        };
+        /** @description A saved query that is not changed or deleted; current is there with hint.reason stale */
+        SavedQueryConflict: {
+            error: components["schemas"]["ErrorBody"];
+            current?: components["schemas"]["SavedQuery"];
+        };
+        /** @enum {string} */
+        SavedQueryLang: "promql" | "logql";
+        /** @description What the address of a query page says, in named fields. All texts together have at most 65,536 bytes. The syntax of a query is not checked. */
+        SavedQuerySpec: {
+            lang: components["schemas"]["SavedQueryLang"];
+            /** @description Their refs ascend. LogQL has one, A */
+            queries: components["schemas"]["SavedQueryText"][];
+            filters?: components["schemas"]["LabelFilters"];
+            /** @description PromQL only */
+            chart?: {
+                /**
+                 * @description Absent: the page chooses
+                 * @enum {string}
+                 */
+                vis?: "line" | "bars" | "heatmap" | "stat" | "barchart" | "pie" | "stateTimeline";
+                /**
+                 * @description By what a top chooses its series; absent: mean
+                 * @enum {string}
+                 */
+                rankBy?: "mean" | "max" | "p95" | "last" | "step";
+                /** @description An earlier time drawn beside the present, such as 1d or 1h30m; from 1 s to 5 years */
+                compare?: string;
+                /**
+                 * Format: double
+                 * @description A line at this value
+                 */
+                limit?: number;
+            };
+            /** @description LogQL only */
+            lines?: {
+                /**
+                 * @description Which lines come first; absent: newest
+                 * @enum {string}
+                 */
+                order?: "newest" | "oldest";
+                /**
+                 * @description Repeated lines are shown once; absent: each is shown
+                 * @enum {string}
+                 */
+                dedupe?: "exact" | "numbers" | "signature";
+                /**
+                 * @description Patterns in place of lines; absent: lines
+                 * @enum {string}
+                 */
+                view?: "patterns";
+                /**
+                 * @description What patterns are compared with: the range before, or a day ago; absent: a week ago
+                 * @enum {string}
+                 */
+                baseline?: "prev" | "1d";
+            };
+        };
+        SavedQueryText: {
+            /** @enum {string} */
+            ref: "A" | "B" | "C" | "D" | "E" | "F";
+            /** @description Not blank, no U+0000 */
+            text: string;
+            /** @description PromQL only: whether a bare counter is drawn as its rate; absent: true */
+            rate?: boolean;
+            /** @description PromQL only; absent: false */
+            hidden?: boolean;
         };
         BoardRef: {
             uid: string;
@@ -10244,6 +10416,333 @@ export interface operations {
             };
             /** @description Request body too large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listSavedQueries: {
+        parameters: {
+            query?: {
+                /** @description Only those of this language; absent, of both */
+                lang?: "promql" | "logql";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The saved queries that the caller may see */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedQueryList"];
+                };
+            };
+            /** @description Another lang (savedQueries.schema.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createSavedQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedQueryCreate"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            201: {
+                headers: {
+                    /** @description Strong entity tag: the etag in quotes */
+                    ETag?: string;
+                    /** @description URL of the new saved query */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedQuery"];
+                };
+            };
+            /** @description Refused, with the field and its message key (savedQueries.*) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Into Shared without board.write (hint.reason, with hint.request_access.role) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The uid is taken (hint.reason uid_taken; hint.uid when the caller may see the saved query that has it); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The request body is over 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getSavedQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The saved query */
+            200: {
+                headers: {
+                    /** @description Strong entity tag: the etag in quotes */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedQuery"];
+                };
+            };
+            /** @description No such saved query, or one of somebody else's Personal: the answer is the same */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteSavedQuery: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required: the ETag of the saved query as it was read; without it the answer is 428 */
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A malformed If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description It is Shared, or would come from there or go there, and the caller lacks board.write (hint.reason, with hint.request_access.role) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such saved query, or one of somebody else's Personal: the answer is the same */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description It changed since it was read (hint.reason stale, with current); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedQueryConflict"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateSavedQuery: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required: the ETag of the saved query as it was read; without it the answer is 428 */
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedQueryUpdate"];
+            };
+        };
+        responses: {
+            /** @description Changed, or unchanged when it is so already */
+            200: {
+                headers: {
+                    /** @description Strong entity tag: the etag in quotes */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedQuerySaveResult"];
+                };
+            };
+            /** @description Refused, with the field and its message key (savedQueries.*), or a malformed If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description It is Shared, or would come from there or go there, and the caller lacks board.write (hint.reason, with hint.request_access.role) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such saved query, or one of somebody else's Personal: the answer is the same */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description It changed since it was read (hint.reason stale, with current); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedQueryConflict"];
+                };
+            };
+            /** @description The request body is over 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };
