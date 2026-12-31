@@ -29,6 +29,11 @@ type Episode struct {
 	End     *time.Time
 	EventID int64
 	Origin  time.Time
+	// MutedBy is what muted the copy when its group was last decided, "silence:<id>" (ADR-0098); it stays until a message
+	// tells the alert. "": nothing did.
+	MutedBy string
+	// UnmutedAt is when a message told the alert after a mute (nil: none did).
+	UnmutedAt *time.Time
 }
 
 // Event is an outbox event of a fingerprint: State is the state it is active in ("" when
@@ -48,7 +53,6 @@ type Event struct {
 type eventBody struct {
 	Labels map[string]string `json:"labels"`
 	To     string            `json:"to"`
-	Flags  alertcore.Flags   `json:"flags"`
 	T      string            `json:"t"`
 	Actor  json.RawMessage   `json:"actor"`
 }
@@ -56,8 +60,8 @@ type eventBody struct {
 // parseEvent reads a transition or flag event of a fingerprint; ok is false for the others
 // (heartbeat, meta), which carry none, and for a human event (a body with actor: an ack or unack,
 // #640 §4.5), which is decision-neutral and consumed without being folded. An event is active in
-// s when it moves to s ∈ {firing, nodata, error} without the silenced or maintenance flag. A move
-// to paused is a hold (#616).
+// s when it moves to s ∈ {firing, nodata, error}, whatever its flags: a silence is decided with the message and never ends
+// an alert (ADR-0098). A move to paused is a hold (#616).
 func parseEvent(e store.DispatchEvent) (Event, bool, error) {
 	if !e.HasRule || (e.Kind != "transition" && e.Kind != "flag") {
 		return Event{}, false, nil
@@ -83,9 +87,7 @@ func parseEvent(e store.DispatchEvent) (Event, bool, error) {
 	case string(alertcore.Paused):
 		ev.Hold = true
 	case stateFiring, stateNoData, stateError:
-		if b.Flags&(alertcore.FlagSilenced|alertcore.FlagMaintenance) == 0 {
-			ev.State = b.To
-		}
+		ev.State = b.To
 	}
 	return ev, true, nil
 }
@@ -193,72 +195,10 @@ type Last struct {
 // actual end.
 type Window struct{ Active, Resolved []Episode }
 
-// WindowAt is the group's window at w.
-func WindowAt(eps []Episode, last Last, w time.Time) Window {
-	var win Window
-	active := map[[33]byte]bool{}
-	byID := make(map[[33]byte]*Episode, len(eps))
-	for i := range eps {
-		e := &eps[i]
-		byID[e.Bytes()] = e
-		if e.activeAt(w) {
-			win.Active = append(win.Active, *e)
-			active[e.Bytes()] = true
-		}
-	}
-	for _, m := range last.Firing {
-		id := m.Bytes()
-		if active[id] {
-			continue
-		}
-		if e, ok := byID[id]; ok {
-			win.Resolved = append(win.Resolved, *e)
-			continue
-		}
-		// The sent episode is gone (it never is while its identity is retained): resolve it at w.
-		end := w
-		win.Resolved = append(win.Resolved, Episode{Member: m, Labels: map[string]string{}, End: &end})
-	}
-	return win
-}
-
 // Decision is a deadline's outcome: whether a row is written, its reason and the payload status.
 type Decision struct {
 	Send           bool
 	Reason, Status string
-}
-
-// Decide is the decision table of #601 §4.4, first matching row.
-func Decide(last Last, win Window, w time.Time, t Timing, sendResolved bool) Decision {
-	firing := Decision{Send: true, Status: "firing"}
-	switch {
-	case !last.Found && len(win.Active) == 0:
-		return Decision{}
-	case !last.Found:
-		firing.Reason = "first"
-		return firing
-	}
-	sent := make(map[[33]byte]bool, len(last.Firing))
-	for _, m := range last.Firing {
-		sent[m.Bytes()] = true
-	}
-	for _, e := range win.Active {
-		if !sent[e.Bytes()] {
-			firing.Reason = "new_alerts"
-			return firing
-		}
-	}
-	switch {
-	case len(win.Active) == 0 && len(last.Firing) > 0:
-		return Decision{Send: true, Reason: "all_resolved", Status: "resolved"}
-	case len(win.Resolved) > 0 && sendResolved:
-		firing.Reason = "some_resolved"
-		return firing
-	case len(win.Active) > 0 && w.Sub(last.SentAt) >= t.RepeatInterval:
-		firing.Reason = "repeat"
-		return firing
-	}
-	return Decision{}
 }
 
 // RuleState is a contributing rule at a routed deadline (§4.3): its notify revision, whether it
@@ -274,10 +214,12 @@ type RuleState struct {
 // ended, and Fresh whether an active member's rule changed its notify revision since it was sent.
 type RoutedWindow struct {
 	Active, Held, Resolved []Episode
-	// Inhibited are the eligible episodes running at W that an inhibition rule mutes (#635 §4.2);
-	// Carried the latest row's members whose alert still runs, muted: kept as sent.
-	Inhibited, Carried []Episode
-	Fresh              bool
+	// Carried are the latest row's members whose alert still runs, muted by a silence or an inhibition rule: kept as sent (#635
+	// §4.2, ADR-0098).
+	Carried []Episode
+	// Unmuted are the Active ones that the latest row told and that a silence muted since: they are told again.
+	Unmuted []Episode
+	Fresh   bool
 }
 
 // ruleOf is the rule of a fingerprint (its first 16 bytes).
@@ -289,19 +231,19 @@ func ruleOf(k [24]byte) uuid.UUID {
 
 // WindowRouted is the routed group's window at w (§4.3 steps 6 to 8, N7, R5-2; #635 §4.2). A rule
 // missing from rules (gone) counts as notifying and not held. Eligible members are those of
-// notifying, non-held rules. An eligible episode running at w that inhibited reports is in
-// Inhibited, never Active, H or fresh. Active is the other eligible episodes running at w; a
+// notifying, non-held rules. An eligible episode running at w that suppressed reports (muted by a silence or an inhibition
+// rule) is never Active, H or fresh. Active is the other eligible episodes running at w; a
 // latest member (firing or carried) whose recorded notify revision n (legacyRev when it has none)
 // differs from its rule's is fresh: it is neither kept, carried nor resolved, and when it is active
 // the decision is a first. Carried is the latest members (firing or carried, held ones too) whose
-// alert still runs at w, inhibited: kept as sent, not listed as firing. The alert may run on in another
+// alert still runs at w, suppressed: kept as sent, not listed as firing. The alert may run on in another
 // episode (Firing became NoData) or in another group only (running: its episode at w, wherever it is; nil:
 // none is known): a receiver never hears that an alert ended while it runs muted. Held (H) is the latest members of
-// held, still-notifying rules whose copy is still in the group, not inhibited, and whose n is the
+// held, still-notifying rules whose copy is still in the group, not suppressed, and whose n is the
 // rule's revision. Resolved is the eligible, non-fresh latest members that ended, each with
 // the end of its alert's last episode in the group. A latest member whose copy left the group (withdrawn)
-// is Carried or in none of them.
-func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64, inhibited func(Episode) bool,
+// is Carried or in none of them. Unmuted is the Active latest members that are still marked as muted.
+func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64, suppressed func(Episode) bool,
 	running func([24]byte) (Episode, bool)) RoutedWindow {
 	state := func(k [24]byte) RuleState {
 		if rs, ok := rules[ruleOf(k)]; ok {
@@ -315,7 +257,7 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 		}
 		return legacyRev
 	}
-	inh := func(e Episode) bool { return inhibited != nil && inhibited(e) }
+	quiet := func(e Episode) bool { return suppressed != nil && suppressed(e) }
 	latest := latestMembers(last)
 	sent := make(map[[33]byte]Member, len(latest))
 	for _, m := range latest {
@@ -337,13 +279,14 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 		if !rs.Notify || rs.Held || !e.activeAt(w) {
 			continue
 		}
-		if inh(*e) {
-			win.Inhibited = append(win.Inhibited, *e)
+		if quiet(*e) {
 			continue
 		}
 		win.Active = append(win.Active, *e)
 		if m, ok := sent[e.Bytes()]; ok && rev(m) != rs.Revision {
 			win.Fresh = true
+		} else if ok && e.MutedBy != "" {
+			win.Unmuted = append(win.Unmuted, *e)
 		}
 	}
 	for _, m := range latest {
@@ -359,7 +302,7 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 			}
 		}
 		switch {
-		case run != nil && inh(*run):
+		case run != nil && quiet(*run):
 			if !present {
 				e = &Episode{Member: m, Labels: run.Labels}
 			}
@@ -399,8 +342,8 @@ func latestMembers(last Last) []Member {
 
 // DecideRouted is the routed decision table (§4.3, #635 §4.2), first matching row. A latest row
 // with empty firing and carried sets (an all_resolved kept open by a held member) reads as no row;
-// a carried member counts as sent; all_resolved needs Active, H and Carried empty; some_resolved
-// with nothing firing sends status resolved.
+// a carried member counts as sent; an alert that comes out of a mute is told again whatever the repeat interval; all_resolved
+// needs Active, H and Carried empty; some_resolved with nothing firing sends status resolved.
 func DecideRouted(last Last, win RoutedWindow, w time.Time, repeat time.Duration, sendResolved bool) Decision {
 	firing := Decision{Send: true, Status: "firing"}
 	noRow := !last.Found || (len(last.Firing) == 0 && len(last.Carried) == 0)
@@ -423,6 +366,9 @@ func DecideRouted(last Last, win RoutedWindow, w time.Time, repeat time.Duration
 		}
 	}
 	switch {
+	case len(win.Unmuted) > 0:
+		firing.Reason = "unmuted"
+		return firing
 	case len(win.Active) == 0 && len(win.Held) == 0 && len(win.Carried) == 0 && len(win.Resolved) > 0:
 		return Decision{Send: true, Reason: "all_resolved", Status: "resolved"}
 	case len(win.Resolved) > 0 && sendResolved:

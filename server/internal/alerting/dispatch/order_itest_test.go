@@ -321,7 +321,7 @@ func TestGroupOrderNewMarks(t *testing.T) {
 // TestGroupOrderFiringTaken (#772 code review r1 #1): A's page waits an hour at the receiver when B's passes
 // it, so A's is skipped. Whatever became of A meanwhile, B's says it and says it truly: A still fires but is
 // inhibited (listed, though the dispatcher leaves it out, and new to the receiver); its rule is paused too
-// (listed as held, never new); it ended, was silenced, or its rule was deleted (its end). Without resolved
+// (listed as held, never new); it ended, or its rule was deleted (its end). Without resolved
 // alerts an ended A is left out, an inhibited one is not. After the inhibition nothing more is due.
 func TestGroupOrderFiringTaken(t *testing.T) {
 	const tree = `{"groupBy":["team"],"groupWait":"1s","groupInterval":"1m","repeatInterval":"1h","routes":[` +
@@ -331,13 +331,13 @@ func TestGroupOrderFiringTaken(t *testing.T) {
 	for _, tc := range []struct {
 		name                       string
 		inhibit, pause, noResolved bool
-		end                        string // resolved, silenced or deleted; "" A goes on
+		end                        string // resolved, flagged or deleted; "" A goes on
 		want                       string
 	}{
 		{name: "inhibited", inhibit: true, want: "A+ B+"},
 		{name: "inhibited-paused", inhibit: true, pause: true, want: "A B+"},
 		{name: "ended", end: "resolved", want: "B+ -A"},
-		{name: "silenced", end: "silenced", want: "B+ -A"},
+		{name: "flagged", end: "flagged", want: "A+ B+"},
 		{name: "deleted", end: "deleted", want: "B+ -A"},
 		{name: "ended-no-resolved", end: "resolved", noResolved: true, want: "B+"},
 		{name: "inhibited-no-resolved", inhibit: true, noResolved: true, want: "A+ B+"},
@@ -371,7 +371,7 @@ func TestGroupOrderFiringTaken(t *testing.T) {
 				switch tc.end {
 				case "resolved":
 					e.emitL(t, e.org, a, 1, "resolved", at(8), la)
-				case "silenced":
+				case "flagged": // a flag of the evaluator ends nothing
 					e.emit(t, e.org, a, 1, "firing", at(8), time.Time{}, "silenced")
 				case "deleted":
 					e.super.String("UPDATE alert_rules SET deleted_at = $2 WHERE id = $1 RETURNING 1", a, at(8))

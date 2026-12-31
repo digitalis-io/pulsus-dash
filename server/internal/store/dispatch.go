@@ -53,6 +53,10 @@ type EpisodeRow struct {
 	// InhibitedBy is the inhibition rule the copy was inhibited by at its group's last decision
 	// ("" none, #635).
 	InhibitedBy string
+	// MutedBy is what muted the copy ("silence:<id>", ADR-0098), or "moved" when the alert was held back before it came to this group, until
+	// a message tells its alert again; UnmutedAt when one did last.
+	MutedBy   string
+	UnmutedAt *time.Time
 }
 
 // NotifyGroupRow is a notify_groups row. Cutoff, Receiver and the revisions are nil until set.
@@ -83,6 +87,11 @@ type NotifyGroupRow struct {
 	// nil until then.
 	EffectiveRef     *string
 	RoutingEntityKey *string
+	// LookAt is when to ask whether a mute has gone (nil: nothing here waits for that); MutedBy the silences that mute here;
+	// RegularAt the regular deadline while the decision of a look is under way (ADR-0098).
+	LookAt    *time.Time
+	MutedBy   []uuid.UUID
+	RegularAt *time.Time
 }
 
 // GroupRule is a group's rule with its head spec's fields. Found is false when the rule is gone.
@@ -311,7 +320,9 @@ func (t *OrgTx) Episodes(ctx context.Context, keys []EpisodeKey) ([]EpisodeRow, 
 	}
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin))
+		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
+		e.MutedBy = r.MutedBy
+		out = append(out, e)
 	}
 	return out, nil
 }
@@ -325,14 +336,14 @@ func (t *OrgTx) GroupEpisodes(ctx context.Context, group [32]byte) ([]EpisodeRow
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
 		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
-		e.RouteIDs, e.InhibitedBy = routeIDs(r.RouteIds), r.InhibitedBy
+		e.RouteIDs, e.InhibitedBy, e.MutedBy, e.UnmutedAt = routeIDs(r.RouteIds), r.InhibitedBy, r.MutedBy, stampPtr(r.UnmutedAt)
 		out = append(out, e)
 	}
 	return out, nil
 }
 
 // UpsertEpisodes writes new episodes and the state, labels, end, event and route ids of existing
-// ones.
+// ones. Only a new one takes MutedBy.
 func (t *OrgTx) UpsertEpisodes(ctx context.Context, eps []EpisodeRow) error {
 	if len(eps) == 0 {
 		return nil
@@ -350,6 +361,7 @@ func (t *OrgTx) UpsertEpisodes(ctx context.Context, eps []EpisodeRow) error {
 		p.EventIds = append(p.EventIds, e.EventID)
 		p.Origins = append(p.Origins, stamp(e.Origin))
 		p.RouteIds = append(p.RouteIds, strings.Join(e.RouteIDs, ","))
+		p.MutedBys = append(p.MutedBys, e.MutedBy)
 	}
 	if err := t.q.UpsertEpisodes(ctx, p); err != nil {
 		return fmt.Errorf("store: upsert episodes: %w", err)
@@ -423,7 +435,11 @@ func (t *OrgTx) LockNotifyGroup(ctx context.Context, group [32]byte) (NotifyGrou
 	}
 	g := NotifyGroupRow{RouteID: r.RouteID, GroupKey: r.GroupKey, Rule: uuid.UUID(r.RuleID.Bytes), NextFlushAt: r.NextFlushAt.Time,
 		Cutoff: int8Ptr(r.CutoffEventID), NotifyRevision: int8Ptr(r.NotifyRevision), RouteRevision: int8Ptr(r.RouteRevision),
-		CreatedAt: r.CreatedAt.Time, ReceiverRevision: int8Ptr(r.ReceiverRevision), CutoffDeadline: stampPtr(r.CutoffDeadline), Decided: r.Decided}
+		CreatedAt: r.CreatedAt.Time, ReceiverRevision: int8Ptr(r.ReceiverRevision), CutoffDeadline: stampPtr(r.CutoffDeadline), Decided: r.Decided,
+		LookAt: stampPtr(r.LookAt), RegularAt: stampPtr(r.RegularAt)}
+	for _, m := range r.MutedBy {
+		g.MutedBy = append(g.MutedBy, uuid.UUID(m.Bytes))
+	}
 	if r.ReceiverRef.Valid {
 		ref := r.ReceiverRef.String
 		g.ReceiverRef = &ref
@@ -451,7 +467,7 @@ func (t *OrgTx) LockNotifyGroup(ctx context.Context, group [32]byte) (NotifyGrou
 }
 
 // UpdateNotifyGroup writes the group's deadline, cutoff (with its held rules), receiver,
-// revisions, decided flag, fencing, and an owner group's effective reference and frozen entity.
+// revisions, decided flag, fencing, an owner group's effective reference and frozen entity, and when to look at its mutes.
 func (t *OrgTx) UpdateNotifyGroup(ctx context.Context, g NotifyGroupRow) error {
 	var holds []pgtype.UUID
 	deadline := nullStamp(g.CutoffDeadline)
@@ -467,7 +483,8 @@ func (t *OrgTx) UpdateNotifyGroup(ctx context.Context, g NotifyGroupRow) error {
 	err := t.q.UpdateNotifyGroup(ctx, dbgen.UpdateNotifyGroupParams{NextFlushAt: stamp(g.NextFlushAt), CutoffEventID: optInt8(g.Cutoff),
 		Receiver: optUUID(g.Receiver), NotifyRevision: optInt8(g.NotifyRevision), RouteRevision: optInt8(g.RouteRevision),
 		Fencing: g.Fencing, ReceiverRevision: optInt8(g.ReceiverRevision), CutoffHolds: holds, CutoffDeadline: deadline, Decided: g.Decided || g.ReceiverRef == nil,
-		EffectiveRef: optTextPtr(g.EffectiveRef), RoutingEntityKey: optTextPtr(g.RoutingEntityKey), OrgID: pgUUID(t.org), GroupHash: g.Hash[:]})
+		EffectiveRef: optTextPtr(g.EffectiveRef), RoutingEntityKey: optTextPtr(g.RoutingEntityKey),
+		LookAt: nullStamp(g.LookAt), MutedBy: uuidsOrNull(g.MutedBy), RegularAt: nullStamp(g.RegularAt), OrgID: pgUUID(t.org), GroupHash: g.Hash[:]})
 	if err != nil {
 		return fmt.Errorf("store: update notify group: %w", err)
 	}

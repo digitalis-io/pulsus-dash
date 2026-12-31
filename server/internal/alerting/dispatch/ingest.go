@@ -176,6 +176,7 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 		eps[r.Key] = append(eps[r.Key], e)
 	}
 	first := map[uuid.UUID]time.Time{} // a group gaining an episode: its first deadline
+	var looks [][32]byte               // the groups of silenced alerts that changed their state
 	for _, ev := range evs {
 		before := eps[ev.Key]
 		after := Fold(before, ev)
@@ -183,6 +184,10 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 			rule := rules[ev.Key]
 			if _, seen := first[rule]; !seen {
 				first[rule] = maxTime(ev.Visible.Add(d.o.Timing.GroupWait), enabled)
+			}
+			if n := len(before); n > 0 && before[n-1].MutedBy != "" && after[n-1].End.Equal(after[n].Start) {
+				after[n].MutedBy = before[n-1].MutedBy // stored with it, as heldCopies does
+				looks = append(looks, groupHash(rule))
 			}
 		}
 		eps[ev.Key] = after
@@ -195,6 +200,7 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 			if err != nil {
 				return err
 			}
+			r.MutedBy = e.MutedBy // of a new one; a stored one keeps its own
 			out = append(out, r)
 		}
 	}
@@ -208,7 +214,7 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 			return err
 		}
 	}
-	return nil
+	return tx.LookSoon(ctx, looks, d.testNow())
 }
 
 // foldRouted folds the events into the fingerprints' placed episodes (§4.2): every copy of an
@@ -216,7 +222,7 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 // version for its routing labels (alertLabels of its rule's head), one copy per group with all the
 // routes placing it there; a new group gets next_flush_at = max(visible + the shortest wait of
 // its routes, enabled_at) and decided = false, an undecided group is lowered to that, a decided
-// one keeps its deadline. At an incident node the group is the episode's incident's (#694 §4.4).
+// one keeps its deadline. A copy takes over the mark of a silenced alert (heldCopies). At an incident node the group is the episode's incident's (#694 §4.4).
 func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.OrgID, routed int64, evs []Event, enabled, now time.Time,
 	token int64, gt incidentGate) error {
 	if len(evs) == 0 {
@@ -240,7 +246,9 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 		return err
 	}
 	placed := map[[24]byte][]Placed{}
+	marks := map[store.CopyRef]string{} // of the stored copies
 	for _, r := range rows {
+		marks[store.CopyRef{Group: r.GroupHash, Key: r.Key, Start: r.Start.UTC()}] = r.MutedBy
 		list := placed[r.Key]
 		if n := len(list); n > 0 && list[n-1].Start.Equal(r.Start) {
 			list[n-1].Copies = append(list[n-1].Copies, Copy{Group: r.GroupHash, Ref: r.Ref, RouteIDs: r.RouteIDs})
@@ -300,7 +308,9 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 		return err
 	}
 	var out []store.EpisodeRow
+	var looks [][32]byte
 	for k, list := range placed {
+		held := heldCopies(list, marks)
 		for _, p := range list {
 			for _, c := range p.Copies {
 				r, err := episodeRow(c.Group, ruleOf(k), p.Episode)
@@ -308,6 +318,9 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 					return err
 				}
 				r.RouteIDs = c.RouteIDs
+				if mark, ok := held[store.CopyRef{Group: c.Group, Key: k, Start: p.Start}]; ok {
+					looks, r.MutedBy = append(looks, c.Group), mark
+				}
 				out = append(out, r)
 			}
 		}
@@ -323,11 +336,46 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 			return err
 		}
 	}
-	return nil
+	return tx.LookSoon(ctx, looks, d.testNow())
+}
+
+// heldCopies are the new copies of an alert, whose episodes are list, that changed its state while a silence held it back, each with the mark
+// that it starts with. Their groups are asked at once whether, or until when, the alert is held back in its new state, and not only when they
+// would have been asked about the old one. In a group that has its last episode the copy takes that one's mark, in another it is movedMark. It is
+// stored with the copy, so the next change finds it there, however soon it comes. marks are those of the stored copies.
+func heldCopies(list []Placed, marks map[store.CopyRef]string) map[store.CopyRef]string {
+	out := map[store.CopyRef]string{}
+	var last map[[32]byte]string // the marks of the last episode's copies, by group
+	held := false                // one of them has a mark
+	for i, p := range list {
+		cur := make(map[[32]byte]string, len(p.Copies))
+		stored := false
+		for _, c := range p.Copies {
+			if mark, ok := marks[store.CopyRef{Group: c.Group, Key: p.Key, Start: p.Start}]; ok {
+				stored, cur[c.Group] = true, mark
+			}
+		}
+		if !stored && held && list[i-1].End != nil && list[i-1].End.Equal(p.Start) {
+			for _, c := range p.Copies {
+				mark, ok := last[c.Group]
+				if !ok {
+					mark = movedMark
+				}
+				cur[c.Group] = mark
+				out[store.CopyRef{Group: c.Group, Key: p.Key, Start: p.Start}] = mark
+			}
+		}
+		last, held = cur, false
+		for _, mark := range cur {
+			held = held || mark != ""
+		}
+	}
+	return out
 }
 
 func episodeFromRow(r store.EpisodeRow) (Episode, error) {
-	e := Episode{Member: Member{Key: r.Key, State: r.State, Start: r.Start.UTC()}, End: r.End, EventID: r.EventID, Origin: r.Origin}
+	e := Episode{Member: Member{Key: r.Key, State: r.State, Start: r.Start.UTC()}, End: r.End, EventID: r.EventID, Origin: r.Origin,
+		MutedBy: r.MutedBy, UnmutedAt: r.UnmutedAt}
 	if e.End != nil {
 		end := e.End.UTC()
 		e.End = &end

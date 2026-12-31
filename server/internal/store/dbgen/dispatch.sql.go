@@ -300,7 +300,8 @@ func (q *Queries) EnsureNotifyGroup(ctx context.Context, arg EnsureNotifyGroupPa
 
 const episodesByAlertKeys = `-- name: EpisodesByAlertKeys :many
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
-  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref,
+  coalesce(a.muted_by, '')::text AS muted_by
 FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
 WHERE a.org_id = $1 AND a.alert_key = ANY($2::bytea[])
 ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a
@@ -323,6 +324,7 @@ type EpisodesByAlertKeysRow struct {
 	Origin    pgtype.Timestamptz
 	RouteIds  string
 	Ref       string
+	MutedBy   string
 }
 
 // EpisodesByAlertKeys locks every copy of the fingerprints, with its group's receiver reference
@@ -348,6 +350,7 @@ func (q *Queries) EpisodesByAlertKeys(ctx context.Context, arg EpisodesByAlertKe
 			&i.Origin,
 			&i.RouteIds,
 			&i.Ref,
+			&i.MutedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -360,7 +363,8 @@ func (q *Queries) EpisodesByAlertKeys(ctx context.Context, arg EpisodesByAlertKe
 }
 
 const episodesByKeys = `-- name: EpisodesByKeys :many
-SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin
+SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
+  coalesce(a.muted_by, '')::text AS muted_by
 FROM notify_alerts a
 JOIN ROWS FROM (unnest($1::bytea[]), unnest($2::bytea[])) AS u(g, k)
   ON a.group_hash = u.g AND a.alert_key = u.k
@@ -384,6 +388,7 @@ type EpisodesByKeysRow struct {
 	EndsAt    pgtype.Timestamptz
 	EventID   int64
 	Origin    pgtype.Timestamptz
+	MutedBy   string
 }
 
 func (q *Queries) EpisodesByKeys(ctx context.Context, arg EpisodesByKeysParams) ([]EpisodesByKeysRow, error) {
@@ -405,6 +410,7 @@ func (q *Queries) EpisodesByKeys(ctx context.Context, arg EpisodesByKeysParams) 
 			&i.EndsAt,
 			&i.EventID,
 			&i.Origin,
+			&i.MutedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -498,7 +504,8 @@ func (q *Queries) FirstVisibleAbove(ctx context.Context, arg FirstVisibleAbovePa
 
 const groupEpisodes = `-- name: GroupEpisodes :many
 SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin,
-  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids, coalesce(inhibited_by, '')::text AS inhibited_by
+  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids, coalesce(inhibited_by, '')::text AS inhibited_by,
+  coalesce(muted_by, '')::text AS muted_by, unmuted_at
 FROM notify_alerts WHERE org_id = $1 AND group_hash = $2
 ORDER BY alert_key, starts_at FOR UPDATE
 `
@@ -520,6 +527,8 @@ type GroupEpisodesRow struct {
 	Origin      pgtype.Timestamptz
 	RouteIds    string
 	InhibitedBy string
+	MutedBy     string
+	UnmutedAt   pgtype.Timestamptz
 }
 
 func (q *Queries) GroupEpisodes(ctx context.Context, arg GroupEpisodesParams) ([]GroupEpisodesRow, error) {
@@ -543,6 +552,8 @@ func (q *Queries) GroupEpisodes(ctx context.Context, arg GroupEpisodesParams) ([
 			&i.Origin,
 			&i.RouteIds,
 			&i.InhibitedBy,
+			&i.MutedBy,
+			&i.UnmutedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -926,7 +937,7 @@ func (q *Queries) LockGrouperState(ctx context.Context, orgID pgtype.UUID) error
 const lockNotifyGroup = `-- name: LockNotifyGroup :one
 SELECT group_hash, route_id, group_key, rule_id, next_flush_at, cutoff_event_id, receiver, notify_revision, route_revision,
   created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided,
-  effective_ref, routing_entity_key
+  effective_ref, routing_entity_key, look_at, muted_by, regular_at
 FROM notify_groups WHERE org_id = $1 AND group_hash = $2 FOR UPDATE
 `
 
@@ -954,6 +965,9 @@ type LockNotifyGroupRow struct {
 	Decided          bool
 	EffectiveRef     pgtype.Text
 	RoutingEntityKey pgtype.Text
+	LookAt           pgtype.Timestamptz
+	MutedBy          []pgtype.UUID
+	RegularAt        pgtype.Timestamptz
 }
 
 func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams) (LockNotifyGroupRow, error) {
@@ -978,6 +992,9 @@ func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams
 		&i.Decided,
 		&i.EffectiveRef,
 		&i.RoutingEntityKey,
+		&i.LookAt,
+		&i.MutedBy,
+		&i.RegularAt,
 	)
 	return i, err
 }
@@ -1156,7 +1173,8 @@ func (q *Queries) OrgMaxPending(ctx context.Context, orgID pgtype.UUID) (int64, 
 
 const orgOpenEpisodes = `-- name: OrgOpenEpisodes :many
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
-  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref,
+  coalesce(a.muted_by, '')::text AS muted_by
 FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
 WHERE a.org_id = $1 AND a.ends_at IS NULL
 ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a
@@ -1174,6 +1192,7 @@ type OrgOpenEpisodesRow struct {
 	Origin    pgtype.Timestamptz
 	RouteIds  string
 	Ref       string
+	MutedBy   string
 }
 
 // OrgOpenEpisodes locks every open copy of the organisation, in alert-key order.
@@ -1198,6 +1217,7 @@ func (q *Queries) OrgOpenEpisodes(ctx context.Context, orgID pgtype.UUID) ([]Org
 			&i.Origin,
 			&i.RouteIds,
 			&i.Ref,
+			&i.MutedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -1857,8 +1877,9 @@ UPDATE notify_groups SET next_flush_at = $1, cutoff_event_id = $2,
   receiver = $3, notify_revision = $4, route_revision = $5,
   fencing = $6, receiver_revision = $7, cutoff_holds = $8::uuid[],
   cutoff_deadline = $9,
-  decided = $10, effective_ref = $11, routing_entity_key = $12
-WHERE org_id = $13 AND group_hash = $14
+  decided = $10, effective_ref = $11, routing_entity_key = $12,
+  look_at = $13, muted_by = $14::uuid[], regular_at = $15
+WHERE org_id = $16 AND group_hash = $17
 `
 
 type UpdateNotifyGroupParams struct {
@@ -1874,6 +1895,9 @@ type UpdateNotifyGroupParams struct {
 	Decided          bool
 	EffectiveRef     pgtype.Text
 	RoutingEntityKey pgtype.Text
+	LookAt           pgtype.Timestamptz
+	MutedBy          []pgtype.UUID
+	RegularAt        pgtype.Timestamptz
 	OrgID            pgtype.UUID
 	GroupHash        []byte
 }
@@ -1892,6 +1916,9 @@ func (q *Queries) UpdateNotifyGroup(ctx context.Context, arg UpdateNotifyGroupPa
 		arg.Decided,
 		arg.EffectiveRef,
 		arg.RoutingEntityKey,
+		arg.LookAt,
+		arg.MutedBy,
+		arg.RegularAt,
 		arg.OrgID,
 		arg.GroupHash,
 	)
@@ -1899,8 +1926,8 @@ func (q *Queries) UpdateNotifyGroup(ctx context.Context, arg UpdateNotifyGroupPa
 }
 
 const upsertEpisodes = `-- name: UpsertEpisodes :exec
-INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, ends_at, event_id, origin, route_ids)
-SELECT $1::uuid, u.g, u.k, u.s, u.st, u.r, u.l::jsonb, u.e, u.ev, u.o, string_to_array(nullif(u.ri, ''), ',')
+INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, ends_at, event_id, origin, route_ids, muted_by)
+SELECT $1::uuid, u.g, u.k, u.s, u.st, u.r, u.l::jsonb, u.e, u.ev, u.o, string_to_array(nullif(u.ri, ''), ','), nullif(u.mb, '')
 FROM ROWS FROM (
     unnest($2::bytea[]),
     unnest($3::bytea[]),
@@ -1911,7 +1938,8 @@ FROM ROWS FROM (
     unnest($8::timestamptz[]),
     unnest($9::bigint[]),
     unnest($10::timestamptz[]),
-    unnest($11::text[])) AS u(g, k, s, st, r, l, e, ev, o, ri)
+    unnest($11::text[]),
+    unnest($12::text[])) AS u(g, k, s, st, r, l, e, ev, o, ri, mb)
 ON CONFLICT (org_id, group_hash, alert_key, starts_at) DO UPDATE SET state = EXCLUDED.state, labels = EXCLUDED.labels,
   ends_at = EXCLUDED.ends_at, event_id = EXCLUDED.event_id, route_ids = EXCLUDED.route_ids
 `
@@ -1928,11 +1956,13 @@ type UpsertEpisodesParams struct {
 	EventIds    []int64
 	Origins     []pgtype.Timestamptz
 	RouteIds    []string
+	MutedBys    []string
 }
 
 // UpsertEpisodes writes new episodes and the changed columns of existing ones; origin is the
 // opening event's and never changes.
-// route_ids are the copy's routes joined by "," ("" for a legacy copy, NULL).
+// route_ids are the copy's routes joined by "," ("" for a legacy copy, NULL). muted_bys is the mark that a new copy
+// takes over from the alert's copies in other groups (ADR-0098); an existing one keeps its own.
 func (q *Queries) UpsertEpisodes(ctx context.Context, arg UpsertEpisodesParams) error {
 	_, err := q.db.Exec(ctx, upsertEpisodes,
 		arg.OrgID,
@@ -1946,6 +1976,7 @@ func (q *Queries) UpsertEpisodes(ctx context.Context, arg UpsertEpisodesParams) 
 		arg.EventIds,
 		arg.Origins,
 		arg.RouteIds,
+		arg.MutedBys,
 	)
 	return err
 }

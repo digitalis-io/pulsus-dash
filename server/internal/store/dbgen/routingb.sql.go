@@ -174,6 +174,27 @@ func (q *Queries) CutPlanChunk(ctx context.Context, arg CutPlanChunkParams) ([]C
 	return items, nil
 }
 
+const cutSources = `-- name: CutSources :exec
+WITH u AS (SELECT n.k, min(n.f) AS f FROM ROWS FROM (unnest($2::bytea[]), unnest($3::timestamptz[])) AS n(k, f) GROUP BY n.k),
+  gone AS (DELETE FROM inhibit_sources x USING u WHERE x.org_id = $1 AND x.alert_key = u.k AND x.effective_to IS NOT NULL
+    AND x.effective_from >= u.f)
+UPDATE inhibit_sources x SET effective_to = u.f FROM u WHERE x.org_id = $1 AND x.alert_key = u.k AND x.effective_from < u.f
+  AND x.effective_to > u.f
+`
+
+type CutSourcesParams struct {
+	OrgID     pgtype.UUID
+	AlertKeys [][]byte
+	Froms     []pgtype.Timestamptz
+}
+
+// CutSources makes room for versions that begin at u.f before an ended one of their alert key does: events of a leader whose clock is
+// behind the last one's. What began at u.f or later goes, what began before ends there. An open version is never cut.
+func (q *Queries) CutSources(ctx context.Context, arg CutSourcesParams) error {
+	_, err := q.db.Exec(ctx, cutSources, arg.OrgID, arg.AlertKeys, arg.Froms)
+	return err
+}
+
 const deleteCutPlan = `-- name: DeleteCutPlan :exec
 DELETE FROM cut_plan WHERE org_id = $1
 `
@@ -377,7 +398,8 @@ func (q *Queries) OpenSourceVersions(ctx context.Context, arg OpenSourceVersions
 
 const orgOpenEpisodesBetween = `-- name: OrgOpenEpisodesBetween :many
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
-  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref,
+  coalesce(a.muted_by, '')::text AS muted_by
 FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
 WHERE a.org_id = $1 AND a.ends_at IS NULL AND a.alert_key > $2::bytea AND a.alert_key <= $3::bytea
 ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a
@@ -401,6 +423,7 @@ type OrgOpenEpisodesBetweenRow struct {
 	Origin    pgtype.Timestamptz
 	RouteIds  string
 	Ref       string
+	MutedBy   string
 }
 
 // OrgOpenEpisodesBetween locks the open copies of the alert keys in (lo, hi], in alert-key order.
@@ -425,6 +448,7 @@ func (q *Queries) OrgOpenEpisodesBetween(ctx context.Context, arg OrgOpenEpisode
 			&i.Origin,
 			&i.RouteIds,
 			&i.Ref,
+			&i.MutedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -835,6 +859,55 @@ func (q *Queries) SourcesFloor(ctx context.Context, arg SourcesFloorParams) (pgt
 	var floor pgtype.Timestamptz
 	err := row.Scan(&floor)
 	return floor, err
+}
+
+const sourcesOf = `-- name: SourcesOf :many
+SELECT alert_key, starts_at, effective_from, rule_id, state, labels::text AS labels FROM inhibit_sources
+WHERE org_id = $1 AND alert_key = ANY($2::bytea[]) AND effective_from <= $3::timestamptz
+  AND (effective_to IS NULL OR effective_to > $3::timestamptz)
+`
+
+type SourcesOfParams struct {
+	OrgID     pgtype.UUID
+	AlertKeys [][]byte
+	W         pgtype.Timestamptz
+}
+
+type SourcesOfRow struct {
+	AlertKey      []byte
+	StartsAt      pgtype.Timestamptz
+	EffectiveFrom pgtype.Timestamptz
+	RuleID        pgtype.UUID
+	State         string
+	Labels        string
+}
+
+// SourcesOf are the versions of the alert keys in effect at w: which of these alerts runs then, in whatever group.
+func (q *Queries) SourcesOf(ctx context.Context, arg SourcesOfParams) ([]SourcesOfRow, error) {
+	rows, err := q.db.Query(ctx, sourcesOf, arg.OrgID, arg.AlertKeys, arg.W)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SourcesOfRow
+	for rows.Next() {
+		var i SourcesOfRow
+		if err := rows.Scan(
+			&i.AlertKey,
+			&i.StartsAt,
+			&i.EffectiveFrom,
+			&i.RuleID,
+			&i.State,
+			&i.Labels,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const startCut = `-- name: StartCut :exec
