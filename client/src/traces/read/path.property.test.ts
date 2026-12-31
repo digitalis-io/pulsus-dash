@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import typical from '../../../../wire/fixtures/trace-lines/typical.ndjson?raw';
 import type { MadeStep } from '../../api/stub/traces/build';
 import { mulberry32 } from '../../test/random';
-import { waitedFor } from './path';
+import { isLost, waitedFor } from './path';
 import { pathWords, readSteps, readText, step } from '../../test/traceKit';
 
 describe('the path', () => {
@@ -95,7 +95,7 @@ describe('prop:path-covers', () => {
         for (let t = from; t < to; t += 1e6) {
           const now = cols.parent.some(
             (p, c) =>
-              p === i &&
+              (p === i || isLost(cols, c)) &&
               waitedFor(cols, c) === 2 &&
               (cols.start[c] ?? 0) <= t &&
               (cols.end[c] ?? 0) > t,

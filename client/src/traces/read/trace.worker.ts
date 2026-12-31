@@ -107,11 +107,7 @@ export class TraceWork {
         to: Float64Array.from(sentPath.to),
       };
       // Steps that weren't sent may be unsure, too, which only the server knows.
-      const unsure =
-        sentPath.unsure === undefined
-          ? unsureOf(cols, this.tree, waited, path)
-          : Float64Array.from(sentPath.unsure);
-      this.path = { ...path, unsure };
+      this.path = { ...path, unsure: Float64Array.from(sentPath.unsure) };
     }
     this.splits = splitsOf(this.reader, cols);
     this.split();
@@ -137,7 +133,14 @@ export class TraceWork {
     const read =
       path === null
         ? { findings: [], sentence: { t: 'cut' } as const }
-        : findingsOf(cols, tree, laid.laneOf, this.waited, path);
+        : findingsOf(
+            cols,
+            tree,
+            laid.laneOf,
+            this.waited,
+            path,
+            laid.lanes.findIndex((l) => l.more > 0),
+          );
     this.facts = {
       by,
       ...laid,

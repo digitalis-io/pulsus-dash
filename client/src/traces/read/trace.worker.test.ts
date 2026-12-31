@@ -242,14 +242,15 @@ describe('unit:trace-read', () => {
     expect(stepOf(r.cols, a.id)).toBe(1);
   });
 
-  it('only steps whose parent is missing: they are the path then', () => {
+  it('only steps whose parent is missing: one is the path, of several nobody knows who called them', () => {
     const lost = { parent: 'ffffffffffffffff' };
     const one = readSteps([step(null, 'a', 0, 40, lost)]);
     expect(one.cols.madeUp).toBe(false);
     expect(pathWords(one)).toEqual(['a 0-40']);
     const two = readSteps([step(null, 'a', 0, 40, lost), step(null, 'b', 30, 100, lost)]);
     expect(two.cols.madeUp).toBe(true);
-    expect(pathWords(two)).toEqual(['a 0-30', 'b 30-100']);
+    expect(pathWords(two)).toEqual([' 0-100']);
+    expect(two.facts.path?.unsure).toEqual(Float64Array.of(100e6));
   });
 
   it('a chain of 5,000 has a path', () => {

@@ -14,9 +14,9 @@ export const WAITED = { yes: 0, no: 1, unsure: 2 } as const;
 export const ANSWER = 3;
 /**
  * The bits above them. `over`: it ended later than its parent. The others hold for it or for a step above it: `unheard`,
- * nobody waited; `doubt`, that isn't known; `ahead`, it ended later than the call that waited for it, so its clock differs.
+ * nobody waited; `doubt`, that isn't known.
  */
-export const WAIT_BIT = { over: 4, unheard: 8, doubt: 16, ahead: 32 } as const;
+export const WAIT_BIT = { over: 4, unheard: 8, doubt: 16 } as const;
 
 export interface TraceColumns {
   readonly traceId: string;

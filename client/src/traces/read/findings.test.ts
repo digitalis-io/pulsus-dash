@@ -366,7 +366,7 @@ describe('the sentence', () => {
     );
     // Many pods that hold little share a lane, and together they hold longest.
     const shared = Array.from({ length: 60 }, (_, k) =>
-      step(top, 'small', 100 + 10 * k, 109 + 10 * k, at(100 + k)),
+      step(top, 'small', 100 + 15 * k, 115 + 15 * k, at(100 + k)),
     );
     const bad = step(null, 'bad', 701, 702, { ...at(500), ...FAILED });
     const inOne = (name: string) => {
@@ -380,7 +380,9 @@ describe('the sentence', () => {
       const { also } = facts.sentence;
       return also === null ? null : facts.findings[also]?.t;
     };
-    expect(inOne('bad')).not.toBe('errors');
-    expect(inOne('small')).toBe('row');
+    // The row begins in a pod that has a lane of its own.
+    expect(inOne('bad')).toBeNull();
+    // It is one of those now, and as it overlaps one they are no row.
+    expect(inOne('small')).toBe('errors');
   });
 });

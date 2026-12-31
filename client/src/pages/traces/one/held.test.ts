@@ -5,11 +5,11 @@
 import { describe, expect, it } from 'vitest';
 import type { MadeStep, MadeTrace } from '../../../api/stub/traces/build';
 import { readSteps, step, type ReadTrace } from '../../../test/traceKit';
-import { chainOf, holderAt, stretchAt } from '../../../traces/draw/find';
+import { chainOf, holderAt, stretchAt, waitsOf } from '../../../traces/draw/find';
 import { sceneOf } from '../../../traces/draw/scene';
 import { waitedFor } from '../../../traces/read/path';
 import { oddities } from './StepTip';
-import { findWords, laneWords, sentenceWords, stepName, waitedMs, workWords } from './words';
+import { findWords, laneWords, sentenceWords, stepName, workWords } from './words';
 
 interface Case {
   readonly about: string;
@@ -205,8 +205,13 @@ describe('what is said of one step', () => {
       ['Went on after the answer'],
     ],
     [
-      'a consumer that would not',
+      'a consumer that would not, though it outlasts its message',
       [step(null, 'send', 20, 30, { kind: 4 }), step(null, 'x', 60, 520, { kind: 5 })],
+      ['Went on after the step that called it had ended'],
+    ],
+    [
+      'a consumer whose clock alone may make it late',
+      [step(null, 'send', 20, 30, { kind: 4 }), step(null, 'x', 512, 520, { kind: 5 })],
       [],
     ],
     [
@@ -260,7 +265,7 @@ describe('at a moment', () => {
     const { r } = read(c);
     const scene = sceneOf(r.cols, r.facts, 'dark');
     const chain = chainOf(scene, holderAt(scene, ns(ms)));
-    return waitedMs(scene, chain, ns(ms))
+    return waitsOf(scene, chain, ns(ms))
       .slice(0, -1)
       .map((x) => x / 1e6);
   };
@@ -280,8 +285,11 @@ describe('a lane that held nothing', () => {
   const work = step(root, 'work', 0, 999, { kind: 2, ...place('b') });
   const words = (more: readonly MadeStep[]) => {
     const r = readSteps([root, work, ...more]);
-    const l = r.facts.lanes.findIndex((x) => x.value === 'c');
-    return laneWords(r, '')[l]?.held;
+    r.ask({ t: 'split', asked: { scope: 'resource', key: 'place' }, liked: null });
+    const facts = r.said.findLast((m) => m.t === 'facts')?.facts;
+    if (facts === undefined) throw new Error('no facts');
+    const l = facts.lanes.findIndex((x) => x.value === 'c');
+    return laneWords({ cols: r.cols, facts }, '')[l]?.held;
   };
 
   it('nobody waited for it, only if that holds for each of its steps from within the lane', () => {

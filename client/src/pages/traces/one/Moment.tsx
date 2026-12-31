@@ -6,7 +6,7 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { StateEncoding } from '../../../theme/stateEncoding';
-import { chainOf, holderAt, stretchAt } from '../../../traces/draw/find';
+import { chainOf, holderAt, stretchAt, waitsOf } from '../../../traces/draw/find';
 import type { Scene } from '../../../traces/draw/scene';
 import { moment, took } from '../../../traces/draw/took';
 import type { SpanDetail } from '../../../traces/read/protocol';
@@ -51,6 +51,10 @@ export function Moment(p: MomentProps): JSX.Element {
   const last = held >= 0 ? held : selected;
   const chain = useMemo(() => (last < 0 ? [] : chainOf(scene, last)), [scene, last]);
   const work = useMemo(() => (ns === null ? null : workWords(scene, ns, held)), [scene, ns, held]);
+  const waits = useMemo(() => {
+    const of = ns === null || held < 0 ? [] : waitsOf(scene, chain, ns);
+    return new Map(chain.map((i, j) => [i, of[j] ?? 0]));
+  }, [scene, chain, ns, held]);
   const stretch = k < 0 ? 0 : (facts.path?.to[k] ?? 0) - (facts.path?.from[k] ?? 0);
   const known = details.get(last);
   const detail = typeof known === 'object' ? known : null;
@@ -64,14 +68,11 @@ export function Moment(p: MomentProps): JSX.Element {
   const left = chain.length - head.length - tail.length;
 
   const button = (i: number): JSX.Element => {
-    // One waits since the step it waits for began.
-    const next = chain[chain.indexOf(i) + 1] ?? i;
-    const since = Math.max(cols.start[i] ?? 0, cols.start[next] ?? 0);
     const holds = i === held;
     const words = holds
       ? to('moment.held', { ns: took(stretch) })
       : held >= 0
-        ? to('moment.waited', { ns: took(Math.max(0, (ns ?? 0) - since)) })
+        ? to('moment.waited', { ns: took(waits.get(i) ?? 0) })
         : to('moment.took', { ns: took((cols.end[i] ?? 0) - (cols.start[i] ?? 0)) });
     return (
       <button

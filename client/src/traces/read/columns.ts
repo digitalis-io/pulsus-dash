@@ -28,13 +28,12 @@ const READ_LINES = 4;
 
 const HEX = 16;
 
-/** A sent path; its steps are the places as sent. */
+/** A sent path; its steps are the places as sent, -1: nobody held, between several beginnings. */
 export interface SentPath {
   readonly span: readonly number[];
   readonly from: readonly number[];
   readonly to: readonly number[];
-  /** Not in the API yet: it comes with the server's route. */
-  readonly unsure?: readonly number[];
+  readonly unsure: readonly number[];
 }
 
 /** Where a step stands in the columns: the first step and what is below it come first, whatever was sent before it. */
@@ -204,14 +203,16 @@ export class TraceReader {
     const lost = FLAG.orphan | FLAG.ring;
     const tops: number[] = [];
     const begins: number[] = [];
-    let length = 0;
+    let length = this.sentPath?.to.at(-1) ?? 0;
     for (let i = 0; i < n; i++) {
       length = Math.max(length, raw.end[i] ?? 0);
       if ((raw.parent[i] ?? -1) >= 0) continue;
       tops.push(i);
       if (((raw.flags[i] ?? 0) & lost) === 0) begins.push(i);
     }
-    const only = begins.length === 1 ? begins[0] : tops.length === 1 ? tops[0] : undefined;
+    const one = begins.length === 1 ? begins[0] : tops.length === 1 ? tops[0] : undefined;
+    // Other beginnings may be among the steps that weren't sent: the path knows of them.
+    const only = this.sentPath?.span.includes(-1) === true ? undefined : one;
     let cols = raw;
     this.order = orderOf(raw.parent, only ?? 0, madeUpOf(only, n));
     const names = [...head.names];

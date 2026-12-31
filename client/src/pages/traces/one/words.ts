@@ -6,9 +6,11 @@ import type { LaneWords } from '../../../traces/draw/paint';
 import type { Scene } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
 import {
+  ANSWER,
   FLAG,
   KIND,
   WAIT_BIT,
+  WAITED,
   type Found,
   type Holder,
   type TraceColumns,
@@ -62,16 +64,22 @@ export const isPart = ({ cols }: Pick<Trace, 'cols'>): boolean =>
 export const isAnswer = ({ cols }: Pick<Trace, 'cols'>): boolean =>
   cols.kind[0] === KIND.server && !cols.madeUp && !isPart({ cols });
 
-/** What the lanes say that held nothing: whether nobody waited, or nobody knows. */
+/** What the lanes say that held nothing: that nobody waited, only where that is known from the lane's own steps. */
 function idleLanes({ cols, facts }: Trace): string[] {
-  const [heard, doubt] = [new Uint8Array(facts.lanes.length), new Uint8Array(facts.lanes.length)];
-  facts.waited.forEach((w, i) => {
+  const { laneOf, lanes, waited } = facts;
+  const [heard, doubt] = [new Uint8Array(lanes.length), new Uint8Array(lanes.length)];
+  /** 1: going up through its lane one comes to a step that nobody waited for. */
+  const unheard = new Uint8Array(cols.n);
+  waited.forEach((w, i) => {
     if (cols.madeUp && i === 0) return;
-    const l = facts.laneOf[i] ?? 0;
-    if ((w & WAIT_BIT.unheard) === 0) heard[l] = 1;
-    if ((w & WAIT_BIT.doubt) !== 0) doubt[l] = 1;
+    const l = laneOf[i] ?? 0;
+    const p = cols.parent[i] ?? -1;
+    if ((w & ANSWER) === WAITED.no || (p >= 0 && laneOf[p] === l && unheard[p] === 1))
+      unheard[i] = 1;
+    else heard[l] = 1;
+    if ((w & WAIT_BIT.doubt) !== 0 && (w & WAIT_BIT.unheard) === 0) doubt[l] = 1;
   });
-  return facts.lanes.map((_, l) =>
+  return lanes.map((_, l) =>
     to(heard[l] !== 1 ? 'lane.nobody' : doubt[l] === 1 ? 'lane.unsure' : 'lane.nothingHeld'),
   );
 }

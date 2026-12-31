@@ -11,6 +11,7 @@ import {
   type TraceColumns,
   type TracePath,
 } from './protocol';
+import { coveredTo, coverOf, type Cover } from './cover';
 import { kidsOf, type Tree } from './tree';
 
 type Shape = Pick<
@@ -19,9 +20,9 @@ type Shape = Pick<
 >;
 type Times = Pick<TraceColumns, 'start' | 'startNs'>;
 
-/** Where nobody knows who waited: its parent wasn't received, or named it as its own parent. */
-export const isLost = (c: Pick<TraceColumns, 'flags' | 'madeUp'>, i: number): boolean =>
-  !c.madeUp && ((c.flags[i] ?? 0) & (FLAG.orphan | FLAG.ring)) !== 0;
+/** Nobody knows who called it: its parent wasn't received, or a ring was cut there. The first step isn't lost. */
+export const isLost = (c: Pick<TraceColumns, 'flags'>, i: number): boolean =>
+  i > 0 && ((c.flags[i] ?? 0) & (FLAG.orphan | FLAG.ring)) !== 0;
 
 /**
  * How finely the starts of these steps are told, ns. Some sources cut starts to whole ms and keep durations exact: that
@@ -48,9 +49,9 @@ function isOver(c: Shape, i: number): boolean {
  */
 export function waitedFor(c: Shape, i: number): number {
   const p = c.parent[i] ?? -1;
-  if (p < 0 || (c.madeUp && p === 0)) return WAITED.yes;
-  // Who called it isn't known.
   if (isLost(c, i)) return WAITED.unsure;
+  // The first step, or a beginning of its own.
+  if (p < 0 || (c.madeUp && p === 0)) return WAITED.yes;
   const runs = (k: number): boolean => ((c.flags[k] ?? 0) & FLAG.running) !== 0;
   if (runs(i) && !runs(p)) return WAITED.no;
   const [kind, by] = [c.kind[i] ?? 0, c.kind[p] ?? 0];
@@ -73,17 +74,16 @@ export function waitedFor(c: Shape, i: number): number {
 
 /** `waitedFor` of each, with the bits of `WAIT_BIT`. */
 export function waitedOf(c: Shape): Uint8Array {
-  const { over, unheard, doubt, ahead } = WAIT_BIT;
+  const { over, unheard, doubt } = WAIT_BIT;
   const out = new Uint8Array(c.n);
   // A parent stands before its children.
   for (let i = 0; i < c.n; i++) {
     const answer = waitedFor(c, i);
-    const late = isOver(c, i);
     out[i] =
       answer |
-      (late ? over : 0) |
-      (answer === WAITED.no ? unheard : answer === WAITED.unsure ? doubt : late ? ahead : 0) |
-      ((out[c.parent[i] ?? -1] ?? 0) & (unheard | doubt | ahead));
+      (isOver(c, i) ? over : 0) |
+      (answer === WAITED.no ? unheard : answer === WAITED.unsure ? doubt : 0) |
+      ((out[c.parent[i] ?? -1] ?? 0) & (unheard | doubt));
   }
   return out;
 }
@@ -170,35 +170,68 @@ export function heldOf(n: number, path: TracePath): Float64Array {
   return held;
 }
 
-/** Of each stretch the time that children cover of which nobody knows whether they were waited for. */
+/** The steps whose callers aren't known, by start. */
+export const lostOf = (c: Shape, tree: Tree): number[] =>
+  [...tree.byStart].filter((i) => isLost(c, i));
+
+/** Whether nobody knows if the step above waited for it, though that step is known. */
+export const isDoubtful = (c: Shape, waited: Uint8Array, i: number): boolean =>
+  ((waited[i] ?? 0) & ANSWER) === WAITED.unsure && !isLost(c, i);
+
+/**
+ * Of each stretch the time that steps cover of which nobody knows whether they were waited for: such children of its step, and
+ * every step whose caller isn't known, wherever it hangs, since any step may have called it.
+ */
 export function unsureOf(
   c: Shape,
   tree: Tree,
   waited: Uint8Array,
   { span, from, to }: Stretches,
 ): Float64Array {
-  /** What such children of a step cover, from and to by turns, and how far its stretches have come. */
-  const covers = new Map<number, { readonly of: readonly number[]; at: number }>();
-  const coverOf = (i: number): number[] => {
-    const of: number[] = [];
-    for (const k of kidsOf(tree, i)) {
-      if (((waited[k] ?? 0) & ANSWER) !== WAITED.unsure) continue;
-      const [a, b] = [c.start[k] ?? 0, c.end[k] ?? 0];
-      if (of.length > 0 && a <= (of.at(-1) ?? 0)) of[of.length - 1] = Math.max(b, of.at(-1) ?? 0);
-      else of.push(a, b);
-    }
-    return of;
-  };
+  const start = (i: number): number => c.start[i] ?? 0;
+  const end = (i: number): number => c.end[i] ?? 0;
+  const lost = coverOf(lostOf(c, tree), start, end);
+  /** What such children of a step cover, and how far its stretches have come. */
+  const covers = new Map<number, { readonly of: Cover; at: number }>();
   return Float64Array.from(span, (i, k) => {
     let l = covers.get(i);
-    if (l === undefined) covers.set(i, (l = { of: coverOf(i), at: 0 }));
+    if (l === undefined) {
+      const doubts = kidsOf(tree, i).filter((x) => isDoubtful(c, waited, x));
+      covers.set(i, (l = { of: coverOf(doubts, start, end), at: 0 }));
+    }
+    const { of } = l;
     const [a, b] = [from[k] ?? 0, to[k] ?? 0];
-    while (l.at < l.of.length && (l.of[l.at + 1] ?? 0) <= a) l.at += 2;
+    while (l.at < of.to.length && (of.to[l.at] ?? 0) <= a) l.at++;
+    // What the children cover, and of the rest what the lost ones do.
     let sum = 0;
-    for (let j = l.at; j < l.of.length && (l.of[j] ?? 0) < b; j += 2)
-      sum += Math.min(b, l.of[j + 1] ?? 0) - Math.max(a, l.of[j] ?? 0);
-    return sum;
+    let done = a;
+    for (let j = l.at; j < of.from.length && (of.from[j] ?? 0) < b; j++) {
+      const x = Math.max(a, of.from[j] ?? 0);
+      const y = Math.min(b, of.to[j] ?? 0);
+      sum += coveredTo(lost, x) - coveredTo(lost, done) + (y - x);
+      done = y;
+    }
+    return sum + coveredTo(lost, b) - coveredTo(lost, done);
   });
+}
+
+/**
+ * The earliest that a step can have ended, by the first step's clock; null: nobody can tell. Clocks of two processes differ, but
+ * no step begins before the one that called it: a step of another process can have begun with its caller at the earliest.
+ */
+export function earliestEnd(c: Shape, i: number): number | null {
+  const { internal, client, producer } = KIND;
+  let shift = 0;
+  for (let k = i; k > 0;) {
+    if (isLost(c, k)) return null;
+    const p = c.parent[k] ?? -1;
+    if (p < 0 || (c.madeUp && p === 0)) break;
+    const kind = c.kind[k] ?? 0;
+    if (kind !== internal && kind !== client && kind !== producer)
+      shift += (c.start[p] ?? 0) - (c.start[k] ?? 0);
+    k = p;
+  }
+  return (c.end[i] ?? 0) + shift;
 }
 
 /** Each step's duration without what children cover that it waited for; NaN where steps below it are missing. */

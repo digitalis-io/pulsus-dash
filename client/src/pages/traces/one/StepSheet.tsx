@@ -98,7 +98,8 @@ export function StepSheet(p: {
   const ns = (cols.end[i] ?? 0) - start;
   const held = facts.held[i] ?? 0;
   const lane = facts.laneOf[i] ?? 0;
-  const doubt = ((facts.waited[i] ?? 0) & WAIT_BIT.doubt) !== 0;
+  // Nobody knows whether it was waited for, nor of any step above it that nobody did.
+  const doubt = ((facts.waited[i] ?? 0) & (WAIT_BIT.doubt | WAIT_BIT.unheard)) === WAIT_BIT.doubt;
   const hidden = cols.hidden[i] ?? 0;
   const failed = cols.status[i] === FAILED;
   const known = typeof detail === 'object' ? detail : null;

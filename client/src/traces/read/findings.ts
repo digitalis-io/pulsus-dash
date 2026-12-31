@@ -16,7 +16,8 @@ import {
   type TraceColumns,
   type TracePath,
 } from './protocol';
-import { grainOf, isLost } from './path';
+import { coveredTo, coverOf } from './cover';
+import { grainOf, isDoubtful, isLost, lostOf } from './path';
 import { kidsOf, type Tree } from './tree';
 
 /** Two attempts or more failed, and at most one didn't. */
@@ -102,74 +103,79 @@ function fatesOf(c: TraceColumns, waited: Uint8Array): (step: number) => Stopped
 
 /**
  * How long nothing was recorded in each step that has children: what is covered by none of them nor by anything below
- * them, whoever waited for it, nor by a step whose caller isn't known: it may have been this one. NaN where it isn't known: steps are missing, or a child is the other side of a call, and
- * between the two lie the way and the clocks.
+ * them, whoever waited for it, nor by a step whose caller isn't known: it may have been this one. NaN where it isn't known:
+ * steps are missing, or a child is the other side of a call, and between the two lie the way and the clocks.
  */
 function gapsOf(c: TraceColumns, tree: Tree): { ns: Float64Array; of: (i: number) => number[] } {
   const from = Float64Array.from(c.start);
   const to = Float64Array.from(c.end);
-  const known = new Uint8Array(c.n).fill(1);
   for (let i = c.n - 1; i > 0; i--) {
-    if ((c.hidden[i] ?? 0) > 0) known[i] = 0;
     const p = c.parent[i] ?? -1;
     if (p < 0) continue;
     from[p] = Math.min(from[p] ?? 0, from[i] ?? 0);
     to[p] = Math.max(to[p] ?? 0, to[i] ?? 0);
-    if (known[i] === 0) known[p] = 0;
   }
-  if ((c.hidden[0] ?? 0) > 0) known[0] = 0;
+  const start = (i: number): number => from[i] ?? 0;
+  const end = (i: number): number => to[i] ?? 0;
+  const byStart = (steps: Iterable<number>): number[] =>
+    [...steps].sort((a, b) => start(a) - start(b));
   /** The gaps of a step, from and to by turns. */
   const of = (i: number): number[] => {
     const out: number[] = [];
-    const end = c.end[i] ?? 0;
+    const last = c.end[i] ?? 0;
     let at = c.start[i] ?? 0;
-    const kids = [...kidsOf(tree, i)].sort((a, b) => (from[a] ?? 0) - (from[b] ?? 0));
-    for (const k of kids) {
-      const start = Math.min(end, from[k] ?? 0);
-      if (start > at) out.push(at, start);
-      at = Math.max(at, Math.min(end, to[k] ?? 0));
-    }
-    if (end > at) out.push(at, end);
+    const cover = coverOf(byStart(kidsOf(tree, i)), start, end);
+    cover.from.forEach((a, k) => {
+      const until = Math.min(last, a);
+      if (until > at) out.push(at, until);
+      at = Math.max(at, Math.min(last, cover.to[k] ?? 0));
+    });
+    if (last > at) out.push(at, last);
     return out;
   };
-  // What steps of unknown callers cover, in order and apart, and how much of it lies before each.
-  const strays = Array.from({ length: c.n }, (_, i) => i)
-    .filter((i) => isLost(c, i))
-    .sort((a, b) => (from[a] ?? 0) - (from[b] ?? 0));
-  const begins: number[] = [];
-  const ends: number[] = [];
-  const before = [0];
-  for (const i of strays) {
-    const last = ends.length - 1;
-    if (last >= 0 && (from[i] ?? 0) <= (ends[last] ?? 0))
-      ends[last] = Math.max(ends[last] ?? 0, to[i] ?? 0);
-    else {
-      begins.push(from[i] ?? 0);
-      ends.push(to[i] ?? 0);
-    }
-  }
-  begins.forEach((a, k) => before.push((before[k] ?? 0) + (ends[k] ?? 0) - a));
-  /** How much of the time up to `at` they cover. */
-  const strayed = (at: number): number => {
-    let [lo, hi] = [0, begins.length];
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if ((begins[mid] ?? 0) < at) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo === 0 ? 0 : (before[lo] ?? 0) - Math.max(0, (ends[lo - 1] ?? 0) - at);
-  };
   const ns = new Float64Array(c.n).fill(NaN);
+  // One of an unknown caller may be among those that are missing.
+  if (c.total > c.n - (c.madeUp ? 1 : 0)) return { ns, of };
+  const lost = coverOf(byStart(lostOf(c, tree)), start, end);
   for (let i = c.madeUp ? 1 : 0; i < c.n; i++) {
     const kids = kidsOf(tree, i);
-    if (kids.length === 0 || known[i] === 0) continue;
+    if (kids.length === 0) continue;
     if (kids.some((k) => c.kind[k] === KIND.server || c.kind[k] === KIND.consumer)) continue;
     ns[i] = of(i).reduce((n, x, k) => {
-      const free = x - strayed(x);
+      const free = x - coveredTo(lost, x);
       return k % 2 === 0 ? n - free : n + free;
     }, 0);
   }
   return { ns, of };
+}
+
+/** The step that covers most of one of these stretches, which are in order and apart. The steps come by start. */
+function mostOver(
+  c: TraceColumns,
+  { from, to }: TracePath,
+  at: readonly number[],
+  steps: readonly number[],
+): { readonly i: number | null; readonly ns: number } {
+  let i: number | null = null;
+  let ns = 0;
+  /** Of those that began before a stretch the one that ends last. */
+  let last = -1;
+  const end = (x: number): number => c.end[x] ?? 0;
+  const over = (x: number, long: number): void => {
+    if (long > ns) [i, ns] = [x, long];
+  };
+  let j = 0;
+  for (const k of at) {
+    const [a, b] = [from[k] ?? 0, to[k] ?? 0];
+    for (let x = steps[j]; x !== undefined && (c.start[x] ?? 0) <= a; x = steps[++j])
+      if (last < 0 || end(x) > end(last)) last = x;
+    if (last >= 0) over(last, Math.min(b, end(last)) - a);
+    for (let x = steps[j]; x !== undefined && (c.start[x] ?? 0) < b; x = steps[++j]) {
+      over(x, Math.min(b, end(x)) - (c.start[x] ?? 0));
+      if (last < 0 || end(x) > end(last)) last = x;
+    }
+  }
+  return { i, ns };
 }
 
 export function findingsOf(
@@ -178,6 +184,8 @@ export function findingsOf(
   laneOf: Uint8Array,
   waited: Uint8Array,
   path: TracePath,
+  /** The lane that many values share, -1: there is none. */
+  shared: number,
 ): Read {
   const start = (i: number): number => c.start[i] ?? 0;
   const end = (i: number): number => c.end[i] ?? 0;
@@ -231,7 +239,8 @@ export function findingsOf(
       began.push(p);
     const gap = gaps.ns[p] ?? 0;
     if (gap > SILENT_SHARE * whole) offer({ t: 'silent', i: p }, [p], gap);
-    if (kids.length < FAILURES || (c.madeUp && p === 0)) continue;
+    // Where some weren't sent nobody knows how many there are.
+    if (kids.length < FAILURES || (c.madeUp && p === 0) || c.hidden[p] !== 0) continue;
     for (const steps of grouped(kids, (i) => (isLost(c, i) ? -1 : c.name[i])).values()) {
       const [i = 0] = steps;
       if (steps.length < FAILURES || isLost(c, i) || !inTurn(steps)) continue;
@@ -298,7 +307,7 @@ export function findingsOf(
     .slice(0, MOST);
   return {
     findings: groups.map((g) => g.found),
-    sentence: sentenceOf(c, tree, laneOf, waited, path, groups, whole, gaps.of),
+    sentence: sentenceOf(c, tree, laneOf, waited, path, groups, whole, gaps.of, shared),
   };
 }
 
@@ -311,6 +320,7 @@ function sentenceOf(
   groups: readonly Group[],
   whole: number,
   gapsOfStep: (i: number) => number[],
+  shared: number,
 ): Sentence {
   interface Held {
     i: number;
@@ -322,9 +332,13 @@ function sentenceOf(
     readonly at: number[];
   }
   const by = new Map<string, Held>();
+  /** The stretches between several beginnings: nobody held them. */
+  const nobodys: number[] = [];
   path.span.forEach((i, k) => {
-    // Between several beginnings nobody held.
-    if (c.madeUp && i === 0) return;
+    if (c.madeUp && i === 0) {
+      nobodys.push(k);
+      return;
+    }
     const ns = (path.to[k] ?? 0) - (path.from[k] ?? 0);
     const lane = laneOf[i] ?? 0;
     const key = `${String(lane)} ${String(c.name[i])}`;
@@ -337,24 +351,28 @@ function sentenceOf(
   });
   const [top, ...rest] = [...by.values()].sort((a, b) => b.ns - a.ns || a.i - b.i);
   const holder = ({ i, lane, ns }: Holder): Holder => ({ i, lane, ns });
+  const unsureIn = (at: readonly number[]): number =>
+    at.reduce((n, k) => n + (path.unsure[k] ?? 0), 0);
+  /** Nobody is named: which step it is that may have been waited for in most of one of these stretches. */
+  const unsure = (at: readonly number[]): Sentence => {
+    const ofStep = grouped(at, (k) => path.span[k] ?? 0);
+    let most = mostOver(c, path, at, lostOf(c, tree));
+    for (const [i, of] of ofStep) {
+      const doubts = [...kidsOf(tree, i)].filter((x) => isDoubtful(c, waited, x));
+      const one = mostOver(c, path, of, doubts);
+      if (one.ns > most.ns) most = one;
+    }
+    return { t: 'unsure', i: most.i, ns: unsureIn(at) };
+  };
+  const between = unsureIn(nobodys);
+  if (between >= NAMED_SHARE * whole && between > 0 && between >= (top?.ns ?? 0))
+    return unsure(nobodys);
   if (top === undefined || top.ns < NAMED_SHARE * whole)
     return {
       t: 'nobody',
       first: (top === undefined ? [] : [top, ...rest]).slice(0, NAMED_ELSE).map(holder),
     };
-  if (top.unsure > UNSURE_SHARE * top.ns) {
-    let [i, most]: [number | null, number] = [null, 0];
-    for (const k of top.at) {
-      if ((path.unsure[k] ?? 0) <= most) continue;
-      for (const x of kidsOf(tree, path.span[k] ?? 0)) {
-        if (((waited[x] ?? 0) & ANSWER) !== WAITED.unsure) continue;
-        const ns =
-          Math.min(path.to[k] ?? 0, c.end[x] ?? 0) - Math.max(path.from[k] ?? 0, c.start[x] ?? 0);
-        if (ns > most) [i, most] = [x, ns];
-      }
-    }
-    return { t: 'unsure', i, ns: top.unsure };
-  }
+  if (top.unsure > UNSURE_SHARE * top.ns) return unsure(top.at);
 
   const above = new Set<number>();
   for (let p = top.i; p >= 0; p = c.parent[p] ?? -1) above.add(p);
@@ -363,18 +381,23 @@ function sentenceOf(
   const inHeld = (i: number): boolean => {
     const of = top.at.filter((k) => path.span[k] === i);
     const gaps = gapsOfStep(i);
-    return gaps.every(
-      (a, g) =>
-        g % 2 === 1 ||
-        of.some((k) => (path.from[k] ?? 0) <= a && (path.to[k] ?? 0) >= (gaps[g + 1] ?? 0)),
-    );
+    // Both are in order: the next gap can't lie in an earlier stretch.
+    let j = 0;
+    for (let g = 0; g < gaps.length; g += 2) {
+      const [a, b] = [gaps[g] ?? 0, gaps[g + 1] ?? 0];
+      while (j < of.length && (path.to[of[j] ?? 0] ?? 0) < b) j++;
+      const k = of[j];
+      if (k === undefined || (path.from[k] ?? 0) > a) return false;
+    }
+    return true;
   };
   const also = groups.findIndex(({ found, steps }) => {
     switch (found.t) {
       case 'attempts':
         return steps.some((i) => above.has(i));
       case 'errors':
-        return laneOf[found.i] === top.lane;
+        // In a lane of several values another step may be of another one.
+        return laneOf[found.i] === top.lane && (top.lane !== shared || steps.every((i) => own(i)));
       case 'silent':
         return own(found.i) && inHeld(found.i);
       default:

@@ -119,10 +119,16 @@ function Facts({ read, cols, facts, before, counts, onSplit, onAgain }: HeadProp
       ) : cols.madeUp || cols.cut !== null || isPart({ cols }) ? null : (
         <span>{to('fact.ok')}</span>
       )}
-      {runs && read.phase === 'done' && (
+      {runs && (
         <span>
-          <Button variant="ghost" className={cx(styles['split'])} onPress={onAgain}>
-            {to('again')}
+          {/* While it reads it stays, off, with the focus. */}
+          <Button
+            variant="ghost"
+            className={cx(styles['split'])}
+            isPending={read.phase === 'reading'}
+            onPress={onAgain}
+          >
+            {to(read.phase === 'reading' ? 'step.loading' : 'again')}
           </Button>
         </span>
       )}

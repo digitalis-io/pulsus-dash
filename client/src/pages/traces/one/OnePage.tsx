@@ -42,6 +42,13 @@ function troubleText(error: unknown): string {
     }
   }
   if (isApiError(error, 'network')) return to('failed.network');
+  if (isApiError(error, 'busy')) {
+    const { reason, retryAfter: n = '10' } = error.detail.hint ?? {};
+    if (reason === 'read_places') return to('failed.places', { n: String(n) });
+    if (reason === 'large_read_places') return to('failed.largePlaces', { n: String(n) });
+  }
+  // It is too long for its times to be exact, or the source found it too large.
+  if (isApiError(error, 'tooBroad')) return to('failed.refused', { message: error.message });
   return errorView(error, NO_DIAGNOSTICS)?.text ?? '';
 }
 

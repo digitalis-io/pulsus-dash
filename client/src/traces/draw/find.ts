@@ -100,3 +100,22 @@ export function chainOf(s: Scene, i: number): number[] {
   if (s.cols.madeUp) out.pop();
   return out.reverse();
 }
+
+/**
+ * How long each step of a chain has waited in all until `ns`, the first one first: the time since it began, or since the one
+ * that called it did if that is later by the clocks, less what it held itself.
+ */
+export function waitsOf({ cols, facts }: Scene, chain: readonly number[], ns: number): number[] {
+  const held = new Map(chain.map((i) => [i, 0]));
+  const { path } = facts;
+  for (let k = 0; path !== null && k < path.span.length && (path.from[k] ?? 0) < ns; k++) {
+    const i = path.span[k] ?? 0;
+    const was = held.get(i);
+    if (was !== undefined) held.set(i, was + Math.min(ns, path.to[k] ?? 0) - (path.from[k] ?? 0));
+  }
+  let since = 0;
+  return chain.map((i) => {
+    since = Math.max(since, cols.start[i] ?? 0);
+    return Math.max(0, ns - since - (held.get(i) ?? 0));
+  });
+}
