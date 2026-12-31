@@ -1,5 +1,6 @@
 .open {
   align-self: flex-end;
+  margin: var(--space-1) var(--space-1) 0 0;
   gap: var(--space-1);
   min-height: var(--size-target-min);
   padding: 0 calc(var(--space-1) + var(--space-0-5));
