@@ -218,6 +218,29 @@ describe('unit:findings', () => {
     expect(kinds(read([...steps, step(root, 'rest', 500, 1000), early]))).not.toContain('silent');
   });
 
+  it('the same between several beginnings', () => {
+    const a = step(null, 'job a', 0, 1000);
+    const steps = [a, step(a, 'read', 0, 100), step(null, 'job b', 1010, 1020)];
+    expect(kinds(readSteps(steps))).toContain('silent');
+    const lost = step(null, 'lost', 100, 990, { parent: 'f'.repeat(16) });
+    expect(kinds(readSteps([...steps, lost]))).not.toContain('silent');
+  });
+
+  it('where steps were left out nothing is said of gaps, and no number of siblings', () => {
+    const bad = row(3, 50).map((s) => ({ ...s, ...FAILED }));
+    const many = row(8, 50, 1, 400).map((s) => ({ ...s, name: 'more' }));
+    expect(kinds(read([...bad, ...many]))).toEqual(['attempts', 'row', 'errors', 'silent']);
+    const path = { span: [0], from: [0], to: [1000e6] };
+    const some = readSteps([{ ...root, hidden: 2 }, ...bad, ...many], { path });
+    expect(kinds(some)).toEqual(['errors']);
+    const call = step(root, 'call', 990, 999, { hidden: 1 });
+    expect(kinds(readSteps([root, ...bad, ...many, call], { path }))).toEqual([
+      'attempts',
+      'row',
+      'errors',
+    ]);
+  });
+
   it('a step without children is its own work, not a gap', () => {
     expect(kinds(readSteps([root]))).toEqual([]);
   });
@@ -333,5 +356,31 @@ describe('the sentence', () => {
     const { sentence, path } = at(501);
     expect(sentence).toMatchObject({ t: 'unsure', ns: 501e6 });
     expect(path?.unsure).toEqual(Float64Array.of(501e6));
+  });
+
+  it('in the lane that many values share errors are told only of the step that is named', () => {
+    const at = (k: number) => ({ resource: { pod: `p${String(k)}` }, kind: 2 });
+    const top = step(null, 'top', 0, 1000, { kind: 3, resource: { pod: 'top' } });
+    const pods = Array.from({ length: 40 }, (_, k) =>
+      step(top, 'work', 2 * k, 2 * k + 2, { ...at(k) }),
+    );
+    // Many pods that hold little share a lane, and together they hold longest.
+    const shared = Array.from({ length: 60 }, (_, k) =>
+      step(top, 'small', 100 + 10 * k, 109 + 10 * k, at(100 + k)),
+    );
+    const bad = step(null, 'bad', 701, 702, { ...at(500), ...FAILED });
+    const inOne = (name: string) => {
+      const steps = [top, ...pods, ...shared, { ...bad, name, parent: top.id }];
+      const r = readSteps(steps);
+      r.ask({ t: 'split', asked: { scope: 'resource', key: 'pod' }, liked: null });
+      const facts = r.said.findLast((m) => m.t === 'facts')?.facts;
+      if (facts?.sentence.t !== 'held') throw new Error(facts?.sentence.t);
+      expect(facts.lanes[facts.sentence.by.lane]?.more).toBeGreaterThan(1);
+      expect(facts.findings.map((f) => f.t)).toContain('errors');
+      const { also } = facts.sentence;
+      return also === null ? null : facts.findings[also]?.t;
+    };
+    expect(inOne('bad')).not.toBe('errors');
+    expect(inOne('small')).toBe('row');
   });
 });

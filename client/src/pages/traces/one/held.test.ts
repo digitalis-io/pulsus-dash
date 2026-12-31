@@ -5,11 +5,11 @@
 import { describe, expect, it } from 'vitest';
 import type { MadeStep, MadeTrace } from '../../../api/stub/traces/build';
 import { readSteps, step, type ReadTrace } from '../../../test/traceKit';
-import { stretchAt } from '../../../traces/draw/find';
+import { chainOf, holderAt, stretchAt } from '../../../traces/draw/find';
 import { sceneOf } from '../../../traces/draw/scene';
 import { waitedFor } from '../../../traces/read/path';
 import { oddities } from './StepTip';
-import { findWords, sentenceWords, stepName, workWords } from './words';
+import { findWords, laneWords, sentenceWords, stepName, waitedMs, workWords } from './words';
 
 interface Case {
   readonly about: string;
@@ -42,6 +42,13 @@ const files = import.meta.glob<Case>('../../../../../wire/fixtures/trace-held/*.
   eager: true,
   import: 'default',
 });
+/** ms, all stretches together. */
+const UNSURE: Readonly<Record<string, number>> = {
+  'lost-beside': 960,
+  'lost-short': 460,
+  'several-lost-long': 890,
+  'all-lost': 450,
+};
 const [ORPHAN, RING] = [1, 2];
 const id = (i: number): string => (i + 1).toString(16).padStart(16, '0');
 const ns = (ms: number): number => Math.round(ms * 1e6);
@@ -100,10 +107,10 @@ const cases = Object.entries(files).map(
 
 describe('unit:held', () => {
   it('has its cases', () => {
-    expect(cases).toHaveLength(25);
+    expect(cases).toHaveLength(29);
   });
 
-  it.each(cases)('%s', (_, c) => {
+  it.each(cases)('%s', (id, c) => {
     const { r, places } = read(c);
     const { cols, facts } = r;
     const words = ['yes', 'no', 'unsure'];
@@ -119,6 +126,8 @@ describe('unit:held', () => {
         path.to[k],
       ]),
     ).toEqual(c.expect.path.map(([name, from, to]) => [name, ns(from), ns(to)]));
+    if (UNSURE[id] !== undefined)
+      expect(path.unsure.reduce((a, b) => a + b, 0)).toBe(ns(UNSURE[id]));
     expect(places.map((i) => facts.own[i])).toEqual(
       c.expect.own.map((x) => (x === null ? Number.NaN : ns(x))),
     );
@@ -184,10 +193,114 @@ describe('what is said of one step', () => {
     expect(words('far')).toEqual(['Its clock differs: it ends after the call that waited for it']);
   });
 
+  it.each<readonly [string, readonly MadeStep[], string[]]>([
+    [
+      'internal, 12 to 5,012',
+      [step(null, 'x', 12, 5012, { kind: 1 })],
+      ['Went on after the answer'],
+    ],
+    [
+      'a consumer that ends late even if it began with the message',
+      [step(null, 'send', 20, 30, { kind: 4 }), step(null, 'x', 35, 520, { kind: 5 })],
+      ['Went on after the answer'],
+    ],
+    [
+      'a consumer that would not',
+      [step(null, 'send', 20, 30, { kind: 4 }), step(null, 'x', 60, 520, { kind: 5 })],
+      [],
+    ],
+    [
+      'below the other side of a call, surely later',
+      [
+        step(null, 'call', 10, 480, { kind: 3 }),
+        step(null, 'far', 45, 500, { kind: 2 }),
+        step(null, 'x', 450, 540, { kind: 1 }),
+      ],
+      ['Went on after the answer'],
+    ],
+    [
+      'below the other side of a call, perhaps not later',
+      [
+        step(null, 'call', 10, 480, { kind: 3 }),
+        step(null, 'far', 45, 500, { kind: 2 }),
+        step(null, 'x', 450, 530, { kind: 1 }),
+      ],
+      ['Went on after the step that called it had ended'],
+    ],
+    [
+      'the other side of a call',
+      [step(null, 'call', 10, 480, { kind: 3 }), step(null, 'x', 45, 500, { kind: 2 })],
+      ['Its clock differs: it ends after the call that waited for it'],
+    ],
+  ])('%s', (_, below, expected) => {
+    const chain = [step(null, 'top', 0, 500, { kind: 2 })];
+    for (const s of below) chain.push({ ...s, parent: chain.at(-1)?.id ?? '' });
+    expect(of(chain)('x')).toEqual(expected);
+  });
+
+  it('below a step of an unknown caller no end is held against the answer', () => {
+    const top = step(null, 'top', 0, 500, { kind: 2 });
+    const lost = step(null, 'lost', 100, 400, { kind: 2, parent: 'f'.repeat(16) });
+    const words = of([top, lost, step(lost, 'on', 300, 900, { kind: 1 })]);
+    expect(words('on')).toEqual(['Went on after the step that called it had ended']);
+  });
+
   it('a job has no answer', () => {
     const job = step(null, 'job', 0, 100, { kind: 1 });
     expect(of([job, step(job, 'on', 50, 200, { kind: 1 })])('on')).toEqual([
       'Went on after the first step had ended',
     ]);
+  });
+});
+
+describe('at a moment', () => {
+  const chainAt = (name: string, ms: number) => {
+    const c = cases.find(([id]) => id === name)?.[1];
+    if (c === undefined) throw new Error(name);
+    const { r } = read(c);
+    const scene = sceneOf(r.cols, r.facts, 'dark');
+    const chain = chainOf(scene, holderAt(scene, ns(ms)));
+    return waitedMs(scene, chain, ns(ms))
+      .slice(0, -1)
+      .map((x) => x / 1e6);
+  };
+
+  it.each([
+    ['attempts', 500, [480]],
+    ['clock-ahead', 100, [90, 55, 50]],
+    ['clock-behind', 60, [40, 40]],
+  ])('%s, %i ms: each has waited since it began, less what it held itself', (name, ms, waits) => {
+    expect(chainAt(name, ms)).toEqual(waits);
+  });
+});
+
+describe('a lane that held nothing', () => {
+  const place = (name: string) => ({ resource: { place: name } });
+  const root = step(null, 'root', 0, 1000, { kind: 3, ...place('a') });
+  const work = step(root, 'work', 0, 999, { kind: 2, ...place('b') });
+  const words = (more: readonly MadeStep[]) => {
+    const r = readSteps([root, work, ...more]);
+    const l = r.facts.lanes.findIndex((x) => x.value === 'c');
+    return laneWords(r, '')[l]?.held;
+  };
+
+  it('nobody waited for it, only if that holds for each of its steps from within the lane', () => {
+    const late = step(root, 'late', 900, 1500, { kind: 1, ...place('c') });
+    const inner = step(late, 'inner', 950, 1000, { kind: 1, ...place('c') });
+    expect(words([late, inner])).toBe('nobody waited for it');
+    // Its caller waited for it, though nobody waited for that one.
+    const other = { ...late, ...place('b') };
+    expect(words([other, inner])).toBe('held nothing');
+  });
+
+  it('may have held it, also between several beginnings', () => {
+    const lost = step(null, 'lost', 100, 200, { kind: 2, ...place('c'), parent: 'f'.repeat(16) });
+    expect(words([lost])).toBe('may have held it');
+    expect(words([lost, step(null, 'later', 1010, 1020, { kind: 1, ...place('a') })])).toBe(
+      'may have held it',
+    );
+    expect(words([step(root, 'beside', 100, 200, { kind: 2, ...place('c') })])).toBe(
+      'held nothing',
+    );
   });
 });

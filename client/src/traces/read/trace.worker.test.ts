@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import other from '../../../../wire/fixtures/trace-lines/other.ndjson?raw';
 import plain from '../../../../wire/fixtures/trace-lines/plain.ndjson?raw';
 import typical from '../../../../wire/fixtures/trace-lines/typical.ndjson?raw';
-import { textOf } from '../../api/stub/traces/build';
+import { textOf, type MadeStep } from '../../api/stub/traces/build';
 import { broken, deep, wide } from '../../api/stub/traces/large';
 import {
   chunksOf,
@@ -143,7 +143,16 @@ describe('unit:trace-read', () => {
         l.t === 'head'
           ? [{ ...l, total: 143_210 }]
           : l.t === 'tree'
-            ? [l, { t: 'path' as const, span: [0, 1], from: [0, 40e6], to: [40e6, 100e6] }]
+            ? [
+                l,
+                {
+                  t: 'path' as const,
+                  span: [0, 1],
+                  from: [0, 40e6],
+                  to: [40e6, 100e6],
+                  unsure: [0, 0],
+                },
+              ]
             : [l],
       ),
     );
@@ -151,6 +160,25 @@ describe('unit:trace-read', () => {
     expect(pathWords(r)).toEqual(['root 0-40', 'child 40-100']);
     expect(r.facts.held[1]).toBe(60e6);
     expect(r.cols.total).toBe(143_210);
+  });
+
+  it('with steps left out, between several beginnings nobody holds', () => {
+    const steps = [step(null, 'a', 0, 40), step(null, 'b', 60, 100, { hidden: 9 })];
+    const path = {
+      span: [0, -1, 1],
+      from: [0, 40e6, 60e6],
+      to: [40e6, 60e6, 100e6],
+      unsure: [0, 15e6, 0],
+    };
+    const r = readSteps(steps, { path });
+    expect(pathWords(r)).toEqual(['a 0-40', ' 40-60', 'b 60-100']);
+    expect(r.facts.path?.unsure).toEqual(Float64Array.of(0, 15e6, 0));
+    // One of the two beginnings was left out: the path tells that there are several.
+    const one = readSteps([{ ...(steps[0] as MadeStep), hidden: 10 }], {
+      path: { ...path, span: [0, -1, -1] },
+    });
+    expect(one.cols.madeUp).toBe(true);
+    expect(one.cols.length).toBe(100e6);
   });
 
   it('reads one of a single step, of none, and of no length', () => {

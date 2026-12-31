@@ -30,11 +30,12 @@ export interface MadeTrace {
   readonly steps: readonly MadeStep[];
   /** Reading stopped early, after at least `total` steps. */
   readonly cut?: { readonly why: 'bytes' | 'spans'; readonly total: number };
-  /** Who held, by places in `steps`: what the server says when steps were left out. */
+  /** Who held, by places in `steps`, -1: nobody; what the server says when steps were left out. */
   readonly path?: {
     readonly span: readonly number[];
     readonly from: readonly number[];
     readonly to: readonly number[];
+    readonly unsure?: readonly number[];
   };
 }
 
@@ -171,6 +172,7 @@ export function* linesFor(t: MadeTrace): Generator<TraceLine> {
       span: t.path.span.map((i) => order.indexOf(i)),
       from: [...t.path.from],
       to: [...t.path.to],
+      unsure: [...(t.path.unsure ?? t.path.span.map(() => 0))],
     };
   for (let at = 0; at < steps.length; at += DETAIL_LINE) {
     const here = steps.slice(at, at + DETAIL_LINE);

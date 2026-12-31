@@ -76,7 +76,7 @@ describe('unit:trace-page', () => {
     expect(moment.getByText('Nothing else was at work')).toBeInTheDocument();
     const chain = moment.getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed'));
     expect(chain).toHaveLength(8);
-    // Since the step it waits for began.
+    // 750 ms less what it held itself.
     expect(chain[0]).toHaveTextContent('has waited 720 ms');
     expect(chain[7]).toHaveTextContent('held it for 589 ms');
     expect(await moment.findByText('connection pool exhausted, 40 of 40 in use')).toBeVisible();
@@ -432,6 +432,64 @@ describe('a trace that isn’t whole', () => {
         false,
       ]);
     });
+  });
+
+  it('while it is read again the button stays, says so, and keeps the focus', async () => {
+    const root = step(null, 'root', 0, null, { kind: 2 });
+    let end: () => void = () => undefined;
+    let slow = false;
+    const api = apiOf('', {
+      trace: async (_t, _i, _a, on) => {
+        if (slow)
+          await new Promise<void>((done) => {
+            end = done;
+          });
+        for (const c of chunksOf(textOf(linesOfSteps([root])))) on(c);
+      },
+    });
+    const { user } = renderApp(page(1), { api });
+    const button = await screen.findByRole('button', { name: 'Read again' });
+    slow = true;
+    button.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(button).toHaveAccessibleName('Reading…');
+    });
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    const read = traceWorkers.length;
+    await user.keyboard('{Enter}');
+    expect(traceWorkers).toHaveLength(read);
+    act(() => {
+      end();
+    });
+    await waitFor(() => {
+      expect(button).toHaveAccessibleName('Read again');
+    });
+    expect(button).toHaveFocus();
+  });
+
+  it.each([
+    [
+      'busy' as const,
+      { reason: 'read_places', retryAfter: '5' },
+      'Too many traces are being read right now. Try again in 5 seconds.',
+    ],
+    [
+      'busy' as const,
+      { reason: 'large_read_places', retryAfter: '10' },
+      'Too many large traces are being read right now. Try again in 10 seconds.',
+    ],
+    [
+      'tooBroad' as const,
+      undefined,
+      'This trace can’t be shown: it is longer than 104 days, or one of its times is wrong.',
+    ],
+  ])('%s %o: in words', async (kind, hint, words) => {
+    const message = 'it is longer than 104 days, or one of its times is wrong';
+    const error = new ApiError(kind, message, hint === undefined ? {} : { detail: { hint } });
+    renderApp(page(1), { api: apiOf(() => Promise.reject(error)) });
+    expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
   it('left: the worker ends', async () => {
