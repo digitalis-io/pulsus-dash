@@ -111,6 +111,8 @@ export class Hand implements Whole {
     for (const l of [...this.#listeners]) l();
   }
 
+  begin = (_: string): void => undefined;
+
   subscribe = (l: () => void): (() => void) => {
     this.#listeners.add(l);
     return () => {

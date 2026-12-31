@@ -122,6 +122,26 @@ func TestPromPreviews(t *testing.T) {
 	}
 }
 
+// A name that is refused costs its own chart alone, and is never sent.
+func TestPromPreviewsOfRefusedNames(t *testing.T) {
+	v := visitProm(t, (&promSource{}).add("a").add("b"), pulsusdb.Options{})
+	out := askProm[api.PromPreviewsResponse](v, previewsPath, sel("", `,"names":["a","ALERTS","b"]`))
+	if got := previewsOf(out); got != "a:1 ALERTS:failed b:1" {
+		t.Errorf("%s", got)
+	}
+	if qs := v.queries(); len(qs) != 1 || strings.Contains(qs[0], "ALERTS") {
+		t.Errorf("%q", qs)
+	}
+	v.u.reset()
+	if got := previewsOf(askProm[api.PromPreviewsResponse](v, previewsPath, sel("", `,"names":["ALERTS"]`))); got != "ALERTS:failed" || len(v.calls()) != 0 {
+		t.Errorf("%s %v", got, v.calls())
+	}
+	// A matcher narrows every chart, so there it is the request that is refused.
+	if rec := v.ask(context.Background(), previewsPath, sel(`{"label":"x","op":"=","value":"ALERTS"}`, `,"names":["a"]`)); rec.Code != 400 {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
 // A source that says nothing of a histogram's base name (or has a gauge without help and unit for its buckets): the start knows it by
 // the ending of its buckets, and only by that name can it be drawn. The page asks for it so.
 func TestPromPreviewsOfHistogramByItsBuckets(t *testing.T) {

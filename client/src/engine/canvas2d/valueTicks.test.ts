@@ -4,6 +4,7 @@ import {
   extremeTicks,
   nearerZero,
   niceValueTicks,
+  tickBase,
   tickY,
   ticksFit,
   valueFraction,
@@ -57,6 +58,43 @@ describe('unit:ticks-prop value', () => {
 });
 
 const ticksOf = (v: { readonly ticks: readonly number[] }): number[] => [...v.ticks];
+
+describe('unit:value-ticks-days', () => {
+  const D = 86_400;
+  const S = tickBase({ kind: 'time', base: 's' });
+  const days = (lo: number, hi: number, h = 240): number[] =>
+    ticksOf(valueTicks(lo * D, hi * D, h, LABEL, S)).map((t) => t / D);
+
+  it('an axis of a day and more has steps of whole days, or of a quarter and half of one', () => {
+    expect(days(0, 4.63)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(days(0, 9.2)).toEqual([0, 2, 4, 6, 8, 10]);
+    expect(days(0, 41)).toEqual([0, 10, 20, 30, 40, 50]);
+    expect(days(0, 2.6)).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3]);
+    expect(days(0, 1)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(days(-3, 2)).toEqual([-3, -2, -1, 0, 1, 2]);
+    expect(days(20_000, 20_003.5)).toEqual([20_000, 20_001, 20_002, 20_003, 20_004]);
+  });
+
+  it('whatever the unit, a day is a day', () => {
+    for (const [base, day] of [
+      ['ms', D * 1e3],
+      ['us', D * 1e6],
+      ['ns', D * 1e9],
+    ] as const) {
+      const v = valueTicks(0, 4.63 * day, 240, LABEL, tickBase({ kind: 'time', base }));
+      expect(ticksOf(v), base).toEqual([0, 1, 2, 3, 4, 5].map((n) => n * day));
+    }
+  });
+
+  it('below a day, and between two moments of one, they are as of any number', () => {
+    for (const [lo, hi] of [
+      [0, 0.99 * D],
+      [0, 3e-3],
+      [5 * D, 5.5 * D],
+    ] as const)
+      expect(valueTicks(lo, hi, 240, LABEL, S)).toEqual(valueTicks(lo, hi, 240, LABEL, 1000));
+  });
+});
 
 describe('unit:value-ticks-bounded in-process (#97)', () => {
   it('B1: equal ends widen toward zero', () => {

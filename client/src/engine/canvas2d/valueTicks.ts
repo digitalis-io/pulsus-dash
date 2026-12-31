@@ -8,6 +8,8 @@
  * `powBase`, which return V8's `**` values (`pow.json`, as dash-scales `js_pow` does) through a
  * correctly rounded decimal parse and exact multiplication, never the engine's own `**`.
  */
+import { tickBase as own, type Unit } from '../../i18n/format';
+
 export interface ValueTicks {
   readonly min: number;
   readonly max: number;
@@ -101,7 +103,7 @@ export function pow10(k: number): number {
  * (= dash-scales `js_pow::pow_base`): NaN or p < 0 → NaN; p > 102 → +∞;
  * 1000: override ?? Number(`1e${3 * p}`); 1024: POW1024[p].
  */
-export function powBase(base: 1000 | 1024, p: number): number {
+export function powBase(base: number, p: number): number {
   if (Number.isNaN(p) || p < 0) return NaN;
   if (p > 102) return Infinity;
   if (base === 1024) return POW1024[p] ?? NaN;
@@ -148,7 +150,7 @@ export function niceValueTicks(
   dataMax: number,
   heightPx: number,
   labelHeightPx: number,
-  base: 1000 | 1024,
+  base: number,
 ): ValueTicks | null {
   if (!(Number.isFinite(dataMin) && Number.isFinite(dataMax) && Number.isFinite(heightPx))) {
     return null;
@@ -241,10 +243,15 @@ export function valueTicks(
   dataMax: number,
   heightPx: number,
   labelHeightPx: number,
-  base: 1000 | 1024,
+  base: number,
 ): ValueTicks {
   return (
     niceValueTicks(dataMin, dataMax, heightPx, labelHeightPx, base) ??
     extremeTicks(dataMin, dataMax, heightPx, labelHeightPx)
   );
+}
+
+/** stub */
+export function tickBase(u: Unit): number {
+  return own(u);
 }

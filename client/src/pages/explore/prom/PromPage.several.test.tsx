@@ -400,6 +400,85 @@ describe('unit:prom-several which is in hand', () => {
   });
 });
 
+describe('unit:prom-several another tenant, by a jump in the history', () => {
+  const jump = async (p: Awaited<ReturnType<typeof page>>, q: string, extra = '') => {
+    await act(() => p.router.navigate(url(q, extra, 'sandbox')));
+    await waitFor(() => {
+      expect(p.router.state.location.pathname).toBe('/t/sandbox/query/promql');
+    });
+    act(() => {
+      resizeAll(1000, 240);
+    });
+  };
+
+  it('begins with its first query, which the field runs and the lists change', async () => {
+    const p = await page(A, more(B, `max(${B})`));
+    await settled(6);
+    fireEvent.click(await other('C'));
+    await jump(p, A);
+    await settled(2);
+    expect(textbox()).toHaveValue(A);
+    setDraft(`min(${A})`);
+    runKey();
+    await waitFor(() => {
+      expect(p.all()).toEqual([`min(${A})`]);
+    });
+    await press('function', /^max, /);
+    await waitFor(() => {
+      expect(p.all()).toEqual([`max(min(${A}))`]);
+    });
+  });
+
+  it('also where both ask for the same', async () => {
+    const p = await page(A, more(B));
+    await settled(4);
+    fireEvent.click(await other('B'));
+    await jump(p, A, more(B));
+    await waitFor(() => {
+      expect(inHand()).toBe('A');
+    });
+    expect(textbox()).toHaveValue(A);
+  });
+});
+
+describe('unit:prom-several numbers', () => {
+  const tiles = (p: Awaited<ReturnType<typeof page>>) => {
+    const d = lastData(p.engine);
+    return d?.kind === 'stats' ? d.tiles.length : d?.kind;
+  };
+
+  it('a line shown alone whose query is hidden leaves all tiles of the others', async () => {
+    const p = await page(A, `${more(B)}&vis=stat`);
+    await settled(4);
+    fireEvent.click(await screen.findByRole('button', { name: 'B · {job="x"}' }));
+    await waitFor(() => {
+      expect(tiles(p)).not.toBe(4);
+    });
+    fireEvent.click(button('Hide query B'));
+    await settled(2);
+    await waitFor(() => {
+      expect(tiles(p)).toBe(2);
+    });
+  });
+
+  it('says how many of them there is room for', async () => {
+    const many = (n: number) =>
+      range(Array.from({ length: n }, (_, i) => ser(i + 1, { job: `j${String(i)}` }, [i, i])));
+    const p = await page(A, '&vis=stat', (q) => ({
+      ...many(q === A ? 450 : 3),
+      planned: plannedAs(q),
+    }));
+    await waitFor(() => {
+      expect(tiles(p)).toBe(400);
+    });
+    expect(document.querySelector('[data-coverage-meter]')).toHaveTextContent('400 of 450');
+    setDraft(B);
+    runKey();
+    await settled(3);
+    expect(document.querySelector('[data-coverage-meter]')).toBeNull();
+  });
+});
+
 describe('unit:prom-several a line of another query', () => {
   const pick = (p: Awaited<ReturnType<typeof page>>, key: string) => {
     act(() => {
@@ -569,6 +648,26 @@ describe('unit:compare-run on the page', () => {
     expect(p.asked).toHaveLength(3);
   });
 
+  it('doesn’t say that there was no data while one of them couldn’t be read again', async () => {
+    let fails = false;
+    const p = await page(A, `${more(B)}&cmp=1d`, (q, from) => {
+      if (q === A) return fails ? new ApiError('unavailable', 'down') : null;
+      return from === W0 ? null : { ...range([]), planned: plannedAs(q) };
+    });
+    const note = () => document.querySelector('[data-earlier-note]');
+    await waitFor(() => {
+      expect(note()).toHaveTextContent('2 of 4 lines had no data 1d earlier.');
+    });
+    fails = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(p.asked.filter((x) => x.q === B && x.fromMs !== W0)).toHaveLength(2);
+    });
+    await later(200);
+    expect(dashed(p.engine)).toHaveLength(2);
+    expect(note()).toHaveTextContent('2 of 4 lines had no data 1d earlier.');
+  });
+
   it('is of every query, each with its own', async () => {
     const p = await page(A, `${more(B)}&cmp=1d`);
     await waitFor(() => {
@@ -640,6 +739,21 @@ describe('unit:prom-several what Save takes along', () => {
     });
     const [state] = states.filter((x) => typeof x === 'object' && x !== null && 'prefill' in x);
     expect(state).toMatchObject({ prefill: { query: B, threshold: 7 } });
+  });
+
+  it('an alert from a tile is about its line', async () => {
+    const p = await page(A, `${more(B)}&vis=stat`);
+    await settled(4);
+    fireEvent.click(await screen.findByRole('button', { name: /^B · .*"y"}: / }));
+    const states: unknown[] = [];
+    p.router.subscribe((x) => void states.push(x.location.state));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create alert' }));
+    await waitFor(() => {
+      expect(states.some((x) => typeof x === 'object' && x !== null && 'prefill' in x)).toBe(true);
+    });
+    const state = states.find((x) => typeof x === 'object' && x !== null && 'prefill' in x);
+    expect(state).toMatchObject({ prefill: { query: B, series: { labels: { job: 'y' } } } });
+    expect((state as { prefill: object }).prefill).toHaveProperty('threshold');
   });
 
   it('a panel gets those that are shown; an empty one can’t be alerted of', async () => {
