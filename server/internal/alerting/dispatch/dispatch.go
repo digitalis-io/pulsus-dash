@@ -243,6 +243,8 @@ const (
 	hookSilencesRead                         // the same, after the active silences were read
 	hookLookFree                             // inside a look's transaction that found a mute gone, before the group is decided; reason: the group key
 	hookWakeBeforeCommit                     // inside the transaction that wakes the groups of changed silences, after its writes
+	hookMarksBeforeCommit                    // inside a transaction that writes marks of silenced alerts, after its writes
+	hookMarksWritten                         // after an organisation's marks were compared and what differed was written
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
