@@ -479,3 +479,6 @@ func limitHost(h string) bool {
 	}
 	return true
 }
+
+// SelfCredentials is not built yet.
+func (c *Config) SelfCredentials(Sources) (string, error) { return "", nil }

@@ -30,6 +30,8 @@ type Config struct {
 	Log                Log        `yaml:"log"`
 	AllowInlineSecrets bool       `yaml:"allow_inline_secrets"`
 
+	SelfTelemetry SelfTelemetry `yaml:"selftelemetry"`
+
 	// src is where the configuration was loaded from; SeedSettings and CheckCredentials resolve
 	// the datasource credentials reference in it.
 	src Sources
@@ -186,6 +188,23 @@ type Log struct {
 	Format string `yaml:"format"`
 }
 
+// SelfTelemetry is what the server tells of itself to a PulsusDB (T19-011): where it goes, and what.
+type SelfTelemetry struct {
+	URL            string    `yaml:"url"`
+	Tenant         string    `yaml:"tenant"`
+	Database       string    `yaml:"database"`
+	CredentialsRef SecretRef `yaml:"credentials_ref"`
+	// Node names this process beside the others; "" is the machine's name.
+	Node     string       `yaml:"node"`
+	Profiles SelfProfiles `yaml:"profiles"`
+}
+
+// SelfProfiles are the server's own profiles (T19-019): off unless Enabled, one round each Interval.
+type SelfProfiles struct {
+	Enabled  bool     `yaml:"enabled"`
+	Interval Duration `yaml:"interval"`
+}
+
 // Duration is a time.Duration written as a Go duration string ("15s"), in YAML and in env.
 type Duration time.Duration
 
@@ -266,6 +285,8 @@ func defaults() *Config {
 				JobLifetime: Duration(24 * time.Hour)}},
 		Egress: Egress{Mode: egress.ModeOpen},
 		Log:    Log{Level: "info", Format: "json"},
+
+		SelfTelemetry: SelfTelemetry{Tenant: "pulsus-dash-self", Profiles: SelfProfiles{Interval: Duration(time.Minute)}},
 	}
 }
 
