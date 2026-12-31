@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveStyle, stackedOf } from '../vis/style';
 import { zeroNulls } from '../vis/interpolation';
-import { decodeLogs } from './decode';
+import { decodeLogs } from '../api/http/logs';
 import type { SeriesFrame } from './frames';
 import { isLogCountQuery, onGrid } from './logCount';
 
