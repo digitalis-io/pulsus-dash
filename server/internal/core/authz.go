@@ -23,6 +23,7 @@ const (
 	PermRuleRead        Permission = "alert.rule.read"
 	PermRuleWrite       Permission = "alert.rule.write"
 	PermAlertAck        Permission = "alert.ack"
+	PermSilence         Permission = "alert.silence"
 	PermContactRead     Permission = "alert.contact.read"
 	PermContactWrite    Permission = "alert.contact.write"
 	PermPolicyRead      Permission = "alert.policy.read"

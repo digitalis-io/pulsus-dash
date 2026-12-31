@@ -189,6 +189,12 @@ func TestScopeMaskedLabel(t *testing.T) {
 		t.Fatalf("the masks of this test: %v", shown)
 	}
 	for _, c := range []struct{ label, op, value, want string }{
+		// No alert has the label now: the mask is no value all the same.
+		{"token", "isNot", redact.MaskValue, CodeMasked},
+		{"zone", "isNot", redact.MaskValue, CodeMasked + " values"},
+		{"zone", "startsWith", "a [redacted-card] b", CodeMasked + " values"},
+		{redact.MaskEmail, "is", "x", CodeMasked},
+		{"zone", "is", "[redact", "<nil>"},
 		{"customer", "startsWith", "a", CodeMasked},
 		{"customer", "startsWith", "z", CodeMasked}, // the same answer for a wrong guess
 		{"customer", "is", shown["customer"], CodeMasked},
@@ -201,11 +207,16 @@ func TestScopeMaskedLabel(t *testing.T) {
 	} {
 		s := scope(t, fmt.Sprintf(`{"rules": ["disk"], "conditions": [{"label": "host", "op": "isNot", "values": ["x"]}, {"label": %q, "op": %q, "values": [%q]}]}`, c.label, c.op, c.value))
 		err := s.CheckMasked(live, p)
-		if code(err) != c.want {
-			t.Errorf("%s %s %q: %v, want %s", c.label, c.op, c.value, err, c.want)
+		want, atValues := strings.CutSuffix(c.want, " values")
+		if code(err) != want {
+			t.Errorf("%s %s %q: %v, want %s", c.label, c.op, c.value, err, want)
+		}
+		at := "/conditions/1/label"
+		if atValues {
+			at = "/conditions/1/values/0"
 		}
 		var e *Error
-		if errors.As(err, &e) && e.Pointer != "/conditions/1/label" {
+		if errors.As(err, &e) && e.Pointer != at {
 			t.Errorf("%s: pointer %q", c.label, e.Pointer)
 		}
 	}

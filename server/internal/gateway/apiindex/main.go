@@ -50,6 +50,7 @@ var areas = []struct {
 	{"Boards and folders", []string{"/api/dash/v1/board", "/api/dash/v1/folders", "/api/dash/v1/me/"}},
 	{"Annotations", []string{"/api/dash/v1/annotations"}},
 	{"Alerts and incidents", []string{"/api/dash/v1/alerting/", "/a/"}},
+	{"Silences", []string{"/api/dash/v1/alerting/silences"}},
 	{"Alert rules", []string{"/api/dash/v1/alerting/rules", "/api/dash/v1/alerting/rule-filter-options", "/api/dash/v1/alerting/backtest"}},
 	{"Contact points and routing", []string{"/api/dash/v1/alerting/contact-points", "/api/dash/v1/alerting/notification-", "/api/dash/v1/alerting/routing/",
 		"/api/dash/v1/alerting/preview", "/api/dash/v1/alerting/templates/", "/api/dash/v1/alerting/push/"}},

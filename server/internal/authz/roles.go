@@ -15,7 +15,7 @@ import (
 var (
 	viewer = []core.Permission{core.PermQueryRead, core.PermBoardRead, core.PermAnnotationRead, core.PermRuleRead}
 	// A role holds what the one before it does, and more.
-	responder = append(slices.Clone(viewer), core.PermAlertAck)
+	responder = append(slices.Clone(viewer), core.PermAlertAck, core.PermSilence)
 	editor    = append(slices.Clone(responder), core.PermBoardWrite, core.PermAnnotationWrite, core.PermRuleWrite,
 		core.PermContactRead, core.PermPolicyRead)
 	admin = append(slices.Clone(editor), core.PermContactWrite, core.PermPolicyWrite, core.PermRedactionWrite,

@@ -47,7 +47,7 @@ api "$PULSUSIX/api/dash/v1/bootstrap" | jq '{principal, permissions, token, defa
 
 ```json
 {"principal": {"id": "0197c1f0-5d1e-7a53-8f0b-2f6d3f1f9a01", "name": "terraform", "email": "", "role": "editor"},
- "permissions": ["query.read", "board.read", "annotation.read", "alert.rule.read", "alert.ack", "board.write"],
+ "permissions": ["query.read", "board.read", "annotation.read", "alert.rule.read", "alert.ack", "alert.silence", "board.write"],
  "token": {"id": "0197c1f0-7c2a-7f10-9e55-0d9b6b1b2c02", "name": "production", "kind": "service_account", "expiresAt": "2027-03-28T09:00:00Z"},
  "default_tenant": "default"}
 ```
@@ -110,15 +110,15 @@ Each role may do what the one before it may, and more:
 | Role | May |
 |---|---|
 | `viewer` | Read boards, annotations, alert rules, alerts and incidents; run queries |
-| `responder` | Also acknowledge alerts, and acknowledge and resolve incidents |
+| `responder` | Also acknowledge and silence alerts, and acknowledge and resolve incidents |
 | `editor` | Also create, change, move and delete boards, folders, annotations and alert rules; read contact points, message templates and the notification policy |
 | `admin` | Also change contact points, templates and the notification policy, what is masked in messages, how long history is kept; test sends. A person also manages users |
 
 | Your script | Role |
 |---|---|
 | Reports from metrics or logs, a list of what fires | `viewer` |
-| Acknowledges alerts from another tool | `responder` |
-| Marks deployments, keeps boards or rules, pauses rules for maintenance | `editor` |
+| Acknowledges alerts from another tool, silences alerts during planned work | `responder` |
+| Marks deployments, keeps boards or rules | `editor` |
 | Sets up contact points | `admin` |
 
 The role of each operation is in [the list of all operations](reference.md). A call that your role doesn't allow changes nothing:

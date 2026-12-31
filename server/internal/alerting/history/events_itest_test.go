@@ -293,7 +293,8 @@ func TestEventsGaps(t *testing.T) {
 			// The floor of a short retention.
 			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO retention_policies (org_id, domain, rclass, changed_at) VALUES ($1, 'alert_history', 3, now())`, uuid.UUID(e.org))
 			r = get(t, e.h, eventsQ(base.Add(-200*24*time.Hour), time.Time{}))
-			floor := time.Now().UTC().AddDate(0, -3, 0)
+			// By PostgreSQL's months: three before 31 December are 30 September, for Go's AddDate 1 October.
+			floor := time.UnixMilli(storetest.QueryInt(t, e.tdb.SuperURL, "SELECT (extract(epoch FROM (now() AT TIME ZONE 'UTC') - interval '3 months') * 1000)::bigint"))
 			if d := time.UnixMilli(eventMs(r.body, "historyFrom")).Sub(floor); d < 0 || d > time.Hour+time.Minute {
 				t.Errorf("historyFrom %v, want the hour after the floor %v", r.body["historyFrom"], floor)
 			}

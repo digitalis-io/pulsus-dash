@@ -12,7 +12,8 @@ New here? Read [Start here](start-here.md), then [Access](access.md), then the p
 | [Query metrics and logs](queries.md) | Ranges and single moments, log lines, their fields and what changed, lines and errors of each service, labels and their values, numbers of series |
 | [Boards and folders](boards.md) | List, read, create, change, move, and import dashboard files |
 | [Mark deployments](annotations.md) | Put a deployment or another event on every chart |
-| [Alerts and alert rules](alerts.md) | What fires, acknowledging, pausing for maintenance, rules as YAML, history, incidents |
+| [Alerts and alert rules](alerts.md) | What fires, acknowledging, rules as YAML, history, incidents |
+| [Silences](silences.md) | Tell nobody about alerts for a while: now, planned or every week |
 | [Contact points](contact-points.md) | Where alert messages go, and test messages |
 | [All operations](reference.md) | Every operation with its role and its schema |
 

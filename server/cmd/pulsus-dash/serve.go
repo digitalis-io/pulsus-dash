@@ -29,6 +29,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/preview"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/provision"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/silenceapi"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/watchdog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/annotations"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
@@ -359,7 +360,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boardSvc, BoardQueries: boardSvc.SharedPromQueries, Folders: boardSvc, BoardImports: boardSvc, Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: polSvc, AlertPreviews: previews,
-			AlertHistory: hist, AlertIncidents: hist, AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
+			AlertHistory: hist, AlertIncidents: hist, Silences: silenceapi.New(silenceapi.Options{DB: db, History: hist, Authz: az, Logger: logger}), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status, Retention: ret,
 			// The incidents the grouper writes (#678): the backtest's recall and lead time.
 			Incidents:   incidents.NewSource(db),

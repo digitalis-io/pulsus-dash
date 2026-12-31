@@ -8,7 +8,7 @@ form an **incident**. The words in full: [Alerting](../user/alerting.md#concepts
 | To | You need |
 |---|---|
 | read rules, alerts, incidents and history | `viewer` |
-| acknowledge alerts, acknowledge and resolve incidents | `responder` |
+| acknowledge alerts, acknowledge and resolve incidents, [silence alerts](silences.md) | `responder` |
 | create, change, pause, import and delete rules | `editor` |
 
 ## What fires now
@@ -104,39 +104,12 @@ api -X POST "$PULSUSIX/api/dash/v1/alerting/incidents/$INCIDENT/resolve" | jq .s
 An incident ends by itself when its alerts do. Resolving by hand doesn't stop an alert that still fires, and
 acknowledging an incident doesn't acknowledge its alerts.
 
-## Pause rules for maintenance
+## Silence alerts
 
-There are no silences or maintenance windows yet. What you can do is pause rules: a paused rule runs no query and sends no message.
-Pause before the work, and keep a list of what you have paused:
+So that nobody is told about alerts for a while, during planned work for example, make a **silence**: [Silences](silences.md).
 
-```sh
-RULES="$PULSUSIX/api/dash/v1/alerting/rules"
-switch() {   # switch <uid> pause|resume <etag>
-  api -X POST "$RULES/$1/$2" -H "If-Match: \"$3\"" | jq -c '{title: .rule.title, paused: .rule.paused}'
-}
-api "$RULES?team=shop&limit=200" | jq -r '.items[] | select(.paused | not) | "\(.uid) \(.etag)"' > paused.txt
-while read -r uid etag; do switch "$uid" pause "$etag"; done < paused.txt
-```
-
-```json
-{"title": "Checkout errors", "paused": true}
-```
-
-And after it:
-
-```sh
-while read -r uid _; do switch "$uid" resume "$(api "$RULES/$uid" | jq -r .etag)"; done < paused.txt
-```
-
-```json
-{"title": "Checkout errors", "paused": false}
-```
-
-- Each rule in the list has its `etag`, so you needn't read it before you pause it. The pause moves the `etag`: read it again to resume.
-- The list is in a file, so that you can still resume when the script stops halfway. Rules that somebody else had paused stay paused.
-- **A forgotten pause is silent.** `rules?state=paused` lists the paused ones. Let a second job look for them.
-- After resuming, an alert starts again from normal. One that is still firing then isn't sent again.
-- `team`, `folder`, `kind`, `severity`, `board` and `q` choose the rules. With more than 200, follow `nextCursor`.
+Don't pause rules for that. A paused rule runs no query, so its history has a gap, and a pause that is forgotten stays: a silence always ends by itself.
+Pause a rule that is wrong, until you have mended it.
 
 ## Create a rule
 
@@ -169,10 +142,25 @@ jq '{uid, version, paused}' created.json
 - To change a rule, send `{"spec": …}` with `PUT` and `If-Match`, just as [with a board](boards.md#change-a-board).
 - All fields: [the developers' page](../server/alert-rules-api.md).
 
-Delete it again:
+Resume it when you have looked at it. `…/pause` works the same way:
 
 ```sh
-api -X DELETE "$PULSUSIX/api/dash/v1/alerting/rules/$(jq -r .uid created.json)" -H "If-Match: $(jq .etag created.json)"
+RULE_URL="$PULSUSIX/api/dash/v1/alerting/rules/$(jq -r .uid created.json)"
+api -X POST "$RULE_URL/resume" -H "If-Match: $(jq .etag created.json)" > resumed.json
+jq '{title: .rule.title, paused: .rule.paused}' resumed.json
+```
+
+```json
+{"title": "Payments: too many errors", "paused": false}
+```
+
+- After resuming, an alert starts again from normal.
+- `rules?state=paused` lists the paused rules. Let a job look for forgotten ones.
+
+Delete it again. Each change moves the `etag`, so take the last one:
+
+```sh
+api -X DELETE "$RULE_URL" -H "If-Match: $(jq .rule.etag resumed.json)"
 ```
 
 ## Rules as YAML
@@ -206,7 +194,7 @@ api "$PULSUSIX/api/dash/v1/alerting/rules/import?dryRun=false&digest=$(jq -r .di
 
 - Either all rules are written or none. If anything has changed since the dry run, the answer is 409 with the reason `importChanged`: start again.
 - **A rule is recognised by its `metadata.uid`.** Choose it yourself for a new one: up to 40 lower case letters, digits and `-`.
-- **New rules start paused.** [Resume](#pause-rules-for-maintenance) them when you have looked at them.
+- **New rules start paused.** [Resume](#create-a-rule) them when you have looked at them.
 - Importing the same file again changes nothing. A rule that isn't in the file any more is **not** deleted.
 - A rule can't be moved to another folder by an import: that is refused with the reason `folderMove`.
 - At most 500 rules and 16 MiB.

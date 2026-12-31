@@ -99,6 +99,9 @@ func keyOwner(org core.OrgID) secrets.Owner {
 	return secrets.Owner{Table: "orgs", ID: uuid.UUID(org), Field: InstanceKeyField}
 }
 
+// FullScope is fullScope for the silence API, whose answers are as the instances' (ADR-0098).
+func FullScope(rc *core.RequestCtx) error { return fullScope(rc) }
+
 // fullScope refuses a restricted data scope (T16-023, until T10).
 func fullScope(rc *core.RequestCtx) error {
 	full, _, err := rc.Scope.AnnotationScope()
