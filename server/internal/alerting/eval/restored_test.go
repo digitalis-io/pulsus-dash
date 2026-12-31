@@ -76,3 +76,52 @@ func TestFirstTickAfterRestore(t *testing.T) {
 		})
 	}
 }
+
+// TestTickAfterResume: a tick that was due before its rule was resumed, and reads the rule after that, is of the time just after the resume, so
+// that it settles the pause; one that was due after it stays on the rule's grid. With a clock behind the database's the tick waits.
+func TestTickAfterResume(t *testing.T) {
+	const iv = 30 * time.Second
+	for name, tc := range map[string]struct {
+		resumed time.Duration // after the tick is due
+		moved   bool
+	}{
+		"before it was due":  {resumed: -10 * time.Second},
+		"just after":         {resumed: 300 * time.Microsecond, moved: true},
+		"while it waited":    {resumed: 2 * time.Second, moved: true},
+		"clock 10 s behind":  {resumed: 10 * time.Second, moved: true},
+		"never, or long ago": {resumed: -240 * time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				db := newFakeDB()
+				id := uuid.New()
+				due := before(id, iv, time.Now())
+				time.Sleep(time.Until(due.Add(iv + 3*time.Second)))
+				due = due.Add(iv)
+				db.addRule(t, id, defaultSpec())
+				db.setMark(id, due.Add(-iv))
+				back := due.Add(tc.resumed)
+				db.resumed = map[uuid.UUID]time.Time{id: back}
+				src := &evaltest.FakeSource{Fn: valueA}
+				h := newHarness(t, db, src, eval.Options{Workers: 1})
+				for len(h.commitsOf(id)) < 2 {
+					if time.Since(due) > 2*iv {
+						t.Fatalf("commits %v", h.commitsOf(id))
+					}
+					_ = h.pass()
+					if n := src.CallsOf(id); n != 0 && time.Until(back) > 0 {
+						t.Fatalf("%d queries before the resume", n)
+					}
+					time.Sleep(500 * time.Millisecond)
+				}
+				want := due
+				if tc.moved {
+					want = back.Add(time.Millisecond - 1).Truncate(time.Millisecond)
+				}
+				if got := h.commitsOf(id); !got[0].Equal(want) || !got[1].Equal(due.Add(iv)) {
+					t.Errorf("ticks %v and %v after the due one, want %v and %v", got[0].Sub(due), got[1].Sub(due), want.Sub(due), iv)
+				}
+			})
+		})
+	}
+}

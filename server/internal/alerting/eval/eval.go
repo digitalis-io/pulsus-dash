@@ -203,7 +203,7 @@ type ruleState struct {
 	reloadAt    time.Time // not queued before (backoff)
 	reloadFails int
 	retryAt     time.Time // not dispatched before
-	notBefore   time.Time // no tick is of a time before it: when the rule was brought back, or resumed after that
+	notBefore   time.Time // no tick is of a time before it: when the rule was brought back or resumed
 	held        bool      // held back by the running guard in the current gap
 	heartbeat   bool      // the organisation's heartbeat rule (#645)
 	// commitFailed: the rule's last commit failed (cleared by its next commit); no idle is
@@ -612,14 +612,16 @@ func (e *Evaluator) runJob(t *term, j *job) *result {
 	if !ok {
 		return &result{j: j, started: started, skip: true}
 	}
-	if st.Fresh {
-		// The rule was brought back since its last tick: it has missed nothing, and neither its first tick nor a later one is of a
-		// time before that, when it was deleted. The database says when it was; if this clock hasn't got there, the tick waits.
-		back, now := ceilMs(st.Back), e.o.Clock()
+	if back := ceilMs(st.Back); st.Fresh || j.tick.Before(back) {
+		// The rule was brought back since its last tick, or resumed since this one was due: no tick is of a time before that, when it was
+		// deleted or paused. The database says when it was; if this clock hasn't got there, the tick waits.
+		now := e.o.Clock()
 		if now.Before(back) {
 			return &result{j: j, started: started, skip: true, notBefore: back}
 		}
-		j.fresh, j.missed, started = true, nil, now
+		if st.Fresh { // it has missed nothing
+			j.fresh, j.missed, started = true, nil, now
+		}
 		if j.tick.Before(back) {
 			j.tick = back
 		}

@@ -554,9 +554,9 @@ type InstanceKey struct {
 	LabelsHash [8]byte
 }
 
-// RuleTick is what a tick reads of its rule as it starts: its pause flag (#616), its evaluation epoch (#682), and, when it was deleted and
-// brought back and no tick has run since, Fresh with when that was, or when it was
-// resumed after that, by the database's clock.
+// RuleTick is what a tick reads of its rule as it starts: its pause flag (#616), its evaluation epoch (#682), Fresh when it was
+// deleted and brought back and no tick has run since, and Back: when it was last brought back or, if that is later, just after its newest
+// resume, by the database's clock (zero for neither).
 type RuleTick struct {
 	Paused bool
 	Epoch  int64

@@ -210,7 +210,8 @@ A rule paused through the [rules API](alert-rules-api.md) (#616) sends nothing u
   the tick transaction of the first tick after `resumed_at` that ran unpaused and left no instance
   Paused or awaiting damping confirmation (an instance whose last notified state, flags or data
   differ from its current ones). So a damped resume settles only when its confirmation commits,
-  and a pause tick that wrote history only, with no outbox record, is held all the same.
+  and a pause tick that wrote history only, with no outbox record, is held all the same. A tick that was due before
+  the resume but reads the rule after it is [moved up to just after it](alert-evaluator.md), so it settles the span too.
 - **Deadlines are held.** Before the cutoff is taken, one statement (`RulePauseSpans`) reads the
   rule's spans that are open, unsettled or settled after W, with the rule's `deleted_at`. A
   deadline W decides nothing while the rule has an open span (it is paused now: every deadline,
