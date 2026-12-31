@@ -13,10 +13,10 @@ import {
   formatTick,
   formatValue,
   formatZone,
-  tickBase,
   unitLabel,
   type Unit,
 } from './format';
+import { tickBase } from '../engine/canvas2d/valueTicks';
 
 const TZ = 'Europe/London';
 const at = (s: string): number => Date.parse(s);
@@ -337,12 +337,12 @@ describe('unit:format-humans units', () => {
   });
 
   it('tickBase and unitLabel', () => {
-    const units: [Unit, 1000 | 1024, string | null][] = [
+    const units: [Unit, number, string | null][] = [
       [{ kind: 'none' }, 1000, null],
       [{ kind: 'plain' }, 1000, null],
       [{ kind: 'suffix', suffix: 'rps' }, 1000, 'rps'],
-      [{ kind: 'time', base: 's' }, 1000, 's'],
-      [{ kind: 'time', base: 'us' }, 1000, 'µs'],
+      [{ kind: 'time', base: 's' }, 86_400, 's'],
+      [{ kind: 'time', base: 'us' }, 86_400_000_000, 'µs'],
       [{ kind: 'bytes' }, 1024, 'B'],
       [{ kind: 'bytes', prefix: 'iec' }, 1024, 'B'],
       [{ kind: 'bytes', prefix: 'si' }, 1000, 'B'],

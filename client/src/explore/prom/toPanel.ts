@@ -5,37 +5,52 @@
  */
 import type { LabelFilter } from '../../api/types';
 import type { NewPanel } from '../../boards/addPanel';
+import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../../boards/panelQueries';
+import { FIELD_KIND_PROPS } from '../../boards/fields';
 import { mayRank, rankedKind, type RankBy } from '../../boards/rank';
-import { canonicalJson, MAX_TITLE } from '../../boards/spec';
-import type { PlannedQuery } from '../../data/decode';
+import { canonicalJson } from '../../boards/spec';
 import type { PromReading, Selector } from '../../editor/lang/promql/read';
 import { quote } from '../../editor/lang/strings';
 import { tb } from '../../i18n/messages.addToBoard';
 import type { Unit } from '../../i18n/format';
-import type { ExploreResult, VisKind, VisParam } from '../../vis/autovis';
+import type { ExploreResult, VisParam } from '../../vis/autovis';
 import { isLegendFormat } from '../../vis/legendFormat';
-import { isUnitSuffix, UNIT_CATALOGUE, type PanelUnit, type PanelUnits } from '../../vis/units';
+import { isUnitSuffix, UNIT_CATALOGUE, type PanelUnit } from '../../vis/units';
+import { titleOf } from '../saved/promName';
 import type { SortState } from '../seriesRows';
 import { groupsOf, reading } from './asked';
+import { isOfSeveral, type DrawnNow, type DrawnQuery } from './nowDrawn';
 
-export interface Seen {
-  /** The query that runs. */
-  readonly text: string;
+/** What the page has beside its queries. */
+export interface PageNow {
   /** The label filters of the address. */
   readonly filters: readonly LabelFilter[];
-  /** False: a bare counter is drawn as it is (`rate=off`). */
-  readonly rate: boolean;
+  /** Where a line shows a limit. */
+  readonly line: number | null;
+  /** The kind that was chosen. */
   readonly vis: VisParam;
   readonly rank: RankBy;
   /** How the table of its series is sorted. */
   readonly sort: SortState;
-  /** The answer to `text`; null: none yet. */
-  readonly drawn: {
-    readonly planned: Pick<PlannedQuery, 'rateApplied' | 'rateCandidate'>;
-    readonly result: ExploreResult;
-    readonly vis: VisKind | null;
-    readonly units: PanelUnits;
-  } | null;
+}
+
+/** The queries that a panel takes along: those that are run and shown, whether or not they have answered. */
+export const forPanel = (now: DrawnNow): readonly DrawnQuery[] =>
+  now.queries.filter((q) => !['blank', 'hidden', 'unrun'].includes(q.state));
+
+/** Why the page can't be put on a board just now, and because of which query; null: it can. */
+export function whyNoPanel(
+  now: DrawnNow,
+): { readonly why: 'most' | 'text' | 'reading' | 'failed'; readonly letter: string } | null {
+  const all = forPanel(now);
+  if (all.length > MOST_ON_PANEL) return { why: 'most', letter: '' };
+  const text = all.find((q) => q.shown?.result.kind === 'string');
+  if (text !== undefined && isOfSeveral(now.queries)) return { why: 'text', letter: text.letter };
+  // The kind of chart, the unit and the axis come with the answer: without it the panel would keep a guess.
+  const out = all.find((q) => q.state === 'reading');
+  if (out !== undefined) return { why: 'reading', letter: out.letter };
+  const failed = all.find((q) => !q.isOwn);
+  return failed === undefined ? null : { why: 'failed', letter: failed.letter };
 }
 
 const PLAIN_LABEL = /^[A-Za-z_]\w*$/;
@@ -102,60 +117,118 @@ function namesOf(r: PromReading, result: ExploreResult | undefined): string | un
   return isLegendFormat(format) ? format : undefined;
 }
 
-/** "a_total / b_total by route" */
-function titleOf(r: PromReading): string {
-  const metrics = [...new Set(r.selectors.flatMap((s) => (s.metric === null ? [] : [s.metric])))];
-  const groups = groupsOf(r.root);
-  const what = metrics.join(' / ');
-  const title =
-    what === '' || groups.length === 0 ? what : tb('title.by', { what, by: groups.join(', ') });
-  const all = Array.from(title);
-  return all.length <= MAX_TITLE ? title : `${all.slice(0, MAX_TITLE - 1).join('')}…`;
-}
-
 const HAS_LEGEND: ReadonlySet<string> = new Set(['auto', 'line', 'bars']);
 
-/** The panel; null when the text doesn't parse, or its filters can't be written into it. */
-export function panelOf(s: Seen): NewPanel | null {
-  const filtered = withFilters(s.text, s.filters);
+/** A panel holds no more queries than this. */
+export const MOST_ON_PANEL = MAX_PANEL_QUERIES;
+
+/** The letters that queries have on a panel: their own, or from A on when it doesn't have one of those. */
+export function refsOf(letters: readonly string[]): readonly QueryRef[] {
+  const own = QUERY_REFS.filter((r) => letters.includes(r));
+  return own.length === letters.length ? own : QUERY_REFS.slice(0, letters.length);
+}
+
+/** One query as a panel has it; null when its filters can't be written into it. */
+function queryOn(p: PageNow, q: DrawnQuery, kind: VisParam) {
+  const filtered = withFilters(q.text, p.filters);
   if (filtered === null) return null;
-  const { drawn } = s;
-  const isAsItIs = !s.rate && drawn?.planned.rateCandidate !== false;
-  const text = isAsItIs ? asItIs(filtered) : filtered;
-  const r = reading(s.text);
-  // What Auto chose: a board's Auto may choose otherwise.
-  const kind = drawn?.vis ?? s.vis;
+  const answer = q.shown;
+  const text = !q.rate && answer?.planned.rateCandidate !== false ? asItIs(filtered) : filtered;
   // On the page a kind that shows one value a line runs a top as it is written; on a board it would rank by that value.
-  const rank: RankBy = rankedKind(s.vis) ? s.rank : 'step';
+  const rank: RankBy = rankedKind(p.vis) ? p.rank : 'step';
   const isDefault = rankedKind(kind) && rank === 'mean';
   const unit =
-    drawn === null
+    answer === null || q.units === null
       ? undefined
-      : storedUnit(drawn.units.value, drawn.planned.rateApplied && kind !== 'heatmap');
-  const legendFormat = kind === 'heatmap' ? undefined : namesOf(r, drawn?.result);
+      : storedUnit(q.units.value, answer.planned.rateApplied && kind !== 'heatmap');
   return {
-    title: titleOf(r),
     query: {
-      lang: 'promql',
+      lang: 'promql' as const,
       text,
       ...(isDefault || !mayRank(text) ? {} : { rankBy: rank }),
     },
+    unit,
+    isRated: answer?.planned.rateApplied === true,
+    side: q.side,
+    legendFormat: kind === 'heatmap' ? undefined : namesOf(reading(q.text), answer?.result),
+  };
+}
+type OnPanel = NonNullable<ReturnType<typeof queryOn>>;
+
+const isSame = (a: PanelUnit | undefined, b: PanelUnit | undefined): boolean =>
+  canonicalJson(a ?? null) === canonicalJson(b ?? null);
+
+/** The unit of the panel, and what single queries have of their own. */
+function unitsOf(queries: readonly OnPanel[], refs: readonly QueryRef[], kind: VisParam) {
+  const [first] = queries;
+  const isOne = queries.every((q) => isSame(q.unit, first?.unit));
+  if (kind === 'auto' || FIELD_KIND_PROPS[kind]?.set.includes('unit') !== true) {
+    // One unit for all of them: plain numbers when it isn't that of each.
+    const plain = queries.some((q) => q.isRated) ? ({ id: 'none' } as const) : undefined;
+    return { unit: isOne ? first?.unit : plain, overrides: [] };
+  }
+  const overrides = queries.flatMap((q, i) => {
+    const ref = refs[i];
+    if (ref === undefined || isSame(q.unit, first?.unit)) return [];
+    const set = {
+      unit: q.unit ?? { id: 'none' as const },
+      // Else the board would choose it by the unit.
+      ...(kind === 'line' && q.side !== null ? { axisPlacement: q.side } : {}),
+    };
+    return [{ match: { by: 'query' as const, ref }, set }];
+  });
+  return { unit: first?.unit, overrides };
+}
+
+/** The panel; null when it can't be made now (`whyNoPanel`), a text doesn't parse, or its filters can't be written into it. */
+export function panelOf(now: DrawnNow, p: PageNow): NewPanel | null {
+  if (whyNoPanel(now) !== null) return null;
+  const all = forPanel(now);
+  // What Auto chose: a board's Auto may choose otherwise.
+  const kind = now.kind ?? p.vis;
+  const queries = all.flatMap((q) => queryOn(p, q, kind) ?? []);
+  const [first] = queries;
+  if (first === undefined || queries.length < all.length) return null;
+  const isOne = queries.length === 1;
+  const refs = refsOf(all.map((q) => q.letter));
+  const { unit, overrides } = unitsOf(queries, refs, kind);
+  const limit = kind === 'line' || kind === 'bars' ? p.line : null;
+  return {
+    title: titleOf(all.map((q) => reading(q.text))),
+    ...(isOne
+      ? { query: first.query }
+      : {
+          queries: queries.map((q, i) => ({
+            ref: refs[i] ?? 'A',
+            ...q.query,
+            ...(q.legendFormat === undefined ? {} : { legendFormat: q.legendFormat }),
+          })),
+        }),
     vis: {
       kind,
       ...(unit === undefined ? {} : { unit }),
+      ...(overrides.length === 0 ? {} : { fields: { overrides } }),
+      ...(limit !== null
+        ? {
+            thresholds: {
+              direction: 'above' as const,
+              steps: [{ value: limit, state: 'degraded' as const, label: tb('limit') }],
+            },
+          }
+        : {}),
       ...(HAS_LEGEND.has(kind)
         ? {
             legend: {
               mode: 'table' as const,
               placement: 'right' as const,
               sort: {
-                by: s.sort.column,
-                order: s.sort.direction === 'ascending' ? ('asc' as const) : ('desc' as const),
+                by: p.sort.column,
+                order: p.sort.direction === 'ascending' ? ('asc' as const) : ('desc' as const),
               },
             },
           }
         : {}),
-      ...(legendFormat === undefined ? {} : { legendFormat }),
+      ...(!isOne || first.legendFormat === undefined ? {} : { legendFormat: first.legendFormat }),
     },
   };
 }

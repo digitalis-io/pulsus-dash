@@ -321,7 +321,7 @@ is not logged.
   `TestEvalHonoursCancel`, `TestEvalHonoursDeadline`, `TestTickSentFirst`, `TestAlertingLane`, `TestRetryBudgetPerClass`,
   `TestLogQuery`; the health window's `TestClassify`, `TestHealth503ThenTransport`,
   `TestHeadersThenCancel`, `TestHealthWindow`, `TestSourceRecordsHealth`; the prober's
-  `TestProberCoversEveryBinding`, `TestProberScale` (1,500 bindings, every phase 0, all but one
+  `TestProberCoversEveryBinding` (in a synctest bubble too), `TestProberScale` (1,500 bindings, every phase 0, all but one
   silent, in a synctest bubble: the reachable one keeps its grid, all 1,500 run at once), `TestProberOverCapacity`,
   `TestProbeSlotUnderSaturatedLane`, `TestProberOkAt`, `TestProbeHeadersThenBodyFails`,
   `TestProberOkAtAnswers`, `TestProberStats`; `TestEvaluatorBindings` (`internal/alerting/eval`); the burn source's `TestBurnBuffer`, `TestBurnScopeChange`, `TestBurnLateSample`,

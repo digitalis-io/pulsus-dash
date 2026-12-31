@@ -18,7 +18,8 @@ import { allPanels, boardReducer, initialState, panelPointer } from './editorSta
 import { isNewerBoard } from './newer';
 import { canonicalJson, checkBoardSpec } from './spec';
 
-export type NewPanel = Pick<DataPanelSpec, 'title' | 'query' | 'vis'>;
+/** With one `query`, or several `queries`. */
+export type NewPanel = Pick<DataPanelSpec, 'title' | 'query' | 'queries' | 'vis'>;
 
 /**
  * `newer`: only a newer version of the page may write the board. `changing`: others saved it twice meanwhile. `invalid`: the
@@ -115,7 +116,7 @@ export function withPanel(spec: BoardSpec, p: NewPanel, id = ownId()): WithPanel
     const panels = d.panels.map((x) => (x.id === selected ? { ...x, id } : x));
     state = boardReducer(
       { ...state, draft: { ...d, panels } },
-      { type: 'updatePanel', id, patch: p },
+      { type: 'updatePanel', id, patch: { query: undefined, ...p } },
     );
   } else state = boardReducer(state, { type: 'updatePanel', id, patch: { title: p.title } });
   const { draft } = state;
@@ -158,7 +159,7 @@ export class BoardAdder {
 
   /** The earlier tries of the same, whatever its title was, or a new one. */
   #triesOf(uid: string | null, p: NewPanel): Sent {
-    const what = canonicalJson([p.query, p.vis]);
+    const what = canonicalJson([p.query ?? p.queries, p.vis]);
     for (const s of this.#sent)
       if (s.tenant === this.#tenant && s.uid === uid && s.what === what) return s;
     const id = ownId();

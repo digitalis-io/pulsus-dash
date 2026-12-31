@@ -46,7 +46,7 @@ fn axes_equal_the_fixture() {
             positive: range(&i["positive"]),
             height: fixture::num(&i["height"]),
             label_height: fixture::num(&i["labelHeight"]),
-            base: i["base"].as_u64().unwrap_or(1000) as u32,
+            base: i["base"].as_u64().unwrap_or(1000),
         };
         let m = resolve_axis(&input);
         let want = &r["model"];

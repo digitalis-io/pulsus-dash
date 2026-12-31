@@ -74,6 +74,8 @@ export interface ExploreRun {
    * out, and nothing failed: only then an empty one is "No data" (#888).
    */
   readonly settled: boolean;
+  /** `shown` is an answer to the question asked now, if maybe an older one (`data/answered.ts`), also when a refresh has failed. */
+  readonly answers: boolean;
   /** Aborts the key's request in flight, its first fetch included, then fetches again. */
   rerun(): void;
   /** #69 Part 1 §4.5: the range query at another window (the 3D comparison layers). */
@@ -112,6 +114,8 @@ export interface RunInput {
   /** The vis Explore draws (`params.vis`) and the rank chosen (#543); absent = auto and mean. */
   readonly vis?: VisParam;
   readonly rankBy?: RankBy;
+  /** What was shown before is let go: this run is no longer of the same query. Absent: the last answer stays until the next. */
+  readonly forget?: boolean;
 }
 
 /** True when the language (or `degraded`) and the step are known: the inputs of a run. */
@@ -291,6 +295,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
     ...(a.partial === true ? { partial: true as const } : {}),
   });
 
+  const [last, setLast] = useState<Last | null>(null);
+  if (a.forget === true && last !== null) setLast(null);
   const query = useQuery({
     queryKey: key,
     enabled,
@@ -304,6 +310,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
             return held !== null && held.stale.length === 0 ? fromAssembly(held, 0) : undefined;
           },
     placeholderData: (prev: RunOutcome | undefined, prevQuery) =>
+      last !== null &&
       prevQuery?.queryKey[2] === tenant &&
       keyFilters(prevQuery.queryKey) === fJson &&
       (prev?.scope === undefined || (lease && prev.scope === scope))
@@ -399,11 +406,11 @@ export function useExploreRun(a: RunInput): ExploreRun {
     else void queryClient.cancelQueries({ queryKey: key, exact: true }).then(() => refetch());
   }, [behind, hasData, held, view, enabled, fetchingNow, refetch, queryClient, key]);
 
-  const [last, setLast] = useState<Last | null>(null);
   const data = query.data;
   // Kept while rendering (not in an effect): the last success of this key that is not a placeholder.
   if (
     data !== undefined &&
+    a.forget !== true &&
     !query.isPlaceholderData &&
     (last?.tenant !== tenant || last.filters !== fJson || last.outcome !== data)
   ) {
@@ -480,9 +487,22 @@ export function useExploreRun(a: RunInput): ExploreRun {
       fetching: query.isFetching,
       current,
       settled,
+      answers,
       rerun,
       ...(runAt === undefined ? {} : { runAt, runScope }),
     }),
-    [kind, refusal, shown, error, query.isFetching, current, settled, rerun, runAt, runScope],
+    [
+      kind,
+      refusal,
+      shown,
+      error,
+      query.isFetching,
+      current,
+      settled,
+      answers,
+      rerun,
+      runAt,
+      runScope,
+    ],
   );
 }

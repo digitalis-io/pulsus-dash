@@ -6,7 +6,13 @@ import { useMemo, useState, type JSX, type ReactNode } from 'react';
 import type { PromEdit } from '../../../editor/lang/promql/edit';
 import type { FnGroup, FnId } from '../../../editor/lang/promql/functions';
 import { fitsKind, functionOf } from '../../../editor/lang/promql/functions';
-import { functionGroups, functionsOf, type FunctionEntry } from '../../../explore/prom/lists';
+import {
+  functionGroups,
+  functionsOf,
+  isPageFn,
+  type FunctionEntry,
+  type PageFn,
+} from '../../../explore/prom/lists';
 import { marked } from '../../../explore/prom/names';
 import type { Row } from '../../../explore/prom/view';
 import { usePhone } from '../../../explore/query/useNarrow';
@@ -23,7 +29,10 @@ import type { Browsing } from './browsing';
 import { Ask, asksFirst } from './fields/Ask';
 import styles from './PromPage.module.css';
 
-const ALL = functionsOf(tf);
+const ALL = functionsOf(tf, {
+  earlier: { name: tq('earlier'), words: tq('earlier.words'), search: tq('earlier.search') },
+  limit: { name: tq('limit'), words: tq('limit.words'), search: tq('limit.search') },
+});
 
 type Item = TrayItem &
   (
@@ -44,17 +53,19 @@ export interface FunctionsTrayProps {
   readonly steps: ReactNode;
   /** The server draws the rate of a bare counter. */
   readonly isServerRate: boolean;
+  /** What the page draws beside the query, and how to put it on or off. */
+  readonly page: { readonly on: ReadonlySet<PageFn>; readonly toggle: (id: PageFn) => void };
 }
 
 /** Puts series together, so that another one can do it once more. */
-const isCombining = (id: FnId | null): boolean => {
-  if (id === null) return false;
+const isCombining = (id: FnId | PageFn | null): boolean => {
+  if (id === null || isPageFn(id)) return false;
   const { group, fields } = functionOf(id);
   return group === 'combine' && !fields.includes('each');
 };
 
 /** The row of a function, where what it asks for opens. */
-const rowOf = (id: FnId): Element | null =>
+const rowOf = (id: FnId | PageFn): Element | null =>
   document.querySelector(`[data-tray="function"] [data-key="${id}"]`);
 
 export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
@@ -67,7 +78,11 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
   /** The query puts series together already, so one more of these can go round it. */
   const isTogether = p.rows.some((r) => isCombining(r.fn));
   const [asked, setAsked] = useState<{ readonly fn: FnId; readonly at: Element } | null>(null);
-  const press = (id: FnId, at: Element | null) => {
+  const press = (id: FnId | PageFn, at: Element | null) => {
+    if (isPageFn(id)) {
+      p.page.toggle(id);
+      return;
+    }
     const canAsk = b.named.length > 0 && b.reading.error === null;
     if (on.has(id) || !asksFirst(id) || at === null) p.onFunction(id);
     // Two of nothing: the page says what is missing.
@@ -79,12 +94,15 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
     return functionGroups(ALL, words, kind).flatMap(({ group, entries }): Item[] => [
       { key: ` ${group}`, height: h, still: true, what: 'heading', group },
       ...entries.map((f): Item => {
-        const isFit = kind === null || f.fits === null || fitsKind(f.id, kind);
+        const isFit = kind === null || isPageFn(f.id) || f.fits === null || fitsKind(f.id, kind);
         const why = isFit ? null : tq(`functions.needs.${f.fits}`, { type });
         return { key: f.id, height: h, what: 'function', f, why };
       }),
     ]);
   }, [words, kind, h]);
+
+  const isOnNow = (id: FnId | PageFn): boolean =>
+    isPageFn(id) ? p.page.on.has(id) : on.has(id) || (id === 'rate' && p.isServerRate);
 
   const row = (x: Item, tab: Tab): JSX.Element => {
     if (x.what === 'heading')
@@ -94,7 +112,8 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
         </div>
       );
     const { f, why } = x;
-    const isOn = on.has(f.id) || (f.id === 'rate' && p.isServerRate);
+    const { id } = f;
+    const isOn = isOnNow(id);
     const name = { name: f.name, words: f.words };
     return (
       <div className={cx(styles['fn'])} data-fn-group={f.group} role="presentation">
@@ -111,14 +130,14 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
             press(f.id, rowOf(f.id));
           }}
           tools={
-            isTogether && isCombining(f.id) && why === null ? (
+            isTogether && !isPageFn(id) && isCombining(id) && why === null ? (
               <SmallButton
                 tab={tab}
                 data-quiet=""
                 aria-label={ts('again.name', { fn: f.name })}
                 data-tip={ts('again.tip')}
                 onClick={() => {
-                  p.onAgain(f.id);
+                  p.onAgain(id);
                 }}
               >
                 {ts('again')}
@@ -166,7 +185,7 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
         empty={<p className={cx(browse['state'])}>{tq('functions.none')}</p>}
         onKey={(x, key) => {
           if (x.what !== 'function') return false;
-          if (key !== ' ' && !(key === 'Delete' && on.has(x.f.id))) return false;
+          if (key !== ' ' && !(key === 'Delete' && isOnNow(x.f.id))) return false;
           press(x.f.id, rowOf(x.f.id));
           return true;
         }}

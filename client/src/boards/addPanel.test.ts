@@ -45,6 +45,23 @@ describe('unit:add-to-board a panel on a board', () => {
     expect(allPanels(SPEC).map((x) => x.panel.id)).not.toContain(r.panel);
   });
 
+  it('has several queries in place of one', () => {
+    const queries = [
+      { ref: 'A' as const, lang: 'promql' as const, text: 'up' },
+      { ref: 'B' as const, lang: 'promql' as const, text: 'down' },
+    ];
+    const r = withPanel(SPEC, { title: 'Both', queries, vis: { kind: 'line' } });
+    if (!r.ok) throw new Error(r.reason);
+    const made = r.spec.panels[2];
+    expect(made).toEqual({
+      id: r.panel,
+      title: 'Both',
+      queries,
+      vis: { kind: 'line' },
+      grid: grid(0, 8),
+    });
+  });
+
   it('a full board takes none', () => {
     const all = Array.from({ length: MAX_PANELS }, (_, i) =>
       panel(`p-${String(i + 1)}`, '', grid((i % 2) * 6, Math.floor(i / 2) * 8)),
