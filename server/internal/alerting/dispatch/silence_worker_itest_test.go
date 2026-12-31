@@ -23,6 +23,7 @@ import (
 // lets later ones pass, which take its ends over; PagerDuty only the latest; what an old message says is left out by the worker's own check. Those after a mute wait, as they do behind a
 // backlog. With a limit there are fewer send tokens than messages, and any message may be tried in vain and put off.
 type modelWorker struct {
+	seed uint64
 	r    *rand.Rand
 	mode int  // of the messages after a mute: they wait for some steps, are sent at once, or nothing is ever sent
 	hard bool // send tokens, and attempts in vain
@@ -64,7 +65,7 @@ func newModelWorker(seed uint64, k modelKind) modelWorker {
 	case seed%4 == 2 || k.limited:
 		mode = workerWaits
 	}
-	return modelWorker{r: rand.New(rand.NewPCG(seed, 99)), mode: mode, hard: k.limited && !k.noWaits, hears: map[string]map[byte]heardLast{}, tells: map[byte]modelTeller{}, //nolint:gosec // reproducible, not a secret
+	return modelWorker{seed: seed, r: rand.New(rand.NewPCG(seed, 99)), mode: mode, hard: k.limited && !k.noWaits, hears: map[string]map[byte]heardLast{}, tells: map[byte]modelTeller{}, //nolint:gosec // reproducible, not a secret
 		nth: map[string]int{}, told: map[string][]modelNews{}, pages: map[string]int{}}
 }
 
@@ -261,7 +262,7 @@ func (w *modelWorker) deliver(t *testing.T, m *silenceModel, j *modelJob, earlie
 	t.Helper()
 	if j.kind == "pagerduty" {
 		if at := j.lane; w.pages[at] > w.nth[j.key] {
-			m.fail(t, 0, "PagerDuty gets message %d of an incident after %d", w.nth[j.key], w.pages[at])
+			m.fail(t, w.seed, "PagerDuty gets message %d of an incident after %d", w.nth[j.key], w.pages[at])
 		} else {
 			w.pages[at] = w.nth[j.key]
 		}
@@ -361,14 +362,14 @@ func (w *modelWorker) hear(t *testing.T, m *silenceModel, j *modelJob, nth int, 
 			}
 			for _, o := range was {
 				if o.nth > nth && status != "firing" && (o.fires[lh] != "" || o.carries[lh]) {
-					m.fail(t, 0, "%s gets the end of pod %d in message %d, and got in %d that it fires", cp, lh, nth, o.nth)
+					m.fail(t, w.seed, "%s gets the end of pod %d in message %d, and got in %d that it fires", cp, lh, nth, o.nth)
 				}
 				if o.nth > latest.nth {
 					latest = o
 				}
 			}
 			if latest.nth > nth && status == "firing" && latest.fires[lh] != is && !latest.carries[lh] {
-				m.fail(t, 0, "%s gets in message %d that pod %d is %s, and got in %d that it is %q", cp, nth, lh, is, latest.nth, latest.fires[lh])
+				m.fail(t, w.seed, "%s gets in message %d that pod %d is %s, and got in %d that it is %q", cp, nth, lh, is, latest.nth, latest.fires[lh])
 			}
 		}
 	}

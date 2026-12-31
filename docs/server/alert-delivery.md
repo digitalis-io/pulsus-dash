@@ -315,6 +315,7 @@ earlier one of its lane is unfinished, unless that one is not due within 20 s. A
 | waiting for a slot, being sent, or its worker died | waits |
 | retrying, or waiting for a send token, due within 20 s | waits |
 | parked for longer (a paused rule: 30 s per look; `Retry-After`; a token; a late retry beyond the default 5) | passes, and takes over what only it told |
+| waiting as one [after a mute](#messages-after-a-mute), and the next one isn't | passes at once, and takes over what only it told |
 | finished | goes at once (on another replica at its next poll, 1 s) |
 
 The longest wait behind **one** earlier message; several add up:
@@ -351,12 +352,12 @@ it are for speed, and so that messages read well one after another.
 - **The rest goes on as a new job** (`leaveOut`): at the same place, with the same expiry and mark, due now, under a key of its own, since a receiver may drop a second body under the first one's. The old job ends `expired`, `superseded: newer
   notification`, as when nothing is left; the log has `alerting_delivery_sent_again`. The history has for each job what its body said. The rest is held only by the rules of its own alerts.
 - **When what was sent can't be read** (5 s for a statement) the message is put off for 30 s (`stuckPark`, `newer messages could not be read`, log `alerting_delivery_order_failed`), never sent unchecked. If that goes on it expires.
-- **Cost.** One or two more statements for each send, and for a digest a lock for each group. Beside 100,000 finished messages of the integration (`TestOldNewsBench`, PostgreSQL 15 and 16): 1.5 ms for a single message, also one of 2,000 alerts; 8 ms for a
-  digest of 100 groups; 30 ms when it has 5,000 alerts and each group was told twice since. It grows with what was delivered in digests since the message was decided: about 5 ms for each MB.
+- **Cost.** One or two more statements for each send, and for a digest a lock for each group. Beside 100,000 finished messages of the integration (`TestOldNewsBench`, PostgreSQL 15 and 16): 1.5 ms for a single message, also one of 2,000 alerts; 6 to 8 ms for a
+  digest of 100 groups; 30 ms when it has 5,000 alerts and each group was told twice since; 0.16 s when 20 other digests of that size were delivered since.
 
 An alert that a long message only counts, because its text was cut, was told by it, as everywhere.
 
-Not covered: a request that timed out may be processed late; an attempt whose outcome is unknown (its worker died) counts once it is known. Between two *groups* there is no order: the
+Not covered: a request that timed out may be processed late; an attempt whose outcome is unknown (its worker died) counts once it is known, so an older message can go out before it is sent again. Between two *groups* there is no order: the
 [dispatcher](alert-dispatcher.md#a-silenced-alert-that-moves) sees to an alert that moves. What was delivered is known as long as the job is kept (`alerting.delivery.keep_done`). When the contact point got another address
 meanwhile, the new one gets the message without what the old one was told since, until the group's next message or repeat. A digest member that an older server collected has no place, and isn't checked.
 
