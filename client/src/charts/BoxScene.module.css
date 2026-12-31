@@ -1,0 +1,115 @@
+/* A scene of boxes over the caller's 2D picture, in the same place and size. */
+.scene {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.scene:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--size-focus-ring));
+}
+
+.flat,
+.stage,
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.flat[data-behind] {
+  visibility: hidden;
+}
+
+.stage {
+  pointer-events: none;
+}
+
+.stage[data-shown] {
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.stage[data-dragging] {
+  cursor: grabbing;
+}
+
+.stage[data-box] {
+  cursor: pointer;
+}
+
+.names {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.stage[data-shown] .names {
+  visibility: inherit;
+}
+
+.name {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  text-align: center;
+  white-space: nowrap;
+
+  /* Readable where a ribbon runs under it. */
+  text-shadow:
+    0 0 var(--space-1) var(--surface-1),
+    0 0 var(--space-1) var(--surface-1);
+}
+
+.name small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.beside {
+  color: var(--scene-label);
+  font-weight: var(--font-weight-medium);
+  text-shadow: none;
+}
+
+.keep {
+  padding: calc(var(--space-1) / 2) var(--space-2);
+  border-radius: var(--radius-xs);
+  background: var(--surface-float);
+  border: var(--border-hairline) solid var(--hairline);
+  box-shadow: var(--elevation-1);
+  text-shadow: none;
+}
+
+.back {
+  opacity: 0.35;
+}
+
+.tools {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.height,
+.refused {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}

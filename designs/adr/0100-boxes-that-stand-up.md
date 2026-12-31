@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-31); not built |
+| **Status** | Proposed (2026-12-31); the engine, the seam and `BoxScene` are built, the pages come |
 | **Applies** | [ADR-0007](0007-in-house-vis-engine.md), [ADR-0014](0014-typescript-react-web-client.md) |
 | **See** | [05](../product/05-visualisation-catalogue.md) VIZ-031, VIZ-086; [T23](../technical/T23-graph-trace-profile-and-hierarchy-panels.md) T23-047 |
 
@@ -13,8 +13,8 @@ inside one lie over lines between them. Both are drawn on a 2D canvas first and 
 
 ## Decision
 
-1. **A kind of its own**, `boxes`: boxes with a place, a size, a height and a colour, and ribbons between them. It has a 3D form only; the 2D picture stays the caller's.
-2. **Two poses.** `plan` has no perspective and no height and equals the caller's 2D picture within 1 px at every edge of a box. `stand` is a real scene (VIZ-086). Turning takes 480 ms, under reduced motion it is a cut.
+1. **A kind of its own**, `boxes`: boxes with a place, a size, a height and a colour, and ribbons between them. It has a 3D form only; the 2D picture stays the caller's. So it isn't one of a chart's kinds (`VisSpec`), which all have a 2D form too.
+2. **Two poses.** `plan` has no perspective and no height and equals the caller's 2D picture within 1 px at every edge of a box. `stand` is a real scene (VIZ-086). Turning takes 480 ms, under reduced motion it is a cut. A place may be another one standing (columns become floors, long requests come to the front): the caller gives both and the engine mixes them, so a turn sends no geometry.
 3. **The caller says what height means**, and that text stands beside the picture.
 4. Labels are DOM, placed from points the engine projects; they hide when they would touch. Picking is a ray on the CPU.
 5. **At most** 10,000 boxes and 2,000 ribbons; more is refused at the seam.

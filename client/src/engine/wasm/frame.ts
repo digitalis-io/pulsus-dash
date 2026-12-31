@@ -27,6 +27,14 @@
  * | `setData(d)` (D2) | a series array registered against a chunk of this worker's epoch (`chunkRefs`) → `data-chunk`; else the values |
  * | `chunk-missing` (D2) | the values of the last `setData`, when it went by reference to that chunk |
  */
+import {
+  BOX_FOV,
+  boxWire,
+  type BoxesSpec,
+  type BoxEvents,
+  type BoxFrame,
+  type BoxPose,
+} from '../api';
 import type {
   EventMarker,
   FrameData,
@@ -196,8 +204,12 @@ function sameSelection(a: FrameSelection | null, b: FrameSelection | null): bool
 
 export class WasmFrame implements EngineFrame {
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
+  private readonly boxCbs: { [E in keyof BoxEvents]: Set<(ev: BoxEvents[E]) => void> } = {
+    places: new Set(),
+    box: new Set(),
+  };
   private disposed = false;
-  private kind: VisSpec['kind'] = 'line';
+  private kind: VisSpec['kind'] | 'boxes' = 'line';
   /** The last `setEvents` array (plan #68 C2c1 §3.3): a new array is sent, the same one is not. */
   private events: readonly EventMarker[] | null = null;
   /** The last selection posted (plan #68 C2c2 §3.1); `undefined` before the first call. */
@@ -359,6 +371,45 @@ export class WasmFrame implements EngineFrame {
               },
       })),
     });
+  }
+
+  /** ADR-0100: the frame shows boxes; `f` null: the content is as it was. */
+  setBoxes(s: BoxesSpec, f: BoxFrame | null): void {
+    this.kind = 'boxes';
+    this.post({ t: 'boxes', id: this.id, json: JSON.stringify(boxWire(s)), frame: f });
+  }
+
+  /** ADR-0100: how far the scene stands and from where it is seen, as a View record. */
+  setBoxView(t: number, p: BoxPose): void {
+    this.setView3d({
+      mode: 'morph',
+      t,
+      p: t,
+      pose: { ...p, projection: { kind: 'perspective', fovY: BOX_FOV }, depth: 1 },
+    });
+  }
+
+  point(at: { readonly x: number; readonly y: number } | null): void {
+    this.setOverlay({
+      hover: at === null ? { kind: 'none' } : { kind: 'pointer', ...at },
+      box: null,
+    });
+  }
+
+  press(x: number, y: number): void {
+    this.select(x, y);
+  }
+
+  onBox<E extends keyof BoxEvents>(e: E, cb: (ev: BoxEvents[E]) => void): () => void {
+    const set = this.boxCbs[e];
+    set.add(cb);
+    return () => {
+      set.delete(cb);
+    };
+  }
+
+  onDrawn(cb: () => void): () => void {
+    return this.on('drawn', cb);
   }
 
   setCamera(c: CameraState): void {
@@ -591,6 +642,12 @@ export class WasmFrame implements EngineFrame {
       case 'select':
         this.emit('select', { source: 'pointer', item: ev.item });
         return;
+      case 'box':
+        for (const cb of [...this.boxCbs.box]) cb({ id: ev.box, click: ev.click });
+        return;
+      case 'places':
+        for (const cb of [...this.boxCbs.places]) cb(ev.at);
+        return;
       case 'stage':
         if (!this.current(ev.rseq)) return;
         this.setStage(stageOf(ev.stage));
@@ -630,6 +687,8 @@ export class WasmFrame implements EngineFrame {
     this.held.clear();
     this.listeners.clear();
     this.stageCbs.clear();
+    this.boxCbs.places.clear();
+    this.boxCbs.box.clear();
   }
 
   dispose(): void {
@@ -640,6 +699,8 @@ export class WasmFrame implements EngineFrame {
     this.disposed = true;
     this.listeners.clear();
     this.stageCbs.clear();
+    this.boxCbs.places.clear();
+    this.boxCbs.box.clear();
   }
 }
 

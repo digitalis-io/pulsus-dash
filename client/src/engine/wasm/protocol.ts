@@ -17,7 +17,16 @@
  * transferred) answered by `input-ack` (render → main, the buffer transferred back after the tick
  * that applied it). At most one batch is unacknowledged.
  */
-import type { DrawnEvent, FrameSummary, HoverEvent, HoverItem, PlotRect, ValueRange } from '../api';
+import type {
+  BoxFrame,
+  BoxPlaces,
+  DrawnEvent,
+  FrameSummary,
+  HoverEvent,
+  HoverItem,
+  PlotRect,
+  ValueRange,
+} from '../api';
 
 export interface SeriesMessage {
   readonly key: string;
@@ -121,6 +130,13 @@ export type MainToRender =
     }
   /** #535: the host's emphasised series (a legend row, the keyboard's row); `null` → none. */
   | { readonly t: 'emphasis'; readonly id: number; readonly key: string | null }
+  /** ADR-0100: the frame shows boxes: `boxWire`'s JSON, and the content unless it is as it was. */
+  | {
+      readonly t: 'boxes';
+      readonly id: number;
+      readonly json: string;
+      readonly frame: BoxFrame | null;
+    }
   | { readonly t: 'dispose'; readonly id: number }
   /** A record was published while the worker was idle (T03-004 revised). */
   | { readonly t: 'input' }
@@ -334,6 +350,10 @@ export type RenderEvent =
     }
   /** A Select record answered against the presentation on screen. */
   | { readonly t: 'select'; readonly id: number; readonly item: HoverItem | null }
+  /** ADR-0100: the box under the pointer changed, or (`click`) one was pressed; null: none. */
+  | { readonly t: 'box'; readonly id: number; readonly box: number | null; readonly click: boolean }
+  /** ADR-0100: where a scene's names go now. */
+  | { readonly t: 'places'; readonly id: number; readonly at: BoxPlaces }
   /** `frame_create` succeeded: the frame's records may be published (plan #68 C2a1 §3.1). */
   | { readonly t: 'created'; readonly id: number }
   /** The last seq of the frame's records applied in one tick (the ack, §3.1). */

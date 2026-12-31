@@ -31,6 +31,9 @@ export const ENGINE_ONLY_SPECS = [
   'workspace-3d-close.spec.ts',
   // The 3D pan (owner request 2026-12-01): the camera through the hooks (probe build).
   'workspace-3d-pan.spec.ts',
+  // ADR-0100: scenes of boxes, and their bench (project `bench`).
+  'boxes.spec.ts',
+  'bench-boxes.spec.ts',
 ] as const;
 
 /** Specs in both suites; their engine legs skip outside the engine projects. */
