@@ -143,7 +143,7 @@ func TestInherit(t *testing.T) {
 // TestHeldCopies: which marks the new copies of an alert that changes its state start with.
 func TestHeldCopies(t *testing.T) {
 	at := func(s int) time.Time { return time.Unix(int64(1_800_000_000+s), 0).UTC() }
-	a, b := Copy{Group: [32]byte{1}}, Copy{Group: [32]byte{2}}
+	a, b, d := Copy{Group: [32]byte{1}}, Copy{Group: [32]byte{2}}, Copy{Group: [32]byte{3}}
 	ep := func(from, until int, cs ...Copy) Placed {
 		p := Placed{Episode: Episode{Member: Member{State: stateFiring, Start: at(from)}}, Copies: cs}
 		if until > 0 {
@@ -170,6 +170,10 @@ func TestHeldCopies(t *testing.T) {
 		{"not held back", []Placed{ep(0, 10, a), ep(10, 0, b)}, map[store.CopyRef]string{ref(a, 0): ""}, map[store.CopyRef]string{}},
 		{"told since", []Placed{ep(0, 10, a), ep(10, 20, b), ep(20, 0, a)}, map[store.CopyRef]string{ref(a, 0): "silence:x", ref(b, 10): ""}, map[store.CopyRef]string{}},
 		{"over in between", []Placed{ep(0, 10, a), ep(15, 0, b)}, map[store.CopyRef]string{ref(a, 0): "silence:x"}, map[store.CopyRef]string{}},
+		{"asked for, to another group", []Placed{ep(0, 10, a), ep(10, 0, b)}, map[store.CopyRef]string{ref(a, 0): askedMark}, map[store.CopyRef]string{ref(b, 10): askedMark}},
+		{"asked for, in its group", []Placed{ep(0, 10, a), ep(10, 0, a)}, map[store.CopyRef]string{ref(a, 0): askedMark}, map[store.CopyRef]string{ref(a, 10): askedMark}},
+		{"asked for in one group, held back in another", []Placed{ep(0, 10, a, b), ep(10, 0, d)}, map[store.CopyRef]string{ref(a, 0): askedMark, ref(b, 0): "silence:x"},
+			map[store.CopyRef]string{ref(d, 10): movedMark}},
 		{"nothing new", []Placed{ep(0, 0, a, b)}, map[store.CopyRef]string{ref(a, 0): "silence:x", ref(b, 0): ""}, map[store.CopyRef]string{}},
 	} {
 		if got := heldCopies(k.list, k.marks); !maps.Equal(got, k.want) {

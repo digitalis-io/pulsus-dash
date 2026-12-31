@@ -157,3 +157,23 @@ func TestAfterMuteOwnPart(t *testing.T) {
 		})
 	}
 }
+
+// TestAfterMuteOtherLog: a marked message lets a new one have the only token of a log, but not one that waits for another: that of a contact point with a limit
+// of its own, which shares the host.
+func TestAfterMuteOtherLog(t *testing.T) {
+	orderClusters(t, func(t *testing.T, e *env) {
+		rc := newReceiver(t, status(http.StatusOK))
+		slow := e.limitedCP(t, rc, 1)
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE contact_points SET delivery = jsonb_set(delivery, '{rateLimit,intervalSeconds}', '3600') WHERE id = $1", slow)
+		cp := e.hookPoint(t, rc.URL)
+		e.start(t, wopts{hostLimits: map[string]notify.RateLimit{"127.0.0.1": {Count: 1, Interval: time.Second}}})
+		first, _ := notifytest.Enqueue(t, e.db, e.org, slow, notifytest.Job{Notification: notifytest.Fixture(1)})
+		waitFor(t, 10*time.Second, "the first", e.done(t, first))
+		waits, _ := notifytest.Enqueue(t, e.db, e.org, slow, notifytest.Job{Notification: notifytest.Fixture(1)})
+		waitFor(t, 10*time.Second, "the next waits for an hour", func() bool {
+			return storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM delivery_jobs WHERE id = $1 AND last_error = 'waiting for a send token' AND due_at > now() + interval '50 minutes'", waits) == 1
+		})
+		marked, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1), AfterMute: true})
+		waitFor(t, 10*time.Second, "the marked message to the other contact point", e.done(t, marked))
+	})
+}
