@@ -3,6 +3,7 @@ package spec
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 )
@@ -92,7 +93,8 @@ func TestSavedQuerySpec(t *testing.T) {
 	}
 	// As agoMs of the page has it.
 	for text, ok := range map[string]bool{"1s": true, "1h30m": true, "5y": true, "1000ms": true, "1d1d": true, "007s": true, "1m1ms": true, "999ms": false, "6y": false, "5y1ms": false,
-		"1d x": false, " 1d": false, "1d\n": false, "": false, "0s": false, "1.5h": false, "-1d": false, "1D": false, "1": false, strings.Repeat("9", 400) + "d": false} {
+		"1d x": false, " 1d": false, "1d\n": false, "": false, "0s": false, "1.5h": false, "-1d": false, "1D": false, "1": false, strings.Repeat("9", 400) + "d": false,
+		strings.Repeat("0", 62) + "1d": true, strings.Repeat("0", 63) + "1d": false} {
 		b, _ := json.Marshal(text)
 		_, p := ParseSavedQuery([]byte(prom(`,"chart":{"compare":` + string(b) + `}`)))
 		if (p == nil) != ok || p != nil && *p != (FieldError{"/chart/compare", "savedQueries.compare.invalid"}) {
@@ -123,5 +125,31 @@ func TestSavedQueryCanonical(t *testing.T) {
 	q, err := StoredSavedQuery([]byte(`{"lang": "logql", "queries": [{"ref": "A", "text": "x"}], "later": 1}`))
 	if err != nil || q.Lang != "logql" || q.Queries[0].Text != "x" {
 		t.Errorf("a stored one with a member of a later release: %+v, %v", q, err)
+	}
+}
+
+// The examples that the client and the schema of the API are tested with too (api/fixtures/saved-queries).
+func TestSavedQueryExamples(t *testing.T) {
+	b, err := os.ReadFile("../../../api/fixtures/saved-queries/specs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Accepted, Refused []struct {
+			Name, Pointer, Key string
+			Spec               json.RawMessage
+		}
+	}
+	if err := json.Unmarshal(b, &file); err != nil || len(file.Accepted) == 0 || len(file.Refused) == 0 {
+		t.Fatal(err, "no examples")
+	}
+	for _, x := range append(file.Accepted, file.Refused...) {
+		got := FieldError{}
+		if _, p := ParseSavedQuery(x.Spec); p != nil {
+			got = *p
+		}
+		if want := (FieldError{x.Pointer, x.Key}); got != want {
+			t.Errorf("%s: %+v, want %+v", x.Name, got, want)
+		}
 	}
 }

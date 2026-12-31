@@ -219,7 +219,7 @@ func (u *usersEnv) signInOff(ctx context.Context, e runEnv, confirm string) erro
 	out("WARNING: Everyone who can reach this site becomes an administrator.")
 	out("Turning sign-in off for the organisation %q (%s) does this, on every node within 2 seconds:", p.Org.Name, p.Org.Slug)
 	out("- Everyone is the local user again, with one Personal area that everybody shares.")
-	out("- Users, passwords, stars and Personal boards (%s) stay, but nobody sees those boards until sign-in is on again.", boardsText(p.Personal))
+	out("- Users, passwords, stars and Personal boards (%s) stay, and so do personal saved queries, but nobody sees either until sign-in is on again.", boardsText(p.Personal))
 	out("- Once it is on again, everyone has to sign in anew.")
 	if confirm == "" {
 		got, ok, err := answer(ctx, e, "Type the organisation's slug, "+p.Org.Slug+", to turn it off: ")

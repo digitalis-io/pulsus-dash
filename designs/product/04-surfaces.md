@@ -647,7 +647,7 @@ Opening one MUST show what was saved; the time range stays the page's. A change 
 *Acceptance:* Given a query saved as Personal by one user, when a second user, an administrator too, lists the saved queries or opens it, then it isn't
 there; when its owner shares it, then the second user finds it and opens the same.
 
-> **Note (2026-12-31):** the store and the service are there ([T11](../technical/T11-postgres-schema.md) §4.3); no route or page yet.
+> **Note (2026-12-31):** the store, the service and the routes are there ([T11](../technical/T11-postgres-schema.md) §4.3, [T06](../technical/T06-bff-architecture.md) T06-030); no page yet.
 
 #### SRF-032 — Cardinality explorer
 **MUST** · M-UI1 · Platform, Engineer
