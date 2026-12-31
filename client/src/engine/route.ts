@@ -228,8 +228,23 @@ export class RoutingEngine implements ChartEngine {
   }
 
   /** ADR-0100: a scene of boxes has no other form here, so there is no fallback: the reason goes. */
-  boxes(): Promise<BoxEngine | string> {
-    return Promise.resolve('');
+  async boxes(): Promise<BoxEngine | string> {
+    if (engineFlagCanvas2d()) return 'forced';
+    this.start();
+    const b = await this.backendNow();
+    if (b === null) return this.bootFailure ?? 'engine';
+    return {
+      name: engineName(b),
+      createBoxes: (canvas, id, onFail) =>
+        b.createFrame(
+          canvas.transferControlToOffscreen(),
+          { id, timeZone: 'UTC', keyTarget: null },
+          (reason) => {
+            if (reason === 'trap') this.kill();
+            onFail(reason);
+          },
+        ) as EngineFrame & BoxEngineFrame,
+    };
   }
 
   isDead(): boolean {

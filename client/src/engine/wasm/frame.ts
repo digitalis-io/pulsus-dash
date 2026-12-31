@@ -27,7 +27,14 @@
  * | `setData(d)` (D2) | a series array registered against a chunk of this worker's epoch (`chunkRefs`) → `data-chunk`; else the values |
  * | `chunk-missing` (D2) | the values of the last `setData`, when it went by reference to that chunk |
  */
-import type { BoxesSpec, BoxEvents, BoxFrame, BoxPose } from '../api';
+import {
+  BOX_FOV,
+  boxWire,
+  type BoxesSpec,
+  type BoxEvents,
+  type BoxFrame,
+  type BoxPose,
+} from '../api';
 import type {
   EventMarker,
   FrameData,
@@ -368,12 +375,18 @@ export class WasmFrame implements EngineFrame {
 
   /** ADR-0100: the frame shows boxes; `f` null: the content is as it was. */
   setBoxes(s: BoxesSpec, f: BoxFrame | null): void {
-    void [s, f];
+    this.kind = 'boxes';
+    this.post({ t: 'boxes', id: this.id, json: JSON.stringify(boxWire(s)), frame: f });
   }
 
   /** ADR-0100: how far the scene stands and from where it is seen, as a View record. */
   setBoxView(t: number, p: BoxPose): void {
-    void [t, p];
+    this.setView3d({
+      mode: 'morph',
+      t,
+      p: t,
+      pose: { ...p, projection: { kind: 'perspective', fovY: BOX_FOV }, depth: 1 },
+    });
   }
 
   point(at: { readonly x: number; readonly y: number } | null): void {
@@ -630,8 +643,10 @@ export class WasmFrame implements EngineFrame {
         this.emit('select', { source: 'pointer', item: ev.item });
         return;
       case 'box':
+        for (const cb of [...this.boxCbs.box]) cb({ id: ev.box, click: ev.click });
         return;
       case 'places':
+        for (const cb of [...this.boxCbs.places]) cb(ev.at);
         return;
       case 'stage':
         if (!this.current(ev.rseq)) return;

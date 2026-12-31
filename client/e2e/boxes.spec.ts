@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { compareImages, leg, tierOf } from './engine.ts';
-import { GALLERY_URL, open } from './helpers.ts';
+import { GALLERY_URL, waitReady } from './helpers.ts';
 import { decodePng, type Rgba } from './png.ts';
 
 const goldenOf = (name: string): string =>
@@ -24,7 +24,10 @@ async function goTo(page: Page, id: string, query: string, theme = 'dark'): Prom
   await page.addInitScript((t) => {
     localStorage.setItem('pulsus-dash.theme', t);
   }, theme);
-  await open(page, `${GALLERY_URL}&set=boxes&scene=${id}&still=1${query}`);
+  // Not `open`: its fixed clock takes the page's performance marks away.
+  const url = `${GALLERY_URL}&set=boxes&scene=${id}&still=1${query}`;
+  await page.goto(url);
+  await waitReady(page, url);
   await expect(scene(page)).toHaveAttribute('data-box-scene', 'flat');
   await page.evaluate(() => document.fonts.ready);
 }
@@ -37,18 +40,31 @@ async function shot(page: Page, path?: string): Promise<Rgba> {
     content:
       '[data-box-scene] > :last-child, [data-box-scene] canvas ~ * { visibility: hidden !important }',
   });
-  const png = await box.screenshot({ ...(path === undefined ? {} : { path }) });
+  // Clipped to whole px: an element's own screenshot takes a row that is partly covered.
+  const b = await box.boundingBox();
+  if (b === null) throw new Error('no scene');
+  const png = await page.screenshot({
+    clip: {
+      x: Math.round(b.x),
+      y: Math.round(b.y),
+      width: Math.round(b.width),
+      height: Math.round(b.height),
+    },
+    ...(path === undefined ? {} : { path }),
+  });
   return decodePng(png);
 }
 
 /** Counts what the engine puts on the canvas from now on. */
 const countDraws = (page: Page): Promise<void> =>
   page.evaluate(() => {
-    const w = window as unknown as { __draws: number };
+    // Kept, or the browser may collect it.
+    const w = window as unknown as { __draws: number; __watch: PerformanceObserver };
     w.__draws = 0;
-    new PerformanceObserver((l) => {
+    w.__watch = new PerformanceObserver((l) => {
       w.__draws += l.getEntries().filter((e) => e.name === 'chart-present').length;
-    }).observe({ entryTypes: ['mark'] });
+    });
+    w.__watch.observe({ entryTypes: ['mark'] });
   });
 const draws = (page: Page): Promise<number> =>
   page.evaluate(() => (window as unknown as { __draws: number }).__draws);

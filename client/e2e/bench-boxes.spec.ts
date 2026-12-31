@@ -8,7 +8,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { GALLERY_URL, open } from './helpers.ts';
+import { GALLERY_URL, waitReady } from './helpers.ts';
 
 interface Seen {
   presents: number[];
@@ -20,6 +20,12 @@ const quantile = (xs: readonly number[], q: number): number => {
   const s = [...xs].sort((a, b) => a - b);
   return Math.round((s[Math.min(s.length - 1, Math.floor(q * s.length))] ?? NaN) * 100) / 100;
 };
+
+/** Not the helpers' `open`: its fixed clock takes the page's performance entries away. */
+async function open(page: Page, url: string): Promise<void> {
+  await page.goto(url);
+  await waitReady(page, url);
+}
 
 /** What was presented while `act` ran. */
 async function during(page: Page, act: () => Promise<void>) {

@@ -255,12 +255,15 @@ export function mapScene(theme: ThemeName): BoxSceneData {
     const x0 = p.plan[0] + 1.35;
     const x1 = q.plan[0] + (same ? 1.35 : -1.35);
     const out = same ? 1.4 : Math.max(0.8, (x1 - x0) * 0.45);
-    const from3: Point3 = same
-      ? [p.stand[0] + way * 1.5, p.stand[2] + 0.2, p.stand[1]]
-      : [p.stand[0], p.stand[2], p.stand[1]];
-    const to3: Point3 = same
-      ? [q.stand[0] - way * 1.5, q.stand[2] + 0.2, q.stand[1]]
-      : [q.stand[0], q.stand[2] + TALL, q.stand[1]];
+    // On one floor from side to side, or from front to back when they stand in a line.
+    const inLine = Math.abs(q.stand[0] - p.stand[0]) < 1;
+    const side = (s: typeof p.stand, to: 1 | -1): Point3 => [
+      s[0] + (inLine ? 0 : to * way * 1.5),
+      s[2] + 0.2,
+      s[1] + (inLine ? to * Math.sign(q.stand[1] - p.stand[1]) * 0.625 : 0),
+    ];
+    const from3: Point3 = same ? side(p.stand, 1) : [p.stand[0], p.stand[2], p.stand[1]];
+    const to3: Point3 = same ? side(q.stand, -1) : [q.stand[0], q.stand[2] + TALL, q.stand[1]];
     const drop = same ? 0 : 1.1;
     pile.tie(
       [a, b],
@@ -365,7 +368,7 @@ export function landscapeScene(theme: ThemeName): BoxSceneData {
       ...beside,
       text: name,
       at: [-0.12, 0, z],
-      stand: [-0.12, 0, turned(z)],
+      stand: [-0.5, 0, turned(z)],
       align: 'end',
     });
   });

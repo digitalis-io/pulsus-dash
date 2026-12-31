@@ -137,7 +137,23 @@ export interface BoxEngine {
 
 /** Why a scene is refused; null: it isn't. */
 export function boxesRefused(s: BoxesSpec, f: BoxFrame): string | null {
-  return s.kind === 'boxes' && f.id.length < 0 ? '' : null;
+  const n = f.id.length;
+  const m = f.ribbonPx.length;
+  if (n > MAX_BOXES) return `more than ${String(MAX_BOXES)} boxes`;
+  if (m > MAX_RIBBONS) return `more than ${String(MAX_RIBBONS)} ribbons`;
+  if (s.labels.length > MAX_BOX_LABELS) return `more than ${String(MAX_BOX_LABELS)} labels`;
+  if ((s.floors?.length ?? 0) > MAX_FLOORS) return `more than ${String(MAX_FLOORS)} floors`;
+  const same =
+    f.box.length === 6 * n &&
+    (f.stand === undefined || f.stand.length === 6 * n) &&
+    f.colour.length === n &&
+    (f.bright === undefined || f.bright.length === n) &&
+    f.ribbon.length === 12 * m &&
+    (f.ribbonStand === undefined || f.ribbonStand.length === 12 * m) &&
+    f.ribbonOf.length === 2 * m &&
+    f.ribbonColour.length === m &&
+    f.ribbonSpeed.length === m;
+  return same ? null : 'arrays of different lengths';
 }
 
 /** What of the spec the engine reads (`dash-scene` `BoxSpec`): places, not words. */

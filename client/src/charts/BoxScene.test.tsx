@@ -210,6 +210,28 @@ describe('what the engine is told', () => {
     expect(f.sent.at(-1)?.spec.moving).toBe(true);
   });
 
+  it('dashes stop behind the flat picture, and run with the next turn', async () => {
+    const { f } = await standing();
+    fireEvent.keyDown(scene(), { key: 't' });
+    pass(600);
+    act(f.draw);
+    expect(state()).toBe('flat');
+    expect(f.sent.at(-1)?.spec.moving).toBe(false);
+    await press3d();
+    expect(f.sent.at(-1)?.spec.moving).toBe(true);
+    expect(f.sent.filter((s) => s.frame !== null)).toHaveLength(1);
+  });
+
+  it('another zoom of the page is another size', async () => {
+    const { f } = await standing();
+    const n = f.sizes.length;
+    fireEvent(window, new Event('resize'));
+    expect(f.sizes).toHaveLength(n);
+    vi.stubGlobal('devicePixelRatio', 2);
+    fireEvent(window, new Event('resize'));
+    expect(f.sizes).toHaveLength(n + 1);
+  });
+
   it('leaves nothing behind', async () => {
     const { page, f } = await standing();
     page.unmount();
@@ -304,7 +326,7 @@ describe('names', () => {
     const search = screen.getByText('search');
     expect(search.style.visibility).toBe('inherit');
     expect(search.style.transform).toBe('translate(485px, 22px)');
-    expect(screen.getByText('Entry').style.transform).toBe('translate(650px, 292px)');
+    expect(screen.getByText('Entry').style.transform).toBe('translate(642px, 292px)');
     expect(screen.getByText('1 call in').style.visibility).toBe('hidden');
   });
 });
@@ -346,6 +368,19 @@ describe('without the engine', () => {
     expect(state()).toBe('off');
     expect(flat()).not.toHaveAttribute('data-behind');
     expect(screen.getByRole('radio', { name: '3D' })).toBeDisabled();
+  });
+
+  it('content that is too much while it stands brings the flat picture back', async () => {
+    const engine = fakeBoxEngine();
+    const { page, f } = await standing(engine);
+    page.rerender(
+      <ChartEngineContext.Provider value={engine}>
+        <Page frame={{ ...map.frame, id: new Uint32Array(10_001) }} />
+      </ChartEngineContext.Provider>,
+    );
+    expect(f.disposed).toBe(true);
+    expect(state()).toBe('flat');
+    expect(flat()).not.toHaveAttribute('data-behind');
   });
 
   it('too much is refused at the seam, in words', () => {
