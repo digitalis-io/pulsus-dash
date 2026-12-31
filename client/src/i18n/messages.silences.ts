@@ -245,6 +245,7 @@ export const silenceMessages = {
   'why.3': 'Restart',
   'why.4': 'False alarm',
 
+  'save.atOnce': 'It begins at once and mutes until {time}.',
   'save.until': 'Silence until {time}',
   'save.from': 'Silence from {time}',
   'save.every': 'Silence {every}',

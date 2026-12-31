@@ -5,8 +5,8 @@
 import { useId, useState, type JSX } from 'react';
 import { ToggleButton } from 'react-aria-components';
 import { useActs } from '../../../alerts/silences/acts';
-import { isLater, saveLabel } from '../../../alerts/silences/label';
-import { useNow } from '../../../alerts/silences/reads';
+import { atOnceText, isLater, saveLabel } from '../../../alerts/silences/label';
+import { useNow, useSilences } from '../../../alerts/silences/reads';
 import { useSaving } from '../../../alerts/silences/saving';
 import {
   linesOf,
@@ -33,6 +33,7 @@ import { ModalDialog } from '../../../kit/Dialog';
 import { IconButton } from '../../../kit/IconButton';
 import { useTimeZone } from '../../../state/timeZone';
 import styles from './Form.module.css';
+import { Doubtful } from './Doubtful';
 import { MutedNow } from './MutedNow';
 import { Tray } from './parts';
 import { TimeStrip } from './TimeStrip';
@@ -65,6 +66,7 @@ export function QuickSilence(p: {
     },
   });
   const { counted } = saving;
+  const present = useSilences('now');
   const part = partOf(counted.wrong) ?? partOf(saving.error);
   const wrong = part === null ? null : wrongText(counted.wrong ?? saving.error);
   const isRule = target.instance === undefined;
@@ -168,7 +170,12 @@ export function QuickSilence(p: {
               <WhyFields value={reason} saving={saving} onChange={setReason} />
             </Tray>
           </div>
-          <SaveButton saving={saving} label={saveLabel(when, now)} icon="bell-off" />
+          <SaveButton
+            saving={saving}
+            label={saveLabel(when, now)}
+            icon="bell-off"
+            atOnce={atOnceText(when, now, true)}
+          />
         </div>
         <Tray icon="tag" title={ts('form.what')} level={3} className={cx(styles['quickWhat'])}>
           <div
@@ -219,6 +226,7 @@ export function QuickSilence(p: {
               {wrong}
             </p>
           )}
+          <Doubtful read={present} now={now} zone={zone} />
           <MutedNow counted={counted} now={now} later={isLater(when, now)} page={false} />
         </Tray>
       </div>

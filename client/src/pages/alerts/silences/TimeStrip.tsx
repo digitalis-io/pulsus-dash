@@ -2,7 +2,14 @@
 import { useRef, useState, type JSX } from 'react';
 import { useDrag } from '../../../alerts/silences/drag';
 import { ts } from '../../../alerts/silences/t';
-import { endOf, placed, startOf, windowsIn, type When } from '../../../alerts/silences/when';
+import {
+  endOf,
+  heldStart,
+  placed,
+  startOf,
+  windowsIn,
+  type When,
+} from '../../../alerts/silences/when';
 import { dateText, longText, weekdayShort, windowText } from '../../../alerts/silences/words';
 import {
   DAY,
@@ -30,7 +37,7 @@ function fit(w: When, now: number): View {
   if (r !== null) {
     const days = { day: 5, week: 15 * Math.min(3, r.every), month: 100 * Math.min(2, r.every) };
     const span = days[r.unit] * DAY;
-    return { from: Math.max(start, now) - span * 0.05, span };
+    return { from: Math.max(heldStart(w, now), now) - span * 0.05, span };
   }
   const span = Math.max(6 * HOUR, (end - start) * 2.6);
   // Now is in sight while it begins soon.
@@ -79,13 +86,17 @@ export function TimeStrip(p: {
   });
   // While it is dragged the time under it stands still; then it is brought in sight again.
   const [start, end] = [startOf(w, now), endOf(w, now)];
+  const next = Math.max(heldStart(w, now), now);
   const isIn =
-    w.repeat !== null ||
-    (start >= view.from && end <= view.from + view.span && (end - start) * 8 > view.span / 4);
+    (w.repeat !== null && next >= view.from && next < view.from + view.span) ||
+    (w.repeat === null &&
+      start >= view.from &&
+      end <= view.from + view.span &&
+      (end - start) * 8 > view.span / 4);
   if (!drag.dragging && (seen !== kind || !isIn)) {
     setSeen(kind);
-    const next = fit(w, now);
-    if (next.from !== view.from || next.span !== view.span) setView(next);
+    const to = fit(w, now);
+    if (to.from !== view.from || to.span !== view.span) setView(to);
   }
 
   const to = view.from + view.span;

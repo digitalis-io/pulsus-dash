@@ -24,6 +24,8 @@ export function useDrag(p: {
   /** It has begun: only its end moves. */
   readonly begun: boolean;
   readonly onChange: (w: When) => void;
+  /** Let go, or moved by a key: this is how it stays. */
+  readonly onDone?: (w: When) => void;
   /** How far a drag goes: in days, and in minutes of a day. */
   readonly far: (dx: number, dy: number) => { readonly days: number; readonly minutes: number };
   /** A press beside the silence. */
@@ -32,6 +34,7 @@ export function useDrag(p: {
   readonly onPan?: (dx: number, done: boolean) => void;
 }) {
   const grip = useRef<Grip | null>(null);
+  const last = useRef<When | null>(null);
   const [dragging, setDragging] = useState(false);
   const change = (
     was: When,
@@ -40,8 +43,13 @@ export function useDrag(p: {
     minutes: number,
     start: number,
   ): void => {
-    if (part === 'all') p.onChange(moved(was, days, minutes, p.now, start));
-    else if (part !== null) p.onChange(resized(was, part, days * 1440 + minutes, p.now));
+    if (part === null) return;
+    const next =
+      part === 'all'
+        ? moved(was, days, minutes, p.now, start)
+        : resized(was, part, days * 1440 + minutes, p.now);
+    last.current = next;
+    p.onChange(next);
   };
   return {
     dragging,
@@ -89,6 +97,7 @@ export function useDrag(p: {
       if (dragging) {
         setDragging(false);
         if (g.part === null) p.onPan?.(e.clientX - g.x, true);
+        else if (last.current !== null) p.onDone?.(last.current);
       } else if (g.part === null && !p.begun) p.onPress(e);
     },
     onPointerCancel: (): void => {
@@ -101,6 +110,7 @@ export function useDrag(p: {
       e.preventDefault();
       const part = e.shiftKey || p.begun ? 'end' : 'all';
       change(p.when, part, part === 'end' ? 0 : days, minutes, start);
+      if (last.current !== null) p.onDone?.(last.current);
       return true;
     },
   };

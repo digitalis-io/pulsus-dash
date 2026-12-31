@@ -91,6 +91,16 @@ export function useSilences(which: 'now' | 'open') {
   });
 }
 
+export type Doubt = { readonly kind: 'unknown' } | { readonly kind: 'old'; readonly at: number };
+/** What isn't known of the present silences: any of them, or what became of them since `at` (the browser's time). Null: nothing. */
+export function doubtOf(read: ReturnType<typeof useSilences>): Doubt | null {
+  if (read.data !== undefined) {
+    return read.isError || read.isPaused ? { kind: 'old', at: read.dataUpdatedAt } : null;
+  }
+  // The first read takes a moment; one that failed, or can't be made, isn't "nothing is silenced".
+  return read.failureCount > 0 || read.isError || read.isPaused ? { kind: 'unknown' } : null;
+}
+
 /** Those that are over, the last first. */
 export function useEnded() {
   const api = useApi();

@@ -72,7 +72,17 @@ export const WhyNeeded = ({ saving }: { readonly saving: Saving }): JSX.Element 
   </span>
 );
 
-function Ask(p: { readonly sure: Sure; readonly saving: Saving }): JSX.Element {
+const AtOnce = ({ text }: { readonly text: string | null }): JSX.Element => (
+  <p className={cx(styles['atOnce'])} role="status">
+    {text}
+  </p>
+);
+
+function Ask(p: {
+  readonly sure: Sure;
+  readonly saving: Saving;
+  readonly atOnce: string | null;
+}): JSX.Element {
   const { sure, saving } = p;
   const back = useRef<HTMLButtonElement>(null);
   // The way back has the focus: a second Enter must not agree to it.
@@ -82,6 +92,7 @@ function Ask(p: { readonly sure: Sure; readonly saving: Saving }): JSX.Element {
   const rules = tn('now.rules', sure.rules);
   return (
     <div className={cx(styles['ask'])} role="alertdialog" aria-label={ts('sure.name')}>
+      <AtOnce text={p.atOnce} />
       <p>
         {sure.grown && <>{ts('sure.grown')} </>}
         <b>
@@ -109,6 +120,8 @@ export function SaveButton(p: {
   readonly saving: Saving;
   readonly label: string;
   readonly icon: Glyph;
+  /** That it would hold at once. */
+  readonly atOnce: string | null;
   /** Somebody else changed it, or it is over: the way on. */
   readonly onStale?: () => void;
   readonly onOver?: () => void;
@@ -127,11 +140,12 @@ export function SaveButton(p: {
       button.current?.focus();
     }
   }, [sure]);
-  if (sure !== null) return <Ask sure={sure} saving={saving} />;
+  if (sure !== null) return <Ask sure={sure} saving={saving} atOnce={p.atOnce} />;
   // Nothing chosen, or no reason: a press says so. While it is counted there is nothing to agree to yet.
   const isWaiting = counted.shown !== null && !counted.fresh;
   return (
     <div className={cx(styles['save'])}>
+      <AtOnce text={p.atOnce} />
       {text !== null && part !== 'what' && part !== 'when' && (
         <div className={cx(styles['wrong'])} role="alert">
           <p>{text}</p>

@@ -174,19 +174,23 @@ export function WeekCalendar(p: {
   const from = momentOf(first, 0, zone, 'start');
   const to = momentOf(first + cols, 0, zone, 'end');
   const size = (): DOMRect => days.current?.getBoundingClientRect() ?? new DOMRect(0, 0, 1, 1);
-  const change = (next: When): void => {
-    p.onChange(next);
-    // It stays in sight, wherever it went.
-    if (windowsIn(next, now, Math.max(from, now), to, 1).length > 0) return;
+  /** Its next time comes in sight: that is the one that was moved, or one before it, which may begin at once. */
+  const show = (next: When): void => {
     const { day } = localOf(heldStart(next, now), zone);
     if (day < first) shown.set(Math.max(today, day));
     else if (day >= first + cols) shown.set(day - cols + 1);
+  };
+  /** While it is dragged the week stands still as long as a time of it is there. */
+  const change = (next: When): void => {
+    p.onChange(next);
+    if (windowsIn(next, now, Math.max(from, now), to, 1).length === 0) show(next);
   };
   const drag = useDrag({
     when: w,
     now,
     begun: p.begun,
     onChange: change,
+    onDone: show,
     far: (dx, dy) => {
       const r = size();
       return {
@@ -200,7 +204,10 @@ export function WeekCalendar(p: {
       const min = Math.floor((((e.clientY - r.top) / r.height) * DAY_MIN) / 30) * 30;
       if (e.clientX < r.left || min < 0) return;
       const at = momentOf(day, Math.min(min, DAY_MIN - 30), zone, 'start');
-      if (at > now) p.onChange(placed(w, at, now));
+      if (at <= now) return;
+      const next = placed(w, at, now);
+      p.onChange(next);
+      show(next);
     },
     onPan: (dx, done) => {
       const from = panned ?? first;

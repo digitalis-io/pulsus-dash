@@ -141,6 +141,12 @@ export const nextWindow = (w: When, now: number): SilenceWindow | null =>
 export const heldStart = (w: When, now: number): number =>
   nextWindow(w, now)?.start ?? startOf(w, now);
 
+/** When it ends, if it would hold from now on; else null. */
+export function holdsUntil(w: When, now: number): number | null {
+  const next = nextWindow(w, now);
+  return next !== null && next.start <= now ? next.end : null;
+}
+
 /* ---- Changes ---- */
 
 const later = (now: number, step: number): number => Math.ceil(now / step) * step;
@@ -214,12 +220,14 @@ export function withEnd(w: When, at: number, now: number): When {
   let { day } = localOf(at, w.zone);
   const { min } = localOf(at, w.zone);
   let end = at;
-  while (end <= start) end = momentOf(++day, min, w.zone, 'end');
   const r = w.repeat;
   if (r === null) {
+    while (end <= start) end = momentOf(++day, min, w.zone, 'end');
     return { ...w, end: w.start === null ? { at: end } : { lasts: end - start } };
   }
-  const to = (day - firstDay(r)) * DAY_MIN + min;
+  // By the clock alone, as the server reads it: on the night of a clock change the moments can be in another order.
+  let to = (day - firstDay(r)) * DAY_MIN + min;
+  while (to <= r.from) to += DAY_MIN;
   return withRepeat(w, r, { to: Math.min(to, MAX_TIME) });
 }
 

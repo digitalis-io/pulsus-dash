@@ -7,7 +7,7 @@ import { useEffect, useRef, type JSX } from 'react';
 import { Focusable } from 'react-aria-components';
 import { Link } from 'react-router';
 import { useActs } from '../../../alerts/silences/acts';
-import { useNow, useSilences } from '../../../alerts/silences/reads';
+import { doubtOf, useNow, useSilences } from '../../../alerts/silences/reads';
 import { say, useSaid } from '../../../alerts/silences/said';
 import { isSoon } from '../../../alerts/silences/soon';
 import { tn, ts } from '../../../alerts/silences/t';
@@ -25,7 +25,7 @@ import { useTimeContext } from '../../../state/useTimeContext';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import styles from './Mark.module.css';
 
-/** The pages that say it themselves. */
+/** The pages that say it themselves; the forms say above the week when it isn't known (`Doubtful`). */
 const OWN = ['silences', 'silenceNew', 'silenceEdit'];
 /** So many are named in the tooltip. */
 const NAMED = 8;
@@ -91,10 +91,10 @@ function Mark(): JSX.Element | null {
   const ahead = useAhead();
   const read = useSilences('now');
   const { data } = read;
+  const doubt = doubtOf(read);
   const list = { pathname: `/t/${tenant}/alerts/silences`, search: contextSearchString(search) };
   if (data === undefined) {
-    // The first read takes a moment; one that failed, or can't be made, isn't "nothing is silenced".
-    if (read.failureCount === 0 && !read.isError && !read.isPaused) return null;
+    if (doubt === null) return null;
     return (
       <div className={cx(styles['mark'])} data-silence-mark="">
         <Tooltip label={ts('mark.unknown.why')} placement="bottom end" wide>
@@ -110,8 +110,7 @@ function Mark(): JSX.Element | null {
     );
   }
   /** Since when it couldn't be read again. */
-  const old =
-    read.isError || read.isPaused ? momentText(read.dataUpdatedAt - ahead, now, zone) : null;
+  const old = doubt?.kind === 'old' ? momentText(doubt.at - ahead, now, zone) : null;
   // What holds is what the server says: a browser's clock can be wrong.
   const on = data.filter((s) => s.state === 'active');
   const unread = data.filter((s) => s.state === 'unreadable').length;

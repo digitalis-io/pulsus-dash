@@ -7,7 +7,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import type { Silence, SilenceScope } from '../../../api/silences';
 import { isApiError } from '../../../api/types';
 import { useActs } from '../../../alerts/silences/acts';
-import { isLater, saveLabel } from '../../../alerts/silences/label';
+import { atOnceText, isLater, saveLabel } from '../../../alerts/silences/label';
 import { useNow, useSilence, useSilences } from '../../../alerts/silences/reads';
 import { useSaving } from '../../../alerts/silences/saving';
 import { namesOf } from '../../../alerts/silences/scope';
@@ -24,6 +24,7 @@ import { useTimeContext } from '../../../state/useTimeContext';
 import pages from '../../pages.module.css';
 import { useUnsavedGuard } from '../shared/useUnsavedGuard';
 import styles from './Form.module.css';
+import { Doubtful } from './Doubtful';
 import { MutedNow } from './MutedNow';
 import { Tray } from './parts';
 import { firstShown, WeekCalendar, WeekSteps } from './WeekCalendar';
@@ -61,7 +62,8 @@ function Editor(p: {
   const [first, setFirst] = useState(() => firstShown(start.when, now));
   const refs = useMemo(() => (of ?? p.from)?.refs ?? [], [of, p.from]);
   const names = useMemo(() => new Map([...namesOf(refs), ...named]), [refs, named]);
-  const others = useSilences('open').data?.filter((s) => s.uid !== of?.uid) ?? [];
+  const present = useSilences('open');
+  const others = present.data?.filter((s) => s.uid !== of?.uid) ?? [];
 
   // What wasn't touched goes back as it was read: also a scope with a part that is gone or masked.
   const same = JSON.stringify(when) === JSON.stringify(start.when);
@@ -154,6 +156,7 @@ function Editor(p: {
               {wrong}
             </p>
           )}
+          <Doubtful read={present} now={now} zone={zone} />
           <WeekCalendar
             when={when}
             now={now}
@@ -180,6 +183,7 @@ function Editor(p: {
               saving={saving}
               label={of === null ? saveLabel(when, now) : ts('save.change')}
               icon={of === null ? 'bell-off' : 'check'}
+              atOnce={begun ? null : atOnceText(when, now, of === null)}
               onStale={() => {
                 if (saving.stale !== null) p.restart(saving.stale, 'change');
               }}
