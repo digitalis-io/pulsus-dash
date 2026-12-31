@@ -111,6 +111,32 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     await says(null);
   });
 
+  it('saves what is only typed, on a page where nothing has run', async () => {
+    const s = await savedApi();
+    const p = await openPage(lang, s);
+    const button = () =>
+      screen.getByRole('button', { name: lang === 'promql' ? 'Save' : 'Save query…' });
+    expect(button()).toBeDisabled();
+    typeIn(lang, a);
+    expect(button()).toBeEnabled();
+    if (lang === 'promql') {
+      await p.user.click(button());
+      const items = await screen.findAllByRole('menuitem');
+      // The others are about a query that ran.
+      expect(items.map((x) => x.getAttribute('aria-disabled') === 'true')).toEqual([
+        false,
+        true,
+        true,
+        true,
+      ]);
+      await p.user.keyboard('{Escape}');
+    }
+    const d = await openSave(p.user, lang);
+    await save(p.user, d);
+    await shows(p, a);
+    await says(`${a} · Personal`);
+  });
+
   it('changes the open one, or makes another of it', async () => {
     const s = await savedApi({ seeds: seeds(lang) });
     const p = await openPage(lang, s, b, `&saved=b.${await etagOf(s, 'b')}`);
