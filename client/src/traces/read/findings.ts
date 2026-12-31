@@ -134,8 +134,9 @@ export function findingsOf(
   }
   // Those that wait for one of these end with it: what they waited for is told.
   const inner = new Set(waited.flat().map((i) => c.parent[i] ?? -1));
-  for (const steps of waited) {
-    if (steps.every((i) => inner.has(i))) continue;
+  for (const all of waited) {
+    const steps = all.filter((i) => !inner.has(i));
+    if (steps.length <= TOGETHER) continue;
     steps.sort((a, b) => start(a) - start(b) || a - b);
     offer({ t: 'together', i: steps[0] ?? 0, n: steps.length }, steps, sum(steps));
   }

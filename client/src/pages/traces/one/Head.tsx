@@ -113,7 +113,7 @@ function Facts({ read, cols, facts, before, counts, onSplit }: HeadProps): JSX.E
         </span>
       ) : runs ? (
         <span>{to('fact.running', { ns: took(cols.length) })}</span>
-      ) : cols.madeUp ? null : (
+      ) : cols.madeUp || cols.cut !== null ? null : (
         <span>{to('fact.ok')}</span>
       )}
       {before.live !== null && (

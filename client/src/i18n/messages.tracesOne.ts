@@ -72,6 +72,7 @@ export const oneTraceMessages = {
   'lane.held': 'held {ns}',
   'lane.nobody': 'nobody waited for it',
   'lane.unread': '{n} steps',
+  'lane.unread.one': '1 step',
   'lane.beyond': '{n} more side by side',
   'lane.live': 'changed {when} before',
   'find.label': 'What stands out',

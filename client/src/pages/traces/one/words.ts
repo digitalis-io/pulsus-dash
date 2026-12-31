@@ -51,7 +51,9 @@ export function laneWords(t: Trace, note: string): LaneWords[] {
     const beyond = lane.beyond > 0 ? to('lane.beyond', { n: count(lane.beyond) }) : '';
     const name = laneName(t, l);
     if (facts.path === null) {
-      const steps = to('lane.unread', { n: count(lane.steps) });
+      const steps = to(lane.steps === 1 ? 'lane.unread.one' : 'lane.unread', {
+        n: count(lane.steps),
+      });
       return { name, held: steps, brief: count(lane.steps), note: beyond };
     }
     const held = lane.held < cols.length * NOTHING ? '' : took(lane.held);

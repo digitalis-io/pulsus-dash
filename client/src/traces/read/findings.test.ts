@@ -85,6 +85,13 @@ describe('unit:findings', () => {
     expect(together.map((f) => [nameOf(r, f.i), f.n])).toEqual([['lock', 6]]);
   });
 
+  it('a chain of steps, each inside the one before, is no waiting together', () => {
+    const chain = [root];
+    for (let k = 1; k < 12; k++)
+      chain.push(step(chain.at(-1) ?? null, 'visit', k / 10, 1000 - k / 10));
+    expect(kinds(readSteps(chain))).not.toContain('together');
+  });
+
   it('errors began where no child failed; they stopped at the first that didn’t, or reached the caller', () => {
     const ok = step(root, 'ok', 100, 900);
     const mid = step(ok, 'mid', 110, 890, FAILED);
