@@ -1,5 +1,10 @@
 package tracefacts
 
+import (
+	"cmp"
+	"slices"
+)
+
 // Waited says whether a step was waited for.
 type Waited uint8
 
@@ -10,8 +15,50 @@ const (
 	Unsure
 )
 
-// Waited says whether the step at place i was waited for (T23-040).
-func (t *Tree) Waited(i int32) Waited { return No }
+// Waited says whether the step at place i was waited for (T23-040): the first rule that fits decides.
+func (t *Tree) Waited(i int32) Waited {
+	c := t.Step(i)
+	if t.Parent[i] < 0 {
+		if i == 0 || t.MadeUp {
+			return Yes
+		}
+		return Unsure // its parent wasn't received, or a ring was cut: who called it isn't known
+	}
+	p := t.Step(t.Parent[i])
+	from, to := t.Times(i)
+	pFrom, pTo := t.Times(t.Parent[i])
+	inTime := to-pTo < grain(c.Start, p.Start)
+	switch {
+	case c.Flags&Running != 0 && p.Flags&Running == 0:
+		return No
+	case p.Kind == Producer && (c.Kind == Server || c.Kind == Consumer):
+		return No
+	case c.Kind == Consumer && (p.Kind == Server || p.Kind == Client || p.Kind == 0):
+		if inTime {
+			return Unsure // who sent it wasn't recorded
+		}
+		return No
+	case inTime:
+		return Yes
+	case c.Kind != Server && c.Kind != 0: // the same process and clock: it went on
+		return No
+	case to-from > pTo-pFrom: // no clock makes it fit
+		return No
+	case c.Kind == Server && p.Kind == Client: // the clocks of the two sides differ
+		return Yes
+	}
+	return Unsure
+}
+
+// grain is how exact two times are: some sources cut the beginnings to whole ms or µs and keep durations exact.
+func grain(a, b int64) int64 {
+	for _, g := range []int64{1e6, 1e3} {
+		if a%g == 0 && b%g == 0 {
+			return g
+		}
+	}
+	return 1
+}
 
 // Stretch is a time in which one step held the request, ns after Tree.Start.
 type Stretch struct {
@@ -21,4 +68,113 @@ type Stretch struct {
 }
 
 // Path is who held the request, one stretch after the other, without a gap (T23-040).
-func (t *Tree) Path() []Stretch { return nil }
+func (t *Tree) Path() []Stretch { return t.path(func(step int32) int32 { return step }) }
+
+// path is the path as told by those that by answers for the steps that held.
+func (t *Tree) path(by func(step int32) int32) []Stretch {
+	var out []Stretch
+	t.walk(func(step int32, from, to, unsure int64) {
+		step = by(step)
+		if n := len(out); n > 0 && out[n-1].Step == step {
+			out[n-1].From = from
+			out[n-1].Unsure += unsure
+			return
+		}
+		out = append(out, Stretch{step, from, to, unsure})
+	})
+	slices.Reverse(out)
+	return out
+}
+
+// level is a step on the way down from the first one.
+type level struct {
+	step        int32
+	kids, next  int32 // its children that were waited for: those from kids on, the next to look at
+	doubt, seen int32 // the times that unsure children cover, likewise
+	from, until int64 // it holds nothing before from; all after until is given away
+}
+
+type interval struct{ from, to int64 }
+
+// walk goes back from the end of the first step and calls hold for each stretch, the last one first. A child holds from its
+// beginning to its end, that which ended last first; what is left is the step's own. The stacks are its own: a trace may be a
+// chain of all its steps.
+func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
+	var levels []level
+	var kids []int32
+	var doubts []interval // of each level, the latest first, none touching another
+	enter := func(step int32, from, until int64) {
+		l := level{step: step, kids: int32(len(kids)), doubt: int32(len(doubts)), from: from, until: until} //nolint:gosec // at most as many as steps
+		l.next, l.seen = l.kids, l.doubt
+		t.below(step, func(k int32) {
+			switch t.Waited(k) {
+			case Yes:
+				kids = append(kids, k)
+			case Unsure:
+				a, b := t.Times(k)
+				doubts = append(doubts, interval{a, b})
+			}
+		})
+		slices.SortFunc(kids[l.kids:], func(a, b int32) int {
+			aFrom, aTo := t.Times(a)
+			bFrom, bTo := t.Times(b)
+			return cmp.Or(cmp.Compare(bTo, aTo), cmp.Compare(bFrom, aFrom), cmp.Compare(a, b))
+		})
+		doubts = append(doubts[:l.doubt], joined(doubts[l.doubt:])...)
+		levels = append(levels, l)
+	}
+	own := func(l *level, from int64) {
+		if from >= l.until {
+			return
+		}
+		unsure := int64(0)
+		for ; int(l.seen) < len(doubts); l.seen++ {
+			d := doubts[l.seen]
+			unsure += max(0, min(d.to, l.until)-max(d.from, from))
+			if d.from < from {
+				break // the rest of it may lie under an earlier stretch
+			}
+		}
+		hold(l.step, from, l.until, unsure)
+	}
+	if t.MadeUp {
+		enter(-1, 0, t.Length)
+	} else {
+		from, to := t.Times(0)
+		enter(0, from, to)
+	}
+	for len(levels) > 0 {
+		l := &levels[len(levels)-1]
+		if l.until > l.from && int(l.next) < len(kids) {
+			k := kids[l.next]
+			from, to := t.Times(k)
+			if to > l.from { // else it ended before this one began, and so did all others
+				l.next++
+				if from < l.until {
+					from, to = max(from, l.from), min(to, l.until)
+					own(l, to)
+					l.until = from
+					enter(k, from, to)
+				}
+				continue
+			}
+		}
+		own(l, l.from)
+		kids, doubts = kids[:l.kids], doubts[:l.doubt]
+		levels = levels[:len(levels)-1]
+	}
+}
+
+// joined makes one of the intervals that overlap, in place; the latest comes first.
+func joined(of []interval) []interval {
+	slices.SortFunc(of, func(a, b interval) int { return cmp.Compare(b.to, a.to) })
+	out := of[:0]
+	for _, d := range of {
+		if n := len(out); n > 0 && d.to >= out[n-1].from {
+			out[n-1].from = min(out[n-1].from, d.from)
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
+}
