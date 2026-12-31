@@ -1237,7 +1237,8 @@ dispatcher and worker applies its own map.
 whole and can repeat what a later message told, #789),
 `alerting_digest_split` (a digest that did not fit whole), `alerting_delivery_sent_again` (also for a digest that was refused for its
 content or size and is sent once more in a short form, #806: org, job, new job), `alerting_delivery_order_failed` (warn: org, job, error; what the receiver was
-sent since could not be read in 5 s, so the message is looked at again after 30 s), `alerting_delivery_send_held`,
+sent since could not be read in 5 s, so the message is looked at again after 30 s), `alerting_delivery_index_missing` (error, at the server's start: index, help;
+the [index of that read](#reads-and-follow-up-indexes) is missing), `alerting_delivery_send_held`,
 `alerting_host_repaired`, `alerting_host_unknown`, `alerting_rate_limits_state`.
 
 **Prune.** The daily retention run deletes logs not written for 24 hours and digests already sent
@@ -1728,6 +1729,9 @@ WHERE c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_t
 `notification_deliveries_group` and `delivery_jobs_digests` belong to no migration, so the schema version doesn't change with them: **run
 `migrate` with the new binary also when the schema is up to date**. Until the first is built, a ticket contact point that
 has sent several million messages can get a comment at every repeat, with `alerting_new_lookup_failed` in the log; without the second each send reads all of the organisation's kept jobs.
+A server that starts without `delivery_jobs_digests`, or with one whose build broke off, logs the error `alerting_delivery_index_missing`. Alerts still go out, each slower: by 0.1 s with 100,000 kept
+messages and 0.5 s with 400,000. **On a very large table, or one on a slow disk, the read can take more than its 5 s: then no message is sent at all**, pages too. Each is put off by 30 s again and again (`newer messages could not be read`,
+`alerting_delivery_order_failed`) until it expires. Run `migrate`; the server needs no restart.
 Measured on PostgreSQL 15 and 16, in memory, with one attempt recorded every 20 ms meanwhile: 3 million attempts
 took 4 to 9 s to build and 8 million 11 s, the longest of these inserts 6 to 12 ms. It takes about 100 MB for each million
 attempts, and recording an attempt takes about 10 µs longer. 

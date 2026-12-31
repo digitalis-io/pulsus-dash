@@ -1915,13 +1915,15 @@ type DeliveryError struct {
       (single, digest of any cause, short form, own part, retry), the mark takes the locks of the lanes of all its groups, holds the job for at most 1 s while another notification of one of them is in flight
       (`waiting for another notification of the group in flight`), and leaves out (`OldNews`): a firing alert that the latest delivered notification after its place lists neither as firing in the same state and from the same start nor in
       `carried`, and an ended one that any such notification lists as firing or in `carried`; from a digest also what a waiting single notification contradicts. The place is `order_seq`, or `seq` of a digest's member, from
-      one sequence. If anything goes, the job ends `superseded: newer notification`, and what is left MUST be queued as a new job with a new key at the same place. An alert that still fires MUST be told, by it or by the
+      one sequence. If anything goes, the job ends `superseded: newer notification`, and what is left MUST be queued as a new job with a new key at the same place, gated if the job was.
+      What is left of a single notification MUST NOT say in a webhook that the group is `resolved` while the latest delivered one lists any alert of it as firing or in `carried` (`groupFires`). An alert that still fires MUST be told, by it or by the
       notification that made it old. If the read fails (5 s) the job is put off for 30 s (`alerting_delivery_order_failed`).
     - *Refused (#790, ADR-0086 §7):* a message that took alerts over and is refused for its content (HTTP 400,
       413, 422; SMTP 552, 554, `size_exceeded`) ends `failed`, and in that transaction its own part, without them
       (`took` in the stored payload), is queued as a new job with a new key at the same `order_seq`
       (`EnqueueInLane`). The earlier jobs of the lane that wait for a retry are due now (`WakeEarlierInLane`), but
-      not one whose rule is paused, that waits for a token or that is stuck. An own part (`alone`) takes over
+      not one whose rule is paused, that waits for a token or that is stuck. When the refused message isn't `after_mute`, none of them is any more (`UnmarkEarlierInLane`), and one that waited for a token as such is
+      due now too. An own part (`alone`) takes over
       nothing and is never sent again. The walk never reads a refused job that has an own part, and goes on past an
       own part that waits or used up its attempts. Log:
       `alerting_delivery_sent_again`.

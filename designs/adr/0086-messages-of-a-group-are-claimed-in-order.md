@@ -55,7 +55,8 @@ inhibited. The older one is skipped once the newer is delivered.** Digests have 
    over, the pass is undone in the transaction that ends it `failed`. Its *own part*, the alerts it was decided
    with, is queued as a new job, under a new key, at the **same place in the lane**. The earlier messages that
    wait for the receiver are due now; one whose rule is paused, that waits for a send token or that is stuck is
-   not. So the older message goes, then the own part, then any newer one, which the refused job held back until
+   not. Those that only tell alerts after a mute are ordinary ones from then on when the refused message was one, and due now also when they wait for a token: it was one of theirs
+   ([ADR-0098](0098-silences-are-decided-at-the-deadline.md) §4). So the older message goes, then the own part, then any newer one, which the refused job held back until
    that commit. An own part takes nothing over, so it is never sent again: a message adds at most one request.
    Its `created_at` is just after the refused job's, so the history keeps the lane's order.
    The freeze stores what it took over (`took`) with the payload, so any worker knows it at the refusal.
@@ -78,7 +79,8 @@ inhibited. The older one is skipped once the newer is delivered.** Digests have 
       also leaves out that an alert fires, or is over, when a single message that still waits says the opposite.
     - *Nobody stays ignorant.* An alert that still fires is told, by this message or by the delivered one that made it old. In doubt it is told twice. One that began and ended without the receiver hearing of it is left out, or told
       as ended by the message that has its end.
-    - *What is left* goes on as a new job at the same place, with a key of its own. With nothing left the message is skipped as in point 4. If what was sent can't be read, the message is put off, never sent unchecked.
+    - *What is left* goes on as a new job at the same place, with a key of its own, and gated as before when it is owner-of-origin work. A webhook hears of a single message's rest that its group is `firing`, not `resolved`,
+      as long as the latest delivered message has any alert of the group as firing or muted. With nothing left the message is skipped as in point 4. If what was sent can't be read, the message is put off, never sent unchecked.
 
 No migration and no setting; one index, `delivery_jobs_digests`, that `migrate` builds after the migrations.
 
@@ -129,8 +131,8 @@ unless that was its last attempt: it then ends `failed`.
 - **Limits: ends that are lost.** The ends of a message that itself fails are lost, as before. Not as
   before: when a message that took over the ends of a waiting one expires, or when the waiting
   one is stuck or behind a stuck one, and a newer message is then delivered, the waiting one is skipped and
-  its ends are lost. After a refusal (point 7) that is so only when the waiting one is still held, by a paused rule
-  or because the receiver put it off again, when the own part is delivered. Before, it was delivered late. An end that `maxAlerts` or a size limit cuts from the
+  its ends are lost. After a refusal (point 7) that is so only when the waiting one is still held, by a paused rule,
+  for a send token or because the receiver put it off again, when the own part is delivered. Before, it was delivered late. An end that `maxAlerts` or a size limit cuts from the
   message that took it over is counted as truncated and not told again.
 - **Limits: an alert that ended without being told.** When the contact point sends no resolved alerts and an alert
   ends while its page waits, the message that passes does not mention it, and its page is skipped.
@@ -147,9 +149,10 @@ unless that was its last attempt: it then ends `failed`.
 - **Limits: what a digest repeats.** A message with more alerts than its text names (10), and one with the contact point's own text
   template and more than one alert, does not count as having told them.
 - **Limits: the short form.** A digest with owner-of-origin work is not sent again, since its members' lineages are deleted when the body is
-  stored. An older worker sends the full digest instead of the short form, unchecked.
+  stored. For the same reason what is left of such a digest (point 10) goes to the owner it was made for, as a retry of the stored body does, also when the owner changed meanwhile. An older worker sends the full digest instead of the short form, unchecked.
 - **Limits: nothing older (point 10).** An attempt with an unknown outcome counts once it is known, and a request that timed out may still be processed later. A message with old news that had a failed attempt counts as a failed message, though the rest
-  goes on. A page can wait up to a second longer than a digest with its group that is being sent. The order is one within a group: an alert that moves to another group is the dispatcher's care
+  goes on. A page can wait up to a second longer than a digest with its group that is being sent. When the worker that sends the digest dies,
+  its claim still counts until it ends, three times the contact point's timeout and 10 s (40 s by default), and holds the single messages of all of the digest's groups for as long. The order is one within a group: an alert that moves to another group is the dispatcher's care
   ([ADR-0098](0098-silences-are-decided-at-the-deadline.md) §3).
 - **Limits: an end between two runs.** When a digest has the end of an alert, and a later message says that the alert fired
   again, that end is not told: after the newer news it would close a live alert.

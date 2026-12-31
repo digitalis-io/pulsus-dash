@@ -105,7 +105,8 @@ At the end of a broad [silence](silences.md) thousands of messages can wait that
   same host, isn't meant: it is due only when that log has a token.
 - **Order.** Among themselves the marked jobs of a lane go in their order. One that isn't marked doesn't wait for them, unless one is being sent: it passes, tells what they tell, and they are
   skipped once it was delivered, as any that is [overtaken](#order). A marked job in turn waits for a later unmarked one of its lane that is due within 20 s. When a message that passed marked ones is refused with what it took
-  over, they lose the mark and go before its [own part](#order). The own part, the short form of a digest and the rest of a message are marked as the message was.
+  over, they lose the mark (`UnmarkEarlierInLane`), whatever they wait for, and go before its [own part](#order). One that waited for a token is due at once, since it was one of theirs that was missing. One that is still held when the
+  own part is delivered, by a paused rule or because an ordinary token is missing too, is skipped, as any that is overtaken. The own part, the short form of a digest and the rest of a message are marked as the message was.
 - **What such a message says when its turn comes**, perhaps hours later in a digest, is checked as for any other: [nothing older than what was sent](#nothing-older-than-what-was-sent).
 
 So a backlog of any size delays a new page only where the limit is one message (by one interval) or the worker has one slot (by one send).
@@ -337,7 +338,8 @@ it are for speed, and so that messages read well one after another.
 
 - **Places.** All messages of a group have their place from one sequence, taken under the group's lock: a job as `order_seq`, a digest's member as `seq` in its payload. So no clock decides what is newer.
 - **The check and the send are one.** The mark takes the lock of each group's lane, a digest's in the order of their keys, until its COMMIT. If another message of one of the groups is being sent (its claim lives), in the lane
-  or in a digest, the job is held for up to 1 s and asks again (`waiting for another notification of the group in flight`). A digest's send ends inside its claim, as that of a job with a lane does.
+  or in a digest, the job is held for up to 1 s and asks again (`waiting for another notification of the group in flight`). The claim of a worker that died lives on until `claim_expires_at`, 40 s with the default timeout: so long
+  a digest that it was sending holds the single messages of all of the digest's groups. A digest's send ends inside its claim, as that of a job with a lane does.
 - **What is old** (`OldNews`), by what was *delivered* to the integration after the message's place (`SentAfter`):
 
   | The message says | Left out when |
@@ -350,7 +352,10 @@ it are for speed, and so that messages read well one after another.
 - **What nobody else tells stays.** An alert that still fires is always told: by this message, or by the delivered one that made it old. One that the later message lists the same way stays too, though it says it twice: that
   message may have cut it from its text. An alert that began and ended without the receiver hearing of it is left out, or told as ended by the message with its end. So an end can come without a beginning.
 - **The rest goes on as a new job** (`leaveOut`): at the same place, with the same expiry and mark, due now, under a key of its own, since a receiver may drop a second body under the first one's. The old job ends `expired`, `superseded: newer
-  notification`, as when nothing is left; the log has `alerting_delivery_sent_again`. The history has for each job what its body said. The rest is held only by the rules of its own alerts.
+  notification`, as when nothing is left; the log has `alerting_delivery_sent_again`. The history has for each job what its body said. The rest is held only by the rules of its own alerts. What is left of a digest
+  with owner-of-origin work is gated as the digest was, and gets no short form; an owner change since isn't seen, as at a retry of the stored body.
+- **The group's status in the rest.** What is left of a single message can be only the end of an alert, while the newer news has another one of the group as firing or muted. A webhook then gets `status: firing` (`groupFires` in the payload), else it
+  would close a group that fires. The title and the text go by the alerts that are listed (`Resolved: …`), as in every other kind. If the group is over when a rest that was put off is due again, it goes on as one that says `resolved`.
 - **When what was sent can't be read** (5 s for a statement) the message is put off for 30 s (`stuckPark`, `newer messages could not be read`, log `alerting_delivery_order_failed`), never sent unchecked. If that goes on it expires.
 - **Cost.** One or two more statements for each send, and for a digest a lock for each group. Beside 100,000 finished messages of the integration (`TestOldNewsBench`, PostgreSQL 15 and 16): 1.5 ms for a single message, also one of 2,000 alerts; 6 to 8 ms for a
   digest of 100 groups; 30 ms when it has 5,000 alerts and each group was told twice since; 0.16 s when 20 other digests of that size were delivered since.

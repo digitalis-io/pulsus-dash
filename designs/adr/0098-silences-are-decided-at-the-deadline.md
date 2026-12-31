@@ -61,7 +61,10 @@ thing: nobody is told about these alerts from then until then.
 - What the order costs: one or two indexed reads more for each send, and a wait of up to a second when another message of the group is being sent. A receiver can hear that an alert ended without having heard that it was told again, or
   that it began in the silence at all.
 - The old group's end (§3) waits for the new group's latest message, also when an earlier one told the alert: it can be late with a receiver that is down, never wrong.
+- One gap is left in that wait. When a part of the new group's message had become old ([ADR-0086](0086-messages-of-a-group-are-claimed-in-order.md) §10), what is left of it is a new message, due now, that counts as sent like any
+  ordinary one until a worker has tried it. If it then has to wait for a token again, the old group's end can arrive before it. The alert is told after that, not lost.
 - An alert that begins anew under a leader whose clock is behind the last one's by more than the time since its end counts as going on, so its page may wait with the messages after a silence.
+- Such a leader can decide at a time at which, by the events, the alert was in a state that is over by now and of which no group has a copy. The old group's end then waits until the leader's clock is past that state, which is about as long as the clock is behind at most.
 - A deadline reads the active silences. With none that is one indexed read.
 
 ## Alternatives considered
