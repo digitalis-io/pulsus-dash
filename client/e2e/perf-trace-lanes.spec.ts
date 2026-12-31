@@ -5,8 +5,8 @@
  * since a shared host says nothing of frames (T05-006).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
-import { open } from './helpers.ts';
+import { expect, test, type CDPSession } from '@playwright/test';
+import { waitReady } from './helpers.ts';
 
 const SCRIPT_MS = 8;
 
@@ -17,31 +17,79 @@ interface Probe {
   sent: number;
 }
 
+interface Usage {
+  readonly usedSize: number;
+  /** What typed arrays hold, beside the heap. */
+  readonly backingStorageSize?: number;
+}
+const bytesOf = (u: Usage): number => u.usedSize + (u.backingStorageSize ?? 0);
+const heap = async (cdp: CDPSession): Promise<number> => {
+  await cdp.send('HeapProfiler.collectGarbage');
+  return bytesOf(await cdp.send('Runtime.getHeapUsage'));
+};
+
+/** Follows the page's workers; what it returns asks the largest for its memory. */
+async function workerHeapOf(cdp: CDPSession): Promise<() => Promise<number>> {
+  const sessions: string[] = [];
+  const waiting = new Map<number, (u: Usage) => void>();
+  cdp.on('Target.attachedToTarget', ({ sessionId }) => sessions.push(sessionId));
+  cdp.on('Target.receivedMessageFromTarget', ({ message }) => {
+    const m = JSON.parse(message) as { id?: number; result?: Usage };
+    if (m.id !== undefined && m.result !== undefined) waiting.get(m.id)?.(m.result);
+  });
+  await cdp.send('Target.setAutoAttach', {
+    autoAttach: true,
+    waitForDebuggerOnStart: false,
+    flatten: false,
+  });
+  let id = 0;
+  return async () => {
+    const all = sessions.map((sessionId) => {
+      const n = ++id;
+      const answer = new Promise<number>((done) => {
+        waiting.set(n, (u) => {
+          done(bytesOf(u));
+        });
+        // One that has ended doesn't answer.
+        setTimeout(done, 2_000, 0);
+      });
+      const message = JSON.stringify({ id: n, method: 'Runtime.getHeapUsage' });
+      void cdp.send('Target.sendMessageToTarget', { sessionId, message }).catch(() => undefined);
+      return answer;
+    });
+    return Math.max(0, ...(await Promise.all(all)));
+  };
+}
+
 test('bench:trace-lanes-1e5', async ({ page }, info) => {
   test.setTimeout(180_000);
   await page.addInitScript(() => {
     const probe: Probe = { frames: [], script: [], tasks: [], sent: 0 };
     Object.assign(window, { __probe: probe });
-    // What the page does in a frame: the time in its own callbacks.
+    // What the page does in a frame: the time in its own callbacks. Another one asks for every frame there is.
     const ask = window.requestAnimationFrame.bind(window);
     let spent = 0;
     let last = 0;
+    const each = (now: number): void => {
+      if (last > 0) {
+        probe.frames.push(now - last);
+        if (spent > 0) probe.script.push(spent);
+      }
+      last = now;
+      spent = 0;
+      ask(each);
+    };
+    ask(each);
     window.requestAnimationFrame = (f) =>
       ask((now) => {
-        if (now !== last) {
-          if (last > 0) {
-            probe.frames.push(now - last);
-            probe.script.push(spent);
-          }
-          last = now;
-          spent = 0;
-        }
         const from = performance.now();
         f(now);
         spent += performance.now() - from;
       });
     new PerformanceObserver((l) => {
-      for (const e of l.getEntries()) if (probe.sent > 0) probe.tasks.push(e.duration);
+      // What was before the first bytes is the stub, which makes the trace on the page.
+      for (const e of l.getEntries())
+        if (probe.sent > 0 && e.startTime >= probe.sent) probe.tasks.push(e.duration);
     }).observe({ entryTypes: ['longtask'] });
     const post = Reflect.get(Worker.prototype, 'postMessage') as (...a: unknown[]) => void;
     Worker.prototype.postMessage = function (this: Worker, ...a: unknown[]) {
@@ -51,7 +99,12 @@ test('bench:trace-lanes-1e5', async ({ page }, info) => {
     } as typeof post;
   });
   const id = `7ace${'2'.padStart(28, '0')}`;
-  await open(page, `/t/demo/query/traceql/trace/${id}?from=now-1h&to=now&refresh=off`);
+  const cdp = await page.context().newCDPSession(page);
+  const workerHeap = await workerHeapOf(cdp);
+  // The clock is the real one: a fixed one takes the place of `performance`, too.
+  const url = `/t/demo/query/traceql/trace/${id}?from=now-1h&to=now&refresh=off`;
+  await page.goto(url);
+  await waitReady(page, url);
   const lanes = page.getByRole('application');
   await expect(lanes).toBeVisible();
   const opened = await page.evaluate(async () => {
@@ -60,21 +113,7 @@ test('bench:trace-lanes-1e5', async ({ page }, info) => {
     return { picture: performance.now() - sent, tasks: [...tasks] };
   });
   await expect(page.getByText(/steps drawn as how many work at once/)).toBeVisible();
-  const memory = await page.evaluate(async () => {
-    const p = performance as unknown as {
-      measureUserAgentSpecificMemory?: () => Promise<{
-        bytes: number;
-        breakdown: { bytes: number; attribution: { scope: string }[] }[];
-      }>;
-    };
-    const m = await p.measureUserAgentSpecificMemory?.().catch(() => undefined);
-    if (m === undefined) return null;
-    const of = (scope: RegExp) =>
-      m.breakdown
-        .filter((b) => b.attribution.some((a) => scope.test(a.scope)))
-        .reduce((n, b) => n + b.bytes, 0);
-    return { worker: of(/Worker/), page: of(/Window/), all: m.bytes };
-  });
+  const memory = { page: await heap(cdp), worker: await workerHeap() };
 
   const b = await lanes.boundingBox();
   if (b === null) throw new Error('no lanes');
