@@ -9,10 +9,21 @@ import type * as ESTree from 'estree';
 
 /** The groups of the semantic conventions, and names of other makers for the same. */
 const GROUPS =
-  'app|aws|browser|client|cloud|code|container|db|deployment|device|error|exception|faas|gcp|gen_ai|host|http|k8s|messaging|net|network|os|peer|process|rpc|server|service|session|telemetry|thread|url|user|user_agent';
+  'app|aws|azure|browser|cicd|client|cloud|code|container|db|deployment|destination|device|dns|enduser|error|exception|faas|feature_flag|gcp|gen_ai|graphql|host|http|jvm|k8s|messaging|net|network|os|otel|peer|process|rpc|server|service|session|source|system|telemetry|thread|tls|url|user|user_agent|vcs';
 
+const SCOPE = '(?:resource|span|event|scope|link)?\\.';
+
+/**
+ * A name (`http.route`, `span.http.route`), or the beginning of one at the end of the text: after its scope (`span.http.`)
+ * or alone (`http.`). Else it is a sentence that ends with such a word.
+ */
 export const BUILT_IN_NAME = new RegExp(
-  `(?<![\\w./-])(?:(?:resource|span|event|scope|link)?\\.)?(?:${GROUPS})\\.(?:[a-z_]|$)|\\b(?:service_name|serviceName|rootServiceName)\\b`,
+  [
+    `(?<![\\w./-])(?:${SCOPE})?(?:${GROUPS})\\.[a-z_]`,
+    `(?<![\\w./-])${SCOPE}(?:${GROUPS})\\.$`,
+    `^(?:${GROUPS})\\.$`,
+    '\\b(?:service_name|serviceName|rootServiceName)\\b',
+  ].join('|'),
 );
 
 /** What an import path stands in. */
@@ -49,8 +60,11 @@ export const noBuiltInNames: Linter.Config = {
   files: [
     'src/api/traces.ts',
     'src/api/http/traces.ts',
+    'src/boards/tracePanel.ts',
+    'src/boards/useTracePanelRun.ts',
     'src/editor/lang/traceql/**/*.ts',
     'src/i18n/messages.traces*.ts',
+    'src/pages/board/trace/**/*.{ts,tsx}',
     'src/pages/traces/**/*.{ts,tsx}',
     'src/state/tracesParams.ts',
     'src/traces/**/*.{ts,tsx}',

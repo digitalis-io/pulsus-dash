@@ -148,13 +148,15 @@ The image is `dev/pulsus-fake.Dockerfile`, a static binary on `scratch`; its
 
 `internal/pulsusfake/tracegen` makes up traces, and `pulsus-fake` answers PulsusDB's routes of traces from them
 (`/api/traces/v1/`: `trace/{id}`, `search`, `tags`, `tag/{tag}/values`, `metrics/query_range`), after any transcript that matches.
-`--traces=false` turns it off; in tests `pulsusfake.Options.Traces` turns it on. All names, ids and values are invented.
+`--traces=false` turns it off; in tests `pulsusfake.Options.Traces` turns it on. All names, ids and values are invented, and every service, pod and hall is called `made-up-…`,
+so that nobody takes one for real wherever it may be sent.
 
 **The world.** One request every ten seconds, for ever: six in ten pay (`POST /checkout`, about 0.8 s and 55 steps in 8 services), the others read.
 From minute 20 to 40 of each hour the payments in `eu-west` are slow, as `typical` is. The same second always has the same request, so a search, numbers over time and a trace by its id
 agree with each other.
 
-**Named traces**, found by their ids alone (`tracegen.ID(name)`, `7ace` and then 1 to 7 in 28 hex digits):
+**Named traces**, found by their ids alone (`tracegen.ID(name)`, `7ace` and then 1 to 8 in 28 hex digits): by the route of one trace, and by a search that asks for
+`trace:id` in their own time, 2026-01-01 12:05 UTC (all but `over`; `deep` and `wide` have more than the 100 steps that a search gives of a trace):
 
 | Name | Id ends in | What it is for |
 |---|---|---|
@@ -165,13 +167,18 @@ agree with each other.
 | `plain` | 5 | names and times, and nothing else |
 | `other` | 6 | told apart by a hall; no service anywhere |
 | `over` | 7 | past 256 MB and 250,000 steps; made while it is written, never held |
+| `quick` | 8 | the request of `typical` on a good day: 818 ms, 55 steps, one attempt, nothing fails |
+
+**Order of the steps.** A trace of up to 1,000 steps is written as a source has it: a block for each resource, and in it the steps as they ended, so children come before their parents. A larger one is written while it is
+made, parents first.
 
 **What is read of TraceQL:** one `{ … }`, or several joined by `&&` in a search; comparisons of attributes and of `name`, `kind`, `status`, `statusMessage`, `duration`,
 `trace:duration`, `trace:id`, `span:id`, `span:parentID`, `rootName` and the sign of `nestedSetParent`; `select`; `rate`, `count_over_time`, `sum`, `avg`, `min`, `max`, `quantile` and
 `histogram_over_time` with `by`, `topk` and `bottomk`; `compare`. The form of the answers is that of a development PulsusDB on 2026-12-31. Anything else, such as `>>`, is refused with
-400 and a text that says so, and so is a time of over 8 days.
+400 and a text that says so, and so are a time of over 8 days, one that ends before it begins, negative numbers, more than 11,000 points a line, a scope without attributes (`link`, `instrumentation`),
+and a value of another type than the field's (`status = "error"`). As at the source, a step without an attribute of `by` has no label for it, so labels are read by their keys.
 
-`wire/fixtures/trace-lines/*.ndjson` are three of these traces as our own API sends them (`TraceLine`,
+`wire/fixtures/trace-lines/*.ndjson` are four of these traces as our own API sends them (`TraceLine`,
 [ADR-0099](../../designs/adr/0099-one-trace-as-columns-in-lines.md)). The stub shows them. After a change of the generator: `go test ./internal/pulsusfake/tracegen -update` in `server/`.
 
 ## The flip generator (bench:leader-capacity)

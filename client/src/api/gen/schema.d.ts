@@ -3346,8 +3346,10 @@ export interface components {
             limit?: number;
             /** @description 30000 when left out */
             timeout_ms?: number;
-            filters?: components["schemas"]["LabelFilters"];
+            filters?: components["schemas"]["TraceFilters"];
         };
+        /** @description The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated. */
+        TraceFilters: components["schemas"]["LabelFilters"];
         TraceSummary: {
             trace_id: string;
             /** @description Of the first step; null when it was not received */
@@ -3398,12 +3400,15 @@ export interface components {
         };
         /** @enum {string} */
         TraceValueType: "string" | "int" | "float" | "bool" | "duration" | "keyword";
-        TraceTagValue: {
+        /** @description A value of an attribute with its type, as TraceQL tells "1" from 1: a condition can be made from it as it is. `value` is its text; a duration as TraceQL writes it. The values of `kind` and `status` are keywords. */
+        TraceValue: {
             type: components["schemas"]["TraceValueType"];
             value: string;
         };
+        /** @description null: steps without the attribute */
+        TraceValueOrNone: components["schemas"]["TraceValue"] | null;
         TraceTagValuesResponse: {
-            values: components["schemas"]["TraceTagValue"][];
+            values: components["schemas"]["TraceValue"][];
             completeness: components["schemas"]["Completeness"];
         };
         TraceLine: components["schemas"]["TraceHeadLine"] | components["schemas"]["TraceResourceLine"] | components["schemas"]["TraceTextsLine"] | components["schemas"]["TraceTreeLine"] | components["schemas"]["TracePathLine"] | components["schemas"]["TraceDetailLine"] | components["schemas"]["TraceEndLine"] | components["schemas"]["TraceErrorLine"];
@@ -3413,9 +3418,9 @@ export interface components {
             "s" | "i" | "d" | "b" | "x",
             number
         ];
-        /** @description An event: ns after the trace began, its name, its attributes. */
+        /** @description An event: ns after the trace began, its name, its attributes. The time is null when it says nothing: it was 0, or it is 2^53 ns or more away from the beginning. The event is sent all the same. */
         TraceEvent: [
-            number,
+            number | null,
             string,
             components["schemas"]["TraceAttr"][]
         ];
@@ -3507,7 +3512,7 @@ export interface components {
             from: number[];
             to: number[];
         };
-        /** @description Attributes, events, links and messages of up to 2,000 steps. */
+        /** @description Attributes, events, links and messages of up to 2,000 steps. `attrs` are the own ones of the step: those of its instrumentation scope are not sent, so neither they nor those of events can split one trace. */
         TraceDetailLine: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -3541,6 +3546,7 @@ export interface components {
         TraceSplitsRequest: {
             query: string;
             vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["TraceFilters"];
             /** Format: int64 */
             from: number;
             /** Format: int64 */
@@ -3566,6 +3572,7 @@ export interface components {
         TraceGroupsRequest: {
             query: string;
             vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["TraceFilters"];
             /** Format: int64 */
             from: number;
             /** Format: int64 */
@@ -3589,8 +3596,8 @@ export interface components {
             p95_ns: number | null;
         };
         TraceGroup: {
-            /** @description One for each of `by`; null: the steps have none */
-            values: (string | null)[];
+            /** @description One for each of `by`, in its order */
+            values: components["schemas"]["TraceValueOrNone"][];
             /** Format: int64 */
             count: number;
             /** Format: int64 */
@@ -3625,6 +3632,7 @@ export interface components {
         TraceCompareRequest: {
             query: string;
             vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["TraceFilters"];
             /** Format: int64 */
             from: number;
             /** Format: int64 */
@@ -3644,7 +3652,7 @@ export interface components {
         };
         TraceCompareRow: {
             attribute: components["schemas"]["TraceAttribute"];
-            value: string;
+            value: components["schemas"]["TraceValue"];
             /** @description Share of the selected requests that have it */
             selected: number;
             others: number;
@@ -3676,12 +3684,12 @@ export interface components {
         };
         /** @description A stretch of a trace: who held it (null: a step without the attribute), from and to in ns after the trace began. */
         TraceHeldStretch: [
-            string | null,
+            components["schemas"]["TraceValueOrNone"],
             number,
             number
         ];
         TraceHeldMost: {
-            value: string | null;
+            value: components["schemas"]["TraceValueOrNone"];
             share: number;
         };
         TraceHeld: {
@@ -3702,6 +3710,7 @@ export interface components {
         TraceHeldRangeRequest: {
             query: string;
             vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["TraceFilters"];
             /** Format: int64 */
             from: number;
             /** Format: int64 */
@@ -3722,7 +3731,7 @@ export interface components {
             held: components["schemas"]["TraceHeldBy"][];
         };
         TraceHeldBy: {
-            value: string | null;
+            value: components["schemas"]["TraceValueOrNone"];
             /**
              * Format: int64
              * @description The median over the traces of the slice
@@ -3736,6 +3745,7 @@ export interface components {
         TraceCallsRequest: {
             query: string;
             vars?: components["schemas"]["QueryVars"];
+            filters?: components["schemas"]["TraceFilters"];
             /** Format: int64 */
             from: number;
             /** Format: int64 */
@@ -3746,11 +3756,18 @@ export interface components {
             /** @description How many traces to count from */
             traces: number;
         };
+        /** @description The same numbers of the same length of time a day before (T23-047). */
+        TraceCallUsual: {
+            /** Format: int64 */
+            count: number;
+            failed: number;
+            /** Format: int64 */
+            p95_ns: number | null;
+        };
         TraceCallNode: {
             /** @description What the calls name it by */
             id: number;
-            /** @description null: steps without the attribute */
-            value: string | null;
+            value: components["schemas"]["TraceValueOrNone"];
             attribute?: components["schemas"]["TraceAttribute"];
             /** @description Calls between it and an entry */
             tier: number;
@@ -3758,11 +3775,11 @@ export interface components {
             count: number;
             /** @description Calls a second */
             rate: number;
+            /** @description Share of its calls */
             failed: number;
             /** Format: int64 */
             p95_ns: number | null;
-            /** Format: int64 */
-            usual_p95_ns?: number | null;
+            usual?: components["schemas"]["TraceCallUsual"];
             /** @description false: it is only known from those that call it */
             recorded: boolean;
         };

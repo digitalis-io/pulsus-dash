@@ -201,6 +201,17 @@ describe('unit:traces-api', () => {
     expect(await reading).toMatchObject({ name: 'AbortError' });
   });
 
+  it('an error of the one that takes the chunks stays that error', async () => {
+    const { traces } = await over(() => new Response(typical));
+    const gone = new DOMException('the worker takes no more', 'DataCloneError');
+    const e = await why(
+      traces.trace('demo', 'ab', null, () => {
+        throw gone;
+      }),
+    );
+    expect(e).toBe(gone);
+  });
+
   it('writes an attribute as TraceQL does', () => {
     expect(attributeText({ intrinsic: 'kind' })).toBe('kind');
     expect(attributeText({ scope: 'resource', key: 'a.b-c' })).toBe('resource.a.b-c');
@@ -245,7 +256,15 @@ describe('unit:traces-stub', () => {
     const { selected, others, at_ms } = c.sample;
     expect(at_ms).toHaveLength(selected + others);
     const top = c.rows[0];
-    expect(top).toMatchObject({ value: 'features', selected: 1, others: 0 });
+    // A number, and what is always there together with it.
+    expect(top).toMatchObject({
+      attribute: { scope: 'span', key: 'attempt' },
+      value: { type: 'int', value: '3' },
+      selected: 1,
+      others: 0,
+      with: [1],
+    });
+    expect(c.rows[1]?.has).toBe(top?.has);
     // As many bits as there are requests with the value, all among the selected.
     const raw = atob(top?.has ?? '');
     const bits = Array.from(
@@ -259,5 +278,85 @@ describe('unit:traces-stub', () => {
     expect(calls.calls.every((k) => ids.has(k.from) && ids.has(k.to))).toBe(true);
     const held = await stubTraces.heldRange('demo', { ...HOUR, split: SPLIT, slices: 12 });
     expect(held.slices).toHaveLength(12);
+  });
+
+  it('a request opens as it is listed: its time, its failures, its region and who held it', async () => {
+    const found = await stubTraces.range('demo', { ...HOUR, width_px: 100, limit: 200 });
+    if (found.kind !== 'traces') throw new Error('a search answered numbers');
+    const ids = found.traces.map((t) => t.trace_id);
+    const { traces } = await stubTraces.held('demo', {
+      trace_ids: ids.slice(0, 50),
+      from: HOUR.from,
+      to: HOUR.to,
+      split: SPLIT,
+    });
+    expect(traces).toHaveLength(50);
+    const [slow, fast] = [2e9, 0].map((ns) => found.traces.filter((t) => t.duration_ns > ns));
+    expect(slow?.length).toBeGreaterThan(0);
+    expect(fast?.length).toBeGreaterThan(slow?.length ?? 0);
+    expect(found.traces.some((t) => t.failed === true)).toBe(true);
+    for (const t of found.traces) {
+      const lines = linesOf(await read(stubTraces, t.trace_id));
+      const tree = lines.find((l) => l.t === 'tree');
+      if (tree?.t !== 'tree') throw new Error('no tree');
+      expect(tree.dur[0], t.trace_id).toBe(t.duration_ns);
+      expect(tree.status[0] === 2, t.trace_id).toBe(t.failed);
+      // Each step stays in the one above it.
+      tree.parent.forEach((p, i) => {
+        if (p < 0) return;
+        const [at, dur, from, all] = [tree.start[i], tree.dur[i], tree.start[p], tree.dur[p]];
+        expect((at ?? 0) >= (from ?? 0) && (at ?? 0) + (dur ?? 0) <= (from ?? 0) + (all ?? 0)).toBe(
+          true,
+        );
+      });
+      const h = traces.find((x) => x.trace_id === t.trace_id);
+      if (h === undefined) continue;
+      expect(h.duration_ns).toBe(t.duration_ns);
+      expect(h.errors).toBe(tree.status.filter((x) => x === 2).length);
+      expect(h.strip[0]?.[1]).toBe(0);
+      expect(h.strip.at(-1)?.[2]).toBe(t.duration_ns);
+      h.strip.slice(1).forEach((x, i) => {
+        expect(x[1]).toBe(h.strip[i]?.[2]);
+      });
+      expect(h.most?.value?.value).toBe(
+        t.duration_ns > 2e9 ? 'made-up-fraud' : 'made-up-inventory',
+      );
+    }
+  });
+
+  it('counts a day whole, and says so when it does not', async () => {
+    const day = { ...HOUR, to: HOUR.from + 86_400_000 };
+    const by = [{ scope: 'span', key: 'attempt' }] as const;
+    const g = await stubTraces.groups('demo', { ...day, by: [...by], usual: true, points: 6 });
+    expect(g.rows.length).toBeGreaterThan(1);
+    expect(g.completeness.truncated).toBe(false);
+    // Every row has what was asked for, whatever the attribute; the first has a number for its value.
+    expect(g.rows.every((r) => r.line?.length === 6 && r.usual !== undefined)).toBe(true);
+    expect(g.rows[0]?.values).toEqual([{ type: 'int', value: '1' }]);
+    const time = await stubTraces.range('demo', {
+      ...day,
+      query: '{ } | count_over_time()',
+      width_px: 100,
+    });
+    if (time.kind !== 'series') throw new Error('numbers over time answered a search');
+    const counts = time.frames[0]?.values as number[];
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(8641);
+    expect(counts.every((n) => n > 0)).toBe(true);
+    const year = await stubTraces.groups('demo', {
+      ...day,
+      from: day.to - 365 * 86_400_000,
+      by: [...by],
+    });
+    expect(year.completeness.truncated).toBe(true);
+  });
+
+  it('a box of the map has what is usual for it', async () => {
+    const { nodes } = await stubTraces.calls('demo', { ...HOUR, split: SPLIT, traces: 100 });
+    for (const n of nodes) {
+      expect(n.usual).toMatchObject({ count: expect.any(Number) as number });
+      expect(n.value?.type).toBe('string');
+    }
+    const bad = nodes.filter((n) => n.failed > 0.05 && n.failed > 2 * (n.usual?.failed ?? 0));
+    expect(bad.map((n) => n.value?.value)).toEqual(['made-up-fraud']);
   });
 });

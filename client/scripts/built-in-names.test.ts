@@ -35,6 +35,14 @@ describe('ci:no-built-in-names', () => {
     "const a = k.startsWith('k8s.');",
     "const a = r['rootServiceName'];",
     'const a = <b title="host.name" />;',
+    "const a = 'graphql.document';",
+    "const a = 'enduser.id';",
+    "const a = 'otel.status_code';",
+    "const a = 'system.cpu.time';",
+    "const a = 'azure.';",
+    "const a = 'source.address';",
+    "const a = 'feature_flag.key';",
+    'const a = `{ span.db.${x} = 1 }`;',
   ])('refuses %s', async (code) => {
     expect(await found(code)).toBe(1);
   });
@@ -47,6 +55,9 @@ describe('ci:no-built-in-names', () => {
     'const a = `${attribute.scope}.${attribute.key}`;',
     'const a = props.service.name;',
     "const a = 'https://docs.example/service.html';",
+    "const a = 'It could not be read from the server.';",
+    "const a = 'This request has no error.';",
+    "const a = 'Not kept by this browser.';",
   ])('takes %s', async (code) => {
     expect(await found(code)).toBe(0);
   });
@@ -54,7 +65,15 @@ describe('ci:no-built-in-names', () => {
   it('looks at the code of traces alone, not at tests and made-up data', async () => {
     const code = "const a = 'service.name';";
     expect(await found(code, 'src/traces/read/x.ts')).toBe(1);
-    expect(await found(code, 'src/editor/lang/traceql/x.ts')).toBe(1);
+    for (const path of [
+      'src/editor/lang/traceql/x.ts',
+      'src/boards/tracePanel.ts',
+      'src/boards/useTracePanelRun.ts',
+      'src/pages/board/trace/TracePanel.tsx',
+      'src/i18n/messages.tracesFind.ts',
+    ]) {
+      expect(await found(code, path), path).toBe(1);
+    }
     for (const path of [
       'src/traces/read/x.test.ts',
       'src/api/stub/traces/index.ts',

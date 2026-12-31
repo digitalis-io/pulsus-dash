@@ -79,7 +79,11 @@ func WriteLines(w io.Writer, t Trace) error {
 		"events": column(func(_ int, sp *Span) any {
 			out := []any{}
 			for _, e := range sp.Events {
-				out = append(out, []any{e.At - start, e.Name, attrs(e.Attrs)})
+				var at any = e.At - start
+				if d := e.At - start; e.At == 0 || d >= 1<<53 || d <= -1<<53 { // it says nothing, or not exactly
+					at = nil
+				}
+				out = append(out, []any{at, e.Name, attrs(e.Attrs)})
 			}
 			return out
 		}),

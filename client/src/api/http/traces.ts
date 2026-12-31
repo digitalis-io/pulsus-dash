@@ -102,16 +102,17 @@ export class HttpTraces implements TracesApi {
     );
     if (!(body instanceof ReadableStream)) throw bad('the answer');
     const reader = (body as ReadableStream<Uint8Array>).getReader();
+    const next = () =>
+      reader.read().catch((e: unknown) => {
+        throw signal?.aborted === true ? e : new ApiError('network', 'the trace broke off');
+      });
     try {
       for (;;) {
-        const { done, value } = await reader.read();
+        const { done, value } = await next();
         if (done) return;
-        // A chunk of its own, so that it can be handed to a worker.
+        // A chunk of its own, so that it can be handed to a worker. What `on` throws is the caller's.
         on(value.slice().buffer);
       }
-    } catch (e) {
-      if (signal?.aborted === true || e instanceof ApiError) throw e;
-      throw new ApiError('network', 'the trace broke off');
     } finally {
       reader.cancel().catch(() => undefined);
     }

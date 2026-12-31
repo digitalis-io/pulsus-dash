@@ -12135,7 +12135,9 @@ type TraceCallNode struct {
 	// Attribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
 	Attribute *TraceAttribute `json:"attribute,omitempty"`
 	Count     int64           `json:"count"`
-	Failed    float32         `json:"failed"`
+
+	// Failed Share of its calls
+	Failed float32 `json:"failed"`
 
 	// Id What the calls name it by
 	Id    int    `json:"id"`
@@ -12148,17 +12150,28 @@ type TraceCallNode struct {
 	Recorded bool `json:"recorded"`
 
 	// Tier Calls between it and an entry
-	Tier       int    `json:"tier"`
-	UsualP95Ns *int64 `json:"usual_p95_ns,omitempty"`
+	Tier int `json:"tier"`
+
+	// Usual The same numbers of the same length of time a day before (T23-047).
+	Usual *TraceCallUsual `json:"usual,omitempty"`
 
 	// Value null: steps without the attribute
-	Value *string `json:"value"`
+	Value *TraceValueOrNone `json:"value"`
+}
+
+// TraceCallUsual The same numbers of the same length of time a day before (T23-047).
+type TraceCallUsual struct {
+	Count  int64   `json:"count"`
+	Failed float32 `json:"failed"`
+	P95Ns  *int64  `json:"p95_ns"`
 }
 
 // TraceCallsRequest defines model for TraceCallsRequest.
 type TraceCallsRequest struct {
-	From  int64  `json:"from"`
-	Query string `json:"query"`
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters *TraceFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Query   string        `json:"query"`
 
 	// Split Something steps are told apart by: an attribute with its scope, or what every step has by definition.
 	Split TraceAttribute `json:"split"`
@@ -12186,6 +12199,8 @@ type TraceCallsResponse struct {
 
 // TraceCompareRequest defines model for TraceCompareRequest.
 type TraceCompareRequest struct {
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters   *TraceFilters         `json:"filters,omitempty"`
 	From      int64                 `json:"from"`
 	Of        TraceCompareRequestOf `json:"of"`
 	Query     string                `json:"query"`
@@ -12225,7 +12240,9 @@ type TraceCompareRow struct {
 
 	// Selected Share of the selected requests that have it
 	Selected float32 `json:"selected"`
-	Value    string  `json:"value"`
+
+	// Value A value of an attribute with its type, as TraceQL tells "1" from 1: a condition can be made from it as it is. `value` is its text; a duration as TraceQL writes it. The values of `kind` and `status` are keywords.
+	Value TraceValue `json:"value"`
 
 	// With Places of the rows that are always there together with this one
 	With []int `json:"with"`
@@ -12240,7 +12257,7 @@ type TraceCompareSample struct {
 	Selected   int     `json:"selected"`
 }
 
-// TraceDetailLine Attributes, events, links and messages of up to 2,000 steps.
+// TraceDetailLine Attributes, events, links and messages of up to 2,000 steps. `attrs` are the own ones of the step: those of its instrumentation scope are not sent, so neither they nor those of events can split one trace.
 type TraceDetailLine struct {
 	// At Place of the first step
 	At      int            `json:"at"`
@@ -12263,8 +12280,11 @@ type TraceErrorLine struct {
 	T     string    `json:"t"`
 }
 
-// TraceEvent An event: ns after the trace began, its name, its attributes.
+// TraceEvent An event: ns after the trace began, its name, its attributes. The time is null when it says nothing: it was 0, or it is 2^53 ns or more away from the beginning. The event is sent all the same.
 type TraceEvent = json.RawMessage
+
+// TraceFilters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+type TraceFilters = LabelFilters
 
 // TraceGroup defines model for TraceGroup.
 type TraceGroup struct {
@@ -12275,8 +12295,8 @@ type TraceGroup struct {
 	P95Ns  *int64             `json:"p95_ns"`
 	Usual  *TraceGroupNumbers `json:"usual,omitempty"`
 
-	// Values One for each of `by`; null: the steps have none
-	Values []*string `json:"values"`
+	// Values One for each of `by`, in its order
+	Values []*TraceValueOrNone `json:"values"`
 }
 
 // TraceGroupNumbers defines model for TraceGroupNumbers.
@@ -12289,8 +12309,11 @@ type TraceGroupNumbers struct {
 
 // TraceGroupsRequest defines model for TraceGroupsRequest.
 type TraceGroupsRequest struct {
-	By   []TraceAttribute `json:"by"`
-	From int64            `json:"from"`
+	By []TraceAttribute `json:"by"`
+
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters *TraceFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
 
 	// Points Points of the small line of each row; 0, no line, when left out
 	Points *int   `json:"points,omitempty"`
@@ -12316,7 +12339,7 @@ type TraceGroupsResponse struct {
 // TraceHeadLine defines model for TraceHeadLine.
 type TraceHeadLine struct {
 	// Cut Why reading stopped early; null when the trace was read to its end
-	Cut   **string `json:"cut"`
+	Cut   *string  `json:"cut"`
 	Keys  []string `json:"keys"`
 	Names []string `json:"names"`
 
@@ -12346,21 +12369,27 @@ type TraceHeld struct {
 // TraceHeldBy defines model for TraceHeldBy.
 type TraceHeldBy struct {
 	// Ns The median over the traces of the slice
-	Ns    int64   `json:"ns"`
-	Value *string `json:"value"`
+	Ns int64 `json:"ns"`
+
+	// Value null: steps without the attribute
+	Value *TraceValueOrNone `json:"value"`
 }
 
 // TraceHeldMost defines model for TraceHeldMost.
 type TraceHeldMost struct {
 	Share float32 `json:"share"`
-	Value *string `json:"value"`
+
+	// Value null: steps without the attribute
+	Value *TraceValueOrNone `json:"value"`
 }
 
 // TraceHeldRangeRequest defines model for TraceHeldRangeRequest.
 type TraceHeldRangeRequest struct {
-	From   int64  `json:"from"`
-	Query  string `json:"query"`
-	Slices int    `json:"slices"`
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters *TraceFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Query   string        `json:"query"`
+	Slices  int           `json:"slices"`
 
 	// Split Something steps are told apart by: an attribute with its scope, or what every step has by definition.
 	Split TraceAttribute `json:"split"`
@@ -12481,8 +12510,10 @@ type TraceSplit struct {
 
 // TraceSplitsRequest defines model for TraceSplitsRequest.
 type TraceSplitsRequest struct {
-	From  int64  `json:"from"`
-	Query string `json:"query"`
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters *TraceFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+	Query   string        `json:"query"`
 
 	// TimeoutMs 20000 when left out
 	TimeoutMs *int  `json:"timeout_ms,omitempty"`
@@ -12519,16 +12550,10 @@ type TraceSummary struct {
 	TraceId string  `json:"trace_id"`
 }
 
-// TraceTagValue defines model for TraceTagValue.
-type TraceTagValue struct {
-	Type  TraceValueType `json:"type"`
-	Value string         `json:"value"`
-}
-
 // TraceTagValuesResponse defines model for TraceTagValuesResponse.
 type TraceTagValuesResponse struct {
-	Completeness Completeness    `json:"completeness"`
-	Values       []TraceTagValue `json:"values"`
+	Completeness Completeness `json:"completeness"`
+	Values       []TraceValue `json:"values"`
 }
 
 // TraceTagsResponse defines model for TraceTagsResponse.
@@ -12583,6 +12608,15 @@ type TraceTreeLine struct {
 	T      string `json:"t"`
 }
 
+// TraceValue A value of an attribute with its type, as TraceQL tells "1" from 1: a condition can be made from it as it is. `value` is its text; a duration as TraceQL writes it. The values of `kind` and `status` are keywords.
+type TraceValue struct {
+	Type  TraceValueType `json:"type"`
+	Value string         `json:"value"`
+}
+
+// TraceValueOrNone null: steps without the attribute
+type TraceValueOrNone = TraceValue
+
 // TraceValueType defines model for TraceValueType.
 type TraceValueType string
 
@@ -12596,8 +12630,8 @@ type TraceqlPlannedQuery struct {
 
 // TraceqlRangeRequest defines model for TraceqlRangeRequest.
 type TraceqlRangeRequest struct {
-	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
-	Filters *LabelFilters `json:"filters,omitempty"`
+	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
+	Filters *TraceFilters `json:"filters,omitempty"`
 	From    int64         `json:"from"`
 
 	// Limit The most traces of a search; 50 when left out

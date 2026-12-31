@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -155,7 +156,7 @@ func TestInside(t *testing.T) {
 			seen[sp.ID] = sp
 		}
 	}
-	for _, n := range []string{"typical", "wide", "deep", "plain", "other"} {
+	for _, n := range []string{"typical", "quick", "wide", "deep", "plain", "other"} {
 		check(n, named(t, n))
 	}
 	for sec := int64(1_800_000_000); sec < 1_800_003_600; sec += every {
@@ -188,7 +189,7 @@ type counter int64
 func (c *counter) Write(p []byte) (int, error) { *c += counter(len(p)); return len(p), nil }
 
 // get asks Serve; the hour is one that has slow requests.
-func get(t *testing.T, path string, v url.Values) (int, string) {
+func get(t *testing.T, path string, v url.Values) (code int, body string) {
 	t.Helper()
 	if v.Get("start") == "" {
 		v.Set("start", "1798696800000000000")
@@ -196,6 +197,11 @@ func get(t *testing.T, path string, v url.Values) (int, string) {
 	}
 	r := httptest.NewRequest(http.MethodGet, base+path+"?"+v.Encode(), nil)
 	w := httptest.NewRecorder()
+	defer func() {
+		if p := recover(); p != nil {
+			code, body = 0, fmt.Sprint("panic: ", p)
+		}
+	}()
 	Serve(w, r)
 	return w.Code, w.Body.String()
 }
@@ -226,6 +232,32 @@ func TestServeTrace(t *testing.T) {
 		}
 		if n != want {
 			t.Errorf("%s: %d steps, want %d", name, n, want)
+		}
+	}
+	// A small trace is a block for each resource, and as steps are sent when they end, children come before parents.
+	for _, name := range []string{"typical", "broken", "plain", "other"} {
+		at, places, early := map[string]int{}, map[any]bool{}, 0
+		tr := into[otlp](t, "trace/"+ID(name), url.Values{})
+		for _, sp := range named(t, name) {
+			places[sp.Res] = true
+		}
+		if len(tr.ResourceSpans) != len(places) {
+			t.Errorf("%s: %d blocks of %d resources", name, len(tr.ResourceSpans), len(places))
+		}
+		for _, rs := range tr.ResourceSpans {
+			for _, sp := range rs.ScopeSpans[0].Spans {
+				at[sp.SpanID] = len(at)
+			}
+		}
+		for _, rs := range tr.ResourceSpans {
+			for _, sp := range rs.ScopeSpans[0].Spans {
+				if p, ok := at[sp.ParentSpanID]; ok && p > at[sp.SpanID] {
+					early++
+				}
+			}
+		}
+		if first := tr.ResourceSpans[0].ScopeSpans[0].Spans[0]; early == 0 || first.ParentSpanID == "" {
+			t.Errorf("%s: %d steps before their parents, the first one's parent is %q", name, early, first.ParentSpanID)
 		}
 	}
 	if code, body := get(t, "trace/0123456789abcdef0123456789abcdef", url.Values{}); code != 404 || body != "trace not found" {
@@ -267,8 +299,32 @@ func TestServeSearch(t *testing.T) {
 		t.Fatalf("%+v", all)
 	}
 	sp := all.Traces[0].SpanSets[0].Spans[0]
-	if sp.Name != "POST /checkout" || len(sp.Attributes) != 3 || sp.Attributes[2].Key != "service.name" || sp.Attributes[2].Value["stringValue"] != "edge" {
+	if sp.Name != "POST /checkout" || len(sp.Attributes) != 3 || sp.Attributes[2].Key != "service.name" || sp.Attributes[2].Value["stringValue"] != "made-up-edge" {
 		t.Errorf("%+v", sp)
+	}
+	// The named ones by their ids, in their own time alone.
+	ids := ID("typical") + "|" + ID("other") + "|" + ID("plain") + "|" + ID("wide")
+	in := func(start, end string) map[string]int {
+		out := map[string]int{}
+		for _, tr := range into[found](t, "search", url.Values{"q": {`{ trace:id =~ "` + ids + `" } | select(span:parentID, name)`}, "spss": {"100"}, "start": {start}, "end": {end}}).Traces {
+			out[tr.TraceID] = tr.SpanSets[0].Matched
+			if n := len(tr.SpanSets[0].Spans); n != min(100, tr.SpanSets[0].Matched) {
+				t.Errorf("%s: %d steps of %d", tr.TraceID, n, tr.SpanSets[0].Matched)
+			}
+		}
+		return out
+	}
+	if got := in("1767268800000000000", "1767272400000000000"); got[ID("typical")] != 66 || got[ID("other")] != 11 || got[ID("plain")] != 12 || got[ID("wide")] != 100_000 {
+		t.Errorf("the named ones: %v", got)
+	}
+	if got := in("1767272400000000000", "1767276000000000000"); len(got) != 0 {
+		t.Errorf("an hour later: %v", got)
+	}
+	any := into[found](t, "search", url.Values{"q": {"{ }"}, "limit": {"1000"}, "start": {"1767268800000000000"}, "end": {"1767272400000000000"}})
+	for _, tr := range any.Traces {
+		if tr.TraceID == ID("typical") {
+			t.Error("a search without ids found a named one")
+		}
 	}
 	// Two steps of one request.
 	two := into[found](t, "search", url.Values{"q": {`{ name = "POST /checkout" && duration > 2s } && { span.pool = "features" && status = error }`}, "limit": {"200"}})
@@ -325,6 +381,36 @@ func TestServeNumbers(t *testing.T) {
 	if k := ask("{ } | count_over_time() by (resource.service.name) | topk(2)"); len(k.Series) != 2 {
 		t.Errorf("topk: %d", len(k.Series))
 	}
+	// The highest are those of the quantile that was asked for, not of the least value.
+	best := ask(`{ nestedSetParent < 0 } | quantile_over_time(duration, .99) by (name) | topk(1)`)
+	if len(best.Series) != 1 || best.Series[0].Labels[0].Value["stringValue"] != "POST /checkout" {
+		t.Errorf("topk of a quantile: %+v", best.Series)
+	}
+	low := ask(`{ nestedSetParent < 0 } | quantile_over_time(duration, 0, 1) by (name) | bottomk(2)`)
+	if len(low.Series) != 2 {
+		t.Errorf("bottomk(2) has %d lines", len(low.Series))
+	}
+	for _, s := range low.Series {
+		if p := s.Labels[len(s.Labels)-1]; p.Key != "p" || p.Value["doubleValue"] != 0.0 {
+			t.Errorf("bottomk took %+v", s.Labels)
+		}
+	}
+	// A label that a step lacks is left out, so the others are found by their keys, never by their places.
+	two := ask(`{ } | count_over_time() by (span.attempt, name)`)
+	alone, both := 0, 0
+	for _, s := range two.Series {
+		switch {
+		case len(s.Labels) == 1 && s.Labels[0].Key == "name":
+			alone++
+		case len(s.Labels) == 2 && s.Labels[0].Key == "span.attempt" && s.Labels[0].Value["intValue"] != nil && s.Labels[1].Key == "name":
+			both++
+		default:
+			t.Errorf("labels %+v", s.Labels)
+		}
+	}
+	if alone == 0 || both != 3 {
+		t.Errorf("%d without an attempt, %d with one", alone, both)
+	}
 	if e := ask(`{ name = "nobody" } | rate()`); len(e.Series) != 1 || e.sum() != 0 {
 		t.Errorf("none: %+v", e)
 	}
@@ -357,6 +443,49 @@ func TestServeTags(t *testing.T) {
 	if len(v.TagValues) == 0 || v.TagValues[0].Type != "string" {
 		t.Errorf("%+v", v)
 	}
+	// One scope alone.
+	one := into[struct {
+		Scopes []struct {
+			Name string
+			Tags []string
+		}
+	}](t, "tags", url.Values{"scope": {"span"}})
+	if len(one.Scopes) != 1 || one.Scopes[0].Name != "span" || len(one.Scopes[0].Tags) == 0 {
+		t.Errorf("scope=span: %+v", one)
+	}
+	// The values of steps in requests that meet every { … }.
+	names := into[struct {
+		TagValues []struct{ Value string }
+	}](t, "tag/name/values", url.Values{"q": {`{ name = "POST /checkout" && duration > 2s } && { span.pool = "features" && status = error }`}})
+	if got := fmt.Sprint(names.TagValues); got != "[{POST /checkout} {wait for connection}]" {
+		t.Errorf("two sets: %s", got)
+	}
+}
+
+// Every service that is made up says so in its name, wherever its spans may be sent.
+func TestMarked(t *testing.T) {
+	seen := 0
+	check := func(of iter.Seq[*Span]) {
+		for sp := range of {
+			for _, key := range []string{"service.name", "k8s.pod.name", "hall"} {
+				if v, ok := find(sp.Res.Attrs, key).(string); ok {
+					if seen++; !strings.HasPrefix(v, "made-up-") {
+						t.Fatalf("%s %q has no mark", key, v)
+					}
+				}
+			}
+		}
+	}
+	for _, n := range []string{"typical", "wide", "deep", "broken", "other"} {
+		tr, _ := Named(n)
+		check(tr.Spans)
+	}
+	for sec := int64(1_800_000_000); sec < 1_800_001_000; sec += every {
+		check(at(sec).Spans)
+	}
+	if seen == 0 {
+		t.Error("nothing was looked at")
+	}
 }
 
 // What isn't made up is refused, never answered wrongly.
@@ -366,18 +495,73 @@ func TestRefused(t *testing.T) {
 		`{ } >> { }`:            "isn't made up",
 		`{ kind = nil }`:        "intrinsics cannot be nil",
 		`{ } | rate() | rate()`: "one metrics function",
-		`{ } | histogram_over_time(trace:duration)`: "does not take",
-		`{ } && { } | rate()`:                       "takes one",
-		`{ .a = "}`:                                 "at byte",
-		`{ } | rate() by (`:                         "unexpected",
+		`{ } | histogram_over_time(trace:duration)`:  "does not take",
+		`{ } && { } | rate()`:                        "takes one",
+		`{ .a = "}`:                                  "at byte",
+		`{ } | rate() by (`:                          "unexpected",
+		`{ status = "error" }`:                       "status is one of",
+		`{ kind = 2 }`:                               "kind is one of",
+		`{ status > ok }`:                            "status is one of",
+		`{ name = 1 }`:                               "name is text",
+		`{ duration > 5 }`:                           "duration is a time",
+		`{ duration =~ "1s" }`:                       "duration is a time",
+		`{ nestedSetParent = "x" }`:                  "nestedSetParent is a number",
+		`{ span.attempt = error }`:                   "span.attempt",
+		`{ scope.name = "x" }`:                       "isn't made up",
+		`{ link.name = "x" }`:                        "isn't made up",
+		`{ } | rate() by (instrumentation.name)`:     "isn't made up",
+		`{ } | quantile_over_time(duration)`:         "a quantile",
+		`{ } | compare({ status = error }, -1)`:      "above 0",
+		`{ } | compare({ status = error }, 5, 9, 3)`: "before",
 	} {
 		code, body := get(t, "metrics/query_range", url.Values{"q": {q}})
 		if code != 400 || !strings.Contains(body, says) {
 			t.Errorf("%s: %d %s", q, code, body)
 		}
 	}
-	if code, _ := get(t, "search", url.Values{"q": {"{ }"}, "start": {"0"}}); code != 400 {
+	if code, _ := get(t, "search", url.Values{"q": {"{ }"}, "start": {"0"}, "end": {"1798700400000000000"}}); code != 400 {
 		t.Errorf("all of time: %d", code)
+	}
+	const from, to = "1798696800000000000", "1798700400000000000"
+	for says, v := range map[string]url.Values{
+		"start is after end":     {"start": {to}, "end": {from}},
+		"start is after end ":    {"start": {"9000000000000000000"}},
+		"start is a whole":       {"start": {"-5"}, "end": {to}},
+		"end is a whole":         {"start": {from}, "end": {"soon"}},
+		"end is a whole number ": {"start": {"9223372036854775000"}, "end": {"9223372036854775807"}},
+		"spss is a whole":        {"start": {from}, "end": {to}, "spss": {"-1"}},
+		"limit is a whole":       {"start": {from}, "end": {to}, "limit": {"0"}},
+		"points":                 {"start": {"1798010000000000000"}, "end": {to}, "step": {"1s"}},
+		"a step is":              {"start": {from}, "end": {to}, "step": {"-1m"}},
+	} {
+		v.Set("q", "{ } | rate()")
+		r := httptest.NewRequest(http.MethodGet, base+"metrics/query_range?"+v.Encode(), nil)
+		w := httptest.NewRecorder()
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					t.Errorf("%v: %v", v, p)
+				}
+			}()
+			Serve(w, r)
+		}()
+		if w.Code != 400 || !strings.Contains(w.Body.String(), strings.TrimSpace(says)) {
+			t.Errorf("%v: %d %.100s", v, w.Code, w.Body.String())
+		}
+	}
+	for _, q := range []string{"{ } | count_over_time() by (name, resource.k8s.pod.name, resource.cloud.region)", "{ } | compare({ status = error })"} {
+		if code, body := get(t, "metrics/query_range", url.Values{"q": {q}, "start": {"1798690000000000000"}, "end": {to}, "step": {"1s"}}); code != 400 || !strings.Contains(body, "points") {
+			t.Errorf("%s by the second: %d %.100s", q, code, body)
+		}
+	}
+	if code, body := get(t, "tags", url.Values{"scope": {"nothing"}}); code != 400 || !strings.Contains(body, "scope") {
+		t.Errorf("an unknown scope: %d %.100s", code, body)
+	}
+	// A time that is still to come has nothing, as at a source.
+	soon := time.Now().Add(time.Hour).UnixNano()
+	v := url.Values{"q": {"{ }"}, "start": {strconv.FormatInt(soon, 10)}, "end": {strconv.FormatInt(soon+int64(time.Hour), 10)}}
+	if code, body := get(t, "search", v); code != 200 || !strings.Contains(body, `"traces":[]`) {
+		t.Errorf("the next hour: %d %.100s", code, body)
 	}
 }
 
@@ -396,8 +580,11 @@ var update = flag.Bool("update", false, "rewrite wire/fixtures/trace-lines")
 // The lines of the small traces are the committed ones, which the stub shows and later parts read; that they are
 // what the schema TraceLine says is checked in internal/gateway (TestTraceLineFixtures).
 func TestLines(t *testing.T) {
-	for _, n := range []string{"typical", "plain", "other"} {
+	for _, n := range []string{"typical", "quick", "plain", "other"} {
 		tr, _ := Named(n)
+		if tr.Spans == nil {
+			t.Fatalf("no trace %s", n)
+		}
 		var b bytes.Buffer
 		if err := WriteLines(&b, tr); err != nil {
 			t.Fatal(err)
@@ -412,6 +599,16 @@ func TestLines(t *testing.T) {
 		if err != nil || !bytes.Equal(want, b.Bytes()) {
 			t.Errorf("%s: %v; other than the fixture (go test ./internal/pulsusfake/tracegen -update)", n, err)
 		}
+	}
+	// An event whose time says nothing has none: 0, or so far off that the difference isn't exact in a browser.
+	odd := newStory(namedAt, 1)
+	odd.in("x")
+	r := odd.step(-1, "x", "odd", kindInternal, 0, 10)
+	odd.event(r, 3, "in time")
+	odd.spans[r].Events = append(odd.spans[r].Events, Event{Name: "never"}, Event{At: namedAt + 1<<54, Name: "far"})
+	var b bytes.Buffer
+	if err := WriteLines(&b, odd.trace(ID("plain"))); err != nil || !strings.Contains(b.String(), `[[[3000000,"in time",[]],[null,"never",[]],[null,"far",[]]]]`) {
+		t.Errorf("events: %v %s", err, b.String())
 	}
 	for _, n := range []string{"broken", "deep"} {
 		tr, _ := Named(n)

@@ -10,6 +10,8 @@ type S = components['schemas'];
 export type TraceAttribute = Readonly<S['TraceAttribute']>;
 export type TraceKeyAttribute = Readonly<S['TraceKeyAttribute']>;
 export type TraceScope = S['TraceScope'];
+/** A value with its type: TraceQL tells `"1"` from `1`. */
+export type TraceValue = Readonly<S['TraceValue']>;
 /** One line of a trace (ADR-0099). */
 export type TraceLine = Readonly<S['TraceLine']>;
 export type TracesRequest = Readonly<S['TraceqlRangeRequest']>;

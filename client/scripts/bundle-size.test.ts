@@ -27,7 +27,6 @@ const LAZY = [
   ['src/pages/explore/prom/PromPage.tsx', 'assets/PromPage-r.js'],
   ['src/pages/explore/LogsPage.tsx', 'assets/LogsPage-x.js'],
   ['src/api/http/logs.ts', 'assets/logs-x.js'],
-  ['src/api/http/traces.ts', 'assets/traces-x.js'],
   ['src/pages/traces/TracePages.tsx', 'assets/TracePages-x.js'],
   ['src/pages/traces/find/FindPage.tsx', 'assets/FindPage-x.js'],
   ['src/pages/traces/one/OnePage.tsx', 'assets/OnePage-x.js'],

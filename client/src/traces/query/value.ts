@@ -2,14 +2,14 @@
  * The values of a trace query. TraceQL has types: a step whose `attempt` is the number 1 isn't found by `"1"`. So a value
  * is never without its type, from the answers of the API into the text and back.
  */
-import type { TraceTagValues } from '../../api/traces';
+import type { TraceValue } from '../../api/traces';
 import { quote } from '../../editor/lang/strings';
 
 /**
  * A value with its type, as the API gives it. Here its text has one form: a duration as `durationText` writes it, numbers
  * without an exponent or needless zeros. `valueOf` makes it from any.
  */
-export type Value = TraceTagValues['values'][number];
+export type Value = TraceValue;
 export type ValueType = Value['type'];
 
 export const STATUSES: readonly string[] = ['error', 'ok', 'unset'];

@@ -106,12 +106,18 @@ panels with logs need. `logDecoder` (`api/http/logDecoder.ts`, a `chunkLoader`) 
 - **Never in the request's way.** `HttpApi.queryLogs` and `queryVolume` start the import and send the
   request in the same step. The answer is decoded once both are in. The LogQL page's route starts the
   import together with the page's own chunk, so a hover over the menu item loads both.
-- **A failed import is tried again**: by the same request once its answer is in, then by the next one.
-  If it still fails, the request ends as `network`, with the Retry that the page or panel has for it.
-- **An abort stays an abort**: a request that was given up while the decoder loaded gives no answer.
+- **A failed import is tried again**: once by the same request, whether it failed before or after the
+  answer came, then by the next request.
+- **A decoder that stays away has its own error**, `partNotLoaded`: "A part of the page could not be
+  loaded. A new version may have been released: save your changes, then reload the page." A release
+  removes the files of the one before, so only a reload helps then. An answer waits 30 s for its
+  decoder at most (`decoderWait`), as a stalled import never ends by itself.
+- **An abort is heard at once**, also while the decoder is awaited, so a query that was given up frees
+  its place in the board's scheduler.
 
-`unit:logs-decoder-late` (`api/http/logsLate.test.ts`) covers these. It took 2 336 bytes out of the
-initial JS (238 431 to 236 095) and added 773 to the total.
+`unit:logs-decoder-late` (`api/http/logsLate.test.ts`, and `logsGone.test.tsx` for the text on a board
+and on the LogQL page) covers these, and `e2e:lazy-views` in a browser. The move took 2 336 bytes out of
+the initial JS (238 431 to 236 095) and added 773 to the total; the error of its own took about 250 back.
 
 To add an on-demand view inside a page, load it through a `chunkLoader` and `useChunk`, never `React.lazy`.
 To add an on-demand dialog, give it a module of its own that the route imports only with

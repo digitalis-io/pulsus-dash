@@ -15,9 +15,12 @@ told apart by *that* attribute.
 ## Decision
 
 1. **Counted from traces.** The server reads up to 1,000 traces of the query, spread over the time, and counts the calls between the values of the chosen attribute. The answer says from how many.
-   Rates and durations of the boxes are exact counts of the source; the rate of a call is its share in the sample of the box it comes from.
+   Rates, failures and durations of the boxes are exact counts of the source, beside the same of a day before (`usual`; absent when there is no such day), by which a box needs a look (T23-047).
+   The rate of a call is its share in the sample of the box it comes from.
 2. **Plain JSON**, one answer (`TraceCallsResponse`), asked again on refresh. No stream: a map of a query is read, not watched.
-3. **At most 60 boxes** are drawn. Those with a problem stay single; the others join by the second-best attribute.
+3. **At most 60 boxes** are drawn. Those with a problem stay single; the others join by the second-best attribute (T23-041).
+   A box doesn't carry its value of that one, as most maps have under 60. The page asks for it only then: `groups` of the same query and time, by the chosen attribute and the second one. A box joins where most of its
+   steps are; one that isn't recorded has no steps of its own, and joins the others that aren't.
 4. **What records nothing** is shown by what its callers say of it, or as "not recorded". It is never left out in silence.
 
 ## Consequences
