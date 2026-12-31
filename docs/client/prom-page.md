@@ -8,7 +8,8 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 
 | Module | What it does |
 |---|---|
-| `pages/explore/prom/PromPage.tsx` | The state owner: the address, the run (`useExploreRun`), the search over all lists, keys, what is said, Save |
+| `pages/explore/prom/PromPage.tsx` | The state owner: the address, the run (`useExploreRun`), the search over all lists, keys, what is said |
+| `pages/explore/prom/useSave.tsx` | *Save*: an alert, a panel of a board, a link; what is said before and after |
 | `pages/explore/prom/PromLists.tsx` | What the four lists know: the text as it reads now, the label in hand, the reads |
 | `MetricsTray`, `LabelsTray`, `ValuesTray`, `FunctionsTray`, `AppliedSteps`, `MetricTiles`, `QueryLine`, `SaveMenu` | The parts, beside it |
 | `pages/explore/prom/fields/` | What stands in the row of a function and what it opens: a value to type over, a choice, labels to tick, the other metric (`SecondMetric`), labels of another metric (`LentLabels`), the limits of a histogram, the forms for `label_replace`, `label_join` and patterns. `Ask` opens them at the row of a function that must be told something first |
@@ -63,7 +64,9 @@ added up: their lines are no series. Nor where the query has several metrics, or
 **Labels of another metric** (`prom/joins` without `with`) are read last of all, for a query with one metric; each label once, from the metric that pairs most. A label in `clash` is offered only when the filters on labels of `on`, given to the lender too, take the clash away. They are written into
 its selector then, and the form says so.
 
-**What a step of Undo keeps:** all that the page asks for: every query, each with whether it is drawn without its rate, the earlier time and the limit (`Whole` in `explore/query/useTextQuery.ts`; the log page has its text alone). `act` changes it as a step, `amend` without one, `turn` puts another query in the field.
+**What a step of Undo keeps:** all that the page asks for: every query, each with whether it is drawn without its rate, the earlier time and the limit (`Whole` in `explore/query/useTextQuery.ts`; the log page has its text alone). `act` changes it as a step, `amend` without one, `turn` puts another query in the field. What was typed and not run is a step of its own before each of them.
+
+**The field** follows `TextQuery.value`, the query that runs or is about to, not the address, which comes a moment later: it could still have another query's text. When another query comes in hand (`Whole.fieldOf`), `turnDocument` changes the text and the undo history of the editor together: each letter has its own, so Ctrl+Z in the field never leads into the text of another query.
 
 ### Several queries
 
@@ -71,14 +74,16 @@ its selector then, and the form says so.
 - **A letter is the query's own** and stays when another goes; `letters=` is in the address only when they aren't the first ones. A new one gets the next letter, then the first that is free. Only `A` alone shows none (`isAlone`).
 - **What can be done with them** is in `useLines`: work on another, add, make once more, hide, take out, each with its key.
 - **A tick** (`Press.add`) is a press like any other and waits in the same line. It makes the edit *another metric* on the text in hand and puts the result beside it.
-- **Each has its own `useExploreRun`**, six in all, of which those that are blank or hidden ask for nothing. `mergeAnswers` makes one result of their answers; `useWhole` one run, so `ResultCard` draws it as it draws any other. While only one has a text (`isOfSeveral`) nothing of this is used, and it is drawn as before: an empty B changes nothing on the chart.
+- **What is kept of a query is kept by its letter**, never by its place among the others: a place gets another query when one goes. So its last answer, which stays until the next, its last lines of an earlier time, the history of the field, and the label and side in hand. A letter that is taken out or blank forgets its answer (`RunInput.forget`), so a later query with that letter begins with nothing.
+- **Each letter has its own `useExploreRun`**, six in all, of which those that are blank or hidden ask for nothing. `mergeAnswers` makes one result of their answers; `useWhole` one run, so `ResultCard` draws it as it draws any other. While only one has a text (`isOfSeveral`) nothing of this is used, and it is drawn as before: an empty B changes nothing on the chart.
 - **Hidden ones count**: the lines keep their letters, and `useMerged` remembers what a hidden query showed, so that the others keep their colours.
-- **Keys** of the queries from B on are XORed with a constant of their letter (`keyOf`), twice gives them back. The name of a line begins with its letter (`A · {…}`); the tooltip reads names of that form apart, so it says the labels once (`rowLabels`).
-- **Units:** `scalesOf` says which queries stand on the axis on the right. `panelOf` uses the same, so a board has the same axes.
+- **Keys** of the queries from B on are XORed with a constant of their letter (`keyOf`), twice gives them back. The name of a line begins with its letter (`A · {…}`); the tooltip reads names of that form apart, so it says the labels once (`rowLabels`), unless one query has several metrics.
+- **Units:** `scalesOf` says which queries stand on the axis on the right. `panelOf` uses the same, so a board has the same axes. `isOnLeft` says whether a query is known to stand on the left, where the limit is; only then does an alert on it get the limit. A number to begin with is the highest last value: of the query in hand for `>` and its like (`last`), of all that stand on the left for the limit (`highest`).
+- **Keys** (`useLines`) go by the place on the keyboard, do it once while held, and are left alone in a text field where they write a sign of their own.
 
 ### An earlier time, and a limit
 
-- `useEarlier` asks each query's `runAt` for the window moved back, once the present has come (`run.current`). Its key has the run's `runScope`, so a refresh reads it once more and a new text or time lets go of the read before. It isn't under `['data']`, whose queries the refresh asks for itself.
+- `useEarlier` asks each query's `runAt` for the window moved back, once the present has come (`run.current`). Its key has the run's `runScope`, so a refresh reads it once more and a new text or time lets go of the read before. It isn't under `['data']`, whose queries the refresh asks for itself. The last lines of the same text, rate, filters and time before stay while the next are read. A query whose present failed isn't waited for.
 - `withEarlier` puts the lines into the plan of the present; the table, *All labels* and the colours know only the lines now. The Inspector isn't opened for one of an earlier time.
 - `withLimit` is a threshold line of the chart.
 
@@ -113,8 +118,8 @@ The server plans a panel as it plans the page. `panelOf` writes down what differ
 |---|---|
 | Label filters of the address (`f=`) | conditions of every selector. A text too deep to be taken apart (`PromReading.deep`) is refused with a reason, since its filters would be lost. A `$` in a value is written `\x24`, or a board would read a variable |
 | `rate=off` on a bare counter | the selector in brackets: only a bare one is rated |
-| The kind that is drawn, also by Auto | `vis.kind`; before there is an answer the choice, or Auto |
-| The unit worked out from the metric | `vis.unit`. Under a rate that the server adds, a board makes the unit one for each second itself |
+| The kind that is drawn, also by Auto | `vis.kind`, by the first query that has an answer |
+| The unit worked out from the metric | `vis.unit`. Under a rate that the server adds, a board makes the unit one for each second itself. Of several queries in several units: an override for each where the kind takes one (`FIELD_KIND_PROPS`), else plain numbers. A query that failed gets neither unit nor axis; while one is still being read the menu waits |
 | Several queries | `queries`, those that are shown, with the letters of the page (`refsOf`: from A on when one of them is E or F); four at most. Those on the axis on the right by an override of their query |
 | `line=` | A threshold |
 | `rank` | `rankBy`; `step` for a kind that shows one value a line, where the page runs a top as written |
@@ -309,6 +314,7 @@ press: all or none.
 | `unit:prom-blanks`, `e2e:prom-typing` | `blanks.test.ts`, `e2e/prom-typing.spec.ts`: what is typed stays |
 | `unit:prom-browse-api` | `api/http/promBrowse.test.ts`, `api/stub/promJoins.test.ts` |
 | `unit:add-to-board`, `e2e:prom-page-add` | `toPanel.test.ts`, `addPanel.test.ts`, `PromPage.addToBoard.test.tsx`, `e2e/prom-page-add.spec.ts`: by keys alone, the same numbers on the board, somebody else who saves at the same time |
+| `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` | `asks.test.ts`, `several.test.ts`, `PromPage.several.test.tsx`; `PromPage.letters.test.tsx`: slow and failed answers never show under another letter, numbers in two units; `PromPage.editor.test.tsx`: Ctrl+Z with the real editor; `e2e/prom-page-several.spec.ts` |
 | `e2e:prom-page-steps` | `e2e/prom-page-steps.spec.ts` |
 | `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews` | `usePreviews.test.ts`, `MiniLine.test.tsx`, `PromPage.previews.test.tsx`: when small charts are read and what stays meanwhile, the line, what is said |
 | `e2e:prom-page-reads`, `e2e:prom-page-charts` | `e2e/prom-page-reads.spec.ts`: 500 rows scrolled past; `e2e/prom-page.spec.ts`: rows and charts keep their place |

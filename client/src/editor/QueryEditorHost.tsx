@@ -19,6 +19,8 @@ import {
   setReadOnly,
   showDiagnostics,
   type CompletionTiming,
+  turnDocument,
+  type FieldTurn,
   type TextChange,
 } from './view';
 
@@ -29,8 +31,8 @@ export interface QueryEditorHandle {
   insert(text: string): void;
   /** A change made by a click, lit up for a moment (T09 §4.10); no-op when the text isn't the one it was made for. */
   change(c: TextChange): void;
-  /** Puts `text` in place of what was typed, one step of the undo history. */
-  reset(text: string): void;
+  /** Puts `text` in place of what was typed, one step of the undo history. `turn`: it is another one of several texts, with its own. */
+  reset(text: string, turn?: FieldTurn): void;
 }
 
 export interface QueryEditorBaseProps {
@@ -160,9 +162,10 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
         changeDocument(v, c);
         own.current = v.state.doc.toString();
       },
-      reset: (text) => {
+      reset: (text, turn) => {
         if (view.current === null) return;
-        setDocument(view.current, text);
+        if (turn === undefined) setDocument(view.current, text);
+        else turnDocument(view.current, text, turn);
         own.current = text;
       },
     }),

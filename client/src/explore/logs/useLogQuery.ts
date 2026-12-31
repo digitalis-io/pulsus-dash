@@ -11,7 +11,7 @@ import { useTextQuery, type TextQuery } from '../query/useTextQuery';
 
 export interface LogQueryControl extends Omit<
   TextQuery,
-  'change' | 'now' | 'act' | 'turn' | 'amend'
+  'change' | 'now' | 'value' | 'act' | 'turn' | 'amend'
 > {
   /**
    * Makes the edits in the text as it stands, typed or run, and runs it. Null when that is done; `same` when the query says so

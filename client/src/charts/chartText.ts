@@ -258,16 +258,18 @@ const SHORT_NAME = 48;
 /**
  * The labels that tell the rows apart, as `pod` for `{pod="a"}` and `{pod="b"}`, with each row's values of them in
  * that order: the card says the labels once, and what is the same everywhere not at all. Null for a row alone,
- * for names that aren't label sets of one metric, and where short names say it better.
+ * for names that aren't label sets of one metric (of one for each query), and where short names say it better.
  */
 export function rowLabels(
   rows: readonly HoverRow[],
 ): { readonly label: string; readonly values: ReadonlyMap<string, string> } | null {
   if (rows.length < 2) return null;
   const all: Named[] = [];
+  const metrics = new Map<string, string>();
   for (const r of rows) {
     const n = named(r.name);
-    if (n === null || (n.query === '' && n.metric !== (all[0]?.metric ?? n.metric))) return null;
+    if (n === null || n.metric !== (metrics.get(n.query) ?? n.metric)) return null;
+    metrics.set(n.query, n.metric);
     all.push(n);
   }
   const names = new Set(all.flatMap((n) => [...n.labels.keys()]));

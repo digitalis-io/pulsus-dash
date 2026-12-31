@@ -3,6 +3,7 @@
  * an earlier time beside them and a line at a limit. One query without either is drawn as it always was.
  */
 import { useMemo } from 'react';
+import type { LabelFilter } from '../../api/types';
 import { perStep } from '../../data/perStep';
 import type { FieldFormats, TimeWindow, VisSpec } from '../../engine/api';
 import { formatValue, type Unit } from '../../i18n/format';
@@ -22,7 +23,16 @@ import type { FramePlan } from '../../vis/framePlan';
 import type { PanelUnits } from '../../vis/units';
 import { STRING_PLAN, type ExploreRun } from '../useExploreRun';
 import { reading } from './asked';
-import { coverageOf, mergedPlan, withEarlier, withLimit, type Merged } from './several';
+import {
+  coverageOf,
+  highestLast,
+  mergedPlan,
+  scalesOf,
+  seriesOf,
+  withEarlier,
+  withLimit,
+  type Merged,
+} from './several';
 import { useEarlier, useMerged, useWhole, type EarlierLines, type Runs } from './useSeveral';
 import { drawnUnits } from './valueUnit';
 
@@ -37,6 +47,8 @@ export interface DrawingInput extends PromAsks {
   readonly saidUnit: (metric: string) => string;
   readonly isolatedKey: string | null;
   readonly window: TimeWindow;
+  /** The label filters of the page. */
+  readonly filters: readonly LabelFilter[];
 }
 
 export interface Drawing {
@@ -52,6 +64,8 @@ export interface Drawing {
   /** Of each line, when they aren't all in one unit. */
   readonly formats: FieldFormats | null;
   readonly plan: FramePlan | null;
+  /** The highest last value on the axis on the left, where a limit begins. */
+  readonly highest: number | null;
   readonly earlier: EarlierLines;
   /** Lines that one of the two times hasn't; null: not known, or not asked. */
   readonly missing: ReturnType<typeof coverageOf> | null;
@@ -134,7 +148,8 @@ export function useDrawing(p: DrawingInput): Drawing {
   // --- an earlier time, and a limit ---
 
   const ago = cmp === null || vis !== 'line' ? null : agoMs(cmp);
-  const earlier = useEarlier(tenant, queries, each, p.window, ago);
+  const filters = useMemo(() => JSON.stringify(p.filters), [p.filters]);
+  const earlier = useEarlier(queries, each, { tenant, filters, ...p.window, agoMs: ago });
   const present = shown?.result.kind === 'series' ? shown.result.series : null;
   const plan = useMemo(() => {
     if (drawing === null) return null;
@@ -159,5 +174,13 @@ export function useDrawing(p: DrawingInput): Drawing {
     [ago, earlier.settled, earlier.series, present],
   );
   const formats = drawing?.formats ?? null;
-  return { merged, whole, auto, vis, units, lineUnits, formats, plan, earlier, missing };
+  const highest = useMemo(() => {
+    if (merged === null) return shown === null ? null : highestLast(seriesOf(shown.result));
+    const { onRight } = scalesOf(merged.measures);
+    const left = new Set(merged.measures.filter((_, i) => onRight[i] !== true).map((m) => m.at));
+    return highestLast(
+      merged.result.series.filter((s) => left.has(merged.lines.get(s.key)?.at ?? -1)),
+    );
+  }, [merged, shown]);
+  return { merged, whole, auto, vis, units, lineUnits, formats, plan, highest, earlier, missing };
 }

@@ -180,6 +180,19 @@ describe('unit:compare-run the lines of an earlier time', () => {
     expect([...(last?.timestamps ?? [])]).toEqual([...x.timestamps]);
   });
 
+  it('of a finer step, while the next are read, stand once on each time', () => {
+    const t0 = x.timestamps[0] ?? 0;
+    const fine = {
+      ...x,
+      timestamps: Float64Array.from([0, 1000, 2000, 3000, 4000, 5000], (t) => t0 - DAY + t),
+      values: Float64Array.from([1, 2, 3, 4, 5, 6]),
+    };
+    const out = withEarlier(plan, e([fine]), '1d earlier');
+    const last = out.data?.kind === 'series' ? out.data.series.at(-1) : undefined;
+    expect([...(last?.timestamps ?? [])]).toEqual([...x.timestamps]);
+    expect([...(last?.values ?? [])]).toEqual([3, 6]);
+  });
+
   it('are left out without a line now, and counted either way', () => {
     const [, , z] = jobs('x', 'y', 'z') as [SeriesFrame, SeriesFrame, SeriesFrame];
     const empty = { ...before(y), values: y.values.map(() => NaN) };

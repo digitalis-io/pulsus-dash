@@ -2,10 +2,10 @@
  * The runs of the page's queries (SRF-030), each its own request with its own answer, error and cancellation, and the reads of
  * an earlier time beside them. One that fails leaves the others.
  */
-import { useQueries } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import type { SeriesFrame } from '../../data/frames';
-import type { PromQuery } from '../../state/promParams';
+import { LETTERS, type PromQuery } from '../../state/promParams';
 import type { PanelUnits } from '../../vis/units';
 import {
   useExploreRun,
@@ -14,7 +14,7 @@ import {
   type RunInputs,
   type RunOutcome,
 } from '../useExploreRun';
-import { keyOf, mergeAnswers, type Answer, type Merged } from './several';
+import { keyOf, mergeAnswers, scalesOf, type Answer, type Merged } from './several';
 
 export interface SeveralInput extends Omit<RunInput, 'q' | 'inputs'> {
   readonly queries: readonly PromQuery[];
@@ -26,6 +26,17 @@ export interface SeveralInput extends Omit<RunInput, 'q' | 'inputs'> {
 /** Every query's run, in their order. There is one at least, if only a blank one. */
 export type Runs = readonly [ExploreRun, ...ExploreRun[]];
 
+/** The places of letters: whatever is kept of a query is under its letter, never under its place among the others. */
+const SLOTS = Array.from(LETTERS);
+/** What `slots`, one for each letter, have for each of the queries. */
+function byLetter<T>(
+  queries: readonly PromQuery[],
+  slots: readonly [T, ...T[]],
+): readonly [T, ...T[]] {
+  const [first, ...rest] = queries.map((x) => slots[SLOTS.indexOf(x.letter)] ?? slots[0]);
+  return [first ?? slots[0], ...rest];
+}
+
 export function useRuns({ queries, runs, inputs, ...common }: SeveralInput): Runs {
   const { lang, degraded, stepMs, bars = false } = inputs;
   const [rated, raw] = useMemo((): readonly [RunInputs, RunInputs] => {
@@ -35,20 +46,25 @@ export function useRuns({ queries, runs, inputs, ...common }: SeveralInput): Run
       { ...all, rate: false },
     ];
   }, [lang, degraded, stepMs, bars]);
-  const of = (i: number): RunInput => ({
-    ...common,
-    q: runs[i] === true ? (queries[i]?.text ?? '') : '',
-    inputs: queries[i]?.raw === true ? raw : rated,
-  });
-  // As many as there can be: one without a text asks for nothing.
+  const of = (slot: number): RunInput => {
+    const at = queries.findIndex((x) => x.letter === SLOTS[slot]);
+    const mine = queries[at];
+    return {
+      ...common,
+      q: runs[at] === true ? (mine?.text ?? '') : '',
+      inputs: mine?.raw === true ? raw : rated,
+      // Its last answer stays while the next is out, but not for another query that gets the letter later.
+      forget: mine === undefined || !isFilled(mine),
+    };
+  };
+  // One for each letter: one that has no text asks for nothing.
   const a = useExploreRun(of(0));
   const b = useExploreRun(of(1));
   const c = useExploreRun(of(2));
   const d = useExploreRun(of(3));
   const e = useExploreRun(of(4));
   const f = useExploreRun(of(5));
-  const n = queries.length;
-  return useMemo((): Runs => [a, ...[b, c, d, e, f].slice(0, n - 1)], [a, b, c, d, e, f, n]);
+  return useMemo(() => byLetter(queries, [a, b, c, d, e, f]), [queries, a, b, c, d, e, f]);
 }
 
 /**
@@ -102,6 +118,28 @@ export function mainOf(queries: readonly PromQuery[], hand: number): number {
   const mine = queries[hand];
   if (mine !== undefined && isFilled(mine)) return hand;
   return Math.max(0, queries.findIndex(isFilled));
+}
+
+/**
+ * Whether the numbers of query `at` stand on the axis on the left, where a limit is: true only when that is known, so when
+ * the first of the chart, whose unit that axis has, and the query itself have answered.
+ */
+export function isOnLeft(
+  queries: readonly PromQuery[],
+  runs: readonly ExploreRun[],
+  merged: Merged | null,
+  at: number,
+): boolean {
+  if (!isOfSeveral(queries)) return true;
+  const first = queries.findIndex((q, i) => {
+    const r = runs[i];
+    return isFilled(q) && !q.hidden && r?.kind != null && r.shown?.result.kind !== 'string';
+  });
+  if (at === first) return true;
+  const has = (i: number) => runs[i]?.shown != null && runs[i].shown.text === queries[i]?.text;
+  if (merged?.measures[0]?.at !== first || !has(first) || !has(at)) return false;
+  const nth = merged.measures.findIndex((m) => m.at === at);
+  return nth >= 0 && scalesOf(merged.measures).onRight[nth] === false;
 }
 
 /** The run of the whole chart: that of the only query, or what all of them come to. `main`: `mainOf`. */
@@ -163,64 +201,85 @@ const NONE: readonly SeriesFrame[] = Object.freeze([]);
 /** Each refresh asks for another time, so an old one is of no use for long. */
 const KEPT_MS = 60_000;
 
+/** What the reads of an earlier time have in common. */
+interface EarlierInput {
+  readonly tenant: string;
+  /** The label filters, as text. */
+  readonly filters: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly agoMs: number | null;
+}
+
+/** The one read of a query. While the next is out the last one stays, if it is of the same question. */
+function useEarlierOf(
+  q: PromQuery | undefined,
+  run: ExploreRun | undefined,
+  { tenant, filters, fromMs, toMs, agoMs }: EarlierInput,
+) {
+  const runAt = run?.runAt;
+  const own = [tenant, q?.text ?? '', q?.raw === true, agoMs, filters];
+  return useQuery({
+    // Not under `data`: a refresh has another `runScope`, and would else read it twice.
+    queryKey: ['earlier', ...own, run?.runScope ?? null],
+    enabled: agoMs !== null && runAt !== undefined && run?.current === true,
+    retry: false,
+    structuralSharing: false,
+    gcTime: KEPT_MS,
+    placeholderData: (before: readonly SeriesFrame[] | undefined, of) =>
+      own.every((x, k) => of?.queryKey[k + 1] === x) ? before : undefined,
+    queryFn: ({ signal }) =>
+      runAt === undefined || agoMs === null
+        ? Promise.resolve(NONE)
+        : runAt({ fromMs: fromMs - agoMs, toMs: toMs - agoMs }, signal),
+  });
+}
+
 /**
- * The same queries `agoMs` before, one read each, asked for once the present is there: it never waits for the past. While the
- * next one is out the last one stays. `agoMs` null: nothing is read.
+ * The same queries `agoMs` before, one read each, asked for once the present is there: it never waits for the past.
+ * `agoMs` null: nothing is read.
  */
 export function useEarlier(
-  tenant: string,
   queries: readonly PromQuery[],
   runs: readonly ExploreRun[],
-  window: { readonly fromMs: number; readonly toMs: number },
-  agoMs: number | null,
+  input: EarlierInput,
 ): EarlierLines {
-  const { fromMs, toMs } = window;
-  const read = useQueries({
-    queries: queries.map((q, i) => {
-      const run = runs[i];
-      const runAt = run?.runAt;
-      const own = [tenant, q.text, q.raw, agoMs];
-      return {
-        // Not under `data`: a refresh has another `runScope`, and would else read it twice.
-        queryKey: ['earlier', ...own, run?.runScope ?? null],
-        enabled: agoMs !== null && runAt !== undefined && run?.current === true,
-        retry: false,
-        structuralSharing: false as const,
-        gcTime: KEPT_MS,
-        placeholderData: (
-          before: readonly SeriesFrame[] | undefined,
-          of: { readonly queryKey: readonly unknown[] } | undefined,
-        ) =>
-          agoMs !== null && own.every((x, k) => of?.queryKey[k + 1] === x) ? before : undefined,
-        queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
-          runAt === undefined || agoMs === null
-            ? Promise.resolve(NONE)
-            : runAt({ fromMs: fromMs - agoMs, toMs: toMs - agoMs }, signal),
-      };
-    }),
-  });
+  const { agoMs } = input;
+  const at = (slot: number) => queries.findIndex((x) => x.letter === SLOTS[slot]);
+  const a = useEarlierOf(queries[at(0)], runs[at(0)], input);
+  const b = useEarlierOf(queries[at(1)], runs[at(1)], input);
+  const c = useEarlierOf(queries[at(2)], runs[at(2)], input);
+  const d = useEarlierOf(queries[at(3)], runs[at(3)], input);
+  const e = useEarlierOf(queries[at(4)], runs[at(4)], input);
+  const f = useEarlierOf(queries[at(5)], runs[at(5)], input);
+  // Not of one that is hidden, or has nothing to be read.
+  const read = byLetter(queries, [a, b, c, d, e, f]).map((r, i) =>
+    agoMs === null || runs[i]?.runAt === undefined ? null : r,
+  );
   const stamp = read
-    .map((r) => `${String(r.dataUpdatedAt)} ${r.status} ${String(r.isPlaceholderData)}`)
+    .map((r) =>
+      r === null ? '' : `${String(r.dataUpdatedAt)} ${r.status} ${String(r.isPlaceholderData)}`,
+    )
     .join('|');
-  const lines = useMemo(
+  const series = useMemo(
     () =>
-      agoMs === null
-        ? NONE
-        : read.flatMap((r, i) => {
-            const letter = isOfSeveral(queries) ? (queries[i]?.letter ?? '') : '';
-            return (r.data ?? NONE).map((s) => ({ ...s, key: keyOf(letter, s.key) }));
-          }),
+      read.flatMap((r, i) => {
+        const letter = isOfSeveral(queries) ? (queries[i]?.letter ?? '') : '';
+        return (r?.data ?? NONE).map((s) => ({ ...s, key: keyOf(letter, s.key) }));
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` is new each time; `stamp` says when an answer is
     [stamp, agoMs, queries],
   );
-  const wanted = agoMs === null ? [] : read.filter((_, i) => runs[i]?.runAt !== undefined);
+  // Where there is no present nobody waits for the past.
+  const wanted = read.filter((_, i) => runs[i]?.error === null && runs[i].refusal === null);
   return {
-    series: lines,
-    failed: agoMs === null ? [] : read.flatMap((r, i) => (r.isError ? [i] : [])),
+    series,
+    failed: read.flatMap((r, i) => (r?.isError === true ? [i] : [])),
     settled:
-      wanted.length > 0 && wanted.every((r) => r.isError || (r.isSuccess && !r.isPlaceholderData)),
+      wanted.some((r) => r !== null) &&
+      wanted.every((r) => r === null || r.isError || (r.isSuccess && !r.isPlaceholderData)),
     retry: () => {
-      for (const r of read) if (r.isError) void r.refetch();
+      for (const r of read) if (r?.isError === true) void r.refetch();
     },
   };
 }

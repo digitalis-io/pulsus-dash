@@ -368,6 +368,13 @@
   cursor: pointer;
 }
 
+/* At the end of the only query's line. */
+.lineTools > .addQuery {
+  gap: var(--space-1);
+  margin: 0 0 0 var(--space-1);
+  white-space: nowrap;
+}
+
 .addQuery > span:first-child {
   width: calc(var(--space-3) + var(--space-0-5));
   height: calc(var(--space-3) + var(--space-0-5));
@@ -820,6 +827,25 @@
 
   .query {
     margin-top: var(--space-2);
+  }
+
+  /* A long text has the whole width, and what can be done with it goes under it. */
+  .query:not([data-several]) > .line {
+    flex-wrap: wrap;
+    row-gap: 0;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .query:not([data-several]) > .line > .lineTools {
+    align-items: center;
+    min-height: var(--space-10);
+    margin: 0;
+  }
+
+  .query:not([data-several]) > .line > .editor {
+    flex: 1 1 auto;
+    max-width: 100%;
   }
 
   /* What is wrong goes under its text. */

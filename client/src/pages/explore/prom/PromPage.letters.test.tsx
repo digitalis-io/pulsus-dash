@@ -79,7 +79,7 @@ describe('unit:prom-several an answer is of its letter', () => {
       expect(p.all()).toEqual(['bbbb', 'cc']);
     });
     await later(30);
-    expect(names()).toEqual(['C · ofC']);
+    expect(names()).toEqual(['C · cc']);
     expect(drawnNames(p)).toEqual(['C · {job="ofC"}']);
     // B alone.
     fireEvent.click(button('Take query C out'));
@@ -112,12 +112,12 @@ describe('unit:prom-several an answer is of its letter', () => {
       expect(p.all()).toEqual(['aa', 'bbbb']);
     });
     await later(30);
-    expect(names()).toEqual(['B · ofB']);
+    expect(drawnNames(p)).toEqual(['B · {job="ofB"}']);
     act(() => {
       release(one('aa', 'ofA', 2));
     });
     await settled(2);
-    expect(names().sort()).toEqual(['A · ofA', 'B · ofB']);
+    expect(drawnNames(p)).toEqual(['A · {job="ofA"}', 'B · {job="ofB"}']);
   });
 
   it('a letter that comes back for another query begins with nothing', async () => {
@@ -137,7 +137,7 @@ describe('unit:prom-several an answer is of its letter', () => {
       expect(p.all()[0]).toBe('zz');
     });
     await later(30);
-    expect(names()).not.toContain('A · of-aa');
+    expect(names().filter((n) => n?.startsWith('A'))).toEqual([]);
     expect(bodyRows()).toHaveLength(5);
   });
 

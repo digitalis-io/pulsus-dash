@@ -74,8 +74,10 @@ export interface PromListsProps {
   /** What the server made of the query that is drawn; null before its answer. */
   readonly drawn: { readonly text: string; readonly rateApplied: boolean } | null;
   readonly onServerRate: () => void;
-  /** The last value on the chart, for a limit. */
+  /** The highest last value of the query in hand, to compare it with. */
   readonly last: number | null;
+  /** The same of all that stands on the axis on the left, for a line at a limit. */
+  readonly highest: number | null;
   readonly onEdit: () => void;
   readonly control: (c: TraysControl) => void;
   /** The metrics that fit, for the tiles; whenever they change. */
@@ -163,9 +165,10 @@ export function PromLists(p: PromListsProps): JSX.Element {
   // The label in hand: the one pressed, else the first that is asked about.
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   // Another query has a label of its own in hand, and sides of its own.
-  const [seenQuery, setSeenQuery] = useState(inQuery);
-  if (seenQuery !== inQuery) {
-    setSeenQuery(inQuery);
+  const letter = queries[inQuery]?.letter;
+  const [seenQuery, setSeenQuery] = useState(letter);
+  if (seenQuery !== letter) {
+    setSeenQuery(letter);
     setPicked(undefined);
     setSide(null);
   }
@@ -651,7 +654,8 @@ export function PromLists(p: PromListsProps): JSX.Element {
                 ]),
                 toggle: (id) => {
                   if (id === 'earlier') beside.set({ cmp: beside.cmp === null ? '1d' : null });
-                  else beside.set({ line: beside.line === null ? Number(limitOf(p.last)) : null });
+                  else
+                    beside.set({ line: beside.line === null ? Number(limitOf(p.highest)) : null });
                 },
               }}
               steps={

@@ -19,7 +19,7 @@ import {
   useLocation,
 } from 'react-router';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
-import type { TextChange } from '../../editor/view';
+import type { FieldTurn, TextChange } from '../../editor/view';
 import { Draft } from './draft';
 import { Steps } from './steps';
 
@@ -27,6 +27,11 @@ export interface TextQuery {
   readonly draft: Draft;
   /** The query that runs, or is about to. */
   readonly now: () => string;
+  /**
+   * The same, for the field to follow. The address comes a moment later, and while another press is on its way it still has
+   * the text before: a field that followed that would have another query's text for a moment, and a step to it for Ctrl+Z.
+   */
+  readonly value: string;
   /** Runs `text`, which came of this change of the draft, made by a press; false when that runs already: no new step. */
   readonly change: (text: string, c: TextChange) => boolean;
   /** Runs a whole text. */
@@ -59,11 +64,18 @@ export interface Whole {
   readonly withText: (whole: string, text: string) => string;
   /** One is about to take the place of another, before `textOf` is asked about it. */
   readonly moved: (was: string, to: string) => void;
+  /** Which text that is, by a name that it keeps, and which there are: each has its own history in the field. */
+  readonly fieldOf: (whole: string) => Omit<FieldTurn, 'was'>;
+  /** Calls when another one is chosen. */
+  readonly subscribe: (l: () => void) => () => void;
 }
+const ONE_FIELD = { is: '', all: [''] } as const;
 const TEXT_ALONE: Whole = {
   textOf: (whole) => whole,
   withText: (_, text) => text,
   moved: () => undefined,
+  fieldOf: () => ONE_FIELD,
+  subscribe: () => () => undefined,
 };
 const readQ = (search: URLSearchParams): string => search.get('q') ?? '';
 
@@ -85,6 +97,20 @@ export function useTextQuery(
   if (own.tenant !== tenant) setOwn({ tenant, steps: new Steps(q) });
   const { steps } = own;
   const canUndo = useSyncExternalStore(steps.subscribe, () => steps.canUndo);
+  /** Which text the field has. */
+  const field = useRef(whole.fieldOf(q).is);
+  /** Puts the text of `to` in the field; `isThere`: it has that one already, unless it is of another query. */
+  const put = useCallback(
+    (to: string, isThere = false) => {
+      const text = whole.textOf(to);
+      const next = whole.fieldOf(to);
+      if (next.is !== field.current) editor.current?.reset(text, { ...next, was: field.current });
+      else if (!isThere) editor.current?.reset(text);
+      field.current = next.is;
+      draft.set(text);
+    },
+    [draft, editor, whole],
+  );
   // In the commit of an entry of the history. The text of a run of this page changes nothing here: the draft had it already,
   // and may have gone on since.
   const seen = useRef({ steps, q });
@@ -94,9 +120,9 @@ export function useTextQuery(
     const was = steps.now;
     if (steps.arrived(q) || (before.steps !== steps && before.q !== q)) {
       whole.moved(was, q);
-      draft.set(whole.textOf(q));
+      put(q, true);
     }
-  }, [draft, steps, q, key, whole]);
+  }, [steps, q, key, whole, put]);
 
   // Back and Forward, as the router says it: the page may draw the entry later, or never when it is the one drawn already, and
   // the text and Undo must be where the address is by the next press.
@@ -123,24 +149,20 @@ export function useTextQuery(
       const was = mine.now;
       if (!mine.went(to)) return;
       whole.moved(was, to);
-      const text = whole.textOf(to);
-      editor.current?.reset(text);
-      draft.set(text);
+      put(to);
     });
-  }, [router, editor, draft, whole, read]);
+  }, [router, whole, read, put]);
 
   /** Asks for `to` when the field has `text`; false when that is so already. */
   const send = useCallback(
-    (to: string, text: string, from = steps.now): boolean => {
-      whole.moved(from, to);
-      const next = whole.textOf(to);
-      if (next !== text) editor.current?.reset(next);
-      draft.set(next);
+    (to: string, text: string): boolean => {
+      whole.moved(steps.now, to);
+      put(to, whole.textOf(to) === text);
       if (!steps.run(to)) return false;
       set({ q: to }, { replace: false });
       return true;
     },
-    [draft, steps, set, editor, whole],
+    [steps, set, whole, put],
   );
   const run = useCallback(
     (text: string) => {
@@ -158,26 +180,25 @@ export function useTextQuery(
     [editor, send, steps, whole],
   );
 
+  /** What was typed and not run becomes a step of its own, so that Undo brings it back whatever comes next. */
+  const settle = useCallback(() => {
+    const typed = draft.get();
+    if (typed !== whole.textOf(steps.now)) send(whole.withText(steps.now, typed), typed);
+  }, [draft, send, steps, whole]);
   const act = useCallback(
     (make: (whole: string) => string) => {
-      const text = draft.get();
-      // Two changes: which text the field has goes by the second one.
-      const typed = whole.withText(steps.now, text);
-      whole.moved(steps.now, typed);
-      return send(make(typed), text, typed);
+      settle();
+      return send(make(steps.now), draft.get());
     },
-    [draft, send, steps, whole],
+    [draft, send, steps, settle],
   );
   const turn = useCallback(
     (to: (whole: string) => void) => {
-      const typed = draft.get();
-      if (typed !== whole.textOf(steps.now)) send(whole.withText(steps.now, typed), typed);
+      settle();
       to(steps.now);
-      const text = whole.textOf(steps.now);
-      editor.current?.reset(text);
-      draft.set(text);
+      put(steps.now);
     },
-    [draft, send, steps, editor, whole],
+    [settle, steps, put],
   );
   const amend = useCallback(
     (make: (whole: string) => string) => {
@@ -192,13 +213,11 @@ export function useTextQuery(
     (was: string, to: string | null): boolean => {
       if (to === null) return false;
       whole.moved(was, to);
-      const text = whole.textOf(to);
-      editor.current?.reset(text);
-      draft.set(text);
+      put(to);
       set({ q: to }, { replace: false });
       return true;
     },
-    [draft, set, editor, whole],
+    [set, whole, put],
   );
   const undo = useCallback(
     (by = 1) => {
@@ -219,9 +238,19 @@ export function useTextQuery(
     return go(was, steps.redo());
   }, [steps, go]);
   const now = useCallback(() => whole.textOf(steps.now), [steps, whole]);
+  const subscribe = useCallback(
+    (l: () => void) => {
+      const ends = [steps.subscribe(l), whole.subscribe(l)];
+      return () => {
+        for (const end of ends) end();
+      };
+    },
+    [steps, whole],
+  );
+  const value = useSyncExternalStore(subscribe, now);
 
   return useMemo(
-    () => ({ draft, now, change, run, undo, redo, canUndo, act, turn, amend }),
-    [draft, now, change, run, undo, redo, canUndo, act, turn, amend],
+    () => ({ draft, now, value, change, run, undo, redo, canUndo, act, turn, amend }),
+    [draft, now, value, change, run, undo, redo, canUndo, act, turn, amend],
   );
 }

@@ -77,7 +77,7 @@ export function nameOf(text: string): string {
   return all.length === 0 ? text.trim() : [...new Set(all)].join(' / ');
 }
 
-const seriesOf = (r: ExploreResult): readonly SeriesFrame[] =>
+export const seriesOf = (r: ExploreResult): readonly SeriesFrame[] =>
   r.kind === 'series' ? r.series : r.kind === 'scalar' ? [scalarSeries(r.scalar)] : [];
 
 /** The colours of all, those of each query before the next one's, also of those that aren't drawn just now. */
@@ -197,6 +197,16 @@ export function scalesOf(all: readonly Measure[]): Scales {
   };
 }
 
+/** The highest of the last values of these lines; null: they have none. */
+export function highestLast(series: readonly SeriesFrame[]): number | null {
+  let out: number | null = null;
+  for (const s of series) {
+    const last = s.values.findLast((v) => !Number.isNaN(v));
+    if (last !== undefined && Number.isFinite(last) && (out === null || last > out)) out = last;
+  }
+  return out;
+}
+
 const formatsOf = (m: Merged): FieldFormats =>
   Object.fromEntries(
     m.result.series.map((s) => [s.key, { unit: m.unitOf(s.key), decimals: null, noValue: null }]),
@@ -271,12 +281,13 @@ export interface Earlier {
 function movedOn(s: SeriesFrame, ms: number, grid: Float64Array | undefined): SeriesFrame {
   const [t0, t1] = [grid?.[0], grid?.[1]];
   const step = t0 === undefined || t1 === undefined ? 0 : t1 - t0;
-  return {
-    ...s,
-    timestamps: s.timestamps.map((t) =>
-      t0 === undefined || step <= 0 ? t + ms : t0 + Math.round((t + ms - t0) / step) * step,
-    ),
-  };
+  const timestamps = s.timestamps.map((t) =>
+    t0 === undefined || step <= 0 ? t + ms : t0 + Math.round((t + ms - t0) / step) * step,
+  );
+  // The last lines of a finer step, while the next are read: several of them come onto one time, which has the last.
+  const isOwn = (_: number, i: number): boolean => timestamps[i] !== timestamps[i + 1];
+  if (timestamps.every(isOwn)) return { ...s, timestamps };
+  return { ...s, timestamps: timestamps.filter(isOwn), values: s.values.filter(isOwn) };
 }
 
 const hasValue = (s: SeriesFrame): boolean => s.values.some((v) => !Number.isNaN(v));

@@ -92,12 +92,12 @@ The values stay as they are: only the label comes over, whatever the other metri
 
 ### Several queries in one chart
 
-Press **+** (*Add query*) at the end of the query. Under the first query, **A**, comes an empty one, **B**: choose a metric for it, or type. Any query may be about anything.
+Press **+ Add query** at the end of the query. Under the first query, **A**, comes an empty one, **B**: choose a metric for it, or type. Any query may be about anything.
 
 - **You work on one query at a time**, the one whose letter is filled. The lists, the functions and the text field are about that one, and its letter stands beside its metric. **Click another query** to work on that; what you typed in the one before runs.
 - **The copy sign** makes the same query once more, to change one thing in it.
 - **The eye** hides a query and shows it again. A hidden one isn't read, and the others keep their colours.
-- **×** takes a query out. The others keep their letters. **Undo** brings it back; *Clear* takes out all of them.
+- **×** takes a query out. The others keep their letters. **Undo** brings it back; *Clear* takes out all of them. Undo beside the search goes through what was done to all queries; `Ctrl+Z` in the text field only through the changes of the query in it.
 - **The box beside a metric** is the short way: tick it, and the query you work on is there once more with that metric in place of its own, with the filters, groups and functions that it can have. Untick it to take that query out. On a computer the box shows when you point at the row.
 - A query that can't be drawn says why beside its text. The others stay.
 - The lines are named by their letter: `A · checkout`. **All labels** has the letter in a column of its own.
@@ -110,7 +110,7 @@ Up to six queries fit. A heatmap shows one query only, so it isn't offered here.
 Both are in **Functions**, and change nothing in the text of the query.
 
 - **earlier** (under *Time*) draws the same lines of a day ago, dashed and in the same colours. Click `1d` for another time, such as `7d`. The tooltip shows both values. Under the query it says when some lines had no data then, or are gone now; those aren't drawn. It works on a line chart, and with every query. For the change in % choose `/ offset`.
-- **limit** (under *With a number*) draws a line at a number. It begins at the highest last value; type over it. The number is as the source has it, so 130000000 for 124 MiB; the line says it in the unit of the axis on the left. It works on lines and bars.
+- **limit** (under *With a number*) draws a line at a number. It begins at the highest last value on the axis on the left; type over it. The number is as the source has it, so 130000000 for 124 MiB; the line says it in the unit of the axis on the left. It works on lines and bars.
 
 ### Sizes, and on a phone
 
@@ -130,7 +130,7 @@ tabs.
 | `G`, `X`, `P`, `Delete` | Group by; Not; a pattern; take it out |
 | `Alt+↑`, `Alt+↓` on a function of the query | Earlier, later |
 | `Alt+Shift+↑`, `Alt+Shift+↓` | To the query before or after, from anywhere on the page |
-| `Alt+Shift+N`, `Alt+Shift+D` | Add a query; the same query once more |
+| `Alt+Shift+N`, `Alt+Shift+D` | Add a query; the same query once more. In a text field they do nothing where your keyboard writes a sign with them, as on macOS |
 | `Tab` in a row | To its buttons, then to the next list |
 | `Ctrl+Z`, `Ctrl+Shift+Z` (`⌘` on macOS) | Undo, redo |
 
@@ -260,7 +260,7 @@ query's run is pending or after it failed. See [alerts in Query](alerting.md#ale
 2. Change the **Panel title** if you like.
 3. Press **Enter**, or **Add**.
 
-A panel holds up to four queries. The dashed lines of an earlier time stay on the page; a limit becomes a threshold of the panel. Hidden queries aren't taken along. The panel's queries keep their letters; E and F become free ones, since a panel has A to D. **Alert me** is about the query you work on, and begins with the limit as its threshold.
+A panel holds up to four queries. The dashed lines of an earlier time stay on the page; a limit becomes a threshold of the panel. Hidden queries aren't taken along. The panel's queries keep their letters; E and F become free ones, since a panel has A to D. In several units each query has its own on lines and numbers; bars show plain numbers then. While a query is still being read, *Add to a board* waits. **Alert me** is about the query you work on, and begins with the limit as its threshold. The limit is a number of the axis on the left: a query on the other axis doesn't get it, and *Save* says so.
 
 The page then says where the panel went. **Open** and the board's name takes you there, with the time range you had.
 

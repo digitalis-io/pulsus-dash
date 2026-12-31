@@ -123,6 +123,11 @@ export class Hand implements Whole {
     return queries[Math.min(this.#at, queries.length - 1)]?.text ?? '';
   };
 
+  fieldOf = (whole: string): { readonly is: string; readonly all: readonly string[] } => {
+    const all = asksOf(whole).queries.map((x) => x.letter);
+    return { is: all[Math.min(this.#at, all.length - 1)] ?? '', all };
+  };
+
   withText = (whole: string, text: string): string =>
     wholeOf(withText(asksOf(whole), this.#at, text));
 

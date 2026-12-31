@@ -6,6 +6,7 @@
 import type { LabelFilter } from '../../api/types';
 import type { NewPanel } from '../../boards/addPanel';
 import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../../boards/panelQueries';
+import { FIELD_KIND_PROPS } from '../../boards/fields';
 import { mayRank, rankedKind, type RankBy } from '../../boards/rank';
 import { canonicalJson, MAX_TITLE } from '../../boards/spec';
 import type { PlannedQuery } from '../../data/decode';
@@ -162,39 +163,60 @@ function queryOn(s: Seen, q: SeenQuery, kind: VisParam) {
   };
 }
 
+const isSame = (a: PanelUnit | undefined, b: PanelUnit | undefined): boolean =>
+  canonicalJson(a ?? null) === canonicalJson(b ?? null);
+
+/**
+ * The unit of the panel, and what single queries have of their own. A query without an answer gets neither a unit nor an
+ * axis: nobody knows them, and the panel would keep a guess.
+ */
+function unitsOf(
+  all: readonly SeenQuery[],
+  queries: readonly { readonly unit: PanelUnit | undefined }[],
+  refs: readonly QueryRef[],
+  kind: VisParam,
+) {
+  const known = all.flatMap((q, i) => {
+    const [ref, unit] = [refs[i], queries[i]?.unit];
+    return q.drawn === null || ref === undefined ? [] : [{ ref, text: q.text, unit, ...q.drawn }];
+  });
+  const [first] = known;
+  const isAll = known.length === all.length;
+  const hasOwn = kind !== 'auto' && FIELD_KIND_PROPS[kind]?.set.includes('unit') === true;
+  if (!hasOwn) {
+    // One unit for all of them: plain numbers when it isn't that of each.
+    if (isAll && known.every((q) => isSame(q.unit, first?.unit)))
+      return { unit: first?.unit, overrides: [] };
+    const isRated = known.some((q) => q.planned.rateApplied);
+    return { unit: isRated ? ({ id: 'none' } as const) : undefined, overrides: [] };
+  }
+  const unit = isAll ? first?.unit : undefined;
+  // Numbers in another unit than the first query's stand on the right, as on the page.
+  const { onRight } = scalesOf(known.map((q) => ({ unit: q.units.value, metric: nameOf(q.text) })));
+  const overrides = known.flatMap((q, i) => {
+    const set = {
+      ...(isSame(q.unit, unit) ? {} : { unit: q.unit ?? { id: 'none' as const } }),
+      ...(kind === 'line' && onRight[i] === true ? { axisPlacement: 'right' as const } : {}),
+    };
+    return Object.keys(set).length === 0
+      ? []
+      : [{ match: { by: 'query' as const, ref: q.ref }, set }];
+  });
+  return { unit, overrides };
+}
+
 /** The panel; null when a text doesn't parse, or its filters can't be written into it. */
 export function panelOf(s: Seen): NewPanel | null {
   const all = [s, ...(s.others ?? [])];
-  // What Auto chose: a board's Auto may choose otherwise.
-  const kind = s.drawn?.vis ?? s.vis;
+  // What Auto chose, whichever has an answer: a board's Auto may choose otherwise.
+  const kind = all.find((q) => q.drawn !== null)?.drawn?.vis ?? s.vis;
   const queries = all.flatMap((q) => queryOn(s, q, kind) ?? []);
   const [first] = queries;
   if (first === undefined || queries.length < all.length || queries.length > MOST_ON_PANEL)
     return null;
   const isOne = queries.length === 1;
   const refs = refsOf(all.map((q) => q.letter));
-  // Numbers in another unit than the first query's stand on the right, as on the page.
-  const { onRight } = scalesOf(
-    all.map((q) => ({ unit: q.drawn?.units.value ?? { kind: 'none' }, metric: nameOf(q.text) })),
-  );
-  const overrides = queries.flatMap((q, i) => {
-    const ref = refs[i];
-    if (
-      ref === undefined ||
-      kind !== 'line' ||
-      canonicalJson(q.unit ?? null) === canonicalJson(first.unit ?? null)
-    )
-      return [];
-    return [
-      {
-        match: { by: 'query' as const, ref },
-        set: {
-          unit: q.unit ?? { id: 'none' as const },
-          ...(onRight[i] === true ? { axisPlacement: 'right' as const } : {}),
-        },
-      },
-    ];
-  });
+  const { unit, overrides } = unitsOf(all, queries, refs, kind);
   const hasLimit = s.line != null && (kind === 'line' || kind === 'bars');
   return {
     title: titleOf(all.map((q) => reading(q.text))),
@@ -209,7 +231,7 @@ export function panelOf(s: Seen): NewPanel | null {
         }),
     vis: {
       kind,
-      ...(first.unit === undefined ? {} : { unit: first.unit }),
+      ...(unit === undefined ? {} : { unit }),
       ...(overrides.length === 0 ? {} : { fields: { overrides } }),
       ...(hasLimit
         ? {

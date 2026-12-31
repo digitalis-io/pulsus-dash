@@ -13,6 +13,7 @@ const types: Readonly<Record<MetricKind, readonly [name: string, about: string]>
 export const typeWords = (t: MetricKind) => ({ name: types[t][0], about: types[t][1] });
 
 const no: Readonly<Record<PressRefusal, string>> = {
+  full: 'Six queries are the most.',
   gone: 'What you pressed is no longer in the query.',
   broken: 'This didn’t work. The query is as it was.',
   error: 'The query isn’t finished. Complete its text first.',
@@ -270,6 +271,10 @@ export const promPageMessages = {
   // What Save says before.
   'save.of': 'An alert is about one query: {letter}, the one you work on.',
   'save.blank': 'Query {letter} has nothing chosen yet.',
+  'save.limit':
+    'The limit isn’t taken along to an alert: it is a number of the axis on the left, and query {letter} isn’t known to stand there.',
+  'save.reading': 'Query {letter} is still being read.',
+  'save.reading.one': 'The query is still being read.',
   'save.hidden': 'A panel gets the queries that are shown.',
   'save.letters': 'A panel has the letters A to D: its queries get those, in this order.',
   'save.earlier':

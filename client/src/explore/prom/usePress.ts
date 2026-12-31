@@ -26,8 +26,8 @@ import { factsFor, type FactNeed } from './facts';
 import { metricsOf, NO_METRICS, UNREAD_METRICS, type Metrics } from './metrics';
 import { readNeeds, startMetrics, type PromScope } from './reads';
 
-/** `gone`: what was pressed isn't in the query any more. `broken`: an error that nobody expected. */
-export type PressRefusal = Refusal | 'gone' | 'broken';
+/** `full`: there is no room for another query. `gone`: what was pressed isn't in the query any more. `broken`: an error that nobody expected. */
+export type PressRefusal = Refusal | 'gone' | 'full' | 'broken';
 
 export interface PressNotice {
   readonly no: PressRefusal | null;
@@ -211,17 +211,25 @@ export function usePress(scope: PromScope, query: PressedQuery, rate: boolean): 
     [scope, stop],
   );
 
-  /** Puts `text` beside the queries, in hand; `changes`: how it came of the one before, or null when it didn't. */
+  /**
+   * Puts `text` beside the queries, in hand; `changes`: how it came of the one before, or null when it didn't. False without
+   * room for it: the one in hand stays what the next press is about.
+   */
   const putBeside = useCallback(
-    (mine: Line, q: PressedQuery, text: string, changes: readonly Change[] | null) => {
-      mine.on = text;
-      trail.current = changes === null ? [] : [...trail.current, ...changes];
+    (mine: Line, q: PressedQuery, text: string, changes: readonly Change[] | null): boolean => {
       isWriting.current = true;
       try {
-        if (q.add(text)) mine.steps++;
+        if (!q.add(text)) {
+          mine.no = 'full';
+          return false;
+        }
       } finally {
         isWriting.current = false;
       }
+      mine.steps++;
+      mine.on = text;
+      trail.current = changes === null ? [] : [...trail.current, ...changes];
+      return true;
     },
     [],
   );
@@ -278,8 +286,8 @@ export function usePress(scope: PromScope, query: PressedQuery, rate: boolean): 
       remember(autos, text, done.auto);
       if (isBeside) {
         const isFrom = on === before;
-        putBeside(mine, q, text, isFrom ? [{ before, after: text, splices }] : null);
-        mine.said = [...mine.said, ...done.said];
+        const changes = isFrom ? [{ before, after: text, splices }] : null;
+        if (putBeside(mine, q, text, changes)) mine.said = [...mine.said, ...done.said];
         return null;
       }
       mine.on = text;

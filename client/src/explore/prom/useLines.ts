@@ -2,9 +2,10 @@
  * What can be done with the queries of the page (SRF-030): work on another one, add one, make one once more, hide it and take
  * it out, by the buttons beside them and by keys that work from anywhere on the page.
  */
-import { useCallback, useEffect, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
 import { tq } from '../../i18n/messages.promPage';
+import { inTextField } from '../../kit/inTextField';
 import { MOST_QUERIES, type PromQuery } from '../../state/promParams';
 import type { TextQuery } from '../query/useTextQuery';
 import { asksOf, wholeOf, withHidden, without, withQuery, type Hand } from './asks';
@@ -20,6 +21,10 @@ export interface LinesInput {
   readonly onStart: () => void;
   readonly announce: (words: string) => void;
 }
+
+/** The key writes a sign that isn't its letter, or begins one: on some keyboards Alt+Shift+N is a letter of the language. */
+const writes = (e: KeyboardEvent): boolean =>
+  !e.code.startsWith('Arrow') && `Key${e.key.toUpperCase()}` !== e.code;
 
 export function useLines(p: LinesInput) {
   const { queries, hand, inHand, editor, onStart, announce } = p;
@@ -86,12 +91,23 @@ export function useLines(p: LinesInput) {
     [onStart, act, said, toEditor],
   );
   const isFull = queries.length >= MOST_QUERIES;
+  /** The key that did something last, while it is held. */
+  const held = useRef('');
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.repeat && e.code === held.current) {
+        // Once for a press; nor may the field that has the focus now write it.
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (!e.repeat) held.current = '';
+      if (e.repeat || e.isComposing) return;
       if (!e.altKey || !e.shiftKey || e.metaKey || e.ctrlKey) return;
       const target = e.composedPath()[0];
       const at = target instanceof Element ? target : null;
       if (at?.closest('[role="dialog"], [role="menu"]') != null) return;
+      if (writes(e) && inTextField(target ?? null)) return;
       const by = { ArrowUp: -1, ArrowDown: 1 }[e.code];
       const canAdd = !isFull && draft.get().trim() !== '';
       if (by !== undefined && queries.length > 1)
@@ -103,6 +119,7 @@ export function useLines(p: LinesInput) {
       else if (e.code === 'KeyN' && canAdd) onMore(null, true);
       else if (e.code === 'KeyD' && canAdd) onMore(hand, true);
       else return;
+      held.current = e.code;
       e.preventDefault();
       e.stopPropagation();
     };

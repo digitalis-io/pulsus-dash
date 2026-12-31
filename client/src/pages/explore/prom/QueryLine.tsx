@@ -21,7 +21,7 @@ import styles from './PromPage.module.css';
 
 export interface QueryLineProps {
   readonly modules: EditorModules;
-  /** The query of the address: the editor follows it. */
+  /** The query that runs, or is about to: the editor follows it. */
   readonly q: string;
   /** Null until the editor chunk has loaded. */
   readonly source: PromSource | null;
@@ -59,12 +59,27 @@ export interface Lines {
 /** A key's click has no place. */
 const isKey = (e: { readonly detail: number }): boolean => e.detail === 0;
 
+/** One more query: at the end of the line of the only one, else under all of them. */
+const AddQuery = ({ l }: { readonly l: Lines }): JSX.Element => (
+  <button
+    type="button"
+    className={cx(styles['addQuery'])}
+    data-tip={tq('query.new.tip')}
+    onClick={(e) => {
+      l.onAdd?.(isKey(e));
+    }}
+  >
+    <Icon name="plus" />
+    {tq('query.new')}
+  </button>
+);
+
 /** Hides a query, makes it once more, takes it out. */
 function LineTools({ l, at }: { readonly l: Lines; readonly at: number }): JSX.Element | null {
   const q = l.queries[at];
   if (q === undefined) return null;
   const { letter } = q;
-  const { onCopy, onAdd } = l;
+  const { onCopy } = l;
   const eye = tq(q.hidden ? 'query.show' : 'query.hide', { letter });
   return (
     <span className={cx(styles['lineTools'])}>
@@ -89,16 +104,7 @@ function LineTools({ l, at }: { readonly l: Lines; readonly at: number }): JSX.E
           }}
         />
       )}
-      {l.isAlone && q.text.trim() !== '' && (
-        <SmallButton
-          icon="plus"
-          aria-label={tq('query.new')}
-          data-tip={tq('query.new.tip')}
-          onClick={(e) => {
-            onAdd?.(isKey(e));
-          }}
-        />
-      )}
+      {l.isAlone && q.text.trim() !== '' && <AddQuery l={l} />}
       {!l.isAlone && (
         <SmallButton
           icon="x"
@@ -244,19 +250,7 @@ export function QueryLine({ editorRef, runButtonRef, ...p }: QueryLineProps): JS
         {p.status}
       </div>
       {others(l.hand + 1, l.queries.length)}
-      {!l.isAlone && l.onAdd !== null && (
-        <button
-          type="button"
-          className={cx(styles['addQuery'])}
-          data-tip={tq('query.new.tip')}
-          onClick={(e) => {
-            l.onAdd?.(isKey(e));
-          }}
-        >
-          <Icon name="plus" />
-          {tq('query.new')}
-        </button>
-      )}
+      {!l.isAlone && l.onAdd !== null && <AddQuery l={l} />}
     </section>
   );
 }
