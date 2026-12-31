@@ -7,7 +7,7 @@
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useSessionTenant } from '../../../alerts/boardAlerts';
 import type { ExplorePrefill } from '../../../alerts/draft';
 import { useExploreAlerts } from '../../../alerts/exploreAlerts';
@@ -19,6 +19,7 @@ import {
 } from '../../../alerts/seed';
 import { useCan } from '../../../app/can';
 import { ApiContext, useApi } from '../../../app/providers';
+import type { NewPanel } from '../../../boards/addPanel';
 import type { RankBy } from '../../../boards/rank';
 import { perStep } from '../../../data/perStep';
 import { chartGrid } from '../../../data/step';
@@ -30,6 +31,7 @@ import { FactStore } from '../../../explore/prom/facts';
 import { gatedPromApi, type PromScope } from '../../../explore/prom/reads';
 import { Previews } from '../../../explore/prom/usePreviews';
 import { useMetricsNow, usePress } from '../../../explore/prom/usePress';
+import { panelOf } from '../../../explore/prom/toPanel';
 import { drawnUnits } from '../../../explore/prom/valueUnit';
 import { useDraft } from '../../../explore/query/draft';
 import { PAGE_READS, ReadGate } from '../../../explore/query/readGate';
@@ -53,6 +55,7 @@ import {
   type Refusal,
   type RunInputs,
 } from '../../../explore/useExploreRun';
+import { tb } from '../../../i18n/messages.addToBoard';
 import { count, saidText, tq, whyNot } from '../../../i18n/messages.promPage';
 import { t } from '../../../i18n/t';
 import { InspectorHost } from '../../../inspector/host';
@@ -80,6 +83,8 @@ import { distinctPlan } from '../../../vis/distinctColours';
 import { canIsolate } from '../../../vis/framePlan';
 import { piePlan } from '../../../vis/pie';
 import { useExploreAlertModel } from '../../board/AlertLayer';
+import { dialogLoader, LazyDialog } from '../../board/lazyDialog';
+import type { AddedTo, AddToBoardDialogProps } from '../../boards/AddToBoardDialog';
 import type { TraysControl } from '../browse/traysContext';
 import { useFlat } from '../ExploreAlerts';
 import { ExploreFilters } from '../ExploreFilters';
@@ -91,6 +96,12 @@ import { fitWords, PromLists, type PromFit } from './PromLists';
 import styles from './PromPage.module.css';
 import { QueryLine } from './QueryLine';
 import { SaveMenu } from './SaveMenu';
+
+/** Adding to a board (SRF-082) is a chunk of its own, with the tree of the boards. */
+const addLoader = dialogLoader<AddToBoardDialogProps>(async () => {
+  const m = await import('../../boards/AddToBoardDialog');
+  return m.AddToBoardDialog;
+});
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 /** The series table begins with the highest now. */
@@ -493,6 +504,48 @@ function PromView(): JSX.Element {
     }),
     [pressNow, q],
   );
+
+  // Add to a board (SRF-082): what the page shows now, as a panel.
+  const mayBoard = useCan('board.write');
+  const [adding, setAdding] = useState<NewPanel | null>(null);
+  const [added, setAdded] = useState<(AddedTo & { readonly q: string }) | null>(null);
+  const addedLink = useRef<HTMLAnchorElement>(null);
+  /** For which query the filters don't fit in. */
+  const [cannotAdd, setCannotAdd] = useState<string | null>(null);
+  const onBoard = () => {
+    // Also while a refresh is out; not of the time before the rate was switched.
+    const isAnswer =
+      shown !== null &&
+      shown.text === q &&
+      !(shown.planned.rateCandidate && shown.planned.rateApplied !== rate);
+    const panel = panelOf({
+      text: q,
+      filters,
+      rate,
+      vis: params.vis,
+      rank: params.rank,
+      sort,
+      drawn: isAnswer ? { ...shown, vis, units } : null,
+    });
+    setAdding(panel);
+    setCannotAdd(panel === null ? q : null);
+  };
+  const saveRef = useRef<HTMLButtonElement>(null);
+  /** Out of the dialog: its menu is gone, so the focus goes to the link of the board, or back to Save. */
+  const leaveDialog = (to: AddedTo | null) => {
+    setAdding(null);
+    if (to !== null) {
+      setAdded({ ...to, q });
+      announce(tb('done', { board: to.path }));
+    }
+    // After the dialog's own try, which is in an animation frame.
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        (to === null ? saveRef : addedLink).current?.focus();
+      }, 0);
+    });
+  };
+
   const link = useCopyLink();
   const onLink = () => {
     const at = parseViewUrl(pathname, time.anchorMs, timeZone);
@@ -601,6 +654,23 @@ function PromView(): JSX.Element {
           {tq('waits')}
         </p>
       )}
+      {cannotAdd === q && filters.length > 0 && <p role="alert">{tb('no.filters')}</p>}
+      {added !== null && added.q === q && (
+        <p data-added="">
+          {tb('done', { board: added.path })}{' '}
+          <Link
+            ref={addedLink}
+            className={cx(styles['undoWord'])}
+            // The time of the page, not the board's own: the panel shows what the page did.
+            to={{
+              pathname: `/t/${tenant}/board/${added.uid}`,
+              search: contextSearchString(search),
+            }}
+          >
+            {tb('open', { board: added.title })}
+          </Link>
+        </p>
+      )}
       {link.status !== 'idle' && <CopyResult {...link} />}
     </>
   );
@@ -662,6 +732,7 @@ function PromView(): JSX.Element {
               {tq('clear')}
             </Button>
             <SaveMenu
+              buttonRef={saveRef}
               isEnabled={!empty}
               onAlert={
                 mayAlert
@@ -670,6 +741,8 @@ function PromView(): JSX.Element {
                     }
                   : null
               }
+              onBoard={mayBoard ? onBoard : null}
+              runs={runs && (reading(q).root !== null || (reading(q).deep && shown?.text === q))}
               onLink={onLink}
             />
           </div>
@@ -746,6 +819,24 @@ function PromView(): JSX.Element {
           <p aria-live="polite" className={cx(styles['srOnly'])}>
             {live}
           </p>
+          {adding !== null && (
+            <LazyDialog
+              loader={addLoader}
+              title={tb('title')}
+              failed={t('lazy.failed')}
+              onClose={() => {
+                leaveDialog(null);
+              }}
+              props={{
+                tenant,
+                panel: adding,
+                onClose: () => {
+                  leaveDialog(null);
+                },
+                onAdded: leaveDialog,
+              }}
+            />
+          )}
         </div>
       </InspectorHost>
     </LineActionsContext.Provider>

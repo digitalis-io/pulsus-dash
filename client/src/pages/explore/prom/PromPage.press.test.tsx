@@ -169,6 +169,126 @@ describe('unit:prom-page-press what ends a press that waits', () => {
   });
 });
 
+describe('unit:prom-page-press a row under the pointer', () => {
+  it.each([
+    ['the first metric', undefined, /^http_requests_in_flight, /],
+    ['another metric', 'http_requests_in_flight', /^http_requests_total, /],
+  ])('labels stay while those of %s are read, and a press on one counts', async (_, q, metric) => {
+    let answer = (): void => undefined;
+    const held = new Promise<void>((r) => {
+      answer = r;
+    });
+    let isHeld = false;
+    const { api } = listApi({
+      facets: async (...a) => {
+        if (isHeld) await held;
+        return stubPromBrowse.facets(...a);
+      },
+    });
+    const p = await openProm(q, { api });
+    const label = await row('label', 'Group by namespace');
+    isHeld = true;
+    await press('metric', metric);
+    await waitFor(() => {
+      expect(p.text()).toContain(q === undefined ? 'in_flight' : 'total');
+    });
+    await later(50);
+    // The same element: between the button's down and its up nothing took it away.
+    expect(label.isConnected).toBe(true);
+    fireEvent.click(label);
+    answer();
+    if (q === undefined) await waitText(p, 'avg by (namespace) (http_requests_in_flight)');
+    else
+      await waitFor(() => {
+        expect(p.text().includes('namespace') || said() !== '').toBe(true);
+      });
+  });
+
+  it('values stay while those of another metric are read', async () => {
+    let isHeld = false;
+    const { api } = listApi({
+      facets: (...a) => (isHeld ? new Promise(() => undefined) : stubPromBrowse.facets(...a)),
+    });
+    await openProm('http_requests_in_flight', { api });
+    await press('label', /^service,/);
+    const value = await row('value', /^service cart/);
+    isHeld = true;
+    await press('metric', /^http_requests_total, /);
+    await later(50);
+    expect(value.isConnected).toBe(true);
+  });
+});
+
+describe('unit:prom-page-press a kept row whose labels can’t be read', () => {
+  const REFUSED = 'The labels couldn’t be read, so nothing was changed.';
+  /** The page at `http_requests_total` or `q`, with `route` in hand or not, whose next reads fail at `fail`. */
+  async function failing(hand: boolean, q = 'http_requests_total') {
+    let fail = (): void => undefined;
+    const failed = new Promise<void>((r) => {
+      fail = r;
+    });
+    let isHeld = false;
+    const { api } = listApi({
+      facets: async (...a) => {
+        if (!isHeld) return stubPromBrowse.facets(...a);
+        await failed;
+        throw new Error('no answer');
+      },
+    });
+    const p = await openProm(q, { api });
+    if (hand) await press('label', /^route,/);
+    return {
+      ...p,
+      hold: () => {
+        isHeld = true;
+      },
+      fail,
+    };
+  }
+
+  it.each([
+    ['label', false, 'Group by route'],
+    ['value', true, /^route \/pay/],
+    ['value', true, /^Not \/pay/],
+  ] as const)('a %s is refused in words', async (list, hand, name) => {
+    const p = await failing(hand);
+    await row(list, name);
+    p.hold();
+    await press('metric', /^http_requests_in_flight, /);
+    await waitFor(() => {
+      expect(p.text()).toContain('in_flight');
+    });
+    const before = p.text();
+    await press(list, name);
+    p.fail();
+    await waitFor(
+      () => {
+        expect(said()).toContain(REFUSED);
+      },
+      { timeout: 5000 },
+    );
+    expect(p.text()).toBe(before);
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  it('nor is a label written that was pressed while the metric still waited', async () => {
+    const p = await failing(false, 'http_requests_total{service="checkout"}');
+    await row('label', 'Group by code');
+    p.hold();
+    await press('metric', /^http_requests_in_flight, /);
+    await screen.findByText(WAITS);
+    await press('label', 'Group by code');
+    p.fail();
+    await waitFor(
+      () => {
+        expect(said()).toContain(REFUSED);
+      },
+      { timeout: 5000 },
+    );
+    expect(p.text()).not.toContain('code');
+  });
+});
+
 describe('unit:prom-page-press several presses', () => {
   it('wait for each other, and each is made in its turn', async () => {
     const p = await held();
@@ -386,6 +506,49 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     expect(document.querySelector('[data-step="max"], [data-step="min"]')).toBeNull();
     await press('function', /^avg, /);
     await waitText(p, 'avg(http_requests_in_flight)');
+  });
+
+  /** The router has the entry; what it draws waits for the end of `act`. */
+  const inHistory = () => new Promise((r) => setTimeout(r, 0));
+  it('Back by one of two presses, before the page has drawn either', async () => {
+    const p = await openProm('sum(http_requests_in_flight)');
+    const max = await row('function', /^max, /);
+    const min = await row('function', /^min, /);
+    await act(async () => {
+      fireEvent.click(max);
+      await inHistory();
+      fireEvent.click(min);
+      await inHistory();
+      await p.router.navigate(-1);
+    });
+    await waitText(p, 'max(http_requests_in_flight)');
+    await waitFor(() => {
+      expect(document.querySelector('[data-step="max"]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-step="min"]')).toBeNull();
+    // The next press edits what the address says, and Undo goes on from there.
+    await press('function', /^avg, /);
+    await waitText(p, 'avg(http_requests_in_flight)');
+    fireEvent.click(button('Undo'));
+    await waitText(p, 'max(http_requests_in_flight)');
+    fireEvent.click(button('Undo'));
+    await waitText(p, 'sum(http_requests_in_flight)');
+  });
+
+  it('a press, Undo and Back, before the page has drawn any of it', async () => {
+    const p = await openProm('sum(http_requests_in_flight)');
+    const max = await row('function', /^max, /);
+    await act(async () => {
+      fireEvent.click(max);
+      await inHistory();
+      fireEvent.click(button('Undo'));
+      await inHistory();
+      await p.router.navigate(-1);
+    });
+    await waitText(p, 'max(http_requests_in_flight)');
+    await waitFor(() => {
+      expect(document.querySelector('[data-step="max"]')).not.toBeNull();
+    });
   });
 
   it('Undo brings back a counter as it is', async () => {

@@ -1,5 +1,5 @@
 /** The filter's field (#877): over the Boards row in the menu, and in Move to…. Its count is announced. */
-import { useCallback, useEffect, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { usePoliteAnnouncer } from '../../kit/announce';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
@@ -11,6 +11,7 @@ export function FilterField({
   text,
   count,
   over = false,
+  takesFocus,
   onText,
   onClear,
   onDown,
@@ -23,6 +24,8 @@ export function FilterField({
   count: number | null;
   /** It lies over the Boards row, and takes the focus as it opens. */
   over?: boolean;
+  /** Asked as it opens: whether it takes the focus; absent: only `over`. */
+  takesFocus?: () => boolean;
   onText: (text: string) => void;
   /** By Escape or its button. */
   onClear: () => void;
@@ -37,12 +40,11 @@ export function FilterField({
   useEffect(() => {
     announce(now);
   }, [announce, now]);
-  const focus = useCallback(
-    (el: HTMLInputElement | null): void => {
-      if (over) el?.focus();
-    },
-    [over],
-  );
+  const input = useRef<HTMLInputElement>(null);
+  const isWanted = useRef(() => over || takesFocus?.() === true);
+  useLayoutEffect(() => {
+    if (isWanted.current()) input.current?.focus();
+  }, []);
   const onKeyDown = (e: KeyboardEvent): void => {
     // Keys that choose among an input method's words are not for the list.
     if (e.nativeEvent.isComposing) return;
@@ -64,7 +66,7 @@ export function FilterField({
     >
       <span className={cx(styles['glass'])} aria-hidden="true" />
       <input
-        ref={focus}
+        ref={input}
         type="text"
         role="searchbox"
         aria-label={label}

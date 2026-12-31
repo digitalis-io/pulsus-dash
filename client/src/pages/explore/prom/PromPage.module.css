@@ -332,6 +332,10 @@
   cursor: pointer;
 }
 
+.undoWord:focus-visible {
+  border-radius: var(--radius-xs);
+}
+
 .undoWord:hover {
   text-decoration: underline;
 }

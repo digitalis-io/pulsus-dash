@@ -146,6 +146,8 @@ export interface PromReading {
   /** The syntax tree of the text, for the check of edits; a node of it is asked for its real one with `resolve`. */
   readonly top: SyntaxNode | null;
   readonly resolve: (n: SyntaxNode) => SyntaxNode;
+  /** It parses, but has too many parts one in another to be taken apart: one piece, and its selectors aren't known. */
+  readonly deep: boolean;
 }
 
 /** The functions that take a window. */
@@ -754,7 +756,7 @@ function stepsOf(root: PromNode, variables: readonly Span[]): Step[] {
 export function readProm(text: string): PromReading {
   const parsed = parse(text);
   const { top, error, comments, variables, resolve } = parsed;
-  const base = { text, comments, variables, top, resolve };
+  const base = { text, comments, variables, top, resolve, deep: parsed.deep };
   if (error !== null || top === null) {
     let rest = '';
     let at = 0;
