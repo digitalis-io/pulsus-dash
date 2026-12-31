@@ -667,7 +667,7 @@ flickers.
 
 **Names** are DOM over the canvas (`aria-hidden`, as the table has them), placed from the points that the
 engine projects with each picture (`places`, sent only when one moved by a tenth of a pixel). `keep` ones
-are always shown, on a chip over their box; the others hide when they would touch one before them, or when
+are always shown, on a chip over their box, one above the other where two would cover each other; the others hide when they would touch one before them, or when
 another box is in front.
 
 **Picking** is a ray through all boxes on the CPU (`BoxCamera::hit`): what it finds is what is drawn at
