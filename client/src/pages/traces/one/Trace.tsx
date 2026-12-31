@@ -1,0 +1,269 @@
+/** The page of a trace that has been read: what is chosen, the moment one looks at, and all that shows them. */
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
+import type { TraceAttribute } from '../../../api/traces';
+import { attributeText } from '../../../api/traces';
+import { to } from '../../../i18n/messages.tracesOne';
+import { usePoliteAnnouncer } from '../../../kit/announce';
+import { cx } from '../../../kit/cx';
+import { inTextField } from '../../../kit/inTextField';
+import { useOneTraceParams } from '../../../state/useOneTraceParams';
+import { useResolvedTheme } from '../../../theme/useResolvedTheme';
+import { stretchAt } from '../../../traces/draw/find';
+import { sceneOf } from '../../../traces/draw/scene';
+import { took } from '../../../traces/draw/took';
+import { idOf, stepOf } from '../../../traces/read/columns';
+import { FAILED, type TraceColumns, type TraceFacts } from '../../../traces/read/protocol';
+import type { TraceRead, TraceStore } from '../../../traces/read/store';
+import { Head } from './Head';
+import { Lanes, type LanesHandle } from './Lanes';
+import type { Counts } from './lanesView';
+import { Moment } from './Moment';
+import { StepSheet } from './StepSheet';
+import { StepTable } from './StepTable';
+import { useBefore } from './useBefore';
+import { useLogs } from './useLogs';
+import { laneOfStep, laneWords, stepName } from './words';
+import styles from './OnePage.module.css';
+
+interface At {
+  /** The chosen step, -1: none. */
+  readonly selected: number;
+  /** The moment, ns; null: there is no path to look at. */
+  readonly cursor: number | null;
+  /** The moment stays while the pointer goes over the lanes. */
+  readonly pinned: boolean;
+}
+
+/** Where one looks at a step: in the middle of the longest time it held, else of itself. */
+function middleOf(cols: TraceColumns, facts: TraceFacts, i: number): number {
+  const { path } = facts;
+  let at = ((cols.start[i] ?? 0) + (cols.end[i] ?? 0)) / 2;
+  let most = 0;
+  path?.span.forEach((x, k) => {
+    const [from = 0, until = 0] = [path.from[k], path.to[k]];
+    if (x !== i || until - from <= most) return;
+    most = until - from;
+    at = (from + until) / 2;
+  });
+  return at;
+}
+
+function beginning(cols: TraceColumns, facts: TraceFacts, step: string | null): At {
+  const { sentence } = facts;
+  const asked = step === null ? -1 : stepOf(cols, step);
+  const top =
+    sentence.t === 'held'
+      ? sentence.by.i
+      : sentence.t === 'nobody'
+        ? (sentence.first[0]?.i ?? 0)
+        : -1;
+  const selected = asked >= 0 ? asked : top;
+  const cursor = selected < 0 ? cols.length / 2 : middleOf(cols, facts, selected);
+  return { selected, cursor, pinned: true };
+}
+
+const NOTHING_JOINED: Counts = { heaped: 0, joined: 0 };
+
+export function Trace(p: {
+  readonly tenant: string;
+  readonly read: TraceRead;
+  readonly cols: TraceColumns;
+  readonly facts: TraceFacts;
+  readonly store: TraceStore;
+  readonly liked: TraceAttribute | null;
+  readonly onSplit: (by: TraceAttribute) => void;
+  /** That not all of it could be read. */
+  readonly notice: ReactNode;
+}): JSX.Element {
+  const { tenant, read, cols, facts, store, liked } = p;
+  const theme = useResolvedTheme();
+  const scene = useMemo(() => sceneOf(cols, facts, theme), [cols, facts, theme]);
+  const { asks, set } = useOneTraceParams();
+  const [at, setAt] = useState(() => beginning(cols, facts, asks.step));
+  // Read again, its steps may have other places.
+  const [of, setOf] = useState(cols);
+  if (of !== cols) {
+    setOf(cols);
+    setAt(beginning(cols, facts, asks.step));
+  }
+  const [counts, setCounts] = useState(NOTHING_JOINED);
+  const [table, setTable] = useState(false);
+  const { text: said, announce } = usePoliteAnnouncer();
+  const lanes = useRef<LanesHandle>(null);
+
+  // What was chosen, or Back to it: the first facts came with it.
+  const asked = asks.split === null ? '' : attributeText(asks.split);
+  const splitBy = useRef(asked);
+  useEffect(() => {
+    if (splitBy.current === asked) return;
+    splitBy.current = asked;
+    store.split(asks.split, liked);
+  }, [asked, asks.split, liked, store]);
+
+  const whole = read.phase !== 'reading';
+  const before = useBefore(tenant, cols, facts, whole);
+  const words = useMemo(
+    () => laneWords({ cols, facts }, before.live === null ? '' : before.live.note),
+    [cols, facts, before.live],
+  );
+
+  const k = at.cursor === null ? -1 : stretchAt(facts, at.cursor);
+  const holder = k < 0 ? -1 : (facts.path?.span[k] ?? -1);
+  // What is shown of the moment may come after the pointer.
+  const moment = useDeferredValue(at.cursor);
+  const shown = at.selected >= 0 ? at.selected : holder;
+  useEffect(() => {
+    if (holder >= 0) store.detail(holder);
+    else if (at.selected >= 0) store.detail(at.selected);
+  }, [holder, at.selected, store]);
+
+  const open = asks.step === null ? -1 : stepOf(cols, asks.step);
+  useEffect(() => {
+    if (open >= 0) store.detail(open);
+  }, [open, store]);
+  const openStep = useCallback(
+    (i: number) => {
+      const step = i < 0 ? '' : idOf(cols, i);
+      if (step !== '') set({ step }, { replace: false });
+    },
+    [cols, set],
+  );
+  const closeStep = useCallback(() => {
+    set({ step: null }, { replace: false });
+  }, [set]);
+
+  const say = (i: number, ns: number): void => {
+    const held = facts.held[i] ?? 0;
+    const words = {
+      at: took(ns),
+      lane: laneOfStep(scene, i),
+      step: stepName(scene, i),
+      ns: took(held > 0 ? held : (cols.end[i] ?? 0) - (cols.start[i] ?? 0)),
+    };
+    const text = to(held > 0 ? 'say.held' : 'say.step', words);
+    announce(cols.status[i] === FAILED ? to('say.failed', { said: text }) : text);
+  };
+  /** Chooses a step and the moment it held longest; `show` brings it into sight. */
+  const go = (i: number): void => {
+    const ns = middleOf(cols, facts, i);
+    setAt({ selected: i, cursor: ns, pinned: true });
+    say(i, ns);
+    lanes.current?.show(i);
+  };
+
+  // Shift+T anywhere on the page but in a field (T22-013).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.toLowerCase() !== 't' || inTextField(e.target)) return;
+      e.preventDefault();
+      setTable((on) => !on);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  const at0 = holder >= 0 ? holder : shown;
+  const logs = useLogs(tenant, cols, at.cursor, read.details.get(at0), whole);
+
+  return (
+    <div className={cx(styles['page'])}>
+      <Head
+        read={read}
+        cols={cols}
+        facts={facts}
+        before={before}
+        counts={table ? NOTHING_JOINED : counts}
+        onSplit={p.onSplit}
+        onGo={go}
+      />
+      {p.notice}
+      {table ? (
+        <StepTable
+          scene={scene}
+          selected={at.selected}
+          onStep={(i) => {
+            setAt({ selected: i, cursor: middleOf(cols, facts, i), pinned: true });
+            openStep(i);
+          }}
+          onClose={() => {
+            setTable(false);
+          }}
+        />
+      ) : (
+        <Lanes
+          ref={lanes}
+          scene={scene}
+          words={words}
+          silhouettes={read.silhouettes}
+          usual={before.usual}
+          selected={at.selected}
+          cursor={at.cursor}
+          view={asks.view}
+          onView={(view) => {
+            set({ view }, { replace: true });
+          }}
+          onCounts={setCounts}
+          onCloser={(from, until) => {
+            store.closer(from, until);
+          }}
+          onPress={(i, ns) => {
+            setAt(({ pinned }) => ({ selected: i, cursor: ns, pinned: !pinned || i >= 0 }));
+          }}
+          onHover={(ns) => {
+            if (!at.pinned) setAt((a) => ({ ...a, cursor: ns }));
+          }}
+          onStep={(i, ns) => {
+            setAt({ selected: i, cursor: ns, pinned: true });
+            say(i, ns);
+          }}
+          onOpen={() => {
+            openStep(shown);
+          }}
+          onTable={() => {
+            setTable(true);
+          }}
+        />
+      )}
+      <Moment
+        scene={scene}
+        ns={moment}
+        selected={at.selected}
+        details={read.details}
+        logs={logs}
+        onSelect={(i) => {
+          setAt((a) => ({ ...a, selected: i }));
+        }}
+        onOpen={() => {
+          openStep(shown);
+        }}
+      />
+      {open >= 0 && (
+        <StepSheet
+          tenant={tenant}
+          scene={scene}
+          i={open}
+          detail={read.details.get(open) ?? 'loading'}
+          reading={read.phase === 'reading'}
+          usual={before.usual(open)}
+          logs={logs}
+          onClose={closeStep}
+        />
+      )}
+      <p aria-live="polite" className={cx(styles['srOnly'])}>
+        {said}
+      </p>
+    </div>
+  );
+}

@@ -65,7 +65,14 @@ export const LANES = 24;
 
 /** The first step's, where all it is about is told: `i` is a step to go to. */
 export type Finding =
-  | { readonly t: 'attempts'; readonly i: number; readonly n: number; readonly failed: number }
+  /** `alike`: all took about the same time. */
+  | {
+      readonly t: 'attempts';
+      readonly i: number;
+      readonly n: number;
+      readonly failed: number;
+      readonly alike: boolean;
+    }
   | { readonly t: 'row'; readonly i: number; readonly n: number }
   | { readonly t: 'together'; readonly i: number; readonly n: number }
   /** `stopped`: the first step above that didn't fail; -1: it reached the caller; null: nobody knows. */

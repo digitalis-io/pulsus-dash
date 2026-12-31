@@ -16,6 +16,8 @@ import { kidsOf, type Tree } from './tree';
 
 /** Two attempts or more failed, and at most one didn't. */
 const FAILURES = 2;
+/** The longest over the shortest of attempts that took about the same. */
+const ALIKE = 1.05;
 const ROW = 8;
 const ROW_SHARE = 0.05;
 /** More than so many waited together, each this long, and ended this near each other: shares of the request. */
@@ -103,9 +105,11 @@ export function findingsOf(
       if (steps.length < FAILURES || isLost(c, i)) continue;
       const bad = steps.reduce((n, k) => n + (failed(k) ? 1 : 0), 0);
       const all = sum(steps);
-      if (bad >= FAILURES && steps.length - bad <= 1)
-        offer({ t: 'attempts', i, n: steps.length, failed: bad }, steps, all);
-      else if (
+      if (bad >= FAILURES && steps.length - bad <= 1) {
+        const each = steps.map((k) => end(k) - start(k));
+        const alike = Math.max(...each) <= ALIKE * Math.min(...each);
+        offer({ t: 'attempts', i, n: steps.length, failed: bad, alike }, steps, all);
+      } else if (
         steps.length >= ROW &&
         all >= ROW_SHARE * whole &&
         steps.every((k, j) => j === 0 || start(k) >= end(steps[j - 1] ?? 0))

@@ -1,0 +1,682 @@
+/* One trace: the sentence, what stands out, the lanes and the moment fill the window; nothing scrolls but a long chain. */
+.page {
+  /* The names' column and the room at the right of the lanes, as `traces/draw/scene.ts` has them. */
+  --names: calc(var(--space-16) * 2 + var(--space-12) + var(--space-0-5));
+
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-2) + var(--space-0-5));
+  min-width: 0;
+  min-height: calc(
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) - var(--space-0-5)
+  );
+  margin: 0 calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.hue1 {
+  --hue: var(--series-1);
+}
+
+.hue2 {
+  --hue: var(--series-2);
+}
+
+.hue3 {
+  --hue: var(--series-3);
+}
+
+.hue4 {
+  --hue: var(--series-4);
+}
+
+.hue5 {
+  --hue: var(--series-5);
+}
+
+.hue6 {
+  --hue: var(--series-6);
+}
+
+.hue7 {
+  --hue: var(--series-7);
+}
+
+.hue8 {
+  --hue: var(--series-8);
+}
+
+.ofState {
+  --hue: var(--state-colour);
+}
+
+.bad {
+  color: var(--state-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.swatch {
+  display: inline-block;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-right: var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--hue);
+}
+
+.grow {
+  flex: 1;
+}
+
+/* A button of the lanes and of the row under them: smaller than those of a form. */
+.small {
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.smallIcon {
+  width: calc(var(--space-3) + var(--space-0-5));
+  height: calc(var(--space-3) + var(--space-0-5));
+}
+
+/* --- above the lanes --- */
+
+.head {
+  display: flex;
+  flex: none;
+  gap: calc(var(--space-4) + var(--space-0-5));
+  align-items: flex-start;
+}
+
+.said {
+  flex: 1;
+  min-width: 0;
+}
+
+.said h2 {
+  font-size: calc(var(--font-size-xl) - var(--border-hairline));
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-xl);
+  line-height: 1.35;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.said .swatch {
+  width: var(--space-3);
+  height: var(--space-3);
+  margin-right: calc(var(--space-1) + var(--space-0-5));
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--space-3) + var(--space-0-5));
+  align-items: center;
+  margin-top: calc(var(--space-0-5) + var(--border-hairline));
+  color: var(--text-muted);
+}
+
+.facts b {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.facts > span {
+  overflow-wrap: anywhere;
+}
+
+.steps {
+  display: inline-flex;
+  align-items: center;
+  white-space: pre;
+}
+
+.split {
+  gap: var(--space-1);
+  min-height: var(--size-target-min);
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  margin: 0 calc(-1 * var(--space-1) - var(--space-0-5));
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+}
+
+.choice {
+  display: flex;
+  gap: var(--space-6);
+  justify-content: space-between;
+}
+
+.choice small {
+  color: var(--text-muted);
+  font-size: inherit;
+}
+
+.hint {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.hint kbd {
+  padding: var(--border-hairline) calc(var(--space-1) + var(--border-hairline));
+  border-radius: var(--radius-tag);
+  background: var(--segment-track);
+  box-shadow: 0 0 0 var(--border-hairline) var(--hairline);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+@media (width < 1100px) {
+  .hint > span {
+    display: none;
+  }
+}
+
+.notice {
+  display: flex;
+  flex: none;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+}
+
+.notice > span {
+  flex: 1;
+}
+
+.trouble,
+.reading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.reading {
+  padding: var(--space-16) 0;
+  color: var(--text-muted);
+}
+
+/* --- what stands out --- */
+
+.finds {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: calc(var(--space-1) + var(--space-0-5));
+}
+
+.find {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--size-control);
+  padding: 0 calc(var(--space-2) + var(--space-0-5));
+  border: none;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 var(--border-hairline) var(--hairline);
+  color: var(--text-muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--motion-hover) var(--motion-easing-out);
+}
+
+.find:hover {
+  background: var(--surface-hover);
+}
+
+.find i {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--space-0-5);
+  background: var(--hue);
+}
+
+.find b {
+  flex: none;
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.find span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- the lanes --- */
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  /* What the lanes need; the page is longer then, and scrolls. */
+  min-height: calc(max(var(--least, 0), 260) * var(--border-hairline));
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.lanes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  outline-offset: calc(var(--size-focus-ring) * -1);
+  cursor: grab;
+}
+
+.lanes[data-whole] {
+  cursor: default;
+}
+
+.lanes[data-dragging] {
+  cursor: grabbing;
+}
+
+.lanes:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.zoom {
+  position: absolute;
+  top: calc(var(--space-1) - var(--border-hairline));
+  left: var(--space-2);
+  display: flex;
+  gap: var(--space-1);
+}
+
+.zoom .small {
+  gap: 0;
+  min-width: var(--size-target-min);
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+}
+
+.zoom .small[data-disabled] {
+  opacity: 0.4;
+}
+
+.bar {
+  position: absolute;
+  right: calc(var(--space-3) + var(--space-0-5));
+  bottom: var(--border-hairline);
+  left: var(--names);
+  height: calc(var(--space-3) - var(--border-hairline));
+  cursor: grab;
+  touch-action: none;
+  transition: opacity var(--motion-fast) var(--motion-easing-out);
+}
+
+.bar[data-whole] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bar:active {
+  cursor: grabbing;
+}
+
+.bar::before,
+.bar > i {
+  position: absolute;
+  top: calc(var(--space-1) - var(--border-hairline));
+  height: calc(var(--space-1) + var(--border-hairline));
+  border-radius: var(--radius-tag);
+}
+
+.bar::before {
+  right: 0;
+  left: 0;
+  background: var(--segment-track);
+  content: '';
+}
+
+.bar > i {
+  left: min(calc(var(--from, 0) * 100%), calc(100% - var(--space-3) - var(--space-0-5)));
+  width: calc((var(--to, 1) - var(--from, 0)) * 100%);
+  min-width: calc(var(--space-3) + var(--space-0-5));
+  background: var(--accent);
+}
+
+.bar:hover > i {
+  top: var(--space-0-5);
+  height: calc(var(--space-2) - var(--border-hairline));
+}
+
+.table {
+  min-height: calc(var(--space-16) * 4);
+}
+
+/* The table fills what is round it. */
+.table > div {
+  position: absolute;
+  inset: var(--space-2);
+}
+
+.tip {
+  position: fixed;
+  top: calc(var(--tip-y, 0) * var(--border-hairline));
+  left: calc(var(--tip-x, 0) * var(--border-hairline));
+  z-index: 90;
+  display: grid;
+  max-width: calc(var(--space-16) * 5 + var(--space-5));
+  padding: var(--space-2) calc(var(--space-2) + var(--space-0-5));
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-2);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.tip b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.tipQuiet {
+  color: var(--text-muted);
+}
+
+.tipRow {
+  display: flex;
+  gap: calc(var(--space-4) + var(--space-0-5));
+  justify-content: space-between;
+}
+
+/* --- the moment --- */
+
+.moment {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: calc(var(--space-2) + var(--border-hairline));
+  padding: calc(var(--space-2) + var(--space-0-5)) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.chain {
+  display: flex;
+  gap: var(--space-0-5);
+  align-items: stretch;
+  /* Room for the ring of what has the focus. */
+  padding: var(--border-hairline);
+  overflow: auto hidden;
+}
+
+.arrow {
+  flex: none;
+  align-self: center;
+  width: calc(var(--space-3) + var(--space-0-5));
+  height: calc(var(--space-3) + var(--space-0-5));
+  color: var(--text-muted);
+}
+
+.link {
+  position: relative;
+  isolation: isolate;
+  flex: 1 1 0;
+  min-width: calc(var(--space-16) + var(--space-12));
+  max-width: calc(var(--space-16) * 4 + var(--space-1));
+  padding: calc(var(--space-1) + var(--space-0-5)) var(--space-1)
+    calc(var(--space-1) + var(--space-0-5)) calc(var(--space-2) + var(--space-0-5));
+  overflow: hidden;
+  border: none;
+  border-left: var(--space-1) solid var(--hue);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+}
+
+.link::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--hue);
+  content: '';
+  opacity: 0.09;
+  transition: opacity var(--motion-hover) var(--motion-easing-out);
+}
+
+.link:hover::before {
+  opacity: 0.16;
+}
+
+.link:focus-visible,
+.between:focus-visible,
+.find:focus-visible,
+.off:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--border-hairline) * -1);
+}
+
+.link b,
+.link span,
+.link em {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.link em {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-style: normal;
+}
+
+.link[aria-pressed='true']:not([data-holds]) {
+  box-shadow: inset 0 0 0 calc(var(--border-hairline) * 1.5) var(--accent);
+}
+
+.link[data-holds] {
+  flex-grow: 1.15;
+  max-width: calc(var(--space-16) * 5 + var(--space-3));
+}
+
+.link[data-holds]::before {
+  opacity: 0.34;
+}
+
+.link[data-holds] em {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.between {
+  flex: none;
+  padding: 0 calc(var(--space-2) + var(--space-0-5));
+  border: none;
+  border-radius: var(--radius);
+  background: var(--segment-track);
+  color: var(--text-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.between:hover:enabled {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+.between:disabled {
+  cursor: default;
+}
+
+.foot {
+  display: flex;
+  gap: calc(var(--space-3) + var(--space-0-5));
+  align-items: center;
+  min-height: var(--size-target-min);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.foot b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.work {
+  display: inline-flex;
+  gap: calc(var(--space-2) + var(--space-0-5));
+  min-width: 0;
+  overflow: hidden;
+}
+
+.event {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.foot > .bad {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* As a button that is off, but one can go to it and read why. */
+.off {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--control);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: default;
+}
+
+/* --- the sheet of a step --- */
+
+.numbers {
+  display: flex;
+  gap: var(--space-6);
+}
+
+.numbers b {
+  display: block;
+  font-size: calc(var(--font-size-lg) + var(--space-0-5));
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-lg);
+  line-height: var(--line-height-tight);
+}
+
+.numbers small {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.odd {
+  margin-top: var(--space-2);
+}
+
+.events,
+.links {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  font-size: var(--font-size-sm);
+  list-style: none;
+}
+
+.events li {
+  display: grid;
+  grid-template-columns: calc(var(--space-16) + var(--space-12) + var(--space-2)) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.events time,
+.events i {
+  color: var(--text-muted);
+  font-style: normal;
+}
+
+.events b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.events span {
+  display: block;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* A narrow window: the lanes keep a height one can read, and the row under them breaks. */
+@media (width < 700px) {
+  .foot {
+    flex-wrap: wrap;
+  }
+
+  .facts {
+    gap: 0 var(--space-3);
+  }
+}
+
+@media (forced-colors: active) {
+  .swatch,
+  .find i,
+  .link::before,
+  .bar > i {
+    forced-color-adjust: none;
+  }
+
+  .stage,
+  .moment,
+  .find,
+  .between {
+    border: var(--border-hairline) solid CanvasText;
+  }
+}

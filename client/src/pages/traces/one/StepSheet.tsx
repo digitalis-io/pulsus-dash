@@ -1,0 +1,238 @@
+/**
+ * A step with all that is known of it, in the Inspector's sheet over the page: how long, how much of it was its own, its
+ * attributes, where it ran, its events and links, and one row of ways on.
+ */
+import { useEffect, useId, useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { to, type OneTraceMessageId } from '../../../i18n/messages.tracesOne';
+import inspector from '../../../inspector/Inspector.module.css';
+import accents from '../../../inspector/accent.module.css';
+import { cx } from '../../../kit/cx';
+import { Icon, type IconName } from '../../../kit/Icon';
+import { lastZoomOrigin, placeZoom, zoomRect } from '../../../kit/zoomOrigin';
+import { StateEncoding } from '../../../theme/stateEncoding';
+import type { Scene } from '../../../traces/draw/scene';
+import { moment, took } from '../../../traces/draw/took';
+import { idOf } from '../../../traces/read/columns';
+import { FAILED, type Pair, type SpanDetail } from '../../../traces/read/protocol';
+import { seriesPalette } from '../../../styles/tokens';
+import { hue } from './hue';
+import { StepActions } from './StepActions';
+import { oddities } from './StepTip';
+import type { Logs } from './useLogs';
+import { attributeWords, laneOfStep, stepName } from './words';
+import styles from './OnePage.module.css';
+
+function Section(p: {
+  readonly icon: IconName;
+  readonly title: OneTraceMessageId;
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <section className={cx(inspector['section'])}>
+      <h3 className={cx(inspector['sectionTitle'])}>
+        <Icon name={p.icon} className={cx(inspector['sectionIcon'])} />
+        {to(p.title)}
+      </h3>
+      {p.children}
+    </section>
+  );
+}
+
+function Pairs({ of }: { readonly of: readonly Pair[] }): JSX.Element {
+  if (of.length === 0) return <p className={cx(inspector['empty'])}>{to('step.none')}</p>;
+  return (
+    <dl className={cx(inspector['labels'])}>
+      {of.map(([key, value], j) => (
+        <div key={j} className={cx(inspector['row'])}>
+          <dt title={key}>
+            <span className={cx(inspector['keyName'])}>{key}</span>
+          </dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function StepSheet(p: {
+  readonly tenant: string;
+  readonly scene: Scene;
+  readonly i: number;
+  readonly detail: SpanDetail | 'loading' | 'dropped';
+  /** The body still comes. */
+  readonly reading: boolean;
+  readonly usual: number | null;
+  readonly logs: Logs;
+  readonly onClose: () => void;
+}): JSX.Element {
+  const { scene, i, detail, usual, onClose } = p;
+  const { cols, facts } = scene;
+  const sheet = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const id = useId();
+  // It opens from what was pressed, takes the focus, and gives it back.
+  useLayoutEffect(() => {
+    const back = document.activeElement;
+    if (sheet.current !== null) placeZoom(sheet.current, zoomRect(lastZoomOrigin()));
+    heading.current?.focus({ preventScroll: true });
+    return () => {
+      if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('[aria-modal="true"], [role="menu"]') !== null) return;
+      e.preventDefault();
+      onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  const start = cols.start[i] ?? 0;
+  const ns = (cols.end[i] ?? 0) - start;
+  const held = facts.held[i] ?? 0;
+  const lane = facts.laneOf[i] ?? 0;
+  const failed = cols.status[i] === FAILED;
+  const known = typeof detail === 'object' ? detail : null;
+  const row = (title: OneTraceMessageId, value: string): JSX.Element => (
+    <div className={cx(inspector['row'])}>
+      <dt>{to(title)}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+  const kind = `kind.${String(cols.kind[i] ?? 0)}` as OneTraceMessageId;
+  const at = (x: number): string => moment(x, cols.length / 1000);
+  return (
+    <aside ref={sheet} className={cx(inspector['sheet'])} aria-labelledby={id} data-trace-step="">
+      <div className={cx(inspector['body'])}>
+        <div
+          key={i}
+          className={cx(
+            inspector['layer'],
+            accents[`s${String((lane % seriesPalette.dark.length) + 1)}`],
+          )}
+        >
+          <header className={cx(inspector['section'], inspector['header'])}>
+            <h2 id={id} ref={heading} tabIndex={-1} className={cx(inspector['title'])}>
+              {stepName(scene, i)}
+            </h2>
+            <p className={cx(inspector['meta'])}>
+              <span className={cx(styles['swatch'], hue(lane))} aria-hidden="true" />
+              {laneOfStep(scene, i)}
+              <span className={cx(inspector['subheading'])}>{attributeWords(facts.by)}</span>
+            </p>
+            <div className={cx(inspector['chrome'])}>
+              <button
+                type="button"
+                className={cx(inspector['iconButton'])}
+                aria-label={to('step.close')}
+                onClick={onClose}
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+          </header>
+          <section className={cx(inspector['section'], styles['numbers'])}>
+            <div>
+              <b>{took(ns)}</b>
+              <small>
+                {usual === null ? to('step.took') : `${to('step.usual')} ${took(usual)}`}
+              </small>
+            </div>
+            <div>
+              <b>{took(facts.own[i] ?? 0)}</b>
+              <small>{to('step.own')}</small>
+            </div>
+            {facts.path !== null && (
+              <div>
+                <b>{took(held)}</b>
+                <small>{to('step.held')}</small>
+              </div>
+            )}
+          </section>
+          {failed && (
+            <section
+              className={cx(inspector['section'], styles['bad'], StateEncoding.failing.className)}
+            >
+              {to('step.error')}
+              {known !== null && known.message !== '' && `: ${known.message}`}
+            </section>
+          )}
+          <Section icon="list" title="step.facts">
+            <dl className={cx(inspector['facts'])}>
+              {row('step.began', at(start))}
+              {row('step.kind', to(kind))}
+              {idOf(cols, i) !== '' && row('step.id', idOf(cols, i))}
+            </dl>
+            {[
+              ...(cols.madeUp && i === 0 ? [to('step.made')] : []),
+              ...oddities(cols, i, facts.answeredAt),
+            ].map((o) => (
+              <p key={o} className={cx(inspector['note'], styles['odd'])}>
+                {o}.
+              </p>
+            ))}
+          </Section>
+          {known === null ? (
+            <section className={cx(inspector['section'])}>
+              <p className={cx(inspector['empty'])}>
+                {to(detail === 'dropped' || !p.reading ? 'step.dropped' : 'step.loading')}
+              </p>
+            </section>
+          ) : (
+            <>
+              <Section icon="tags" title="step.attrs">
+                <Pairs of={known.attrs} />
+              </Section>
+              <Section icon="server" title="step.where">
+                <Pairs of={known.resource} />
+              </Section>
+              {known.events.length > 0 && (
+                <Section icon="history" title="step.events">
+                  <ol className={cx(styles['events'])}>
+                    {known.events.map((e, j) => (
+                      <li key={j}>
+                        <time>{e.at === null ? '' : at(e.at)}</time>
+                        <div>
+                          <b>{e.name}</b>
+                          {e.attrs.map(([k, v], n) => (
+                            <span key={n}>
+                              <i>{k}</i> {v}
+                            </span>
+                          ))}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </Section>
+              )}
+              {known.links.length > 0 && (
+                <Section icon="link" title="step.links">
+                  <ul className={cx(styles['links'])}>
+                    {known.links.map((l, j) => (
+                      <li key={j}>
+                        <Link to={`/t/${p.tenant}/query/traceql/trace/${l.trace}?step=${l.step}`}>
+                          {to('step.link', { id: l.trace })}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              )}
+            </>
+          )}
+          <Section icon="zap" title="step.actions">
+            <div className={cx(styles['actions'])}>
+              <StepActions logs={p.logs} />
+            </div>
+          </Section>
+        </div>
+      </div>
+    </aside>
+  );
+}

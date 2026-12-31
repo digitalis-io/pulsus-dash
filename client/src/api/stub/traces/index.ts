@@ -20,7 +20,7 @@ import type {
   TraceValue,
 } from '../../traces';
 import { ApiError } from '../../types';
-import { requestId, requestOf, traceLines } from './lines';
+import { requestId, requestOf, stepsOf, traceLines } from './lines';
 import {
   ATTEMPT,
   callsOf,
@@ -126,8 +126,20 @@ function grouped(of: readonly Made[], by: readonly TraceAttribute[]) {
   return rows;
 }
 
+/** The steps by their names, and by one more attribute: all of a day are as those of `quick`. */
+function byName(req: GroupsRequest, n: number, truncated: boolean): Groups {
+  const by = req.by.find((a) => !('intrinsic' in a));
+  const rows = stepsOf(by).map(({ name, value, ns, times }) => {
+    const values = req.by.map((a) => ('intrinsic' in a ? text(name) : value));
+    return { values, count: n * times, failed: 0, p50_ns: ns, p95_ns: ns };
+  });
+  return { rows, completeness: said(truncated) };
+}
+
 function groups(req: GroupsRequest): Groups {
   const now = requests(req.from, req.to);
+  if (req.by.some((a) => 'intrinsic' in a && a.intrinsic === 'name'))
+    return byName(req, now.of.length, now.truncated);
   const usual = req.usual === true;
   const before = usual
     ? grouped(requests(req.from - DAY, req.to - DAY).of, req.by)

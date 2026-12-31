@@ -25,7 +25,13 @@ describe('unit:findings', () => {
       ['errors', 'wait for connection', 3],
     ]);
     const [attempts, , errors] = r.facts.findings;
-    expect(attempts).toMatchObject({ failed: 3, from: 444e6, to: 2496e6, ns: 3 * 604e6 });
+    expect(attempts).toMatchObject({
+      failed: 3,
+      alike: true,
+      from: 444e6,
+      to: 2496e6,
+      ns: 3 * 604e6,
+    });
     expect(errors?.t === 'errors' && nameOf(r, errors.stopped ?? -1)).toBe('risk check');
     const { sentence } = r.facts;
     expect(sentence).toMatchObject({ t: 'held', by: { ns: 3 * 589e6, lane: 6 }, also: 0 });
