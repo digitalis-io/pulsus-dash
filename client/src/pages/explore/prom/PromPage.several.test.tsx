@@ -441,6 +441,27 @@ describe('unit:prom-several another tenant, by a jump in the history', () => {
   });
 });
 
+describe('unit:prom-several what was typed goes with the tenant', () => {
+  it('also where the other one asks for the same', async () => {
+    const p = await page(A);
+    await settled(2);
+    setDraft(`min(${A})`);
+    await act(() => p.router.navigate(url(A, '', 'sandbox')));
+    await waitFor(() => {
+      expect(textbox()).toHaveValue(A);
+    });
+    await press('function', /^max, /);
+    await waitFor(() => {
+      expect(p.all()).toEqual([`max(${A})`]);
+    });
+    undo();
+    await waitFor(() => {
+      expect(p.all()).toEqual([A]);
+    });
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  });
+});
+
 describe('unit:prom-several numbers', () => {
   const tiles = (p: Awaited<ReturnType<typeof page>>) => {
     const d = lastData(p.engine);
