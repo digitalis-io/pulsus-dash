@@ -11,7 +11,7 @@
  * bands that `mark` and `pick` hit; the frame copies the data's coverage into the summary.
  */
 import { radius, size, space } from '../../styles/tokens';
-import { formatCompact, formatValue, tickBase } from '../../i18n/format';
+import { formatCompact, formatValue } from '../../i18n/format';
 import { StateColours } from '../../theme/stateColours';
 import type {
   BarchartSpec,
@@ -41,7 +41,7 @@ import { drawFocusRing, matchedKeys } from './selection';
 import { frameSummary } from './summary';
 import { fitText } from './text';
 import { thresholdsOf } from './thresholdMark';
-import { tickY, valueFraction, valueTicks } from './valueTicks';
+import { tickBase, tickY, valueFraction, valueTicks } from './valueTicks';
 
 /** A drawn bar's band, for picking: the category interval [lo, hi) and the value end. */
 export interface BarHit {

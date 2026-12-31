@@ -7,8 +7,24 @@
  * `ticks-extreme.json`) in every browser engine (#126): the integer powers come from `pow10` and
  * `powBase`, which return V8's `**` values (`pow.json`, as dash-scales `js_pow` does) through a
  * correctly rounded decimal parse and exact multiplication, never the engine's own `**`.
+ *
+ * An axis of times that spans a day or more has steps of days: a quarter, half, or 1, 2 or 5 × 10^k of them.
  */
-import { tickBase as own, type Unit } from '../../i18n/format';
+import type { Unit } from '../../i18n/format';
+
+/** A day in each unit of time. */
+const DAY = { s: 86_400, ms: 86_400_000, us: 86_400_000_000, ns: 86_400_000_000_000 } as const;
+
+/**
+ * The base of the ticks of values in `u` (= the engine's `dash_units::tick_base`): 1024 for IEC bytes and bits; for a
+ * time the length of a day in its unit, whose steps below that are as of base 1000; else 1000.
+ */
+export function tickBase(u: Unit): number {
+  if (u.kind === 'time') return DAY[u.base];
+  return (u.kind === 'bytes' && u.prefix !== 'si') || (u.kind === 'bits' && u.prefix === 'iec')
+    ? 1024
+    : 1000;
+}
 
 export interface ValueTicks {
   readonly min: number;
@@ -103,7 +119,7 @@ export function pow10(k: number): number {
  * (= dash-scales `js_pow::pow_base`): NaN or p < 0 → NaN; p > 102 → +∞;
  * 1000: override ?? Number(`1e${3 * p}`); 1024: POW1024[p].
  */
-export function powBase(base: number, p: number): number {
+export function powBase(base: 1000 | 1024, p: number): number {
   if (Number.isNaN(p) || p < 0) return NaN;
   if (p > 102) return Infinity;
   if (base === 1024) return POW1024[p] ?? NaN;
@@ -126,6 +142,9 @@ function niceAtLeast(x: number): number {
   }
   return pow10(k + 1);
 }
+
+/** The step of an axis of days, in days, at least `x`: below one a quarter or half, which have names of hours. */
+const dayStep = (x: number): number => (x <= 0.25 ? 0.25 : x <= 0.5 ? 0.5 : niceAtLeast(x));
 
 function round12(x: number): number {
   return Number(x.toPrecision(12));
@@ -162,13 +181,15 @@ export function niceValueTicks(
   const lo = dataMin;
   const hi = dataMax === dataMin ? dataMin + 1 : dataMax;
   if (hi <= lo) return null;
+  const isDays = base > 1024 && hi - lo >= base && Math.max(Math.abs(lo), Math.abs(hi)) >= base;
+  const powers = base === 1024 ? 1024 : 1000;
   const p = Math.max(
     0,
-    Math.floor(Math.log(Math.max(Math.abs(lo), Math.abs(hi))) / Math.log(base)),
+    Math.floor(Math.log(Math.max(Math.abs(lo), Math.abs(hi))) / Math.log(powers)),
   );
-  const unit = powBase(base, p);
+  const unit = isDays ? base : powBase(powers, p);
   const target = (hi - lo) / unit / Math.max(2, Math.floor(heightPx / (2.5 * labelHeightPx)));
-  let stepUnits = niceAtLeast(target);
+  let stepUnits = isDays ? dayStep(target) : niceAtLeast(target);
   let { min, max } = snapped(lo, hi, stepUnits * unit);
   let done = false;
   for (let n = 0; n < MAX_TICK_STEPS; n++) {
@@ -249,9 +270,4 @@ export function valueTicks(
     niceValueTicks(dataMin, dataMax, heightPx, labelHeightPx, base) ??
     extremeTicks(dataMin, dataMax, heightPx, labelHeightPx)
   );
-}
-
-/** stub */
-export function tickBase(u: Unit): number {
-  return own(u);
 }

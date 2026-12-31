@@ -425,7 +425,7 @@ describe('unit:prom-several another tenant, by a jump in the history', () => {
     });
     await press('function', /^max, /);
     await waitFor(() => {
-      expect(p.all()).toEqual([`max(min(${A}))`]);
+      expect(p.all()).toEqual([`max(${A})`]);
     });
   });
 

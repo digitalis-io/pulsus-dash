@@ -124,20 +124,20 @@ export interface Entry {
 /** The client modules the fixtures come from. */
 export interface Sources {
   formatValue: (v: number, u: Unit) => string;
-  tickBase: (u: Unit) => 1000 | 1024;
+  tickBase: (u: Unit) => number;
   valueTicks: (
     min: number,
     max: number,
     h: number,
     label: number,
-    base: 1000 | 1024,
+    base: number,
   ) => { min: number; max: number; ticks: readonly number[] };
   niceValueTicks: (
     min: number,
     max: number,
     h: number,
     label: number,
-    base: 1000 | 1024,
+    base: number,
   ) => { min: number; max: number; ticks: readonly number[] } | null;
   extremeTicks: (
     min: number,
@@ -498,6 +498,19 @@ function ticksRows(s: Sources): unknown[] {
       out: s.valueTicks(min, max, height, label, base),
     });
   }
+  // Times: spans of a day and more, and below, in each unit.
+  const d = stream(s, 3);
+  for (const unit of ['s', 'ms', 'us', 'ns'] as const) {
+    const base = s.tickBase({ kind: 'time', base: unit });
+    for (let i = 0; i < 40; i++) {
+      const from = i % 4 === 0 ? (d() - 0.5) * 100 * base : 0;
+      const [min, max] = [from, from + 10 ** (-2 + 6 * d()) * base];
+      const height = Math.floor(40 + d() * 600);
+      const path = ticksPath(s, min, max, height, 14, base);
+      const out = s.valueTicks(min, max, height, 14, base);
+      rows.push({ min, max, height, label: 14, base, path, out });
+    }
+  }
   return rows;
 }
 
@@ -566,7 +579,7 @@ function adj(x: number, d: number): number {
  */
 function ticksExtremeRows(s: Sources): unknown[] {
   const label = 14;
-  const vt = (min: number, max: number, height: number, base: 1000 | 1024): unknown => ({
+  const vt = (min: number, max: number, height: number, base: number): unknown => ({
     fn: 'valueTicks',
     min,
     max,
@@ -625,7 +638,7 @@ function ticksPath(
   max: number,
   h: number,
   label: number,
-  base: 1000 | 1024,
+  base: number,
 ): 'nice' | 'fallback' {
   return s.niceValueTicks(min, max, h, label, base) === null ? 'fallback' : 'nice';
 }

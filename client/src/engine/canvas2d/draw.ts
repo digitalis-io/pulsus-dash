@@ -32,7 +32,6 @@ import {
   formatCompact,
   tickTexts,
   formatValue,
-  tickBase,
   type Unit,
 } from '../../i18n/format';
 import type {
@@ -103,7 +102,7 @@ import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
 import type { StatShown } from './statMotion';
 import { drawThresholds, thresholdsOf, withThresholds } from './thresholdMark';
 import { timeTicks } from './timeTicks';
-import { tickY, valueTicks } from './valueTicks';
+import { tickBase, tickY, valueTicks } from './valueTicks';
 import { MAX_SERIES } from './limits';
 
 /** Canvas fonts (plan #58 Appendix A §A.3), defined in `layout.ts`. */

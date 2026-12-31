@@ -13,9 +13,9 @@ import type {
   Unit,
   VisSpec,
 } from '../engine/api';
-import { formatCompact, tickBase } from '../i18n/format';
+import { formatCompact } from '../i18n/format';
 import { LABEL_HEIGHT } from '../engine/canvas2d/layout';
-import { valueTicks } from '../engine/canvas2d/valueTicks';
+import { tickBase, valueTicks } from '../engine/canvas2d/valueTicks';
 import { StateColours } from '../theme/stateColours';
 import { t } from '../i18n/t';
 import { resolveAxis, toScale } from '../vis/axes';

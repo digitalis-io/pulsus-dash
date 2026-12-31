@@ -52,6 +52,17 @@ fn nice_at_least(x: f64) -> f64 {
     js_pow::pow10(k + 1.0)
 }
 
+/// The step of an axis of days, in days, at least `x` (= TS `dayStep`).
+fn day_step(x: f64) -> f64 {
+    if x <= 0.25 {
+        0.25
+    } else if x <= 0.5 {
+        0.5
+    } else {
+        nice_at_least(x)
+    }
+}
+
 /// ECMAScript `Number(x.toPrecision(12))`.
 fn round12(x: f64) -> f64 {
     if !x.is_finite() {
@@ -82,6 +93,8 @@ const MAX_STEPS: usize = 64;
 /// `min ≥ max`, or when two drawn ticks are closer than one label gap (`ticks_fit`; rounded
 /// duplicates fail). A two-tick result on a plot shorter than label + 2 px keeps the end nearer
 /// zero. `round12` is ECMAScript `Number(x.toPrecision(12))`; `**` is V8's (`js_pow`). Parity
+/// (`base`: 1000 or 1024, or above that the length of a day in the unit of a time, whose axis has
+/// steps of days from a span of one on, and else those of base 1000.) Parity
 /// with the TS is claimed on the fixture inputs only (`ticks.json`, `ticks-extreme.json`), as
 /// generated under the pinned Node; not on other inputs or runtimes.
 pub fn value_ticks(
@@ -89,7 +102,7 @@ pub fn value_ticks(
     data_max: f64,
     height_px: f64,
     label_height_px: f64,
-    base: u32,
+    base: u64,
 ) -> Option<ValueTicks> {
     let finite = data_min.is_finite() && data_max.is_finite() && height_px.is_finite();
     if !finite || data_min > data_max || data_min.abs().max(data_max.abs()) > 1e300 {
@@ -108,11 +121,22 @@ pub fn value_ticks(
         // `min + 1` absorbed: the TS loop would never end.
         return None;
     }
-    let b = f64::from(base);
-    let p = (lo.abs().max(hi.abs()).ln() / b.ln()).floor().max(0.0);
-    let unit = js_pow::pow_base(base, p)?;
+    let far = lo.abs().max(hi.abs());
+    let day = base as f64;
+    let is_days = base > 1024 && hi - lo >= day && far >= day;
+    let powers: u32 = if base == 1024 { 1024 } else { 1000 };
+    let p = (far.ln() / f64::from(powers).ln()).floor().max(0.0);
+    let unit = if is_days {
+        day
+    } else {
+        js_pow::pow_base(powers, p)?
+    };
     let target = (hi - lo) / unit / 2f64.max((height_px / (2.5 * label_height_px)).floor());
-    let mut step_units = nice_at_least(target);
+    let mut step_units = if is_days {
+        day_step(target)
+    } else {
+        nice_at_least(target)
+    };
     let (mut min, mut max) = snapped(lo, hi, step_units * unit);
     let mut done = false;
     for _ in 0..MAX_STEPS {

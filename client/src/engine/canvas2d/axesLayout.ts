@@ -26,7 +26,7 @@
  * `draw.ts`'s value axis unchanged (`lineAxes` returns null).
  */
 import { space, size } from '../../styles/tokens';
-import { tickBase, tickTexts } from '../../i18n/format';
+import { tickTexts } from '../../i18n/format';
 import {
   axisExclusions,
   resolveAxis,
@@ -51,7 +51,7 @@ import type {
 import type { Ctx2D } from './ctx';
 import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, MIN_PLOT_WIDTH } from './layout';
 import { lineStats, lowerBound } from './summary';
-import { tickY, valueTicks } from './valueTicks';
+import { tickBase, tickY, valueTicks } from './valueTicks';
 
 const LINEAR: AxisScale = { kind: 'linear' };
 

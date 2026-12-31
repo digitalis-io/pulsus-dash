@@ -101,7 +101,7 @@ Press **+ Add query** at the end of the query. Under the first query, **A**, com
 - **The box beside a metric** is the short way: tick it, and the query you work on is there once more with that metric in place of its own, with the filters, groups and functions that it can have. Untick it to take that query out. On a computer the box shows when you point at the row.
 - A query that can't be drawn says why beside its text. The others stay.
 - The lines are named by their letter: `A · checkout`. **All labels** has the letter in a column of its own.
-- Numbers in another unit stand on an axis on the right. Of more than two units the axis on the right has plain numbers; the table and the tooltip show each in its own. **Stat** has a tile for each line, in its own unit.
+- Numbers in another unit stand on an axis on the right. Of more than two units the axis on the right has plain numbers; the table and the tooltip show each in its own. **Stat** has a tile for each line, in its own unit; with over 400 lines a note under them says how many are shown.
 
 Up to six queries fit. A heatmap shows one query only, so it isn't offered here. Alerts on the query you work on show as a badge, not on the chart.
 

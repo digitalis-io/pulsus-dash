@@ -66,6 +66,8 @@ export interface Whole {
   readonly withText: (whole: string, text: string) => string;
   /** One is about to take the place of another, before `textOf` is asked about it. */
   readonly moved: (was: string, to: string) => void;
+  /** Another tenant begins with this one, after which `textOf` is asked about it. */
+  readonly begin: (whole: string) => void;
   /** Which text that is, by a name that it keeps, and which there are: each has its own history in the field. */
   readonly fieldOf: (whole: string) => Omit<FieldTurn, 'was'>;
   /** Calls when another one is chosen. */
@@ -76,6 +78,7 @@ const TEXT_ALONE: Whole = {
   textOf: (whole) => whole,
   withText: (_, text) => text,
   moved: () => undefined,
+  begin: () => undefined,
   fieldOf: () => ONE_FIELD,
   subscribe: () => () => undefined,
 };
@@ -120,7 +123,11 @@ export function useTextQuery(
     const before = seen.current;
     seen.current = { steps, q };
     const was = steps.now;
-    if (steps.arrived(q) || (before.steps !== steps && before.q !== q)) {
+    if (before.steps !== steps) {
+      const { is } = whole.fieldOf(q);
+      whole.begin(q);
+      if (before.q !== q || whole.fieldOf(q).is !== is) put(q, true);
+    } else if (steps.arrived(q)) {
       whole.moved(was, q);
       put(q, true);
     }

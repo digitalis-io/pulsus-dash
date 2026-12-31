@@ -13,6 +13,7 @@ import { ChartFrame } from '../../charts/ChartFrame';
 import { BarsNote, BarsNoteContext, useBarsNote } from '../../charts/barsNote';
 import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
+import { CoverageMeter } from '../../charts/CoverageMeter';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHoveredValues } from '../../charts/readout';
 import type {
@@ -429,6 +430,9 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             <p className={cx(pageStyles['muted'])}>{noticeText(p.plan, p.run)}</p>
           )}
         </div>
+        {planData?.kind === 'stats' && planData.coverage.drawn < planData.coverage.total && (
+          <CoverageMeter coverage={planData.coverage} onNarrow={p.onNarrow} />
+        )}
       </div>
       {hasTable && (
         <div
