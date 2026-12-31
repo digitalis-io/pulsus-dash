@@ -250,7 +250,7 @@
   flex: none;
   width: var(--space-2);
   height: var(--space-2);
-  border-radius: var(--space-0-5);
+  border-radius: var(--radius-tag);
   background: var(--hue);
 }
 
