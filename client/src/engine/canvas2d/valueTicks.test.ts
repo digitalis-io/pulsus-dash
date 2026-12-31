@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatValue } from '../../i18n/format';
 import { mulberry32 } from '../../test/random';
 import {
   extremeTicks,
@@ -59,7 +60,7 @@ describe('unit:ticks-prop value', () => {
 
 const ticksOf = (v: { readonly ticks: readonly number[] }): number[] => [...v.ticks];
 
-describe('unit:value-ticks-days', () => {
+describe('unit:value-ticks-times', () => {
   const D = 86_400;
   const S = tickBase({ kind: 'time', base: 's' });
   const days = (lo: number, hi: number, h = 240): number[] =>
@@ -86,10 +87,52 @@ describe('unit:value-ticks-days', () => {
     }
   });
 
-  it('below a day, and between two moments of one, they are as of any number', () => {
+  const of = (unit: number, lo: number, hi: number, h = 240): number[] =>
+    ticksOf(valueTicks(lo * unit, hi * unit, h, LABEL, S)).map((t) => t / unit);
+  const [MIN, HOUR] = [60, 3600];
+
+  it('an axis of minutes has steps that divide an hour', () => {
+    expect(of(MIN, 0, 1)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(of(MIN, 0, 2.6)).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3]);
+    expect(of(MIN, 0, 4.6)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(of(MIN, 0, 23)).toEqual([0, 5, 10, 15, 20, 25]);
+    expect(of(MIN, 0, 55)).toEqual([0, 10, 20, 30, 40, 50, 60]);
+    expect(of(MIN, 0, 59, 100)).toEqual([0, 30, 60]);
+  });
+
+  it('one of hours has steps that divide a day', () => {
+    expect(of(HOUR, 0, 1.2)).toEqual([0, 0.25, 0.5, 0.75, 1, 1.25]);
+    expect(of(HOUR, 0, 7.1)).toEqual([0, 2, 4, 6, 8]);
+    expect(of(HOUR, 0, 17)).toEqual([0, 3, 6, 9, 12, 15, 18]);
+    expect(of(HOUR, 0, 23.5)).toEqual([0, 6, 12, 18, 24]);
+    expect(of(HOUR, -14, 14)).toEqual([-18, -12, -6, 0, 6, 12, 18]);
+    expect(of(HOUR, 0, 23.5, 80)).toEqual([0, 12, 24]);
+  });
+
+  it('every label says its tick as it is', () => {
+    const parts = { min: MIN, h: HOUR, d: D } as const;
+    for (const [lo, hi, h] of [
+      [0, 13 * MIN, 2000],
+      [50 * MIN, 52 * MIN, 400],
+      [10 * HOUR, 13 * HOUR, 700],
+      [20 * D, 23 * D, 700],
+      [150 * D, 152 * D, 700],
+      [0, 1.1 * D, 900],
+      [0, 1.1 * HOUR, 900],
+    ] as const)
+      for (const v of valueTicks(lo, hi, h, LABEL, S).ticks) {
+        const text = formatValue(v, { kind: 'time', base: 's' });
+        const [n = '', unit = ''] = text.split(' ');
+        const size = unit === 's' ? 1 : parts[unit as keyof typeof parts];
+        expect(Number(n) * size, text).toBeCloseTo(v, 6);
+      }
+  });
+
+  it('below a minute, and between two moments of a minute, hour or day, they are as of any number', () => {
     for (const [lo, hi] of [
-      [0, 0.99 * D],
+      [0, 59.9],
       [0, 3e-3],
+      [40 * MIN, 40.5 * MIN],
       [5 * D, 5.5 * D],
     ] as const)
       expect(valueTicks(lo, hi, 240, LABEL, S)).toEqual(valueTicks(lo, hi, 240, LABEL, 1000));
