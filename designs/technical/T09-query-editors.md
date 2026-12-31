@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.36-rc · 2026-12-31 |
+| **Version** | 1.37-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -84,7 +84,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-029](../product/04-surfaces.md#srf-029--building-a-query-without-its-language) | §4.9, T09-020, T09-021 | `unit:prom-read`, `prop:prom-read`: any text is read whole, and 60 query shapes of real boards without an error; `unit:prom-edit`, `prop:prom-edit`: what each press writes, and that nothing outside its stretch changes; `unit:prom-tasks`: each task by presses alone |
 | [SRF-082](../product/04-surfaces.md#srf-082--metrics-labels-values-and-functions-beside-each-other) | §4.9 | `unit:prom-lists`: the order of each list and what stands in it; `unit:prom-page-sync`, `e2e:prom-page`: any order gives one query, over two sources without a label in common; `e2e:prom-page-keyboard`, `e2e:prom-page-phone`; `unit:add-to-board`, `e2e:prom-page-add`: a panel of a board draws what the page did |
 | [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name` |
-| [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | T09-023 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `e2e:traces-find` (owed): every task without typing a character of the language |
+| [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | §4.11, T09-023, T09-024 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`; `e2e:traces-find` (owed): every task without typing a character of the language |
 | [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation); §4.9 for the PromQL page: `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` |
@@ -660,7 +660,7 @@ It is pure (`client/src/explore/saved/`, `state/savedParam.ts`) and goes through
 | Two | `a`, `b` (none: a usual one), `split` |
 | Map | `q`, `by`, `focus`, `view=3d` |
 
-An attribute is written as TraceQL writes it. A key that can't be read says nothing, and the page opens all the same. Tests: `unit:trace-routes` (the addresses); the keys come with their pages.
+An attribute is written as TraceQL writes it. A key that can't be read says nothing, and the page opens all the same. Tests: `unit:trace-routes` (the addresses), `unit:traces-params` (the keys).
 
 ### 4.10 Log queries by click: the text is the truth
 
@@ -709,6 +709,29 @@ wait. Each word taken otherwise than it may have been meant MUST carry the reaso
 > **Rationale:** a search for the wrong text is seen at once; a filter on the wrong field looks like an answer.
 
 Tests: `unit:logql-reader`, `unit:log-page`.
+
+### 4.11 Trace queries by controls: the text is the truth
+
+The find page of traces has a control for every task ([SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language)) and shows the TraceQL text below them. As on the log page (§4.10) the text
+is the only query: a reader gives its conditions with their places, each control is a reading of them, and each press an edit of the text.
+
+What is read is one or more `{ … }` joined by `&&`, each a list of conditions joined by `&&`, then at most one measure with `by` and `topk` or `bottomk`. A condition is a field with one of some values or none
+of them, a text inside, a range, or "first step of a request". A `{ … }` after another is "in the same request a step with …".
+
+#### T09-024 — A trace query keeps its meaning and its types on the way there and back
+**MUST** — An edit MUST change only its own place in the text, and the new query MUST find just what was asked for; else it MUST be refused with the reason, and the text stays.
+
+1. A value MUST keep its type from the answer that brought it into the text and back: `"1"` isn't `1`. One that can't be written, or that the field can't have, is refused.
+2. What isn't understood MUST stay as it was typed, be shown as "Written by hand", and never be read in part. That is a whole condition; all between two braces when `||` joins different fields; what follows them; or the whole text, when
+   it has another join, a comment, a character unknown to the language, or no end.
+3. A key that is more than letters, digits, `_` and dots is written in quotes. A `$` that isn't a variable is escaped, and a string with a variable is never rewritten.
+4. Several values are written as comparisons joined by `||`, not as a pattern, which only texts can meet.
+5. Two `{ … }` can't be counted by the source, so a measure over them is refused.
+6. "Only" on a value that some inner step has takes the place of "first step of a request", with durations of the whole request. Where the query says more about the first step it MUST be asked of a step of its own instead, and where a
+   measure or anything else follows the braces it MUST be refused, as that would then be about other steps. The control says which form it takes.
+7. "Isn't" MUST find just the steps that have the field with another value, numbers and booleans too, however the list was typed.
+
+Tests: `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`.
 
 ## 5. Interfaces
 
@@ -961,3 +984,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.34-rc | 2026-12-31 | New T09-022: a saved query is the address in named fields |
 | 1.35-rc | 2026-12-31 | §4.9: lines without an earlier time are counted among all that are drawn |
 | 1.36-rc | 2026-12-31 | New T09-023: the addresses of traces; Satisfies SRF-084 |
+| 1.37-rc | 2026-12-31 | New §4.11 and T09-024: a trace query as conditions and back; T09-023 its keys are read |

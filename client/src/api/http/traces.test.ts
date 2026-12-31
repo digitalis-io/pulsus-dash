@@ -214,7 +214,11 @@ describe('unit:traces-api', () => {
 
   it('writes an attribute as TraceQL does', () => {
     expect(attributeText({ intrinsic: 'kind' })).toBe('kind');
-    expect(attributeText({ scope: 'resource', key: 'a.b-c' })).toBe('resource.a.b-c');
+    expect(attributeText({ scope: 'resource', key: 'a.b_c' })).toBe('resource.a.b_c');
+    expect(attributeText({ scope: 'resource', key: 'a.b-c' })).toBe('resource."a.b-c"');
+    // The source has another name for this scope, and the server puts variables into quotes, too.
+    expect(attributeText({ scope: 'scope', key: 'a' })).toBe('instrumentation.a');
+    expect(attributeText({ scope: 'span', key: '$a' })).toBe('span."\\x24a"');
     expect(attributeText({ scope: 'span', key: 'a "b"' })).toBe('span."a \\"b\\""');
   });
 });
