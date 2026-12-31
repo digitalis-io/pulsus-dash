@@ -28,13 +28,15 @@ test.describe('e2e:alert-share (stub)', () => {
     // It goes by itself.
     await expect(row(page, 4).getByText('Link copied')).toHaveCount(0);
 
-    // By keyboard: right from the row, Enter, left back.
+    // By keyboard: right from the row past its Silence, Enter, left back.
     await row(page, 0).focus();
+    await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     await expect(row(page, 0).getByRole('button', { name: /^Share / })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(row(page, 0).getByRole('status')).toHaveText('Link copied');
     expect(await copied(page)).not.toBe(fromRow);
+    await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');
     await expect(row(page, 0)).toBeFocused();
 

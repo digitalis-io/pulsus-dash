@@ -10,7 +10,7 @@ import { can } from './can';
 
 /** As `authz.RolePermissions` has them. */
 const VIEWER = ['query.read', 'board.read', 'annotation.read', 'alert.rule.read'];
-const RESPONDER = [...VIEWER, 'alert.ack'];
+const RESPONDER = [...VIEWER, 'alert.ack', 'alert.silence'];
 const EDITOR = [
   ...RESPONDER,
   'board.write',

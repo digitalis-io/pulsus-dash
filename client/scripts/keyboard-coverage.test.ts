@@ -161,13 +161,14 @@ describe('keyboard coverage over the parts (#130, IA-015, T05-002)', () => {
   });
 
   it('the splits: K6 runs right after K3, K7 right after K4 (#130 plan §3.5), K8 after K2 (#411)', () => {
-    expect(KEYBOARD_PARTS).toEqual(['K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K7', 'K8']);
-    expect(SINGLE_TEST_ORDER).toEqual(['K1', 'K3', 'K6', 'K4', 'K7', 'K2', 'K8', 'K5']);
+    expect(KEYBOARD_PARTS).toEqual(['K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K7', 'K8', 'K9']);
+    expect(SINGLE_TEST_ORDER).toEqual(['K1', 'K3', 'K6', 'K4', 'K7', 'K2', 'K8', 'K5', 'K9']);
     expect(partOfTitle('K6 b-1 view tools 2 (L24 b-1)')).toBe('K6');
     expect(partOfTitle('K7 toolbar, edit layout (L25, L26)')).toBe('K7');
     expect(partOfTitle('K4 b-3 and b-2 view tools (L24 b-3 b-2)')).toBe('K4');
     expect(partOfTitle('K8 panel editor Style section (L27 Style)')).toBe('K8');
-    expect(partOfTitle('K9 x')).toBeUndefined();
+    expect(partOfTitle('K9 silences')).toBe('K9');
+    expect(partOfTitle('K0 x')).toBeUndefined();
   });
 
   it('drainElsewhere: the regions other parts own (#411)', () => {
@@ -175,10 +176,11 @@ describe('keyboard coverage over the parts (#130, IA-015, T05-002)', () => {
       '[data-style-section]': 'K8',
       '[data-overrides-section]': 'K8',
       '[data-mappings-section]': 'K8',
+      '[data-quick-silence]': 'K9',
     });
-    expect(drainElsewhere('K8')).toBeUndefined();
+    expect(drainElsewhere('K8')).toBe('[data-quick-silence]');
     expect(drainElsewhere('K2')).toBe(
-      '[data-style-section], [data-overrides-section], [data-mappings-section]',
+      '[data-style-section], [data-overrides-section], [data-mappings-section], [data-quick-silence]',
     );
     const owned = { '.a': 'K1', '.b': 'K2' } as const;
     expect(drainElsewhere('K1', owned)).toBe('.b');

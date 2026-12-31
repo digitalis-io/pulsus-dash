@@ -5,7 +5,13 @@
 import { describe, expect, it } from 'vitest';
 import { clientConfig } from '../vite.config.ts';
 import { absentEngine } from './dashEngine.ts';
-import { CONTACTS_GROUP, INITIAL_GROUP, LEAVE_GROUP, VIRTUAL_GROUP } from './chunks.ts';
+import {
+  CONTACTS_GROUP,
+  INITIAL_GROUP,
+  LEAVE_GROUP,
+  SILENCE_API_GROUP,
+  VIRTUAL_GROUP,
+} from './chunks.ts';
 
 const test = (id: string): boolean => {
   const t = INITIAL_GROUP.test;
@@ -26,7 +32,7 @@ describe('unit:initial-chunk-group', () => {
     expect(test('/r/node_modules/react-aria/x.mjs')).toBe(true);
   });
 
-  it('(c) vite.config.ts splits code with this group first, then the virtualiser and contacts groups', () => {
+  it('(c) vite.config.ts splits code with this group first, then the virtualiser, leave guard, contacts and silences groups', () => {
     const output = clientConfig(absentEngine).build?.rolldownOptions?.output;
     const one = Array.isArray(output) ? undefined : output;
     const split = one?.codeSplitting;
@@ -35,7 +41,17 @@ describe('unit:initial-chunk-group', () => {
       VIRTUAL_GROUP,
       LEAVE_GROUP,
       CONTACTS_GROUP,
+      SILENCE_API_GROUP,
     ]);
+  });
+
+  it('(g) #968: the silences group takes the two files of the silences API only', () => {
+    const v = SILENCE_API_GROUP.test;
+    const hit = (id: string): boolean => v instanceof RegExp && v.test(id);
+    expect(hit('/r/client/src/api/silences.ts')).toBe(true);
+    expect(hit('/r/client/src/api/http/silences.ts')).toBe(true);
+    expect(hit('/r/client/src/api/stub/silences.ts')).toBe(false);
+    expect(hit('/r/client/src/alerts/silences/when.ts')).toBe(false);
   });
 
   it('(d) #590: the virtualiser group takes the list virtualiser only, with no priority over $initial', () => {

@@ -18,6 +18,7 @@ import { useLocation } from 'react-router';
 import { isApiError, type AlertEventPage, type EventState } from '../../../api/types';
 import { keyOf, type EventList, type Row } from '../../../alerts/history/eventList';
 import { th } from '../../../alerts/history/t';
+import { ts } from '../../../alerts/silences/t';
 import {
   useEventList,
   type Asked,
@@ -159,8 +160,16 @@ function List(p: {
     }
     if (at >= 0 && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
       e.preventDefault();
+      // The row, then the buttons at its end.
       const row = rows[at];
-      (e.key === 'ArrowLeft' ? row : row?.querySelector<HTMLElement>('[data-share]'))?.focus();
+      const stops = [
+        row,
+        ...(row?.querySelectorAll<HTMLElement>('[data-silence], [data-share]') ?? []),
+      ];
+      const now = Math.max(0, stops.indexOf(focus as HTMLElement));
+      stops[
+        Math.min(Math.max(now + (e.key === 'ArrowLeft' ? -1 : 1), 0), stops.length - 1)
+      ]?.focus();
       return;
     }
     const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
@@ -207,9 +216,11 @@ function List(p: {
             {th(`history.col.${c}`)}
           </span>
         ))}
-        <span role="columnheader">
-          <span className={cx(styles['srOnly'])}>{th('share.one')}</span>
-        </span>
+        {(['form.silence', 'share.one'] as const).map((id) => (
+          <span key={id} role="columnheader">
+            <span className={cx(styles['srOnly'])}>{id === 'share.one' ? th(id) : ts(id)}</span>
+          </span>
+        ))}
       </div>
       {linesOf(list, asked.from).map((l) => {
         if (l.kind === 'row') {
@@ -241,7 +252,7 @@ function List(p: {
               gap !== null && StateEncoding.unknown.className,
             )}
           >
-            <span role="gridcell" aria-colspan={7}>
+            <span role="gridcell" aria-colspan={8}>
               {gap === null ? (
                 th(list.head?.historyFrom === undefined ? 'history.began' : 'history.beganKept')
               ) : (

@@ -34,11 +34,12 @@ export interface ModalDialogProps {
    * `wide`: most of the viewport (a full-screen panel). `editor`: a fixed-size editing window,
    * 800 × 720 px, capped to the viewport less 24 px a side; it neither moves nor resizes.
    * `list`: rows with a button each, 640 px wide and as high as they need (one's own access tokens, #60).
+   * `fit`: as wide as what is in it.
    * `sheet`: a list beside its detail (the import dialog), 1080 × 720 px, capped the same way.
    * `workspace`: the panel editor's working window (owner decision 2026-12-01), nearly the whole
    * viewport: 24 px from each edge (16 px on a small screen), at most 1600 px wide.
    */
-  size?: 'default' | 'list' | 'wide' | 'editor' | 'sheet' | 'workspace';
+  size?: 'default' | 'list' | 'fit' | 'wide' | 'editor' | 'sheet' | 'workspace';
   /**
    * The element the dialog zooms open from and closes back to (#282), read when it opens. Omitted:
    * the element last pressed (the trigger), else the focused one, else the viewport centre.

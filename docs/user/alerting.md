@@ -1722,8 +1722,50 @@ constant time; reject timestamps far from your clock and drop repeated idempoten
 While a **silence** lasts, nobody is told about the alerts that it covers. Use one for planned work, or when a fault is known and somebody is on it. It can begin now, begin later, or repeat every
 night, week or month. A silence always has a reason and an end.
 
-**The screens for it are being built.** Until then silences are made, listed and ended [over the API](../api/silences.md), which has an example for each task. Anybody with the role Responder or
-higher may silence alerts, and may change or end the silence of somebody else.
+Anybody with the role Responder or higher may silence alerts, and may change or end the silence of somebody else. Everybody else sees the silences, without the
+buttons. [The API](../api/silences.md) does all of it too.
+
+### Silence an alert
+
+1. Press the crossed-out bell at the end of the alert's row in **Alerts › History**, or **Silence** on the alert's own page. For all alerts of a rule, press the crossed-out bell at the end of its line in
+   **Alerts › Rules**, or **Silence** on the rule's page.
+2. Choose **how long**: 30 minutes, an hour, until the morning (the next eight o'clock that is three hours away or more), or **Another time**: any start and end, also every day, week or month.
+3. Say **why**. Everybody who sees the silence reads it.
+4. Press **Silence until …**. The button says when it ends.
+
+At the start every line under **What** is ticked, which is this alert and no other. **Untick a line and the silence covers all that are like it**: without the host, for example,
+all alerts of the rule in that region. The number below says at once how many alerts that is now, and lists them. With no line ticked it is every alert.
+
+Below the number stands what it can't tell: rules that nobody can judge now, messages that are on their way and still arrive, alerts that another silence mutes already.
+
+### Plan work ahead
+
+1. Open **Alerts › Silences** and press **New silence**.
+2. Under **What** choose rules, folders, boards, or values of the labels that alerts have now. The search looks through all of them, and offers *all that start with* what you type. What you have chosen stands on
+   top, joined by **and**: an alert must fit all of it. Press **is** to turn it into **is not**; a value that is left out is struck through.
+3. Under **When** set the start, the end, and whether it **repeats**. Or use the week: press on a free place, drag the blue block to another day or time, drag its lower edge for the end. The arrow keys move the block too, with Shift
+   its end. The grey blocks are the other silences.
+4. **It mutes** shows what fires now and would be muted. For work ahead that is often nothing, which is fine.
+5. Say why and save.
+
+Of a silence that repeats on several weekdays all days move together, and a press on a free place moves the nearest one there. Above the button stands when it would begin at once.
+
+Times are in your time zone, which stands above the week. A silence that repeats keeps the zone in which it was made: when that isn't yours, the list and the form say so.
+
+### See, change and end silences
+
+**Alerts › Silences** shows what is **muted now** with the time left and a bar from its start to its end, what is **coming up**, what is **repeating**, and what has **ended**, each with who made it.
+
+| To | Do |
+|---|---|
+| go on for longer | **+30 min** or **+1 hour**, counted from its end |
+| stop it | **End now**. Of a repeating one: **Only this time**, or **For good** |
+| call off one that is to come | the cross at the end of its line |
+| change it | the pencil. The start of one that has begun stays |
+| make another one like it | the two sheets, or **Make again** at one that has ended |
+
+**While anything is silenced, every page says so in its header**, with a crossed-out bell and the number of silences; it leads to the list. In the last quarter of an hour of a silence whose alerts still fire it says that too, with
+**+1 hour** beside it. **Silences unknown** means that the silences can't be read just now: some alerts may be silenced all the same. **as of 13:03** beside the number means that it is from then. The forms say so too.
 
 **What goes on.** The alert is evaluated as before. It stays in the lists and on the charts, and its history and incidents go on. Alerts that [an inhibition rule](#routing-notifications) holds back because of a silenced one stay held back:
 the fault is still there.
@@ -1747,8 +1789,8 @@ A message that was decided just before the silence still arrives.
 - A rule that is moved out of a silenced folder is told about again within 5 minutes.
 - Messages about [alerting itself](#when-alerting-itself-fails), the heartbeat and test sends are never silenced.
 
-**A silence that covers a lot** has to be confirmed with the number of rules: everything, 25 rules or more, half of the rules that aren't paused, or 50 alerts that fire now.
-When you silence by a label, the preview also names the rules whose query gives nothing while all is well: nobody can say yet which alerts they will have. They count too when you say only what is *not* to be silenced.
+**A silence that covers a lot** is asked about once more, with the number of alerts and rules, before it is saved: everything, 25 rules or more, half of the rules that aren't paused, or 50 alerts that fire now.
+It is asked again when it covers more by the time you save. When you silence by a label, the form also names the rules whose query gives nothing while all is well: nobody can say yet which alerts they will have. They count too when you say only what is *not* to be silenced.
 
 **Limits:** 30 days without a break; a repeating silence for at most a year ahead, and each time of it for at most 7 days. A repeating silence keeps its local time when the clocks change.
 
@@ -2019,9 +2061,10 @@ range. A click on a row, or Enter, opens [the alert's own page](#the-page-of-an-
   means that all you see is as of then. *1 rule is overdue for a check, so its alerts may be
   missing* means that the others run and this one doesn't. *No alerts from … to …* is said only when nothing is
   unknown.
+- The crossed-out bell at the end of a running alert [silences it](#silence-an-alert), when your role may.
 - **Share** at the end of a row copies a link to that alert ([sharing](#share-an-alert)). **Share view** beside the
   search copies one to the list as you see it: its filters, and its times as fixed times.
-- **Keyboard**: ↑ ↓ Home End move from row to row, Enter opens one, → goes to its Share and ← back, Space shows
+- **Keyboard**: ↑ ↓ Home End move from row to row, Enter opens one, → goes to its Silence and its Share and ← back, Space shows
   all its labels, and Back brings you to the row you left.
 
 ### The page of an alert
@@ -2034,7 +2077,7 @@ It says, from the top:
   **Older** and **Newer** are the alerts of the same series. **It alerted again at 12:43**, at the top, means that this one is
   over and a newer one came after it: **Open that alert** leads there.
 - **Acknowledge** (and **Undo**) while it runs. When the alert has changed since the page was read, nothing is
-  acknowledged and the page says so. It needs `alert.ack`.
+  acknowledged and the page says so. It needs `alert.ack`. **Silence** beside it [silences this alert](#silence-an-alert).
 - **Its chart**: what the rule queried, by the version it had when the alert began, with the time of the
   alert, its series set off, and when messages reached people. The page opens with the whole alert in view;
   zoom or pick another range as anywhere, and **Whole alert** brings it back.
@@ -2621,6 +2664,7 @@ here.
 | Importing rules from YAML, restoring a deleted rule | available ([importing rules](#importing-rules)) |
 | Git sync, Terraform and Propose change | designed ([T11](../../designs/technical/T11-postgres-schema.md) §4.9), not yet scheduled |
 | Who may add, edit and link rules | available, by role ([who may](#who-may-add-edit-and-detach-rules)); per team or folder is not built |
-| Silences and planned work | available over the API ([silences](#silences)); the screens are being built |
+| Silences and planned work: from an alert or a rule, planned and repeating ones with the week, the list | available ([silences](#silences)) |
+| Silences on the alerts themselves: in the history, on charts, in messages; from a board or a folder | being built |
 | Quiet hours of a receiver | being built |
 | Other rule kinds (entity templates, journey, composite), SLO objects and TraceQL rules | designed ([07](../../designs/product/07-alerting.md) §3.1), not yet scheduled |
