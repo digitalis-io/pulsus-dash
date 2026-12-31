@@ -50,6 +50,30 @@ func covers(t *testing.T, what string, path []Stretch, from, to int64) {
 	}
 }
 
+// slowUnsure is the unsure time of a stretch worked out moment by moment: under a step whose caller isn't known, or an unsure child.
+func slowUnsure(tr *Tree, x Stretch) (sum int64) {
+	var edges []int64
+	var of []interval
+	for i := range tr.Order {
+		i := int32(i) //nolint:gosec // few
+		lost := tr.Step(i).Flags&(Orphan|Ring) != 0 && (i > 0 || tr.MadeUp)
+		if lost || x.Step >= 0 && tr.Parent[i] == x.Step && tr.Waited(i) == Unsure {
+			a, b := tr.Times(i)
+			a, b = max(a, x.From), min(b, x.To)
+			if a < b {
+				of, edges = append(of, interval{a, b}), append(edges, a, b)
+			}
+		}
+	}
+	slices.Sort(edges)
+	for k := 1; k < len(edges); k++ {
+		if slices.ContainsFunc(of, func(d interval) bool { return d.from <= edges[k-1] && edges[k] <= d.to }) {
+			sum += edges[k] - edges[k-1]
+		}
+	}
+	return sum
+}
+
 // prop:path-covers, the server's half (T23-040): the path covers the first step without a gap; no step that wasn't surely
 // waited for is on it, nor one below such a step; and the order in which the steps came changes nothing.
 func TestPathCovers(t *testing.T) {
@@ -64,7 +88,10 @@ func TestPathCovers(t *testing.T) {
 		path := tr.Path()
 		covers(t, "all", path, from, to)
 		for _, x := range path {
-			for i := x.Step; i > 0; i = tr.Parent[i] {
+			if got := slowUnsure(tr, x); x.Unsure != got {
+				t.Fatalf("round %d: %+v is unsure for %d", round, x, got)
+			}
+			for i := x.Step; i >= 0; i = tr.Parent[i] {
 				if tr.Waited(i) != Yes {
 					t.Fatalf("round %d: step %d is on the path, below one that was waited for: %d", round, x.Step, tr.Waited(i))
 				}

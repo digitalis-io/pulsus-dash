@@ -67,7 +67,7 @@ func (c *heldCase) steps(t *testing.T) []Step {
 // are written in and in the opposite one.
 func TestHeldFixtures(t *testing.T) {
 	files, _ := filepath.Glob("../../../wire/fixtures/trace-held/*.json")
-	if len(files) != 25 {
+	if len(files) != 29 {
 		t.Fatalf("%d examples", len(files))
 	}
 	for _, f := range files {
@@ -120,7 +120,8 @@ func TestHeldFixtures(t *testing.T) {
 // The unsure time of a stretch is what children cover together of which nobody can tell; those of the example sentences.
 func TestUnsureTime(t *testing.T) {
 	for name, want := range map[string][]int64{"call-not-recorded": {460e6}, "lost-parent": {460e6}, "consumer-direct": {445e6},
-		"ring-error": {30e6}, "after-answer": {0, 0, 0}} {
+		"ring-error": {30e6}, "after-answer": {0, 0, 0}, "part": {0, 0, 0}, "several": {0, 20e6, 0},
+		"lost-beside": {0, 960e6, 0}, "lost-short": {0, 460e6, 0}, "several-lost-long": {0, 890e6, 0, 0}, "all-lost": {450e6}} {
 		b, err := os.ReadFile("../../../wire/fixtures/trace-held/" + name + ".json") //nolint:gosec // a fixture
 		if err != nil {
 			t.Fatal(err)
@@ -137,11 +138,11 @@ func TestUnsureTime(t *testing.T) {
 			t.Errorf("%s: unsure %v, want %v", name, got, want)
 		}
 	}
-	// Two that overlap count once, and a stretch in between that a child held doesn't count.
+	// Two that overlap count once, in every stretch that they lie over, whoever held it.
 	const ms = int64(1e6)
 	steps := []Step{{ID: 1, Start: ms, End: 101 * ms, Kind: Server}, {ID: 2, Parent: 1, Start: 41 * ms, End: 51 * ms, Kind: Client},
 		{ID: 3, Parent: 99, Start: 11 * ms, End: 46 * ms, Kind: Server}, {ID: 4, Parent: 98, Start: 21 * ms, End: 61 * ms, Kind: Server}}
-	want := []Stretch{{0, 0, 40 * ms, 30 * ms}, {1, 40 * ms, 50 * ms, 0}, {0, 50 * ms, 100 * ms, 10 * ms}}
+	want := []Stretch{{0, 0, 40 * ms, 30 * ms}, {1, 40 * ms, 50 * ms, 10 * ms}, {0, 50 * ms, 100 * ms, 10 * ms}}
 	if got := treeOf(steps).Path(); !slices.Equal(got, want) {
 		t.Errorf("path %v, want %v", got, want)
 	}
