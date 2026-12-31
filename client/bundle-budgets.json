@@ -69,6 +69,7 @@
     "src/editor/editor.ts",
     "src/editor/lang/promql/promql.ts",
     "src/editor/lang/logql/logql.ts",
+    "src/editor/lang/traceql/traceql.ts",
     "src/editor/logqlEditor.ts"
   ]
 }
