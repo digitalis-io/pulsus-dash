@@ -89,8 +89,8 @@ func (t *Tree) path(by func(step int32) int32) []Stretch {
 // level is a step on the way down from the first one.
 type level struct {
 	step        int32
-	kids, next  int32 // its children that were waited for: those from kids on, the next to look at
-	doubt, seen int32 // the times that unsure children cover, likewise
+	kids        int32 // where its children that were waited for begin; the next to look at is the last one there is
+	doubts      int32 // likewise the times that unsure children cover
 	from, until int64 // it holds nothing before from; all after until is given away
 }
 
@@ -120,10 +120,9 @@ type interval struct{ from, to int64 }
 func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 	var levels stack
 	var kids []int32
-	var doubts []interval // of each level, the latest first, none touching another
+	var doubts []interval // none touching another
 	enter := func(step int32, from, until int64) {
-		l := level{step: step, kids: int32(len(kids)), doubt: int32(len(doubts)), from: from, until: until} //nolint:gosec // at most as many as steps
-		l.next, l.seen = l.kids, l.doubt
+		l := level{step: step, kids: int32(len(kids)), doubts: int32(len(doubts)), from: from, until: until} //nolint:gosec // at most as many as steps
 		t.below(step, func(k int32) {
 			switch t.Waited(k) {
 			case Yes:
@@ -133,12 +132,13 @@ func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 				doubts = append(doubts, interval{a, b})
 			}
 		})
+		// The one that ended last is the last one; of those that ended together the one that began last.
 		slices.SortFunc(kids[l.kids:], func(a, b int32) int {
 			aFrom, aTo := t.Times(a)
 			bFrom, bTo := t.Times(b)
-			return cmp.Or(cmp.Compare(bTo, aTo), cmp.Compare(bFrom, aFrom), cmp.Compare(a, b))
+			return cmp.Or(cmp.Compare(aTo, bTo), cmp.Compare(aFrom, bFrom), cmp.Compare(b, a))
 		})
-		doubts = append(doubts[:l.doubt], joined(doubts[l.doubt:])...)
+		doubts = append(doubts[:l.doubts], joined(doubts[l.doubts:])...)
 		levels.push(l)
 	}
 	own := func(l *level, from int64) {
@@ -146,12 +146,13 @@ func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 			return
 		}
 		unsure := int64(0)
-		for ; int(l.seen) < len(doubts); l.seen++ {
-			d := doubts[l.seen]
+		for len(doubts) > int(l.doubts) {
+			d := doubts[len(doubts)-1]
 			unsure += max(0, min(d.to, l.until)-max(d.from, from))
 			if d.from < from {
 				break // the rest of it may lie under an earlier stretch
 			}
+			doubts = doubts[:len(doubts)-1]
 		}
 		hold(l.step, from, l.until, unsure)
 	}
@@ -163,11 +164,11 @@ func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 	}
 	for levels.n > 0 {
 		l := levels.top()
-		if l.until > l.from && int(l.next) < len(kids) {
-			k := kids[l.next]
+		if last := len(kids) - 1; l.until > l.from && last >= int(l.kids) {
+			k := kids[last]
 			from, to := t.Times(k)
 			if to > l.from { // else it ended before this one began, and so did all others
-				l.next++
+				kids = kids[:last]
 				if from < l.until {
 					from, to = max(from, l.from), min(to, l.until)
 					own(l, to)
@@ -178,18 +179,18 @@ func (t *Tree) walk(hold func(step int32, from, to, unsure int64)) {
 			}
 		}
 		own(l, l.from)
-		kids, doubts = kids[:l.kids], doubts[:l.doubt]
+		kids, doubts = kids[:l.kids], doubts[:l.doubts]
 		levels.n--
 	}
 }
 
-// joined makes one of the intervals that overlap, in place; the latest comes first.
+// joined makes one of the intervals that overlap, in place; the earliest comes first.
 func joined(of []interval) []interval {
-	slices.SortFunc(of, func(a, b interval) int { return cmp.Compare(b.to, a.to) })
+	slices.SortFunc(of, func(a, b interval) int { return cmp.Compare(a.from, b.from) })
 	out := of[:0]
 	for _, d := range of {
-		if n := len(out); n > 0 && d.to >= out[n-1].from {
-			out[n-1].from = min(out[n-1].from, d.from)
+		if n := len(out); n > 0 && d.from <= out[n-1].to {
+			out[n-1].to = max(out[n-1].to, d.to)
 			continue
 		}
 		out = append(out, d)

@@ -381,6 +381,10 @@ func runOut(t *testing.T, form, more string) {
 		}
 		spans = append(spans, spanJSON(i, i-1, "step", fmt.Sprintf(more, text(1), text(2))))
 	}
+	said := 1
+	if form == "messages" { // and the links that name nothing
+		said = 2
+	}
 	list := `"scopeSpans":[{"spans":[` + strings.Join(spans, ",") + `]}]`
 	for name, block := range map[string]string{"first": "{" + placeA + "," + list + "}", "last": "{" + list + "," + placeA + "}"} {
 		tr := mustRead(t, traceJSON(block), Options{Limits: Limits{TraceAttrs: 100_000}})
@@ -396,20 +400,22 @@ func runOut(t *testing.T, form, more string) {
 				t.Fatalf("%s: step %d has resource %d", name, i, r)
 			}
 		}
-		if tr.Len() != 400 || with < 30 || with > 150 || !has(tr.Completeness.Warnings, fmt.Sprintf("%d steps have no attributes", 400-with)) || !tr.Completeness.Truncated {
+		if tr.Len() != 400 || with < 30 || with > 150 || !has(tr.Completeness.Warnings, fmt.Sprintf("%d steps have no attributes", 400-with)) || len(tr.Completeness.Warnings) != said || !tr.Completeness.Truncated {
 			t.Errorf("%s: %d steps, %d with attributes, %q", name, tr.Len(), with, tr.Completeness.Warnings)
 		}
 	}
 }
 
+// live is how much of the heap is in use.
+func live() int {
+	var m runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m)
+	return int(m.HeapAlloc) //nolint:gosec // small enough
+}
+
 // peakWhile is the most live heap while f runs, over what there was before.
 func peakWhile(f func()) int {
-	var m runtime.MemStats
-	live := func() int {
-		runtime.GC()
-		runtime.ReadMemStats(&m)
-		return int(m.HeapAlloc) //nolint:gosec // small enough
-	}
 	before := live()
 	stop, done := make(chan struct{}), make(chan int)
 	go func() {
@@ -599,18 +605,23 @@ func TestTraceLargest(t *testing.T) {
 		})
 		client := New(Options{})
 		var tr *Trace
-		var c *tracefacts.Choice
-		most := peakWhile(func() {
+		// While it is read, what the source makes up in this process is in the way, so that is a rough number; afterwards it is exact.
+		reading := peakWhile(func() {
 			var err error
 			if tr, err = client.Trace(ctxWithin(t, 85*time.Second), rcFor(testBinding(u.URL)), TraceQuery{ID: oneTrace, AtMs: -1}); err != nil {
 				t.Fatal(err)
 			}
-			c = tracefacts.NewTree(tr.Len(), tr.Step).Choose(100_000, 20_000)
 		})
-		t.Logf("%s: %d steps, counted %d bytes, at most %d held", name, tr.Len(), tr.Kept(), most)
-		if tr.Len() != 250_000 || tr.Cut != CutSpans || len(c.Sent) != 100_000 || tr.Kept() > 96_000_000 || most > 96_000_000 {
-			t.Errorf("%s: %d steps, cut %q, counted %d, held %d", name, tr.Len(), tr.Cut, tr.Kept(), most)
-		}
+		var c *tracefacts.Choice
+		read := live()
+		choosing := peakWhile(func() { c = tracefacts.NewTree(tr.Len(), tr.Step).Choose(100_000, 20_000) })
+		n, cut, counted := tr.Len(), tr.Cut, tr.Kept()
 		runtime.KeepAlive(tr)
+		tr = nil
+		read -= live()
+		t.Logf("%s: %d steps, counted %d bytes; while it was read about %d, then %d, and %d more to choose from them", name, n, counted, reading, read, choosing)
+		if n != 250_000 || cut != CutSpans || len(c.Sent) != 100_000 || counted > 96_000_000 || read+choosing > counted || reading > 110_000_000 {
+			t.Errorf("%s: %d steps, cut %q, counted %d, held %d and %d", name, n, cut, counted, read, choosing)
+		}
 	}
 }

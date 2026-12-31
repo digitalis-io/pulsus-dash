@@ -205,9 +205,14 @@ func (r *traceReader) resource(d *upstreamDecoder) (int32, error) {
 // out: of a resource alone, of a step it ends with errNoRoom after the whole list was read.
 func (r *traceReader) list(d *upstreamDecoder, b []byte, resource bool) (_ []byte, n int, err error) {
 	full := false
+	left := func() {
+		if resource || !full { // else the step is counted, which loses all
+			r.over++
+		}
+	}
 	err = each(d, func() error {
 		if n >= MaxTraceAttrs || full {
-			r.over++
+			left()
 			return d.Skip()
 		}
 		a := TraceAttr{Type: 'x'}
@@ -244,8 +249,12 @@ func (r *traceReader) list(d *upstreamDecoder, b []byte, resource bool) (_ []byt
 		if err == nil && !valued {
 			err = keep(&a.Value, &r.t.values, []byte("null"))
 		}
-		if err != nil || full {
+		if err != nil {
 			return err
+		}
+		if full {
+			left()
+			return nil
 		}
 		n++
 		b = appendAttr(b, a)
@@ -386,15 +395,7 @@ func (r *traceReader) step(d *upstreamDecoder, resource int32) error {
 	var s traceRow
 	r.own, r.events, r.links = r.own[:0], r.events[:0], r.links[:0]
 	attrs, events, links, message := 0, 0, 0, uint32(0)
-	other, some := false, false
-	// Without room for one thing none of the step's is kept.
-	kept := func(err error) error {
-		if errors.Is(err, errNoRoom) {
-			r.full, some = true, true
-			return nil
-		}
-		return err
-	}
+	other, some, had := false, false, !r.full
 	skip := func() error {
 		any, err := skipList(d)
 		some = some || any
@@ -438,6 +439,7 @@ func (r *traceReader) step(d *upstreamDecoder, resource int32) error {
 				return skip()
 			}
 			r.own, attrs, err = r.list(d, r.own[:0], false)
+			err = r.fits(err)
 		case "events":
 			if r.full {
 				return skip()
@@ -486,14 +488,14 @@ func (r *traceReader) step(d *upstreamDecoder, resource int32) error {
 						return nil
 					}
 					message, err = r.put(&r.t.values, r.cut(b, maxDataString), false)
-					return kept(err)
+					return r.fits(err)
 				}
 				return skipValue(d)
 			})
 		default:
 			err = skipValue(d)
 		}
-		return kept(err)
+		return err
 	})
 	switch {
 	case err != nil:
@@ -512,7 +514,7 @@ func (r *traceReader) step(d *upstreamDecoder, resource int32) error {
 		r.rec = append(binary.AppendUvarint(r.rec, uint64(links)), r.links...)   //nolint:gosec // as above
 		r.rec = binary.AppendUvarint(r.rec, uint64(message))
 		if !r.full {
-			if err := kept(r.attrRoom(len(r.rec)+binary.MaxVarintLen32, false)); err != nil {
+			if err := r.fits(r.attrRoom(len(r.rec)+binary.MaxVarintLen32, false)); err != nil {
 				return err
 			}
 		}
@@ -521,7 +523,7 @@ func (r *traceReader) step(d *upstreamDecoder, resource int32) error {
 		return err
 	}
 	if r.full {
-		if some {
+		if some || had { // the room ended with this step, or before one that had something
 			r.bare++
 		}
 	} else if some {
@@ -538,6 +540,16 @@ func (r *traceReader) step(d *upstreamDecoder, resource int32) error {
 	r.t.n++
 	*r.t.row(r.t.n - 1) = s
 	return nil
+}
+
+// fits takes errNoRoom, after which no more is kept of the attributes of this step and those that follow. The step is read on: only what
+// has read its value to the end may pass it here.
+func (r *traceReader) fits(err error) error {
+	if errors.Is(err, errNoRoom) {
+		r.full = true
+		return nil
+	}
+	return err
 }
 
 // name is the place of a name; 0, the blank one, when there is no more room.
@@ -571,9 +583,11 @@ func (r *traceReader) event(d *upstreamDecoder) error {
 			var b []byte
 			if b, err = text(d); err == nil {
 				name, err = r.put(&r.t.values, r.cut(b, maxTraceName), false)
+				err = r.fits(err)
 			}
 		case "attributes":
 			r.eventAttrs, n, err = r.list(d, r.eventAttrs[:0], false)
+			err = r.fits(err)
 		default:
 			err = skipValue(d)
 		}

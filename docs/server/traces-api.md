@@ -100,7 +100,7 @@ A call is sent again only while no body has begun ([retries](pulsusdb.md#retries
    the stretch of a step that isn't sent goes to the next one above it, `-1` is nobody, between several beginnings, and `unsure` is how much of the stretch lies under steps of which nobody can tell whether they were waited for. With `cut` there is no `path`: nobody is named by a part.
 8. **Writing.** Lines end at 256 KB of texts or attributes. Each is flushed, zipped with gzip if the caller takes that. If the 120 s are over by then, the last line is `error`. A panic is logged without its value and ends the connection.
 
-**What it costs** (`bench:trace-server-1e5`, one machine, from a file as the source): 100,000 steps with 147 MB of JSON take 0.6 s and hold 68 MB; 250,000 steps of 317 MB take 1.1 s and hold 77 MB; two of those at once 1.3 s and 155 MB. The most that a trace of the worst form (a chain, each step held by the next) was seen to hold is 92 MB.
+**What it costs** (`bench:trace-server-1e5`, one machine, from a file as the source): 100,000 steps with 147 MB of JSON take 0.6 s and hold 68 MB; 250,000 steps of 317 MB take 1.1 s and hold 77 MB; two of those at once 1.3 s and 155 MB. The most that a trace of the worst form (a chain, each step held by the next) was seen to hold is 87 MB; it counts 92.
 
 ### Places for large reads
 
