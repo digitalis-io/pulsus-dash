@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.71-rc · 2026-12-30 |
+| **Version** | 1.74-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -63,6 +63,7 @@ conventions of §4.0.
 | [IA-008](../product/02-information-architecture.md#ia-008--waypoints) | §4.4 `waypoints` with `visibility` personal/team | `itest:waypoint-visibility` |
 | [IA-009](../product/02-information-architecture.md#ia-009--incident-and-investigation-identifiers) | §4.5 `org_sequences`: one number for `INC-n` and `INV-n` | `itest:incident-numbering` (concurrent creation, no gaps reused, INV shares INC number) |
 | [IA-029](../product/02-information-architecture.md#ia-029--shared-and-personal-boards) | §4.3 `folders.owner_id`, the roots of the areas, `boards.shared_version`, the audience of each statement | `itest:board-visibility`; `unit:board-query-audience`; `itest:area-move` |
+| [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | §4.3 `saved_queries`, T11-028 | `unit:saved-query-spec`; `itest:saved-queries-private`; `itest:saved-queries-roles`; `itest:saved-queries-etag`; `itest:saved-queries-bound`; `itest:saved-queries-switch`; `itest:saved-queries-audit` |
 | [SRF-025](../product/04-surfaces.md#srf-025--legacy-dashboard-import) | §4.3 `board_imports`: recognition of a second import, the report | `itest:board-import-record`; `itest:board-import-again`; `itest:board-import-replace`; `itest:board-import-shared` |
 | [IA-010](../product/02-information-architecture.md#ia-010--entities-are-derived-from-telemetry) | §4.4 `entity_overrides` (names, owners, tiers) | `itest:entity-override-persist` |
 | [IA-011](../product/02-information-architecture.md#ia-011--configurable-entity-schema) | §4.4 `entity_schema` versioned per org | `itest:entity-schema-store` |
@@ -456,6 +457,34 @@ back as it was sent, while `jsonb` would write a number like 1e-16383 out in ful
 - *Replace.* A save with a record is refused unless it has the newest record's key and the head is that record's
   version, checked under the board's row lock and after the ETag. An unchanged spec writes neither version nor record.
 - *The previous release* knows no record: a board it saves has a head past its newest record, thus an edited one.
+
+**Saved queries (migration 54, SRF-083).** What a query page shows, under a name. They have no folder, no versions and no soft delete, so the area
+stands in the row.
+
+```sql
+CREATE TABLE saved_queries (org_id uuid, id uuid, uid text NOT NULL,
+  owner_id uuid,                        -- whose Personal area it is in; null: Shared
+  title text NOT NULL, lang text NOT NULL CHECK (lang IN ('promql','logql')),
+  created_by_kind text NOT NULL, created_by uuid,  -- who made it; written once
+  spec jsonb NOT NULL, etag bigint NOT NULL,       -- etag: the time in ms at the create, then +1 for each change
+  updated_at timestamptz NOT NULL DEFAULT now(), updated_by_kind text NOT NULL, updated_by uuid,
+  PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
+CREATE INDEX saved_queries_area ON saved_queries (org_id, owner_id);
+```
+
+- *Spec.* What the page's address says, in named fields: the language, one to six queries with their letters, the filters, and how it is
+  shown. The syntax of a query isn't checked. The language never changes.
+- *Bounds.* 500 in Shared and 500 of each person, counted under the tree lock when a query comes into the area. Turning sign-in on may take Shared over it.
+- *Audit.* `saved_query.create`, `.update` and `.delete`, with a diff only of what is shared. The delete of a shared one keeps the whole of it, since the row is gone.
+- *The day sign-in is turned on.* The local principal's rows lose their owner in the transaction that turns it, under the tree lock; their `etag` goes up by 1.
+- *Leavers.* The queries of a disabled user stay, and nobody can count, share or delete them.
+
+#### T11-028 — A personal saved query is its owner's alone
+**MUST** — Every statement on `saved_queries` MUST name its audience and compare `owner_id` with the viewer, or with null for Shared, as those on
+boards do; the restrictive policy `viewer` MUST do it again. To anyone else, administrators too, a personal query MUST answer like a uid that
+never was; only a create on its uid says that the uid is taken, and no more. A write that brings a query into an area MUST hold the tree lock, and
+for the local principal MUST read the switch under it, so that no query is left in an area that nobody can open. `created_by` MUST NOT change. An `etag` of a deleted
+query MUST NOT fit the next one of its uid.
 
 (`array_to_string` on a nullable `tags` is wrapped with `coalesce` in the real migration.)
 
@@ -1010,7 +1039,7 @@ CREATE TABLE nflog (org_id uuid, lineage_id uuid, seq bigint, idem_key bytea NOT
 Windows are exact instants, so "active" is `starts_at <= t AND ends_at > t` on the database's clock. The statements never rewrite or delete a
 window with a `planned_end`. A save takes the advisory lock `pulsus.silences:<org>` alone, a deadline shares it. Also `notify_alerts.muted_by` and
 `unmuted_at`; `notify_groups.look_at`, `muted_by` and `regular_at`; `delivery_jobs.after_mute`; the reason `unmuted` and the digest cause `after_mute`. The
-follow-up step (T11-013) builds `notify_alerts_open`, `notify_groups_look` and `delivery_jobs_claim` and validates the two CHECKs. Nothing writes the new columns yet. Quiet hours are part
+follow-up step (T11-013) builds `notify_alerts_open`, `notify_groups_look` and `delivery_jobs_claim` and validates the two CHECKs. The claim takes the jobs without `after_mute` first, each kind by that index. Quiet hours are part
 of the policy's `tree`, not a table.
 
 **#572 subset** (migration 11, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md)):
@@ -1128,7 +1157,7 @@ tables with the RLS template and `SELECT, INSERT, UPDATE, DELETE` for `pulsus_ap
 `notify_rate_buckets (org_id, bucket)` (a limit's spent tokens `sent_at timestamptz[]`, at most
 1000, `updated_at`, `fencing`); `notify_integration_hosts (org_id, contact_point_id,
 integration_uid)` (`host`, the `cp_version` it was derived from); `notify_digests (org_id, id)`
-(unique `job_id`; `cause` rate_limit or schedule, `state` open or sending, `opened_at`, `due_at`,
+(unique `job_id`; `cause` rate_limit, after_mute (migration 53) or schedule, `state` open or sending, `opened_at`, `due_at`,
 `members` 0–100, `sealed`, `host`; one unsealed digest per integration and cause); and
 `notify_digest_members (org_id, digest_id, seq)` (unique `(org_id, idem_key)`, the member's
 payload, cascading). Metadata only (T11-012): a constant default, nullable columns, a `NOT VALID`
@@ -1305,6 +1334,9 @@ earlier job in flight (`OrderLaneState`). `SupersedeByNewer` ends a job `expired
 plus that text) counts as no health outcome unless the job had a known failed attempt and no newer job of its lane
 was delivered. `pulsus_app` holds `USAGE` on the sequence. A
 schema-40 binary never writes the columns.
+
+*ADR-0086 §10, no migration:* a digest's member takes its place from the same sequence (`seq` in its payload). Before each send the worker reads what was delivered after a message's place (`SentAfter`), in lanes by
+`delivery_jobs_order` and in digests by `delivery_jobs_digests (org_id, contact_point_id, integration_uid, done_at) WHERE order_key IS NULL`, which migrate's follow-up step (T11-013) builds.
 
 *#772 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md)), no migration:* every job of the
 dispatcher has an `order_key`. For a kind that is not latest-wins it is SHA-256 of the contact point, the
@@ -2640,4 +2672,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.69-rc | 2026-12-29 | #423 part B1: T11-016 the value mappings of fields on a newer board |
 | 1.70-rc | 2026-12-29 | #422 part D: T11-016 a cut panel loses the thresholds of its fields too |
 | 1.71-rc | 2026-12-30 | Migration 53, [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): §4.6 `silences`, `silence_windows` and `silenced_alerts`, the marks of a mute; no `maintenance_windows` and `mute_timings` |
+| 1.74-rc | 2026-12-31 | [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §10: §4.6 a digest's member has a place from `delivery_order_seq`; T11-013 the follow-up index `delivery_jobs_digests`; no migration |
+| 1.73-rc | 2026-12-31 | §4.6 what `delivery_jobs.after_mute` and the digest cause `after_mute` do ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4) |
+| 1.72-rc | 2026-12-31 | Migration 54: §4.3 `saved_queries` and new T11-028; §3 SRF-083 |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |

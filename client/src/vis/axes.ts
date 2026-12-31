@@ -103,7 +103,7 @@ export interface AxisInput {
   readonly positive: ValueRange | null;
   readonly height: number;
   readonly labelHeight: number;
-  readonly base: 1000 | 1024;
+  readonly base: number;
 }
 
 /** Whether two scale positions are a label line and 2 px apart on the plot. */

@@ -19,8 +19,8 @@ import styles from '../browse/browse.module.css';
 import { MiniLine } from '../browse/MiniLine';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
-import { Marked, SmallButton, TrayRow, Waiting } from '../browse/TrayRow';
-import { atOf, hasMetric, type Browsing } from './browsing';
+import { Marked, SmallButton, Tick, TrayRow, Waiting } from '../browse/TrayRow';
+import { atOf, hasMetric, type Browsing, type Queries } from './browsing';
 import { chartWords, seriesWords } from './smallChart';
 import { TypeIcon } from './TypeIcon';
 
@@ -176,6 +176,14 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
   const choose = (m: Metric) => {
     b.press({ do: 'metric', name: m.name, ...atOf(b.at) });
   };
+  const { queries } = b;
+  /** Beside the query in hand, or out again. One without a metric gets it. */
+  const tick = (m: Metric) => {
+    const last = queries.others.get(m.name)?.at(-1);
+    if (last !== undefined) queries.out(last);
+    else if (b.named.length === 0) choose(m);
+    else if (!queries.isFull) queries.add(m.name);
+  };
   const remove = (m: Metric) => {
     b.pressMade((r) => (hasMetric(r, m.name, b.metrics) ? [{ do: 'noMetric' }] : null));
     if (own !== '') onOwn('');
@@ -240,6 +248,11 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
             isOther={as === 'chosen' && others.has(m.name)}
             words={words}
             why={as === 'dim' ? why(m) : null}
+            queries={queries}
+            canTick={b.named.length > 0}
+            onTick={() => {
+              tick(m);
+            }}
             onChoose={() => {
               choose(m);
             }}
@@ -323,7 +336,7 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
         onKey={(x, key) => {
           if (x.what === 'metric' && x.as === 'chosen' && (key === ' ' || key === 'Delete'))
             remove(x.m);
-          else if (x.what === 'metric' && x.as !== 'chosen' && key === ' ') choose(x.m);
+          else if (x.what === 'metric' && x.as !== 'chosen' && key === ' ') tick(x.m);
           else return false;
           return true;
         }}
@@ -344,6 +357,10 @@ function MetricRow(p: {
   readonly words: string;
   /** Why it doesn't fit. */
   readonly why: string | null;
+  readonly queries: Queries;
+  /** There is a query that it could stand beside. */
+  readonly canTick: boolean;
+  readonly onTick: () => void;
   readonly onChoose: () => void;
   readonly onRemove: (() => void) | null;
 }): JSX.Element {
@@ -353,6 +370,44 @@ function MetricRow(p: {
   const isChosen = as === 'chosen';
   const about = why ?? chartWords(m, chart, p.isOther);
   const label = { name: m.name, type: typeWords(m.type).name.toLowerCase() };
+  const { queries } = p;
+  const mine = queries.others.get(m.name) ?? [];
+  const last = mine.at(-1);
+  const isTicked = last !== undefined;
+  const box =
+    isChosen || (!p.canTick && !isTicked) ? null : (
+      <SmallButton
+        tab={tab}
+        data-tick=""
+        data-quiet=""
+        data-on={isTicked ? '' : undefined}
+        aria-pressed={isTicked}
+        aria-disabled={!isTicked && queries.isFull ? true : undefined}
+        aria-label={
+          isTicked
+            ? tq('query.ticked', {
+                name: m.name,
+                letters: mine.join(', '),
+                last,
+              })
+            : tq('query.add', { name: m.name })
+        }
+        data-tip={
+          isTicked
+            ? tq('query.ticked', {
+                name: m.name,
+                letters: mine.join(', '),
+                last,
+              })
+            : queries.isFull
+              ? tq('query.most')
+              : tq('query.add', { name: m.name })
+        }
+        onClick={p.onTick}
+      >
+        <Tick state={isTicked ? 'on' : undefined} />
+      </SmallButton>
+    );
   return (
     <TrayRow
       tab={tab}
@@ -364,7 +419,9 @@ function MetricRow(p: {
         if (!isChosen) p.onChoose();
       }}
       tools={
-        p.onRemove === null ? undefined : (
+        p.onRemove === null ? (
+          (box ?? undefined)
+        ) : (
           <SmallButton
             icon="x"
             tab={tab}
@@ -374,6 +431,9 @@ function MetricRow(p: {
         )
       }
     >
+      {isChosen && queries.letter !== null && (
+        <span className={cx(styles['letter'])}>{queries.letter}</span>
+      )}
       <TypeIcon type={m.type} />
       <span
         className={cx(styles['name'])}

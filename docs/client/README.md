@@ -602,7 +602,9 @@ become `null`. Anything else throws `DecodeError` with the JSON pointer of the f
 for example `/frames/0/values/3`. The output is fresh `Float64Array`s in `SeriesFrame`
 (`data/frames.ts`).
 
-`decodeLogs` decodes the log range body (plan #65 Part B §3.5). Both kinds require `planned`, the
+`decodeLogs` and `decodeVolume` are in a chunk of their own, `api/http/logs.ts`
+([when it loads](code-splitting.md#the-decoder-of-log-answers)); every other decoder is in the first
+load. `decodeLogs` decodes the log range body (plan #65 Part B §3.5). Both kinds require `planned`, the
 LogQL plan the server sent, decoded by `decodeLogqlPlanned` (`query`, `expanded`, `bytes`, `stepMs`;
 T06-029, #116). A `kind: 'series'` body is a LogQL metric result: `planned` and the grid, frames
 and completeness of `decodeRangeFrame`. `decodeRange` is `decodeRangeFrame` plus the required

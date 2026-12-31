@@ -38,7 +38,9 @@ type Refresher struct {
 	outboxOldest  prometheus.Gauge
 	jobs          prometheus.Gauge
 	jobsOldestDue prometheus.Gauge
-	grouperLag    prometheus.Gauge
+	// The jobs that only tell alerts after a silence (ADR-0098): they wait behind the others, for hours where a receiver has a low limit.
+	muted, mutedOldestDue prometheus.Gauge
+	grouperLag            prometheus.Gauge
 }
 
 // New returns a refresher with its gauges registered on o.Registerer.
@@ -52,9 +54,13 @@ func New(o Options) (*Refresher, error) {
 		outboxOldest: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_outbox_oldest_pending_seconds",
 			Help: "Age of the oldest pending outbox event since it became visible."}),
 		jobs: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_delivery_jobs_pending",
-			Help: "Delivery jobs not yet finished, over every organisation."}),
+			Help: "Delivery jobs not yet finished, over every organisation, but those after a silence."}),
 		jobsOldestDue: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_delivery_oldest_due_seconds",
-			Help: "Age of the oldest due pending delivery job (0 while none is due)."}),
+			Help: "Age of the oldest due pending delivery job, but those after a silence (0 while none is due)."}),
+		muted: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_delivery_after_mute_jobs_pending",
+			Help: "Delivery jobs not yet finished that only tell alerts after a silence, over every organisation."}),
+		mutedOldestDue: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_delivery_after_mute_oldest_due_seconds",
+			Help: "Age of the oldest due pending delivery job that only tells alerts after a silence (0 while none is due)."}),
 		grouperLag: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_incident_grouper_lag_seconds",
 			Help: "Age of the oldest transition event the incident grouper has not read, over every organisation (0 for none)."}),
 	}
@@ -62,7 +68,7 @@ func New(o Options) (*Refresher, error) {
 		r.log = slog.New(slog.DiscardHandler)
 	}
 	if o.Registerer != nil {
-		for _, c := range []prometheus.Collector{r.outbox, r.outboxOldest, r.jobs, r.jobsOldestDue, r.grouperLag} {
+		for _, c := range []prometheus.Collector{r.outbox, r.outboxOldest, r.jobs, r.jobsOldestDue, r.muted, r.mutedOldestDue, r.grouperLag} {
 			if err := o.Registerer.Register(c); err != nil {
 				return nil, fmt.Errorf("backlog metrics: %w", err)
 			}
@@ -90,6 +96,7 @@ func (r *Refresher) Refresh(ctx context.Context) error {
 			}
 			sum.Events, sum.Jobs = sum.Events+b.Events, sum.Jobs+b.Jobs
 			sum.EventsAgeSec, sum.JobsDueAgeSec = max(sum.EventsAgeSec, b.EventsAgeSec), max(sum.JobsDueAgeSec, b.JobsDueAgeSec)
+			sum.MutedJobs, sum.MutedDueAgeSec = sum.MutedJobs+b.MutedJobs, max(sum.MutedDueAgeSec, b.MutedDueAgeSec)
 			l, err := tx.GrouperLag(ctx)
 			if err != nil {
 				return err
@@ -105,6 +112,8 @@ func (r *Refresher) Refresh(ctx context.Context) error {
 	r.outboxOldest.Set(sum.EventsAgeSec)
 	r.jobs.Set(float64(sum.Jobs))
 	r.jobsOldestDue.Set(sum.JobsDueAgeSec)
+	r.muted.Set(float64(sum.MutedJobs))
+	r.mutedOldestDue.Set(sum.MutedDueAgeSec)
 	r.grouperLag.Set(lag)
 	return nil
 }

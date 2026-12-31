@@ -5,6 +5,7 @@
 import { useMemo, useState, type JSX } from 'react';
 import { RowSwatch } from '../../charts/Swatch';
 import type { Unit } from '../../engine/api';
+import type { Merged } from '../../explore/prom/several';
 import { labelCsv, labelLines, labelTable } from '../../explore/labelTable';
 import { TABLE_ROWS, type SeriesRow } from '../../explore/seriesRows';
 import { count, tq } from '../../i18n/messages.promPage';
@@ -30,12 +31,17 @@ export interface SeriesLabelsProps {
   readonly rows: readonly SeriesRow[];
   readonly unit: Unit;
   readonly swatches: boolean;
+  /** Of several queries: which one a line is of, and what its numbers are in. */
+  readonly several?: Pick<Merged, 'unitOf' | 'lines'> | null;
 }
 
 /** The button over the table, and the window that it opens. */
 export function SeriesLabels({ result, ...p }: SeriesLabelsProps): JSX.Element | null {
   const [isOpen, setOpen] = useState(false);
-  if (result.kind !== 'series' || !result.series.some((s) => Object.keys(s.labels).length > 0)) {
+  if (
+    result.kind !== 'series' ||
+    (p.several == null && !result.series.some((s) => Object.keys(s.labels).length > 0))
+  ) {
     return null;
   }
   return (
@@ -68,7 +74,16 @@ function Content(
     readonly series: Extract<ExploreResult, { kind: 'series' }>['series'];
   },
 ): JSX.Element | null {
-  const table = useMemo(() => labelTable(p.rows, p.series), [p.rows, p.series]);
+  const several = p.several ?? null;
+  const table = useMemo(
+    () =>
+      labelTable(
+        p.rows,
+        p.series,
+        several === null ? undefined : (key) => several.lines.get(key)?.letter ?? '',
+      ),
+    [p.rows, p.series, several],
+  );
   const [status, setStatus] = useState<'copied' | 'failed' | null>(null);
   if (table === null) return null;
   const copy = (text: string): void => {
@@ -112,6 +127,7 @@ function Content(
                   {NAMES[v]}
                 </th>
               ))}
+              {several !== null && <th scope="col">{tq('series.query')}</th>}
               {table.columns.map((c) => (
                 <th key={c} scope="col">
                   {shownName(c)}
@@ -125,9 +141,12 @@ function Content(
                 {VALUES.map((v, i) => (
                   <td key={v} className={cx(styles['num'])}>
                     {i === 0 && <RowSwatch table={p} row={row} className={styles['swatch']} />}
-                    {row[v] === null ? '–' : formatValue(row[v], p.unit)}
+                    {row[v] === null
+                      ? '–'
+                      : formatValue(row[v], several?.unitOf(row.key) ?? p.unit)}
                   </td>
                 ))}
+                {table.ofQuery !== undefined && <td>{table.ofQuery(row.key)}</td>}
                 {table.columns.map((c) => (
                   <td key={c}>{labels[c] ?? ''}</td>
                 ))}

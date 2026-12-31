@@ -50,6 +50,8 @@ type NewDeliveryJob struct {
 	// OrderKey is the job's order lane (#754, #772), nil for an unordered job: its order_seq is taken at
 	// the insert, under the caller's group lock.
 	OrderKey []byte
+	// AfterMute: the message tells only alerts that come out of a mute (ADR-0098), so it is claimed after those of new alerts.
+	AfterMute bool
 }
 
 // ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired.
@@ -104,6 +106,8 @@ type ClaimedJob struct {
 	OrderSeq *int64
 	// LastError is what the job's last hold, retry or token request left, "" for none (#765).
 	LastError string
+	// AfterMute is NewDeliveryJob.AfterMute as it was at the claim.
+	AfterMute bool
 }
 
 // TokenFailure is a failed token request as the job keeps it (#602): the token endpoint's status
@@ -253,6 +257,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 		p.Digests = append(p.Digests, j.DigestDue)
 		p.Lineages = append(p.Lineages, optUUID(j.LineageID))
 		p.OrderKeys = append(p.OrderKeys, j.OrderKey)
+		p.AfterMutes = append(p.AfterMutes, j.AfterMute)
 	}
 	n, err := t.q.EnqueueDeliveryJobs(ctx, p)
 	if err != nil {
@@ -272,6 +277,8 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 type ClaimOrder struct {
 	LatestKinds []string // nil is sent as an empty array
 	PassAfter   time.Duration
+	// AfterMute is the most jobs to claim, once the others are, that only tell alerts after a mute (ADR-0098).
+	AfterMute int
 }
 
 // DisableJIT turns just-in-time compilation off for the rest of the transaction.
@@ -284,11 +291,25 @@ func (t *OrgTx) DisableJIT(ctx context.Context) error {
 
 // ClaimDeliveryJobs claims at most n due jobs for worker (FOR UPDATE SKIP LOCKED; claim_token + 1;
 // a claim of 3·timeout + 10 s) in the order o of their lanes, then runs MarkLostUnknown for each job whose previous claim
-// expired and records whether that claim had written a send mark (Marked).
+// expired and records whether that claim had written a send mark (Marked). The AfterMute jobs come last, and at most o.AfterMute of them.
 func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int, o ClaimOrder) ([]ClaimedJob, error) {
 	if err := t.q.DisableJIT(ctx); err != nil {
 		return nil, fmt.Errorf("store: claim delivery jobs: %w", err)
 	}
+	out, err := t.claimJobs(ctx, worker, n, o, false)
+	if left := min(n-len(out), o.AfterMute); err == nil && left > 0 {
+		var marked []ClaimedJob
+		marked, err = t.claimJobs(ctx, worker, left, o, true)
+		out = append(out, marked...)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// claimJobs claims at most n due jobs that are AfterMute, or not.
+func (t *OrgTx) claimJobs(ctx context.Context, worker uuid.UUID, n int, o ClaimOrder, afterMute bool) ([]ClaimedJob, error) {
 	// The local anchor is taken after the connection and BEGIN, just before the claim statement is
 	// sent; db_now is clock_timestamp() while the statement runs, so db_now ≥ local in real time
 	// and every delay after local only shortens local + (expires_at − db_now) (#645 §4.3).
@@ -298,7 +319,7 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int, 
 	}
 	local := time.Now()
 	rows, err := t.q.ClaimDeliveryJobs(ctx, dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(worker), OrgID: pgUUID(t.org), N: int32(min(n, 1024)), // #nosec G115 -- bounded above
-		LatestKinds: latest, PassMs: o.PassAfter.Milliseconds()})
+		LatestKinds: latest, PassMs: o.PassAfter.Milliseconds(), AfterMute: afterMute})
 	if err != nil {
 		return nil, fmt.Errorf("store: claim delivery jobs: %w", err)
 	}
@@ -309,7 +330,8 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int, 
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
 			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local, LineageID: uuidPtr(r.LineageID), Gated: r.Gated,
-			TokenAttempts: r.TokenAttempts, NotSentAttempts: r.NotSentAttempts, ReceiverUnknown: r.ReceiverUnknown, OrderKey: r.OrderKey, LastError: r.LastError}
+			TokenAttempts: r.TokenAttempts, NotSentAttempts: r.NotSentAttempts, ReceiverUnknown: r.ReceiverUnknown, OrderKey: r.OrderKey, LastError: r.LastError,
+			AfterMute: r.AfterMute}
 		if r.OrderSeq.Valid {
 			s := r.OrderSeq.Int64
 			j.OrderSeq = &s
@@ -537,6 +559,17 @@ func (t *OrgTx) HoldDeliveryJob(ctx context.Context, id uuid.UUID, token int64, 
 	return n, nil
 }
 
+// NewWaitsForToken reports whether a job that isn't AfterMute waits with the last_error token and is due within a second: one of the integration when own is set, or of an
+// integration with the host ("" none).
+func (t *OrgTx) NewWaitsForToken(ctx context.Context, cp uuid.UUID, integration string, own bool, host, token string) (bool, error) {
+	waits, err := t.q.NewWaitsForToken(ctx, dbgen.NewWaitsForTokenParams{OrgID: pgUUID(t.org), Token: token, Own: own, ContactPointID: pgUUID(cp),
+		IntegrationUid: integration, Host: host})
+	if err != nil {
+		return false, fmt.Errorf("store: jobs that wait for a token: %w", err)
+	}
+	return waits, nil
+}
+
 // ReleaseDeliveryJob ends the claim without an attempt (the job is due again at once).
 func (t *OrgTx) ReleaseDeliveryJob(ctx context.Context, id uuid.UUID, token int64) (int64, error) {
 	n, err := t.q.ReleaseDeliveryJob(ctx, dbgen.ReleaseDeliveryJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id), ClaimToken: token})
@@ -744,12 +777,13 @@ func (t *OrgTx) OrderLaneState(ctx context.Context, key []byte, seq int64) (Orde
 
 // LanePrevious is a job of an order lane as a newer one's freeze reads it (#772): its place, whether its
 // alerts may be taken over (Carries), whether its body is stored, so that it took over what was before it (Frozen;
-// never a refused message's own part, #790), its payload's alerts, and the
-// alerts that fire in the failed jobs read past, a JSON array of [key, state] (both empty unless it Carries).
+// never a refused message's own part, #790), when it was decided, its payload's alerts and those of them that it took over itself, and the
+// alerts that fire in the failed jobs read past, a JSON array of [key, state] (Alerts and Passed are empty unless it Carries).
 type LanePrevious struct {
-	Seq             int64
-	Carries, Frozen bool
-	Alerts, Passed  []byte
+	Seq                  int64
+	Carries, Frozen      bool
+	CreatedAt            time.Time
+	Alerts, Took, Passed []byte
 }
 
 // PreviousInLane reads the job before the place seq in the lane key, past those that failed without
@@ -763,7 +797,8 @@ func (t *OrgTx) PreviousInLane(ctx context.Context, key []byte, seq int64, stuck
 	if err != nil {
 		return LanePrevious{}, false, fmt.Errorf("store: previous in lane: %w", err)
 	}
-	return LanePrevious{Seq: r.OrderSeq.Int64, Carries: r.Carries, Frozen: r.Frozen, Alerts: []byte(r.Alerts), Passed: []byte(r.Passed)}, true, nil
+	return LanePrevious{Seq: r.OrderSeq.Int64, Carries: r.Carries, Frozen: r.Frozen, CreatedAt: pgTime(r.CreatedAt), Alerts: []byte(r.Alerts), Took: []byte(r.Took),
+		Passed: []byte(r.Passed)}, true, nil
 }
 
 // SupersedeByNewer ends a claimed job a newer notification of its lane supersedes (#754): expired,
@@ -796,7 +831,7 @@ func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error
 			ContactPointID: pgUUID(j.ContactPointID), IntegrationUid: j.IntegrationUID, IntegrationIdx: j.IntegrationIdx, IntegrationKind: j.IntegrationKind,
 			Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, ExpiresAt: pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()},
 			LifetimeMs: j.Lifetime.Milliseconds(), Fencing: j.Fencing, Payload: string(j.Payload), LineageID: optUUID(j.LineageID), OrderKey: j.OrderKey,
-			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt)})
+			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt), AfterMute: j.AfterMute})
 		if err != nil {
 			return 0, fmt.Errorf("store: enqueue in lane: %w", err)
 		}
@@ -810,9 +845,23 @@ func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error
 	return n, nil
 }
 
+// GateDeliveryJob gates a job that was just enqueued, as one of an owner-of-origin group is (#703).
+func (t *OrgTx) GateDeliveryJob(ctx context.Context, id uuid.UUID) error {
+	if err := t.q.GateDeliveryJob(ctx, dbgen.GateDeliveryJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: gate delivery job: %w", err)
+	}
+	return nil
+}
+
 // WakeEarlierInLane makes due now the jobs before the place seq in the lane key that wait for a later time (#790),
-// except those whose last_error is one of except; it returns their number.
-func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, except []string) (int64, error) {
+// except those whose last_error is one of except; it returns their number. ordinary: none of the lane's unfinished jobs before seq is
+// AfterMute any more, and one that was and waits for a token, by its last_error token, is due now first.
+func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, ordinary bool, token string, except []string) (int64, error) {
+	if ordinary {
+		if err := t.q.UnmarkEarlierInLane(ctx, dbgen.UnmarkEarlierInLaneParams{OrgID: pgUUID(t.org), OrderKey: key, OrderSeq: seq, Token: token}); err != nil {
+			return 0, fmt.Errorf("store: unmark earlier in lane: %w", err)
+		}
+	}
 	if except == nil {
 		except = []string{} // NULL would match no job
 	}
@@ -821,6 +870,54 @@ func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, ex
 		return 0, fmt.Errorf("store: wake earlier in lane: %w", err)
 	}
 	return n, nil
+}
+
+// GroupsInFlight reports until when another message of groups than job is being sent to the integration (nil: none is), in their lanes, if any are given, or in
+// a digest, and the database's time (ADR-0086 §10). The caller has the lock of each lane.
+func (t *OrgTx) GroupsInFlight(ctx context.Context, job, cp uuid.UUID, uid string, groups []string, lanes [][]byte) (until *time.Time, now time.Time, err error) {
+	if lanes == nil {
+		lanes = [][]byte{}
+	}
+	r, err := t.q.GroupsInFlight(ctx, dbgen.GroupsInFlightParams{OrgID: pgUUID(t.org), Lanes: lanes, ID: pgUUID(job), ContactPointID: pgUUID(cp), IntegrationUid: uid, Groups: groups})
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("store: a group's message in flight: %w", err)
+	}
+	return optTime(r.Until), r.DbNow.Time, nil
+}
+
+// SentNews is what a message said of a group: its place in the group's order, the alerts that fire by it, and those that go on though it doesn't tell them
+// (JSON arrays of key, state and startsAt).
+type SentNews struct {
+	Group          string
+	Seq            int64
+	Waits          bool // it isn't delivered yet
+	Fires, Carried []byte
+}
+
+// SentAfter is what was delivered to the integration of each of groups by messages after the place afters[i], in the lane lanes[i], if they are given, or in a digest that was
+// delivered after since; and with waiting what messages in the lanes, after those places, still wait to say (ADR-0086 §10).
+func (t *OrgTx) SentAfter(ctx context.Context, cp uuid.UUID, uid string, groups []string, afters []int64, lanes [][]byte, since time.Time, waiting bool) ([]SentNews, error) {
+	if lanes == nil {
+		lanes = [][]byte{}
+	}
+	rows, err := t.q.SentAfter(ctx, dbgen.SentAfterParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: uid, Groups: groups, Afters: afters, Lanes: lanes,
+		Since: ts(since), Waiting: waiting})
+	if err != nil {
+		return nil, fmt.Errorf("store: what a group was sent since: %w", err)
+	}
+	out := make([]SentNews, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, SentNews{Group: r.Grp, Seq: r.Seq, Waits: r.Waits, Fires: []byte(r.Fires), Carried: []byte(r.Carried)})
+	}
+	return out, nil
+}
+
+// DefaultStatementTimeout ends SetStatementTimeout.
+func (t *OrgTx) DefaultStatementTimeout(ctx context.Context) error {
+	if err := t.q.DefaultStatementTimeout(ctx); err != nil {
+		return fmt.Errorf("store: statement timeout: %w", err)
+	}
+	return nil
 }
 
 // Ticket is the ticket of one alert group at a receiver that makes its own ids (notify_tickets, #757,

@@ -456,6 +456,10 @@ Each integration gets the messages of one alert group in order (#772,
   (HTTP 400, 413 or 422; SMTP 552 or 554) that also told the news of an older, waiting one. The older one and
   the message's own part are sent one by one (#790). `job` stays `failed`. If it is frequent, the receiver's size limit
   is low for these groups: set `maxAlerts`, or group by more labels.
+  It is logged too when a part of a waiting message had become [old](../server/alert-delivery.md#nothing-older-than-what-was-sent): what is left goes on as `new_job`, and `job` ends
+  `superseded: newer notification`. That is normal after a backlog.
+- **`waiting for another notification of the group in flight`** and **`newer messages could not be read`** on a pending job: it asks again after a second at most; and after 30 s, with the cause in
+  `alerting_delivery_order_failed`.
 - **`notification could not be prepared`** on a pending job is not: its body or its send mark could not be stored
   in several tries. It is tried every 30 s, and newer messages pass it. The cause is in
   `alerting_delivery_load_failed` or `alerting_delivery_mark_failed`.
@@ -520,7 +524,7 @@ is a later step.
 per replica ≈ workers ÷ median send latency: 16 workers at 0.5 s is about 32 sends per second, and
 all replicas share the queue. A worker claims at most 32 jobs per organisation per pass. A slow or
 dead receiver holds a worker for up to its timeout (at most 30 s) per attempt, so raise `workers`
-if `dash_alerting_delivery_oldest_due_seconds` grows while receivers are slow.
+if `dash_alerting_delivery_oldest_due_seconds` grows while receivers are slow. A backlog [after a broad silence](#after-a-broad-silence) isn't in that gauge and needs no more workers.
 
 **Dispatch.** The dispatcher runs on the leader after the evaluator, within 1.5 s per pass: it
 ingests at most 1,000 outbox events per organisation and pass, then flushes due groups in one
@@ -656,8 +660,10 @@ every replica reports the same values whatever its own clock; alert on `max`.
 |---|---|---|
 | `dash_alerting_outbox_pending` | gauge | outbox events the dispatcher has not ingested |
 | `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest of them since it became visible |
-| `dash_alerting_delivery_jobs_pending` | gauge | unfinished delivery jobs |
-| `dash_alerting_delivery_oldest_due_seconds` | gauge | how long the oldest due unfinished job has waited (0 while none is due) |
+| `dash_alerting_delivery_jobs_pending` | gauge | unfinished delivery jobs, but those after a silence |
+| `dash_alerting_delivery_oldest_due_seconds` | gauge | how long the oldest due one of these has waited (0 while none is due) |
+| `dash_alerting_delivery_after_mute_jobs_pending` | gauge | unfinished delivery jobs that only tell alerts at the [end of a silence](#after-a-broad-silence) |
+| `dash_alerting_delivery_after_mute_oldest_due_seconds` | gauge | how long the oldest due one of these has waited. Hours are normal after a broad silence, where a receiver has a low limit |
 | `dash_alerting_incident_grouper_lag_seconds` | gauge | age of the oldest transition event the incident grouper has not read (above its cursor), over every organisation; 0 or a few seconds when healthy (an event read but held for the watermark is no longer counted) ([incident grouping](#incident-grouping)) |
 
 The incident grouper registers two counters on every replica (only the leader's move):
@@ -703,7 +709,7 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_policy_pending_seconds` | gauge | how long the oldest saved notification policy not yet applied has been waiting (this leader term) |
 | `dash_alerting_policy_cutover_deferred_total` | counter | policy switches put off because a group due before the boundary failed or was not reached |
 | `dash_alerting_dispatch_cutover_total` | counter; `outcome` (`switched`, `waiting`, `deferred`, `failed`) | policy switch attempts (`waiting`: events before the boundary still to fold) |
-| `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `schedule`) | notifications coalesced into a digest instead of sent ([rate limits](#rate-limits-and-digests)) |
+| `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `after_mute`: the same for alerts that come out of a [silence](../server/silences.md), `schedule`) | notifications coalesced into a digest instead of sent ([rate limits](#rate-limits-and-digests)) |
 | `dash_alerting_digest_jobs_total` | counter; `cause` | digest jobs enqueued |
 | `dash_alerting_host_unknown_total` | counter | notifications coalesced because their integration's destination host was not recorded (sent at once as a digest; the digest job records the host) |
 | `dash_alerting_send_held_total` | counter; `kind` | attempts held for the send log's next token |
@@ -774,7 +780,7 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | Dispatch behind | `max(dash_alerting_outbox_oldest_pending_seconds) > 60` | unconsumed `alert_events` ([nothing is sent](#nothing-is-sent)) |
 | Notifications with nowhere to go | `sum(increase(dash_alerting_dispatch_skipped_total[15m])) > 0` | `alerting_dispatch_no_receiver` (hourly per organisation) |
 | Dispatcher failing | `sum(increase(dash_alerting_dispatch_failed_total[15m])) > 0` | `alerting_dispatch_failed` with `stage` |
-| Deliveries backing up | `max(dash_alerting_delivery_oldest_due_seconds) > 60` | `delivery_jobs` pending count and oldest `due_at` |
+| Deliveries backing up | `max(dash_alerting_delivery_oldest_due_seconds) > 60` | `delivery_jobs` pending count and oldest `due_at`. The messages [after a broad silence](#after-a-broad-silence) aren't counted: they may wait for hours, behind these |
 | Deliveries failing or expiring | `sum(increase(dash_alerting_delivery_attempts_total{outcome=~"failed\|expired"}[15m])) > 0` | `alerting_delivery_failed`, `alerting_delivery_expired`; `contactPoints[].health` in the status |
 | Egress denials | `sum by (reason) (increase(dash_egress_denied_total[15m])) > 0` | `alerting_delivery_refused` with its `reason`; [egress denied](#egress-denied) |
 | Redaction policy | `sum by (stage) (increase(pulsus_redaction_policy_failures_total[15m])) > 0` | `alerting_delivery_failed class=redaction`, `alerting_delivery_deferred class=redaction_unavailable`, `redaction_policy_unusable` |
@@ -1230,8 +1236,9 @@ dispatcher and worker applies its own map.
 `alerting_digest_told_failed` (warn: org, digest, error; the alert history could not be read in a second, so the digest goes out
 whole and can repeat what a later message told, #789),
 `alerting_digest_split` (a digest that did not fit whole), `alerting_delivery_sent_again` (also for a digest that was refused for its
-content or size and is sent once more in a short form, #806: org, job, new job), `alerting_digest_short_failed` (warn: org, job, error; the
-newer messages could not be read in a second, so the short form is looked at again after 30 s), `alerting_delivery_send_held`,
+content or size and is sent once more in a short form, #806: org, job, new job), `alerting_delivery_order_failed` (warn: org, job, error; what the receiver was
+sent since could not be read in 5 s, so the message is looked at again after 30 s), `alerting_delivery_index_missing` (error, at the server's start: index, help;
+the [index of that read](#reads-and-follow-up-indexes) is missing), `alerting_delivery_send_held`,
 `alerting_host_repaired`, `alerting_host_unknown`, `alerting_rate_limits_state`.
 
 **Prune.** The daily retention run deletes logs not written for 24 hours and digests already sent
@@ -1245,6 +1252,12 @@ SELECT d.integration_uid, d.cause, d.state, d.members, d.due_at, d.host, j.statu
 FROM notify_digests d LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id ORDER BY d.due_at;
 SELECT bucket, cardinality(sent_at), updated_at FROM notify_rate_buckets ORDER BY bucket;
 ```
+
+### After a broad silence
+
+The messages about alerts that come out of a broad [silence](../server/silences.md) wait behind those of new alerts and use at most half of each limit and of each worker's slots
+([how](../server/alert-delivery.md#messages-after-a-mute)). That can take long: 2,000 groups at 30 messages a minute take over two hours. New pages aren't held up, and more workers don't help. These messages have gauges of
+their own, `dash_alerting_delivery_after_mute_jobs_pending` and `dash_alerting_delivery_after_mute_oldest_due_seconds`; the two without `after_mute` go on showing whether other messages back up. In the database (bind the organisation first, as for the [limits](#rate-limits-and-digests)) they are `SELECT count(*) FROM delivery_jobs WHERE done_at IS NULL AND after_mute`, and those still in a digest `SELECT sum(members) FROM notify_digests WHERE cause = 'after_mute' AND state = 'open'`.
 
 ### Webhook client certificates and OAuth2
 
@@ -1697,11 +1710,12 @@ capacity, about 100 ms when all 2,000 rules match; no index or migration of its 
 | `query_timeout` | a statement ran past 5 s | check that the follow-up indexes are built and valid (below); look for a very large window or a busy Postgres |
 | `store_unavailable` | Postgres trouble | fix Postgres; the reads are retried by the client |
 
-**Follow-up indexes.** `pulsus-dash migrate` builds these indexes after the migrations, concurrently
+<a id="reads-and-follow-up-indexes"></a>**Follow-up indexes.** `pulsus-dash migrate` builds these indexes after the migrations, concurrently
 (writers wait for a lock on the parent table, about 1.5 s at most): `alert_instances_active` (the default
 instance list), `alert_transitions_rule` (a rule's history) and `alert_transitions_open` (the alert
 history page, #792), the last two built on each monthly leaf and attached, and in the same way
-`notification_deliveries_group` (which alerts are new to a [ticket](../server/tickets.md#news), #851). A run that
+`notification_deliveries_group` (which alerts are new to a [ticket](../server/tickets.md#news), #851); and `delivery_jobs_digests` (what a
+receiver was sent in digests, read [before each send](../server/alert-delivery.md#nothing-older-than-what-was-sent)). A run that
 was interrupted leaves an `INVALID` index; the next `migrate` drops and builds it again, and
 `migrate` fails until every one is valid. Until they are built the routes are correct, only
 slower. To check:
@@ -1709,12 +1723,15 @@ slower. To check:
 ```sql
 SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
 WHERE c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_transitions_r13_rule', 'alert_transitions_open',
-  'notification_deliveries_group');
+  'notification_deliveries_group', 'delivery_jobs_digests');
 ```
 
-`notification_deliveries_group` belongs to no migration, so the schema version doesn't change with it: **run
-`migrate` with the new binary also when the schema is up to date**. Until it is built, a ticket contact point that
-has sent several million messages can get a comment at every repeat, with `alerting_new_lookup_failed` in the log.
+`notification_deliveries_group` and `delivery_jobs_digests` belong to no migration, so the schema version doesn't change with them: **run
+`migrate` with the new binary also when the schema is up to date**. Until the first is built, a ticket contact point that
+has sent several million messages can get a comment at every repeat, with `alerting_new_lookup_failed` in the log; without the second each send reads all of the organisation's kept jobs.
+A server that starts without `delivery_jobs_digests`, or with one whose build broke off, logs the error `alerting_delivery_index_missing`. Alerts still go out, each slower: by 0.1 s with 100,000 kept
+messages and 0.5 s with 400,000. **On a very large table, or one on a slow disk, the read can take more than its 5 s: then no message is sent at all**, pages too. Each is put off by 30 s again and again (`newer messages could not be read`,
+`alerting_delivery_order_failed`) until it expires. Run `migrate`; the server needs no restart.
 Measured on PostgreSQL 15 and 16, in memory, with one attempt recorded every 20 ms meanwhile: 3 million attempts
 took 4 to 9 s to build and 8 million 11 s, the longest of these inserts 6 to 12 ms. It takes about 100 MB for each million
 attempts, and recording an attempt takes about 10 µs longer. 

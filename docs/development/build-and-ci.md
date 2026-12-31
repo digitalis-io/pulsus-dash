@@ -443,7 +443,7 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     plot, and the page then answers an `evaluate` within 2 s.
   - **`e2e:ticks-parity`** (`e2e/ticks-parity.spec.ts`, Chromium, Firefox and WebKit; #97, 60 s
     limit): `src/engine/canvas2d/valueTicks.ts` is type-stripped (`node:module`
-    `stripTypeScriptTypes`) and loaded as a classic script into a blank page; each of the 897 rows
+    `stripTypeScriptTypes`) and loaded as a classic script into a blank page; each of the 1 291 rows
     of `engine/fixtures/ticks.json` and `ticks-extreme.json` is computed in the page and compared
     with its `out` (`===`, NaN equal to NaN) and its recorded `path` (#126): every engine must
     take the recorded path and equal `out` exactly (`min`, `max`, the tick count and every tick) on

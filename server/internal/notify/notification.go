@@ -25,6 +25,9 @@ type Alert = model.Alert
 // AlertRef names an alert in one state (model.AlertRef).
 type AlertRef = model.AlertRef
 
+// TookRef is an alert that was taken over (model.TookRef).
+type TookRef = model.TookRef
+
 // RenderedNotification is a notification with its rendered title and text (#573): the alerts are
 // the ones selected for sending, Title and Text the finished outputs of the templates. GroupID,
 // set by the worker, is the lowercase hex HMAC-SHA256 of GroupKey under the organisation's group

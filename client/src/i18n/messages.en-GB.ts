@@ -1090,6 +1090,8 @@ export const messages = {
   'explore.error.busy': 'Too many queries are running for this tenant. Try again in a moment.',
   'explore.error.unavailable': 'PulsusDB is unavailable',
   'explore.error.network': 'The server could not be reached.',
+  'explore.error.partNotLoaded':
+    'A part of the page could not be loaded. A new version may have been released: save your changes, then reload the page.',
   'explore.error.notFound': 'This tenant no longer exists.',
   'explore.error.unknown': 'The query failed',
   'explore.error.tooLong':

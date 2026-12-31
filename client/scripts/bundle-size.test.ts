@@ -26,6 +26,7 @@ const LAZY = [
   ['src/pages/board/BoardPage.tsx', 'assets/BoardPage-x.js'],
   ['src/pages/explore/prom/PromPage.tsx', 'assets/PromPage-r.js'],
   ['src/pages/explore/LogsPage.tsx', 'assets/LogsPage-x.js'],
+  ['src/api/http/logs.ts', 'assets/logs-x.js'],
   ['src/pages/admin/AdminPage.tsx', 'assets/AdminPage-x.js'],
   ['src/pages/admin/UsersPage.tsx', 'assets/UsersPage-x.js'],
   ['src/signin/veil.ts', 'assets/veil-x.js'],

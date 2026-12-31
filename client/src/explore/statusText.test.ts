@@ -35,6 +35,14 @@ describe('statusText', () => {
     ],
     ['unavailable', 'down', { text: 'PulsusDB is unavailable: down', narrow: false }],
     ['network', 'x', { text: 'The server could not be reached.', narrow: false }],
+    [
+      'partNotLoaded',
+      'x',
+      {
+        text: 'A part of the page could not be loaded. A new version may have been released: save your changes, then reload the page.',
+        narrow: false,
+      },
+    ],
     ['notFound', 'x', { text: 'This tenant no longer exists.', narrow: false }],
     ['badResponse', 'bad body', { text: 'The query failed: bad body', narrow: false }],
     ['unknown', 'odd', { text: 'The query failed: odd', narrow: false }],
