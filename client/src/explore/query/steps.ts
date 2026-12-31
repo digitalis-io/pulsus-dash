@@ -4,6 +4,8 @@
  * they lead to the query before or after, that is a step back or on, any other query a new one.
  */
 
+import type { SavedParam } from '../../state/savedParam';
+
 /** Steps kept of a visit. */
 const MOST = 200;
 
@@ -14,9 +16,16 @@ export class Steps {
   #sent: string[] = [];
   readonly #listeners = new Set<() => void>();
 
-  constructor(text: string) {
+  constructor(text: string, _name: SavedParam | null = null) {
     this.#all = [text];
   }
+
+  get name(): SavedParam | null {
+    return null;
+  }
+  give(_name: SavedParam): void {}
+  forget(_uid: string): void {}
+  became(_uid: string, _sent: string, _got: string): void {}
 
   subscribe = (l: () => void): (() => void) => {
     this.#listeners.add(l);
@@ -41,7 +50,7 @@ export class Steps {
   }
 
   /** A new query; false when it is the one that runs already. */
-  run(text: string): boolean {
+  run(text: string, _name: SavedParam | null = null): boolean {
     if (text === this.now) return false;
     this.#push(text);
     this.#sent.push(text);
@@ -58,7 +67,7 @@ export class Steps {
   }
 
   /** The address shows `text` now; true when that came from outside the page, not from its own runs. */
-  arrived(text: string): boolean {
+  arrived(text: string, _name: SavedParam | null = null): boolean {
     const own = this.#sent.lastIndexOf(text);
     // Several runs may show as one.
     this.#sent = this.#sent.slice(own + 1);
@@ -72,7 +81,7 @@ export class Steps {
    * The browser's Back or Forward has led to an entry with `text`, whether or not that was a run of this page; false when it is
    * the query already. The entry may be drawn later, after more presses: it is no news then.
    */
-  went(text: string): boolean {
+  went(text: string, _name: SavedParam | null = null): boolean {
     this.#sent = [text];
     if (text === this.now) return false;
     this.#follow(text);
