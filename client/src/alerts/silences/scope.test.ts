@@ -20,7 +20,7 @@ const RULE = { uid: 'r-1', title: 'Host is down' };
 const alert: Target = { rule: RULE, instance: 'i1', labels: { region: 'eu', host: 'web-1' } };
 const region = { kind: 'label', label: 'region' } as const;
 
-describe('unit:silence-scope', () => {
+describe('unit:silence-choice', () => {
   it('with every line it is this very alert, with fewer all that are alike', () => {
     expect(linesOf(alert)).toEqual([RULE_LINE, 'host', 'region']);
     expect(scopeOfTicks(alert, new Set(linesOf(alert)))).toEqual({

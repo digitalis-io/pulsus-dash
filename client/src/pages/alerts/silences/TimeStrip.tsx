@@ -127,6 +127,11 @@ export function TimeStrip(p: {
       days.push({ at, text: `${weekdayShort(weekdayOf(day))} ${dateText(day, day)}` });
     }
   }
+  /** The text of a tick is never cut by the edge, nor crossed by the line of now. */
+  const hasRoom = (at: number): boolean => {
+    const toNow = (x(now) - x(at)) * width;
+    return (1 - x(at)) * width > 44 && !(toNow > 0 && toNow < 40);
+  };
   const windows = windowsIn(w, now, view.from, to, 60);
   return (
     <div
@@ -145,7 +150,7 @@ export function TimeStrip(p: {
           data-day={t.day ? '' : undefined}
           aria-hidden="true"
         >
-          <span>{t.text}</span>
+          {hasRoom(t.at) && <span>{t.text}</span>}
         </Placed>
       ))}
       {days.map((d) => (

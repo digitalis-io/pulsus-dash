@@ -1795,4 +1795,6 @@ A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-d
 `e2e:rule-drift-resync` (`e2e/rule-drift-resync.spec.ts`, #674); `e2e:alert-links`
 (`e2e/alert-links.spec.ts`, #795: [links in alert messages](../server/alert-links.md)); `e2e:contact-point-send` and
 `e2e:contact-points` (`e2e/{contact-point-send,contact-points}.spec.ts`, #763); the Rules room's INP document of
-`bench:inp-rooms` (#529); `bench:backtest-drag` (#578).
+`bench:inp-rooms` (#529); `bench:backtest-drag` (#578). Silences: `src/alerts/silences/{when,scope,words}.test.ts`,
+`src/pages/alerts/silences/{QuickSilence,SilencesPage}.test.tsx`, `e2e:silence` (`e2e/silences.spec.ts`), `golden:silences`
+(`e2e/golden-silences.spec.ts`) and L36 of the [keyboard script](README.md#keyboard-coverage).

@@ -9,7 +9,6 @@
   display: grid;
   grid-template-columns: calc(var(--space-12) + var(--space-3)) minmax(0, 1fr);
   gap: var(--space-2);
-  align-items: baseline;
 }
 
 .rowName,
@@ -17,8 +16,10 @@
   color: var(--text-muted);
 }
 
+/* In line with the first of its controls, however many lines those take. */
 .rowName {
   font-weight: var(--font-weight-medium);
+  line-height: var(--size-control);
 }
 
 .controls,
@@ -635,6 +636,10 @@
 
   .rows {
     gap: var(--space-3);
+  }
+
+  .rowName {
+    line-height: var(--space-5);
   }
 
   .option,
