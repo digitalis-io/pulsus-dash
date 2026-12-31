@@ -156,8 +156,12 @@ function view(lang: Lang, rest: Pairs): unknown {
   const limit = line === null ? null : line + 0;
   return { queries: queries.filter((x) => !blank(x.text)), cmp, limit, vis, rank, filters };
 }
-const others = (lang: Lang, rest: Pairs): Pairs =>
-  rest.filter(([k]) => k !== 'saved' && (!KEYS[lang].includes(k) || NOT_SAVED.includes(k)));
+/** What isn't saved: keys that aren't the page's, and how one likes to read lines. */
+function others(lang: Lang, rest: Pairs): unknown {
+  const { wrap, prettify, minimap } = readLogsParams(rest);
+  const pairs = rest.filter(([k]) => k !== 'saved' && !KEYS[lang].includes(k));
+  return { pairs, ...(lang === 'logql' ? { wrap, prettify, minimap } : {}) };
+}
 
 /** Every rule of the server's check of a spec that an address can meet (`server/internal/spec/savedquery.go`). */
 function faults(s: SavedQuerySpec): string[] {

@@ -52,7 +52,15 @@ export function agoMs(text: string): number | null {
   return sum >= 1000 && sum <= LONGEST ? sum : null;
 }
 
-export const PROM_KEYS: readonly string[] = ['q', 'letters', 'hide', 'rate', 'rateOff', 'cmp', 'line'];
+export const PROM_KEYS: readonly string[] = [
+  'q',
+  'letters',
+  'hide',
+  'rate',
+  'rateOff',
+  'cmp',
+  'line',
+];
 
 const isBlank = (x: { readonly text: string }): boolean => x.text.trim() === '';
 

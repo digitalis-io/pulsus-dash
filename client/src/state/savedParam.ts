@@ -12,9 +12,12 @@ export interface SavedParam {
   readonly etag: string | null;
 }
 
+const FORM = /^([a-z0-9-]{1,40})(?:\.([1-9]\d{0,18}))?$/;
+
 /** The first value; null: there is none, or it can't be read. */
 export function readSaved(rest: readonly SearchParamPair[]): SavedParam | null {
-  return rest.length < 0 ? { uid: '', etag: null } : null;
+  const [, uid, etag = null] = FORM.exec(rest.find(([k]) => k === SAVED_PARAM)?.[1] ?? '') ?? [];
+  return uid === undefined ? null : { uid, etag };
 }
 
 /** `rest` with `saved` in place of the one it had, sorted by key; null takes it out. */
@@ -22,5 +25,9 @@ export function withSaved(
   rest: readonly SearchParamPair[],
   saved: SavedParam | null,
 ): SearchParamPair[] {
-  return saved === null ? [...rest] : [];
+  const out: SearchParamPair[] = rest.filter(([k]) => k !== SAVED_PARAM);
+  if (saved !== null)
+    out.push([SAVED_PARAM, saved.etag === null ? saved.uid : `${saved.uid}.${saved.etag}`]);
+  // Array.prototype.sort is stable; `<` compares UTF-16 code units, as `readContextSearch`.
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
