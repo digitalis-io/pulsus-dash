@@ -1,7 +1,8 @@
 /**
  * Ancestors of the page title (IA-016): `Boards` on a board page, `Explore` on Explore pages,
  * `Alerts` on History, Rules, Silences, Routing and Contact points, and `Alerts / Rules` or `Alerts / Contact points` on their
- * editors (#528, #763) and forms, and `Admin` on Users (#60).
+ * editors (#528, #763) and forms, and `Admin` on Users (#60). The pages of traces have none until one can find traces:
+ * then `Traces` stands before them (route `traces`), linked as `Boards` is.
  */
 import { Link } from 'react-router';
 import { t, type MessageId } from '../i18n/t';

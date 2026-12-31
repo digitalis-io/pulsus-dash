@@ -4,6 +4,7 @@
  * menu's button comes first.
  */
 import { useQuery } from '@tanstack/react-query';
+import { useParams } from 'react-router';
 import { useApi } from '../app/providers';
 import { useChunk } from '../app/useChunk';
 import { Breadcrumb } from './Breadcrumb';
@@ -40,6 +41,8 @@ function Silenced() {
 export function Header() {
   const title = usePageTitleValue();
   const { routeId, tenant, uid } = useShellRoute();
+  // One trace has a time of its own: a range or a refresh would do nothing there.
+  const isTrace = useParams()['*']?.startsWith('trace/') === true && routeId === 'traces';
   return (
     <header className={cx(styles['header'])}>
       <div className={cx(styles['left'])}>
@@ -52,10 +55,12 @@ export function Header() {
         <Silenced />
       </div>
       <div className={cx(styles['right'])}>
-        <div className={cx(styles['timeGroup'])}>
-          <TimeRangePicker />
-          <RefreshControl />
-        </div>
+        {!isTrace && (
+          <div className={cx(styles['timeGroup'])}>
+            <TimeRangePicker />
+            <RefreshControl />
+          </div>
+        )}
         <UserMenu />
       </div>
     </header>
