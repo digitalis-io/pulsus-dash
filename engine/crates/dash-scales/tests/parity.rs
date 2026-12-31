@@ -14,7 +14,7 @@ fn value_ticks_match_ts() {
     for r in &rows {
         let (min, max) = (fixture::num(&r["min"]), fixture::num(&r["max"]));
         let (h, l) = (fixture::num(&r["height"]), fixture::num(&r["label"]));
-        let base = r["base"].as_u64().unwrap_or(0) as u32;
+        let base = r["base"].as_u64().unwrap_or(0);
         let want = &r["out"];
         let wt = fixture::nums(&want["ticks"]);
         let vt = value_ticks(min, max, h, l, base).unwrap_or_else(|| extreme_ticks(min, max, h, l));
@@ -50,7 +50,7 @@ fn value_ticks_or_extreme_match_ts() {
     for (i, r) in rows.iter().enumerate() {
         let (min, max) = (fixture::num(&r["min"]), fixture::num(&r["max"]));
         let (h, l) = (fixture::num(&r["height"]), fixture::num(&r["label"]));
-        let base = r["base"].as_u64().unwrap_or(0) as u32;
+        let base = r["base"].as_u64().unwrap_or(0);
         let want = &r["out"];
         let wt = fixture::nums(&want["ticks"]);
         let vt = match r["fn"].as_str() {

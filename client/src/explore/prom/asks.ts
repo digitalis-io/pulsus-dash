@@ -128,8 +128,16 @@ export class Hand implements Whole {
     return { is: all[Math.min(this.#at, all.length - 1)] ?? '', all };
   };
 
-  withText = (whole: string, text: string): string =>
-    wholeOf(withText(asksOf(whole), this.#at, text));
+  withText = (whole: string, text: string): string => {
+    const a = asksOf(whole);
+    return wholeOf(withText(a, Math.min(this.#at, a.queries.length - 1), text));
+  };
+
+  /** Another tenant: the places in its queries have nothing to do with those before. */
+  begin = (whole: string): void => {
+    this.#of.clear();
+    this.set(0, whole);
+  };
 
   moved = (was: string, to: string): void => {
     if (was === to) return;

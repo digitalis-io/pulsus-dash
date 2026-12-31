@@ -99,6 +99,45 @@ const texts = (h: Harness, align?: string) =>
     .calls('fillText')
     .filter((o) => align === undefined || o.textAlign === align);
 
+describe('unit:value-ticks-times on bars', () => {
+  /** The labels of the value axis of bars up to `max`. */
+  const labels = (
+    max: number,
+    orientation: 'vertical' | 'horizontal',
+    unit?: BarchartSpec['unit'],
+  ) => {
+    const h = harness(Canvas2DEngine);
+    const rows = versions().map((r, k) => ({
+      ...r,
+      name: 'bar',
+      value: k === 0 ? max : max / 2,
+    }));
+    const own = spec({
+      orientation,
+      unit: unit ?? { kind: 'time', base: 's' },
+      valueLabels: false,
+    });
+    show(h, own, cats(rows), 600, 330);
+    return texts(h)
+      .map((o) => String(o.args[0]))
+      .filter((x) => /^-?\d+(\.\d+)?(k? (s|min|h|d|ms)|k)?$/.test(x));
+  };
+
+  it('standing bars say days, hours and minutes, as lying ones do', () => {
+    const D = 86_400;
+    expect(labels(4.6 * D, 'vertical')).toEqual(['0 s', '1 d', '2 d', '3 d', '4 d', '5 d']);
+    expect(labels(4.6 * D, 'horizontal')).toEqual(['0 s', '2 d', '4 d', '6 d']);
+    expect(labels(5 * 3600, 'vertical')).toEqual(['0 s', '1 h', '2 h', '3 h', '4 h', '5 h']);
+    expect(labels(23 * 60, 'vertical')).toContain('25 min');
+    expect(labels(0.4, 'vertical')).toContain('400 ms');
+  });
+
+  it('all in seconds where one of them has no room; other units as they were', () => {
+    expect(labels(70, 'vertical')).toEqual(['0 s', '15 s', '30 s', '45 s', '60 s', '75 s']);
+    expect(labels(4000, 'vertical', { kind: 'none' })).toContain('1.5k');
+  });
+});
+
 describe('unit:category-colour', () => {
   it('series colours without thresholds, no pattern or shadow; gradients only on the bars', () => {
     const h = harness(Canvas2DEngine);

@@ -1,4 +1,4 @@
-/** The numbers of several lines, a tile each, as a board draws them. */
+/** The numbers of several lines, a tile each, as a board draws them; `coverage` says how many of them there was room for. */
 import type { FieldFormats } from '../../engine/api';
 import type { Unit } from '../../i18n/format';
 import type { ExploreResult } from '../../vis/autovis';

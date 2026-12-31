@@ -38,7 +38,7 @@ interface AxisInput {
   positive: Range | null;
   height: number;
   labelHeight: number;
-  base: 1000 | 1024;
+  base: number;
 }
 interface AxisModel {
   scale: Scale;
