@@ -625,7 +625,8 @@ The numbers of a metric's labels and values are of the series under the query's 
 
 The four lists MUST be there together, be usable in any order and narrow each other. No label MUST be named in the code or chosen for the
 person; what comes first is read from the data. The type of a metric MUST show by icon, and in words at once on pointing at it. What a press did beside what
-it was for, and why one can't be done, MUST be said. On a phone one list shows at a time.
+it was for, and why one can't be done, MUST be said. On a phone one list shows at a time. Whoever may write boards MUST be able to put what the
+page shows on a board, one that is there or a new one, as a panel that draws the same.
 
 *Acceptance:* The same four choices in any order give one query, over two sources without a label in common; and the first of them can be made by keys alone.
 
@@ -1321,3 +1322,4 @@ release and in the team channel.
 | 1.23-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): SRF-059 planned work is a silence, no maintenance windows |
 | 1.24-rc | 2026-12-30 | New SRF-082: the PromQL page's four lists. SRF-031: what its numbers are about |
 | 1.25-rc | 2026-12-31 | SRF-079: on the PromQL page the set and the choice are one menu |
+| 1.26-rc | 2026-12-31 | SRF-082: what the PromQL page shows can be put on a board |

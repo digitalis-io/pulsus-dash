@@ -56,6 +56,7 @@ import { CompletenessNotice } from './CompletenessNotice';
 import styles from './Explore.module.css';
 import { NothingToDraw } from './NothingToDraw';
 import { RankMenu } from './RankMenu';
+import { SeriesLabels } from './SeriesLabels';
 import own from './prom/PromPage.module.css';
 
 /** Explore applies no board filters (T25-010). */
@@ -407,6 +408,14 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           className={cx(own['tableCard'])}
           data-wide={(unitLabel(tableUnit) ?? '').length > 2 ? '' : undefined}
         >
+          {shown !== null && (
+            <SeriesLabels
+              result={shown.result}
+              rows={p.rows}
+              unit={tableUnit}
+              swatches={p.vis !== 'heatmap'}
+            />
+          )}
           <SeriesTable
             beside
             rows={p.rows}

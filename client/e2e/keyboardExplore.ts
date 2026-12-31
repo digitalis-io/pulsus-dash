@@ -206,7 +206,40 @@ export async function promqlLoop(s: Script): Promise<void> {
     await s.on('button "Create alert"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
     await s.goto(EXPLORE_RESULT);
-    await s.menuItem('button "Save"', 1);
+    await s.menuItem('button "Save"', 2);
+
+    // Add to a board (SRF-082): a board there is, or a new one, and the way back.
+    await s.goto(EXPLORE_RESULT);
+    const FIND = 'searchbox "Find a board"';
+    const addTo = async () => {
+      await s.menuItem('button "Save"', 1);
+      await expect.poll(() => h.focusName()).toBe(FIND);
+    };
+    await addTo();
+    await h.type('a');
+    await s.on('button "Clear the filter"');
+    await s.focus(FIND);
+    // Through the boards: the last one is chosen.
+    await press('ArrowDown');
+    await press('End');
+    await expect(page.getByRole('treeitem', { selected: true })).toBeFocused();
+    await s.on('textbox "Panel title"', 'End');
+    await s.on('button "Add"');
+    await expect.poll(() => h.focusName()).toMatch(/^link "Open /);
+    await press('Enter');
+    await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/board\//);
+    await s.goto(EXPLORE_RESULT);
+    await addTo();
+    await s.focus('radio "Existing board"');
+    await press('ArrowRight');
+    await press('Space');
+    await s.on('button "Add"');
+    await expect(page.getByText('Enter a name')).toBeVisible();
+    await s.on('textbox "Name"', 'End');
+    await s.on(/^button ".*Folder"$/);
+    await press('Escape');
+    await s.on('button "Cancel"');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     // Create alert (#528 §3.5): a new rule with the query, handed over in navigation state.
     await s.goto(EXPLORE_RESULT);

@@ -43,6 +43,8 @@ export interface LabelsTrayProps {
   readonly onPattern: (label: string) => void;
   /** The labels in the order to show them; null while they are read. */
   readonly labels: readonly LabelNumbers[] | null;
+  /** They are those that stood there before, while the metric's own are read. */
+  readonly kept: boolean;
   /** Labels that the metric doesn't have. */
   readonly others: readonly LabelNumbers[];
   /** Labels that another metric can lend. */
@@ -123,6 +125,7 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
       isOn: groups.includes(label),
       on: edit(true),
       off: edit(false),
+      kept: p.kept && !filters.has(label) && !groups.includes(label),
     });
   };
   const remove = (label: string) => {

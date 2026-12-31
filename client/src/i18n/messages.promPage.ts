@@ -232,7 +232,6 @@ export const promPageMessages = {
   // Which lines a top keeps.
   'rank.title': 'Lines kept over the whole range',
   'rank.name': 'Lines kept: {words}',
-  'rank.top': 'Top {by}',
   'rank.highest': 'Top {k}{each} {by}',
   'rank.lowest': 'Lowest {k}{each} {by}',
   'rank.each': ' of each',
@@ -251,6 +250,12 @@ export const promPageMessages = {
   'column.max': 'Highest',
   'series.n': '{n} series',
   'series.one': '1 series',
+  'series.open': 'All labels',
+  'series.shared': 'The same for all',
+  'series.metric': 'metric',
+  'series.copy': 'Copy series',
+  'series.copyCsv': 'Copy as CSV',
+  'series.failed': 'The browser refused. Select the text and press Ctrl+C (or ⌘C).',
   'result.empties': 'The filter on {label} leaves nothing: {words}. Take it out to see {n} series.',
 
   // Said once after a press.

@@ -185,6 +185,26 @@ describe('unit:tooltip-options ChartTooltip', () => {
     }
   });
 
+  it('long names: the labels that differ once, and each row’s values of them', () => {
+    const long = (container: string, pod: string | null) =>
+      `kube_pod_requests{container="${container}", job="state", ${pod === null ? '' : `pod="${pod}", `}resource="memory"}`;
+    const names_ = [long('web', 'web-1'), long('web', 'web-2'), long('db', null)];
+    const el = card({
+      hover: pointer({ rows: names_.map((x, i) => ({ ...row(x, 9 - i), name: x })) }),
+    });
+    expect(el.querySelector('[data-label]')).toHaveTextContent('container, pod');
+    expect(names(el)).toEqual(['web, web-1', 'web, web-2', 'db, –']);
+  });
+
+  it('says how to copy, also with a mouse: C, and Ctrl+C from a text field', () => {
+    const hint = () => card({ hover: pointer() }).querySelector('[data-copy-hint]');
+    expect(hint()).toHaveTextContent('C to copy values');
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    expect(hint()).toHaveTextContent('Ctrl+C to copy values');
+    field.remove();
+  });
+
   it('the hovered row is marked in the list, and stands over it when there is no room in it', () => {
     const many = Array.from({ length: 90 }, (_, i) => row(`s${String(i)}`, 100 - i));
     // Three columns of 20 on the test's page.

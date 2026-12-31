@@ -168,10 +168,10 @@ describe('unit:tooltip-options chartText', () => {
       [4, 20],
       [4, 20],
     ]);
-    // 350 px over the plot: 12 rows.
-    expect(grid(12, 1600, 350)).toEqual([1, 12]);
-    expect(grid(20, 1600, 350)).toEqual([2, 12]);
-    expect(grid(500, 1600, 350)).toEqual([4, 12]);
+    // 350 px over the plot: 11 rows.
+    expect(grid(11, 1600, 350)).toEqual([1, 11]);
+    expect(grid(20, 1600, 350)).toEqual([2, 11]);
+    expect(grid(500, 1600, 350)).toEqual([4, 11]);
     expect(grid(500, 1600, 0)).toEqual([4, 8]);
     expect([1152, 1151, 592, 591, 100].map((w) => grid(500, w, 900)[0])).toEqual([4, 3, 2, 1, 1]);
   });

@@ -63,6 +63,8 @@ export interface Toggle {
   readonly offAgain?: Make;
   /** Of those with the same `of` one is on at a time: another one takes its place. */
   readonly instead?: { readonly of: string; readonly as: string };
+  /** The row stood there from before, and nobody knows yet whether the metric has it. */
+  readonly kept?: boolean;
 }
 
 /** A press that waits its turn. */
@@ -73,6 +75,7 @@ interface Job {
   readonly toggle: (Pick<Toggle, 'key' | 'instead'> & { readonly on: boolean }) | null;
   /** Where it puts another metric, when it does nothing else. */
   readonly place: string | null;
+  readonly kept: boolean;
 }
 
 /** Presses made one after the other, on the text that the one before left. */
@@ -108,6 +111,15 @@ function matters(edits: Edits, r: PromReading, needs: readonly FactNeed[]): bool
   if (needs.some((n) => n.kind === 'start')) return true;
   if (edits.some((e) => e.do !== 'metric') || r.selectors.length > 1) return true;
   return filtersOf(r.selectors).size > 0 || groupsOf(r.root).length > 0;
+}
+
+/** The label or value was seen on other metrics than the query has now. */
+function isOfOthers(edits: Edits, seen: string, now: PromReading): boolean {
+  const metrics = (r: PromReading) => JSON.stringify(r.selectors.map((s) => s.metric));
+  return (
+    edits.some((e) => (e.do === 'value' || e.do === 'group') && e.on !== false) &&
+    metrics(reading(seen)) !== metrics(now)
+  );
 }
 
 /** The place where a press puts another metric and does nothing else; null for any other press. */
@@ -201,6 +213,11 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
       // An answer that leaves the same open will leave it so again.
       const isNew = asked !== null && JSON.stringify(needs) !== asked;
       if (needs.length > 0 && isNew && matters(edits, r, needs)) return needs;
+      // What couldn't be read isn't guessed for a row that another metric left behind.
+      if (needs.length > 0 && asked === null && (job.kept || isOfOthers(edits, job.seen, r))) {
+        mine.no = 'labelsUnknown';
+        return null;
+      }
       if (!done.ok) {
         mine.no = done.reason;
         if (done.reason === 'same' && mine.on !== q.now()) q.run(mine.on); // typed, and never run
@@ -274,8 +291,8 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
     (edits, seen = latest.current.query.draft.get()) => {
       add(
         typeof edits === 'function'
-          ? { make: edits, seen, toggle: null, place: null }
-          : { make: carried(edits), seen, toggle: null, place: metricPlace(edits) },
+          ? { make: edits, seen, toggle: null, place: null, kept: false }
+          : { make: carried(edits), seen, toggle: null, place: metricPlace(edits), kept: false },
       );
     },
     [add],
@@ -294,7 +311,8 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
       const isAgain = waiting.some((j) => j.key === t.key);
       const make = on ? t.on : isAgain ? (t.offAgain ?? t.off) : t.off;
       const { key, instead } = t;
-      add({ make, seen, toggle: { key, on, ...(instead && { instead }) }, place: null });
+      const put = { key, on, ...(instead && { instead }) };
+      add({ make, seen, toggle: put, place: null, kept: t.kept === true });
     },
     [add],
   );

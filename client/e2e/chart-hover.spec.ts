@@ -1,6 +1,5 @@
 /** `e2e:chart-hover` (plan #58 §5, INT-033): the tooltip shows every series' value and label. */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { seriesName } from '../src/data/frames.ts';
 import { GALLERY_SEED } from '../src/dev/gallery.ts';
 import { LEVELS, synthLineValue } from '../src/dev/synth.ts';
 import { formatDate, formatTime, formatValue, formatZoneShort } from '../src/i18n/format.ts';
@@ -54,10 +53,12 @@ test.describe('e2e:chart-hover', () => {
       `${formatDate(t, 'Europe/London')}, ${formatTime(t, 'Europe/London')} ${formatZoneShort('Europe/London', t)}`,
     );
     await expect(tip.locator('[data-row]')).toHaveCount(3);
+    await expect(tip.locator('[data-label]')).toHaveText('pod');
+    await expect(tip.locator('[data-copy-hint]')).toHaveText('C to copy values');
     const rows = [0, 1, 2].map((j) => {
-      const labels = { __name__: 'queue_depth', pod: `pod-${String(j).padStart(3, '0')}` };
       return {
-        name: seriesName(labels),
+        // The label that tells them apart is said once over the rows.
+        name: `pod-${String(j).padStart(3, '0')}`,
         value: synthLineValue(GALLERY_SEED + 2, j, t, 40, 15),
       };
     });
