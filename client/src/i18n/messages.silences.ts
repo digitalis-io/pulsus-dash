@@ -224,6 +224,7 @@ export const silenceMessages = {
   'note.ruleLevelNotCovered': 'When a rule gets no data at all, people are still told.',
   'note.otherRules': 'It may also mute alerts of rules that you can’t see.',
   'note.overlaps': 'Another silence mutes some of these already.',
+  'note.overlaps.one': 'Another silence mutes it already.',
   'unsure.title': '{n} rules can’t be judged now',
   'unsure.title.one': '1 rule can’t be judged now',
   'unsure.text':

@@ -173,7 +173,7 @@ describe('from an alert', () => {
     expect(form.getByText(/3 other alerts are held back/)).toBeInTheDocument();
     expect(form.getByText(/rules that you can’t see/)).toBeInTheDocument();
     expect(form.getByText(/no data at all, people are still told/)).toBeInTheDocument();
-    expect(form.getByText(/Another silence mutes some of these/)).toBeInTheDocument();
+    expect(form.getByText(/Another silence mutes it already/)).toBeInTheDocument();
     expect(form.queryByText(/on (their|its) way/)).toBeNull();
   });
 

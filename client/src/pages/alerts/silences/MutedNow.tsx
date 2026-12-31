@@ -103,7 +103,7 @@ export function MutedNow(p: {
           )}
           {shown.heldBack > 0 && <Note>{tn('note.heldBack', shown.heldBack)}</Note>}
           {PLAIN.filter((w) => shown.warnings.includes(w)).map((w) => (
-            <Note key={w}>{ts(`note.${w}`)}</Note>
+            <Note key={w}>{w === 'overlaps' ? tn('note.overlaps', n) : ts(`note.${w}`)}</Note>
           ))}
         </ul>
         {groupsOf(shown.items).map(([uid, of]) => (
