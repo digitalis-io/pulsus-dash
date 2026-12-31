@@ -310,16 +310,18 @@ function soon<T>(signal: AbortSignal | undefined, value: () => T): Promise<T> {
 
 export const stubTraces: TracesApi = {
   range: (_tenant, req, signal) => soon(signal, () => range(req)),
-  trace: (_tenant, id, _at, on, signal) =>
-    soon(signal, () => {
-      const lines = traceLines(id);
+  trace: async (_tenant, id, _at, on, signal) => {
+    const own = traceLines(id);
+    const lines = own ?? (await import('./large')).largeLines(id);
+    return soon(signal, () => {
       if (lines === null) throw new ApiError('notFound', 'no such trace');
       // In two chunks that end anywhere: a reader must not rely on whole lines.
       const bytes = new TextEncoder().encode(lines);
       const half = Math.floor(bytes.length / 2);
       on(bytes.slice(0, half).buffer);
       on(bytes.slice(half).buffer);
-    }),
+    });
+  },
   tags: (_tenant, scope, signal) =>
     soon(signal, () => ({
       tags: TAGS.filter((t) => scope === undefined || t.scope === scope),

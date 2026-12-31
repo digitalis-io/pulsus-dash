@@ -1,0 +1,10 @@
+{
+  "about": "Only a number changes at calls, and a number splits nothing: the names do.",
+  "steps": [
+    { "parent": -1, "kind": 3, "resource": { "shard": 1 }, "attrs": {} },
+    { "parent": 0, "kind": 2, "resource": { "shard": 2 }, "attrs": {} },
+    { "parent": 1, "kind": 1, "resource": { "shard": 2 }, "attrs": {} }
+  ],
+  "splits": [],
+  "chosen": { "intrinsic": "name" }
+}
