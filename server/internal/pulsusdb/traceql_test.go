@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/traces"
 )
 
 // traceGrid is 12:00 to 12:03 on 2026-01-01, at a minute.
@@ -57,6 +58,13 @@ func traceCalls() []traceCall {
 			_, err := c.TraceTagValues(ctx, rc, TraceValuesQuery{Tag: "status", StartNs: 1, EndNs: 2, Limit: 10})
 			return err
 		}, `end=0000000000000000002 start=0000000000000000001`},
+		{"numbers over all of a time", "/api/traces/v1/metrics/query", func(ctx context.Context, c *Client, rc *core.RequestCtx) error {
+			_, _, err := c.TraceNumbers(ctx, rc, TraceNumbersQuery{Query: someTraces + " | count_over_time()", StartNs: 1767268800000000000, EndNs: 1767272400000000000})
+			return err
+		}, `end=1767272400000000000 q={ .a = "b" } | count_over_time() start=1767268800000000000`},
+		{"steps", "/api/traces/v1/search", func(ctx context.Context, c *Client, rc *core.RequestCtx) error {
+			return c.TraceSteps(ctx, rc, TraceStepsQuery{IDs: []string{"0a", "0b"}, Attributes: []traces.Attribute{{Scope: "span", Key: "x y"}, {Key: "name"}}, StartNs: 1, EndNs: 2}, func(*StepsOf) {})
+		}, `end=0000000000000000002 limit=2 q={ trace:id =~ "0a|0b" } | select(span:parentID, name, kind, status, span."x y") spss=100 start=0000000000000000001`},
 	}
 }
 
@@ -188,13 +196,19 @@ func TestTraceSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []TraceSummary{ // the most recent first
-		{"00000000000000000000000000000abc", "GET", 5, 11_000_000, 3, FailedYes}, // one that wasn't answered may have failed, too
-		{id + "03", "", 4, 7, 2, FailedUnknown},                                  // one of two wasn't answered
-		{id + "01", "GET", 3, 11_154_760, 2, FailedNo},                           // the longest step says more than the milliseconds
-		{id + "04", "GET", 2, 2_000_000, 1, FailedUnknown},                       // no status
-		{id + "05", "GET", 1, 2_000_000, 1, FailedUnknown},                       // two that don't agree
-		{id + "06", "GET", 0, 2_000_000, 1, FailedYes},                           // twice the same
-		{id + "07", "GET", 0, 2_000_000, 1, FailedUnknown},                       // no status that there is
+		{"00000000000000000000000000000abc", "GET", 5, 11_000_000, 3, FailedYes, 0, 0}, // one that wasn't answered may have failed, too
+		{id + "03", "", 4, 7, 2, FailedUnknown, 0, 0},                                  // one of two wasn't answered
+		{id + "01", "GET", 3, 11_154_760, 2, FailedNo, 0, 0},                           // the longest step says more than the milliseconds
+		{id + "04", "GET", 2, 2_000_000, 1, FailedUnknown, 0, 0},                       // no status
+		{id + "05", "GET", 1, 2_000_000, 1, FailedUnknown, 0, 0},                       // two that don't agree
+		{id + "06", "GET", 0, 2_000_000, 1, FailedYes, 0, 0},                           // twice the same
+		{id + "07", "GET", 0, 2_000_000, 1, FailedUnknown, 0, 0},                       // no status that there is
+	}
+	for i, x := range r.Traces { // where a step that was found stands
+		if x.FoundNs != 1767268800000000000 || x.FoundFor == 0 {
+			t.Errorf("trace %d: a step at %d for %d", i, x.FoundNs, x.FoundFor)
+		}
+		r.Traces[i].FoundNs, r.Traces[i].FoundFor = 0, 0
 	}
 	if !slices.Equal(r.Traces, want) {
 		t.Errorf("traces %+v\nwant   %+v", r.Traces, want)
