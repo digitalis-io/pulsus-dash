@@ -220,6 +220,13 @@ export function valueRampLut(theme: ThemeName): Uint8Array {
 
 const hex2 = (n: number): string => n.toString(16).padStart(2, '0');
 
+/** The sRGB `#rrggbb` of an OKLab [L, a, b]; what no screen can show is cut to what it can. */
+export function hexOfOklab([L, a, b]: readonly [number, number, number]): string {
+  return `#${rgbOf(L, a, b)
+    .map((c) => hex2(byte(c)))
+    .join('')}`;
+}
+
 /** `lut`'s colour at t ∈ [0, 1] (the nearest texel), as `#rrggbb`; NaN is the middle. */
 export function lutColour(lut: Uint8Array, t: number): string {
   const k = Math.round(Math.min(1, Math.max(0, Number.isNaN(t) ? 0.5 : t)) * 255);
