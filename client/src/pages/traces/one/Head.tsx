@@ -136,7 +136,11 @@ function Facts({ read, cols, facts, before, counts, onSplit, onAgain }: HeadProp
         <span>{to('fact.live', { text: before.live.text, when: before.live.when })}</span>
       )}
       {counts.heaped > 0 && <span>{to('fact.heaped', { n: count(counts.heaped) })}</span>}
-      {counts.joined > 0 && <span>{to('fact.joined', { n: count(counts.joined) })}</span>}
+      {counts.joined > 0 && (
+        <span>
+          {to(counts.joined === 1 ? 'fact.joined.one' : 'fact.joined', { n: count(counts.joined) })}
+        </span>
+      )}
       {read.lost.length > 0 && <span>{to('fact.lost', { what: read.lost.join('; ') })}</span>}
     </div>
   );

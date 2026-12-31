@@ -179,7 +179,11 @@ export function StepSheet(p: {
                 ? []
                 : [
                     `${to('step.own')}. ${
-                      hidden > 0 ? to('step.own.hidden', { n: count(hidden) }) : to('step.own.cut')
+                      hidden > 0
+                        ? to(hidden === 1 ? 'step.own.hidden.one' : 'step.own.hidden', {
+                            n: count(hidden),
+                          })
+                        : to('step.own.cut')
                     }`,
                   ]),
               ...oddities(scene, i),

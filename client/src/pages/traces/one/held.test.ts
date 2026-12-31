@@ -250,6 +250,15 @@ describe('what is said of one step', () => {
     expect(words('on')).toEqual(['Went on after the step that called it had ended']);
   });
 
+  it.each([
+    [1, '1 step below it isn’t shown'],
+    [40, '40 steps below it aren’t shown'],
+  ])('%i steps left out below it', (hidden, words) => {
+    const top = step(null, 'top', 0, 500, { hidden });
+    const r = readSteps([top], { path: { span: [0], from: [0], to: [500e6] } });
+    expect(oddities(r, 0)).toEqual([words]);
+  });
+
   it('a job has no answer', () => {
     const job = step(null, 'job', 0, 100, { kind: 1 });
     expect(of([job, step(job, 'on', 50, 200, { kind: 1 })])('on')).toEqual([

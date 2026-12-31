@@ -129,6 +129,7 @@ A trace is read in an application worker of its own and drawn on a 2D canvas; th
 | `traces/read/trace.worker.ts` | The worker: takes chunks of the body, answers with columns, facts and silhouettes |
 | `traces/read/protocol.ts` | What page and worker say to each other. Times are ns after the trace began; a step is a place in the columns |
 | `traces/read/columns.ts` | The lines into columns; one first step for all; a step's attributes when they are asked for |
+| `traces/read/cover.ts` | What steps cover together, and how much of it lies before a moment |
 | `traces/read/path.ts` | Whether each step was waited for, who held, the time in which that isn't known, own time (T23-040) |
 | `traces/read/values.ts` | What can split the trace, and the rule that chooses (T23-041) |
 | `traces/read/tree.ts`, `lanes.ts`, `findings.ts`, `silhouette.ts` | Children by start; lanes and levels; what stands out and the sentence, as kinds and numbers; how many work at once |
@@ -157,11 +158,12 @@ An own attribute is given up as soon as it can't be on 90 % of the steps any mor
 **Rules where the design leaves room** (the server's half has to do the same; `wire/fixtures/trace-held` and `trace-splits`):
 
 - A step without the attribute changes nothing at a call, whichever side it is on.
-- A step whose parent wasn't received, or that was cut out of a ring, hangs under the first step; it is on the path only if there is no single first step.
-- "Went on after the answer" is said only if the clock can be trusted up to the first step: not of a step, or of one below it, whose clock differs or of which nobody knows whether it was waited for.
+- A step whose parent wasn't received, or that was cut out of a ring, hangs under the first step and is never on the path. Any step may have called it, so it makes the time that it covers unsure for whoever held it. If no step has a caller that was received, one is the first step and of several nobody is named.
+- Clocks of two processes differ, but no step begins before the one that called it. "Went on after the answer" is said only if a step ended later even when each process on the way began as early as that allows (`earliestEnd`).
 - "For 310 ms of it nothing was recorded" is said only if the one who is named held all of that time. The gap is among the findings all the same.
-- A step whose caller isn't known may have been called in any gap, so its time counts as recorded for every step.
-- "Has waited" counts from when the step that is waited for began.
+- A step whose caller isn't known may have been called in any gap, so its time counts as recorded for every step. Where steps were left out no gap is told, and below their parent no attempts and no row.
+- "Has waited" is the time since a step began less what it held itself.
+- In the lane that the rest of over 24 values share, the sentence tells only errors of the step that it names.
 - "Nobody waited for it" is said of a step or a lane only if that is known; else that it held nothing, or may have held it.
 - While steps are missing, "nothing was at work" is said of the steps shown only.
 - Two stretches of one step in a row are one.
@@ -180,7 +182,7 @@ A lane is as high as what it held, by a square root, at least 30 px (22 from 13 
 
 ### Numbers
 
-100,000 steps: `bench:trace-worker-1e5` holds reading to 1.5 s, `bench:trace-lanes-1e5` the script of a frame to 8 ms.
+100,000 steps: `bench:trace-worker-1e5` holds reading to 1.5 s in four shapes (batches, all below one step, doubtful steps and steps of unknown callers between calls), `bench:trace-lanes-1e5` the script of a frame to 8 ms.
 
 ## Tests
 
@@ -195,6 +197,7 @@ A lane is as high as what it held, by a square root, at least 30 px (22 from 13 
 | `unit:trace-read`, `prop:path-covers`, `unit:findings`, `unit:splits`, `bench:trace-worker-1e5` | the page of one trace in its worker: `traces/read/*.test.ts` |
 | `unit:trace-lanes`, `unit:trace-took` | where things stand, what is drawn and asked for, where the keys lead: `traces/draw/draw.test.ts`, `pages/traces/one/lanesView.test.ts` |
 | `unit:trace-page` | the page in words: `pages/traces/one/OnePage.test.tsx` |
+| `e2e:trace-page-http` | the same through the server: `e2e/trace-page-http.spec.ts` |
 | `e2e:trace-page`, `golden:trace-lanes`, `bench:trace-lanes-1e5` | the same in a browser: `e2e/trace-page.spec.ts`, `golden-trace-lanes.spec.ts`, `perf-trace-lanes.spec.ts` |
 
 After a change of the language in the made-up source or in the judge: `npx vitest run src/traces/query/meaning.test.ts -u` in `client/`, then `go test ./internal/pulsusfake/tracegen -run TestMeaning` in `server/`.

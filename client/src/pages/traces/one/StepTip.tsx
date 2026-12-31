@@ -69,7 +69,8 @@ export function oddities(t: Trace, i: number): string[] {
   const late = lateWords(t, i);
   if (late !== null) out.push(to(late));
   const hidden = cols.hidden[i] ?? 0;
-  if (hidden > 0) out.push(to('tip.hidden', { n: count(hidden) }));
+  if (hidden > 0)
+    out.push(to(hidden === 1 ? 'tip.hidden.one' : 'tip.hidden', { n: count(hidden) }));
   return out;
 }
 
