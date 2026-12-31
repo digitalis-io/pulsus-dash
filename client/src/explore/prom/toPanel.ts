@@ -8,7 +8,7 @@ import type { NewPanel } from '../../boards/addPanel';
 import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../../boards/panelQueries';
 import { FIELD_KIND_PROPS } from '../../boards/fields';
 import { mayRank, rankedKind, type RankBy } from '../../boards/rank';
-import { canonicalJson, MAX_TITLE } from '../../boards/spec';
+import { canonicalJson } from '../../boards/spec';
 import type { PromReading, Selector } from '../../editor/lang/promql/read';
 import { quote } from '../../editor/lang/strings';
 import { tb } from '../../i18n/messages.addToBoard';
@@ -16,10 +16,10 @@ import type { Unit } from '../../i18n/format';
 import type { ExploreResult, VisParam } from '../../vis/autovis';
 import { isLegendFormat } from '../../vis/legendFormat';
 import { isUnitSuffix, UNIT_CATALOGUE, type PanelUnit } from '../../vis/units';
+import { titleOf } from '../saved/promName';
 import type { SortState } from '../seriesRows';
 import { groupsOf, reading } from './asked';
 import { isOfSeveral, type DrawnNow, type DrawnQuery } from './nowDrawn';
-import { nameOf } from './several';
 
 /** What the page has beside its queries. */
 export interface PageNow {
@@ -115,21 +115,6 @@ function namesOf(r: PromReading, result: ExploreResult | undefined): string | un
   const format =
     groups.length === 1 ? `{{${groups[0] ?? ''}}}` : groups.map((l) => `${l}: {{${l}}}`).join(', ');
   return isLegendFormat(format) ? format : undefined;
-}
-
-/** "a_total / b_total by route", those of several queries one after the other. */
-function titleOf(all: readonly PromReading[]): string {
-  const titles = all.map((r) => {
-    const what = nameOf(r.text);
-    const groups = r.selectors.some((x) => x.metric !== null) ? groupsOf(r.root) : [];
-    return r.selectors.every((x) => x.metric === null) && all.length === 1
-      ? ''
-      : groups.length === 0
-        ? what
-        : tb('title.by', { what, by: groups.join(', ') });
-  });
-  const title = Array.from([...new Set(titles)].join(', '));
-  return title.length <= MAX_TITLE ? title.join('') : `${title.slice(0, MAX_TITLE - 1).join('')}…`;
 }
 
 const HAS_LEGEND: ReadonlySet<string> = new Set(['auto', 'line', 'bars']);

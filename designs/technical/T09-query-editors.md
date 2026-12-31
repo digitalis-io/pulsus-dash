@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.34-rc · 2026-12-31 |
+| **Version** | 1.35-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -83,6 +83,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-028](../product/04-surfaces.md#srf-028--query-explain) | §4.5 (explain: structure + `X-Pulsus-Explain`) | `itest:explain-matches-headers` (T07 co-owns): rollup, rows read and server time match the PulsusDB response for a seeded 7-day query |
 | [SRF-029](../product/04-surfaces.md#srf-029--building-a-query-without-its-language) | §4.9, T09-020, T09-021 | `unit:prom-read`, `prop:prom-read`: any text is read whole, and 60 query shapes of real boards without an error; `unit:prom-edit`, `prop:prom-edit`: what each press writes, and that nothing outside its stretch changes; `unit:prom-tasks`: each task by presses alone |
 | [SRF-082](../product/04-surfaces.md#srf-082--metrics-labels-values-and-functions-beside-each-other) | §4.9 | `unit:prom-lists`: the order of each list and what stands in it; `unit:prom-page-sync`, `e2e:prom-page`: any order gives one query, over two sources without a label in common; `e2e:prom-page-keyboard`, `e2e:prom-page-phone`; `unit:add-to-board`, `e2e:prom-page-add`: a panel of a board draws what the page did |
+| [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name` |
 | [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation); §4.9 for the PromQL page: `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` |
@@ -634,6 +635,20 @@ Tests: `unit:prom-read`, `prop:prom-read`, `unit:prom-edit`, `unit:prom-edit-pro
 **MUST** — The code of the PromQL page and its reader MUST name no label but those of the language: `__name__`, `le` and `quantile`. Which come first is read from the
 data. Test: `unit:prom-generic`.
 
+#### T09-022 — A saved query is the address in named fields
+**MUST** —
+
+1. What the PromQL or the LogQL page saves MUST be all that its address asks for, and opening it MUST give the same address back: each query with its letter, whether it is hidden and drawn without its rate; the
+   label filters; the kind of chart, how a top chooses its lines, the earlier time and the limit; of log lines their order, how equal ones are folded, the view and what patterns are compared with. A new key of either page MUST be
+   saved or be named here as not saved.
+2. Not saved, and left as they are when one is opened: the time range, the refresh, and how one likes to read lines (`wrap`, `pretty`, `minimap`). Every other key that isn't the page's own stays too.
+3. A blank query isn't saved. What is as usual isn't written, and MUST NOT count as a change; nor does the order of the keys.
+4. What the server refuses (a text that is too long, U+0000) MUST be sent as it stands and the refusal shown: nothing is cut or left out to get past it.
+5. `saved=<uid>.<etag>` in the address says which one was opened and in which state. A `saved` that can't be read says nothing, and the query runs all the same.
+
+It is pure (`client/src/explore/saved/`, `state/savedParam.ts`) and goes through the readers and writers of the address alone. The page offers a name: that of a panel with these queries, or how the text begins. Tests: `prop:saved-address`,
+`unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`.
+
 ### 4.10 Log queries by click: the text is the truth
 
 The log page has a search box, chips and buttons beside the LogQL text (SRF-081). None of them keeps a
@@ -930,4 +945,5 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.31-rc | 2026-12-30 | §4.9: two metrics, a label of another metric, functions as rows with their values and order; the last press counts; which lines a top keeps, in one menu |
 | 1.32-rc | 2026-12-31 | §4.9: what the page shows as a panel of a board |
 | 1.33-rc | 2026-12-31 | §4.9: several queries, an earlier time beside the present, a line at a limit |
-| 1.34-rc | 2026-12-31 | §4.9: lines without an earlier time are counted among all that are drawn |
+| 1.34-rc | 2026-12-31 | New T09-022: a saved query is the address in named fields |
+| 1.35-rc | 2026-12-31 | §4.9: lines without an earlier time are counted among all that are drawn |

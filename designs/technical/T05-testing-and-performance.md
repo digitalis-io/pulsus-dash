@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.241-rc · 2026-12-31 |
+| **Version** | 1.242-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -743,6 +743,10 @@ the merge train), nightly (release blocker).
 | `unit:logql-lex` | The LogQL scanner cuts selectors, line filters, pipes, operators, strings (escapes, unterminated at LF, backtick across lines), numbers, durations and bytes; a `#` outside a string is one `error` token and the scan goes on, as LogQL has no comments (#121); any text lexes without throwing into contiguous tokens (T09-003, #66) |
 | `unit:logql-reader` | The reader for log queries, edits by click, chips and the search box over made-up queries and fields: parts and their places, unfinished texts, where each field goes, quoting, refusals, how each form of a word is taken (SRF-081, T09-018, T09-019) |
 | `prop:logql-reader` | Over generated texts, good, cut off or mixed up: read whole and without throwing; an edit's splices make its text and nothing else changes; the same edit again changes nothing; what is added and removed leaves the text as it was; judged by the lines that pass, "only", "not", texts, chips and boxes do what they say (T09-018, T09-019) |
+| `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
+| `unit:saved-is-as-saved` | The order of keys, another range and a value as usual that is written out are no change of a saved query; each single key of it is (T09-022) |
+| `unit:saved-param` | `saved=<uid>.<etag>` is read, written and left alone by the writers of the pages; anything else is no saved query (T09-022) |
+| `unit:saved-name` | The name that is offered for a query: that of a panel, else how the text begins; over 1,000 made-up texts never empty, over 200 characters, of two lines or with a control character |
 | `bench:logql-reader` | Reading, chips, box and each edit of 64,000 characters of 35 shapes in under 50 ms (T09-018) |
 | `unit:logql-state` | The LogQL mode stack: braces, parens, grouping after `by`/`without`/`on`/`ignoring`, ranges; unmatched closers ignored; depth capped at 64 (#66) |
 | `unit:logql-highlight` | The LogQL stream language tags label names (in selectors and grouping), functions, stages and keywords, strings and numbers; a `#` is `invalid`, never a comment; a backtick string over two lines stays a string (T09-003) |
@@ -2179,6 +2183,7 @@ Meta-testing:
 | 1.239-rc | 2026-12-30 | §7.1 adds `itest:inhibited-all-clear`; `itest:pagerduty-resolve-handoff`: a policy that moves an inhibited alert closes its incident later |
 | 1.240-rc | 2026-12-30 | #862: §7.1 `e2e:one-page-per-incident`: in `TestOnePagePerIncidentGrouperStalled` the grouper is held until the three fallback pages are in, not for 160 s, and the fourth rule has a healthy series instead of none (without one it is paged for NoData) |
 | 1.241-rc | 2026-12-31 | §7.1 adds `unit:saved-query-spec` and `itest:saved-queries-private` to `itest:saved-queries-audit`; `unit:board-query-audience` covers saved queries |
+| 1.242-rc | 2026-12-31 | Adds `prop:saved-address`, `unit:saved-is-as-saved`, `unit:saved-param` and `unit:saved-name` |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.231-rc | 2026-12-29 | #423 part B2: §7.1 `unit:import-fields` has the value mappings of a file |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |
