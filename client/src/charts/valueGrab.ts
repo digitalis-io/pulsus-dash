@@ -45,6 +45,28 @@ export function useValueGrab(get: (() => Grab) | null): void {
   });
 }
 
+/** What has the focus, also inside a shadow root (the query editor). */
+export function focused(): Element | null {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
+
+/** Some text is selected, so Ctrl+C is about that. */
+export function hasSelectedText(): boolean {
+  const el = focused();
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    return el.selectionStart !== el.selectionEnd;
+  }
+  const root = el?.getRootNode();
+  // Chromium has a selection for each shadow root; elsewhere it is the document's.
+  const own =
+    root instanceof ShadowRoot && 'getSelection' in root
+      ? (root as unknown as Document).getSelection()
+      : document.getSelection();
+  return own !== null && own.toString() !== '';
+}
+
 /** The value in full; empty when there is none. */
 const raw = (v: number): string => (Number.isFinite(v) ? String(v) : '');
 
