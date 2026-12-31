@@ -606,6 +606,96 @@ workspace frame's `colourBy.d3` by a new spec. That is a uniform change only: no
 and no instance upload (`e2e:colour-by`, the probe's `counters`). The workspace shows the 3D
 source's colour bar.
 
+## Scenes of boxes
+
+Boxes and ribbons that stand up
+([ADR-0100](../../designs/adr/0100-boxes-that-stand-up.md)): the kind of the seam that has a 3D
+form only, for a map of calls and a landscape of requests. The caller draws its own 2D picture; the
+engine starts in exactly that picture and turns it into a scene. It isn't a `VisSpec`: a chart's kinds
+have a Canvas 2D form, this one has none.
+
+| Where | What |
+|---|---|
+| `engine/boxes.ts` | the seam: `BoxesSpec`, `BoxFrame`, the limits, `boxesRefused` |
+| `charts/BoxScene.tsx` | the component: the 2D picture (`flat`), the *2D / 3D* switch, `T`, the names |
+| `charts/boxRun.ts`, `boxCamera.ts`, `boxLabels.ts` | the turn and the hand; the camera's arithmetic; which names are shown |
+| `dash-scene` `boxes.rs` | limits, the fit, the camera between plan and standing, picking, the names' places |
+| `dash-marks` `boxes/` | `BoxRenderer` and `boxes.wgsl` |
+| `dash-core` `boxes.rs` | the scenes of the worker's frames and what they tell |
+
+**The content.** A box is x, z, w, d, y, h in plan units: x to the right, z down the page, y up, `h` its
+height. A ribbon is a cubic of four points between two boxes, `ribbonPx` wide on screen at any distance;
+with a speed its dashes run, without one it is a plain line (an axis, a frame). `spec.span` says what the
+canvas's edges are in the plan. Every place may be another one standing (`stand`, `ribbonStand`,
+`label.stand`): a map's columns become floors, a landscape turns its long requests to the front. The
+engine mixes the two, so a turn sends nothing but one number. A box with the id `NO_BOX` is furniture: it
+is never picked. `bright` boxes don't fade with distance. `heightOf` says what height means and stands
+beside the switch.
+
+| At most | |
+|---|---|
+| 10,000 boxes, 2,000 ribbons, 500 names, 16 floors | more, or arrays of different lengths, is refused by `boxesRefused`: 3D is off and says why. The engine refuses the same again |
+
+**The two poses.** In the `plan` the camera looks straight down, all heights are 0 and each axis fills the
+canvas by itself, so every edge is where the 2D picture has it, within a pixel; corners are as round as
+`spec.corner`, a later box lies on an earlier one, and `ribbonsUnder` says whether ribbons lie under the
+boxes. `stand` is a perspective scene (34°), fitted to the canvas for the scene's `home`. The turn takes
+480 ms on `motion.easing-smooth`; under reduced motion it is a cut. The 2D picture goes only when the
+engine's first picture is on the canvas, and comes back before that one goes. The canvas and the engine
+stay for the next turn.
+
+| Input, standing | Does |
+|---|---|
+| drag | turns |
+| Shift, right or middle drag; Shift + arrows | moves |
+| wheel, two fingers, `+` and `-` | nearer or further, the point under the pointer stays |
+| double-click, `Home` | back to where it stood up |
+| pointer, press | `onHover`, `onSelect` with the box's id (null: none); a drag is no press |
+| `T`, the switch | `onPose`: the page keeps the pose |
+
+Other keys, plain arrows among them, are left to the page, as is the table that says the same in words
+(`describedBy`).
+
+**Light and depth.** The top has the box's colour with a bright rim, the sides are darker by where the
+light comes from, and boxes fade into `surface-1` with distance. The one under the pointer, else
+`spec.selected`, has an outline. `spec.focus` names the ids that keep their colour; the others step back,
+and so does a ribbon with an end among them. A scene is drawn with four
+samples a pixel, boxes first, then the ribbons (tested against the boxes, never written to the depth), then
+the see-through floors. A ribbon that lies on level ground is
+moved towards the eye by as much as the ground rises under its width, so it neither sinks in nor
+flickers.
+
+**Names** are DOM over the canvas (`aria-hidden`, as the table has them), placed from the points that the
+engine projects with each picture (`places`, sent only when one moved by a tenth of a pixel). `keep` ones
+are always shown, on a chip over their box; the others hide when they would touch one before them, or when
+another box is in front.
+
+**Picking** is a ray through all boxes on the CPU (`BoxCamera::hit`): what it finds is what is drawn at
+that point. A press is on the picture on screen.
+
+**Messages.** `boxes` carries the places as JSON (`boxWire`: no words) and the arrays, or null when only
+the spec changed. Pose, pointer, press and size are the ring's View, Overlay, Select and Resize records.
+In a View record of a scene, distance counts in the distance at which all fits, and the target from the
+scene's middle in the same measure. Back come `box` (under the pointer, or pressed) and `places`, and
+`drawn` as for a chart.
+
+**When it draws.** With each record, message or size, and on every frame only while dashes run:
+`spec.moving`, a ribbon with a speed, in sight, and motion not reduced. At rest nothing is drawn. Geometry
+is uploaded once per content; a focus uploads four bytes a box and ribbon.
+
+**Without the engine** `ChartEngine.boxes()` gives the reason instead of an engine: the switch is off with
+"3D needs the GPU engine", `data-engine-reason` has the category, and the 2D picture stays. If the engine
+begins again, the scene goes on a new canvas as it stood; if it fails for good, the 2D picture comes back.
+
+`/dev/gallery?set=boxes` shows the made-up scenes of `dev/boxScenes.ts`: a map of calls and a landscape;
+`&scene=map`, `landscape` or `most` (10,000 boxes and 2,000 ribbons) shows one, `&pose=stand` starts it
+standing, `&still=1` holds the dashes.
+
+Tests: `golden:boxes` (`golden_boxes.rs`: both scenes in the plan, half way, standing and orbited, dark and
+light, T1 = T2; the plan to the pixel; picked is what is seen; what hides what; no upload on a view), the
+same against the browser and `e2e:boxes` (`boxes.spec.ts`), `boxes.rs` of `dash-scene` and `dash-core`,
+`BoxScene.test.tsx` and its neighbours, and `bench:boxes-1e4` (`make engine-bench`, report only).
+
 ## The dev gallery
 
 `/dev/gallery?set=3d` shows the 3D set: `line-multi`, `line-single` (with `&compare=ok`,
@@ -644,6 +734,7 @@ series colour, a line above the threshold in the state colour, T1 and T2), `e2e:
 ## Designs
 
 [ADR-0044](../../designs/adr/0044-chart-3d-view-and-engine-rebind.md);
+[ADR-0100](../../designs/adr/0100-boxes-that-stand-up.md);
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-011, T27-012, §4.3;
 [T02](../../designs/technical/T02-vis-engine.md) §4.2 (depth), §4.6 (cameras);
 [05](../../designs/product/05-visualisation-catalogue.md) VIZ-031, VIZ-085, VIZ-086, VIZ-147, VIZ-150;
