@@ -450,7 +450,8 @@ api "$PULSUSIX/api/dash/v1/query/traceql/range?tenant=default" \
 - **The most recent traces come first**, 50 unless `limit` says otherwise, at most 1,000. When more match, `truncated` is `true`. There is no next page and no
   other order: for the slowest ask for a longer duration, for earlier ones move `to`.
 - `nestedSetParent < 0` finds the first step of each request. Without it every step is looked at, and `matched` is how many of a trace's steps were found.
-- **`failed`** is about the steps that were found, not the whole trace. It is `null` when that isn't known: over 100 steps were found, and none of the 100 that were looked at failed.
+- **`failed`** is about the steps that were found, not the whole trace. It is `null` when that isn't known: over 100 steps were found, and none of the 100 that were looked at failed; the query ends in
+  `with (…)` and doesn't have `select(status)`; or it names another attribute that is called `status`, such as `span.status`.
 - **`duration_ns`** is of the whole trace. It is rounded down to a millisecond, unless the longest step was found: then it is exact.
 - `name` is that of the first step, or `null` when it hasn't arrived. `start_ns` is a text, since the number is too long for many programs.
 - **Values have types.** `span.attempt = 1` finds the number 1, and `span.attempt = "1"` the text.
@@ -474,14 +475,18 @@ jq '.query = "{ nestedSetParent < 0 } | quantile_over_time(duration, .95) by (st
 ```
 
 - **`frames`** are as for [metrics](#metrics-over-a-time-range). Durations are in seconds.
-- **`types`** says which labels aren't text, so that a value can be put back into a query. The number 1 and the text "1" are two series.
-- **A value is `null` where no step was**, for percentiles, averages, the least and the greatest. Counts, rates and sums are 0 there.
+- **`types`** says which labels aren't text, so that a value can be put back into a query. The number 1 and the text "1" are two series. Numbers are written without an exponent.
+- A series with a list as a label can't be named by a query. It is left out; `truncated` and a warning say so.
+- **`null` is a value that isn't known**, for percentiles, averages, the least and the greatest: no step was there, or the number was 0. The source may write both alike. Durations are hardly
+  ever 0; for any other measure a sentence in `completeness.infos` says it. To tell the two apart, ask for `count_over_time()` of the same steps. Counts, rates and sums are 0 where no step was.
 - A series without a label of `by` is about the steps that lack the attribute.
 - `width_px` chooses the step from 1, 5, 10, 15 or 30 seconds, 1, 5 or 15 minutes, 1 or 6 hours, or a day. `min_step_ms`, from 1000, is the least.
 - At most 500,000 points come back in all. When there are more, whole series are missing and `truncated` is `true`.
 - **Two steps of one request can be searched, not counted.** `{ … } && { … }` with a function is refused with `traces.two_steps`, and one with an operator such as `>>` with `traces.by_hand`.
 
 Both forms take `vars` and `filters`, as the other queries. A filter is added to every `{ … }` as `.name = "value"`, the attribute of just this name with a text as its value.
+So that filters hold for all that is found, a query with filters is refused with `traces.filters_open` when a bracket, brace or quote in it isn't closed or closes nothing, or when a part of it, such as `count() > 2`, doesn't begin with `{ … }`.
+A text in `"…"` has no line breaks then; write `\n`.
 `planned.query` is what was sent. **That may be 7,168 bytes long once URL-encoded**, or the answer is 413.
 
 ## Attributes of traces and their values
@@ -500,7 +505,7 @@ api "$PULSUSIX/api/dash/v1/traces/tag/span.attempt/values?tenant=default&from=$H
 - What every step has isn't listed, but `name`, `kind` and `status` have values here, too.
 - A key with a space or another odd character is written in quotes: `span."a b"`, in the address `span.%22a%20b%22`.
 - **`type`** is `string`, `int`, `float`, `bool`, `duration` or `keyword`. Only a `string` stands in quotes in a query.
-- `query` asks only for values of the steps that it finds. That can take seconds.
+- `query` asks only for values of the steps that it finds. That can take seconds. It may be 7,168 bytes long once URL-encoded, together with the attribute, or the answer is 413.
 - At most 1,000 values come back, or up to 10,000 with `limit`. A value of over 4,096 bytes is left out, since a cut one would find nothing; `truncated` and a warning say so.
 - These two answer within 10 seconds, or with 504.
 

@@ -12870,7 +12870,7 @@ type TraceSelection struct {
 	To    int64 `json:"to"`
 }
 
-// TraceSeriesFrame A SeriesFrame whose labels keep their types. The label of an attribute that the steps lack is not there. A value is null where a least, greatest, average or percentile had no steps; a count or a sum is 0 there.
+// TraceSeriesFrame A SeriesFrame whose labels keep their types. The label of an attribute that the steps lack is not there. A least, greatest, average or percentile is null where no step was, or where it was 0: the source may write both alike. For all but durations an entry of `infos` in `completeness` then says so. A count or a sum is 0 where no step was.
 type TraceSeriesFrame struct {
 	Key        string            `json:"key"`
 	Labels     map[string]string `json:"labels"`
@@ -12925,7 +12925,7 @@ type TraceSummary struct {
 	// DurationNs The source rounds it down to a millisecond. It is exact when the longest step was found, and never less than a step that was
 	DurationNs int64 `json:"duration_ns"`
 
-	// Failed Whether a step that was found failed; null when the search does not say: over 100 were found, and none of those looked at failed
+	// Failed Whether a step that was found failed; null when the search does not say: over 100 were found, and none of those looked at failed; the query ends in `with (…)` and does not select the status; or it names another attribute that is called `status`
 	Failed *bool `json:"failed"`
 
 	// Matched How many of its steps the query found
@@ -13876,7 +13876,7 @@ type GetTraceTagValuesParams struct {
 	// To ms since the epoch; at most 9223372036854 (2262-04-11)
 	To LogTo `form:"to" json:"to"`
 
-	// Query At most 7,168 bytes once URL-encoded
+	// Query At most 7,168 bytes once URL-encoded, together with the attribute
 	Query *string `form:"query,omitempty" json:"query,omitempty"`
 	Limit *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
 }

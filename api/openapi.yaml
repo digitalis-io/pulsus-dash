@@ -2446,7 +2446,7 @@ paths:
       operationId: postTraceqlRange
       summary: 'Find traces, or read numbers computed from them'
       tags: [query]
-      description: 'TraceQL range query. A search answers the most recent traces it finds (kind traces); a query with a function such as `rate()` answers JSON frames on the aligned grid (kind series). A query about two steps of one request, or with an operator between steps, can be searched but not counted: `traces.two_steps`, `traces.by_hand`. The text that is sent, with everything the server added, is at most 7,168 bytes once URL-encoded. Hand-written handler; excluded from server generation.'
+      description: 'TraceQL range query. A search answers the most recent traces it finds (kind traces); a query with a function such as `rate()` answers JSON frames on the aligned grid (kind series). A query about two steps of one request, or with an operator between steps, can be searched but not counted: `traces.two_steps`, `traces.by_hand`. With `filters`, a query that they could not hold for is refused with `traces.filters_open`: a bracket, brace or quote in it is not closed or closes nothing, or a part of it does not begin with `{ … }`. The text that is sent, with everything the server added, is at most 7,168 bytes once URL-encoded. Hand-written handler; excluded from server generation.'
       x-permission: query.read
       parameters: [{ $ref: '#/components/parameters/Tenant' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TraceqlRangeRequest' } } } }
@@ -2479,7 +2479,7 @@ paths:
         - { $ref: '#/components/parameters/Tenant' }
         - { $ref: '#/components/parameters/LogFrom' }
         - { $ref: '#/components/parameters/LogTo' }
-        - { name: query, in: query, required: false, description: 'At most 7,168 bytes once URL-encoded', schema: { type: string, maxLength: 7168 } }
+        - { name: query, in: query, required: false, description: 'At most 7,168 bytes once URL-encoded, together with the attribute', schema: { type: string, maxLength: 7168 } }
         - { $ref: '#/components/parameters/Limit' }
       responses:
         '200': { description: Values with their types, content: { application/json: { schema: { $ref: '#/components/schemas/TraceTagValuesResponse' } } } }
@@ -3271,7 +3271,7 @@ components:
         start_ns: { type: string, pattern: '^(0|[1-9][0-9]{0,18})$' }
         duration_ns: { type: integer, format: int64, minimum: 0, description: 'The source rounds it down to a millisecond. It is exact when the longest step was found, and never less than a step that was' }
         matched: { type: integer, minimum: 0, description: 'How many of its steps the query found' }
-        failed: { type: [boolean, 'null'], description: 'Whether a step that was found failed; null when the search does not say: over 100 were found, and none of those looked at failed' }
+        failed: { type: [boolean, 'null'], description: 'Whether a step that was found failed; null when the search does not say: over 100 were found, and none of those looked at failed; the query ends in `with (…)` and does not select the status; or it names another attribute that is called `status`' }
     TraceqlTracesResponse:
       type: object
       additionalProperties: false
@@ -3296,7 +3296,7 @@ components:
         frames: { type: array, items: { $ref: '#/components/schemas/TraceSeriesFrame' } }
         completeness: { $ref: '#/components/schemas/Completeness' }
     TraceSeriesFrame:
-      description: 'A SeriesFrame whose labels keep their types. The label of an attribute that the steps lack is not there. A value is null where a least, greatest, average or percentile had no steps; a count or a sum is 0 there.'
+      description: 'A SeriesFrame whose labels keep their types. The label of an attribute that the steps lack is not there. A least, greatest, average or percentile is null where no step was, or where it was 0: the source may write both alike. For all but durations an entry of `infos` in `completeness` then says so. A count or a sum is 0 where no step was.'
       type: object
       additionalProperties: false
       required: [key, labels, timestamps, values]

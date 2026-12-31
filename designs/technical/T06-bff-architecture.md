@@ -474,7 +474,7 @@ A place MUST be given back when the last line is written, and on an error, a can
 The search over traces holds no place while it writes. It asks for one trace more than it answers, by which it says whether there are more, reads at most 64 MB, and answers at most 1,000 traces or 500,000
 points; what is left out is marked. Of the source's words an answer has those about the query alone.
 
-Tests: `unit:trace-calls`, `unit:trace-search`, `unit:trace-numbers`, `unit:trace-tags`, `unit:traceql-routes`, `itest:traceql` (on a real source, read only), `itest:trace-guards` (owed), `ci:no-built-in-names`.
+Tests: `unit:trace-calls`, `unit:trace-search`, `unit:trace-numbers`, `unit:trace-tags`, `unit:traceql-routes`, `prop:trace-filters`, `itest:traceql` (on a real source, read only), `itest:trace-guards` (owed), `ci:no-built-in-names`.
 
 ### 4.4 Caching tiers
 

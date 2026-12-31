@@ -2588,7 +2588,7 @@ export interface paths {
         put?: never;
         /**
          * Find traces, or read numbers computed from them
-         * @description TraceQL range query. A search answers the most recent traces it finds (kind traces); a query with a function such as `rate()` answers JSON frames on the aligned grid (kind series). A query about two steps of one request, or with an operator between steps, can be searched but not counted: `traces.two_steps`, `traces.by_hand`. The text that is sent, with everything the server added, is at most 7,168 bytes once URL-encoded. Hand-written handler; excluded from server generation.
+         * @description TraceQL range query. A search answers the most recent traces it finds (kind traces); a query with a function such as `rate()` answers JSON frames on the aligned grid (kind series). A query about two steps of one request, or with an operator between steps, can be searched but not counted: `traces.two_steps`, `traces.by_hand`. With `filters`, a query that they could not hold for is refused with `traces.filters_open`: a bracket, brace or quote in it is not closed or closes nothing, or a part of it does not begin with `{ … }`. The text that is sent, with everything the server added, is at most 7,168 bytes once URL-encoded. Hand-written handler; excluded from server generation.
          */
         post: operations["postTraceqlRange"];
         delete?: never;
@@ -3472,7 +3472,7 @@ export interface components {
             duration_ns: number;
             /** @description How many of its steps the query found */
             matched: number;
-            /** @description Whether a step that was found failed; null when the search does not say: over 100 were found, and none of those looked at failed */
+            /** @description Whether a step that was found failed; null when the search does not say: over 100 were found, and none of those looked at failed; the query ends in `with (…)` and does not select the status; or it names another attribute that is called `status` */
             failed: boolean | null;
         };
         TraceqlTracesResponse: {
@@ -3506,7 +3506,7 @@ export interface components {
             frames: components["schemas"]["TraceSeriesFrame"][];
             completeness: components["schemas"]["Completeness"];
         };
-        /** @description A SeriesFrame whose labels keep their types. The label of an attribute that the steps lack is not there. A value is null where a least, greatest, average or percentile had no steps; a count or a sum is 0 there. */
+        /** @description A SeriesFrame whose labels keep their types. The label of an attribute that the steps lack is not there. A least, greatest, average or percentile is null where no step was, or where it was 0: the source may write both alike. For all but durations an entry of `infos` in `completeness` then says so. A count or a sum is 0 where no step was. */
         TraceSeriesFrame: {
             key: string;
             labels: {
@@ -17608,7 +17608,7 @@ export interface operations {
                 from: components["parameters"]["LogFrom"];
                 /** @description ms since the epoch; at most 9223372036854 (2262-04-11) */
                 to: components["parameters"]["LogTo"];
-                /** @description At most 7,168 bytes once URL-encoded */
+                /** @description At most 7,168 bytes once URL-encoded, together with the attribute */
                 query?: string;
                 limit?: components["parameters"]["Limit"];
             };

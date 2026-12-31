@@ -51,15 +51,15 @@ func TestTraceqlContract(t *testing.T) {
 			t.Errorf("a pattern of one letter finds %v, %v", r, err)
 		}
 	})
-	// The place of the error says whether a string may have a line feed: the scope comes behind it.
-	t.Run("the instrumentation scope, a line feed in a string", func(t *testing.T) {
+	// A line feed ends a string with a fault: the error stands at the string, before the scope is read. The scope alone was refused,
+	// too, and so was a comment by `//` (asked on 2026-12-31).
+	t.Run("a line feed in a string", func(t *testing.T) {
 		const q = "{ .zzz = \"a\nb\" && scope.x = \"y\" }"
 		_, err := search(q, 1)
 		var pe *Error
-		if !errors.As(err, &pe) || pe.Kind != KindQueryInvalid || pe.Position == nil {
-			t.Fatalf("scope.x: %v", err)
+		if !errors.As(err, &pe) || pe.Kind != KindQueryInvalid || pe.Position == nil || pe.Position.Offset != strings.Index(q, `"`) {
+			t.Errorf("a line feed in a string: %v", err)
 		}
-		t.Logf("refused at %d; the string is at %d, the scope at %d", pe.Position.Offset, strings.Index(q, `"`), strings.Index(q, "scope"))
 	})
 	// The label of an attribute that steps lack isn't there, and a minute without steps has no value.
 	t.Run("numbers", func(t *testing.T) {

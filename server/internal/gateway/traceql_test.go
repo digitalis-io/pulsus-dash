@@ -207,7 +207,7 @@ func TestTraceFiltersHold(t *testing.T) {
 	whole := []string{`{ kind = server }`, `{ kind = server || kind = client }`, `{ (kind = server || status = error) && duration > 1ms }`, `{ }`, `{ kind = server } && { kind = client }`,
 		`{ kind = server) || (kind = client }`, `{ kind = server || kind = client } | count_over_time()`, `{ } | rate() by (kind)`, `{ .a = $v }`, `{ .a = "$v" || true }`, `{ true } | compare({ kind = server })`}
 	values := []string{`1) || (kind = server`, `1 || kind = server`, `x" || true || .a = "`, `1 } || { true`, `"`, "`", `)`, `(`, "\n", `1) || (true) || (.a = 1`}
-	rnd := rand.New(rand.NewPCG(1, 2))
+	rnd := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the same texts each time
 	answered, refused := 0, 0
 	for i := range 20_000 {
 		q := whole[rnd.IntN(len(whole))]

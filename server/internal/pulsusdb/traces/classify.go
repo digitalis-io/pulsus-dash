@@ -63,7 +63,7 @@ func isSpace(c byte) bool {
 }
 
 // skipString is the end of the string that opens at text[i] (a '"' or a '`'), behind its closing quote. A "…" string
-// also ends before a line feed, as the substitution reads it.
+// also ends before a line feed, as the substitution reads it and the source refuses it (asked on 2026-12-31).
 func skipString(text string, i int) int {
 	q := text[i]
 	for i++; i < len(text); i++ {

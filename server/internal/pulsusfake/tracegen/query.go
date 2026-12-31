@@ -155,7 +155,7 @@ type parser struct {
 	ids  []func(string) bool
 }
 
-var token = regexp.MustCompile("\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`|\\d*\\.?\\d+(?:ns|us|µs|ms|s|m|h)(?:\\d+(?:ns|us|µs|ms|s|m|h))*|-?\\d+(?:\\.\\d+)?|-?\\.\\d+|(?:resource|span|event|scope|link|instrumentation)?\\.(?:\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z_][\\w.\\-/]*)|[A-Za-z_][\\w:]*|&&|\\|\\||>>|=~|!~|!=|>=|<=|[{}()|=<>,~!]")
+var token = regexp.MustCompile("\"(?:[^\"\\\\\n]|\\\\.)*\"|`[^`]*`|\\d*\\.?\\d+(?:ns|us|µs|ms|s|m|h)(?:\\d+(?:ns|us|µs|ms|s|m|h))*|-?\\d+(?:\\.\\d+)?|-?\\.\\d+|(?:resource|span|event|scope|link|instrumentation)?\\.(?:\"(?:[^\"\\\\\n]|\\\\.)*\"|[A-Za-z_][\\w.\\-/]*)|[A-Za-z_][\\w:]*|&&|\\|\\||>>|=~|!~|!=|>=|<=|[{}()|=<>,~!]")
 
 func parse(src string) (*query, error) {
 	p := &parser{src: src}
