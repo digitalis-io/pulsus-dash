@@ -17,13 +17,19 @@ import (
 const base = "/api/traces/v1/"
 
 // maxWindow is the longest time that is made up at once; a source has such a limit, too.
-const maxWindow = int64(8 * 24 * time.Hour)
+const maxWindow = 8 * 24 * time.Hour
+
+// lastTime is far enough from the last int64 for a window and a step to be added.
+const lastTime = int64(9e18)
+
+// tagScopes are where attributes may stand; those of the last two are never made up.
+var tagScopes = []string{"intrinsic", "event", "resource", "span", "link", "instrumentation"}
 
 // Serves reports whether Serve answers path.
 func Serves(path string) bool { return strings.HasPrefix(path, base) }
 
 // Serve answers the routes of traces from the world, as a PulsusDB does: a trace by its id, a search, tags and
-// their values, and numbers over time. The named traces are found by their ids alone.
+// their values, and numbers over time. The named traces are found by their ids alone, in their own time.
 func Serve(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, base)
 	w.Header().Set("X-Pulsus-Query-Id", "fake-traces")
@@ -68,6 +74,7 @@ type ask struct {
 	from, to    int64 // ns
 	step        int64 // ns
 	limit, spss int
+	scope       string      // of tags; "" is all
 	gone        func() bool // nobody waits any more
 }
 
@@ -90,28 +97,37 @@ func answer(w http.ResponseWriter, r *http.Request, f func(ask) (any, error)) {
 func readAsk(r *http.Request) (ask, error) {
 	v := r.URL.Query()
 	a := ask{gone: func() bool { return r.Context().Err() != nil }}
-	now := time.Now().UnixNano()
-	num := func(key string, def int64) int64 {
-		n, err := strconv.ParseInt(v.Get(key), 10, 64)
-		if err != nil {
+	var err error
+	num := func(key string, def, least, most int64) int64 {
+		s := v.Get(key)
+		if s == "" {
 			return def
+		}
+		n, bad := strconv.ParseInt(s, 10, 64)
+		if (bad != nil || n < least || n > most) && err == nil {
+			err = fmt.Errorf("%s is a whole number from %d to %d", key, least, most)
 		}
 		return n
 	}
-	a.to = min(num("end", now), now)
-	a.from = num("start", a.to-int64(time.Hour))
-	a.limit, a.spss = int(num("limit", 20)), int(num("spss", 3))
-	if a.to-a.from > maxWindow {
+	a.to = num("end", time.Now().UnixNano(), 0, lastTime)
+	a.from = num("start", max(0, a.to-int64(time.Hour)), 0, lastTime)
+	a.limit, a.spss = int(num("limit", 20, 1, 10_000)), int(num("spss", 3, 1, 100))
+	switch {
+	case err != nil:
+		return a, err
+	case a.from > a.to:
+		return a, fmt.Errorf("start is after end")
+	case a.to-a.from > int64(maxWindow):
 		return a, fmt.Errorf("at most 8 days are made up at once")
 	}
-	if a.spss > 100 {
-		return a, fmt.Errorf("spss is at most 100")
+	if a.scope = v.Get("scope"); a.scope != "" && !slices.Contains(tagScopes, a.scope) {
+		return a, fmt.Errorf("scope is one of %s", strings.Join(tagScopes, ", "))
 	}
 	a.step = int64(time.Minute)
 	if s := v.Get("step"); s != "" {
 		d, err := time.ParseDuration(s)
-		if err != nil || d < time.Second {
-			return a, fmt.Errorf("a step is a duration of 1s or more")
+		if err != nil || d < time.Second || d > maxWindow {
+			return a, fmt.Errorf("a step is a duration from 1s to 8 days")
 		}
 		a.step = int64(d)
 	}
@@ -119,19 +135,38 @@ func readAsk(r *http.Request) (ask, error) {
 	if q == "" {
 		q = "{ }"
 	}
-	var err error
 	a.q, err = parse(q)
 	return a, err
 }
 
-// traces goes through the world's traces of a time, each with its steps, the most recent first.
+// traces goes through the traces of a time, each with its steps, the most recent first: the world's until now, and
+// before those of the same moment the named ones whose ids the query asks for. `over` is too large to be found.
 func (a ask) traces(from, to int64) iter.Seq[[]*step] {
+	var named []string
+	if namedAt >= from && namedAt < to {
+		for _, n := range Names {
+			if n != "over" && slices.ContainsFunc(a.q.ids, func(is func(string) bool) bool { return is(ID(n)) }) {
+				named = append(named, n)
+			}
+		}
+	}
 	return func(yield func([]*step) bool) {
-		for t := range between(from, to) {
-			if a.gone() || !yield(stepsOf(t)) {
+		some := func() bool {
+			for _, n := range named {
+				if t, _ := Named(n); a.gone() || !yield(stepsOf(t)) {
+					return false
+				}
+			}
+			named = nil
+			return true
+		}
+		for t := range between(from, min(to, time.Now().UnixNano())) {
+			steps := stepsOf(t)
+			if a.gone() || steps[0].tStart <= namedAt && !some() || !yield(steps) {
 				return
 			}
 		}
+		some()
 	}
 }
 
@@ -157,21 +192,7 @@ func search(a ask) (any, error) {
 	}
 	out := []object{}
 	for steps := range a.traces(a.from, a.to) {
-		var found []*step
-		for _, set := range a.q.sets {
-			n := len(found)
-			for _, s := range steps {
-				if set(s) && !slices.Contains(found, s) {
-					found = append(found, s)
-				} else if set(s) {
-					n--
-				}
-			}
-			if n == len(found) { // this { … } found nothing
-				found = nil
-				break
-			}
-		}
+		found := a.q.found(steps)
 		if len(found) == 0 {
 			continue
 		}
@@ -237,7 +258,13 @@ func tags(a ask) (any, error) {
 	}
 	scopes := []object{{"name": "intrinsic", "tags": []string{"duration", "kind", "name", "nestedSetParent", "rootName",
 		"span:id", "span:parentID", "status", "statusMessage", "trace:duration", "trace:id"}}}
+	if a.scope != "" && a.scope != "intrinsic" {
+		scopes = scopes[:0]
+	}
 	for _, scope := range []string{"event", "resource", "span"} {
+		if a.scope != "" && a.scope != scope {
+			continue
+		}
 		names := []string{}
 		for n := range seen[scope] {
 			names = append(names, n)
@@ -257,8 +284,8 @@ func values(a ask, tag string) (any, error) {
 	type found struct{ typ, text string }
 	seen := map[found]bool{}
 	for steps := range a.traces(a.from, a.to) {
-		for _, s := range steps {
-			if v := f.of(s); v != nil && a.q.sets[0](s) {
+		for _, s := range a.q.found(steps) {
+			if v := f.of(s); v != nil {
 				seen[found{typeOf(v), text(v)}] = true
 			}
 		}

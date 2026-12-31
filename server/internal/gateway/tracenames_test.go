@@ -23,7 +23,9 @@ func TestNoBuiltInNames(t *testing.T) {
 	if groups == nil {
 		t.Fatal("the names are not in client/eslint/built-in-names.ts")
 	}
-	name := regexp.MustCompile(`(^|[^\w./-])((resource|span|event|scope|link)?\.)?(` + string(groups[1]) + `)\.([a-z_]|$)|\b(service_name|serviceName|rootServiceName)\b`)
+	const before, scope = `(^|[^\w./-])`, `(resource|span|event|scope|link)?\.`
+	group := `(` + string(groups[1]) + `)\.`
+	name := regexp.MustCompile(before + `(` + scope + `)?` + group + `[a-z_]|` + before + scope + group + `$|^` + group + `$|\b(service_name|serviceName|rootServiceName)\b`)
 	find := func(file string, code any) []string {
 		f, err := parser.ParseFile(token.NewFileSet(), file, code, parser.SkipObjectResolution)
 		if err != nil {

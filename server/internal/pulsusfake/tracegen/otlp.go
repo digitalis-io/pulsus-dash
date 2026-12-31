@@ -2,17 +2,41 @@ package tracegen
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"io"
+	"slices"
 	"strconv"
 )
 
 // blockSpans is the most steps of one block of a trace that is made while it is written.
 const blockSpans = 1000
 
-// WriteOTLP writes t as the source answers a trace: JSON of `resourceSpans`, a block for each resource, each
-// with its resource first. A resource whose steps don't stand together has several blocks.
+// asSent is t in the order in which a source has it, if it is small: a block for each resource, and in it the steps
+// as they ended, so that most children come before their parents and the first step's parent is in another block.
+// A larger trace stays as it is made, parents first and with several blocks for a resource.
+func asSent(t Trace) Trace {
+	var spans []*Span
+	place := map[*Resource]int{}
+	for sp := range t.Spans {
+		if len(spans) == blockSpans {
+			return t
+		}
+		if _, ok := place[sp.Res]; !ok {
+			place[sp.Res] = len(place)
+		}
+		spans = append(spans, sp)
+	}
+	slices.SortStableFunc(spans, func(a, b *Span) int {
+		return cmp.Or(cmp.Compare(place[b.Res], place[a.Res]), cmp.Compare(a.End, b.End))
+	})
+	return Trace{ID: t.ID, Spans: slices.Values(spans)}
+}
+
+// WriteOTLP writes t as the source answers a trace: JSON of `resourceSpans`, blocks of steps with their resource
+// first (asSent).
 func WriteOTLP(w io.Writer, t Trace) error {
+	t = asSent(t)
 	b := bufio.NewWriterSize(w, 1<<16)
 	_, _ = b.WriteString(`{"resourceSpans":[`)
 	var res *Resource

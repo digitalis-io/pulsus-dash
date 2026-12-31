@@ -18,7 +18,7 @@ const (
 func spanID(n int) string { return fmt.Sprintf("%016x", uint64(n)+1) } //nolint:gosec // n >= 0
 
 func place(name string) *Resource {
-	return &Resource{Attrs: []Attr{{"service.name", name}, {"k8s.pod.name", name + "-0"}}}
+	return &Resource{Attrs: []Attr{{"service.name", mark + name}, {"k8s.pod.name", mark + name + "-0"}}}
 }
 
 // batches is a job of steps in all: 16 workers side by side, each batch with 24 steps under it. It is

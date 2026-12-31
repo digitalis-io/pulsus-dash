@@ -1,7 +1,7 @@
-// Package tracegen makes up traces for tests, the dev stack and the preview: seven named ones, each
+// Package tracegen makes up traces for tests, the dev stack and the preview: eight named ones, each
 // with its own difficulty, and a world of requests that goes on for ever, one every ten seconds. The
 // same name or second always gives the same trace, byte for byte. It serves them as a PulsusDB does
-// (Serve). All names, ids and values are invented.
+// (Serve). All names, ids and values are invented, and the name of a service or a hall begins with mark.
 package tracegen
 
 import (
@@ -21,6 +21,9 @@ const (
 )
 
 const ms = int64(1e6) // ns
+
+// mark begins the name of each place, so that nobody takes it for a real one, wherever its steps are sent.
+const mark = "made-up-"
 
 // Attr is an attribute; Value is a string, an int64, a float64 or a bool.
 type Attr struct {

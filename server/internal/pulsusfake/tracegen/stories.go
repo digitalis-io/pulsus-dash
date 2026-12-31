@@ -6,7 +6,7 @@ import (
 )
 
 // Names are the traces that have a name, each with an id of its own (ID).
-var Names = []string{"typical", "wide", "deep", "broken", "plain", "other", "over"}
+var Names = []string{"typical", "wide", "deep", "broken", "plain", "other", "over", "quick"}
 
 // namedAt is when the named traces begin.
 var namedAt = time.Date(2026, 1, 1, 12, 5, 0, 0, time.UTC).UnixNano()
@@ -31,12 +31,17 @@ func ID(name string) string {
 //   - plain: nothing but names and times
 //   - other: told apart by something that isn't a service
 //   - over: more than 256 MB and 250,000 steps
+//   - quick: the request of typical on a good day, 818 ms; one attempt, nothing fails
 func Named(name string) (Trace, bool) {
 	id := ID(name)
 	switch name {
 	case "typical":
 		s := newStory(namedAt, 4)
 		checkout(s, true, "eu-west")
+		return s.trace(id), true
+	case "quick":
+		s := newStory(namedAt, 8)
+		checkout(s, false, "eu-west")
 		return s.trace(id), true
 	case "wide":
 		return wide(id, namedAt), true
@@ -57,7 +62,7 @@ func Named(name string) (Trace, bool) {
 // shop declares the places of the made-up shop. Only some report a version, as in real life.
 func shop(s *story, region string) {
 	for _, p := range []string{"edge", "checkout", "cart", "pricing", "inventory", "payments", "fraud", "orders"} {
-		a := []Attr{{"service.name", p}, {"k8s.pod.name", p + "-7d9f-x2k4q"}, {"cloud.region", region}}
+		a := []Attr{{"service.name", mark + p}, {"k8s.pod.name", mark + p + "-7d9f-x2k4q"}, {"cloud.region", region}}
 		if p == "fraud" {
 			a = append(a, Attr{"service.version", "2.31.0"})
 		}
@@ -180,7 +185,7 @@ func plain(id string, start int64) Trace {
 func other(id string, start int64) Trace {
 	s := newStory(start, 6)
 	for _, h := range []string{"gate", "sorting", "packing", "ramp"} {
-		s.in(h, Attr{"hall", h}, Attr{"site", "north"}, Attr{"robot.firmware", "4.2"})
+		s.in(h, Attr{"hall", mark + h}, Attr{"site", "north"}, Attr{"robot.firmware", "4.2"})
 	}
 	r := s.step(-1, "gate", "parcel 4711", kindServer, 0, 9400)
 	s.step(r, "gate", "read label", kindInternal, 20, 260)

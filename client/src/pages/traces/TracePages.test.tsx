@@ -23,7 +23,7 @@ describe('unit:trace-routes', () => {
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
   });
 
-  it.each(['/trace', '/trace/xyz', `/trace/${ID}0`, '/other', '/map//', '/constructor'])(
+  it.each(['/trace', '/trace/xyz', `/trace/${ID}0`, '/other', '/constructor'])(
     'query/traceql%s is no page',
     async (path) => {
       renderApp(`/t/demo/query/traceql${path}`);

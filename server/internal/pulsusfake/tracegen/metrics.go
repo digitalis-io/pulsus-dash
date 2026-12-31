@@ -9,8 +9,12 @@ import (
 	"time"
 )
 
+// maxPoints is the source's most points of a line.
+const maxPoints = 11_000
+
 var (
 	errNoMetrics = errors.New("type mismatch: a metrics query requires a metrics function stage (rate, count_over_time, a *_over_time aggregation, or compare())")
+	errPoints    = errors.New("the answer has more than 11000 points; ask for a longer step")
 	errTooMany   = errors.New("the query has more than 1000 series")
 )
 
@@ -44,6 +48,9 @@ func metrics(a ask) (any, error) {
 		return a.compare()
 	}
 	g := a.grid()
+	if g.n > maxPoints {
+		return nil, errPoints
+	}
 	all := map[string]*series{}
 	line := func(labels []object, key string) *series {
 		s := all[key]
@@ -53,7 +60,7 @@ func metrics(a ask) (any, error) {
 		}
 		return s
 	}
-	for steps := range a.traces(g.first-g.step+1, min(g.first+(g.n-1)*g.step+1, time.Now().UnixNano())) {
+	for steps := range a.traces(g.first-g.step+1, g.first+(g.n-1)*g.step+1) {
 		for _, s := range steps {
 			i := g.at(s.Start)
 			if i < 0 || i >= g.n || !a.q.sets[0](s) {
@@ -88,7 +95,8 @@ func metrics(a ask) (any, error) {
 	return object{"series": a.lines(g, all), "metrics": jobsDone()}, nil
 }
 
-// group is the labels of the line a step belongs to. An attribute it doesn't have is left out, as the source does.
+// group is the labels of the line a step belongs to. The label of an attribute that it doesn't have is left out, as
+// the source does (asked on 2026-12-31), so labels are read by their keys and never by their places.
 func (a ask) group(s *step) ([]object, string) {
 	var labels []object
 	key := ""
@@ -110,36 +118,49 @@ func (a ask) lines(g grid, all map[string]*series) []object {
 		sorted = append(sorted, s)
 	}
 	slices.SortFunc(sorted, func(x, y *series) int { return cmp.Compare(x.key, y.key) })
-	if a.q.top != 0 {
-		slices.SortStableFunc(sorted, func(x, y *series) int { return cmp.Compare(a.total(y), a.total(x)) })
-		if a.q.top < 0 {
-			slices.Reverse(sorted)
+	// Each quantile is a line of its own, also for topk and bottomk.
+	type line struct {
+		*series
+		p     float64
+		total float64
+	}
+	var picked []line
+	qs := a.q.qs
+	if len(qs) == 0 {
+		qs = []float64{0}
+	}
+	for _, s := range sorted {
+		for _, p := range qs {
+			picked = append(picked, line{s, p, a.total(s, p)})
 		}
-		sorted = sorted[:min(len(sorted), max(a.q.top, -a.q.top))]
+	}
+	if n := a.q.top; n != 0 {
+		slices.SortStableFunc(picked, func(x, y line) int {
+			if n < 0 {
+				x, y = y, x
+			}
+			return cmp.Compare(y.total, x.total)
+		})
+		picked = picked[:min(len(picked), max(n, -n))]
 	}
 	out := []object{}
-	add := func(s *series, p float64, extra ...object) {
+	for _, l := range picked {
 		samples := []object{}
-		for i, v := range s.slices {
+		for i, v := range l.slices {
 			o := object{"timestampMs": strconv.FormatInt((g.first+int64(i)*g.step)/ms, 10)}
-			if n := a.number(v, p); n != 0 {
+			if n := a.number(v, l.p); n != 0 {
 				o["value"] = n
 			}
 			samples = append(samples, o)
 		}
-		labels := append(slices.Clone(s.labels), extra...)
+		labels := slices.Clone(l.labels)
+		if len(a.q.qs) > 0 {
+			labels = append(labels, object{"key": "p", "value": anyValue(l.p)})
+		}
 		if len(labels) == 0 {
 			labels = []object{{"key": "__name__", "value": anyValue(a.q.fn)}}
 		}
 		out = append(out, object{"labels": labels, "samples": samples})
-	}
-	for _, s := range sorted {
-		for _, p := range a.q.qs {
-			add(s, p, object{"key": "p", "value": anyValue(p)})
-		}
-		if len(a.q.qs) == 0 {
-			add(s, 0)
-		}
 	}
 	return out
 }
@@ -173,6 +194,9 @@ func (a ask) number(v []float64, p float64) float64 {
 // attribute it answers the most frequent values of both sides, and how many have the attribute at all.
 func (a ask) compare() (any, error) {
 	g := a.grid()
+	if g.n > maxPoints {
+		return nil, errPoints
+	}
 	type side struct {
 		meta string
 		key  field
@@ -226,7 +250,7 @@ func (a ask) compare() (any, error) {
 	kept := map[string]*series{}
 	for _, l := range most {
 		slices.SortFunc(l, func(x, y *series) int {
-			return cmp.Or(cmp.Compare(a.total(y), a.total(x)), cmp.Compare(x.key, y.key))
+			return cmp.Or(cmp.Compare(a.total(y, 0), a.total(x, 0)), cmp.Compare(x.key, y.key))
 		})
 		for _, s := range l[:min(len(l), a.q.most)] {
 			kept[s.key] = s
@@ -235,9 +259,10 @@ func (a ask) compare() (any, error) {
 	return object{"series": a.lines(g, kept), "metrics": jobsDone()}, nil
 }
 
-func (a ask) total(s *series) (n float64) {
+// total is all of a line, by which topk and bottomk rank it; p is its quantile.
+func (a ask) total(s *series, p float64) (n float64) {
 	for _, v := range s.slices {
-		n += a.number(v, 0)
+		n += a.number(v, p)
 	}
 	return n
 }

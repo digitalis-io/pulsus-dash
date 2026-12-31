@@ -386,7 +386,10 @@ func TestServeNumbers(t *testing.T) {
 	if len(best.Series) != 1 || best.Series[0].Labels[0].Value["stringValue"] != "POST /checkout" {
 		t.Errorf("topk of a quantile: %+v", best.Series)
 	}
-	low := ask(`{ nestedSetParent < 0 } | quantile_over_time(duration, 0, 1) by (name) | bottomk(3)`)
+	low := ask(`{ nestedSetParent < 0 } | quantile_over_time(duration, 0, 1) by (name) | bottomk(2)`)
+	if len(low.Series) != 2 {
+		t.Errorf("bottomk(2) has %d lines", len(low.Series))
+	}
 	for _, s := range low.Series {
 		if p := s.Labels[len(s.Labels)-1]; p.Key != "p" || p.Value["doubleValue"] != 0.0 {
 			t.Errorf("bottomk took %+v", s.Labels)
@@ -453,8 +456,8 @@ func TestServeTags(t *testing.T) {
 	// The values of steps in requests that meet every { … }.
 	names := into[struct {
 		TagValues []struct{ Value string }
-	}](t, "tag/name/values", url.Values{"q": {`{ name = "GET /cart" } && { status = error }`}})
-	if got := fmt.Sprint(names.TagValues); !strings.Contains(got, "SELECT cart") || strings.Contains(got, "POST /checkout") {
+	}](t, "tag/name/values", url.Values{"q": {`{ name = "POST /checkout" && duration > 2s } && { span.pool = "features" && status = error }`}})
+	if got := fmt.Sprint(names.TagValues); got != "[{POST /checkout} {wait for connection}]" {
 		t.Errorf("two sets: %s", got)
 	}
 }
@@ -492,23 +495,23 @@ func TestRefused(t *testing.T) {
 		`{ } >> { }`:            "isn't made up",
 		`{ kind = nil }`:        "intrinsics cannot be nil",
 		`{ } | rate() | rate()`: "one metrics function",
-		`{ } | histogram_over_time(trace:duration)`: "does not take",
-		`{ } && { } | rate()`:                       "takes one",
-		`{ .a = "}`:                                 "at byte",
-		`{ } | rate() by (`:                         "unexpected",
-		`{ status = "error" }`:                      "status is one of",
-		`{ kind = 2 }`:                              "kind is one of",
-		`{ status > ok }`:                           "status is one of",
-		`{ name = 1 }`:                              "name is text",
-		`{ duration > 5 }`:                          "duration is a time",
-		`{ duration =~ "1s" }`:                      "text",
-		`{ nestedSetParent = "x" }`:                 "nestedSetParent is a number",
-		`{ span.attempt = error }`:                  "span.attempt",
-		`{ scope.name = "x" }`:                      "isn't made up",
-		`{ link.name = "x" }`:                       "isn't made up",
-		`{ } | rate() by (instrumentation.name)`:    "isn't made up",
-		`{ } | quantile_over_time(duration)`:        "a quantile",
-		`{ } | compare({ status = error }, -1)`:     "above 0",
+		`{ } | histogram_over_time(trace:duration)`:  "does not take",
+		`{ } && { } | rate()`:                        "takes one",
+		`{ .a = "}`:                                  "at byte",
+		`{ } | rate() by (`:                          "unexpected",
+		`{ status = "error" }`:                       "status is one of",
+		`{ kind = 2 }`:                               "kind is one of",
+		`{ status > ok }`:                            "status is one of",
+		`{ name = 1 }`:                               "name is text",
+		`{ duration > 5 }`:                           "duration is a time",
+		`{ duration =~ "1s" }`:                       "duration is a time",
+		`{ nestedSetParent = "x" }`:                  "nestedSetParent is a number",
+		`{ span.attempt = error }`:                   "span.attempt",
+		`{ scope.name = "x" }`:                       "isn't made up",
+		`{ link.name = "x" }`:                        "isn't made up",
+		`{ } | rate() by (instrumentation.name)`:     "isn't made up",
+		`{ } | quantile_over_time(duration)`:         "a quantile",
+		`{ } | compare({ status = error }, -1)`:      "above 0",
 		`{ } | compare({ status = error }, 5, 9, 3)`: "before",
 	} {
 		code, body := get(t, "metrics/query_range", url.Values{"q": {q}})

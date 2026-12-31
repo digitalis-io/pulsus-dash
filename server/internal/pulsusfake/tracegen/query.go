@@ -3,6 +3,7 @@ package tracegen
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -120,12 +121,36 @@ type query struct {
 	sel    cond // compare: the selection
 	most   int  // compare: values of an attribute
 	selTo  [2]int64
+	ids    []func(string) bool // each comparison of trace:id with a text
+}
+
+// found are the steps that meet one of the sets, in a trace that meets each of them; else none.
+func (q *query) found(steps []*step) []*step {
+	is, all := make([]bool, len(steps)), []*step(nil)
+	for _, set := range q.sets {
+		none := true
+		for i, s := range steps {
+			if set(s) {
+				is[i], none = true, false
+			}
+		}
+		if none {
+			return nil
+		}
+	}
+	for i, s := range steps {
+		if is[i] {
+			all = append(all, s)
+		}
+	}
+	return all
 }
 
 type parser struct {
 	src  string
 	toks []string
 	at   int
+	ids  []func(string) bool
 }
 
 var token = regexp.MustCompile("\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`|\\d*\\.?\\d+(?:ns|us|µs|ms|s|m|h)(?:\\d+(?:ns|us|µs|ms|s|m|h))*|-?\\d+(?:\\.\\d+)?|-?\\.\\d+|(?:resource|span|event|scope|link|instrumentation)?\\.(?:\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z_][\\w.\\-/]*)|[A-Za-z_][\\w:]*|&&|\\|\\||>>|=~|!~|!=|>=|<=|[{}()|=<>,~!]")
@@ -142,6 +167,7 @@ func parse(src string) (*query, error) {
 		rest = rest[m[1]:]
 	}
 	q := &query{}
+	defer func() { q.ids = p.ids }()
 	for {
 		c, err := p.set()
 		if err != nil {
@@ -251,7 +277,11 @@ func (p *parser) one() (cond, error) {
 	if err != nil {
 		return nil, err
 	}
-	return compareWith(f, op, v)
+	c, err := compareWith(f, op, v)
+	if err == nil && f == (field{key: "trace:id"}) && (op == "=" || op == "=~") {
+		p.ids = append(p.ids, func(id string) bool { return c(&step{trace: id}) })
+	}
+	return c, err
 }
 
 func (p *parser) field() (field, error) {
@@ -267,8 +297,12 @@ func (p *parser) field() (field, error) {
 	if u, err := strconv.Unquote(key); err == nil {
 		key = u
 	}
-	if scope == "" {
+	switch scope {
+	case "":
 		scope = "any"
+	case "resource", "span", "event":
+	default:
+		return field{}, fmt.Errorf("%s isn't made up in this source: no step has attributes there", t)
 	}
 	return field{scope, key}, nil
 }
@@ -299,13 +333,60 @@ func (p *parser) value() (any, error) {
 	return nil, fmt.Errorf("expected a value, not %q", t)
 }
 
+// fits says why f can't be compared with v by op; "" when it can. What every step has is of one type; an attribute
+// may be a text, a number or a boolean.
+func (f field) fits(op string, v any) string {
+	_, text := v.(string)
+	_, word := v.(keyword)
+	_, isTime := v.(time.Duration)
+	_, num := number(v)
+	num = num && !isTime
+	order := strings.ContainsAny(op, "<>")
+	match := strings.Contains(op, "~")
+	oneOf := func(names []keyword) string {
+		if k, ok := v.(keyword); ok && !order && !match && slices.Contains(names, k) {
+			return ""
+		}
+		return fmt.Sprintf("%s is one of %v, without quotes, compared by = or !=", f, names)
+	}
+	switch {
+	case f.scope == "" && f.key == "status":
+		return oneOf(statusNames)
+	case f.scope == "" && f.key == "kind":
+		return oneOf(kindNames)
+	case match && !text:
+		return "a regular expression is a text in quotes"
+	case f.scope == "" && strings.HasSuffix(strings.ToLower(f.key), "duration"):
+		if !isTime {
+			return f.String() + " is a time such as 5ms, without quotes"
+		}
+	case f.scope == "" && f.key == "nestedSetParent":
+		if !num {
+			return f.String() + " is a number"
+		}
+	case f.scope == "":
+		if !text || order {
+			return f.String() + " is text in quotes, compared by =, !=, =~ or !~"
+		}
+	case word || isTime || order && !num:
+		return fmt.Sprintf("%s can't be compared by %s with %v", f, op, v)
+	}
+	return ""
+}
+
 // compareWith is `f op v`; an attribute that isn't there meets only `= nil`.
 func compareWith(f field, op string, v any) (cond, error) {
 	if v == nil {
 		if f.scope == "" {
 			return nil, fmt.Errorf("invalid TraceQL query: %s %s nil is not valid: intrinsics cannot be nil", f, op)
 		}
+		if op != "=" && op != "!=" {
+			return nil, fmt.Errorf("invalid TraceQL query: nil is compared by = or !=")
+		}
 		return func(s *step) bool { return (f.of(s) == nil) == (op == "=") }, nil
+	}
+	if why := f.fits(op, v); why != "" {
+		return nil, fmt.Errorf("type mismatch: %s", why)
 	}
 	if op == "=~" || op == "!~" {
 		text, ok := v.(string)
@@ -396,6 +477,9 @@ func (p *parser) stage(q *query) error {
 			}
 			q.qs = append(q.qs, n)
 		}
+		if name == "quantile_over_time" && len(q.qs) == 0 {
+			return fmt.Errorf("quantile_over_time takes a quantile, or several")
+		}
 	default:
 		return fmt.Errorf("%q isn't made up in this source", name)
 	}
@@ -432,6 +516,12 @@ func (p *parser) compare(q *query) (err error) {
 	case 0:
 	default:
 		return fmt.Errorf("compare takes a selection, how many values, and both ends of a time")
+	}
+	if q.most < 1 || q.most > maxSeries {
+		return fmt.Errorf("compare takes a number of values above 0, at most %d", maxSeries)
+	}
+	if len(n) == 3 && n[1] >= n[2] {
+		return fmt.Errorf("the beginning of the selection is before its end")
 	}
 	return p.want(")")
 }

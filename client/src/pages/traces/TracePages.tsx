@@ -24,8 +24,9 @@ const PLACES: Readonly<Record<string, 'find' | 'two' | 'map'>> = {
   map: 'map',
 };
 
-function placeOf(rest: string): TracePlace | null {
-  const id = /^trace\/([0-9a-f]{16}|[0-9a-f]{32})\/?$/i.exec(rest)?.[1];
+function placeOf(splat: string): TracePlace | null {
+  const rest = splat.replace(/\/$/, '');
+  const id = /^trace\/([0-9a-f]{16}|[0-9a-f]{32})$/i.exec(rest)?.[1];
   if (id !== undefined) return { page: 'one', id: id.toLowerCase() };
   const page = Object.hasOwn(PLACES, rest) ? PLACES[rest] : undefined;
   return page === undefined ? null : { page };
