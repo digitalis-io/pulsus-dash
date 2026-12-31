@@ -347,7 +347,7 @@ func TestTraceErrors(t *testing.T) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Retry-After", "7")
 		w.WriteHeader(status)
-		_, _ = fmt.Fprintf(w, text, r.Host)
+		_, _ = fmt.Fprintf(w, text, r.Host) // #nosec G705 -- plain text, for a test
 	}))
 	defer up.Close()
 	address := strings.TrimPrefix(up.URL, "http://")

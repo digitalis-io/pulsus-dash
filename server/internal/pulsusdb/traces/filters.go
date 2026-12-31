@@ -25,13 +25,13 @@ func conditions(fs []labelfilter.Filter) string {
 // not closed.
 func closing(text string, i int) (at int, any, ok bool) {
 	for j := i + 1; j < len(text); {
-		switch c := text[j]; {
-		case c == '}':
+		switch text[j] {
+		case '}':
 			return j, any, true
-		case c == '"' || c == '`':
+		case '"', '`':
 			any, j = true, skipString(text, j)
 		default:
-			any = any || !isSpace(c)
+			any = any || !isSpace(text[j])
 			j++
 		}
 	}
