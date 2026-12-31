@@ -48,8 +48,8 @@ signed out. Your access tokens go on; if you have any, the dialog says how many 
 
 With an access token a program calls the API as you: an assistant that reads your boards, or a script on your laptop. **Access tokens…** in the user menu lists yours and makes new ones.
 
-- Choose a **name** for where it is used, a **role**, and when it **expires**: after 90 days unless you say otherwise. Viewer is chosen, which only reads. The token can never do more than you.
-- **It opens your Personal boards too**, since it acts as you. Give it only to a program that you trust with them.
+- Choose a **name** for where it is used, a **role**, and when it **expires**: after 90 days unless you say otherwise. Viewer is chosen: it reads, and changes nothing that others see. The token can never do more than you.
+- **It opens your Personal boards and saved queries too**, since it acts as you. With any role, Viewer too, it can also save, change and delete your personal saved queries. Give it only to a program that you trust with them.
 - It asks for **your password**, so that nobody who finds your browser open can make one.
 - **The token shows once.** Copy it straight to where the program keeps its secrets. Closing without copying asks first, and nobody can show it again.
 - **Revoke…** ends one for good within 2 seconds. It says when and from where it was last used.

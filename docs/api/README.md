@@ -1,7 +1,7 @@
 # The HTTP API of PulsusIX
 
-For anybody who wants a script or another program to work with PulsusIX: query metrics, logs and traces, make
-and change boards, mark deployments, work with alerts. The web pages of PulsusIX use the same API.
+For anybody who wants a script or another program to work with PulsusIX: query metrics, logs and traces, save
+queries, make and change boards, mark deployments, work with alerts. The web pages of PulsusIX use the same API.
 
 New here? Read [Start here](start-here.md), then [Access](access.md), then the page of your task.
 
@@ -10,6 +10,7 @@ New here? Read [Start here](start-here.md), then [Access](access.md), then the p
 | [Start here](start-here.md) | The address, a first request, times, errors, saving safely, lists, limits |
 | [Access](access.md) | Access tokens: getting one, sending it, what it may do, refusals. The roles. Signing in with a password; making service accounts and tokens |
 | [Query metrics, logs and traces](queries.md) | Ranges and single moments, log lines, their fields and what changed, lines and errors of each service, traces and numbers from them, labels, attributes and their values, numbers of series |
+| [Saved queries](saved-queries.md) | Keep queries under a name, for yourself or for everybody |
 | [Boards and folders](boards.md) | List, read, create, change, move, and import dashboard files |
 | [Mark deployments](annotations.md) | Put a deployment or another event on every chart |
 | [Alerts and alert rules](alerts.md) | What fires, acknowledging, rules as YAML, history, incidents |

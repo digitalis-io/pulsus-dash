@@ -102,7 +102,8 @@ are, and nobody can open them. They stay until you enable the person again, or c
 Both are asked first and only offered for somebody who is disabled. When another administrator was faster, the page says that nothing is left. If they are enabled later, they start with an empty Personal area. Boards they
 had in Shared aren't concerned.
 
-**Their personal saved queries stay** as long as the account does. Nobody else can see, open, share or delete them, and no number tells you of them. They are there again when
+**Their personal saved queries stay** as long as the account does. Nobody else can see, open, share or delete them, and no page or command says how many there are. The audit log has who saved,
+changed or deleted one and when, with its uid, without its name or its text. They are there again when
 you enable the person. What the person shared is everybody's and stays usable.
 
 ## What it won't do

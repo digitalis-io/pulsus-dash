@@ -345,21 +345,32 @@ const (
 	BoardMoveEnvelope
 	// ImportLookupEnvelope is {"keys": […]} (#888).
 	ImportLookupEnvelope
+	// SavedQueryCreateEnvelope is {"uid": "…", "title": "…", "area": "…", "spec": {…}} with uid optional, and SavedQueryUpdateEnvelope the
+	// last three, each optional (SRF-083). Their spec's shape is checked too.
+	SavedQueryCreateEnvelope
+	SavedQueryUpdateEnvelope
 )
 
 // envelopes are the shapes of the request bodies.
 var envelopes = map[Envelope]valueType{CreateEnvelope: tCreate, UpdateEnvelope: tUpdate,
-	FolderCreateEnvelope: {kind: kObject, shape: []field{{"uid", false, tString}, {"title", true, tString}, {"parent", true, tString}}},
-	FolderUpdateEnvelope: {kind: kObject, shape: []field{{"title", false, tString}, {"parent", false, tString}, {"confirm", false, tBool}, {"shares", false, tInt}}},
-	BoardMoveEnvelope:    {kind: kObject, shape: []field{{"folder", true, tString}, {"confirm", false, tBool}, {"shares", false, tInt}}},
-	ImportLookupEnvelope: {kind: kObject, shape: []field{{"keys", true, valueType{kind: kArray, elem: &tString}}}}}
+	FolderCreateEnvelope:     {kind: kObject, shape: []field{{"uid", false, tString}, {"title", true, tString}, {"parent", true, tString}}},
+	FolderUpdateEnvelope:     {kind: kObject, shape: []field{{"title", false, tString}, {"parent", false, tString}, {"confirm", false, tBool}, {"shares", false, tInt}}},
+	BoardMoveEnvelope:        {kind: kObject, shape: []field{{"folder", true, tString}, {"confirm", false, tBool}, {"shares", false, tInt}}},
+	ImportLookupEnvelope:     {kind: kObject, shape: []field{{"keys", true, valueType{kind: kArray, elem: &tString}}}},
+	SavedQueryCreateEnvelope: {kind: kObject, shape: []field{{"uid", false, tString}, {"title", true, tString}, {"area", true, tString}, {"spec", true, savedQueryShape}}},
+	SavedQueryUpdateEnvelope: {kind: kObject, shape: []field{{"title", false, tString}, {"area", false, tString}, {"spec", false, savedQueryShape}}}}
 
 // CheckEnvelope checks a whole request body with the shape rules of the spec: exactly one JSON
 // object, exact keys, no duplicate, the required ones, strings where they belong, no trailing data. The spec's
 // own value is not inspected here; ParseBoard checks it, with pointers relative to the spec.
-// Pointers of envelope problems are relative to the body (/spec, /message, /<unknown key>).
+// Pointers of envelope problems are relative to the body (/spec, /message, /<unknown key>). Of a saved query only the first
+// problem is told, as SavedQueryInvalid.
 func CheckEnvelope(raw []byte, e Envelope) []FieldError {
-	return checkValue(raw, envelopes[e])
+	fields := checkValue(raw, envelopes[e])
+	if len(fields) > 0 && (e == SavedQueryCreateEnvelope || e == SavedQueryUpdateEnvelope) {
+		return []FieldError{{Pointer: fields[0].Pointer, MessageKey: SavedQueryInvalid}}
+	}
+	return fields
 }
 
 func checkValue(raw []byte, t valueType) []FieldError {

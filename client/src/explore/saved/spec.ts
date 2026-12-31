@@ -153,8 +153,9 @@ export function addressOf(
   return contextSearchString(now.search, withSaved(pairsOf(q.spec, now.rest), q));
 }
 
-/** Whether the page still asks for what was saved. Both are read out of an address, so neither order nor what is as usual counts. */
+/** Whether the page still asks for what was saved. Both are read out of an address, so neither order nor what is as usual counts. A side that asks for nothing isn't a query: false. */
 export function isAsSaved(spec: SavedQuerySpec, rest: Pairs): boolean {
   const read = spec.lang === 'promql' ? promSpecOf : logSpecOf;
-  return JSON.stringify(read(pairsOf(spec, []))) === JSON.stringify(read(rest));
+  const [was, is] = [read(pairsOf(spec, [])), read(rest)];
+  return was !== null && is !== null && JSON.stringify(was) === JSON.stringify(is);
 }
