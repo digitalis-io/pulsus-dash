@@ -291,7 +291,7 @@ added to that board: the same query once more is then another panel.
 | Name | One is offered; type over it, or press **Enter** |
 | Who sees it | **Only you**, or **Everybody**. Everybody needs the role Editor or Administrator |
 
-What stands in the query is saved, run or not. So are all the queries with their letters, hidden ones too, the label filters, the kind of chart, how a top chooses its lines, the earlier time and the limit. **Not saved** are the time range, the refresh: a saved query opens with those you have.
+What stands in the query is saved, run or not. So are all the queries with their letters, hidden ones too, the label filters, the kind of chart, how a top chooses its lines, the earlier time and the limit. **Not saved** are the time range and the refresh: a saved query opens with those you have.
 
 **Until people sign in**, *Only you* reads *Personal*, and everybody who can open the site sees what is in it. The dialog says so. On the day sign-in is turned on, those queries become shared.
 
