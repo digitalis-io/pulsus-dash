@@ -101,6 +101,16 @@ export function doubtOf(read: ReturnType<typeof useSilences>): Doubt | null {
   return read.failureCount > 0 || read.isError || read.isPaused ? { kind: 'unknown' } : null;
 }
 
+/** The notice before a silence ends (ALR-077): a one-off, a quarter of an hour before, while what it mutes still fires. */
+const SOON_MS = 15 * MIN;
+
+export const isSoon = (s: Silence, now: number): boolean =>
+  s.state === 'active' &&
+  s.schedule?.repeat === undefined &&
+  s.window !== undefined &&
+  s.window.end - now < SOON_MS &&
+  s.muting > 0;
+
 /** Those that are over, the last first. */
 export function useEnded() {
   const api = useApi();

@@ -10,10 +10,9 @@ import { useCan } from '../../../app/can';
 import { useSession } from '../../../app/providers';
 import { preloadRoute } from '../../../app/routeModules';
 import { useActs, type Acts } from '../../../alerts/silences/acts';
-import { useEnded, useNow, useSilences } from '../../../alerts/silences/reads';
+import { isSoon, useEnded, useNow, useSilences } from '../../../alerts/silences/reads';
 import { namesOf } from '../../../alerts/silences/scope';
 import { useAhead } from '../../../alerts/silences/serverClock';
-import { isSoon } from '../../../alerts/silences/soon';
 import { tn, ts } from '../../../alerts/silences/t';
 import { fromSchedule, windowsIn, type When } from '../../../alerts/silences/when';
 import {

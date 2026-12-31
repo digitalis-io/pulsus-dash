@@ -1588,7 +1588,7 @@ ALR-077, ALR-078, [ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-
 | `alerts/silences/scope.ts`, `words.ts`, `label.ts`, `wrong.ts` | the scope as chosen and as tokens, `scopeOfTicks`; times, repeats and refusals in words. Pure |
 | `alerts/silences/reads.ts`, `saving.ts`, `acts.ts` | the reads and `useCounted`; `useSaving`; ending and extending |
 | `alerts/silences/serverClock.ts` | what the browser's clock is ahead of the server's |
-| `alerts/silences/said.ts`, `soon.ts`, `drag.ts` | the message after a press; what ends within a quarter of an hour; dragging and the arrows for both pictures of time |
+| `alerts/silences/said.ts`, `drag.ts` | the message after a press; dragging and the arrows for both pictures of time |
 | `pages/alerts/silences/SilencesPage.tsx` | the list |
 | `SilenceFormPage.tsx`, `WhatFields.tsx`, `WhenFields.tsx`, `WeekCalendar.tsx`, `MutedNow.tsx`, `WhyFields.tsx` | the page that makes and changes one |
 | `SilenceButton.tsx`, `QuickSilence.tsx`, `TimeStrip.tsx` | **Silence** beside an alert or a rule, and the dialog it opens, loaded with the first press |
