@@ -13,6 +13,17 @@
   margin: 0 calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
 }
 
+/* The details of a step stand beside the lanes, not over them, where there is room for both. */
+.page {
+  --size-inspector: calc(var(--space-16) * 7);
+}
+
+@media (width >= 1100px) {
+  .page[data-room] {
+    margin-right: calc(var(--size-inspector) - var(--space-1));
+  }
+}
+
 .srOnly {
   position: absolute;
   width: var(--border-hairline);
@@ -185,6 +196,11 @@
   .hint > span {
     display: none;
   }
+}
+
+/* The details say why a step failed; the sentence and the buttons need the room. */
+.page[data-room] :is(.hint > span, .foot > .bad, .foot > .event) {
+  display: none;
 }
 
 .notice {
@@ -547,6 +563,10 @@
   min-height: var(--size-target-min);
   overflow: hidden;
   white-space: nowrap;
+}
+
+.foot > button {
+  flex: none;
 }
 
 .foot b {

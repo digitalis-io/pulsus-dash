@@ -109,7 +109,7 @@ export const oneTraceMessages = {
   'find.silent': '{ns} with nothing recorded',
   'find.silent.detail': 'in {step}',
   'find.more': '{n} more',
-  hint: 'Wheel zooms, drag moves, double-click goes to a step',
+  hint: 'Wheel zooms, drag moves, click opens a step',
   'hint.keys': 'step by step',
   link: 'Copy a link to this view',
   'lanes.label': 'One lane for each of {n} values of {by}. Arrow keys go along who held it.',

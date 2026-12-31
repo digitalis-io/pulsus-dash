@@ -113,6 +113,47 @@ test.describe('e2e:trace-page', () => {
     await expect(page.getByRole('button', { name: 'Show all' })).toBeDisabled();
   });
 
+  test('a press on a step opens its details beside the lanes, the arrows go on from there', async ({
+    page,
+  }) => {
+    await shown(page, 1);
+    const b = await box(page);
+    const fraud = b.y + b.height * 0.72;
+    await page.mouse.click(b.at(2.2 / 2.84), fraud);
+    const sheet = page.getByRole('complementary');
+    await expect(sheet.getByRole('heading', { name: 'wait for connection' })).toBeVisible();
+    // The lanes make room once no second click can come: nothing of them is under the details.
+    const right = async (): Promise<number> => {
+      const l = await lanes(page).boundingBox();
+      return (l?.x ?? 0) + (l?.width ?? 0);
+    };
+    await expect
+      .poll(async () => ((await sheet.boundingBox())?.x ?? 0) - (await right()))
+      .toBeGreaterThan(0);
+    const first = searchOf(page)['step'];
+    // The focus stayed in the lanes, and the details follow.
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(() => searchOf(page)['step']).not.toBe(first);
+    await expect(sheet).toBeVisible();
+    // Beside a step it closes; one Back brings the last one, one more leaves none.
+    await page.mouse.click((await right()) - 3, b.y + b.height - 3);
+    await expect(sheet).toHaveCount(0);
+    expect(searchOf(page)['step']).toBeUndefined();
+    await page.goBack();
+    await expect(sheet).toBeVisible();
+    await page.goBack();
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(async () => (await right()) > b.x + b.width - 3).toBe(true);
+  });
+
+  test('a double-click on a step fits it, also where its details open', async ({ page }) => {
+    await shown(page, 1);
+    const b = await box(page);
+    await page.mouse.dblclick(b.at(2.2 / 2.84), b.y + b.height * 0.72);
+    await expect.poll(() => view(page)[0]).toBeGreaterThan(1_700_000);
+    await expect(page.getByRole('complementary')).toBeVisible();
+  });
+
   test('under reduced motion every move is a cut', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await shown(page, 1);

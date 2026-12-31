@@ -45,7 +45,7 @@ for a step below. A red end is a failure, hatching a step whose caller wasn't re
 | go along who held it, step by step | | `←`, `→` |
 | go to the next error | | `E` |
 | look at a moment | press there; press beside a step and the moment follows the pointer | |
-| open a step | **Open step** | `Enter` |
+| see what a step was | press it, or **Open step**; press beside a step to close it | `Enter`, `Esc` |
 | see all steps as a table | the list button | `Shift+T` |
 
 On a touch screen one finger moves along the time and two zoom.
@@ -57,7 +57,7 @@ starts with your choice, if it can be split by it.
 
 ## A step
 
-**Open step** shows how long it took, how much of that was its own work or wait, how long it held the request, its attributes, where it ran, its events and its links to other traces.
+The details of a step show how long it took, how much of that was its own work or wait, how long it held the request, its attributes, where it ran, its events and its links to other traces.
 
 **Logs of this moment** goes to the log lines five seconds around the moment that carry the trace's id, from where the step ran. It is off, and says why, when the logs have no label for that.
 

@@ -146,13 +146,25 @@ export function Trace(p: {
   useEffect(() => {
     if (open >= 0) store.detail(open);
   }, [open, store]);
+  const [pressed, setPressed] = useState(false);
+  const [settled, setSettled] = useState(false);
+  const settle = useCallback(() => {
+    setSettled(true);
+  }, []);
+  const isOpen = open >= 0;
+  // From one step to the next while they are open, Back is still what closes them.
   const openStep = useCallback(
-    (i: number) => {
+    (i: number, byPress = false) => {
       const step = i < 0 ? '' : idOf(cols, i);
       setOpened({ of: cols, i });
-      if (step !== '') set({ step }, { replace: false });
+      if (step === '') return;
+      if (!isOpen) {
+        setPressed(byPress);
+        setSettled(false);
+      }
+      set({ step }, { replace: isOpen });
     },
-    [cols, set],
+    [cols, set, isOpen],
   );
   const closeStep = useCallback(() => {
     set({ step: null }, { replace: false });
@@ -202,7 +214,7 @@ export function Trace(p: {
   const openLogs = useLogs(tenant, cols, openAt, read.details.get(open), whole);
 
   return (
-    <div className={cx(styles['page'])}>
+    <div className={cx(styles['page'])} data-room={isOpen && settled ? '' : undefined}>
       <Head
         read={read}
         cols={cols}
@@ -245,6 +257,8 @@ export function Trace(p: {
           }}
           onPress={(i, ns) => {
             setAt(({ pinned }) => ({ selected: i, cursor: ns, pinned: !pinned || i >= 0 }));
+            if (i >= 0) openStep(i, true);
+            else if (isOpen) closeStep();
           }}
           onHover={(ns) => {
             if (!at.pinned) setAt((a) => ({ ...a, cursor: ns }));
@@ -252,6 +266,7 @@ export function Trace(p: {
           onStep={(i, ns) => {
             setAt({ selected: i, cursor: ns, pinned: true });
             say(i, ns);
+            if (isOpen) openStep(i);
           }}
           onOpen={() => {
             openStep(shown);
@@ -282,6 +297,8 @@ export function Trace(p: {
           detail={read.details.get(open) ?? 'loading'}
           usual={before.usual(open)}
           logs={openLogs}
+          pressed={pressed}
+          onSettled={settle}
           onClose={closeStep}
         />
       )}

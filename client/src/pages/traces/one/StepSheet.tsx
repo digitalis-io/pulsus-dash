@@ -2,11 +2,20 @@
  * A step with all that is known of it, in the Inspector's sheet over the page: how long, how much of it was its own, its
  * attributes, where it ran, its events and links, and one row of ways on.
  */
-import { useEffect, useId, useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router';
 import { count, to, type OneTraceMessageId } from '../../../i18n/messages.tracesOne';
 import inspector from '../../../inspector/Inspector.module.css';
 import accents from '../../../inspector/accent.module.css';
+import { passDoubleClick } from '../../../inspector/passDoubleClick';
 import { cx } from '../../../kit/cx';
 import { Icon, type IconName } from '../../../kit/Icon';
 import { lastZoomOrigin, placeZoom, zoomRect } from '../../../kit/zoomOrigin';
@@ -65,22 +74,30 @@ export function StepSheet(p: {
   readonly detail: SpanDetail | 'loading' | 'dropped';
   readonly usual: number | null;
   readonly logs: Logs;
+  /** A press on the lanes opened it: the focus stays there, and a second click of a double-click reaches them. */
+  readonly pressed: boolean;
+  /** The lanes may make room for it: no second click comes any more. */
+  readonly onSettled: () => void;
   readonly onClose: () => void;
 }): JSX.Element {
-  const { scene, i, detail, usual, onClose } = p;
+  const { scene, i, detail, usual, onSettled, onClose } = p;
   const { cols, facts } = scene;
   const sheet = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
-  // It opens from what was pressed, takes the focus, and gives it back.
+  const [pressed] = useState(p.pressed);
+  // It opens from what was pressed. Opened by the keys or a button it takes the focus, and gives it back.
   useLayoutEffect(() => {
+    const el = sheet.current;
+    if (el !== null) placeZoom(el, zoomRect(lastZoomOrigin()));
+    if (pressed && el !== null) return passDoubleClick(el, null, onSettled);
     const back = document.activeElement;
-    if (sheet.current !== null) placeZoom(sheet.current, zoomRect(lastZoomOrigin()));
     heading.current?.focus({ preventScroll: true });
+    onSettled();
     return () => {
       if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
     };
-  }, []);
+  }, [pressed, onSettled]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
