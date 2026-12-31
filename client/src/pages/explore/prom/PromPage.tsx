@@ -38,7 +38,8 @@ import { filtersOf, isBlank, isWhole, reading } from '../../../explore/prom/aske
 import { FactStore } from '../../../explore/prom/facts';
 import { gatedPromApi, type PromScope } from '../../../explore/prom/reads';
 import { Previews } from '../../../explore/prom/usePreviews';
-import { isFilled, isOfSeveral, mainOf, useRuns } from '../../../explore/prom/useSeveral';
+import { isFilled, isOfSeveral } from '../../../explore/prom/nowDrawn';
+import { mainOf, useRuns } from '../../../explore/prom/useSeveral';
 import { noteOf } from '../../../explore/prom/notes';
 import { useLines } from '../../../explore/prom/useLines';
 import { useDrawing } from '../../../explore/prom/useDrawing';
@@ -80,6 +81,7 @@ import { useExploreFilters } from '../../../state/useExploreFilters';
 import { useExploreParams } from '../../../state/useExploreParams';
 import { useTimeContext } from '../../../state/useTimeContext';
 import type { VisParam } from '../../../vis/autovis';
+import { tilesInColour } from '../../../vis/distinctColours';
 import { barchartModel } from '../../../vis/barchart';
 import { canIsolate } from '../../../vis/framePlan';
 import { piePlan } from '../../../vis/pie';
@@ -162,10 +164,17 @@ function PromView(): JSX.Element {
     [setAsks],
   );
   const query = useTextQuery(whole, setWhole, editorRef, tenant, inHand, readWhole);
-  const { draft, act, amend } = query;
+  const { draft, act, amend, settle, change } = query;
   const pressed = useMemo<PressedQuery>(
-    () => ({ ...query, add: (text) => act((w) => wholeOf(withQuery(asksOf(w), { text }))) }),
-    [query, act],
+    () => ({
+      ...query,
+      change: (text, c) => {
+        settle();
+        return change(text, c);
+      },
+      add: (text) => act((w) => wholeOf(withQuery(asksOf(w), { text }))),
+    }),
+    [query, act, settle, change],
   );
 
   // The window the reads are asked for, kept current: they read it when they begin, never while rendering.
@@ -349,6 +358,7 @@ function PromView(): JSX.Element {
     tenant,
     queries,
     each,
+    runs: ofEach,
     main,
     vis: params.vis,
     saidUnit,
@@ -441,7 +451,12 @@ function PromView(): JSX.Element {
   const problem = kind === 'line' ? alertModel?.problemKeys : undefined;
   const rows = useMemo(() => {
     if (shown === null) return [];
-    const parts = pie?.kind === 'pie' ? pie.model.all : (model?.all ?? []);
+    const parts =
+      pie?.kind === 'pie'
+        ? pie.model.all
+        : plan?.spec != null && plan.data?.kind === 'stats'
+          ? tilesInColour(plan.spec, plan.data)
+          : (model?.all ?? []);
     if (merged !== null && shown.result.kind === 'series') {
       const marks =
         parts.length > 0 || (vis !== 'line' && vis !== 'bars')
@@ -458,7 +473,7 @@ function PromView(): JSX.Element {
     }
     const mine = shortNames(seriesRows(shown.result, null, parts), shown.result);
     return problemRows(mine, sort, problem);
-  }, [shown, sort, problem, pie, model, merged, vis]);
+  }, [shown, sort, problem, pie, model, merged, vis, plan]);
   const isolatable = shown !== null && canIsolate(vis, shown.result);
   const onIsolate = useMemo(
     () =>
@@ -553,10 +568,9 @@ function PromView(): JSX.Element {
     tenant,
     asks,
     hand,
-    each,
-    runs: ofEach,
     drawing,
-    params,
+    vis: params.vis,
+    rank: params.rank,
     sort,
     filters,
     inspected,
@@ -601,9 +615,8 @@ function PromView(): JSX.Element {
   const empty = isAlone(queries) && q.trim() === '';
   const own = run.shown?.result;
   const isEmpty = !dirty && own?.kind === 'series' && own.series.length === 0;
-  const notes = queries.map((x, i) => noteOf(x, each[i] ?? run, ofEach[i] === true));
+  const notes = drawing.now.queries.map((x) => noteOf(x, each[x.at] ?? run));
   const handNote = isSeveral && !dirty && run.error === null && runs ? (notes[hand] ?? null) : null;
-  const nLines = total.shown?.result.kind === 'series' ? total.shown.result.series.length : 0;
   const said = notice === null ? null : notice.no !== null ? whyNot(notice.no) : null;
   const canRun =
     dirty || by === 'asked'
@@ -659,13 +672,7 @@ function PromView(): JSX.Element {
       )}
       {handNote !== null && <p role="status">{handNote.text}</p>}
       {vis === 'line' && cmp !== null && (
-        <EarlierNote
-          cmp={cmp}
-          earlier={earlier}
-          missing={missing}
-          lines={nLines}
-          queries={queries}
-        />
+        <EarlierNote cmp={cmp} earlier={earlier} missing={missing} queries={queries} />
       )}
       {press.waits && (
         <p role="status" className={cx(styles['later'])}>

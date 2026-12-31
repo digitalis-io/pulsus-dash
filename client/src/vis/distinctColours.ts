@@ -108,6 +108,15 @@ export function coloursOn(spec: VisSpec): Readonly<Record<string, number>> | und
   return all.length === 0 ? undefined : Object.fromEntries(all);
 }
 
+/** The tiles of a stat, each in the colour that it is drawn in. */
+export function tilesInColour(spec: VisSpec, data: FrameData): readonly Coloured[] {
+  const colours = drawnColours(spec, data);
+  return tilesOf(data).map(({ key, labels }) => {
+    const colourIndex = colours?.[key];
+    return { key, labels, ...(colourIndex === undefined ? {} : { colourIndex }) };
+  });
+}
+
 /** The colours that a chart of `spec` over `data` draws its series or tiles in, by key, for the Inspector's accent. */
 export function drawnColours(
   spec: VisSpec,

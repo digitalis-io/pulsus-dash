@@ -101,7 +101,7 @@ Press **+ Add query** at the end of the query. Under the first query, **A**, com
 - **The box beside a metric** is the short way: tick it, and the query you work on is there once more with that metric in place of its own, with the filters, groups and functions that it can have. Untick it to take that query out. On a computer the box shows when you point at the row.
 - A query that can't be drawn says why beside its text. The others stay.
 - The lines are named by their letter: `A · checkout`. **All labels** has the letter in a column of its own.
-- Numbers in another unit stand on an axis on the right. Of more than two units the axis on the right has plain numbers; the table and the tooltip show each in its own.
+- Numbers in another unit stand on an axis on the right. Of more than two units the axis on the right has plain numbers; the table and the tooltip show each in its own. **Stat** has a tile for each line, in its own unit.
 
 Up to six queries fit. A heatmap shows one query only, so it isn't offered here. Alerts on the query you work on show as a badge, not on the chart.
 
@@ -110,7 +110,7 @@ Up to six queries fit. A heatmap shows one query only, so it isn't offered here.
 Both are in **Functions**, and change nothing in the text of the query.
 
 - **earlier** (under *Time*) draws the same lines of a day ago, dashed and in the same colours. Click `1d` for another time, such as `7d`. The tooltip shows both values. Under the query it says when some lines had no data then, or are gone now; those aren't drawn. It works on a line chart, and with every query. For the change in % choose `/ offset`.
-- **limit** (under *With a number*) draws a line at a number. It begins at the highest last value on the axis on the left; type over it. The number is as the source has it, so 130000000 for 124 MiB; the line says it in the unit of the axis on the left. It works on lines and bars.
+- **limit** (under *With a number*) draws a line at a number. It begins at the highest last value on the axis on the left (bars have one axis for all); type over it. The number is as the source has it, so 130000000 for 124 MiB; the line says it in the unit of the axis on the left. It works on lines and bars.
 
 ### Sizes, and on a phone
 
@@ -260,7 +260,7 @@ query's run is pending or after it failed. See [alerts in Query](alerting.md#ale
 2. Change the **Panel title** if you like.
 3. Press **Enter**, or **Add**.
 
-A panel holds up to four queries. The dashed lines of an earlier time stay on the page; a limit becomes a threshold of the panel. Hidden queries aren't taken along. The panel's queries keep their letters; E and F become free ones, since a panel has A to D. In several units each query has its own on lines and numbers; bars show plain numbers then. While a query is still being read, *Add to a board* waits. **Alert me** is about the query you work on, and begins with the limit as its threshold. The limit is a number of the axis on the left: a query on the other axis doesn't get it, and *Save* says so.
+A panel holds up to four queries. The dashed lines of an earlier time stay on the page; a limit becomes a threshold of the panel. Hidden queries aren't taken along. The panel's queries keep their letters; E and F become free ones, since a panel has A to D. In several units each query has its own on lines and numbers; bars show plain numbers then. While a query is still being read, *Add to a board* waits. One that has no answer must be hidden or taken out first. **Alert me** is about the query you work on, and begins with the limit as its threshold. The limit is a number of the axis on the left: a query on the other axis, or without an answer, doesn't get it, and *Save* says so.
 
 The page then says where the panel went. **Open** and the board's name takes you there, with the time range you had.
 

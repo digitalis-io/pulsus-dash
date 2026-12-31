@@ -6,7 +6,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import type { SeriesFrame } from '../../data/frames';
 import { LETTERS, type PromQuery } from '../../state/promParams';
-import type { PanelUnits } from '../../vis/units';
 import {
   useExploreRun,
   type ExploreRun,
@@ -14,7 +13,8 @@ import {
   type RunInputs,
   type RunOutcome,
 } from '../useExploreRun';
-import { keyOf, mergeAnswers, scalesOf, type Answer, type Merged } from './several';
+import { keyOf, mergeAnswers, type Answer, type Merged } from './several';
+import { isFilled, isOfSeveral, type QueryNow } from './nowDrawn';
 
 export interface SeveralInput extends Omit<RunInput, 'q' | 'inputs'> {
   readonly queries: readonly PromQuery[];
@@ -67,50 +67,31 @@ export function useRuns({ queries, runs, inputs, ...common }: SeveralInput): Run
   return useMemo(() => byLetter(queries, [a, b, c, d, e, f]), [queries, a, b, c, d, e, f]);
 }
 
-/**
- * What a query shows among others: its last answer while the next one is out, but not that of another text once its own has
- * failed.
- */
-export const answerOf = (run: ExploreRun, text: string): RunOutcome | null =>
-  run.error !== null && run.shown?.text !== text ? null : run.shown;
-
-/** Something has been chosen or typed for it. */
-export const isFilled = (q: PromQuery): boolean => q.text.trim() !== '';
-/** The chart is of more than one, those that are hidden included: its lines have letters, and nothing moves when one is hidden. */
-export const isOfSeveral = (queries: readonly PromQuery[]): boolean =>
-  queries.filter(isFilled).length > 1;
-
-/** The lines of all of them, once at least one has answered; null for a query alone. */
-export function useMerged(
-  queries: readonly PromQuery[],
-  runs: readonly ExploreRun[],
-  units: readonly PanelUnits[],
-): Merged | null {
+/** The lines of all of them, once at least one has answered; null for a query alone. `now`: what each has. */
+export function useMerged(queries: readonly PromQuery[], now: readonly QueryNow[]): Merged | null {
   // What a query showed before it was hidden, for its colours.
   const [seen, setSeen] = useState<ReadonlyMap<string, RunOutcome>>(new Map());
-  const now = new Map(
-    queries.flatMap((q, i) => {
-      const shown = q.hidden ? seen.get(q.letter) : runs[i]?.shown;
+  const held = new Map(
+    now.flatMap((q) => {
+      const shown = q.state === 'hidden' ? seen.get(q.letter) : q.shown;
       return shown == null ? [] : [[q.letter, shown] as const];
     }),
   );
-  if (now.size !== seen.size || [...now].some(([l, o]) => seen.get(l) !== o)) setSeen(now);
+  if (held.size !== seen.size || [...held].some(([l, o]) => seen.get(l) !== o)) setSeen(held);
   return useMemo(() => {
     if (!isOfSeveral(queries)) return null;
     return mergeAnswers(
-      queries.flatMap((q, at): Answer[] => {
-        const [run, unit] = [runs[at], units[at]];
-        const shown = run === undefined || q.hidden ? null : answerOf(run, q.text);
-        if (shown === null || unit === undefined) return [];
-        const { text, result } = shown;
-        return [{ at, letter: q.letter, text, result, units: unit }];
-      }),
+      now.flatMap(({ at, letter, shown, units }): Answer[] =>
+        shown === null || units === null
+          ? []
+          : [{ at, letter, text: shown.text, result: shown.result, units }],
+      ),
       queries.flatMap((q) => {
         const before = q.hidden ? seen.get(q.letter) : undefined;
         return before === undefined ? [] : [{ letter: q.letter, result: before.result }];
       }),
     );
-  }, [queries, runs, units, seen]);
+  }, [queries, now, seen]);
 }
 
 /** The query that the chart is about where it needs one: that in hand, or the only one that has a text. */
@@ -118,28 +99,6 @@ export function mainOf(queries: readonly PromQuery[], hand: number): number {
   const mine = queries[hand];
   if (mine !== undefined && isFilled(mine)) return hand;
   return Math.max(0, queries.findIndex(isFilled));
-}
-
-/**
- * Whether the numbers of query `at` stand on the axis on the left, where a limit is: true only when that is known, so when
- * the first of the chart, whose unit that axis has, and the query itself have answered.
- */
-export function isOnLeft(
-  queries: readonly PromQuery[],
-  runs: readonly ExploreRun[],
-  merged: Merged | null,
-  at: number,
-): boolean {
-  if (!isOfSeveral(queries)) return true;
-  const first = queries.findIndex((q, i) => {
-    const r = runs[i];
-    return isFilled(q) && !q.hidden && r?.kind != null && r.shown?.result.kind !== 'string';
-  });
-  if (at === first) return true;
-  const has = (i: number) => runs[i]?.shown != null && runs[i].shown.text === queries[i]?.text;
-  if (merged?.measures[0]?.at !== first || !has(first) || !has(at)) return false;
-  const nth = merged.measures.findIndex((m) => m.at === at);
-  return nth >= 0 && scalesOf(merged.measures).onRight[nth] === false;
 }
 
 /** The run of the whole chart: that of the only query, or what all of them come to. `main`: `mainOf`. */
@@ -182,6 +141,7 @@ export function useWhole(
       fetching: live.some((r) => r.fetching),
       current: live.length > 0 && live.every((r) => r.current || r.error !== null),
       settled: live.length > 0 && live.every((r) => r.settled || r.error !== null),
+      answers: live.length > 0 && live.every((r) => r.answers || r.error !== null),
       rerun,
     };
   }, [queries, runs, merged, main, rerun]);
@@ -192,6 +152,8 @@ export interface EarlierLines {
   readonly series: readonly SeriesFrame[];
   /** The places of the queries whose earlier lines couldn't be read. */
   readonly failed: readonly number[];
+  /** Of those that have been read for the present that is shown: the places of the queries, and their lines. */
+  readonly read: { readonly of: readonly number[]; readonly series: readonly SeriesFrame[] };
   /** All of it has been read, or failed. */
   readonly settled: boolean;
   readonly retry: () => void;
@@ -261,19 +223,26 @@ export function useEarlier(
       r === null ? '' : `${String(r.dataUpdatedAt)} ${r.status} ${String(r.isPlaceholderData)}`,
     )
     .join('|');
-  const series = useMemo(
+  const lines = useMemo(
     () =>
-      read.flatMap((r, i) => {
+      read.map((r, i) => {
         const letter = isOfSeveral(queries) ? (queries[i]?.letter ?? '') : '';
-        return (r?.data ?? NONE).map((s) => ({ ...s, key: keyOf(letter, s.key) }));
+        const series = (r?.data ?? NONE).map((s) => ({ ...s, key: keyOf(letter, s.key) }));
+        return { at: i, series, isRead: r?.isSuccess === true && !r.isPlaceholderData };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` is new each time; `stamp` says when an answer is
     [stamp, agoMs, queries],
   );
+  const series = useMemo(() => lines.flatMap((l) => l.series), [lines]);
+  const done = useMemo(() => {
+    const all = lines.filter((l) => l.isRead);
+    return { of: all.map((l) => l.at), series: all.flatMap((l) => l.series) };
+  }, [lines]);
   // Where there is no present nobody waits for the past.
   const wanted = read.filter((_, i) => runs[i]?.error === null && runs[i].refusal === null);
   return {
     series,
+    read: done,
     failed: read.flatMap((r, i) => (r?.isError === true ? [i] : [])),
     settled:
       wanted.some((r) => r !== null) &&

@@ -47,6 +47,8 @@ export interface TextQuery {
   readonly act: (change: (whole: string) => string) => boolean;
   /** `to` chooses which text the field has; what was typed in it runs first. No step. */
   readonly turn: (to: (whole: string) => void) => void;
+  /** What was typed and not run becomes a step of its own, so that Undo brings it back whatever comes next. */
+  readonly settle: () => void;
   /** Changes it without a step. */
   readonly amend: (change: (whole: string) => string) => void;
 }
@@ -180,7 +182,6 @@ export function useTextQuery(
     [editor, send, steps, whole],
   );
 
-  /** What was typed and not run becomes a step of its own, so that Undo brings it back whatever comes next. */
   const settle = useCallback(() => {
     const typed = draft.get();
     if (typed !== whole.textOf(steps.now)) send(whole.withText(steps.now, typed), typed);
@@ -250,7 +251,7 @@ export function useTextQuery(
   const value = useSyncExternalStore(subscribe, now);
 
   return useMemo(
-    () => ({ draft, now, value, change, run, undo, redo, canUndo, act, turn, amend }),
-    [draft, now, value, change, run, undo, redo, canUndo, act, turn, amend],
+    () => ({ draft, now, value, change, run, undo, redo, canUndo, act, turn, settle, amend }),
+    [draft, now, value, change, run, undo, redo, canUndo, act, turn, settle, amend],
   );
 }

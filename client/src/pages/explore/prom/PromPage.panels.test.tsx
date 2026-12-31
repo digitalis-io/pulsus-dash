@@ -90,11 +90,14 @@ function linesOf(spec: VisSpec | undefined, data: FrameData | undefined) {
   const formats = 'fieldFormat' in spec ? (spec.fieldFormat ?? {}) : {};
   const all: [string, Float64Array | number[]][] =
     data.kind === 'series'
-      ? data.series.map((s) => [s.key, s.values])
+      ? // Of lines, a stat draws the first alone.
+        (spec.kind === 'stat' ? data.series.slice(0, 1) : data.series).map((s) => [s.key, s.values])
       : 'tiles' in data
         ? data.tiles.map((x) => [x.key, [x.value]])
         : [];
-  const lines = all.map(([key, values]) => {
+  const lines = all.map(([key, every]) => {
+    // A tile has the last one.
+    const values = spec.kind === 'stat' ? every.slice(-1) : every;
     const isRight = spec.kind === 'line' && spec.seriesStyle?.[key]?.axis === 'right';
     const unit = formats[key]?.unit ?? ('unit' in spec ? spec.unit : { kind: 'none' as const });
     return [
@@ -187,7 +190,7 @@ describe('unit:add-to-board draws what the page draws', () => {
     fireEvent.click(button('Save'));
     const menu = await screen.findByRole('menu', { name: 'Save' });
     const item = within(menu).getByRole('menuitem', { name: /^Add to a board/ });
-    const isRefused = has('loading') || queries.every((q) => q.state === 'hidden');
+    const isRefused = has('loading') || has('failed') || drawn === 0;
     if (isRefused) {
       expect(item).toHaveAttribute('aria-disabled', 'true');
       expect(item.textContent).not.toBe('Add to a board');
@@ -198,7 +201,7 @@ describe('unit:add-to-board draws what the page draws', () => {
       expect(given.panel).not.toBeNull();
     });
     const { panel } = given;
-    if (panel === null || seen === null) return; // nothing is drawn to compare with
+    if (panel === null || seen === null) throw new Error('nothing to compare');
     expect(panel.vis.kind).toBe(seen.kind);
     cleanup();
 
@@ -225,8 +228,7 @@ describe('unit:add-to-board draws what the page draws', () => {
     for (const [values, line] of seen.lines) {
       const same = there?.lines.get(values);
       expect(same?.unit, values).toBe(line.unit);
-      // A query that has no line on the page may need an axis there.
-      if (!has('failed')) expect(same?.axis, values).toBe(line.axis);
+      expect(same?.axis, values).toBe(line.axis);
     }
   });
 });

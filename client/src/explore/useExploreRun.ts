@@ -74,6 +74,8 @@ export interface ExploreRun {
    * out, and nothing failed: only then an empty one is "No data" (#888).
    */
   readonly settled: boolean;
+  /** `shown` is an answer to the question asked now, if maybe an older one (`data/answered.ts`), also when a refresh has failed. */
+  readonly answers: boolean;
   /** Aborts the key's request in flight, its first fetch included, then fetches again. */
   rerun(): void;
   /** #69 Part 1 §4.5: the range query at another window (the 3D comparison layers). */
@@ -485,9 +487,22 @@ export function useExploreRun(a: RunInput): ExploreRun {
       fetching: query.isFetching,
       current,
       settled,
+      answers,
       rerun,
       ...(runAt === undefined ? {} : { runAt, runScope }),
     }),
-    [kind, refusal, shown, error, query.isFetching, current, settled, rerun, runAt, runScope],
+    [
+      kind,
+      refusal,
+      shown,
+      error,
+      query.isFetching,
+      current,
+      settled,
+      answers,
+      rerun,
+      runAt,
+      runScope,
+    ],
   );
 }

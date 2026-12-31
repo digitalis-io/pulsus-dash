@@ -273,8 +273,13 @@ export const promPageMessages = {
   'save.blank': 'Query {letter} has nothing chosen yet.',
   'save.limit':
     'The limit isn’t taken along to an alert: it is a number of the axis on the left, and query {letter} isn’t known to stand there.',
+  'save.limit.one':
+    'The limit isn’t taken along to an alert: the query has no numbers on the chart that it could be about.',
   'save.reading': 'Query {letter} is still being read.',
   'save.reading.one': 'The query is still being read.',
+  'save.failed':
+    'Query {letter} has no answer, so its unit isn’t known. Hide it or take it out to add the others to a board.',
+  'save.failed.one': 'The query has no answer, so there is nothing to add to a board.',
   'save.hidden': 'A panel gets the queries that are shown.',
   'save.letters': 'A panel has the letters A to D: its queries get those, in this order.',
   'save.earlier':

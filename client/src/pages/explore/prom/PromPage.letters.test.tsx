@@ -273,7 +273,7 @@ describe('unit:prom-several numbers in two units', () => {
     expect(said).not.toContain('The limit');
   });
 
-  it('waits with a panel until each query has answered or failed', async () => {
+  it('waits with a panel until each query has answered, and one that failed has to go', async () => {
     let release: (e: Error) => void = () => undefined;
     await page(BYTES, more(SECONDS), (q) =>
       q === BYTES ? null : new Promise((_, no) => (release = no)),
@@ -287,10 +287,12 @@ describe('unit:prom-several numbers in two units', () => {
       release(FAILS);
     });
     await waitFor(() => {
-      expect(screen.getByRole('menuitem', { name: /^Add to a board/ })).not.toHaveAttribute(
-        'aria-disabled',
-      );
+      expect(notes()).toContain('Query B has no answer');
     });
+    fireEvent.keyDown(screen.getByRole('menu', { name: 'Save' }), { key: 'Escape' });
+    fireEvent.click(button('Hide query B'));
+    await screen.findByRole('button', { name: 'Show query B' });
+    expect(await item()).not.toHaveAttribute('aria-disabled');
   });
 });
 

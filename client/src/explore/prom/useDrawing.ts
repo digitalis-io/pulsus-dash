@@ -23,23 +23,26 @@ import type { FramePlan } from '../../vis/framePlan';
 import type { PanelUnits } from '../../vis/units';
 import { STRING_PLAN, type ExploreRun } from '../useExploreRun';
 import { reading } from './asked';
+import { drawnNow, queriesNow, type DrawnNow } from './nowDrawn';
 import {
   coverageOf,
   highestLast,
   mergedPlan,
-  scalesOf,
   seriesOf,
   withEarlier,
   withLimit,
   type Merged,
 } from './several';
 import { useEarlier, useMerged, useWhole, type EarlierLines, type Runs } from './useSeveral';
+import { tilesPlan } from './tiles';
 import { drawnUnits } from './valueUnit';
 
 export interface DrawingInput extends PromAsks {
   readonly tenant: string;
   /** The run of each query. */
   readonly each: Runs;
+  /** Whether each is run. */
+  readonly runs: readonly boolean[];
   /** The one that the chart is about where it needs one (`mainOf`). */
   readonly main: number;
   readonly vis: VisParam;
@@ -59,37 +62,28 @@ export interface Drawing {
   readonly auto: AutoVis | null;
   readonly vis: VisKind | null;
   readonly units: PanelUnits;
-  /** Of each query alone. */
-  readonly lineUnits: readonly PanelUnits[];
+  /** What is drawn of each query, and where: whatever is said or done about one goes by this. */
+  readonly now: DrawnNow;
   /** Of each line, when they aren't all in one unit. */
   readonly formats: FieldFormats | null;
   readonly plan: FramePlan | null;
   /** The highest last value on the axis on the left, where a limit begins. */
   readonly highest: number | null;
   readonly earlier: EarlierLines;
-  /** Lines that one of the two times hasn't; null: not known, or not asked. */
-  readonly missing: ReturnType<typeof coverageOf> | null;
+  /** Lines that one of the two times hasn't, of `all` now whose earlier time was read; null: not known, or not asked. */
+  readonly missing: (ReturnType<typeof coverageOf> & { readonly all: number }) | null;
 }
 
 const NO_UNIT: Unit = { kind: 'none' };
 const axisUnit = (spec: VisSpec, all: Unit): Unit => (spec.kind === 'line' ? spec.unit : all);
 
 export function useDrawing(p: DrawingInput): Drawing {
-  const { tenant, queries, each, main, saidUnit, isolatedKey, cmp, line } = p;
-  // Of each query the unit of its numbers: of the metric, by the source or its name.
-  const lineUnits = useMemo(
-    () =>
-      each.map((r) =>
-        drawnUnits(
-          reading(r.shown?.text ?? ''),
-          saidUnit,
-          'line',
-          r.shown?.planned.rateApplied === true,
-        ),
-      ),
-    [each, saidUnit],
+  const { tenant, queries, each, runs, main, saidUnit, isolatedKey, cmp, line } = p;
+  const mine = useMemo(
+    () => queriesNow(queries, each, runs, saidUnit),
+    [queries, each, runs, saidUnit],
   );
-  const merged = useMerged(queries, each, lineUnits);
+  const merged = useMerged(queries, mine);
   const whole = useWhole(queries, each, merged, main);
   const { shown } = whole;
   const auto = useMemo((): AutoVis | null => {
@@ -126,24 +120,42 @@ export function useDrawing(p: DrawingInput): Drawing {
   const drawing = useMemo(() => {
     if (shown === null) return null;
     if (shown.result.kind === 'string')
-      return { plan: STRING_PLAN, formats: null, units: ownUnits };
+      return { plan: STRING_PLAN, formats: null, units: ownUnits, scales: null };
     if (vis === null) return null;
     const o = {
       isolatedKey,
       title: t('explore.result.title'),
       perStep: shown.planned.rateApplied || perStep(shown.text, 'promql'),
     };
+    // One of them shown alone is one number.
+    const tiles = (unit: Unit, formats: FieldFormats | null) =>
+      vis === 'stat' && isolatedKey === null
+        ? tilesPlan(shown.result, { title: o.title, unit, formats })
+        : null;
     if (merged === null)
       return {
-        plan: distinctPlan(vis, shown.result, { ...o, units: ownUnits }),
+        plan:
+          tiles(ownUnits.value, null) ?? distinctPlan(vis, shown.result, { ...o, units: ownUnits }),
         formats: null,
         units: ownUnits,
+        scales: null,
       };
     const { plan, formats, scales } = mergedPlan(vis, merged, o);
     const value = scales.isOne ? scales.left : NO_UNIT;
-    return { plan, formats, units: { value, count: NO_UNIT } };
+    return {
+      plan: tiles(value, formats) ?? plan,
+      formats,
+      units: { value, count: NO_UNIT },
+      scales,
+    };
   }, [shown, vis, isolatedKey, ownUnits, merged]);
   const units = drawing?.units ?? ownUnits;
+  const scales = drawing?.scales ?? null;
+  const now = useMemo(
+    () =>
+      drawnNow(mine, vis, ownUnits, merged === null || scales === null ? null : { merged, scales }),
+    [mine, vis, ownUnits, merged, scales],
+  );
 
   // --- an earlier time, and a limit ---
 
@@ -166,21 +178,22 @@ export function useDrawing(p: DrawingInput): Drawing {
     }
     return out;
   }, [drawing, cmp, ago, earlier.series, line]);
-  const missing = useMemo(
-    () =>
-      ago === null || !earlier.settled || present === null
-        ? null
-        : coverageOf(present, earlier.series),
-    [ago, earlier.settled, earlier.series, present],
-  );
+  const missing = useMemo(() => {
+    const { of, series } = earlier.read;
+    if (ago === null || !earlier.settled || present === null || of.length === 0) return null;
+    const lines =
+      merged === null
+        ? present
+        : present.filter((s) => of.includes(merged.lines.get(s.key)?.at ?? -1));
+    return { ...coverageOf(lines, series), all: lines.length };
+  }, [ago, earlier.settled, earlier.read, present, merged]);
   const formats = drawing?.formats ?? null;
   const highest = useMemo(() => {
     if (merged === null) return shown === null ? null : highestLast(seriesOf(shown.result));
-    const { onRight } = scalesOf(merged.measures);
-    const left = new Set(merged.measures.filter((_, i) => onRight[i] !== true).map((m) => m.at));
+    const left = new Set(now.queries.flatMap((q) => (q.side === 'left' ? [q.at] : [])));
     return highestLast(
       merged.result.series.filter((s) => left.has(merged.lines.get(s.key)?.at ?? -1)),
     );
-  }, [merged, shown]);
-  return { merged, whole, auto, vis, units, lineUnits, formats, plan, highest, earlier, missing };
+  }, [merged, shown, now]);
+  return { merged, whole, auto, vis, units, now, formats, plan, highest, earlier, missing };
 }

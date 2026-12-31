@@ -177,13 +177,15 @@ export interface Scales {
 
 /**
  * On which axis the numbers of each query stand: those in another unit than the first one's on the right. Where nobody knows
- * the unit of one of two metrics of a family, they stay on one axis: apart, the smaller could look the larger.
+ * the unit of one of two metrics of a family, they stay on one axis: apart, the smaller could look the larger. Bars
+ * have one axis for all.
  */
-export function scalesOf(all: readonly Measure[]): Scales {
+export function scalesOf(all: readonly Measure[], kind: VisKind = 'line'): Scales {
   const [first] = all;
   const left = first?.unit ?? PLAIN;
   const onRight = all.map(
     (m) =>
+      kind !== 'bars' &&
       first !== undefined &&
       !isSame(m.unit, left) &&
       !((m.unit.kind === 'none' || left.kind === 'none') && isFamily(m.metric, first.metric)),
@@ -218,7 +220,7 @@ export function mergedPlan(
   m: Merged,
   o: Omit<Parameters<typeof framePlan>[2], 'units'>,
 ): { readonly plan: FramePlan; readonly formats: FieldFormats | null; readonly scales: Scales } {
-  const scales = scalesOf(m.measures);
+  const scales = scalesOf(m.measures, vis);
   const right = new Set(m.measures.filter((_, i) => scales.onRight[i]).map((x) => x.at));
   const plan = framePlan(vis, m.result, {
     ...o,
@@ -233,6 +235,9 @@ export function mergedPlan(
       formats,
       scales,
     };
+  // Each tile in its own unit, as on a board.
+  if (spec.kind === 'stat' && formats !== null)
+    return { plan: { ...plan, spec: { ...spec, fieldFormat: formats } }, formats, scales };
   if (spec.kind !== 'line') return { plan, formats, scales };
   const seriesStyle: Record<string, SeriesStyle> = {};
   for (const [key, colour] of m.colours) {

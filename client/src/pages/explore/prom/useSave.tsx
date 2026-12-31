@@ -13,19 +13,11 @@ import {
 } from '../../../alerts/seed';
 import { useCan } from '../../../app/can';
 import type { NewPanel } from '../../../boards/addPanel';
-import type { RankBy } from '../../../boards/rank';
 import { reading } from '../../../explore/prom/asked';
 import { isAlone } from '../../../explore/prom/asks';
-import {
-  MOST_ON_PANEL,
-  panelOf,
-  refsOf,
-  type Seen,
-  type SeenQuery,
-} from '../../../explore/prom/toPanel';
+import { isFilled, isOfSeveral } from '../../../explore/prom/nowDrawn';
+import { forPanel, panelOf, refsOf, whyNoPanel, type PageNow } from '../../../explore/prom/toPanel';
 import type { Drawing } from '../../../explore/prom/useDrawing';
-import { isFilled, isOfSeveral, isOnLeft, type Runs } from '../../../explore/prom/useSeveral';
-import type { SortState } from '../../../explore/seriesRows';
 import { tb } from '../../../i18n/messages.addToBoard';
 import { tq } from '../../../i18n/messages.promPage';
 import { t } from '../../../i18n/t';
@@ -35,7 +27,6 @@ import { CopyResult } from '../../../shell/CopyResult';
 import { useCopyLink } from '../../../shell/useCopyLink';
 import { contextSearchString } from '../../../state/contextSearch';
 import type { PromAsks } from '../../../state/promParams';
-import type { ExploreParams } from '../../../state/exploreParams';
 import { useTimeContext } from '../../../state/useTimeContext';
 import { buildShareUrl, parseViewUrl } from '../../../state/viewUrl';
 import { dialogLoader, LazyDialog } from '../../board/lazyDialog';
@@ -53,13 +44,12 @@ export interface SaveInput {
   readonly tenant: string;
   readonly asks: PromAsks;
   readonly hand: number;
-  readonly each: Runs;
-  /** Whether each runs. */
-  readonly runs: readonly boolean[];
-  readonly drawing: Pick<Drawing, 'merged' | 'whole' | 'vis' | 'units' | 'lineUnits'>;
-  readonly params: { readonly vis: ExploreParams['vis']; readonly rank: RankBy };
-  readonly sort: SortState;
-  readonly filters: Seen['filters'];
+  readonly drawing: Pick<Drawing, 'now' | 'whole'>;
+  /** The kind that was chosen, how a top chooses its lines, how the table is sorted. */
+  readonly vis: PageNow['vis'];
+  readonly rank: PageNow['rank'];
+  readonly sort: PageNow['sort'];
+  readonly filters: PageNow['filters'];
   /** The letter of the query whose line the Inspector is about; null: of none. */
   readonly inspected: RefObject<string | null>;
   readonly announce: (words: string) => void;
@@ -74,10 +64,21 @@ export interface Save {
   readonly onInspectorAlert: ((req: InspectRequest) => string | null) | null;
 }
 
+const NO_PANEL = {
+  most: ['save.most', 'save.most'],
+  text: ['save.text', 'save.text'],
+  reading: ['save.reading', 'save.reading.one'],
+  failed: ['save.failed', 'save.failed.one'],
+} as const;
+const noPanelText = (
+  { why, letter }: NonNullable<ReturnType<typeof whyNoPanel>>,
+  isSeveral: boolean,
+): string => tq(NO_PANEL[why][isSeveral ? 0 : 1], { letter });
+
 export function useSave(p: SaveInput): Save {
-  const { tenant, asks, hand, each, runs, drawing, params, sort, filters, inspected, announce } = p;
+  const { tenant, asks, hand, drawing, vis, rank, sort, filters, inspected, announce } = p;
   const { queries, cmp, line } = asks;
-  const { merged, vis } = drawing;
+  const { now } = drawing;
   const time = useTimeContext();
   const { search } = time;
   const navigate = useNavigate();
@@ -102,13 +103,13 @@ export function useSave(p: SaveInput): Save {
         rate: of?.raw === true ? 'off' : 'on',
         filters: filters.map((f) => ({ label: f.key, value: f.value })),
         // It is a number of the axis on the left, and means nothing for a query of the other one.
-        ...(line === null || !isOnLeft(queries, each, merged, at) ? {} : { threshold: line }),
+        ...(line === null || now.queries[at]?.takesLimit !== true ? {} : { threshold: line }),
       };
       void navigate(`/t/${tenant}/alerts/rules/new${contextSearchString(search)}`, {
         state: { prefill: seed === null ? prefill : prefillWithSeed(prefill, seed) },
       });
     },
-    [navigate, tenant, search, queries, each, merged, line, filters],
+    [navigate, tenant, search, queries, now, line, filters],
   );
   const result = drawing.whole.shown?.result;
   const onInspectorAlert = useCallback(
@@ -136,19 +137,11 @@ export function useSave(p: SaveInput): Save {
   /** For which query the filters don't fit in. */
   const [cannotAdd, setCannotAdd] = useState<string | null>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
-  const onPanel = queries.flatMap((x, at) => (runs[at] === true ? [{ ...x, at }] : []));
+  const onPanel = forPanel(now);
+  const no = whyNoPanel(now);
   const onBoard = () => {
-    // Also while a refresh is out; not of the time before the rate was switched.
-    const [first, ...others] = onPanel.map(({ letter, text, raw, at }): SeenQuery => {
-      const s = each[at]?.shown ?? null;
-      const unit = drawing.lineUnits[at];
-      const isAnswer =
-        s?.text === text && !(s.planned.rateCandidate && s.planned.rateApplied === raw);
-      const units = isSeveral && unit !== undefined ? unit : drawing.units;
-      return { letter, text, rate: !raw, drawn: isAnswer ? { ...s, vis, units } : null };
-    });
-    if (first === undefined) return;
-    const panel = panelOf({ ...first, others, filters, line, ...params, sort });
+    if (no !== null) return;
+    const panel = panelOf(now, { filters, line, vis, rank, sort });
     setAdding(panel);
     setCannotAdd(panel === null ? q : null);
   };
@@ -186,27 +179,12 @@ export function useSave(p: SaveInput): Save {
   // --- what is said before ---
 
   const letters = onPanel.length > 1 ? onPanel.map((x) => x.letter) : [];
-  const asText = queries.find((_, i) => each[i]?.shown?.result.kind === 'string');
-  // Its kind of chart, its unit and its axis come with the answer.
-  const unread = onPanel.find(({ at, text }) => {
-    const r = each[at];
-    return r?.error === null && r.refusal === null && r.shown?.text !== text;
-  });
-  const noBoard =
-    onPanel.length > MOST_ON_PANEL
-      ? tq('save.most')
-      : isSeveral && asText !== undefined
-        ? tq('save.text', { letter: asText.letter })
-        : unread === undefined
-          ? null
-          : isSeveral
-            ? tq('save.reading', { letter: unread.letter })
-            : tq('save.reading.one');
+  const noBoard = no === null ? null : noPanelText(no, isSeveral);
   const isAlertable = mayAlert && q.trim() !== '';
   const notes = [
     ...(isSeveral && isAlertable ? [tq('save.of', { letter })] : []),
-    ...(line !== null && isAlertable && !isOnLeft(queries, each, merged, hand)
-      ? [tq('save.limit', { letter })]
+    ...(line !== null && isAlertable && now.queries[hand]?.takesLimit !== true
+      ? [isSeveral ? tq('save.limit', { letter }) : tq('save.limit.one')]
       : []),
     ...(mayBoard && queries.some((x) => x.hidden && isFilled(x)) ? [tq('save.hidden')] : []),
     ...(mayBoard && refsOf(letters).join('') !== letters.join('') ? [tq('save.letters')] : []),
@@ -230,9 +208,7 @@ export function useSave(p: SaveInput): Save {
         runs={
           onPanel.length > 0 &&
           onPanel.every(
-            ({ text }) =>
-              reading(text).root !== null ||
-              (reading(text).deep && each.some((r) => r.shown?.text === text)),
+            ({ text, isOwn }) => reading(text).root !== null || (reading(text).deep && isOwn),
           )
         }
         noBoard={noBoard}

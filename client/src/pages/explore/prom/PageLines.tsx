@@ -7,7 +7,8 @@ import { tq } from '../../../i18n/messages.promPage';
 import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
 import { missedWords } from '../../../explore/prom/notes';
-import { isOfSeveral, type EarlierLines } from '../../../explore/prom/useSeveral';
+import { isOfSeveral } from '../../../explore/prom/nowDrawn';
+import type { EarlierLines } from '../../../explore/prom/useSeveral';
 import { agoMs, type PromAsks, type PromQuery } from '../../../state/promParams';
 import type { VisKind } from '../../../vis/autovis';
 import { takesLimit } from '../../../explore/prom/several';
@@ -117,8 +118,6 @@ export function EarlierNote(p: {
   readonly cmp: string;
   readonly earlier: EarlierLines;
   readonly missing: Parameters<typeof missedWords>[0] | null;
-  /** How many lines there are now. */
-  readonly lines: number;
   readonly queries: readonly PromQuery[];
 }): JSX.Element | null {
   const { cmp, earlier, missing } = p;
@@ -136,7 +135,7 @@ export function EarlierNote(p: {
         </button>
       </p>
     );
-  const words = missing === null ? '' : missedWords(missing, p.lines, cmp);
+  const words = missing === null ? '' : missedWords(missing, cmp);
   return words === '' ? null : (
     <p role="status" data-earlier-note="">
       {words}

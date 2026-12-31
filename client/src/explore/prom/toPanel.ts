@@ -9,45 +9,48 @@ import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../../boards/panel
 import { FIELD_KIND_PROPS } from '../../boards/fields';
 import { mayRank, rankedKind, type RankBy } from '../../boards/rank';
 import { canonicalJson, MAX_TITLE } from '../../boards/spec';
-import type { PlannedQuery } from '../../data/decode';
 import type { PromReading, Selector } from '../../editor/lang/promql/read';
 import { quote } from '../../editor/lang/strings';
 import { tb } from '../../i18n/messages.addToBoard';
 import type { Unit } from '../../i18n/format';
-import type { ExploreResult, VisKind, VisParam } from '../../vis/autovis';
+import type { ExploreResult, VisParam } from '../../vis/autovis';
 import { isLegendFormat } from '../../vis/legendFormat';
-import { isUnitSuffix, UNIT_CATALOGUE, type PanelUnit, type PanelUnits } from '../../vis/units';
+import { isUnitSuffix, UNIT_CATALOGUE, type PanelUnit } from '../../vis/units';
 import type { SortState } from '../seriesRows';
 import { groupsOf, reading } from './asked';
-import { nameOf, scalesOf } from './several';
+import { isOfSeveral, type DrawnNow, type DrawnQuery } from './nowDrawn';
+import { nameOf } from './several';
 
-export interface SeenQuery {
-  /** On the page. */
-  readonly letter: string;
-  /** The query that runs. */
-  readonly text: string;
-  /** False: a bare counter is drawn as it is (`rate=off`). */
-  readonly rate: boolean;
-  /** The answer to `text`; null: none yet. */
-  readonly drawn: {
-    readonly planned: Pick<PlannedQuery, 'rateApplied' | 'rateCandidate'>;
-    readonly result: ExploreResult;
-    readonly vis: VisKind | null;
-    readonly units: PanelUnits;
-  } | null;
-}
-
-export interface Seen extends SeenQuery {
-  /** The queries after it. */
-  readonly others?: readonly SeenQuery[];
+/** What the page has beside its queries. */
+export interface PageNow {
   /** The label filters of the address. */
   readonly filters: readonly LabelFilter[];
   /** Where a line shows a limit. */
-  readonly line?: number | null;
+  readonly line: number | null;
+  /** The kind that was chosen. */
   readonly vis: VisParam;
   readonly rank: RankBy;
   /** How the table of its series is sorted. */
   readonly sort: SortState;
+}
+
+/** The queries that a panel takes along: those that are run and shown, whether or not they have answered. */
+export const forPanel = (now: DrawnNow): readonly DrawnQuery[] =>
+  now.queries.filter((q) => !['blank', 'hidden', 'unrun'].includes(q.state));
+
+/** Why the page can't be put on a board just now, and because of which query; null: it can. */
+export function whyNoPanel(
+  now: DrawnNow,
+): { readonly why: 'most' | 'text' | 'reading' | 'failed'; readonly letter: string } | null {
+  const all = forPanel(now);
+  if (all.length > MOST_ON_PANEL) return { why: 'most', letter: '' };
+  const text = all.find((q) => q.shown?.result.kind === 'string');
+  if (text !== undefined && isOfSeveral(now.queries)) return { why: 'text', letter: text.letter };
+  // The kind of chart, the unit and the axis come with the answer: without it the panel would keep a guess.
+  const out = all.find((q) => q.state === 'reading');
+  if (out !== undefined) return { why: 'reading', letter: out.letter };
+  const failed = all.find((q) => !q.isOwn);
+  return failed === undefined ? null : { why: 'failed', letter: failed.letter };
 }
 
 const PLAIN_LABEL = /^[A-Za-z_]\w*$/;
@@ -141,17 +144,18 @@ export function refsOf(letters: readonly string[]): readonly QueryRef[] {
 }
 
 /** One query as a panel has it; null when its filters can't be written into it. */
-function queryOn(s: Seen, q: SeenQuery, kind: VisParam) {
-  const filtered = withFilters(q.text, s.filters);
+function queryOn(p: PageNow, q: DrawnQuery, kind: VisParam) {
+  const filtered = withFilters(q.text, p.filters);
   if (filtered === null) return null;
-  const text = !q.rate && q.drawn?.planned.rateCandidate !== false ? asItIs(filtered) : filtered;
+  const answer = q.shown;
+  const text = !q.rate && answer?.planned.rateCandidate !== false ? asItIs(filtered) : filtered;
   // On the page a kind that shows one value a line runs a top as it is written; on a board it would rank by that value.
-  const rank: RankBy = rankedKind(s.vis) ? s.rank : 'step';
+  const rank: RankBy = rankedKind(p.vis) ? p.rank : 'step';
   const isDefault = rankedKind(kind) && rank === 'mean';
   const unit =
-    q.drawn === null
+    answer === null || q.units === null
       ? undefined
-      : storedUnit(q.drawn.units.value, q.drawn.planned.rateApplied && kind !== 'heatmap');
+      : storedUnit(q.units.value, answer.planned.rateApplied && kind !== 'heatmap');
   return {
     query: {
       lang: 'promql' as const,
@@ -159,65 +163,51 @@ function queryOn(s: Seen, q: SeenQuery, kind: VisParam) {
       ...(isDefault || !mayRank(text) ? {} : { rankBy: rank }),
     },
     unit,
-    legendFormat: kind === 'heatmap' ? undefined : namesOf(reading(q.text), q.drawn?.result),
+    isRated: answer?.planned.rateApplied === true,
+    side: q.side,
+    legendFormat: kind === 'heatmap' ? undefined : namesOf(reading(q.text), answer?.result),
   };
 }
+type OnPanel = NonNullable<ReturnType<typeof queryOn>>;
 
 const isSame = (a: PanelUnit | undefined, b: PanelUnit | undefined): boolean =>
   canonicalJson(a ?? null) === canonicalJson(b ?? null);
 
-/**
- * The unit of the panel, and what single queries have of their own. A query without an answer gets neither a unit nor an
- * axis: nobody knows them, and the panel would keep a guess.
- */
-function unitsOf(
-  all: readonly SeenQuery[],
-  queries: readonly { readonly unit: PanelUnit | undefined }[],
-  refs: readonly QueryRef[],
-  kind: VisParam,
-) {
-  const known = all.flatMap((q, i) => {
-    const [ref, unit] = [refs[i], queries[i]?.unit];
-    return q.drawn === null || ref === undefined ? [] : [{ ref, text: q.text, unit, ...q.drawn }];
-  });
-  const [first] = known;
-  const isAll = known.length === all.length;
-  const hasOwn = kind !== 'auto' && FIELD_KIND_PROPS[kind]?.set.includes('unit') === true;
-  if (!hasOwn) {
+/** The unit of the panel, and what single queries have of their own. */
+function unitsOf(queries: readonly OnPanel[], refs: readonly QueryRef[], kind: VisParam) {
+  const [first] = queries;
+  const isOne = queries.every((q) => isSame(q.unit, first?.unit));
+  if (kind === 'auto' || FIELD_KIND_PROPS[kind]?.set.includes('unit') !== true) {
     // One unit for all of them: plain numbers when it isn't that of each.
-    if (isAll && known.every((q) => isSame(q.unit, first?.unit)))
-      return { unit: first?.unit, overrides: [] };
-    const isRated = known.some((q) => q.planned.rateApplied);
-    return { unit: isRated ? ({ id: 'none' } as const) : undefined, overrides: [] };
+    const plain = queries.some((q) => q.isRated) ? ({ id: 'none' } as const) : undefined;
+    return { unit: isOne ? first?.unit : plain, overrides: [] };
   }
-  const unit = isAll ? first?.unit : undefined;
-  // Numbers in another unit than the first query's stand on the right, as on the page.
-  const { onRight } = scalesOf(known.map((q) => ({ unit: q.units.value, metric: nameOf(q.text) })));
-  const overrides = known.flatMap((q, i) => {
+  const overrides = queries.flatMap((q, i) => {
+    const ref = refs[i];
+    if (ref === undefined || isSame(q.unit, first?.unit)) return [];
     const set = {
-      ...(isSame(q.unit, unit) ? {} : { unit: q.unit ?? { id: 'none' as const } }),
-      ...(kind === 'line' && onRight[i] === true ? { axisPlacement: 'right' as const } : {}),
+      unit: q.unit ?? { id: 'none' as const },
+      // Else the board would choose it by the unit.
+      ...(kind === 'line' && q.side !== null ? { axisPlacement: q.side } : {}),
     };
-    return Object.keys(set).length === 0
-      ? []
-      : [{ match: { by: 'query' as const, ref: q.ref }, set }];
+    return [{ match: { by: 'query' as const, ref }, set }];
   });
-  return { unit, overrides };
+  return { unit: first?.unit, overrides };
 }
 
-/** The panel; null when a text doesn't parse, or its filters can't be written into it. */
-export function panelOf(s: Seen): NewPanel | null {
-  const all = [s, ...(s.others ?? [])];
-  // What Auto chose, whichever has an answer: a board's Auto may choose otherwise.
-  const kind = all.find((q) => q.drawn !== null)?.drawn?.vis ?? s.vis;
-  const queries = all.flatMap((q) => queryOn(s, q, kind) ?? []);
+/** The panel; null when it can't be made now (`whyNoPanel`), a text doesn't parse, or its filters can't be written into it. */
+export function panelOf(now: DrawnNow, p: PageNow): NewPanel | null {
+  if (whyNoPanel(now) !== null) return null;
+  const all = forPanel(now);
+  // What Auto chose: a board's Auto may choose otherwise.
+  const kind = now.kind ?? p.vis;
+  const queries = all.flatMap((q) => queryOn(p, q, kind) ?? []);
   const [first] = queries;
-  if (first === undefined || queries.length < all.length || queries.length > MOST_ON_PANEL)
-    return null;
+  if (first === undefined || queries.length < all.length) return null;
   const isOne = queries.length === 1;
   const refs = refsOf(all.map((q) => q.letter));
-  const { unit, overrides } = unitsOf(all, queries, refs, kind);
-  const hasLimit = s.line != null && (kind === 'line' || kind === 'bars');
+  const { unit, overrides } = unitsOf(queries, refs, kind);
+  const limit = kind === 'line' || kind === 'bars' ? p.line : null;
   return {
     title: titleOf(all.map((q) => reading(q.text))),
     ...(isOne
@@ -233,11 +223,11 @@ export function panelOf(s: Seen): NewPanel | null {
       kind,
       ...(unit === undefined ? {} : { unit }),
       ...(overrides.length === 0 ? {} : { fields: { overrides } }),
-      ...(hasLimit
+      ...(limit !== null
         ? {
             thresholds: {
               direction: 'above' as const,
-              steps: [{ value: s.line ?? 0, state: 'degraded' as const, label: tb('limit') }],
+              steps: [{ value: limit, state: 'degraded' as const, label: tb('limit') }],
             },
           }
         : {}),
@@ -247,8 +237,8 @@ export function panelOf(s: Seen): NewPanel | null {
               mode: 'table' as const,
               placement: 'right' as const,
               sort: {
-                by: s.sort.column,
-                order: s.sort.direction === 'ascending' ? ('asc' as const) : ('desc' as const),
+                by: p.sort.column,
+                order: p.sort.direction === 'ascending' ? ('asc' as const) : ('desc' as const),
               },
             },
           }
