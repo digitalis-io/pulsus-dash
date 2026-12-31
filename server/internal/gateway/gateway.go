@@ -101,6 +101,8 @@ type Deps struct {
 	// Policies is the notification policy service (#575); nil (or a zero Org) answers its routes
 	// with 503.
 	Policies NotificationPolicies
+	// Silences is the silence service (ADR-0098); nil (or a zero Org) answers its routes with 503.
+	Silences Silences
 	// Incidents is the incident history of the backtest context (#578): incidents.Source in
 	// production (#678); nil is backtestinc.Unavailable.
 	Incidents core.IncidentSource
