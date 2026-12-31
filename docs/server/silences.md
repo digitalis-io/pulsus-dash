@@ -114,6 +114,21 @@ A save that ends, narrows or shortens a silence passes `wake` to `UpdateSilence`
 | was told, and goes to another group in it, by its state or a new policy | nothing; at the end the new group's contact point hears the alert, and then the old one its end (or its incident closes) |
 | of the group, that no silence covers | what it always does |
 
+**On each kind of contact point**, at the end of a silence, an alert that was told before and still fires:
+
+| Kind | Still open there | Closed there by a person |
+|---|---|---|
+| Webhook, Slack, Teams, email, push | a new firing message, or a place in the digest where the contact point uses one | the same |
+| [PagerDuty](pagerduty.md) | a trigger with the same dedup key: the incident is updated | the same key opens a new incident |
+| [incident.io](incidentio.md) | a firing event with the same key: the alert goes on | the same key opens a new alert, by its published API; never tried on the real service |
+| [Jira](jira.md) | a comment: "Still firing after a silence" | a new ticket; also when it was deleted there |
+
+A repeat after that is as any repeat. An alert that began in the silence and joins a group with an open ticket is a comment there too.
+
+**After a broad silence new alerts go first**, from the decision to the send: see the [dispatcher](alert-dispatcher.md#new-alerts-first) and the [worker](alert-delivery.md#messages-after-a-mute).
+The rest follows as fast as the receivers take it. A paging tool limited to 30 messages a minute gets 2,000 groups in over two hours, at half its limit.
+What isn't sent within the delivery lifetime (24 h) is told by the group's next repeat.
+
 A message that was decided before the silence still arrives. A silenced alert still inhibits others. The heartbeat, alerts about alerting itself and test messages never
 pass the dispatcher's groups, so no silence covers them. At the end of a silence an alert is told within seconds, by the database's clock; when something else moves it
 out of a silence (a label, its folder or board), within 5 minutes.

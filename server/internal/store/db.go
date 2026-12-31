@@ -184,6 +184,15 @@ func (d *Db) SchemaVersion(ctx context.Context) (int64, error) {
 	return v, nil
 }
 
+// DigestIndexReady reports whether migrate has built delivery_jobs_digests, which the check before each send reads (ADR-0086 §10).
+func (d *Db) DigestIndexReady(ctx context.Context) (bool, error) {
+	var ok bool
+	if err := d.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_index WHERE indexrelid = to_regclass('public.delivery_jobs_digests') AND indisvalid)").Scan(&ok); err != nil {
+		return false, scrub(fmt.Errorf("store: digest index: %w", err), d.password)
+	}
+	return ok, nil
+}
+
 // RoleBypassesRLS reports the current role and whether it is a superuser or has BYPASSRLS, either
 // of which would defeat the row-level security policies (T11 §4.1).
 func (d *Db) RoleBypassesRLS(ctx context.Context) (string, bool, error) {

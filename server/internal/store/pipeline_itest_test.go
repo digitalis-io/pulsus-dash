@@ -360,8 +360,11 @@ func TestHourCountsUpgrade(t *testing.T) {
 			cp := seedContactPoint(t, d, org, "cp-up")
 			storetest.Exec(t, db.SuperURL, "UPDATE contact_points SET created_at = now() - interval '30 days'")
 			failed := ending{status: "failed", last: tHTTP429, attempt: 1, rows: []tryRow{try429(1, "failed")}}
+			// This release's enqueue names a column that schema 42 doesn't have.
+			storetest.Exec(t, db.SuperURL, "ALTER TABLE delivery_jobs ADD COLUMN after_mute boolean NOT NULL DEFAULT false")
 			end(t, d, org, cp, failed)
 			end(t, d, org, cp, failed)
+			storetest.Exec(t, db.SuperURL, "ALTER TABLE delivery_jobs DROP COLUMN after_mute")
 			start := storetest.QueryString(t, db.SuperURL, "SELECT clock_timestamp()::text")
 			if _, err := Migrate(itestCtx(t), db.OwnerURL, MigrateOptions{Seed: testSeed}); err != nil {
 				t.Fatal(err)

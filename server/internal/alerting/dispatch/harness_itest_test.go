@@ -33,6 +33,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/jira"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	slackkind "github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
@@ -200,6 +201,7 @@ func newEnv(t *testing.T, c storetest.Cluster, opts ...func(*envOptions)) *henv 
 		notify.Register(incidentio.New(incidentio.Options{AllowHTTP: true, Base: notifytest.IncidentSources().URL}))
 		// Jira takes http URLs here for the plain stand-in (#757).
 		notify.Register(jira.New(jira.Options{AllowHTTP: true}))
+		notify.Register(push.New(push.Options{AllowHTTP: true, PublicURL: "https://dash.example.test"}))
 	})
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {

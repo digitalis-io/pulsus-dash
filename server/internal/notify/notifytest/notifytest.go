@@ -327,6 +327,10 @@ type Job struct {
 	NflogKey        []byte
 	// OrderKey is the job's order lane (#754, #772); nil: none.
 	OrderKey []byte
+	// AfterMute: the message only tells alerts after a mute (ADR-0098).
+	AfterMute bool
+	// ID is the job's id; zero: a new one.
+	ID uuid.UUID
 }
 
 // Enqueue enqueues j for the contact point's integration 0 and returns the job id and its key.
@@ -355,11 +359,14 @@ func Enqueue(t testing.TB, db *store.Db, org core.OrgID, cp uuid.UUID, j Job) (u
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := uuid.New()
+	id := j.ID
+	if id == uuid.Nil {
+		id = uuid.New()
+	}
 	key := notify.JobKey(j.NflogKey, 0)
 	err = db.Tx(ctx(t), org, func(c context.Context, tx *store.OrgTx) error {
 		n, err := tx.EnqueueDeliveryJobs(c, []store.NewDeliveryJob{{ID: id, IdemKey: key, ContactPointID: cp, IntegrationUID: "hook",
-			IntegrationIdx: 0, IntegrationKind: j.IntegrationKind, Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, Lifetime: j.Lifetime, Fencing: 1, Payload: payload, OrderKey: j.OrderKey}})
+			IntegrationIdx: 0, IntegrationKind: j.IntegrationKind, Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, Lifetime: j.Lifetime, Fencing: 1, Payload: payload, OrderKey: j.OrderKey, AfterMute: j.AfterMute}})
 		if err == nil && n != 1 {
 			err = fmt.Errorf("enqueued %d jobs, want 1", n)
 		}

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.92-rc · 2026-12-30 |
+| **Version** | 1.94-rc · 2026-12-31 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1263,7 +1263,8 @@ pub struct Route {
   before its planned end; nothing is muted for more than 30 days without a break. As built so far: the tables (T11 §4.6), the matching, the
   schedules ([silences](../../docs/server/silences.md)) and the decision ([dispatcher](../../docs/server/alert-dispatcher.md#silences)); the API and the screens follow.
   At a deadline the silences are read under a lock on the database's clock. A covered alert is carried as an inhibited one is (§4.8.3), and keeps a mark until a message
-  tells it again (`unmuted`). A group with a marked alert is looked at when the mute ends, or every 5 minutes, without moving its regular deadline. An alert that
+  tells it again (`unmuted`), on every kind of contact point: a ticket gets a comment, or a successor when it was closed there. Messages that only tell such alerts go after those of new
+  alerts at the claim, the send log and the digests (T16-015). A group with a marked alert is looked at when the mute ends, or every 5 minutes, without moving its regular deadline. An alert that
   was held back and has moved to another group is told there first; only then does its old group tell its end. A silence MAY be created from a change ticket (ALR-079, SHOULD): the
   ServiceNow change request's CI and slot become scope and times.
 - **Quiet hours** (ALR-076) are weekly times on a route, part of the versioned policy; a muted notification is a
@@ -1910,11 +1911,19 @@ type DeliveryError struct {
       outcome, once a newer one was delivered; it is held for at most 5 s while an earlier one is in
       flight (`waiting for an earlier notification of the group`), or a newer one that passed it (`waiting
       for a newer notification of the group in flight`). A newer one that failed skips nothing.
+    - *Nothing older than what was sent (ADR-0086 §10):* a receiver MUST NOT get news of an alert in a group that is older than what was already sent to it. For every notification of a kind that is not latest-wins, in every form
+      (single, digest of any cause, short form, own part, retry), the mark takes the locks of the lanes of all its groups, holds the job for at most 1 s while another notification of one of them is in flight
+      (`waiting for another notification of the group in flight`), and leaves out (`OldNews`): a firing alert that the latest delivered notification after its place lists neither as firing in the same state and from the same start nor in
+      `carried`, and an ended one that any such notification lists as firing or in `carried`; from a digest also what a waiting single notification contradicts. The place is `order_seq`, or `seq` of a digest's member, from
+      one sequence. If anything goes, the job ends `superseded: newer notification`, and what is left MUST be queued as a new job with a new key at the same place, gated if the job was.
+      What is left of a single notification MUST NOT say in a webhook that the group is `resolved` while the latest delivered one lists any alert of it as firing or in `carried` (`groupFires`). An alert that still fires MUST be told, by it or by the
+      notification that made it old. If the read fails (5 s) the job is put off for 30 s (`alerting_delivery_order_failed`).
     - *Refused (#790, ADR-0086 §7):* a message that took alerts over and is refused for its content (HTTP 400,
       413, 422; SMTP 552, 554, `size_exceeded`) ends `failed`, and in that transaction its own part, without them
       (`took` in the stored payload), is queued as a new job with a new key at the same `order_seq`
       (`EnqueueInLane`). The earlier jobs of the lane that wait for a retry are due now (`WakeEarlierInLane`), but
-      not one whose rule is paused, that waits for a token or that is stuck. An own part (`alone`) takes over
+      not one whose rule is paused, that waits for a token or that is stuck. When the refused message isn't `after_mute`, none of them is any more (`UnmarkEarlierInLane`), and one that waited for a token as such is
+      due now too. An own part (`alone`) takes over
       nothing and is never sent again. The walk never reads a refused job that has an own part, and goes on past an
       own part that waits or used up its attempts. Log:
       `alerting_delivery_sent_again`.
@@ -2007,17 +2016,21 @@ coalesced notification gets a `coalesced` decision row.
   integration's digest (a member and a `coalesced` row naming the digest's job). The **send** log
   is read in the worker's mark transaction for every attempt (first sends, retries, unknown
   resends): an attempt without a token is held until the next one, unmarked.
+- **New alerts first (ADR-0098 §4).** A notification that only tells alerts at the end of a silence also needs a token of a log of its own with half of
+  the count (at least one), at the admission and at the send, and is coalesced into a digest of its own (`after_mute`), for which no other notification waits. A
+  limit of one can't be halved: there a new alert's message that waits for that token goes first.
+  In a lane an ordinary notification MUST NOT wait for a marked one that isn't being sent: it passes and takes over what that one tells. A marked one waits for a later ordinary one of its lane that is due within 20 s. For a kind that sends
+  only the latest of a lane, one MUST NOT be marked while an ordinary one of its lane is unfinished.
 - **No overtaking.** A digest stays pending, and later notifications of its integration (or of its
   host) join it rather than overtake it, until its job's body is frozen. A digest has no order lane
-  (#772, §4.9).
+  (#772, §4.9); what is old by the time it is sent is left out there.
 - **Told since (#789, [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §8).** When a due digest is built,
   it MUST leave out each alert that a later message of its group told: `delivered` to the same integration, queued after the
   member's `collectedAt` and the contact point's `updated_at`, with at most as many alerts as its text names (webhook any, email, Slack
   and Teams 10, push 1, an own text template 1), and at least as new about the alert (its start, then its end). Any doubt keeps
   the alert. The rest is a notification of its own right (status, common labels, `pauseCheckRules`); an empty digest is
   deleted without a job or a token. The history read (`ToldSince`) has 1 s, then the digest goes out whole
-  (`alerting_digest_told_failed`). Not covered: a digest that is retried, put off or split; a single message that is retried after a
-  newer digest; the two digests of one mail integration.
+  (`alerting_digest_told_failed`). This only saves repeats: that nothing old is sent is §4.9's rule.
 - **Lossless splits.** The worker sends the largest prefix of members that fit untrimmed (the
   integration's alert selection, the text and HTML limits, the notifier's own encoding, at most 8
   renders); the rest stay pending as a sealed remainder with their original keys (`digest_split`
@@ -2026,9 +2039,7 @@ coalesced notification gets a `coalesced` decision row.
   members in its body for its content or size (HTTP 400, 413, 422; SMTP 552, 554, `size_exceeded`), the transaction that ends it
   MUST queue exactly one short message: a fixed text with a line for each member (alerts firing and ended, name, severity, the group's
   label values; redacted, then letters, digits and a few signs only, and cut), and for a webhook at most 140 alerts, the ended ones
-  first, with `alertname` and `severity` only, the rest in `truncatedAlerts`. It takes one send token. Refused again, it ends `failed`. Before each
-  send it MUST leave out what newer messages of its groups made old (`ToldNewer`), and is then rendered again (the exception to
-  ADR-0074 §4); with nothing left it is `superseded: newer notification`. A digest with owner-of-origin work is not sent again.
+  first, with `alertname` and `severity` only, the rest in `truncatedAlerts`. It takes one send token. Refused again, it ends `failed`. A digest with owner-of-origin work is not sent again.
 - **Unknown host fails closed.** With host limits set, a notification whose integration has no
   recorded host (`notify_integration_hosts`, written by each contact point save) is coalesced
   (`host_unknown`) and sent at once as a digest whose job records the host from the URL first; an
@@ -3494,6 +3505,8 @@ credentials.
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
 | 1.89-rc | 2026-12-29 | #883: §4.17 a re-sync is refused where it would misuse an All that the board no longer sends, and what holds after one, and raises a replaced query's data interval; the marks of a batch are locked in byte order of the uids; §5.1 and §5.3 the title of an alert's rule, `etag` in the list of rules |
+| 1.94-rc | 2026-12-31 | [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §10: §4.9 nothing older than what was sent, checked at the mark of every notification; T16-015 a digest needs no rule of its own |
+| 1.93-rc | 2026-12-31 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4 built: T16-015 half of each limit and a digest of their own for messages after a silence; §4.8 what a ticket hears at its end |
 | 1.92-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §1 to §3 built: §4.8 silences read at each deadline and look, `unmuted`, looks beside the regular deadlines; an edited contact point hears the ends of what it was told; §4.9 a silence never ends an episode |
 | 1.91-rc | 2026-12-30 | §4.8.3, §4.9 an inhibited alert that changes its state, its group or its contact point is not told as ended while it runs: carried by alert, not by episode ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) §8) |
 | 1.90-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): §4.8 silences decided at the deadline, planned work as a silence, quiet hours on a route; §4.3 the evaluator sets neither flag; §5.1 no maintenance or mute timing routes |
