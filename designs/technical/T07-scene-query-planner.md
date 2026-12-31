@@ -1278,7 +1278,7 @@ A value of an attribute MUST be answered with its type (`TraceValue`), since Tra
 the least and the greatest have no value, while a count is 0. The source may leave out the value of such a measure that is 0, too; so for all but durations an answer with a missing value MUST say that it was 0 or had no step. The API calls the scope of the instrumentation `scope`; in a query the source takes only `instrumentation.x`.
 
 A filter of a board is added to every `{ … }` as `.name = "value"`: the attribute of just this name, on the step or its resource, with the value as text. All routes that take a query take filters. A name isn't translated, so `a_b` doesn't meet `a.b`; a panel MUST show the filters it follows.
-A filter MUST hold for all that is found: with filters, a query whose brackets, braces or quotes don't close as they open, or with a part that doesn't begin with `{ … }`, MUST be refused with `traces.filters_open`.
+A filter MUST hold for all that is found: with filters, a query whose brackets, braces or quotes don't close as they open, with a part that has no `{ … }` of its own (a number doesn't stand for one), or with `'` or `/*` outside its strings, MUST be refused with `traces.filters_open`.
 
 Whether a step failed MUST be told only from the status that the query asks for, never from another attribute of that name; else it is unknown.
 

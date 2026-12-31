@@ -54,12 +54,15 @@ func readString(text string, i int) (end int, ok bool) {
 }
 
 // readSteps reads the `{ … }` that opens at text[i]; ok false when it isn't closed, a bracket in it closes or opens
-// without the other, or a string is in doubt.
+// without the other, a string is in doubt, or an apostrophe or a comment stands in it.
 func readSteps(text string, i int) (s steps, ok bool) {
 	s.from = i
 	depth := 0
 	for j := i + 1; j < len(text); {
-		switch c := text[j]; c {
+		if foreign(text, j) {
+			return s, false
+		}
+		switch text[j] {
 		case '}':
 			s.to = j
 			return s, depth == 0
@@ -84,6 +87,12 @@ func readSteps(text string, i int) (s steps, ok bool) {
 	return s, false
 }
 
+// foreign reports whether an apostrophe or the beginning of a comment stands at text[i]. TraceQL has neither, but a reader that
+// had them would see other brackets.
+func foreign(text string, i int) bool {
+	return text[i] == '\'' || strings.HasPrefix(text[i:], "/*")
+}
+
 // place is what stands in an open bracket outside of `{ … }`.
 type place int
 
@@ -93,73 +102,121 @@ const (
 	inArgs                // the arguments of a function, or a sum
 )
 
+// bracket is an open bracket, or the whole text, while it is read. In inSteps it has parts, with operators between them, and each
+// part needs a `{ … }` of its own before it ends or a '|' comes: without one it is about all steps, as `count() > 0` and `1 > 0` are.
+type bracket struct {
+	place place
+	has   bool // the part has its `{ … }`
+	want  bool // an operand must come next
+}
+
+// whole reports whether the part that was read last can end here.
+func (b bracket) whole() bool { return b.has && !b.want }
+
 // allSteps answers the `{ … }` of text. ok is false when a filter in each of them wouldn't hold for all that the query finds:
-// brackets, braces or strings don't close as they open, or a part of the query, such as `count() > 0`, is about
-// steps of no `{ … }`, which is about all of them.
+// brackets, braces or strings don't close as they open, or a part of the query has no `{ … }`.
 func allSteps(text string) (found []steps, ok bool) {
-	in := []place{inSteps}
-	want := true // in inSteps: a `{ … }` must come next
+	in := []bracket{{want: true}}
 	for i := 0; i < len(text); {
 		c := text[i]
 		at := &in[len(in)-1]
 		switch {
 		case isSpace(c):
+		case foreign(text, i), c == '}':
+			return nil, false
 		case c == '{':
 			s, ok := readSteps(text, i)
 			if !ok {
 				return nil, false
 			}
 			found = append(found, s)
-			want = want && *at != inSteps
-			i = s.to
-		case c == '}':
-			return nil, false
-		case c == '(':
-			if *at == inSteps && want {
-				in = append(in, inSteps)
-			} else {
-				in = append(in, inArgs)
+			if at.place == inSteps {
+				at.has, at.want = true, false
 			}
+			i = s.to
 		case c == ')':
-			if len(in) == 1 || *at == inSteps && want {
+			if len(in) == 1 || at.place == inSteps && !at.whole() {
 				return nil, false
 			}
+			steps := at.place != inArgs
 			in = in[:len(in)-1]
-		case *at == inArgs, c == '"', c == '`':
-			if c == '"' || c == '`' {
+			if steps {
+				in[len(in)-1].has, in[len(in)-1].want = true, false
+			}
+		case at.place != inSteps:
+			switch {
+			case c == '(':
+				in = append(in, bracket{place: inArgs})
+			case c == '"' || c == '`':
 				end, ok := readString(text, i)
-				if !ok || *at == inSteps {
+				if !ok {
 					return nil, false
 				}
 				i = end - 1
+			case at.place == inStages && besides(text, i):
+				*at = bracket{want: true}
+				i++
 			}
-		case (c == '|' || c == '&') && i+1 < len(text) && text[i+1] == c:
-			*at, want = inSteps, true
-			i++
-		case *at == inStages:
-		case c == '|':
-			if want {
+		case c == '(':
+			if !at.want {
 				return nil, false
 			}
-			*at = inStages
-		case strings.IndexByte("&<>!~=+-*/%^", c) >= 0:
-			want = true
-		case c >= '0' && c <= '9':
+			in = append(in, bracket{want: true})
+		case besides(text, i):
+			if !at.whole() {
+				return nil, false
+			}
+			*at = bracket{want: true}
+			i++
+		case c == '|':
+			if !at.whole() {
+				return nil, false
+			}
+			at.place = inStages
+		case strings.IndexByte(betweenSteps, c) >= 0:
+			if !at.whole() {
+				return nil, false
+			}
+			*at = bracket{want: true}
+			for i+1 < len(text) && strings.IndexByte(betweenSteps, text[i+1]) >= 0 {
+				i++
+			}
+		case strings.IndexByte("+-*/%^", c) >= 0:
+			if at.want {
+				return nil, false
+			}
+			at.want = true
+		case c >= '0' && c <= '9': // a number may stand beside steps in a sum, never for them
+			if !at.want {
+				return nil, false
+			}
+			at.want = false
 			for i+1 < len(text) && (text[i+1] == '.' || text[i+1] >= '0' && text[i+1] <= '9') {
 				i++
 			}
-			want = false
-		case want || !isNameByte(c):
+		case at.whole() && call(text, i) == "with":
+			i += strings.IndexByte(text[i:], '(')
+			in = append(in, bracket{place: inArgs})
+		default:
 			return nil, false
 		}
 		i++
 	}
-	return found, len(found) > 0 && len(in) == 1 && (in[0] != inSteps || !want)
+	last := in[len(in)-1]
+	return found, len(in) == 1 && (last.place == inStages || last.whole())
+}
+
+// betweenSteps are the bytes of the operators between two steps, such as `>>` and `!~`.
+const betweenSteps = "&<>!~="
+
+// besides reports whether `||` or `&&` stands at text[i].
+func besides(text string, i int) bool {
+	return strings.HasPrefix(text[i:], "||") || strings.HasPrefix(text[i:], "&&")
 }
 
 // filtersOpen is the refusal of a query that the filters wouldn't hold for.
 func filtersOpen() *PlanError {
-	return inputError("/query", "traces.filters_open", "the filters can't be added to this query: a bracket, brace or quote in it isn't closed or closes nothing, or a part of it doesn't begin with { … }")
+	return inputError("/query", "traces.filters_open", "the filters can't be added to this query: a bracket, brace or quote in it isn't closed or closes nothing, a part of it has no { … }, or it has an apostrophe or a comment outside its strings")
 }
 
 // applyFilters adds fs to every `{ … }` of text: `{ a || b }` becomes `{ (a || b) && .name = "value" }`, so that a filter holds

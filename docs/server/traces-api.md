@@ -21,7 +21,8 @@ before anything is asked. An answer is written after the source's body was read 
    [T07-031](../../designs/technical/T07-scene-query-planner.md): several values only after `=~` or `!~`. This is `planned.expanded`.
 3. **Filters**: `{ a || b }` becomes `{( a || b ) && .name = "value" }`, in every `{ … }`, that of `compare` included. With filters, a text that they wouldn't hold for is 400 `traces.filters_open` at `/query`:
    `{ a) || (b }` would close the bracket that is put around it. So is each bracket or brace that doesn't close as it opens (also one that a variable brings), a string that isn't closed or has a line feed, a quote within a name,
-   and a part of the query that doesn't begin with `{ … }`, such as `count() > 0`, which is about all steps. Without filters the source refuses what is wrong itself.
+   `'` and `/*` outside strings,
+   and a part of the query without a `{ … }` of its own before it ends or a `|` comes, such as `count() > 0` or `1 > 0`, which is about all steps. Parts are what stands on each side of `||`, `&&` and the operators between steps. A number may only be a factor or the like: `100 * ({ … } | rate())`. Without filters the source refuses what is wrong itself.
 4. **What it is**: a function such as `rate()` after a top-level `|` makes it numbers, else it is a search. Numbers about several `{ … }` are refused with `traces.two_steps`,
    and with an operator between steps (`>>`, `>`, `~` and their like) with `traces.by_hand`, both 400 at `/query`.
 5. **A search gets `| select(status)`** at its end, by which `failed` is told; not when it selects the status itself. Not after `with (…)`, since nothing can follow that. When the query or a filter names another attribute whose key is `status`,
