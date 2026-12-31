@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.244-rc · 2026-12-31 |
+| **Version** | 1.245-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -251,7 +251,7 @@ any 8×8 block inside a text region exceeds 0.25. Goldens MUST change only in a 
 | `bench:frame-line-1e8` | M1 polyline + GPU decimation | pan/zoom loop | 10⁸ points held, 1 000 series |
 | `bench:frame-style-stack` | M2 stacked areas + M1 + threshold areas, regions and ranged events ([T27](T27-time-series-style-axes-and-overlays.md) §7, #159) | pan/zoom loop on T1 and T2 | 200 series × 10k, percent, 2 groups; stack build ≤ 8 ms in the worker; 8 areas, 8 regions, 64 events in ≤ 2 extra draws |
 | `bench:field-resolve` | the field resolver and mappings ([T28](T28-field-configuration-and-import.md) §7, #158) | resolve on every run; a table page of mappings | 1 000 fields × 32 overrides ≤ 2 ms main thread; 10⁵ mapped cells ≤ 4 ms in the table worker |
-| `bench:boxes-1e4` | 10 000 boxes, 2 000 ribbons with running dashes and 40 names (ADR-0100) | the turn, 3 s at rest, 3 s of orbit by hand | 60 fps; the worker's time a picture ≤ 4 ms p95; no picture while nothing moves (report only) |
+| `bench:boxes-1e4` | 10 000 boxes, 2 000 ribbons with running dashes and 40 names, and a map of 26 boxes (ADR-0100) | the turn, 3 s at rest, 3 s of orbit by hand | 60 fps; the worker's time a picture ≤ 4 ms p95; no picture while nothing moves (report only) |
 | `bench:morph-3d` | the 2D↔3D morph of every [T27](T27-time-series-style-axes-and-overlays.md) §4.3 form (T27-012), and from #155 of every [T22](T22-value-categorical-and-table-panels.md) 3D form at its own 3D budget (T22-022) | `T` in and out | 2 000 lanes: ≤ 300 ms, ≥ 55 fps p50, no buffer upload during the morph; reduced motion: one frame |
 | `bench:frame-series-1e4` | M2 band + M1 outliers | pan/zoom loop | 10⁴ series |
 | `bench:frame-scatter-1e7` | M4 point (T1) / M10 density; M4 sprites (T2 leg) | brush + zoom | 10⁷ held; T2 sprites at 2–3 × 10⁶ visible |
@@ -2206,7 +2206,7 @@ Meta-testing:
 | 1.242-rc | 2026-12-31 | Adds `prop:saved-address`, `unit:saved-is-as-saved`, `unit:saved-param` and `unit:saved-name` |
 | 1.244-rc | 2026-12-31 | §7.1 adds `unit:silence-when`, `-choice`, `-words`, `-quick`, `-list` and `-form`, `e2e:silence` and `golden:silences` |
 | 1.243-rc | 2026-12-31 | §7.1 adds `unit:saved-query-routes` and `itest:saved-queries-api` |
-| 1.244-rc | 2026-12-31 | ADR-0100: §4.3 `bench:boxes-1e4`; §7.1 `golden:boxes`, `e2e:boxes` |
+| 1.245-rc | 2026-12-31 | ADR-0100: §4.3 `bench:boxes-1e4`; §7.1 `golden:boxes`, `e2e:boxes` |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.231-rc | 2026-12-29 | #423 part B2: §7.1 `unit:import-fields` has the value mappings of a file |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |

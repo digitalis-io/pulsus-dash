@@ -696,6 +696,11 @@ light, T1 = T2; the plan to the pixel; picked is what is seen; what hides what; 
 same against the browser and `e2e:boxes` (`boxes.spec.ts`), `boxes.rs` of `dash-scene` and `dash-core`,
 `BoxScene.test.tsx` and its neighbours, and `bench:boxes-1e4` (`make engine-bench`, report only).
 
+Measured on software rasterisers (no graphics card at hand): the map of 26 boxes and 37 ribbons runs at 60
+pictures a second, at rest with its dashes and while it is turned by hand; 10,000 boxes and 2,000 ribbons
+at about five, of which the engine's own work is under 1 ms a picture at rest and 2 to 4 ms while it turns.
+The rest is the rasteriser's.
+
 ## The dev gallery
 
 `/dev/gallery?set=3d` shows the 3D set: `line-multi`, `line-single` (with `&compare=ok`,
