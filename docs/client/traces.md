@@ -51,7 +51,7 @@ text = apply(readQuery(text), { do: 'remove', at: { step: 0, item: 0 } }); // { 
 - A list isn't written as a pattern, so that a number stays a number.
 
 **A value keeps its type**, from the API's answer (`TraceValue`) into the text and back: `"1"` is not `1`, and a floating 1 is `1.0`. Whole numbers are exact to 64 bits, durations to the ns.
-A key is written without quotes only if it has nothing but letters, digits, `_` and dots between them; else `span."a-b"`. The scope of the instrumentation is `scope` in the API and `instrumentation.x` in a query; the source refuses `scope.x`, so that stays by hand. A `$` before a name is written `\x24`, or the server would take it for a variable.
+A key is written without quotes only if it has nothing but letters, digits, `_` and dots between them; else `span."a-b"`. The scope of the instrumentation is `scope` in the API and `instrumentation.x` in a query; `scope.x`, which the source refuses, is read as the same, and never written. A `$` before a name is written `\x24`, or the server would take it for a variable.
 
 ### Written by hand
 

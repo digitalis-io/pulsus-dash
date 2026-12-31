@@ -49,7 +49,7 @@ const TYPES: Readonly<Record<Intrinsic, ValueType>> = {
   rootName: 'string',
 };
 
-/** How a query writes each scope. That of the instrumentation has another name in the API; the source refuses `scope.x`. */
+/** How a query writes each scope. That of the instrumentation has another name in the API. */
 const WRITTEN: Readonly<Record<TraceScope | 'any', string>> = {
   resource: 'resource',
   span: 'span',
@@ -114,7 +114,9 @@ export function fieldAt(
     const intrinsic = Object.hasOwn(ALIASES, word) ? ALIASES[word] : undefined;
     return intrinsic === undefined ? null : { field: { intrinsic }, next: i + 1 };
   }
-  const scope = SCOPES.find((s) => WRITTEN[s] === word.slice(0, dot));
+  const before = word.slice(0, dot);
+  // `scope.x` can only mean this, though the source refuses it.
+  const scope = before === 'scope' ? before : SCOPES.find((s) => WRITTEN[s] === before);
   if (scope === undefined) return null;
   const bare = word.slice(dot + 1);
   const made = (key: string, next: number) => ({
