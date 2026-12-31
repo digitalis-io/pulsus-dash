@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.3-rc · 2026-12-31 |
+| **Version** | 1.4-rc · 2026-12-31 |
 | **Milestone** | M-UI2 (2D flame, suspects) → M-UI3 (3D flame) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md) (I1 adds a seam ADR at the next free number) |
 | **Source draft** | plans/152 (not tracked) |
@@ -55,7 +55,7 @@ Non-goals:
 | [SRF-046](../product/04-surfaces.md#srf-046--flame-graph-diff-and-top-table) | §4 (T23-006, T23-013, T23-023), §5 (type switcher) | `e2e:flame-types`; `e2e:flame-baseline-range`; `unit:flame-diff`; `unit:flame-diff-cost` |
 | [INT-016](../product/03-interaction-model.md#int-016--esc-and-enter-ladder) | §4 (T23-011) | `e2e:flame-escape` |
 | [VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest) | §4 (T23-006, T23-015) | `golden:flame3d` |
-| [VIZ-033](../product/05-visualisation-catalogue.md#viz-033--lanes-of-a-trace), [SRF-042](../product/04-surfaces.md#srf-042--who-held-the-request) | §4.3 (T23-040 to T23-045) | `prop:path-covers`, `unit:findings`, `golden:trace-lanes`, `e2e:trace-page` |
+| [VIZ-033](../product/05-visualisation-catalogue.md#viz-033--lanes-of-a-trace), [SRF-042](../product/04-surfaces.md#srf-042--who-held-the-request) | §4.3 (T23-040 to T23-045) | `prop:path-covers`, `unit:held`, `unit:findings`, `golden:trace-lanes`, `e2e:trace-page` |
 | [SRF-085](../product/04-surfaces.md#srf-085--no-name-is-built-in) | §4.3 (T23-041) | `ci:no-built-in-names`, `unit:splits`; `unit:splits-parity` (owed) |
 | [SRF-086](../product/04-surfaces.md#srf-086--a-large-trace-is-honest) | §4.3 (T23-043) | `bench:trace-worker-1e5`, `bench:trace-lanes-1e5` |
 | [SRF-040](../product/04-surfaces.md#srf-040--requests-by-duration-come-first) | §4.3, T07-039 | `e2e:traces-find` (owed) |
@@ -338,14 +338,16 @@ for a cue merge per T23-004 with counts disclosed.
 What a trace is told apart by is called its **split**. A step **holds** the request while the first step waits for it and for nothing below it; the stretches it held, one after the other, are the **path**. Server and worker work these out by the same rules over the same fixtures.
 
 #### T23-040 — The path covers the request
-**MUST** — The path begins with the first step at its end and goes back. In a step, children are taken by end, the latest first, then by start, the latest first. One that starts at or after the moment reached is skipped. If a child ends before that moment, the step held from there to it; then the child holds from its
-start to the earlier of its end and the moment, by the same rule. What is left down to the start of the step is held by the step. The stretches MUST cover the first step from its start to its end, without a gap or an overlap. **Own time** is the duration less what children cover; **held** is the time on the path.
+**MUST** — A step **was waited for** or not, and where a trace can't tell, that is **unsure**. By the kinds of step and parent, the first that fits: a step under the made-up beginning was; one whose parent wasn't received or where a ring was cut is unsure; one that still runs under one that ended wasn't; a server or consumer step under a producer wasn't; a consumer step under a server step, a client step or one of no kind is unsure if it ended in time, else it wasn't; any other that ended in time was; an internal, client, producer or consumer step that ended later than its parent wasn't; nor one that took longer than its parent; a server step under a client step was, and their clocks differ; all else is unsure. **In time** means less than a grain after the parent's end: 1 ms where both starts are whole milliseconds, 1 µs where both are whole microseconds, else 1 ns.
+
+The path begins with the first step at its end and goes back. In a step, the children that were waited for are taken by end, the latest first, then by start, the latest first. One that starts at or after the moment reached is skipped. If a child ends before that moment, the step held from there to it; then the child holds from its start to the earlier of its end and the moment, by the same rule. What is left down to the start of the step is held by the step. The stretches MUST cover the first step from its start to its end, without a gap or an overlap; **after its end nobody holds**. **Own time** is the duration less what children that were waited for cover; **held** is the time on the path; held time that an unsure child covers is **unsure**.
 
 | Case | Rule |
 |---|---|
-| A child ends after its parent | Cut to the parent on the path, drawn as it is; after a producer, "went on after the answer" |
+| A child ends after its parent | On the path only if it was waited for, then cut to the parent; drawn as it is, and it says why: the clock differs, it went on after the answer, or after the step that called it |
 | A child starts before its parent | Cut to the parent and marked "clock differs"; nothing is moved |
-| The parent wasn't received | It hangs under the first step, hatched, and is never on the path unless there is no first step |
+| The parent wasn't received | It hangs under the first step, hatched; whether it was waited for is unsure. Where the first step itself lost its parent, the page says that the beginning wasn't received, and speaks of a part of a trace |
+| Steps were left out below a step, or reading stopped | Its own time isn't said |
 | No first step, or several | One is made up from the earliest start to the latest end: "Several beginnings" |
 | A ring; an id twice | Cut at the step with the earliest start, which then stands as one whose parent wasn't received; the first one is kept, the other has no children |
 | Still running | It ends at the latest time known, and its right end is open |
@@ -357,7 +359,7 @@ taken; of equal ones that with fewer values, then shorter values, then by name. 
 
 #### T23-042 — Lanes say who held it
 **MUST** — A lane for each value of the split, in the order in which they first work, each step at the lowest free level. Hue is the lane, `series-1` to `series-8` in order and again, always with its name. Strength is held or not: the path at full strength, all else at the pale end of the same hue. A step that waits is a
-thin track. A failure is a `failing` bar at the right end with its word, never a fill. Nothing is said by colour alone, `←` and `→` step along the path and speak each step, and `Shift+T` shows the table.
+thin track. A failure is a `failing` bar at the right end with its word, never a fill. Nothing is said by colour alone, `←` and `→` step along the path and speak each step, and `Shift+T` shows the table. A usual duration stands only beside the duration of one whole, ended step of the same name and lane, never beside a stretch or a sum.
 
 #### T23-043 — Drawing is bounded and counts what it joins
 **MUST** — At most 24 lanes and 4,000 shapes, and 8 ms of script a frame; reading and working out in the worker at most 1.5 s and 150 MB for 100,000 steps. Only steps in view are visited; a lane with 150 of them or more is a silhouette of how many were at work; steps under a pixel join. What is joined, hidden or left out MUST be counted on the page.
@@ -366,15 +368,15 @@ thin track. A failure is a `failing` bar at the right end with its word, never a
 **MUST** — Dragging moves, and runs out when let go; the wheel zooms at the pointer; `Shift` and a sideways wheel move; a double-click fits the step. The lanes never move up or down by it. A press selects, a drag never does. Under reduced motion every move is a cut.
 
 #### T23-045 — Sentences are rules with numbers
-**MUST** — A sentence above a picture of traces is made by fixed rules from its numbers, never by a guess. Of one trace: who held longest, and one more finding of the same lane; under 25 % of the request nobody is named, but the first three. Of findings alike in kind, name and lane the longest stands for all. At most three are shown, the rest behind "n more":
+**MUST** — A sentence above a picture of traces is made by fixed rules from its numbers, never by a guess. Of one trace: who held longest, and one more finding about the same: attempts that the holder is one of or stands below, a row, a waiting together or a silence of its own name and lane in the time that it held, or errors that began in its lane. Under 25 % of the request nobody is named, but the first three; where over half of the longest's time is unsure nobody is named, and the sentence says so. Of findings alike in kind, name and lane, and errors in where they stopped, the longest stands for all. At most three are shown, the rest behind "n more":
 
 | Finding | Rule |
 |---|---|
-| Attempts | Siblings of one name, two or more failed, at most one didn't |
-| In a row | Eight or more siblings of one name, none overlapping, together 5 % or more |
+| Attempts | Siblings of one name, none overlapping by a grain or more, two or more failed, at most one didn't; the server steps right below them, if any, of one name and lane |
+| In a row | Eight or more siblings of one name, none overlapping by a grain or more, together 5 % or more |
 | Waited together | Over five steps of one name, each over 10 % of the request, that end within 0.4 % of it; not those that wait for others of which this is told |
-| Errors began in | A failure without a failed child; it stopped at the first step above that didn't fail, or reached the caller |
-| Nothing recorded | Own time over 20 % of the request in a step that has children |
+| Errors began in | A failure without a failed child that was, or may have been, waited for, and without steps left out below. Told apart by where they stopped: at the first step above that didn't fail; at the caller; nowhere, since nobody was waiting; or unknown, where a parent wasn't received, a ring was cut or waiting is unsure |
+| Nothing recorded | Over 20 % of the request in a step with children, none of them a server or consumer step, that nothing below it covers |
 | Went live | An event of ours in the hour before whose text names a value of the lane that held it |
 
 #### T23-046 — Two traces are matched by their paths
@@ -608,3 +610,4 @@ None. Owner decisions of 2026-11-24:
 | 1.1-rc | 2026-11-25 | #164 ([T25](T25-inspector-and-pivots.md)): T23-024 sends `{type:'flame', target}`, with actions per T25-015 and pivots per T25-009 and T25-010; T23-011 registers its pre steps (exit Fly, clear brush, clear search) and post steps (re-root, overview) with T25-007 |
 | 1.2-rc | 2026-12-31 | Traces: new §4.3 with T23-040 to T23-048 (path, split, lanes, bounds, moving, sentences, two traces, map, panels); Satisfies rows. The node graph and hierarchy panels move to T23-049 onward |
 | 1.3-rc | 2026-12-31 | T23-040, T23-041, T23-045 as the page of one trace has them: a ring, steps without the attribute, findings alike |
+| 1.4-rc | 2026-12-31 | T23-040, 042, 045 after review: work that goes on isn't named, nobody holds after the answer, attempts don't overlap, errors by where they stopped, what the usual is compared with |

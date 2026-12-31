@@ -6,7 +6,7 @@ import type { TraceAttribute } from '../../api/traces';
 import { BrokenTrace, TraceReader, TraceRefused } from './columns';
 import { findingsOf } from './findings';
 import { lanesOf } from './lanes';
-import { heldOf, ownOf, pathOf } from './path';
+import { heldOf, ownOf, pathOf, unsureOf, waitedOf } from './path';
 import type { FromWorker, SplitChoice, ToWorker, TraceFacts, TracePath, Trouble } from './protocol';
 import { silhouetteOf } from './silhouette';
 import { treeOf, type Tree } from './tree';
@@ -18,6 +18,7 @@ export class TraceWork {
   private readonly reader = new TraceReader();
   private tree: Tree | null = null;
   private path: TracePath | null = null;
+  private waited: Uint8Array = new Uint8Array(0);
   private own: Float64Array = new Float64Array(0);
   private facts: TraceFacts | null = null;
   private splits: readonly SplitChoice[] = [];
@@ -29,10 +30,21 @@ export class TraceWork {
   constructor(private readonly post: Post) {}
 
   take(m: ToWorker): void {
+    try {
+      this.answer(m);
+    } catch (e) {
+      this.fail('work', String(e));
+    }
+  }
+
+  private answer(m: ToWorker): void {
     switch (m.t) {
       case 'chunk':
       case 'done':
         if (!this.over) this.read(m);
+        return;
+      case 'over':
+        this.over = true;
         return;
       case 'split':
         [this.asked, this.liked] = [m.asked, m.liked];
@@ -81,15 +93,25 @@ export class TraceWork {
     if (cols === null || this.tree !== null) return;
     this.post({ t: 'trace', cols });
     this.tree = treeOf(cols);
-    this.own = ownOf(cols, this.tree);
+    const waited = waitedOf(cols);
+    this.waited = waited;
+    this.own = ownOf(cols, this.tree, waited);
     const { sentPath, isWhole } = this.reader;
-    if (isWhole) this.path = pathOf(cols, this.tree);
-    else if (sentPath !== null && cols.cut === null) {
-      this.path = {
+    if (isWhole) {
+      const path = pathOf(cols, this.tree, waited);
+      this.path = { ...path, unsure: unsureOf(cols, this.tree, waited, path) };
+    } else if (sentPath !== null && cols.cut === null) {
+      const path = {
         span: Uint32Array.from(sentPath.span, (i) => this.reader.place(i)),
         from: Float64Array.from(sentPath.from),
         to: Float64Array.from(sentPath.to),
       };
+      // Steps that weren't sent may be unsure, too, which only the server knows.
+      const unsure =
+        sentPath.unsure === undefined
+          ? unsureOf(cols, this.tree, waited, path)
+          : Float64Array.from(sentPath.unsure);
+      this.path = { ...path, unsure };
     }
     this.splits = splitsOf(this.reader, cols);
     this.split();
@@ -115,11 +137,12 @@ export class TraceWork {
     const read =
       path === null
         ? { findings: [], sentence: { t: 'cut' } as const }
-        : findingsOf(cols, tree, laid.laneOf, this.own, path);
+        : findingsOf(cols, tree, laid.laneOf, this.waited, path);
     this.facts = {
       by,
       ...laid,
       path,
+      waited: this.waited,
       own: this.own,
       held,
       answeredAt: cols.end[0] ?? 0,

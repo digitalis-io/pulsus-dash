@@ -15,7 +15,6 @@ import { cx } from '../../../kit/cx';
 import { EmptyState } from '../../../kit/EmptyState';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useOneTraceParams } from '../../../state/useOneTraceParams';
-import { useTimeContext } from '../../../state/useTimeContext';
 import { TraceTrouble } from '../../../traces/read/store';
 import { likedSplit, likeSplit } from './liked';
 import { Reading } from './Reading';
@@ -38,6 +37,8 @@ function troubleText(error: unknown): string {
         return to('failed.server', { message: error.message });
       case 'worker':
         return to('failed.worker');
+      case 'work':
+        return to('failed.work', { message: error.message });
     }
   }
   if (isApiError(error, 'network')) return to('failed.network');
@@ -51,12 +52,10 @@ export function OnePage({ id }: { id: string }): JSX.Element {
 
 function One({ tenant, id }: { tenant: string; id: string }): JSX.Element {
   const { asks, set } = useOneTraceParams();
-  const { manualEpoch } = useTimeContext();
   const [tries, setTries] = useState(0);
   // As it was when the page opened: Back to an address without a split shows what was there then.
   const [liked] = useState(likedSplit);
-  // Refresh reads it again: one that still runs has grown.
-  const { read, store } = useTrace(tenant, id, asks.at, manualEpoch + tries, asks.split, liked);
+  const { read, store } = useTrace(tenant, id, asks.at, tries, asks.split, liked);
   const { cols, facts, phase, error } = read;
   usePageTitle(cols === null || cols.n === 0 ? tr('title.one') : stepName({ cols }, 0));
 
@@ -77,7 +76,7 @@ function One({ tenant, id }: { tenant: string; id: string }): JSX.Element {
     if (phase === 'reading')
       return (
         <Reading
-          key={manualEpoch + tries}
+          key={tries}
           onStop={() => {
             store?.stop();
           }}
@@ -107,6 +106,7 @@ function One({ tenant, id }: { tenant: string; id: string }): JSX.Element {
       store={store}
       liked={liked}
       onSplit={onSplit}
+      onAgain={again}
       notice={
         notice === null ? null : (
           <div role="alert" className={cx(styles['notice'])}>

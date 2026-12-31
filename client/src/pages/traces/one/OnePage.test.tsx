@@ -227,13 +227,11 @@ describe('unit:trace-page', () => {
 const made = (steps: Parameters<typeof linesOfSteps>[0]) => apiOf(textOf(linesOfSteps(steps)));
 const FAILED = { status: 2 };
 
-/** Opens a step from the table, by its name. */
-async function openFromTable(user: ReturnType<typeof renderApp>['user'], name: string, nth = 0) {
+/** Opens the step in row `at` of the table, by the keys. */
+async function openFromTable(user: ReturnType<typeof renderApp>['user'], name: string, at: number) {
   await user.click(screen.getByRole('button', { name: 'Show the steps as a table (Shift+T)' }));
-  const cells = await screen.findAllByRole('gridcell', { name });
-  const cell = cells[nth];
-  if (cell === undefined) throw new Error(name);
-  await user.click(cell);
+  (await screen.findByRole('grid', { name: 'Steps of the trace' })).focus();
+  await user.keyboard(`{Home}${'{ArrowDown}'.repeat(at)}{Enter}`);
   return screen.findByRole('complementary', { name });
 }
 
@@ -243,7 +241,7 @@ describe('says nothing that the trace doesn’t', () => {
   it('after the answer nobody holds: what is at work, and a chosen step’s own chain', async () => {
     const { user } = renderApp(page(4), { api: made(broken()) });
     expect(await sentence()).toHaveTextContent(/^made-up-cart held this request for/);
-    const sheet = await openFromTable(user, 'warm cache');
+    const sheet = await openFromTable(user, 'warm cache', 9);
     expect(within(sheet).getByText('Went on after the answer.')).toBeVisible();
     expect(within(sheet).getByText('Still running.')).toBeVisible();
     await waitFor(() => {
@@ -264,7 +262,7 @@ describe('says nothing that the trace doesn’t', () => {
       ]),
     });
     await sentence();
-    const sheet = await openFromTable(user, 'prices');
+    const sheet = await openFromTable(user, 'prices', 2);
     await user.click(await within(sheet).findByRole('button', { name: 'Logs of this moment' }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/t/demo/query/logql');
@@ -281,7 +279,7 @@ describe('says nothing that the trace doesn’t', () => {
       api: made([root, one, { ...step(root, 'two', 30, 40), id: one.id }]),
     });
     await sentence();
-    const sheet = await openFromTable(user, 'two');
+    const sheet = await openFromTable(user, 'two', 2);
     expect(within(sheet).getByText('Its id is there twice.')).toBeVisible();
   });
 
@@ -307,8 +305,10 @@ describe('says nothing that the trace doesn’t', () => {
     const path = { span: [0, 1, 0], from: [0, 10e6, 90e6], to: [10e6, 90e6, 100e6] };
     const { user } = renderApp(page(1), { api: apiOf(textOf(linesOfSteps(steps, { path }))) });
     await sentence();
-    const sheet = await openFromTable(user, 'walk');
-    expect(within(sheet).getByText('Not known: 40 steps below it aren’t shown.')).toBeVisible();
+    const sheet = await openFromTable(user, 'walk', 1);
+    expect(
+      within(sheet).getByText('Own work or wait. Not known: 40 steps below it aren’t shown.'),
+    ).toBeVisible();
     expect(within(sheet).getByText('–')).toBeVisible();
   });
 
@@ -318,7 +318,7 @@ describe('says nothing that the trace doesn’t', () => {
       step(root, 'work', k * 16, k * 16 + 16, { kind: 2, resource: { pod: `p${String(k)}` } }),
     );
     renderApp(`${page(1)}?split=resource.pod`, { api: made([root, ...steps]) });
-    expect(await sentence()).toHaveTextContent(/^work held this trace for 592 ms of 1\.00 s\./);
+    expect(await sentence()).toHaveTextContent(/^work held this trace for 608 ms of 1\.00 s\./);
   });
 
   it('a link leads to a trace only if it is the id of one', async () => {
@@ -327,7 +327,7 @@ describe('says nothing that the trace doesn’t', () => {
     const root = step(null, 'root', 0, 100, { links });
     const { user } = renderApp(page(1), { api: made([root]) });
     await sentence();
-    const sheet = await openFromTable(user, 'root');
+    const sheet = await openFromTable(user, 'root', 0);
     expect(await within(sheet).findByText('Trace ../..')).toBeInTheDocument();
     expect(
       within(sheet)
@@ -379,11 +379,11 @@ describe('a trace that isn’t whole', () => {
     // Another split is worked out, and a step not opened before has its attributes.
     await user.click(screen.getByRole('button', { name: /: change what the lanes are$/ }));
     await user.click(await screen.findByRole('menuitemradio', { name: /name of the step/ }));
-    const sheet = await openFromTable(user, 'root');
+    const sheet = await openFromTable(user, 'root', 0);
     expect(await within(sheet).findAllByText('None')).toHaveLength(2);
     await user.keyboard('{Escape}');
     await user.keyboard('{Shift>}T{/Shift}');
-    expect(await openFromTable(user, 'work')).toBeVisible();
+    expect(await openFromTable(user, 'work', 1)).toBeVisible();
     expect(await screen.findByText('features')).toBeInTheDocument();
     expect(traceWorkers.filter((w) => !w.ended)).toHaveLength(1);
   });

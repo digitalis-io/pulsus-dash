@@ -29,11 +29,19 @@ export function eachInSight(s: Scene, lane: number, v: Sight, f: (i: number) => 
   }
 }
 
-/** The stretch of the path at `ns`, -1: there is no path. Before the first and after the last it is that one. */
+/** The stretch of the path at `ns`, -1: nobody holds then. A stretch ends where the next begins; the last one has its end. */
 export function stretchAt({ path }: TraceFacts, ns: number): number {
-  if (path === null || path.span.length === 0) return -1;
-  const k = firstWhere(0, path.span.length, (at) => (path.to[at] ?? 0) >= ns);
-  return Math.min(k, path.span.length - 1);
+  const n = path?.span.length ?? 0;
+  if (path === null || n === 0) return -1;
+  const k = firstWhere(0, n, (at) => (path.to[at] ?? 0) > ns);
+  if (k === n) return path.to[n - 1] === ns ? n - 1 : -1;
+  return (path.from[k] ?? 0) <= ns ? k : -1;
+}
+
+/** Who holds at `ns`, -1: nobody, as between several beginnings. */
+export function holderAt({ cols, facts }: Pick<Scene, 'cols' | 'facts'>, ns: number): number {
+  const i = facts.path?.span[stretchAt(facts, ns)] ?? -1;
+  return cols.madeUp && i === 0 ? -1 : i;
 }
 
 /** The step under a point of the canvas, -1: none. In a silhouette the shortest of those at work. */
@@ -44,7 +52,7 @@ export function stepAt(s: Scene, r: Rows, v: Sight, w: number, x: number, y: num
   const ns = nsOf(x, v, w);
   const k = stretchAt(facts, ns);
   const holder = k < 0 ? -1 : (facts.path?.span[k] ?? -1);
-  if (holder >= 0 && facts.laneOf[holder] === lane && ns >= (facts.path?.from[k] ?? 0)) {
+  if (holder >= 0 && facts.laneOf[holder] === lane) {
     const box = pathBox(s, r, lane);
     // The tracks below the path have steps of their own.
     if (y <= box.y + box.h) return holder;
@@ -66,8 +74,8 @@ export function stepAt(s: Scene, r: Rows, v: Sight, w: number, x: number, y: num
   return best < 0 && holder >= 0 && facts.laneOf[holder] === lane ? holder : best;
 }
 
-/** What works at a moment: steps without a child at work then, and how many of them in each lane. */
-export function atWork(s: Scene, ns: number): { n: number; lanes: Uint32Array } {
+/** What works at a moment beside `holder`: steps without a child at work then, and how many of them in each lane. */
+export function atWork(s: Scene, ns: number, holder: number): { n: number; lanes: Uint32Array } {
   const { cols, facts } = s;
   const lanes = new Uint32Array(facts.lanes.length);
   const waits = new Uint8Array(cols.n);
@@ -77,7 +85,7 @@ export function atWork(s: Scene, ns: number): { n: number; lanes: Uint32Array } 
     if ((cols.start[i] ?? 0) > ns || (cols.end[i] ?? 0) <= ns) continue;
     const p = cols.parent[i] ?? -1;
     if (p >= 0) waits[p] = 1;
-    if (waits[i] === 1) continue;
+    if (waits[i] === 1 || i === holder) continue;
     n++;
     const l = facts.laneOf[i] ?? 0;
     lanes[l] = (lanes[l] ?? 0) + 1;

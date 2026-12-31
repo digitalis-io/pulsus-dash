@@ -755,6 +755,7 @@ the merge train), nightly (release blocker).
 | `unit:traces-params` | IA-022, T09-023: the keys of the four pages of traces come back from the address, other keys stay, a key that can't be read says nothing |
 | `unit:trace-read` | T04-020, T23-040, T23-042, T23-043, SRF-086: the lines of a trace into columns however the body is cut, drawn from the last line of the tree on; ended early, refused, broken, cut off, with steps left out; several beginnings; lanes and levels; a silhouette of 100,000 at once reads 100,000 |
 | `prop:path-covers` | T23-040: 2,000 made-up trees with overlaps, clocks that differ, missing parents, rings and ids twice: the path is in order, without a gap or an overlap, inside its steps, and covers the first one |
+| `unit:held` | T23-040, T23-042, T23-045: over `wire/fixtures/trace-held`, 25 traces: whether each step was waited for, the path, own time, the sentence, what stands out and the words of a moment; the server's rule is held against the same files once it has its route |
 | `unit:findings` | T23-045: each finding just in and just out, and the sentence made of them |
 | `unit:splits` | T23-041, SRF-085: the choice of the split over `wire/fixtures/trace-splits`; the server's rule is held against the same files (`unit:splits-parity`) |
 | `unit:trace-lanes`, `unit:trace-took` | T23-042, T23-043: where lanes and steps stand, what is under the pointer, at most 4,000 shapes with every step counted; times as text |
@@ -2289,4 +2290,4 @@ Meta-testing:
 | 1.151-rc | 2026-12-16 | #563: §7.1 `itest:plan-authority`: the PromQL instant route substitutes the range macros from `range_ms` and refuses them (`query.no_window`) only without it |
 | 1.243-rc | 2026-12-31 | §7.1 `ci:no-built-in-names`, `unit:tracegen`, `unit:trace-lines`, `unit:traces-api`, `unit:trace-routes`, `unit:logs-decoder-late` |
 | 1.244-rc | 2026-12-31 | §7.1 `unit:traceql-lex`, `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`, `unit:traces-params`; `unit:lang-table` has TraceQL |
-| 1.245-rc | 2026-12-31 | §7.1 the gates of the page of one trace: `unit:trace-read`, `prop:path-covers`, `unit:findings`, `unit:splits`, `unit:trace-lanes`, `unit:trace-took`, `unit:trace-page`, `unit:trace-address`, `e2e:trace-page`, `golden:trace-lanes`, `bench:trace-worker-1e5`, `bench:trace-lanes-1e5` |
+| 1.245-rc | 2026-12-31 | §7.1 the gates of the page of one trace: `unit:trace-read`, `prop:path-covers`, `unit:held`, `unit:findings`, `unit:splits`, `unit:trace-lanes`, `unit:trace-took`, `unit:trace-page`, `unit:trace-address`, `e2e:trace-page`, `golden:trace-lanes`, `bench:trace-worker-1e5`, `bench:trace-lanes-1e5` |

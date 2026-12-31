@@ -5,7 +5,7 @@
 import type { BoxCanvas, Size } from '../../../charts/useBoxCanvas';
 import type { PanZoomControl } from '../../../charts/usePanZoom';
 import { to } from '../../../i18n/messages.tracesOne';
-import { eachInSight, stepAt, stretchAt } from '../../../traces/draw/find';
+import { eachInSight, firstWhere, stepAt, stretchAt } from '../../../traces/draw/find';
 import { paint, type LaneWords, type Painted } from '../../../traces/draw/paint';
 import {
   closest,
@@ -17,8 +17,10 @@ import {
   type Sight,
 } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
-import { FAILED, SLICES, type Silhouette } from '../../../traces/read/protocol';
+import { grainOf } from '../../../traces/read/path';
+import { ANSWER, FAILED, SLICES, WAITED, type Silhouette } from '../../../traces/read/protocol';
 import { fitTo, rangeOf, viewOf, type Frame } from '../../../vis/panZoom';
+import { isAnswer } from './words';
 
 /** The approved feel (`docs/client/pan-zoom.md`). */
 export const FEEL = {
@@ -90,8 +92,9 @@ export class LanesView {
   /** The bar is held: a drag of it is one movement. */
   private held = false;
   private counted = '';
-  /** What the address has of it. */
+  /** What the address was told of it, and what it had at the last render: it comes after what was told. */
   private told: Range = null;
+  private given: Range = null;
   private failures: { readonly of: Scene['cols']; readonly steps: readonly number[] } | null = null;
 
   /** `onWhole`: whether all is in sight. `onMoved`: the picture isn't where it was. */
@@ -105,7 +108,9 @@ export class LanesView {
     const first = this.p === null;
     [this.p, this.box, this.zoom, this.thumb] = [p, box, zoom, thumb];
     // The view of the address: at first, and when Back or Forward brings another one.
-    if (!sameRange(this.told, p.view)) {
+    const other = !sameRange(this.given, p.view);
+    this.given = p.view;
+    if (other && !sameRange(this.told, p.view)) {
       this.told = p.view;
       if (p.view !== null) zoom.set(viewOf(p.view.from * 1e3, p.view.to * 1e3, this.frame()));
       else if (!first) zoom.whole();
@@ -149,12 +154,16 @@ export class LanesView {
       cursor: p.cursor,
       silhouettes: p.silhouettes,
       words: p.words,
-      // What is usual stands where it matters: in the lane of who held longest.
-      tookWords: (i, ns) => {
-        const usual = scene.facts.laneOf[i] === scene.top ? p.usual(i) : null;
-        return usual === null ? took(ns) : to('took.usual', { ns: took(ns), usual: took(usual) });
+      // What is usual stands where it matters, in the lane of who held longest, and only beside the time of a whole step.
+      tookWords: (i, from, until) => {
+        const { cols, facts } = scene;
+        const grain = grainOf(cols, i, i);
+        const whole = from - (cols.start[i] ?? 0) < grain && (cols.end[i] ?? 0) - until < grain;
+        const usual = whole && facts.laneOf[i] === scene.top ? p.usual(i) : null;
+        const ns = took(until - from);
+        return usual === null ? ns : to('took.usual', { ns, usual: took(usual) });
       },
-      answered: to('lanes.answered'),
+      answered: to(isAnswer(scene) ? 'lanes.answered' : 'lanes.ended'),
     });
     this.painted = painted;
     if (painted.heaped.length > 0) this.askCloser(p, v, size.w);
@@ -306,11 +315,17 @@ export class LanesView {
     this.p?.onView(next);
   }
 
+  /** Asks for a closer silhouette, unless the one there is fine enough, or as fine as one can be. */
   private askCloser(p: LanesTold, v: Sight, w: number): void {
-    const best = closest(p.silhouettes, v);
+    const best = closest(p.silhouettes, v, this.length);
+    if (best === null) return;
     const span = v.to - v.from;
-    if (best === null || (best.to - best.from) / SLICES <= (COARSE * span) / w) return;
-    p.onCloser(Math.max(0, v.from - span / 2), Math.min(this.length, v.to + span / 2));
+    const has = best.to - best.from;
+    if (has / SLICES <= (COARSE * span) / w) return;
+    // As much beside the view as leaves the slices fine enough: half of it on each side, on a wide canvas less.
+    const beside = Math.max(0, Math.min(0.5, ((SLICES * COARSE) / w - 1) / 2)) * span * 0.99;
+    const [from, until] = [Math.max(0, v.from - beside), Math.min(this.length, v.to + beside)];
+    if (until - from < has * 0.999) p.onCloser(from, until);
   }
 
   private count(p: LanesTold, { heaped: lanes, joined }: Painted, v: Sight): void {
@@ -331,7 +346,11 @@ export class LanesView {
     const { facts } = p.scene;
     const { path } = facts;
     if (path === null) return;
-    const at = stretchAt(facts, p.cursor ?? 0);
+    const ns = p.cursor ?? 0;
+    const here = stretchAt(facts, ns);
+    // Before the path begins or after it has ended the way leads to its first or its last stretch.
+    const next = firstWhere(0, path.span.length, (k) => (path.from[k] ?? 0) > ns);
+    const at = here >= 0 ? here : by > 0 ? next - 1 : next;
     const least = path.span.length > CROWDED ? this.length * SHORT : 0;
     const long = (k: number): number => (path.to[k] ?? 0) - (path.from[k] ?? 0);
     let k = at + by;
@@ -339,19 +358,28 @@ export class LanesView {
     // Only short ones are left: then the next of them.
     if (path.span[k] === undefined) k = at + by;
     const i = path.span[k];
-    if (i !== undefined) p.onStep(i, ((path.from[k] ?? 0) + (path.to[k] ?? 0)) / 2);
+    if (i !== undefined) this.goTo(p, i, ((path.from[k] ?? 0) + (path.to[k] ?? 0)) / 2);
+  }
+
+  /** Chooses a step; if its moment is out of sight, the view goes there, as close as it is. */
+  private goTo(p: LanesTold, i: number, ns: number): void {
+    const v = this.sight();
+    const half = (v.to - v.from) / 2;
+    if (ns < v.from || ns > v.to) this.zoom?.fly(viewOf(ns - half, ns + half, this.frame()));
+    p.onStep(i, ns);
   }
 
   /** To the next step at which an error began; after the last comes the first. */
   private nextFailure(p: LanesTold): boolean {
     const { cols } = p.scene;
     if (this.failures?.of !== cols) {
+      const { waited } = p.scene.facts;
       const waits = new Uint8Array(cols.n);
       const steps: number[] = [];
       for (let i = cols.n - 1; i >= 0; i--) {
         if (cols.status[i] !== FAILED) continue;
         const parent = cols.parent[i] ?? -1;
-        if (parent >= 0) waits[parent] = 1;
+        if (parent >= 0 && ((waited[i] ?? 0) & ANSWER) !== WAITED.no) waits[parent] = 1;
         if (waits[i] !== 1) steps.push(i);
       }
       this.failures = { of: cols, steps: steps.reverse() };
@@ -360,7 +388,7 @@ export class LanesView {
     const next = steps.find((i) => i > p.selected) ?? steps[0];
     if (next === undefined) return false;
     const [start, long] = this.extent(next);
-    p.onStep(next, start + long / 2);
+    this.goTo(p, next, start + long / 2);
     return true;
   }
 }

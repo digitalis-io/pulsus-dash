@@ -33,6 +33,8 @@ export interface SentPath {
   readonly span: readonly number[];
   readonly from: readonly number[];
   readonly to: readonly number[];
+  /** Not in the API yet: it comes with the server's route. */
+  readonly unsure?: readonly number[];
 }
 
 /** Where a step stands in the columns: the first step and what is below it come first, whatever was sent before it. */

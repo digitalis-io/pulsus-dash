@@ -47,8 +47,8 @@ export interface Marks {
   readonly cursor: number | null;
   readonly silhouettes: readonly Silhouette[];
   readonly words: readonly LaneWords[];
-  /** Of a step on the path: "589 ms, usually 1.0 ms". */
-  readonly tookWords: (i: number, ns: number) => string;
+  /** Of a stretch of the path, from and to, and its step: "589 ms, usually 1.0 ms". */
+  readonly tookWords: (i: number, from: number, to: number) => string;
   /** Beside the line where the first step ended. */
   readonly answered: string;
 }
@@ -274,7 +274,7 @@ function silhouette(
   l: number,
 ): void {
   const col = s.colours[l];
-  const pick = closest(of, v);
+  const pick = closest(of, v, s.cols.length);
   if (col === undefined || pick === null) return;
   const y = r.y[l] ?? 0;
   const h = r.h[l] ?? 0;
@@ -316,9 +316,10 @@ function silhouette(
 
 interface Hold {
   readonly lane: number;
-  /** The step that held most of it, and for how long, ns. */
+  /** The step that held most of it, and its stretch, ns. */
   i: number;
-  most: number;
+  from: number;
+  until: number;
   readonly x: number;
   to: number;
   /** The `grid` px it ends in: what is less than that long and begins there, too, joins it. */
@@ -342,10 +343,10 @@ function holds(s: Scene, v: Sight, w: number, grid: number): Hold[] {
     const last = lastOf.get(lane);
     if (last !== undefined && to - x < grid && Math.floor(x / grid) === last.cell) {
       last.to = Math.max(last.to, to);
-      if (until - from > last.most) [last.i, last.most] = [i, until - from];
+      if (until - from > last.until - last.from) [last.i, last.from, last.until] = [i, from, until];
       continue;
     }
-    const hold = { lane, i, most: until - from, x, to, cell: Math.floor(to / grid) };
+    const hold = { lane, i, from, until, x, to, cell: Math.floor(to / grid) };
     lastOf.set(lane, hold);
     out.push(hold);
   }
@@ -387,7 +388,7 @@ function baton(
   g.stroke();
   g.globalAlpha = 1;
   let shapes = 1;
-  for (const { lane, i, most, x, to } of of) {
+  for (const { lane, i, from, until, x, to } of of) {
     const box = boxes[lane];
     const col = s.colours[lane];
     if (box === undefined || col === undefined) continue;
@@ -411,13 +412,19 @@ function baton(
     const at = Math.max(x, NAMES_W) + 7;
     const space = Math.min(x + wide - 4, w) - at;
     if (space < 24 || h <= 13) continue;
-    write(g, s.cols.names[s.cols.name[i] ?? 0] ?? '', m.tookWords(i, most), took(most), {
-      at,
-      y,
-      h,
-      space,
-      ink: col.held.ink,
-    });
+    write(
+      g,
+      s.cols.names[s.cols.name[i] ?? 0] ?? '',
+      m.tookWords(i, from, until),
+      took(until - from),
+      {
+        at,
+        y,
+        h,
+        space,
+        ink: col.held.ink,
+      },
+    );
   }
   return shapes;
 }

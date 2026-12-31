@@ -4,7 +4,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { to, type OneTraceMessageId } from '../../../i18n/messages.tracesOne';
+import { count, to, type OneTraceMessageId } from '../../../i18n/messages.tracesOne';
 import inspector from '../../../inspector/Inspector.module.css';
 import accents from '../../../inspector/accent.module.css';
 import { cx } from '../../../kit/cx';
@@ -14,14 +14,17 @@ import { StateEncoding } from '../../../theme/stateEncoding';
 import type { Scene } from '../../../traces/draw/scene';
 import { moment, took } from '../../../traces/draw/took';
 import { idOf } from '../../../traces/read/columns';
-import { FAILED, type Pair, type SpanDetail } from '../../../traces/read/protocol';
+import { FAILED, WAIT_BIT, type Pair, type SpanDetail } from '../../../traces/read/protocol';
 import { seriesPalette } from '../../../styles/tokens';
 import { hue } from './hue';
 import { StepActions } from './StepActions';
 import { oddities } from './StepTip';
 import type { Logs } from './useLogs';
-import { attributeWords, laneOfStep, stepName } from './words';
+import { attributeWords, laneOfStep, ownWords, stepName } from './words';
 import styles from './OnePage.module.css';
+
+const TRACE_ID = /^(?:[0-9a-f]{16}|[0-9a-f]{32})$/i;
+const STEP_ID = /^[0-9a-f]{16}$/i;
 
 function Section(p: {
   readonly icon: IconName;
@@ -60,8 +63,6 @@ export function StepSheet(p: {
   readonly scene: Scene;
   readonly i: number;
   readonly detail: SpanDetail | 'loading' | 'dropped';
-  /** The body still comes. */
-  readonly reading: boolean;
   readonly usual: number | null;
   readonly logs: Logs;
   readonly onClose: () => void;
@@ -97,6 +98,8 @@ export function StepSheet(p: {
   const ns = (cols.end[i] ?? 0) - start;
   const held = facts.held[i] ?? 0;
   const lane = facts.laneOf[i] ?? 0;
+  const doubt = ((facts.waited[i] ?? 0) & WAIT_BIT.doubt) !== 0;
+  const hidden = cols.hidden[i] ?? 0;
   const failed = cols.status[i] === FAILED;
   const known = typeof detail === 'object' ? detail : null;
   const row = (title: OneTraceMessageId, value: string): JSX.Element => (
@@ -145,12 +148,12 @@ export function StepSheet(p: {
               </small>
             </div>
             <div>
-              <b>{took(facts.own[i] ?? 0)}</b>
+              <b>{ownWords(facts.own[i])}</b>
               <small>{to('step.own')}</small>
             </div>
             {facts.path !== null && (
               <div>
-                <b>{took(held)}</b>
+                <b>{held === 0 && doubt ? to('unknown') : took(held)}</b>
                 <small>{to('step.held')}</small>
               </div>
             )}
@@ -171,7 +174,14 @@ export function StepSheet(p: {
             </dl>
             {[
               ...(cols.madeUp && i === 0 ? [to('step.made')] : []),
-              ...oddities(cols, i, facts.answeredAt),
+              ...(hidden === 0 && cols.cut === null
+                ? []
+                : [
+                    `${to('step.own')}. ${
+                      hidden > 0 ? to('step.own.hidden', { n: count(hidden) }) : to('step.own.cut')
+                    }`,
+                  ]),
+              ...oddities(scene, i),
             ].map((o) => (
               <p key={o} className={cx(inspector['note'], styles['odd'])}>
                 {o}.
@@ -181,7 +191,7 @@ export function StepSheet(p: {
           {known === null ? (
             <section className={cx(inspector['section'])}>
               <p className={cx(inspector['empty'])}>
-                {to(detail === 'dropped' || !p.reading ? 'step.dropped' : 'step.loading')}
+                {to(detail === 'dropped' ? 'step.dropped' : 'step.loading')}
               </p>
             </section>
           ) : (
@@ -216,9 +226,14 @@ export function StepSheet(p: {
                   <ul className={cx(styles['links'])}>
                     {known.links.map((l, j) => (
                       <li key={j}>
-                        <Link to={`/t/${p.tenant}/query/traceql/trace/${l.trace}?step=${l.step}`}>
-                          {to('step.link', { id: l.trace })}
-                        </Link>
+                        {/* Whoever wrote the trace wrote them: only an id leads somewhere. */}
+                        {TRACE_ID.test(l.trace) && STEP_ID.test(l.step) ? (
+                          <Link to={`/t/${p.tenant}/query/traceql/trace/${l.trace}?step=${l.step}`}>
+                            {to('step.link', { id: l.trace })}
+                          </Link>
+                        ) : (
+                          to('step.link', { id: l.trace })
+                        )}
                       </li>
                     ))}
                   </ul>

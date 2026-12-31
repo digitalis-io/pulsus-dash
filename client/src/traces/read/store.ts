@@ -69,6 +69,8 @@ export class TraceStore {
   private readonly off = new AbortController();
   private readonly listeners = new Set<() => void>();
   private asked = false;
+  /** The worker says nothing any more. */
+  private dead = false;
 
   /** Begins to read; each trace has a worker of its own, so leaving frees all of it. */
   start(api: () => Promise<TracesApi>, { tenant, id, at }: Ask): void {
@@ -76,6 +78,7 @@ export class TraceStore {
     try {
       this.worker = spawnAppWorker('trace');
     } catch (e) {
+      this.dead = true;
       this.fail(new TraceTrouble('worker', e instanceof Error ? e.message : String(e)));
       return;
     }
@@ -83,6 +86,7 @@ export class TraceStore {
       this.take(data);
     };
     this.worker.onerror = (e) => {
+      this.dead = true;
       this.fail(new TraceTrouble('worker', e.message));
     };
     const post = (bytes: ArrayBuffer): void => {
@@ -124,6 +128,10 @@ export class TraceStore {
   detail(i: number): void {
     const known = this.now.details.get(i);
     if (known !== undefined) return;
+    if (this.dead) {
+      this.set({ details: new Map(this.now.details).set(i, 'dropped') });
+      return;
+    }
     this.set({ details: new Map(this.now.details).set(i, 'loading') });
     this.post({ t: 'span', i });
   }
@@ -133,6 +141,7 @@ export class TraceStore {
     if (this.now.phase !== 'reading') return;
     this.off.abort();
     this.set({ phase: 'stopped' });
+    this.over();
   }
 
   end(): void {
@@ -152,8 +161,27 @@ export class TraceStore {
   }
 
   private fail(error: unknown): void {
-    if (this.now.phase === 'reading') this.set({ phase: 'failed', error });
+    const ours = error instanceof TraceTrouble && (error.why === 'worker' || error.why === 'work');
+    const { phase } = this.now;
+    if (phase === 'reading' || ours) this.set({ phase: 'failed', error });
     this.off.abort();
+    if (phase === 'reading' || ours) this.over();
+  }
+
+  /** Nothing more of the body comes: what isn't in the worker by now won't be. */
+  private over(): void {
+    this.post({ t: 'over' });
+    this.askAgain();
+  }
+
+  /** The steps that were asked for before their attributes had come. */
+  private askAgain(): void {
+    const waiting = [...this.now.details].filter(([, d]) => d === 'loading').map(([i]) => i);
+    if (this.dead && waiting.length > 0) {
+      const details = new Map(this.now.details);
+      for (const i of waiting) details.set(i, 'dropped');
+      this.set({ details });
+    } else for (const i of waiting) this.post({ t: 'span', i });
   }
 
   private take(m: FromWorker): void {
@@ -176,16 +204,16 @@ export class TraceStore {
       case 'span': {
         // One that hasn't come is asked for again when all has.
         const details = new Map(this.now.details).set(m.i, m.detail);
-        const [oldest] = details.keys();
-        if (details.size > DETAILS && oldest !== undefined) details.delete(oldest);
+        // The first step's stays: why it failed stands above the lanes.
+        const oldest =
+          details.size > DETAILS ? [...details.keys()].find((i) => i !== 0) : undefined;
+        if (oldest !== undefined) details.delete(oldest);
         this.set({ details });
         return;
       }
       case 'end': {
-        const details = new Map(this.now.details);
-        const waiting = [...details].filter(([, d]) => d === 'loading').map(([i]) => i);
         this.set({ phase: 'done', lost: m.lost });
-        for (const i of waiting) this.post({ t: 'span', i });
+        this.askAgain();
         return;
       }
       case 'error':

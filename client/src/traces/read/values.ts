@@ -14,34 +14,90 @@ const TEXT = 's';
 const COVERS = 0.9;
 const NONE = 255;
 
-/** The values of the steps' own texts, as they come. One with more values than lanes is given up. */
-export class OwnValues {
-  readonly keys = new Map<
-    number,
-    { readonly of: Uint8Array; readonly texts: number[]; steps: number } | null
-  >();
+/** What is known of a key on the steps so far. */
+interface KeyValues {
+  readonly key: number;
+  /** Places in the trace's texts. */
+  readonly texts: number[];
+  steps: number;
+  last: number;
+  /** While few steps have it: a step and its value, by turns. A byte for every step is taken once it is worth it. */
+  few: number[];
+  of: Uint8Array | null;
+}
 
-  constructor(private readonly n: number) {}
+/** From this part of the steps on a key has a byte for each step. */
+const DENSE = 1 / 8;
+/** So often it is looked which keys can't be on enough steps any more. */
+const LOOK = 1_000;
+
+/**
+ * The values of the steps' own texts, as they come, in the order of the steps. A key is given up as soon as it has more
+ * values than there are lanes, or can't be on enough steps any more: the author of a trace may give each step keys of its own.
+ */
+export class OwnValues {
+  private readonly keys = new Map<number, KeyValues>();
+  private readonly givenUp = new Set<number>();
+  private readonly mayLack: number;
+
+  constructor(private readonly n: number) {
+    this.mayLack = n - COVERS * n;
+  }
 
   add(i: number, attrs: readonly Attr[]): void {
     for (const [key, type, text] of attrs) {
-      if (type !== TEXT) continue;
+      if (type !== TEXT || this.givenUp.has(key)) continue;
       let k = this.keys.get(key);
-      if (k === null) continue;
-      if (k === undefined)
-        this.keys.set(key, (k = { of: new Uint8Array(this.n).fill(NONE), texts: [], steps: 0 }));
-      if (k.of[i] !== NONE) continue;
+      if (k === undefined) {
+        if (i > this.mayLack) {
+          this.givenUp.add(key);
+          continue;
+        }
+        this.keys.set(key, (k = { key, texts: [], steps: 0, last: -1, few: [], of: null }));
+      }
+      if (k.last === i) continue;
       let v = k.texts.indexOf(text);
       if (v < 0) {
         v = k.texts.push(text) - 1;
         if (v >= LANES) {
-          this.keys.set(key, null);
+          this.giveUp(key);
           continue;
         }
       }
-      k.of[i] = v;
+      k.last = i;
       k.steps++;
+      if (k.of !== null) k.of[i] = v;
+      else {
+        k.few.push(i, v);
+        if (k.steps >= DENSE * this.n) this.spread(k);
+      }
     }
+    if ((i + 1) % LOOK === 0)
+      for (const [key, k] of this.keys) if (i + 1 - k.steps > this.mayLack) this.giveUp(key);
+  }
+
+  private giveUp(key: number): void {
+    this.keys.delete(key);
+    this.givenUp.add(key);
+  }
+
+  private spread(k: KeyValues): void {
+    const of = new Uint8Array(this.n).fill(NONE);
+    for (let j = 0; j < k.few.length; j += 2) of[k.few[j] ?? 0] = k.few[j + 1] ?? NONE;
+    k.of = of;
+    k.few = [];
+  }
+
+  /** The keys on enough steps, each with its value by step, `NONE` where a step hasn't it. */
+  *known(): Generator<{
+    readonly key: number;
+    readonly of: Uint8Array;
+    readonly texts: readonly number[];
+    readonly steps: number;
+  }> {
+    for (const k of this.keys.values())
+      if (k.of !== null && k.steps >= COVERS * this.n)
+        yield { key: k.key, of: k.of, texts: k.texts, steps: k.steps };
   }
 }
 
@@ -140,13 +196,12 @@ export function splitsOf(r: TraceReader, c: TraceColumns): SplitChoice[] {
     offer({ scope: 'resource', key: r.key(key) }, k.has, of, k.places.values);
   }
   if (r.isDetailed)
-    for (const [key, k] of r.ownValues().keys) {
-      if (k === null) continue;
+    for (const k of r.ownValues().known()) {
       const of = new Int32Array(c.n).fill(-1);
       k.of.forEach((v, i) => {
         if (v !== NONE) of[r.place(i)] = v;
       });
-      offer({ scope: 'span', key: r.key(key) }, k.steps, of, k.texts.map(r.text));
+      offer({ scope: 'span', key: r.key(k.key) }, k.steps, of, k.texts.map(r.text));
     }
 
   return out

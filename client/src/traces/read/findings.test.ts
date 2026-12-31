@@ -145,7 +145,7 @@ describe('unit:findings', () => {
     const ok = step(top, 'ok', 100, 300);
     const steps = [
       step(ok, 'first', 110, 200, FAILED),
-      step(ok, 'second', 210, 290, FAILED),
+      step(ok, 'first', 210, 290, FAILED),
       step(top, 'needed', 400, 410, FAILED),
     ];
     expect(errorsOf(readSteps([top, ok, ...steps]))).toEqual([

@@ -1,7 +1,7 @@
 /** One trace, read once for as long as the page shows it; again when it is asked for. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useApi } from '../../../app/providers';
-import type { TraceAttribute } from '../../../api/traces';
+import { attributeText, type TraceAttribute } from '../../../api/traces';
 import { TraceStore, type TraceRead } from '../../../traces/read/store';
 
 export interface UsedTrace {
@@ -13,8 +13,9 @@ export interface UsedTrace {
 const NEVER = new TraceStore();
 
 /**
- * For one trace as long as the component lives. `run`: another one reads it again. The picture of the last run stays until the new one has one. `at` is only a hint for
- * the source: another one reads nothing anew.
+ * For one trace as long as the component lives. `run`: another one reads it again. The last one that has a picture stays,
+ * with its worker, until the new one has one: if that fails, all that could be asked before still can. `at` is only a hint
+ * for the source: another one reads nothing anew.
  */
 export function useTrace(
   tenant: string,
@@ -25,7 +26,10 @@ export function useTrace(
   liked: TraceAttribute | null,
 ): UsedTrace {
   const api = useApi();
-  const [store, setStore] = useState<TraceStore | null>(null);
+  /** The one that was begun last, and the last one that has a picture. */
+  const [next, setNext] = useState<TraceStore | null>(null);
+  const [shown, setShown] = useState<TraceStore | null>(null);
+  const kept = useRef<TraceStore | null>(null);
   const hint = useRef(at);
   const by = useRef({ asked, liked });
   useEffect(() => {
@@ -34,21 +38,45 @@ export function useTrace(
   });
   useEffect(() => {
     const own = new TraceStore();
+    const first = by.current;
+    const off = own.subscribe(() => {
+      const { facts, phase } = own.get();
+      if (facts === null) {
+        // It has nothing to show, and the one before still answers.
+        if (phase !== 'reading' && kept.current !== null) own.end();
+        return;
+      }
+      off();
+      kept.current?.end();
+      kept.current = own;
+      setShown(own);
+      // What the lanes are may have been changed while this one was read.
+      const now = by.current;
+      const text = (a: TraceAttribute | null): string => (a === null ? '' : attributeText(a));
+      if (text(now.asked) !== text(first.asked)) own.split(now.asked, now.liked);
+    });
     own.start(() => api.traces(), { tenant, id, at: hint.current });
-    own.split(by.current.asked, by.current.liked);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the store lives as long as this effect
-    setStore(own);
+    own.split(first.asked, first.liked);
+     
+    setNext(own);
     return () => {
-      own.end();
+      if (kept.current === own) own.stop();
+      else own.end();
     };
   }, [api, tenant, id, run]);
-  const now = useSyncExternalStore((store ?? NEVER).subscribe, (store ?? NEVER).get);
-  const [last, setLast] = useState<TraceRead | null>(null);
-  if (now.facts !== null && last !== now) setLast(now);
+  useEffect(
+    () => () => {
+      kept.current?.end();
+      kept.current = null;
+    },
+    [],
+  );
+  const now = useSyncExternalStore((next ?? NEVER).subscribe, (next ?? NEVER).get);
+  const last = useSyncExternalStore((shown ?? NEVER).subscribe, (shown ?? NEVER).get);
   const read = useMemo(
     () =>
-      now.facts !== null || last === null ? now : { ...last, phase: now.phase, error: now.error },
-    [now, last],
+      shown === null || shown === next ? now : { ...last, phase: now.phase, error: now.error },
+    [shown, next, now, last],
   );
-  return { read, store };
+  return { read, store: shown ?? next };
 }

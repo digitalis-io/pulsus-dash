@@ -10,7 +10,10 @@ A trace is one request, or one job, as the steps it was made of: who called whom
 **The sentence** says who held the request longest: *"payments held this request for 1.77 s of 2.84 s, in wait for connection. Three attempts, each stopped after 604 ms."* It is made by fixed rules from
 the numbers, never guessed. If nobody held a quarter of it, it says so and names the first three.
 
-**Held** means: the request waited for this step and for nothing below it. At each moment exactly one step holds, so what all held adds up to the whole request.
+**Held** means: the request waited for this step and for nothing below it. At each moment of the request exactly one step holds, so what all held adds up to the whole request. After the answer nobody holds.
+
+Work that goes on after the step that started it has ended wasn't waited for, so it never holds: a cache that is refreshed in the background, or whoever handles a message. Sometimes a trace can't tell, for example
+where the caller of a step wasn't received. If that is so for over half of the longest time, the sentence names nobody and says why: *"For 460 ms of 500 ms it can't be told whether POST /quote was waited for, so nobody is named."*
 
 **The line below** has the name and the time, how long it usually takes (the median of the day before, from 100 steps on), how many steps there are, whether it failed, and what changed in the hour before if one of
 your events names the one who held it.
@@ -19,14 +22,16 @@ your events names the one who held it.
 
 | It says | It means |
 |---|---|
-| **3 attempts** | The same step was tried again: two or more failed, at most one didn't |
+| **3 attempts** | The same step was tried again, one after the other: two or more failed, at most one didn't |
 | **18 in a row** | Eight or more of the same, one after the other, together 5 % of the request or more. One call might do |
 | **16 waited together** | Over five of the same, each over a tenth of the request, that ended at the same moment |
-| **3 errors began in …** | Where the failure began, and where it stopped or that it reached the caller |
+| **3 errors began in …** | Where the failure began, and how far it went: to a step that carried on, to the caller, to nobody because nobody was waiting, or not recorded |
 | **1.2 s with nothing recorded** | A step was busy or waited, and none of what it called says with what |
 
 **The lanes.** One lane for each service, or for whatever tells the steps of *this* trace apart. What stands high and in full colour held the request; the line between them hands it on. What is pale worked beside it or waited
-for a step below. A red end is a failure, hatching a step whose caller wasn't received. After the dashed line *answered here* the work went on without the caller.
+for a step below. A red end is a failure, hatching a step whose caller wasn't received. After the dashed line *answered here* (or *ended here*, where there is no caller) the work went on without the caller.
+
+**Usually** stands only beside the time of a whole step, never beside a part of it: a box that says *180 ms* alone is one of several stretches of its step.
 
 **The row at the bottom** is one moment: who waited for whom, down to the one that held it, what else was at work, and the last thing that step said.
 
@@ -65,8 +70,10 @@ starts with your choice, if it can be split by it.
 | **12 steps share a pixel with others** | They are too short to be told apart at this distance |
 | **100,000 of 143,210 steps shown** | The rest is left out, the deepest first. The sentence is about all of them |
 | **At least 187,000 steps. Too large to read whole** | Reading stopped at the limit, so nobody is named |
-| **still running** | A step hasn't ended; the picture is as of now. **Refresh now** reads it again |
+| **still running** | A step hasn't ended; the picture is as of now. **Read again**, in the line below the sentence, brings what has come since. A trace has a time of its own, so the header has no time range and no refresh here |
 | **The answer ended early** | What had come is shown. Press **Try again** |
+| **The beginning of this trace wasn't received** | What called the first step is missing, so this is a part of a trace |
+| **–** as *Own work or wait* | Not known: steps below it aren't shown, or the trace wasn't read whole |
 | **Several beginnings** | Steps of one trace without a common first one. Between them nothing was recorded |
 
 ## Links

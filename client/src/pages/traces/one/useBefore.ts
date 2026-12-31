@@ -9,7 +9,7 @@ import { attributeText } from '../../../api/traces';
 import { useApi } from '../../../app/providers';
 import { to } from '../../../i18n/messages.tracesOne';
 import { took } from '../../../traces/draw/took';
-import type { TraceColumns, TraceFacts } from '../../../traces/read/protocol';
+import { FLAG, type TraceColumns, type TraceFacts } from '../../../traces/read/protocol';
 
 const HOUR = 3_600_000;
 /** The usual is the median of a day, of so many steps at least. */
@@ -96,7 +96,9 @@ export function useBefore(
       medians.set(JSON.stringify([name.value, value?.value ?? null]), row.p50_ns);
     }
     return (i: number): number | null => {
-      if (cols.madeUp && i === 0) return null;
+      // Beside the duration of a whole step only (T23-042).
+      const ended = ((cols.flags[i] ?? 0) & FLAG.running) === 0;
+      if ((cols.madeUp && i === 0) || !ended || cols.end[i] === cols.start[i]) return null;
       const lane = lanes[facts.laneOf[i] ?? 0];
       // Of a lane of several values nobody knows which one it is.
       if (lane === undefined || (lane.more > 0 && !isName(by))) return null;

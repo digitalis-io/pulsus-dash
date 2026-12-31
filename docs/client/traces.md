@@ -129,9 +129,10 @@ A trace is read in an application worker of its own and drawn on a 2D canvas; th
 | `traces/read/trace.worker.ts` | The worker: takes chunks of the body, answers with columns, facts and silhouettes |
 | `traces/read/protocol.ts` | What page and worker say to each other. Times are ns after the trace began; a step is a place in the columns |
 | `traces/read/columns.ts` | The lines into columns; one first step for all; a step's attributes when they are asked for |
+| `traces/read/path.ts` | Whether each step was waited for, who held, the time in which that isn't known, own time (T23-040) |
 | `traces/read/values.ts` | What can split the trace, and the rule that chooses (T23-041) |
-| `traces/read/tree.ts`, `path.ts`, `lanes.ts`, `findings.ts`, `silhouette.ts` | Children by start; who held, and own time; lanes and levels; what stands out and the sentence, as kinds and numbers; how many work at once |
-| `traces/read/store.ts` | The page's side: one store and one worker for each reading, ended when the page leaves |
+| `traces/read/tree.ts`, `lanes.ts`, `findings.ts`, `silhouette.ts` | Children by start; lanes and levels; what stands out and the sentence, as kinds and numbers; how many work at once |
+| `traces/read/store.ts` | The page's side: one store and one worker for each reading, ended when the page leaves or when a later reading has a picture |
 | `traces/draw/scene.ts`, `find.ts`, `paint.ts`, `took.ts` | Where lanes and steps stand; which step is where; the drawing; times as text |
 | `pages/traces/one/OnePage.tsx`, `Trace.tsx` | What there is before a trace, and why there is none; what is chosen, and the moment |
 | `pages/traces/one/Lanes.tsx`, `lanesView.ts` | The canvas with its buttons and bar; what the hand does with it ([canvas tools](pan-zoom.md)) |
@@ -148,10 +149,19 @@ A trace is read in an application worker of its own and drawn on a 2D canvas; th
 
 A body without `end`, a line that can't be read and the line `error` are said above what came before them.
 
-**Rules where the design leaves room** (the server's half has to do the same; `wire/fixtures/trace-splits`):
+When the connection breaks or the reading is stopped, the worker is told that nothing more comes: steps that were asked for too early are asked for again, and what isn't there "wasn't read". A fault of the worker's own code is an
+error of its own (`work`), not a reader that couldn't start.
+
+An own attribute is given up as soon as it can't be on 90 % of the steps any more, and has a byte for each step only from an eighth of them on: a trace may have thousands of keys that one step each has.
+
+**Rules where the design leaves room** (the server's half has to do the same; `wire/fixtures/trace-held` and `trace-splits`):
 
 - A step without the attribute changes nothing at a call, whichever side it is on.
 - A step whose parent wasn't received, or that was cut out of a ring, hangs under the first step; it is on the path only if there is no single first step.
+- "Went on after the answer" is said only if the clock can be trusted up to the first step: not of a step, or of one below it, whose clock differs or of which nobody knows whether it was waited for.
+- "For 310 ms of it nothing was recorded" is said only if the one who is named held all of that time. The gap is among the findings all the same.
+- "Nobody waited for it" is said of a step or a lane only if that is known; else that it held nothing, or may have held it.
+- While steps are missing, "nothing was at work" is said of the steps shown only.
 - Two stretches of one step in a row are one.
 - Steps that waited together and are the callers of others that did aren't told: those they waited for are.
 - Of findings alike in kind, name and lane the longest stands for all.
@@ -159,7 +169,7 @@ A body without `end`, a line that can't be read and the line `error` are said ab
 ### Drawing
 
 Per lane the steps stand by start, with the latest end of each 64: only those in sight are visited. From 150 in sight a lane is a silhouette: the worker counts 4,096 slices of what is in sight and half as much on each side; until
-the closer one is there the last one stretches. The path is drawn step by step, those under a pixel joined; if that is over 4,000 shapes, those under two pixels, and so on. What is joined or in a silhouette is counted in the line
+the closer one is there the last one stretches. On a canvas over 2,450 px less stands beside the view, and what can't get finer isn't asked for again. The path is drawn step by step, those under a pixel joined; if that is over 4,000 shapes, those under two pixels, and so on. What is joined or in a silhouette is counted in the line
 under the sentence.
 
 A lane is as high as what it held, by a square root, at least 30 px (22 from 13 lanes on). If the lanes need more than the window has, the page scrolls.
@@ -179,8 +189,9 @@ A lane is as high as what it held, by a square root, at least 30 px (22 from 13 
 | `prop:traceql-roundtrip` | thousands of made-up queries, typed and by controls: what comes back is what was asked for, and each edit does what it says, judged by the steps that are found |
 | `unit:traceql-meaning` | the judge itself: `client/src/test/traceqlMeaning.ts` reads TraceQL as the [made-up source](../development/testing-pulsusdb.md) does. `wire/fixtures/traceql/meaning.json` holds about 450 texts with the steps each finds, and `TestMeaning` asks the source the same |
 | `unit:traces-params` | the keys of the addresses |
+| `unit:held` | whether steps were waited for, who held, and all sentences about it, over `wire/fixtures/trace-held`: `pages/traces/one/held.test.ts` |
 | `unit:trace-read`, `prop:path-covers`, `unit:findings`, `unit:splits`, `bench:trace-worker-1e5` | the page of one trace in its worker: `traces/read/*.test.ts` |
-| `unit:trace-lanes`, `unit:trace-took` | where things stand and what is drawn: `traces/draw/draw.test.ts` |
+| `unit:trace-lanes`, `unit:trace-took` | where things stand, what is drawn and asked for, where the keys lead: `traces/draw/draw.test.ts`, `pages/traces/one/lanesView.test.ts` |
 | `unit:trace-page` | the page in words: `pages/traces/one/OnePage.test.tsx` |
 | `e2e:trace-page`, `golden:trace-lanes`, `bench:trace-lanes-1e5` | the same in a browser: `e2e/trace-page.spec.ts`, `golden-trace-lanes.spec.ts`, `perf-trace-lanes.spec.ts` |
 

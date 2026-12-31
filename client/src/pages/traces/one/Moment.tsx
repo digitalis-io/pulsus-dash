@@ -6,7 +6,7 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { StateEncoding } from '../../../theme/stateEncoding';
-import { atWork, chainOf, stretchAt } from '../../../traces/draw/find';
+import { chainOf, holderAt, stretchAt } from '../../../traces/draw/find';
 import type { Scene } from '../../../traces/draw/scene';
 import { moment, took } from '../../../traces/draw/took';
 import type { SpanDetail } from '../../../traces/read/protocol';
@@ -14,7 +14,7 @@ import type { TraceRead } from '../../../traces/read/store';
 import { hue } from './hue';
 import { StepActions } from './StepActions';
 import type { Logs } from './useLogs';
-import { laneName, laneOfStep, stepName } from './words';
+import { laneOfStep, stepName, workWords, type WorkWords } from './words';
 import styles from './OnePage.module.css';
 
 /** Of a long chain its beginning and its end stand there. */
@@ -47,10 +47,10 @@ export function Moment(p: MomentProps): JSX.Element {
   const { scene, ns, selected, details } = p;
   const { facts, cols } = scene;
   const k = ns === null ? -1 : stretchAt(facts, ns);
-  const held = k < 0 ? -1 : (facts.path?.span[k] ?? -1);
+  const held = ns === null ? -1 : holderAt(scene, ns);
   const last = held >= 0 ? held : selected;
   const chain = useMemo(() => (last < 0 ? [] : chainOf(scene, last)), [scene, last]);
-  const work = useMemo(() => (ns === null ? null : atWork(scene, ns)), [scene, ns]);
+  const work = useMemo(() => (ns === null ? null : workWords(scene, ns, held)), [scene, ns, held]);
   const stretch = k < 0 ? 0 : (facts.path?.to[k] ?? 0) - (facts.path?.from[k] ?? 0);
   const known = details.get(last);
   const detail = typeof known === 'object' ? known : null;
@@ -119,7 +119,7 @@ export function Moment(p: MomentProps): JSX.Element {
             <AtWords ns={ns} step={cols.length / 500} />
           </span>
         )}
-        {work !== null && <Work scene={scene} work={work} />}
+        {work !== null && <Work work={work} />}
         <span className={cx(styles['grow'])} />
         {detail !== null && detail.message !== '' && (
           <span className={cx(styles['bad'], StateEncoding.failing.className)}>
@@ -147,31 +147,21 @@ function AtWords({ ns, step }: { readonly ns: number; readonly step: number }): 
   );
 }
 
-function Work({
-  scene,
-  work,
-}: {
-  readonly scene: Scene;
-  readonly work: { readonly n: number; readonly lanes: Uint32Array };
-}): JSX.Element {
-  // One is the holder itself, which the chain shows.
-  if (work.n === 0) return <span>{to('moment.nothing')}</span>;
-  if (work.n === 1 && scene.facts.path !== null) return <span>{to('moment.alone')}</span>;
-  const by = [...work.lanes]
-    .map((n, l) => ({ n, l }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n || a.l - b.l);
+function Work({ work }: { readonly work: WorkWords }): JSX.Element {
+  const { before, text, lanes } = work;
+  const said = before === '' ? text : `${before} ${text}`;
+  if (lanes.length === 0) return <span>{said}</span>;
   return (
     <span className={cx(styles['work'])}>
-      {to(work.n === 1 ? 'moment.work.one' : 'moment.work', { n: count(work.n) })}
-      {by.slice(0, NAMED).map(({ n, l }) => (
+      {said}
+      {lanes.slice(0, NAMED).map(({ n, l, name }) => (
         <span key={l}>
           <i className={cx(styles['swatch'], hue(l))} aria-hidden="true" />
-          {laneName(scene, l)}
+          {name}
           {n > 1 && ` ${count(n)}`}
         </span>
       ))}
-      {by.length > NAMED && <span>{to('lane.more', { n: count(by.length - NAMED) })}</span>}
+      {lanes.length > NAMED && <span>{to('lane.more', { n: count(lanes.length - NAMED) })}</span>}
     </span>
   );
 }

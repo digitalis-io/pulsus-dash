@@ -17,7 +17,7 @@ import { cx } from '../../../kit/cx';
 import { inTextField } from '../../../kit/inTextField';
 import { useOneTraceParams } from '../../../state/useOneTraceParams';
 import { useResolvedTheme } from '../../../theme/useResolvedTheme';
-import { stretchAt } from '../../../traces/draw/find';
+import { holderAt } from '../../../traces/draw/find';
 import { sceneOf } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
 import { idOf, stepOf } from '../../../traces/read/columns';
@@ -65,7 +65,9 @@ function beginning(cols: TraceColumns, facts: TraceFacts, step: string | null): 
       ? sentence.by.i
       : sentence.t === 'nobody'
         ? (sentence.first[0]?.i ?? 0)
-        : -1;
+        : sentence.t === 'unsure'
+          ? (sentence.i ?? 0)
+          : -1;
   const selected = asked >= 0 ? asked : top;
   const cursor = selected < 0 ? cols.length / 2 : middleOf(cols, facts, selected);
   return { selected, cursor, pinned: true };
@@ -81,6 +83,7 @@ export function Trace(p: {
   readonly store: TraceStore;
   readonly liked: TraceAttribute | null;
   readonly onSplit: (by: TraceAttribute) => void;
+  readonly onAgain: () => void;
   /** That not all of it could be read. */
   readonly notice: ReactNode;
 }): JSX.Element {
@@ -116,8 +119,7 @@ export function Trace(p: {
     [cols, facts, before.live],
   );
 
-  const k = at.cursor === null ? -1 : stretchAt(facts, at.cursor);
-  const holder = k < 0 ? -1 : (facts.path?.span[k] ?? -1);
+  const holder = at.cursor === null ? -1 : holderAt(scene, at.cursor);
   // What is shown of the moment may come after the pointer.
   const moment = useDeferredValue(at.cursor);
   const shown = at.selected >= 0 ? at.selected : holder;
@@ -126,13 +128,28 @@ export function Trace(p: {
     else if (at.selected >= 0) store.detail(at.selected);
   }, [holder, at.selected, store]);
 
-  const open = asks.step === null ? -1 : stepOf(cols, asks.step);
+  // Above the lanes stands why the request failed.
+  useEffect(() => {
+    if (cols.status[0] === FAILED) store.detail(0);
+  }, [cols, store]);
+
+  // An id may be there twice, and the address has nothing but the id: which of them was opened is kept here.
+  const [opened, setOpened] = useState<{ readonly of: TraceColumns; readonly i: number } | null>(
+    null,
+  );
+  const open =
+    asks.step === null
+      ? -1
+      : opened?.of === cols && idOf(cols, opened.i) === asks.step
+        ? opened.i
+        : stepOf(cols, asks.step);
   useEffect(() => {
     if (open >= 0) store.detail(open);
   }, [open, store]);
   const openStep = useCallback(
     (i: number) => {
       const step = i < 0 ? '' : idOf(cols, i);
+      setOpened({ of: cols, i });
       if (step !== '') set({ step }, { replace: false });
     },
     [cols, set],
@@ -176,6 +193,13 @@ export function Trace(p: {
 
   const at0 = holder >= 0 ? holder : shown;
   const logs = useLogs(tenant, cols, at.cursor, read.details.get(at0), whole);
+  // The sheet's are of its step: of the moment if the step was at work then, else of its own.
+  const within =
+    at.cursor !== null &&
+    at.cursor >= (cols.start[open] ?? Infinity) &&
+    at.cursor <= (cols.end[open] ?? 0);
+  const openAt = open < 0 ? null : within ? at.cursor : middleOf(cols, facts, open);
+  const openLogs = useLogs(tenant, cols, openAt, read.details.get(open), whole);
 
   return (
     <div className={cx(styles['page'])}>
@@ -187,6 +211,7 @@ export function Trace(p: {
         counts={table ? NOTHING_JOINED : counts}
         onSplit={p.onSplit}
         onGo={go}
+        onAgain={p.onAgain}
       />
       {p.notice}
       {table ? (
@@ -255,9 +280,8 @@ export function Trace(p: {
           scene={scene}
           i={open}
           detail={read.details.get(open) ?? 'loading'}
-          reading={read.phase === 'reading'}
           usual={before.usual(open)}
-          logs={logs}
+          logs={openLogs}
           onClose={closeStep}
         />
       )}

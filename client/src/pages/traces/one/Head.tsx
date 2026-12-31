@@ -24,7 +24,7 @@ import type { TraceRead } from '../../../traces/read/store';
 import { ShareButton } from '../../alerts/history/ShareButton';
 import type { Counts } from './lanesView';
 import { startMs, type Before } from './useBefore';
-import { attributeWords, findWords, sentenceWords, stepName } from './words';
+import { attributeWords, findWords, isPart, sentenceWords, stepName } from './words';
 import { hue } from './hue';
 import styles from './OnePage.module.css';
 
@@ -41,6 +41,8 @@ interface HeadProps {
   readonly onSplit: (by: TraceAttribute) => void;
   /** To a step of a finding. */
   readonly onGo: (i: number) => void;
+  /** Reads the trace again: one that still runs has grown. */
+  readonly onAgain: () => void;
 }
 
 export function Head(p: HeadProps): JSX.Element {
@@ -69,7 +71,7 @@ export function Head(p: HeadProps): JSX.Element {
   );
 }
 
-function Facts({ read, cols, facts, before, counts, onSplit }: HeadProps): JSX.Element {
+function Facts({ read, cols, facts, before, counts, onSplit, onAgain }: HeadProps): JSX.Element {
   const { timeZone, anchorMs } = useTimeContext();
   const at = startMs(cols);
   const today = formatMoment(at, anchorMs, timeZone);
@@ -94,6 +96,7 @@ function Facts({ read, cols, facts, before, counts, onSplit }: HeadProps): JSX.E
   const [front = '', back = ''] = to(form, words).split('{lanes}');
   return (
     <div className={cx(styles['facts'])}>
+      {isPart({ cols }) && <span>{to('fact.part')}</span>}
       <span>
         <b>{stepName({ cols }, 0)}</b> {to('fact.at', { time })}
       </span>
@@ -113,8 +116,15 @@ function Facts({ read, cols, facts, before, counts, onSplit }: HeadProps): JSX.E
         </span>
       ) : runs ? (
         <span>{to('fact.running', { ns: took(cols.length) })}</span>
-      ) : cols.madeUp || cols.cut !== null ? null : (
+      ) : cols.madeUp || cols.cut !== null || isPart({ cols }) ? null : (
         <span>{to('fact.ok')}</span>
+      )}
+      {runs && read.phase === 'done' && (
+        <span>
+          <Button variant="ghost" className={cx(styles['split'])} onPress={onAgain}>
+            {to('again')}
+          </Button>
+        </span>
       )}
       {before.live !== null && (
         <span>{to('fact.live', { text: before.live.text, when: before.live.when })}</span>

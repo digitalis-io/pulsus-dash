@@ -1,10 +1,14 @@
 /** The findings of the worker, its sentence and its lanes in words (T23-045). */
 import type { TraceAttribute } from '../../../api/traces';
 import { count, inWords, to } from '../../../i18n/messages.tracesOne';
+import { atWork } from '../../../traces/draw/find';
 import type { LaneWords } from '../../../traces/draw/paint';
+import type { Scene } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
 import {
+  FLAG,
   KIND,
+  WAIT_BIT,
   type Found,
   type Holder,
   type TraceColumns,
@@ -38,15 +42,50 @@ export function laneName({ cols, facts }: Trace, l: number): string {
   return to('lane.without', { by: attributeWords(facts.by) });
 }
 
+/** The steps of a lane as a part of a sentence: its name, or what they have in common. */
+function laneSaid(t: Trace, l: number): string {
+  const lane = t.facts.lanes[l];
+  if (lane === undefined || lane.more > 0)
+    return to('lane.others', { n: count(lane === undefined ? 0 : lane.more) });
+  return lane.value === null
+    ? to('lane.stepsWithout', { by: attributeWords(t.facts.by) })
+    : lane.value;
+}
+
+const saidOfStep = (t: Trace, i: number): string => laneSaid(t, t.facts.laneOf[i] ?? 0);
+
+/** The step that called the first one wasn't received, so this is a part of a trace. */
+export const isPart = ({ cols }: Pick<Trace, 'cols'>): boolean =>
+  !cols.madeUp && ((cols.flags[0] ?? 0) & (FLAG.orphan | FLAG.ring)) !== 0;
+
+/** Whether the end of the first step is the answer to who called. */
+export const isAnswer = ({ cols }: Pick<Trace, 'cols'>): boolean =>
+  cols.kind[0] === KIND.server && !cols.madeUp && !isPart({ cols });
+
+/** What the lanes say that held nothing: whether nobody waited, or nobody knows. */
+function idleLanes({ cols, facts }: Trace): string[] {
+  const [heard, doubt] = [new Uint8Array(facts.lanes.length), new Uint8Array(facts.lanes.length)];
+  facts.waited.forEach((w, i) => {
+    if (cols.madeUp && i === 0) return;
+    const l = facts.laneOf[i] ?? 0;
+    if ((w & WAIT_BIT.unheard) === 0) heard[l] = 1;
+    if ((w & WAIT_BIT.doubt) !== 0) doubt[l] = 1;
+  });
+  return facts.lanes.map((_, l) =>
+    to(heard[l] !== 1 ? 'lane.nobody' : doubt[l] === 1 ? 'lane.unsure' : 'lane.nothingHeld'),
+  );
+}
+
 export const laneOfStep = (t: Trace, i: number): string => laneName(t, t.facts.laneOf[i] ?? 0);
 
-/** Under half of a thousandth of the whole it isn't worth a word. */
+/** Under half of a thousandth of the whole it isn't worth a word beside a name. */
 const NOTHING = 0.0005;
 
 /** `note`: what changed in the lane of who held longest. */
 export function laneWords(t: Trace, note: string): LaneWords[] {
   const { cols, facts } = t;
   const top = facts.sentence.t === 'held' ? facts.sentence.by.lane : -1;
+  const idle = idleLanes(t);
   return facts.lanes.map((lane, l) => {
     const beyond = lane.beyond > 0 ? to('lane.beyond', { n: count(lane.beyond) }) : '';
     const name = laneName(t, l);
@@ -56,21 +95,24 @@ export function laneWords(t: Trace, note: string): LaneWords[] {
       });
       return { name, held: steps, brief: count(lane.steps), note: beyond };
     }
-    const held = lane.held < cols.length * NOTHING ? '' : took(lane.held);
     return {
       name,
-      held: held === '' ? to('lane.nobody') : to('lane.held', { ns: held }),
-      brief: held,
+      held: lane.held > 0 ? to('lane.held', { ns: took(lane.held) }) : (idle[l] ?? ''),
+      brief: lane.held < cols.length * NOTHING ? '' : took(lane.held),
       note: l === top && note !== '' ? note : beyond,
     };
   });
 }
 
+/** A step's own time, or that it isn't known. */
+export const ownWords = (ns: number | undefined): string =>
+  ns === undefined || Number.isNaN(ns) ? to('unknown') : took(ns);
+
 /** How long the request took. */
 export const wholeOf = ({ cols }: Pick<Trace, 'cols'>): number =>
   (cols.end[0] ?? 0) - (cols.start[0] ?? 0);
 
-/** The second half of the sentence: a finding of the same lane. */
+/** The second half of the sentence: a finding about the one who is named. */
 function alsoWords(t: Trace, f: Found): string {
   const one = f.t === 'errors' && f.n === 1 ? '.one' : '';
   switch (f.t) {
@@ -88,10 +130,11 @@ function alsoWords(t: Trace, f: Found): string {
       return to('also.together', { n: inWords(f.n), at: took(f.to) });
     case 'silent':
       return to('also.silent', { ns: took(f.ns) });
-    case 'errors':
-      if (f.stopped === null) return to(`also.errors.lost${one}`, { n: inWords(f.n) });
-      if (f.stopped < 0) return to(`also.errors.caller${one}`, { n: inWords(f.n) });
-      return to(`also.errors${one}`, { n: inWords(f.n), where: laneOfStep(t, f.stopped) });
+    case 'errors': {
+      const n = inWords(f.n);
+      if (typeof f.stopped === 'string') return to(`also.errors.${f.stopped}${one}`, { n });
+      return to(`also.errors${one}`, { n, where: saidOfStep(t, f.stopped.at) });
+    }
   }
 }
 
@@ -105,7 +148,12 @@ export function sentenceWords(t: Trace): Said {
   const { cols, facts } = t;
   const { sentence } = facts;
   const all = took(wholeOf(t));
-  const who = (h: Holder): string => laneName(t, h.lane);
+  // Of a lane without a name of its own the step says who it was.
+  const who = (h: Holder): string => {
+    const lane = facts.lanes[h.lane];
+    const own = lane === undefined || lane.more > 0 ? null : lane.value;
+    return own === null || own === '' ? stepName(t, h.i) : own;
+  };
   switch (sentence.t) {
     case 'cut':
       return { text: to('cut', { n: count(cols.total) }), lane: -1 };
@@ -117,9 +165,20 @@ export function sentenceWords(t: Trace): Said {
       const values = { a: of(a), x: ns(a), b: of(b), y: ns(b), c: of(c), z: ns(c), all };
       return { text: to(`nobody.${n}`, values), lane: -1 };
     }
+    case 'unsure': {
+      const [ns, step] = [took(sentence.ns), sentence.i === null ? '' : stepName(t, sentence.i)];
+      return {
+        text: step === '' ? to('unsure.some', { ns, all }) : to('unsure', { ns, all, step }),
+        lane: -1,
+      };
+    }
     case 'held': {
       const { by, also } = sentence;
-      const kind = cols.kind[0] === KIND.server ? 'held.request' : 'held.trace';
+      const kind = isPart(t)
+        ? 'held.part'
+        : !cols.madeUp && cols.kind[0] === KIND.server
+          ? 'held.request'
+          : 'held.trace';
       const step = stepName(t, by.i);
       const same = who(by) === step ? '.same' : '';
       const first = to(`${kind}${same}`, { who: who(by), ns: took(by.ns), all, step });
@@ -164,14 +223,47 @@ export function findWords(t: Trace, f: Found): FindWords {
       return said(
         to(f.n === 1 ? 'find.errors.one' : 'find.errors', {
           n: count(f.n),
-          where: laneOfStep(t, f.i),
+          where: saidOfStep(t, f.i),
         }),
-        f.stopped === null
-          ? to('find.errors.lost')
-          : f.stopped < 0
+        typeof f.stopped !== 'string'
+          ? to('find.errors.stopped', { where: saidOfStep(t, f.stopped.at) })
+          : f.stopped === 'caller'
             ? to('find.errors.caller')
-            : to('find.errors.stopped', { where: laneOfStep(t, f.stopped) }),
+            : to(`find.errors.${f.stopped}${f.n === 1 ? '.one' : ''}`),
         true,
       );
   }
+}
+
+export interface WorkWords {
+  /** Where the moment is after the first step; blank: not after it. */
+  readonly before: string;
+  /** How many steps are at work, or that none is. */
+  readonly text: string;
+  /** Those that are, by lane, the most first. */
+  readonly lanes: readonly { readonly l: number; readonly name: string; readonly n: number }[];
+}
+
+/** What is at work at a moment beside `held`, the one who holds; -1: nobody. */
+export function workWords(scene: Scene, ns: number, held: number): WorkWords {
+  const { cols, facts } = scene;
+  const { n, lanes } = atWork(scene, ns, held);
+  const holds = held > 0 || (held === 0 && !cols.madeUp);
+  const after = !holds && ns > facts.answeredAt;
+  // Of a trace that isn't here as a whole nothing is said of the rest.
+  const steps = cols.n - (cols.madeUp ? 1 : 0);
+  const some = cols.cut !== null || cols.total > steps ? '.shown' : '';
+  return {
+    before: after ? to(isAnswer(scene) ? 'moment.after' : 'moment.afterFirst') : '',
+    text:
+      n === 0
+        ? to(`${holds ? 'moment.alone' : 'moment.nothing'}${some}`)
+        : some !== ''
+          ? to('moment.work.shown', { n: count(n) })
+          : to(n === 1 ? 'moment.work.one' : 'moment.work', { n: count(n) }),
+    lanes: [...lanes]
+      .map((of, l) => ({ l, name: laneName(scene, l), n: of }))
+      .filter((x) => x.n > 0)
+      .sort((a, b) => b.n - a.n || a.l - b.l),
+  };
 }

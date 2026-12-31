@@ -121,11 +121,11 @@ export const pxOf = (ns: number, v: Sight, w: number): number =>
 export const nsOf = (px: number, v: Sight, w: number): number =>
   v.from + ((px - NAMES_W) / (w - NAMES_W - RIGHT)) * (v.to - v.from);
 
-/** The best silhouette for what is in sight: of those that hold all of it the closest one. */
-export function closest(of: readonly Silhouette[], v: Sight): Silhouette | null {
+/** The best silhouette for what is in sight of a trace: of those that hold all of it the closest one. */
+export function closest(of: readonly Silhouette[], v: Sight, length: number): Silhouette | null {
   let best: Silhouette | null = null;
   for (const s of of) {
-    if (s.from > Math.max(0, v.from) || s.to < v.to) continue;
+    if (s.from > Math.max(0, v.from) || s.to < Math.min(length, v.to)) continue;
     if (best === null || s.to - s.from < best.to - best.from) best = s;
   }
   return best ?? of[0] ?? null;

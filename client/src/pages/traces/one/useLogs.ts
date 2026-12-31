@@ -58,7 +58,8 @@ export function useLogs(
     if (labels.isError) return { why: to('logs.failed') };
     if (labels.data === undefined || detail === undefined || detail === 'loading')
       return { why: to('logs.wait') };
-    const selector = detail === 'dropped' ? null : selectorOf(detail.resource, labels.data.values);
+    if (detail === 'dropped') return { why: to('logs.unread') };
+    const selector = selectorOf(detail.resource, labels.data.values);
     if (selector === null || ns === null) return { why: to('logs.no') };
     const at = Math.round(start + ns / 1e6);
     const time = (ms: number): string => printTimeExpr({ kind: 'absolute', ms });

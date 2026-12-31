@@ -31,10 +31,30 @@ export function took(ns: number): string {
   return ns === 0 ? '0' : `${ns.toFixed(0)} ns`;
 }
 
+const UNITS = [
+  [DAY, 'd'],
+  [HOUR, 'h'],
+  [MIN, 'min'],
+  [S, 's'],
+] as const;
+
+/** `1 h 5 min 10 s`: down to the unit in which `step` can be told. */
+function longMoment(ns: number, step: number): string {
+  const [least] = UNITS.find(([size]) => step >= size) ?? [S];
+  let rest = Math.round(ns / least) * least;
+  const out: string[] = [];
+  for (const [size, name] of UNITS) {
+    const n = Math.floor(rest / size);
+    rest -= n * size;
+    if (n > 0) out.push(`${String(n)} ${name}`);
+  }
+  return out.join(' ');
+}
+
 /** A moment, told apart from another one `step` away. */
 export function moment(ns: number, step: number): string {
   if (ns === 0) return '0';
-  if (Math.abs(ns) >= 2 * MIN && step >= S) return long(ns);
+  if (Math.abs(ns) >= 2 * MIN && step >= S) return longMoment(ns, step);
   const [size, name, least] =
     Math.abs(ns) >= S
       ? ([S, 's', Math.abs(ns) >= 10 * S ? 1 : 2] as const)

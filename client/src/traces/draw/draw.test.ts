@@ -142,7 +142,7 @@ describe('unit:trace-lanes', () => {
       return '';
     };
     paint(ctx, { w: 4000, h: 900 }, s, at(small), { ...marks(small), tookWords });
-    expect(told).toContainEqual([44, 1139e6, 1728e6]);
+    expect(told).toContainEqual([49, 1139e6, 1728e6]);
   });
 
   it('draws a small trace step by step, and joins nothing', () => {
