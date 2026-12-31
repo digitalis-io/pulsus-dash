@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/silences"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -22,7 +23,8 @@ type SimSilence struct {
 
 // simSilences are the silences in effect now, by the database's time, that cover an alert with the labels. Its rule is the one that
 // pulsus_rule_uid names: without it a silence of rules, folders or boards covers it only through the root folder, and one of single alerts never.
-func simSilences(ctx context.Context, tx *store.OrgTx, labels map[string]string) ([]SimSilence, error) {
+// A rule outside read (nil: every rule) is as one that doesn't exist (T16-036).
+func simSilences(ctx context.Context, tx *store.OrgTx, labels map[string]string, read *core.RuleSet) ([]SimSilence, error) {
 	now, err := tx.SilenceClock(ctx)
 	if err != nil {
 		return nil, err
@@ -37,6 +39,13 @@ func simSilences(ctx context.Context, tx *store.OrgTx, labels map[string]string)
 		id, ok, err := tx.RuleIDAnyByUID(ctx, uid)
 		if err != nil {
 			return nil, err
+		}
+		if ok && read != nil && !read.All {
+			readable, err := tx.UsedByRules(ctx, *read)
+			if err != nil {
+				return nil, err
+			}
+			ok = slices.ContainsFunc(readable, func(r store.UsedByRule) bool { return r.ID == id })
 		}
 		if ok {
 			places, err := tx.RulePlaces(ctx, []uuid.UUID{id})

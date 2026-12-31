@@ -1812,7 +1812,7 @@ export interface paths {
         put?: never;
         /**
          * Silence alerts: now, later or repeatedly
-         * @description Make a silence: nobody is told about the alerts that it covers while one of its windows lasts (ALR-077, ALR-078, ADR-0098). States, history and incidents go on. Once this has answered no message is decided about them; messages decided before (onTheirWay) still arrive. A schedule in minutes begins now, by the time of the server's database. With a uid of your own the request can be sent again: the second one is refused with silence.uid.taken. A broad silence needs confirmRules: one that covers everything, 25 rules, half of the enabled rules (from 3 on) or 50 alerts that fire now. A confirmRules that is sent holds for any silence. One silence.create audit event. Body at most 256 KiB. Hand-written handler; excluded from server generation.
+         * @description Make a silence: nobody is told about the alerts that it covers while one of its windows lasts (ALR-077, ALR-078, ADR-0098). States, history and incidents go on. Once this has answered no message is decided about them; messages decided before (onTheirWay) still arrive. A schedule in minutes begins now, by the time of the server's database. With a uid of your own the request can be sent again: the second one is refused with silence.uid.taken. A broad silence needs confirmRules: one that covers everything, 25 rules, half of the enabled rules (from 3 on) or 50 alerts that fire now. Rules of which nobody can say now whether it covers them (unsure) count as covered. A confirmRules that is sent holds for any silence. One silence.create audit event. Body at most 256 KiB. Hand-written handler; excluded from server generation.
          */
         post: operations["createSilence"];
         delete?: never;
@@ -1832,7 +1832,7 @@ export interface paths {
         put?: never;
         /**
          * What a silence would mute now
-         * @description What a silence with this body would do: exact counts of the alerts and rules that it covers now, at most 100 of the alerts, its next five windows, and warnings. The body is that of createSilence; reason and confirmRules are not looked at, and schedule may be absent. With the uid of a silence that is not over it is the preview of a change of that one. Nothing is stored or audited. Hand-written handler; excluded from server generation.
+         * @description What a silence with this body would do: exact counts of the alerts and rules that it covers now, the rules that cannot be judged now, at most 100 of the alerts, its next five windows, and warnings. The body is that of createSilence; reason and confirmRules are not looked at, and schedule may be absent. With the uid of a silence that is not over it is the preview of a change of that one. Nothing is stored or audited. Hand-written handler; excluded from server generation.
          */
         post: operations["previewSilence"];
         delete?: never;
@@ -1875,7 +1875,7 @@ export interface paths {
         get: operations["getSilence"];
         /**
          * Change a silence that is not over
-         * @description Save the whole silence. Anybody with the permission may change any silence. Windows that are over stay as they are; the one in progress keeps its start and gets the end of the new schedule, or ends now when that does not cover now; those ahead are written anew. A window that somebody ended does not start again before the end that it would have had. A scope that is sent as it was read stays as it is, also when a part of it is gone. What is let through again is looked at within seconds. A change of the scope or the schedule of a broad silence needs confirmRules as createSilence does. Sending what is there writes nothing (changed false). One silence.update audit event. Hand-written handler; excluded from server generation.
+         * @description Save the whole silence. Anybody with the permission may change any silence. Windows that are over stay as they are; the one in progress keeps its start and gets the end of the new schedule, or ends now when that does not cover now; those ahead are written anew. Times less than 15 minutes apart are one: a silence in progress that is moved to begin within 15 minutes goes on without a break. A window that somebody ended does not start again before the end that it would have had. A scope that is sent whole as it was read stays as it is, also when a part of it is gone or is shown masked; a scope with a masked condition cannot be changed otherwise (silence.label.masked). What is let through again is looked at within seconds. A change of the scope or the schedule of a broad silence needs confirmRules as createSilence does. Sending what is there writes nothing (changed false). One silence.update audit event. Hand-written handler; excluded from server generation.
          */
         put: operations["updateSilence"];
         post?: never;
@@ -2000,7 +2000,7 @@ export interface paths {
         put?: never;
         /**
          * Where an alert with given labels would go
-         * @description Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route's default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). silencedBy are the silences that hold an alert with these labels back now (ADR-0098): one of rules, folders or boards needs pulsus_rule_uid, one of single alerts all labels of a present alert. inhibition (#635) is the version's inhibition rules over the given sources, else the live ones: inhibitedBy and each rule's step; a caller who does not read every rule is answered from the sources of the rules it reads only (scope readable, with note, T16-036). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.
+         * @description Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route's default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). silencedBy are the silences that hold an alert with these labels back now (ADR-0098): one of rules, folders or boards needs pulsus_rule_uid, one of single alerts all labels of a present alert; a rule that the caller may not read is as one that does not exist. inhibition (#635) is the version's inhibition rules over the given sources, else the live ones: inhibitedBy and each rule's step; a caller who does not read every rule is answered from the sources of the rules it reads only (scope readable, with note, T16-036). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.
          */
         post: operations["simulateRouting"];
         delete?: never;
@@ -6085,7 +6085,7 @@ export interface components {
             reason?: string;
             /**
              * Format: int64
-             * @description The number of rules that you know it covers (a preview's covers.rules): refused with silence.confirm when there are more by now. Needed for a broad silence
+             * @description The number of rules that you know it covers or may cover (a preview's confirmRules): refused with silence.confirm when there are more by now. Needed for a broad silence
              */
             confirmRules?: number;
         };
@@ -6134,7 +6134,7 @@ export interface components {
              * @description The end of its last window, or when all of it was ended; ms
              */
             last: number;
-            /** @description How many alerts it covers now (firing, nodata or error); 0 unless it is active */
+            /** @description How many alerts it covers now (firing, nodata or error), of the rules that the caller may read; 0 unless it is active */
             muting: number;
             refs: components["schemas"]["SilenceRef"][];
             /** Format: int64 */
@@ -6160,9 +6160,10 @@ export interface components {
             changed: boolean;
             /**
              * Format: int64
-             * @description Messages about the covered alerts that were decided before and still arrive; 0 unless it is active
+             * @description Messages about the covered alerts that were decided before and still arrive; 0 unless it is active. null: not known, since so many wait that they could not be counted in time; the silence is saved
              */
-            onTheirWay: number;
+            onTheirWay: number | null;
+            unsure: components["schemas"]["SilenceUnsure"];
         };
         SilenceEnd: {
             /** @enum {string} */
@@ -6192,8 +6193,14 @@ export interface components {
             /** @description The present silence, when hint.reason is stale */
             current?: components["schemas"]["Silence"];
         };
+        /** @description Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules, but they count in confirmRules */
+        SilenceUnsure: {
+            count: number;
+            /** @description The first of them, by uid */
+            rules: components["schemas"]["SilenceRef"][];
+        };
         SilencePreview: {
-            /** @description Exact counts of now, of all rules, also those that the caller may not read. alerts is firing, nodata and error together: those of which people are told. rules are those that it covers whether they fire or not, as far as their place, their own labels and their alerts of now tell. Alerts of rules that never notify are not counted */
+            /** @description Exact counts of now, of the rules that the caller may read (for others see the warning otherRules). alerts is firing, nodata and error together: those of which people are told. rules are those that it covers whether they fire or not, as far as their place, their own labels and their alerts of now tell. Alerts of rules that never notify are not counted */
             covers: {
                 alerts: number;
                 rules: number;
@@ -6202,26 +6209,25 @@ export interface components {
                 nodata: number;
                 error: number;
             };
+            unsure: components["schemas"]["SilenceUnsure"];
             /** @description The covered alerts, those that fire first, then error, nodata and pending */
             items: components["schemas"]["AlertInstance"][];
-            /** @description How many covered alerts are of rules that the caller may not read */
-            hidden: number;
             /** @description The window in progress and the next ones */
             windows: components["schemas"]["SilenceWindow"][];
             /**
              * Format: int64
-             * @description Messages about the covered alerts that are decided and still arrive; 0 when it begins later
+             * @description Messages about the covered alerts that are decided and still arrive; 0 when it begins later. null: not known, since they could not be counted in time
              */
-            onTheirWay: number;
+            onTheirWay: number | null;
             /**
              * Format: int64
              * @description Alerts that it does not cover but that an inhibition rule holds back because of one that it covers. They stay held back
              */
             heldBack: number;
-            /** @description nothingNow: it covers no alert now. ruleLevelNotCovered: a rule's own NoData or Error alert lacks a label that a condition asks for, so it is still sent. broad: confirmRules is needed. overlaps: another silence covers some of the alerts now */
-            warnings: ("nothingNow" | "ruleLevelNotCovered" | "broad" | "overlaps")[];
-            /** @description Present when it is broad: send it with the save */
-            confirmRules?: number;
+            /** @description nothingNow: it covers no alert now. ruleLevelNotCovered: a rule's own NoData or Error alert lacks a label that a condition asks for, so it is still sent. unsureRules: of some rules it cannot be said now whether it covers them (unsure). otherRules: it may also cover alerts of rules that the caller may not read; nothing else is said of them. broad: the save needs confirmRules. overlaps: another silence covers some of the alerts now */
+            warnings: ("nothingNow" | "ruleLevelNotCovered" | "unsureRules" | "otherRules" | "broad" | "overlaps")[];
+            /** @description What to send as confirmRules with the save: covers.rules and unsure.count together. A broad silence needs it */
+            confirmRules: number;
         };
         SilenceLabels: {
             items: {
@@ -14703,7 +14709,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description hint.reason silence.confirm (broad, and confirmRules is absent or lower than the rules it covers now; hint.confirmRules and hint.alerts are the counts) or silence.uid.taken; nothing was written */
+            /** @description hint.reason silence.confirm (broad, and confirmRules is absent or lower than the rules it covers now; hint.confirmRules is the number to confirm, hint.unsure how many of those rules cannot be judged now, hint.alerts the alerts) or silence.uid.taken; nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -14721,7 +14727,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description It can't be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked), silence.unknown (a rule, folder, board or alert that doesn't exist, isn't in Shared or isn't the caller's to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window, silence.reason, silence.limit (500 silences that are not over, or 400 windows) */
+            /** @description It can't be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked, or with a mask such as [redacted] as its label or value, as a silence is shown when the policy hides one: it is never taken for the real value), silence.unknown (a rule, folder, board or alert that doesn't exist, isn't in Shared or isn't the caller's to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window, silence.reason, silence.limit (500 silences that are not over, or 400 windows) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -14790,7 +14796,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description It can't be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked), silence.unknown (a rule, folder, board or alert that doesn't exist, isn't in Shared or isn't the caller's to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window */
+            /** @description It can't be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked, or with a mask such as [redacted] as its label or value, as a silence is shown when the policy hides one: it is never taken for the real value), silence.unknown (a rule, folder, board or alert that doesn't exist, isn't in Shared or isn't the caller's to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -14992,7 +14998,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description It can't be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked), silence.unknown (a rule, folder, board or alert that doesn't exist, isn't in Shared or isn't the caller's to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window, silence.reason, silence.limit (400 windows) */
+            /** @description It can't be (fields: the code at its pointer): silence.scope.empty, silence.label.masked (a condition on a label with values that are masked, or with a mask such as [redacted] as its label or value, as a silence is shown when the policy hides one: it is never taken for the real value), silence.unknown (a rule, folder, board or alert that doesn't exist, isn't in Shared or isn't the caller's to read), silence.end.missing, silence.too_long (over 30 days without a break, or an occurrence over 7 days), silence.too_far (over 366 days ahead), silence.times_equal, silence.zone, silence.no_window, silence.reason, silence.limit (400 windows) */
             422: {
                 headers: {
                     [name: string]: unknown;

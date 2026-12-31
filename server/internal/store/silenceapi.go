@@ -86,12 +86,14 @@ func (t *OrgTx) SilenceRules(ctx context.Context) ([]SilenceRule, error) {
 	return out, nil
 }
 
-// SilenceAlert is an instance of a live rule: Labels are the stored ones, a JSON object.
+// SilenceAlert is an instance of a live rule: Labels are the stored ones, a JSON object. Placeholder is one that stands for a rule without a
+// series, so its labels are the rule's alone.
 type SilenceAlert struct {
 	core.InstanceKey
-	State  string
-	Since  time.Time
-	Labels []byte
+	State       string
+	Since       time.Time
+	Labels      []byte
+	Placeholder bool
 }
 
 // SilenceAlerts are the instances of the live rules that are in one of the states (none given: in any), of the one rule unless that is nil.
@@ -107,7 +109,7 @@ func (t *OrgTx) SilenceAlerts(ctx context.Context, rule *uuid.UUID, states ...st
 	out := make([]SilenceAlert, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, SilenceAlert{InstanceKey: core.InstanceKey{Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash)}, State: r.State,
-			Since: r.StateSince.Time.UTC(), Labels: []byte(r.Labels)})
+			Since: r.StateSince.Time.UTC(), Labels: []byte(r.Labels), Placeholder: r.IsPlaceholder})
 	}
 	return out, nil
 }

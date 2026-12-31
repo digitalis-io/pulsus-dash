@@ -45,12 +45,13 @@ const (
 	Conflict
 )
 
-// Refused is a request that is refused; nothing was written. Rules and Alerts are the counts to confirm (silence.confirm), Current is the
-// present silence of a stale change.
+// Refused is a request that is refused; nothing was written. Rules and Alerts are the counts to confirm (silence.confirm), Unsure how many
+// of the rules can't be judged now; Current is the present silence of a stale change.
 type Refused struct {
 	Kind          Kind
 	Code, Pointer string
 	Rules, Alerts int64
+	Unsure        int64
 	Current       *Silence
 }
 
@@ -137,11 +138,18 @@ type (
 		EndedAt   *int64             `json:"endedAt,omitempty"`
 		EndedBy   *By                `json:"endedBy,omitempty"`
 	}
-	// Saved is the answer to a save.
+	// Unsure are the rules without a series now, so that nobody can say whether a condition on a label of one covers them: how many, and
+	// the first of them.
+	Unsure struct {
+		Count int   `json:"count"`
+		Rules []Ref `json:"rules"`
+	}
+	// Saved is the answer to a save. OnTheirWay is nil when it couldn't be counted in time.
 	Saved struct {
 		Silence    Silence `json:"silence"`
 		Changed    bool    `json:"changed"`
-		OnTheirWay int64   `json:"onTheirWay"`
+		OnTheirWay *int64  `json:"onTheirWay"`
+		Unsure     Unsure  `json:"unsure"`
 	}
 	// Changed is the answer to an end or an extension.
 	Changed struct {
@@ -166,16 +174,16 @@ type (
 		NoData  int `json:"nodata"`
 		Error   int `json:"error"`
 	}
-	// Preview is what a silence would do.
+	// Preview is what a silence would do. ConfirmRules is what a save has to confirm, covered and unsure rules; OnTheirWay as in Saved.
 	Preview struct {
 		Covers       Covers            `json:"covers"`
+		Unsure       Unsure            `json:"unsure"`
 		Items        []json.RawMessage `json:"items"`
-		Hidden       int               `json:"hidden"`
 		Windows      []Window          `json:"windows"`
-		OnTheirWay   int64             `json:"onTheirWay"`
+		OnTheirWay   *int64            `json:"onTheirWay"`
 		HeldBack     int64             `json:"heldBack"`
 		Warnings     []string          `json:"warnings"`
-		ConfirmRules *int              `json:"confirmRules,omitempty"`
+		ConfirmRules int               `json:"confirmRules"`
 	}
 	// LabelCount is a label's name, or a value, and how many alerts have it.
 	LabelCount struct {
@@ -390,7 +398,7 @@ func (f *facts) refs(c stored, shown silences.Scope, labels map[core.InstanceKey
 	}
 	ruleTitle := func(uid string) (string, bool) {
 		i, ok := f.byUID[uid]
-		if !ok || !f.rules[i].readable {
+		if !ok {
 			return "", false
 		}
 		return f.rules[i].Title, true

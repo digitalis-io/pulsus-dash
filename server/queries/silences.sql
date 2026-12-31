@@ -66,7 +66,7 @@ WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL ORDER BY r.uid COLLAT
 
 -- SilenceAlerts are the instances of the live rules in one of the states (none given: all), of the rule when one is given.
 -- name: SilenceAlerts :many
-SELECT i.rule_id, i.labels_hash, i.state, i.state_since, i.labels::text AS labels
+SELECT i.rule_id, i.labels_hash, i.state, i.state_since, i.labels::text AS labels, i.is_placeholder
 FROM alert_instances i JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = sqlc.arg(org_id) AND (cardinality(sqlc.arg(states)::text[]) = 0 OR i.state = ANY(sqlc.arg(states)::text[]))
   AND (sqlc.narg(rule_id)::uuid IS NULL OR i.rule_id = sqlc.narg(rule_id)::uuid);

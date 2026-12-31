@@ -14,6 +14,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/history"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/silences"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -21,7 +22,7 @@ import (
 const (
 	DefaultLimit = 50
 	MaxLimit     = 200
-	maxItems     = 100 // alerts of a preview
+	maxItems     = 100 // alerts, and unsure rules, that are listed
 	maxWindows   = 5   // of a preview
 	maxLabels    = 200 // names or values
 	listBatch    = 100 // silences read at once
@@ -141,7 +142,7 @@ func (s *Service) wanted(ctx context.Context, v *history.View, f *facts, q ListQ
 		return inState, nil
 	}
 	i, ok := f.byUID[q.Rule]
-	if !ok || !f.rules[i].readable {
+	if !ok {
 		return func(store.SilenceItem) bool { return false }, nil
 	}
 	one := &facts{rules: f.rules[i : i+1 : i+1], at: map[uuid.UUID]int{f.rules[i].ID: 0}, byUID: map[string]int{q.Rule: 0}}
@@ -202,6 +203,8 @@ func (s *Service) Get(ctx context.Context, rc *core.RequestCtx, uid string) (Sil
 const (
 	warnNothing   = "nothingNow"          // it covers no alert now
 	warnRuleLevel = "ruleLevelNotCovered" // the NoData or Error alert of a covered rule lacks a label that is asked for
+	warnUnsure    = "unsureRules"         // of some rules it can't be said now whether it covers them
+	warnOthers    = "otherRules"          // it may cover alerts of rules that the caller may not read
 	warnBroad     = "broad"               // the count has to be confirmed
 	warnOverlaps  = "overlaps"            // another silence mutes some of the alerts now
 )
@@ -214,6 +217,8 @@ func (s *Service) Preview(ctx context.Context, rc *core.RequestCtx, body []byte)
 		return Preview{}, err
 	}
 	out := Preview{Items: []json.RawMessage{}, Windows: []Window{}, Warnings: []string{}}
+	var about []string
+	holds := in.schedule == nil // now
 	err = s.view(ctx, rc, true, func(ctx context.Context, v *history.View, read core.RuleSet) error {
 		now, err := v.Tx.SilenceClock(ctx)
 		if err != nil {
@@ -239,7 +244,7 @@ func (s *Service) Preview(ctx context.Context, rc *core.RequestCtx, body []byte)
 		if err != nil {
 			return err
 		}
-		holds := in.schedule == nil // now
+		about = t.facts.hexKeys(t.cover.alerts)
 		if in.schedule != nil {
 			ws, err := change(old, *in.schedule, now)
 			if err != nil {
@@ -253,15 +258,14 @@ func (s *Service) Preview(ctx context.Context, rc *core.RequestCtx, body []byte)
 			}
 		}
 		out.Covers = Covers{Alerts: len(t.cover.alerts), Rules: len(t.cover.rules), Firing: t.cover.firing, Pending: len(t.cover.pending), NoData: t.cover.nodata, Error: t.cover.errored}
-		if holds {
-			if out.OnTheirWay, err = v.Tx.MessagesOnTheirWay(ctx, t.facts.hexKeys(t.cover.alerts)); err != nil {
-				return err
-			}
+		out.ConfirmRules = t.cover.toConfirm()
+		if out.Unsure, err = t.unsure(v.Policy()); err != nil {
+			return err
 		}
 		if out.HeldBack, err = t.facts.heldBack(ctx, v.Tx, s.o.Cache, rc.Org, t.cover); err != nil {
 			return err
 		}
-		if out.Items, out.Hidden, err = t.items(ctx, v); err != nil {
+		if out.Items, err = t.items(ctx, v); err != nil {
 			return err
 		}
 		overlaps, err := t.overlaps(ctx, v.Tx, now, cur)
@@ -271,31 +275,37 @@ func (s *Service) Preview(ctx context.Context, rc *core.RequestCtx, body []byte)
 		for _, w := range []struct {
 			code string
 			is   bool
-		}{{warnNothing, out.Covers.Alerts == 0}, {warnRuleLevel, t.cover.ruleLevelMissed}, {warnBroad, t.cover.broad()}, {warnOverlaps, overlaps}} {
+		}{{warnNothing, out.Covers.Alerts == 0}, {warnRuleLevel, t.cover.ruleLevelMissed}, {warnUnsure, len(t.cover.unsure) > 0}, {warnOthers, t.others},
+			{warnBroad, t.cover.broad()}, {warnOverlaps, overlaps}} {
 			if w.is {
 				out.Warnings = append(out.Warnings, w.code)
 			}
 		}
-		if t.cover.broad() {
-			out.ConfirmRules = &out.Covers.Rules
-		}
 		return nil
 	})
+	if err == nil {
+		out.OnTheirWay = s.onTheirWay(ctx, rc, about, holds)
+	}
 	return out, asked(err)
 }
 
-// items are the first covered alerts that the caller may read, those that fire first, and how many there are that the caller may not read.
-func (t target) items(ctx context.Context, v *history.View) ([]json.RawMessage, int, error) {
-	f := t.facts
-	var show []int
-	hidden := 0
-	for _, i := range slices.Concat(t.cover.alerts, t.cover.pending) {
-		if f.rules[f.at[f.alerts[i].Rule]].readable {
-			show = append(show, i)
-		} else {
-			hidden++
+// unsure are the rules of which it can't be said now whether the scope covers them, the first of them by name.
+func (t target) unsure(pol redact.Policy) (Unsure, error) {
+	out := Unsure{Count: len(t.cover.unsure), Rules: []Ref{}}
+	for _, i := range t.cover.unsure[:min(out.Count, maxItems)] {
+		title, err := pol.Apply("", t.facts.rules[i].Title)
+		if err != nil {
+			return out, redactionFailed(err)
 		}
+		out.Rules = append(out.Rules, Ref{Kind: "rule", UID: t.facts.rules[i].UID, Title: title})
 	}
+	return out, nil
+}
+
+// items are the first covered alerts, those that fire first.
+func (t target) items(ctx context.Context, v *history.View) ([]json.RawMessage, error) {
+	f := t.facts
+	show := slices.Concat(t.cover.alerts, t.cover.pending)
 	rank := []string{core.StateFiring, core.StateError, core.StateNoData, core.StatePending}
 	slices.SortFunc(show, func(a, b int) int {
 		x, y := f.alerts[a], f.alerts[b]
@@ -306,8 +316,7 @@ func (t target) items(ctx context.Context, v *history.View) ([]json.RawMessage, 
 	for _, i := range show[:min(len(show), maxItems)] {
 		recs = append(recs, store.InstanceScanRow{Rule: f.alerts[i].Rule, LabelsHash: f.alerts[i].LabelsHash, Labels: f.alerts[i].Labels})
 	}
-	out, err := v.Instances(ctx, recs)
-	return out, hidden, err
+	return v.Instances(ctx, recs)
 }
 
 // overlaps is whether another silence than cur mutes one of the covered alerts now.
@@ -367,13 +376,13 @@ func (s *Service) Labels(ctx context.Context, rc *core.RequestCtx, name *string,
 		}
 		n := map[string]int{}
 		for i, a := range f.alerts {
-			r := &f.rules[f.at[a.Rule]]
-			if !r.readable || (a.State != statePending && !isTold(a.State)) {
+			if a.State != statePending && !isTold(a.State) {
 				continue
 			}
-			for k, val := range r.routing(f.labels[i], a.State) {
+			for k, val := range f.routing(i, a.State) {
 				switch {
-				case val == "" || (name != nil && k != *name) || (name == nil && slices.Contains(notOffered, k)):
+				case val == "" || (name == nil && redact.HasMask(k)) || (name != nil && redact.HasMask(val)): // no condition can have it
+				case (name != nil && k != *name) || (name == nil && slices.Contains(notOffered, k)):
 				case name != nil:
 					n[val]++
 				default:

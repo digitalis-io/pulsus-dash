@@ -18,6 +18,12 @@ const (
 	MaskOversize = "[redacted-oversize]"
 )
 
+// maskText is a mask of any policy: MaskValue, or one with the name of a detector or a rule.
+var maskText = regexp.MustCompile(`\[redacted(-[a-z0-9-]+)?\]`)
+
+// HasMask is whether text holds a mask, of this policy or another: then it is what was shown in place of a value, and not the value.
+func HasMask(text string) bool { return maskText.MatchString(text) }
+
 // MaxValueBytes is the largest value Apply reads, and the largest output it writes.
 const MaxValueBytes = 65536
 

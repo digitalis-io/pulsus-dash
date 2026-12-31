@@ -557,7 +557,7 @@ func (q *Queries) SharedPlaces(ctx context.Context, arg SharedPlacesParams) ([]S
 }
 
 const silenceAlerts = `-- name: SilenceAlerts :many
-SELECT i.rule_id, i.labels_hash, i.state, i.state_since, i.labels::text AS labels
+SELECT i.rule_id, i.labels_hash, i.state, i.state_since, i.labels::text AS labels, i.is_placeholder
 FROM alert_instances i JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = $1 AND (cardinality($2::text[]) = 0 OR i.state = ANY($2::text[]))
   AND ($3::uuid IS NULL OR i.rule_id = $3::uuid)
@@ -570,11 +570,12 @@ type SilenceAlertsParams struct {
 }
 
 type SilenceAlertsRow struct {
-	RuleID     pgtype.UUID
-	LabelsHash []byte
-	State      string
-	StateSince pgtype.Timestamptz
-	Labels     string
+	RuleID        pgtype.UUID
+	LabelsHash    []byte
+	State         string
+	StateSince    pgtype.Timestamptz
+	Labels        string
+	IsPlaceholder bool
 }
 
 // SilenceAlerts are the instances of the live rules in one of the states (none given: all), of the rule when one is given.
@@ -593,6 +594,7 @@ func (q *Queries) SilenceAlerts(ctx context.Context, arg SilenceAlertsParams) ([
 			&i.State,
 			&i.StateSince,
 			&i.Labels,
+			&i.IsPlaceholder,
 		); err != nil {
 			return nil, err
 		}

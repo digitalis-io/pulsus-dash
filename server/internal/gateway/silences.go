@@ -46,7 +46,7 @@ const (
 var silenceMessages = map[string]string{
 	silences.CodeSchema:     "this isn't a silence as the API knows it",
 	silences.CodeEmpty:      "say what to silence; for all alerts say everything",
-	silences.CodeMasked:     "this label has values that are masked, so it can't be used in a condition: name the alerts instead",
+	silences.CodeMasked:     "this condition is on a label with values that are masked, or has a mask such as [redacted] in place of the real value. To keep the condition that a silence has, send the whole scope as you read it. Otherwise name the alerts instead: without the condition the silence covers more",
 	silences.CodeEndMissing: "a silence needs an end",
 	silences.CodeTooLong:    "a silence lasts at most 30 days without a break, and each time of a repeating one at most 7 days",
 	silences.CodeTooFar:     "a silence begins, and the last day of a repeating one is, at most 366 days ahead",
@@ -57,7 +57,7 @@ var silenceMessages = map[string]string{
 	silences.CodeLimit:      "too many: at most 500 silences that aren't over, and 400 times ahead of each",
 	"silence.reason":        "say why, in 3 to 500 characters",
 	"silence.unknown":       "this rule, folder, board or alert doesn't exist, isn't in Shared, or you may not read it",
-	"silence.confirm":       "this silences a lot: confirm the number of rules",
+	"silence.confirm":       "this silences a lot, or may once more rules fire: confirm the number of rules",
 	"silence.uid.taken":     "there is a silence with this uid",
 	"silence.ended":         "the silence is over: make a new one",
 	"silence.unreadable":    "this release can't read the silence: it can only be ended",
@@ -100,7 +100,7 @@ func (a *silenceRoutes) fail(ctx context.Context, w http.ResponseWriter, op stri
 	case errors.As(err, &re) && re.Kind == silenceapi.Conflict:
 		h := hint("reason", re.Code)
 		if re.NeedsConfirm() {
-			h = hint("reason", re.Code, "confirmRules", re.Rules, "alerts", re.Alerts)
+			h = hint("reason", re.Code, "confirmRules", re.Rules, "unsure", re.Unsure, "alerts", re.Alerts)
 		}
 		writeJSON(w, http.StatusConflict, silenceStaleJSON{Error: api.ErrorBody{Code: api.Conflict, Message: silenceMessages[re.Code], Hint: h}, Current: re.Current})
 	case errors.As(err, &re):

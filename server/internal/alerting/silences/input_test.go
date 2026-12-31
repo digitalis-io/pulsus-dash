@@ -75,6 +75,9 @@ func TestCoversRule(t *testing.T) {
 		if got := m.CoversRule(rule, a); got != c.want {
 			t.Errorf("%s: %v, want %v", c.scope, got, c.want)
 		}
+		if c.want && !m.MayCoverRule(rule, a) {
+			t.Errorf("%s covers the rule, but may not", c.scope)
+		}
 		if m.NeedsLabels() != (len(s.Conditions) > 0) || m.Reads("team") != (len(s.Conditions) > 0 && s.Conditions[0].Label == "team") {
 			t.Errorf("%s: needs labels %v, reads team %v", c.scope, m.NeedsLabels(), m.Reads("team"))
 		}
@@ -85,5 +88,23 @@ func TestCoversRule(t *testing.T) {
 	}
 	if m := s.Matcher(nil); !m.InPlace(a) || m.Match(a) {
 		t.Error("InPlace asks about the conditions, or Match doesn't")
+	}
+}
+
+// TestMayCoverRule: a label that the rule doesn't set may come with a series; one that it sets is what it is.
+func TestMayCoverRule(t *testing.T) {
+	a := Alert{RuleUID: "disk", FolderPath: "/shop/", Labels: map[string]string{"team": "shop"}}
+	for sc, want := range map[string]bool{
+		`{"conditions":[{"label":"server","op":"isNot","values":["x"]}]}`:                                                       true,
+		`{"conditions":[{"label":"server","op":"is","values":["x"]}]}`:                                                          true,
+		`{"conditions":[{"label":"server","op":"is","values":["x"]},{"label":"team","op":"is","values":["shop"]}]}`:             true,
+		`{"conditions":[{"label":"server","op":"is","values":["x"]},{"label":"team","op":"isNot","values":["shop"]}]}`:          false,
+		`{"rules":["cpu"],"conditions":[{"label":"server","op":"is","values":["x"]}]}`:                                          false,
+		`{"folders":["infra"],"conditions":[{"label":"server","op":"is","values":["x"]}]}`:                                      false,
+		`{"alerts":[{"rule":"disk","instance":"0000000000000001"}],"conditions":[{"label":"server","op":"is","values":["x"]}]}`: false,
+	} {
+		if got := scope(t, sc).Matcher(nil).MayCoverRule(uuid.New(), a); got != want {
+			t.Errorf("%s: %v, want %v", sc, got, want)
+		}
 	}
 }

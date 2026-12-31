@@ -53,18 +53,29 @@ func (m Matcher) Reads(label string) bool {
 
 // InPlace is Match without the conditions.
 func (m Matcher) InPlace(a Alert) bool {
-	return m.match(a, func() bool { return m.keys[a.Key] }, false)
+	return m.match(a, func() bool { return m.keys[a.Key] }, nil)
 }
 
 // CoversRule is whether the scope covers the rule's alerts, at least one that it names or all that have no more labels than a's: those that
-// the rule sets itself. A label that only a series has isn't among them, so alerts can be covered of a rule that isn't.
+// the rule sets itself. A label that only a series has isn't among them, so alerts can be covered of a rule that isn't: MayCoverRule.
 func (m Matcher) CoversRule(rule uuid.UUID, a Alert) bool {
-	return m.match(a, func() bool {
+	return m.match(a, m.names(rule), func(c Condition) bool { return c.holds(a.Labels) })
+}
+
+// MayCoverRule is whether the scope covers an alert of the rule that has the right labels besides a's: only a condition on a label of a's
+// rules that out.
+func (m Matcher) MayCoverRule(rule uuid.UUID, a Alert) bool {
+	return m.match(a, m.names(rule), func(c Condition) bool { return a.Labels[c.Label] == "" || c.holds(a.Labels) })
+}
+
+// names is whether the scope names an alert of the rule.
+func (m Matcher) names(rule uuid.UUID) func() bool {
+	return func() bool {
 		for k := range m.keys {
 			if bytes.Equal(k[:16], rule[:]) {
 				return true
 			}
 		}
 		return false
-	}, true)
+	}
 }

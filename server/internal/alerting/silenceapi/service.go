@@ -34,7 +34,9 @@ const (
 	maxReason   = 500
 	lockTimeout = 2 * time.Second // for the decisions under way
 	// countTimeout bounds the count of what a silence covers that is only for the audit log.
-	countTimeout     = time.Second
+	countTimeout = time.Second
+	// messagesTimeout bounds the count of the messages on their way, after a save is there.
+	messagesTimeout  = 2 * time.Second
 	statementTimeout = 5 * time.Second
 )
 
@@ -169,13 +171,16 @@ func parseScope(raw []byte) (silences.Scope, error) {
 	return s, err
 }
 
-// target is what a save or a preview is about: the scope as it is stored, with its alerts' keys, and what it covers.
+// target is what a save or a preview is about: the scope as it is stored, with its alerts' keys, and what it covers of the rules that the
+// caller may read. others: it may cover alerts of further rules.
 type target struct {
-	scope   []byte
-	keys    [][]byte
-	facts   *facts
-	matcher silences.Matcher
-	cover   cover
+	scope      []byte
+	keys       [][]byte
+	facts      *facts
+	matcher    silences.Matcher
+	everything bool
+	cover      cover
+	others     bool
 }
 
 // look finds out what the scope of in covers now. cur is the stored silence that is changed, or nil: a scope that is sent back as it is shown
@@ -203,8 +208,19 @@ func (s *Service) look(ctx context.Context, rc *core.RequestCtx, v *history.View
 			return target{}, err
 		}
 	}
+	t.others = !read.All && !f.nameAll(scope)
+	t.everything = scope.Everything
 	t.cover, err = f.cover(t.matcher, scope.Everything)
 	return t, err
+}
+
+// nameAll is whether the scope names the rules that it covers, all of them known.
+func (f *facts) nameAll(s silences.Scope) bool {
+	uids := slices.Clone(s.Rules)
+	for _, a := range s.Alerts {
+		uids = append(uids, a.Rule)
+	}
+	return len(uids) > 0 && !slices.ContainsFunc(uids, func(uid string) bool { _, ok := f.byUID[uid]; return !ok })
 }
 
 func keysOf(raw [][]byte) []silences.Key {
@@ -224,7 +240,7 @@ func keysOf(raw [][]byte) []silences.Key {
 func (s *Service) resolve(ctx context.Context, rc *core.RequestCtx, v *history.View, f *facts, scope silences.Scope) (silences.Scope, [][]byte, error) {
 	known := func(uid string) (*rule, bool) {
 		i, ok := f.byUID[uid]
-		if !ok || !f.rules[i].readable {
+		if !ok {
 			return nil, false
 		}
 		return &f.rules[i], true
@@ -293,11 +309,11 @@ func (s *Service) places(ctx context.Context, rc *core.RequestCtx, tx *store.Org
 
 // confirm refuses a broad silence whose count wasn't confirmed, and any for which a smaller count was.
 func (t target) confirm(rules *int64) error {
-	n := int64(len(t.cover.rules))
+	n := int64(t.cover.toConfirm())
 	if (rules == nil && !t.cover.broad()) || (rules != nil && *rules >= n) {
 		return nil
 	}
-	return &Refused{Kind: Conflict, Code: codeConfirm, Rules: n, Alerts: int64(len(t.cover.alerts))}
+	return &Refused{Kind: Conflict, Code: codeConfirm, Rules: n, Unsure: int64(len(t.cover.unsure)), Alerts: int64(len(t.cover.alerts))}
 }
 
 // fixed is the schedule as it is stored: a length becomes the moments that it stands for, by the database's time.
@@ -333,6 +349,7 @@ func (s *Service) Create(ctx context.Context, rc *core.RequestCtx, body []byte) 
 		return Saved{}, fmt.Errorf("silenceapi: uid: %w", err)
 	}
 	var out Saved
+	var about []string
 	err = s.view(ctx, rc, false, func(ctx context.Context, v *history.View, read core.RuleSet) error {
 		taken := &Refused{Kind: Conflict, Code: codeTaken}
 		if _, there, err := find(ctx, v.Tx, r.UID, time.Now()); err != nil {
@@ -347,6 +364,11 @@ func (s *Service) Create(ctx context.Context, rc *core.RequestCtx, body []byte) 
 		if err := t.confirm(in.ConfirmRules); err != nil {
 			return err
 		}
+		n, err := s.counts(ctx, v.Tx, t, read)
+		if err != nil {
+			return err
+		}
+		about = t.facts.hexKeys(t.cover.alerts)
 		now, err := lock(ctx, v.Tx)
 		if err != nil {
 			return err
@@ -371,12 +393,15 @@ func (s *Service) Create(ctx context.Context, rc *core.RequestCtx, body []byte) 
 		if !ok {
 			return taken
 		}
-		if err := audit(ctx, v.Tx, rc, "silence.create", r, now, counts(t), nil); err != nil {
+		if err := audit(ctx, v.Tx, rc, "silence.create", r, now, n, nil); err != nil {
 			return err
 		}
 		out, err = s.saved(ctx, rc, v, t, r.UID, now, true)
 		return err
 	})
+	if err == nil {
+		out.OnTheirWay = s.onTheirWay(ctx, rc, about, out.Silence.State == StateActive)
+	}
 	return out, s.done(ctx, rc, "create", r.UID, true, err)
 }
 
@@ -388,7 +413,34 @@ func (s *Service) done(ctx context.Context, rc *core.RequestCtx, op, uid string,
 	return asked(err)
 }
 
-// saved is the answer to a save.
+// onTheirWay is how many messages about the alerts are decided and not finished, or nil when that can't be found out in time. It has a
+// transaction and a time limit of its own: with many messages waiting it is slow, and neither a save nor the decisions beside it wait for it.
+func (s *Service) onTheirWay(ctx context.Context, rc *core.RequestCtx, alerts []string, holds bool) *int64 {
+	var n int64
+	if !holds || len(alerts) == 0 {
+		return &n
+	}
+	ctx, cancel := context.WithTimeout(ctx, messagesTimeout+500*time.Millisecond) // for the connection too
+	defer cancel()
+	err := s.o.DB.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := tx.DisableJIT(ctx); err != nil {
+			return err
+		}
+		if err := tx.SetStatementTimeout(ctx, messagesTimeout); err != nil {
+			return err
+		}
+		var err error
+		n, err = tx.MessagesOnTheirWay(ctx, alerts)
+		return err
+	})
+	if err != nil {
+		s.o.Logger.WarnContext(ctx, "silence_messages_not_counted", "org", rc.Org.String(), "request_id", rc.RequestID, "error", err.Error())
+		return nil
+	}
+	return &n
+}
+
+// saved is the answer to a save, but for the messages on their way.
 func (s *Service) saved(ctx context.Context, rc *core.RequestCtx, v *history.View, t target, uid string, now time.Time, changed bool) (Saved, error) {
 	it, ok, err := find(ctx, v.Tx, uid, now)
 	if err != nil || !ok {
@@ -399,9 +451,7 @@ func (s *Service) saved(ctx context.Context, rc *core.RequestCtx, v *history.Vie
 		return Saved{}, err
 	}
 	out := Saved{Silence: list[0], Changed: changed}
-	if out.Silence.State == StateActive {
-		out.OnTheirWay, err = v.Tx.MessagesOnTheirWay(ctx, t.facts.hexKeys(t.cover.alerts))
-	}
+	out.Unsure, err = t.unsure(v.Policy())
 	return out, err
 }
 
@@ -436,6 +486,7 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, i
 		return Saved{}, invalid(silences.CodeSchema, "/uid")
 	}
 	var out Saved
+	var about []string
 	err = s.view(ctx, rc, false, func(ctx context.Context, v *history.View, read core.RuleSet) error {
 		now, err := v.Tx.SilenceClock(ctx)
 		if err != nil {
@@ -456,6 +507,7 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, i
 		if err != nil {
 			return err
 		}
+		about = t.facts.hexKeys(t.cover.alerts)
 		newScope := string(t.scope) != string(cur.Scope)
 		newSchedule := !cur.schedule.Same(*in.schedule)
 		if !newScope && !newSchedule && in.reason == cur.Reason {
@@ -466,6 +518,10 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, i
 			if err := t.confirm(in.ConfirmRules); err != nil {
 				return err
 			}
+		}
+		n, err := s.counts(ctx, v.Tx, t, read)
+		if err != nil {
+			return err
 		}
 		if now, err = lock(ctx, v.Tx); err != nil {
 			return err
@@ -497,12 +553,15 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, i
 		if _, err := v.Tx.UpdateSilence(ctx, r, false, newScope || newSchedule, ws); err != nil {
 			return err
 		}
-		if err := audit(ctx, v.Tx, rc, "silence.update", r, now, counts(t), nil); err != nil {
+		if err := audit(ctx, v.Tx, rc, "silence.update", r, now, n, nil); err != nil {
 			return err
 		}
 		out, err = s.saved(ctx, rc, v, t, uid, now, true)
 		return err
 	})
+	if err == nil {
+		out.OnTheirWay = s.onTheirWay(ctx, rc, about, out.Silence.State == StateActive)
+	}
 	return out, s.done(ctx, rc, "update", uid, out.Changed, err)
 }
 
@@ -644,18 +703,7 @@ func (s *Service) countNow(ctx context.Context, rc *core.RequestCtx, uid string)
 		if cur.schedule == nil {
 			return nil
 		}
-		f, err := loadRules(ctx, tx, core.AllRules)
-		if err != nil {
-			return err
-		}
-		if err := f.loadAlerts(ctx, tx); err != nil {
-			return err
-		}
-		if err := f.loadPlaces(ctx, tx); err != nil {
-			return err
-		}
-		c, err := f.cover(cur.matcher, cur.scope.Everything)
-		out = &Counted{Rules: len(c.rules), Alerts: len(c.alerts)}
+		out, err = countAll(ctx, tx, cur.matcher, cur.scope.Everything)
 		return err
 	})
 	if err != nil {
@@ -665,14 +713,42 @@ func (s *Service) countNow(ctx context.Context, rc *core.RequestCtx, uid string)
 	return out
 }
 
-// Counted is what a silence covered when it was changed.
+// Counted is what a silence covered when it was changed, for the audit log: of all rules, whoever changed it. Unsure as in cover.
 type Counted struct {
 	Rules  int `json:"rules"`
+	Unsure int `json:"unsure,omitempty"`
 	Alerts int `json:"alerts"`
 }
 
-func counts(t target) *Counted {
-	return &Counted{Rules: len(t.cover.rules), Alerts: len(t.cover.alerts)}
+func counted(c cover) *Counted {
+	return &Counted{Rules: len(c.rules), Unsure: len(c.unsure), Alerts: len(c.alerts)}
+}
+
+// countAll counts what m covers of all rules.
+func countAll(ctx context.Context, tx *store.OrgTx, m silences.Matcher, everything bool) (*Counted, error) {
+	f, err := loadRules(ctx, tx, core.AllRules)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.loadAlerts(ctx, tx); err != nil {
+		return nil, err
+	}
+	if err := f.loadPlaces(ctx, tx); err != nil {
+		return nil, err
+	}
+	c, err := f.cover(m, everything)
+	if err != nil {
+		return nil, err
+	}
+	return counted(c), nil
+}
+
+// counts are those of a save.
+func (s *Service) counts(ctx context.Context, tx *store.OrgTx, t target, read core.RuleSet) (*Counted, error) {
+	if read.All {
+		return counted(t.cover), nil
+	}
+	return countAll(ctx, tx, t.matcher, t.everything)
 }
 
 // audit records the change with the scope and the times as they are now, and what the silence covers.

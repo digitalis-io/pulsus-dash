@@ -562,7 +562,7 @@ func (s *Service) simulate(ctx context.Context, tx *store.OrgTx, org core.OrgID,
 		return SimResult{}, err
 	}
 	res.Inhibition = inh
-	if res.SilencedBy, err = simSilences(ctx, tx, req.Labels); err != nil {
+	if res.SilencedBy, err = simSilences(ctx, tx, req.Labels, req.Readable); err != nil {
 		return SimResult{}, err
 	}
 	return res, nil

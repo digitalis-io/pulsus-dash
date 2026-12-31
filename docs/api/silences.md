@@ -36,6 +36,7 @@ jq '{silence: (.silence | {uid, etag, state, window, muting}), onTheirWay}' made
 
 - `muting` is how many alerts it covers now.
 - Once you have the answer, no more messages are decided about these alerts. `onTheirWay` are messages that had been decided before: they still arrive.
+  `null` means that so many wait that they couldn't be counted in time. The silence is saved all the same.
 - An on-call incident that was open stays open. If the alert ends during the silence, its end is still sent. If it still fires when the silence is over,
   it is told again.
 
@@ -70,6 +71,7 @@ You can send this again: a silence that is over stays so, and `changed` is `fals
 - An empty scope is refused. It never means "everything".
 - Folders and boards must be in Shared. What a folder holds is looked up each time: a rule that is moved into it is covered from then on.
 - A label with values that are masked, such as an e-mail address, can't be used in a condition (`silence.label.masked`). Name the alerts instead.
+  The same goes for `[redacted]` and the like as a value: [see below](#masked).
 
 These are the labels that alerts have now, and the values of one of them, with the number of alerts:
 
@@ -94,12 +96,14 @@ jq -n --argjson from "$((NOW + 86400000))" '{
   reason: "Database upgrade"
 }' > upgrade.json
 api "$PULSUSIX/api/dash/v1/alerting/silences/preview" -H 'Content-Type: application/json' --data-binary @upgrade.json > preview.json
-jq '{covers, windows, heldBack, warnings, alerts: [.items[] | {ruleTitle, labels}]}' preview.json
+jq '{covers, unsure: .unsure.count, confirmRules, windows, heldBack, warnings, alerts: [.items[] | {ruleTitle, labels}]}' preview.json
 ```
 
 ```json
 {
   "covers": {"alerts": 1, "rules": 1, "firing": 1, "pending": 0, "nodata": 0, "error": 0},
+  "unsure": 0,
+  "confirmRules": 1,
   "windows": [{"start": 1798448400000, "end": 1798462800000}],
   "heldBack": 0,
   "warnings": [],
@@ -115,15 +119,31 @@ jq '{covers, windows, heldBack, warnings, alerts: [.items[] | {ruleTitle, labels
 |---|---|
 | `nothingNow` | It covers no alert now. That is normal before planned work; otherwise look at your scope |
 | `ruleLevelNotCovered` | A rule that gets no data, or fails, is still told about: its own alert lacks a label that you ask for |
+| `unsureRules` | Of some rules nobody can say now whether it covers them, see below |
+| `otherRules` | It may also cover alerts of rules that you may not read. They are in none of the counts |
 | `broad` | It covers a lot. You have to confirm it, see below |
 | `overlaps` | Another silence covers some of these alerts already |
 
-**Confirm the count.** Send the number of rules that you saw as `confirmRules`. If the silence covers more by now, it is refused with 409 and the reason
-`silence.confirm`, and `hint` has the present numbers:
+**Rules that can't be judged now.** Your condition is on the label `server`, and a rule looks for something that isn't there while all is well: errors, say, or full disks. Its query gives nothing now, so
+nobody knows which servers its alerts will name. When it fires, the silence may cover it. With `isNot` that is nearly every such rule. `unsure` says how many there are, and `rules` in it names the first 100:
+
+```sh
+jq -c '.unsure | {count, rules: [.rules[] | {uid, title}]}' preview.json
+```
+
+```json
+{"count": 0, "rules": []}
+```
+
+They aren't in `covers.rules`, but you confirm them too. If you don't mean them, name your rules, folders or boards beside the condition. Rules whose series are there, healthy or not, are always judged. The
+answer to a save has `unsure` too.
+
+**Confirm the count.** Send the preview's `confirmRules`: the rules that it covers and those that can't be judged. If there are more by now, the silence is refused with 409 and the reason
+`silence.confirm`, and `hint` has the present numbers (`confirmRules`, `unsure` of them, and `alerts`):
 
 ```sh
 SILENCE="upgrade-$(date +%s)"
-jq --arg uid "$SILENCE" --slurpfile p preview.json '. + {uid: $uid, confirmRules: $p[0].covers.rules}' upgrade.json > confirmed.json
+jq --arg uid "$SILENCE" --slurpfile p preview.json '. + {uid: $uid, confirmRules: $p[0].confirmRules}' upgrade.json > confirmed.json
 api "$PULSUSIX/api/dash/v1/alerting/silences" -H 'Content-Type: application/json' --data-binary @confirmed.json | jq '.silence | {uid, state, window}'
 ```
 
@@ -131,7 +151,7 @@ api "$PULSUSIX/api/dash/v1/alerting/silences" -H 'Content-Type: application/json
 {"uid": "upgrade-1798362000", "state": "planned", "window": {"start": 1798448400000, "end": 1798462800000}}
 ```
 
-A **broad** silence is always refused without `confirmRules`. Broad is: everything; 25 rules or more; half of the rules that aren't paused, from three on; or 50 alerts that fire now.
+A **broad** silence is always refused without `confirmRules`. Broad is: everything; 25 rules or more; half of the rules that aren't paused, from three on; or 50 alerts that fire now. Rules that can't be judged count as covered.
 
 **Choose a `uid`** as here (up to 40 lower case letters, digits and `-`), and you can send the request again when you got no answer: 409 with the reason `silence.uid.taken`
 says that it is there.
@@ -209,8 +229,13 @@ api -X PUT "$WEEKLY" -H "If-Match: $(jq .etag weekly-now.json)" -H 'Content-Type
 ```
 
 - When it holds now, it keeps its start and gets the new end. What you leave out of the scope or time is told about again within seconds.
+- When it holds now and you move it to begin later, it ends now and begins again then. But times less than 15 minutes apart are one: moved to begin in 10 minutes, it goes on without a break. To stop it, end it.
 - A new scope or schedule of a broad silence needs `confirmRules` again.
 - A silence that is over can't be changed (`silence.ended`): make a new one from its `scope`.
+
+<a id="masked"></a>**When the scope shows `[redacted]`:** the label has been masked since the silence was made. The silence still goes by the real value, but nobody sees it here. You can change the reason and the time: send the whole `scope` as you
+read it. Any other change of the scope, and a new silence made from it, is refused with `silence.label.masked`, because `isNot "[redacted]"` would cover just what was left out. To change the scope, or to make a new
+silence, put the alerts, rules or places that you mean in place of the condition, and look at a preview: without the condition the silence covers more.
 
 End a repeating silence for tonight only with `{"which": "window"}`: it comes back next time. No later change makes it start again tonight. End all of it, and the planned one, like this:
 
@@ -242,7 +267,7 @@ api -X POST "$PULSUSIX/api/dash/v1/alerting/silences/$DEPLOY/end" -d '{"which": 
 "ended"
 ```
 
-With `confirmRules: 5` the script stops when the condition covers more than five rules one day.
+With `confirmRules: 5` the script stops when the condition covers more than five rules one day, those that can't be judged included.
 
 **If you manage silences as code:** use `from` and `until`, which come back as you sent them; `minutes` comes back as the `from` and `until` that it stood for. Give your own `uid`. There is no
 delete: end all of it, and it is kept as `ended`. A `uid` can't be used again.
@@ -254,13 +279,13 @@ A refusal writes nothing. For 400 and 422 the reason is in `fields[].message_key
 | Status | Reason | Meaning |
 |---|---|---|
 | 400 | `silence.schema.invalid` | A member that doesn't exist, is `null` or of a wrong form |
-| 409 | `silence.confirm` | It covers more rules than you confirmed, or is broad and you confirmed nothing |
+| 409 | `silence.confirm` | It covers, or may cover, more rules than you confirmed, or is broad and you confirmed nothing |
 | 409 | `silence.uid.taken` | There is one with this `uid` |
 | 409 | `stale` | Somebody changed it since you read it; `current` is the present one |
 | 409 | `silence.ended`, `silence.repeats`, `silence.unreadable` | It is over; it repeats, so it can't be extended; it can only be ended |
 | 422 | `silence.scope.empty` | Nothing is named |
 | 422 | `silence.unknown` | A rule, folder, board or alert that doesn't exist, isn't in Shared, or that you may not read |
-| 422 | `silence.label.masked` | A condition on a label with masked values |
+| 422 | `silence.label.masked` | A condition on a label with masked values, or with a mask such as `[redacted]` for a value |
 | 422 | `silence.reason` | The reason needs 3 to 500 characters |
 | 422 | `silence.end.missing`, `silence.no_window`, `silence.times_equal`, `silence.zone` | There is no end; no time is left; begin and end are the same; no such time zone |
 | 422 | `silence.too_long`, `silence.too_far`, `silence.limit` | Over the limits above; `silence.limit` is 500 silences that aren't over, or 400 times ahead of one |

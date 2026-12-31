@@ -4107,8 +4107,10 @@ func (e SilenceEndWhich) Valid() bool {
 const (
 	Broad               SilencePreviewWarnings = "broad"
 	NothingNow          SilencePreviewWarnings = "nothingNow"
+	OtherRules          SilencePreviewWarnings = "otherRules"
 	Overlaps            SilencePreviewWarnings = "overlaps"
 	RuleLevelNotCovered SilencePreviewWarnings = "ruleLevelNotCovered"
+	UnsureRules         SilencePreviewWarnings = "unsureRules"
 )
 
 // Valid indicates whether the value is a known member of the SilencePreviewWarnings enum.
@@ -4118,9 +4120,13 @@ func (e SilencePreviewWarnings) Valid() bool {
 		return true
 	case NothingNow:
 		return true
+	case OtherRules:
+		return true
 	case Overlaps:
 		return true
 	case RuleLevelNotCovered:
+		return true
+	case UnsureRules:
 		return true
 	default:
 		return false
@@ -11325,7 +11331,7 @@ type Silence struct {
 	// Last The end of its last window, or when all of it was ended; ms
 	Last int64 `json:"last"`
 
-	// Muting How many alerts it covers now (firing, nodata or error); 0 unless it is active
+	// Muting How many alerts it covers now (firing, nodata or error), of the rules that the caller may read; 0 unless it is active
 	Muting int          `json:"muting"`
 	Reason string       `json:"reason"`
 	Refs   []SilenceRef `json:"refs"`
@@ -11391,7 +11397,7 @@ type SilenceExtend struct {
 
 // SilenceInput A silence as it is sent. To save one, schedule and reason are required too
 type SilenceInput struct {
-	// ConfirmRules The number of rules that you know it covers (a preview's covers.rules): refused with silence.confirm when there are more by now. Needed for a broad silence
+	// ConfirmRules The number of rules that you know it covers or may cover (a preview's confirmRules): refused with silence.confirm when there are more by now. Needed for a broad silence
 	ConfirmRules *int64 `json:"confirmRules,omitempty"`
 
 	// Reason Why; everybody who may read alerts sees it. It is in no message
@@ -11424,10 +11430,10 @@ type SilenceList struct {
 
 // SilencePreview defines model for SilencePreview.
 type SilencePreview struct {
-	// ConfirmRules Present when it is broad: send it with the save
-	ConfirmRules *int `json:"confirmRules,omitempty"`
+	// ConfirmRules What to send as confirmRules with the save: covers.rules and unsure.count together. A broad silence needs it
+	ConfirmRules int `json:"confirmRules"`
 
-	// Covers Exact counts of now, of all rules, also those that the caller may not read. alerts is firing, nodata and error together: those of which people are told. rules are those that it covers whether they fire or not, as far as their place, their own labels and their alerts of now tell. Alerts of rules that never notify are not counted
+	// Covers Exact counts of now, of the rules that the caller may read (for others see the warning otherRules). alerts is firing, nodata and error together: those of which people are told. rules are those that it covers whether they fire or not, as far as their place, their own labels and their alerts of now tell. Alerts of rules that never notify are not counted
 	Covers struct {
 		Alerts  int `json:"alerts"`
 		Error   int `json:"error"`
@@ -11440,16 +11446,16 @@ type SilencePreview struct {
 	// HeldBack Alerts that it does not cover but that an inhibition rule holds back because of one that it covers. They stay held back
 	HeldBack int64 `json:"heldBack"`
 
-	// Hidden How many covered alerts are of rules that the caller may not read
-	Hidden int `json:"hidden"`
-
 	// Items The covered alerts, those that fire first, then error, nodata and pending
 	Items []AlertInstance `json:"items"`
 
-	// OnTheirWay Messages about the covered alerts that are decided and still arrive; 0 when it begins later
-	OnTheirWay int64 `json:"onTheirWay"`
+	// OnTheirWay Messages about the covered alerts that are decided and still arrive; 0 when it begins later. null: not known, since they could not be counted in time
+	OnTheirWay *int64 `json:"onTheirWay"`
 
-	// Warnings nothingNow: it covers no alert now. ruleLevelNotCovered: a rule's own NoData or Error alert lacks a label that a condition asks for, so it is still sent. broad: confirmRules is needed. overlaps: another silence covers some of the alerts now
+	// Unsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules, but they count in confirmRules
+	Unsure SilenceUnsure `json:"unsure"`
+
+	// Warnings nothingNow: it covers no alert now. ruleLevelNotCovered: a rule's own NoData or Error alert lacks a label that a condition asks for, so it is still sent. unsureRules: of some rules it cannot be said now whether it covers them (unsure). otherRules: it may also cover alerts of rules that the caller may not read; nothing else is said of them. broad: the save needs confirmRules. overlaps: another silence covers some of the alerts now
 	Warnings []SilencePreviewWarnings `json:"warnings"`
 
 	// Windows The window in progress and the next ones
@@ -11552,9 +11558,12 @@ type SilenceSaved struct {
 	// Changed False: it was so already, and nothing was written
 	Changed bool `json:"changed"`
 
-	// OnTheirWay Messages about the covered alerts that were decided before and still arrive; 0 unless it is active
-	OnTheirWay int64   `json:"onTheirWay"`
+	// OnTheirWay Messages about the covered alerts that were decided before and still arrive; 0 unless it is active. null: not known, since so many wait that they could not be counted in time; the silence is saved
+	OnTheirWay *int64  `json:"onTheirWay"`
 	Silence    Silence `json:"silence"`
+
+	// Unsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules, but they count in confirmRules
+	Unsure SilenceUnsure `json:"unsure"`
 }
 
 // SilenceSchedule When a silence holds, in one of three forms: minutes from now; until a time, from another or from now; or repeat. What is stored of minutes is the from and until that they stand for
@@ -11605,6 +11614,14 @@ type SilenceScopeConditionsOp string
 
 // SilenceScopeEverything All alerts
 type SilenceScopeEverything bool
+
+// SilenceUnsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules, but they count in confirmRules
+type SilenceUnsure struct {
+	Count int `json:"count"`
+
+	// Rules The first of them, by uid
+	Rules []SilenceRef `json:"rules"`
+}
 
 // SilenceWindow From start until before end, ms
 type SilenceWindow struct {

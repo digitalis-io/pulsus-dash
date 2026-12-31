@@ -32,21 +32,22 @@ var told = []string{core.StateFiring, core.StateNoData, core.StateError}
 // rule is a live rule; own are the labels that the rule gives each of its alerts.
 type rule struct {
 	store.SilenceRule
-	own      map[string]string
-	place    store.RulePlace
-	readable bool
+	own   map[string]string
+	place store.RulePlace
 }
 
-// facts are the rules and their alerts as a request found them.
+// facts are the rules that the caller may read, and their alerts, as a request found them. The others aren't there at all, so nothing that is
+// answered depends on them.
 type facts struct {
 	rules  []rule
 	at     map[uuid.UUID]int
 	byUID  map[string]int
 	alerts []store.SilenceAlert
 	labels []map[string]string // the stored labels of alerts, decoded by decodeLabels
+	routed []map[string]string // the routing labels of alerts in their own state, made when they are asked for
 }
 
-// loadRules reads the live rules, with their places when a scope asks for them. read says which of them the caller may read.
+// loadRules reads the live rules of read, those that the caller may read.
 func loadRules(ctx context.Context, tx *store.OrgTx, read core.RuleSet) (*facts, error) {
 	rows, err := tx.SilenceRules(ctx)
 	if err != nil {
@@ -58,10 +59,15 @@ func loadRules(ctx context.Context, tx *store.OrgTx, read core.RuleSet) (*facts,
 			teams[id] = read.OwnerTeams[i]
 		}
 	}
+	if !read.All {
+		rows = slices.DeleteFunc(rows, func(r store.SilenceRule) bool {
+			team, listed := teams[r.ID]
+			return !listed || team != r.OwnerTeam
+		})
+	}
 	f := &facts{rules: make([]rule, len(rows)), at: make(map[uuid.UUID]int, len(rows)), byUID: make(map[string]int, len(rows))}
 	for i, r := range rows {
-		team, listed := teams[r.ID]
-		f.rules[i] = rule{SilenceRule: r, readable: read.All || (listed && team == r.OwnerTeam)}
+		f.rules[i] = rule{SilenceRule: r}
 		if err := json.Unmarshal(r.Labels, &f.rules[i].own); err != nil {
 			return nil, fmt.Errorf("silenceapi: the labels of rule %s: %w", r.UID, err)
 		}
@@ -85,8 +91,9 @@ func (f *facts) loadPlaces(ctx context.Context, tx *store.OrgTx) error {
 // loadAlerts reads the alerts in one of the states (none given: every instance).
 func (f *facts) loadAlerts(ctx context.Context, tx *store.OrgTx, states ...string) error {
 	rows, err := tx.SilenceAlerts(ctx, nil, states...)
-	// A rule that was made since loadRules has no place in the counts.
+	// Those of a rule that the caller can't read, or that was made since loadRules, aren't counted.
 	f.alerts, f.labels = slices.DeleteFunc(rows, func(a store.SilenceAlert) bool { _, ok := f.at[a.Rule]; return !ok }), nil
+	f.routed = nil
 	return err
 }
 
@@ -94,6 +101,7 @@ func (f *facts) decodeLabels() error {
 	if f.labels != nil || len(f.alerts) == 0 {
 		return nil
 	}
+	f.routed = make([]map[string]string, len(f.alerts))
 	f.labels = make([]map[string]string, len(f.alerts))
 	for i, a := range f.alerts {
 		if err := json.Unmarshal(a.Labels, &f.labels[i]); err != nil {
@@ -108,6 +116,19 @@ func (r *rule) routing(labels map[string]string, state string) map[string]string
 		state = core.StateFiring
 	}
 	return policy.RoutingLabels(labels, r.UID, r.Title, r.Severity, state)
+}
+
+// routing are the routing labels of alert i in the state; those in its own state are kept, for the other silences of a list. decodeLabels came
+// before.
+func (f *facts) routing(i int, state string) map[string]string {
+	r, a := &f.rules[f.at[f.alerts[i].Rule]], &f.alerts[i]
+	if state != a.State {
+		return r.routing(f.labels[i], state)
+	}
+	if f.routed[i] == nil {
+		f.routed[i] = r.routing(f.labels[i], state)
+	}
+	return f.routed[i]
 }
 
 // alert is what a scope is compared with, without labels.
@@ -125,16 +146,18 @@ func (f *facts) matches(m silences.Matcher, i int, state string) bool {
 	if !m.NeedsLabels() {
 		return true
 	}
-	a.Labels = r.routing(f.labels[i], state)
+	a.Labels = f.routing(i, state)
 	return m.Match(a)
 }
 
 // cover is what a scope covers: indexes of facts. alerts are those of which people would be told now, pending those that may follow; both
-// leave out the rules that never notify.
+// leave out the rules that never notify. unsure are the rules of which it can't be said now: a condition asks for a label that only a series
+// can have, and the rule has no series now.
 type cover struct {
-	rules, alerts, pending      []int
+	rules, unsure               []int
+	alerts, pending             []int
 	firing, nodata, errored     int
-	enabled, enabledCovered     int
+	enabled, enabledCovered     int // the unsure ones are among the covered
 	ruleLevelMissed, everything bool
 }
 
@@ -155,7 +178,7 @@ func (f *facts) cover(m silences.Matcher, everything bool) (cover, error) {
 			return c, err
 		}
 	}
-	covered := make([]bool, len(f.rules))
+	covered, judged := make([]bool, len(f.rules)), make([]bool, len(f.rules))
 	for i := range f.rules {
 		r := &f.rules[i]
 		a := r.alert([8]byte{})
@@ -166,6 +189,7 @@ func (f *facts) cover(m silences.Matcher, everything bool) (cover, error) {
 	}
 	for i, a := range f.alerts {
 		ri := f.at[a.Rule]
+		judged[ri] = judged[ri] || !a.Placeholder
 		if !covered[ri] {
 			covered[ri] = slices.ContainsFunc(states(m), func(s string) bool { return f.matches(m, i, s) })
 		}
@@ -190,13 +214,21 @@ func (f *facts) cover(m silences.Matcher, everything bool) (cover, error) {
 		if !r.Paused {
 			c.enabled++
 		}
+		unsure := !covered[i] && !judged[i] && m.NeedsLabels() && slices.ContainsFunc(states(m), func(s string) bool {
+			a := r.alert([8]byte{})
+			a.Labels = r.routing(r.own, s)
+			return m.MayCoverRule(r.ID, a)
+		})
+		if !r.Paused && (covered[i] || unsure) {
+			c.enabledCovered++
+		}
+		if unsure {
+			c.unsure = append(c.unsure, i)
+		}
 		if !covered[i] {
 			continue
 		}
 		c.rules = append(c.rules, i)
-		if !r.Paused {
-			c.enabledCovered++
-		}
 		if m.NeedsLabels() && !c.ruleLevelMissed {
 			c.ruleLevelMissed = !slices.ContainsFunc(told[1:], func(s string) bool {
 				a := r.alert([8]byte{})
@@ -208,9 +240,12 @@ func (f *facts) cover(m silences.Matcher, everything bool) (cover, error) {
 	return c, nil
 }
 
+// toConfirm is the number of rules that a save has to confirm: those that it can't judge may all be covered once they fire.
+func (c cover) toConfirm() int { return len(c.rules) + len(c.unsure) }
+
 // broad is whether the count has to be confirmed.
 func (c cover) broad() bool {
-	return c.everything || len(c.rules) >= broadRules || len(c.alerts) >= broadFiring || (c.enabled >= broadHalfOf && 2*c.enabledCovered >= c.enabled)
+	return c.everything || c.toConfirm() >= broadRules || len(c.alerts) >= broadFiring || (c.enabled >= broadHalfOf && 2*c.enabledCovered >= c.enabled)
 }
 
 // checkMasked refuses a condition on a label that masking changes, on any instance and on any rule.
@@ -256,9 +291,7 @@ func (f *facts) heldBack(ctx context.Context, tx *store.OrgTx, cache *policy.Cac
 	}
 	covered := make(map[int]bool, len(c.alerts))
 	src := make([]policy.Source, 0, len(c.alerts))
-	labels := func(i int) map[string]string {
-		return f.rules[f.at[f.alerts[i].Rule]].routing(f.labels[i], f.alerts[i].State)
-	}
+	labels := func(i int) map[string]string { return f.routing(i, f.alerts[i].State) }
 	for _, i := range c.alerts {
 		covered[i] = true
 		src = append(src, policy.Source{Key: silences.AlertKey(f.alerts[i].Rule, f.alerts[i].LabelsHash), Rule: f.alerts[i].Rule, Labels: labels(i)})

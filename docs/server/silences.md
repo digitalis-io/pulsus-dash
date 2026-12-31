@@ -41,6 +41,8 @@ Design: [ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.m
 - **Masked labels.** `CheckMasked` refuses a condition on a label when the [redaction policy](redaction.md) changes its name, a value that an alert
   has now, or a value of the condition (`silence.label.masked`). Otherwise the counts of a preview would tell, letter by letter, what the
   mask hides. Such an alert can be silenced by naming it.
+  A mask itself (`redact.HasMask`: `[redacted]`, `[redacted-email]` and so on, of any policy) is refused as a label or a value, whether or not an alert has the label. It was shown in place of a value; `isNot` it
+  would cover the alerts that the value leaves out.
 - **Several silences on one alert:** the one whose window ends last counts, then the lowest uid (`Covering`).
 
 **A stored silence that can't be read** mutes nothing. `Load` leaves it out, reports it and goes on with the others. This can happen when an
@@ -122,22 +124,27 @@ Under `/api/dash/v1/alerting`. Shapes, codes and statuses: `api/openapi.yaml`.
 
 Anybody with the permission may change, extend and end any silence: its author may be asleep. `labels` and `preview` can't be uids.
 
-**What is covered** (`cover.go`) is counted over all rules and all their instances, in one read:
+**What is covered** (`cover.go`) is counted over the rules that the caller may read and all their instances, in one read:
 
 - *Alerts* are instances in Firing, NoData or Error of rules that notify. The dispatcher mutes the same ones: `TestSilencePreviewEqualsDecision` compares both for 60 random scopes. Pending ones are
   counted apart, compared as if they fired.
 - *Rules* are those that the scope covers by their uid, their place or the labels that they set themselves, and those with an instance in any state that matches, a normal one too. So a condition on a team's label counts its rules
   though nothing fires.
-- What the caller may not read is in the counts, in `hidden` and in no list.
+- *Unsure* rules are in the scope's places and pass the conditions as far as their own labels tell, but a condition asks for a label that they don't set, and they have no instance of a series (at most
+  the evaluator's placeholder, `is_placeholder`). Nobody can say what labels their alerts will have. `unsure` has their number and the first 100; the preview and the save both answer it.
+- **Rules that the caller may not read** (T16-036) aren't read into the counts at all: not into `covers`, `unsure`, `heldBack`, `onTheirWay`, `muting`, `confirmRules` or the question which labels are masked. Otherwise `startsWith` would
+  spell out the labels of their alerts, letter by letter. The preview only warns `otherRules`, by the form of the scope alone: whenever it doesn't name its rules. The silence covers them all the same, and the audit log
+  counts them. No built-in role is limited like that.
 
-**Broad** is: `everything`; 25 rules; half of the rules that aren't paused, from 3 on; or 50 alerts now. Then a save needs `confirmRules` of at least the number of rules at the time of the save, else 409 `silence.confirm` with the
+**Broad** is: `everything`; 25 rules; half of the rules that aren't paused, from 3 on; or 50 alerts now. Unsure rules count as covered ones. Then a save needs `confirmRules` of at least the number of both at the time of the save (the preview's `confirmRules`), else 409 `silence.confirm` with the
 counts. A `confirmRules` that is sent holds for a small silence too. A `PUT` asks again when the scope or the schedule changes, not for the reason alone.
 
 **A save** finds out what is covered first, then takes [the lock](#the-lock) for at most 2 s (else 503 `store_unavailable`, nothing written), and counts by the database's time after it. `minutes` is stored as the `from` and `until` that it stands
-for; `from` and `until` are stored as sent. `onTheirWay` are the notifications decided and not finished that name a covered alert, those collected in a digest too; it is read under the lock, so none is missed.
+for; `from` and `until` are stored as sent. `onTheirWay` are the notifications decided and not finished that name a covered alert, those collected in a digest too. They are counted after COMMIT, in a transaction of their own of at most 2 s: the count unpacks the payload of every waiting job, which
+takes seconds in a storm, and neither the save nor a deadline waits for it. When it fails the save stands, `onTheirWay` is `null` and the log says `silence_messages_not_counted`. A preview counts them the same way.
 
 **A scope that is sent back as it was shown stays as it is stored**, also when a rule or board in it is gone or a label has become masked. Only a scope that differs is resolved and checked again. Otherwise somebody could no longer
-correct the reason or the time.
+correct the reason or the time. A scope that differs in any part is refused while a condition in it is masked (`TestSilenceMaskIsNoValue`).
 
 **Ending always works.** `end` and `extend` need neither the secret store nor the redaction policy, and `end` works for a silence that this release can't read. Their answers therefore have no scope. Ending all of one that is over
 changes nothing and is 200.
@@ -146,12 +153,13 @@ changes nothing and is 200.
 
 **Titles** of what the scope names are in `refs`. `missing` covers deleted, no longer in Shared and not the caller's to read, in one word. Titles, labels and the values of conditions are masked by the redaction policy.
 
-**Audit:** `silence.create`, `.update`, `.extend` and `.end`, with the scope as stored, the schedule, the reason, `until` (the end of the last window) and `covered: {rules, alerts}`. For `end` and `extend` that count is taken before the lock
+**Audit:** `silence.create`, `.update`, `.extend` and `.end`, with the scope as stored, the schedule, the reason, `until` (the end of the last window) and `covered: {rules, unsure, alerts}` of all rules. For `end` and `extend` that count is taken before the lock
 and left out when it takes longer than a second. A silence whose time runs out writes nothing. The log line `silence_changed` has the uid, never the reason.
 
 **Limits:** 500 silences that aren't over (`silence.limit`), a body of 256 KiB, pages of 200. A preview over 50,000 instances of 2,000 rules takes about 0.15 s.
 
-**The routing simulator** answers `silencedBy: [{uid, reason, until}]` for its label set. A silence of rules, folders or boards needs `pulsus_rule_uid` among the labels, one of single alerts all labels of a present alert.
+**The routing simulator** answers `silencedBy: [{uid, reason, until}]` for its label set. A silence of rules, folders or boards needs `pulsus_rule_uid` among the labels, one of single alerts all labels of a present alert. A rule that the caller
+may not read is as one that doesn't exist.
 
 ## What is told
 

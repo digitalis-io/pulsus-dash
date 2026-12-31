@@ -438,9 +438,10 @@ func TestSilenceBroad(t *testing.T) {
 			e.refused("POST", route, silence(scope, forHour, fmt.Sprintf(`"confirmRules":%d`, want-1)), 409, "silence.confirm")
 			e.do("POST", route, silence(scope, forHour, fmt.Sprintf(`"confirmRules":%d`, want)), 201)
 		}
-		grow(2, nil)
+		// Each sets the label team, so that a condition on it can be judged of a rule without an alert.
+		grow(2, labelled("team", "ops"))
 		broad("2 of 2", uids(2), 0)
-		grow(20, nil)
+		grow(20, labelled("team", "ops"))
 		broad("9 of 20", uids(9), 0)
 		broad("10 of 20", uids(10), 10)
 		broad("everything", `{"everything":true}`, 20)
