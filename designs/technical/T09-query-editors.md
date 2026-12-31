@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.34-rc · 2026-12-31 |
+| **Version** | 1.35-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -601,7 +601,7 @@ those before it. Numbers in another unit than the first query's stand on the axi
 chart. An alert is about the query in hand; a panel takes those that are shown, four at most, each in its own unit where the kind of chart can, else as plain numbers. It is made only when each of them has answered what is asked now: one that is still read is waited for, one that failed must be hidden or taken out first, since its unit isn't known. What is drawn of each query, in which unit and on which axis, is worked out once, and the chart, the limit, an alert and a panel go by that.
 
 **An earlier time and a limit** are of the page and not of the text: `cmp` and `line` in the address. The lines of the earlier time are the same query over the window moved back, asked for once the present is there, so one query is two reads. They are found by their labels, drawn dashed in the colour of the line now and moved onto its times.
-Lines that only one of the two times has are counted and said, of the queries whose earlier time was read. The last ones stay while the next are read. They are drawn on a line chart alone, and read only then. The limit is a threshold line, on lines and bars, on the axis on the left; bars have one axis for all. An alert takes the limit as its threshold if its query has answered and is known to stand on that axis, and a panel as its step; the earlier time goes along with neither, which *Save* says.
+Lines that only one of the two times has are counted and said, of the queries whose earlier time was read, among all that are drawn. The last ones stay while the next are read. They are drawn on a line chart alone, and read only then. The limit is a threshold line, on lines and bars, on the axis on the left; bars have one axis for all. An alert takes the limit as its threshold if its query has answered and is known to stand on that axis, and a panel as its step; the earlier time goes along with neither, which *Save* says.
 
 **On a board** the panel draws what the page did, since the server plans both alike. What differs between the two is written into the panel: the label filters of the address as conditions of every selector; a counter that is drawn as it is
 (`rate=off`) in brackets, since only a bare one is rated; the kind that Auto chose, because a board's Auto chooses among fewer; the unit, which a board doesn't work out; for a top the way its lines are chosen; the table of the series as its legend, sorted as it was.
@@ -946,3 +946,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.32-rc | 2026-12-31 | §4.9: what the page shows as a panel of a board |
 | 1.33-rc | 2026-12-31 | §4.9: several queries, an earlier time beside the present, a line at a limit |
 | 1.34-rc | 2026-12-31 | New T09-022: a saved query is the address in named fields |
+| 1.35-rc | 2026-12-31 | §4.9: lines without an earlier time are counted among all that are drawn |

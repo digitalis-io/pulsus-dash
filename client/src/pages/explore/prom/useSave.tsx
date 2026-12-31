@@ -75,6 +75,13 @@ const noPanelText = (
   isSeveral: boolean,
 ): string => tq(NO_PANEL[why][isSeveral ? 0 : 1], { letter });
 
+/** A tile stands for one line, as the single number does: an alert from it is about that line too. */
+function ofLine(req: InspectRequest): InspectRequest {
+  if (req.target.type !== 'mark' || req.target.target.kind !== 'stat') return req;
+  const { key, labels, name, value, state } = req.target.target.mark;
+  return { ...req, target: { type: 'value', key, labels, name, value, tMs: null, state } };
+}
+
 export function useSave(p: SaveInput): Save {
   const { tenant, asks, hand, drawing, vis, rank, sort, filters, inspected, announce } = p;
   const { queries, cmp, line } = asks;
@@ -117,7 +124,7 @@ export function useSave(p: SaveInput): Save {
       const at = queries.findIndex((x) => x.letter === inspected.current);
       createAlert(
         seedFromInspect(
-          req,
+          ofLine(req),
           (_ref, key) => seriesValuesOf(result, key),
           () => 'A',
         ),

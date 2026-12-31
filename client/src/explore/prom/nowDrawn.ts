@@ -105,8 +105,8 @@ export function drawnNow(
   several: { readonly merged: Merged; readonly scales: Scales } | null,
 ): DrawnNow {
   const isAlone = !isOfSeveral(queries);
-  // The unit of the axis is that of the first query: until that is read, nobody knows it.
-  let isKnown = true;
+  // The unit of the axis on the left is that of the first query that is drawn: until that is read, nobody knows it.
+  let isKnown: boolean | null = null;
   const out = queries.map((q): DrawnQuery => {
     const has = kind !== null && q.shown !== null && q.shown.result.kind !== 'string';
     const nth = several?.merged.measures.findIndex((m) => m.at === q.at) ?? -1;
@@ -119,12 +119,13 @@ export function drawnNow(
           : several?.scales.onRight[nth] === true
             ? 'right'
             : 'left';
-    if (q.state === 'reading' && !q.isOwn) isKnown = false;
+    if (q.state === 'reading' && !q.isOwn) isKnown ??= false;
+    else if (side !== null) isKnown ??= true;
     return {
       ...q,
       units: isAlone && q.shown !== null ? units : q.units,
       side,
-      takesLimit: isKnown && q.isOwn && side === 'left',
+      takesLimit: isKnown === true && q.isOwn && side === 'left',
     };
   });
   return { kind, queries: out };

@@ -91,4 +91,13 @@ describe('unit:prom-several the query in hand', () => {
       'c',
     ]);
   });
+
+  it('another tenant begins with its first query, and a place that isn’t there is the last', () => {
+    const [three, one] = [wholeOf(of('a', 'b', 'c')), wholeOf(of('x'))];
+    const hand = new Hand();
+    hand.set(2, three);
+    expect(hand.withText(one, 'y')).toBe(wholeOf(of('y')));
+    hand.begin(three);
+    expect([hand.get(), hand.at(three), hand.textOf(three)]).toEqual([0, 0, 'a']);
+  });
 });
