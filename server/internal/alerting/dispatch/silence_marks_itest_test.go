@@ -5,6 +5,8 @@ package dispatch
 import (
 	"context"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -379,8 +381,8 @@ func TestSilencePrune(t *testing.T) {
 				t.Fatal(err)
 			}
 			state := func(org core.OrgID) string {
-				return e.q(`SELECT string_agg(s.uid || ' ' || (SELECT count(*) FROM silence_windows w WHERE w.org_id = s.org_id AND w.silence_id = s.id) || ' ' ||
-					(SELECT count(*) FROM silenced_alerts a WHERE a.org_id = s.org_id AND a.silence_id = s.id), ', ' ORDER BY s.uid) FROM silences s WHERE s.org_id = $1`, uuid.UUID(org))
+				return e.q(`SELECT coalesce(string_agg(s.uid || ' ' || (SELECT count(*) FROM silence_windows w WHERE w.org_id = s.org_id AND w.silence_id = s.id) || ' ' ||
+					(SELECT count(*) FROM silenced_alerts a WHERE a.org_id = s.org_id AND a.silence_id = s.id), ', ' ORDER BY s.uid), '') FROM silences s WHERE s.org_id = $1`, uuid.UUID(org))
 			}
 			if got, want := state(e.org), "late 1 1, open 1 1, recent 1 1, repeats 4 1, waking 1 0"; got != want {
 				t.Errorf("after the prune (silence, windows, marks): %s, want %s", got, want)
@@ -402,4 +404,73 @@ func pruneOrg(t *testing.T, d *Dispatcher) error {
 	t.Helper()
 	_, err := d.Prune(itestCtx(t), time.Now())
 	return err
+}
+
+// TestSilenceMarksBench (bench:silence-marks): 10,000 alerts of 2,000 rules and 200 active silences of every kind. What the marks cost a pass in which events came and nothing
+// has to be written (150 ms), and how long it takes until an "everything" and its end are written. Runs only with DASH_BENCH=1.
+func TestSilenceMarksBench(t *testing.T) {
+	if os.Getenv("DASH_BENCH") != "1" {
+		t.Skip("bench:silence-marks runs with DASH_BENCH=1")
+	}
+	const rules, alerts, silences = 2000, 5, 200
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			x := newSilEnv(t, c, silOptions{env: []func(*envOptions){func(o *envOptions) { o.noWorker = true }}})
+			for i := range rules {
+				r := x.ruleT(t, x.org, fmt.Sprintf("bench-%04d", i), fmt.Sprintf("Bench%04d", i))
+				for n := range byte(alerts) {
+					x.emitL(t, x.org, r, n+1, "firing", x.at(0), map[string]string{"app": fmt.Sprintf("app-%04d", i), "node": fmt.Sprintf("n%d", n), "zone": "a"})
+				}
+			}
+			for x.n(t, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL", uuid.UUID(x.org)) > 0 {
+				x.pass(t, 0)
+			}
+			for i := range silences {
+				scope := []string{fmt.Sprintf(`{"rules":["bench-%04d"]}`, i), fmt.Sprintf(`{"folders":["f-%d"]}`, i), fmt.Sprintf(`{"boards":["b-%d"]}`, i),
+					fmt.Sprintf(`{"conditions":[{"label":"zone","op":"isNot","values":["a"]},{"label":"node","op":"startsWith","values":["x%d"]}]}`, i)}[i%4]
+				x.silence(t, fmt.Sprintf("s-%d", i), scope, 0, 100000)
+			}
+			mark := func(s int) time.Duration {
+				t.Helper()
+				x.clock.Set(x.at(s))
+				if o := x.d.marks[x.org]; o != nil {
+					o.folded = true
+				}
+				start := time.Now()
+				if err := x.d.markSilenced(itestCtx(t), x.w, []core.OrgID{x.org}); err != nil {
+					t.Fatal(err)
+				}
+				return time.Since(start)
+			}
+			mark(10)
+			var took []time.Duration
+			for i := range 40 {
+				took = append(took, mark(20+i))
+			}
+			slices.Sort(took)
+			t.Logf("bench:silence-marks: 10,000 alerts and 200 silences, nothing to write: p50 %v, p95 %v, max %v", took[20], took[38], took[39])
+			if took[20] > 150*time.Millisecond {
+				t.Errorf("bench:silence-marks MISS: %v at the median > 150ms", took[20])
+			}
+			x.silence(t, "all", `{"everything":true}`, 100, 200)
+			t.Logf("bench:silence-marks: everything is silenced: %v; it ends: %v", mark(101), mark(201))
+			ended := func() int {
+				return x.n(t, "SELECT count(*) FROM silenced_alerts WHERE org_id = $1 AND muted_to = $2", uuid.UUID(x.org), x.at(200))
+			}
+			if n := ended(); n != rules*alerts {
+				t.Errorf("%d marks ended with it, want %d", n, rules*alerts)
+			}
+			// The same within the share of a usual pass: what there is no time for follows in the next ones, which is no failure.
+			storetest.Exec(t, x.tdb.SuperURL, "UPDATE silenced_alerts SET muted_to = NULL WHERE muted_to = $1", x.at(200))
+			x.d.o.Budget = defaultBudget
+			passes := 0
+			for ; ended() < rules*alerts && passes < 50; passes++ {
+				mark(240 + passes/2)
+			}
+			t.Logf("bench:silence-marks: its end within a usual budget: %d passes", passes)
+			if n := counter(t, x.reg, "dash_alerting_silence_marks_failed_total"); passes >= 50 {
+				t.Errorf("bench:silence-marks MISS: %d passes, %v failures", passes, n)
+			}
+		})
+	}
 }

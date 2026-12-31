@@ -50,6 +50,8 @@ const (
 	// keepRuleRoutes is how long a rule_routes row of a deleted rule or a gone route is kept (#635).
 	keepRuleRoutes = 30 * 24 * time.Hour
 	pruneBatch     = 10000
+	// pruneSilences is the most silences, each with up to 400 windows, that one transaction deletes.
+	pruneSilences = 100
 	// grouperHardCap bounds how long a consumed transition event waits above the incident
 	// grouper's cursor (#678 §4.4): past it the grouper is marked failed and the event is pruned.
 	grouperHardCap = keepEvents + 7*24*time.Hour
@@ -177,6 +179,8 @@ type Dispatcher struct {
 	lookTries  map[groupRef]int
 	lookCursor map[core.OrgID][32]byte
 	lookLate   map[core.OrgID]time.Duration
+	// marks are what the marks of silenced alerts were compared with last, by organisation, for this term.
+	marks map[core.OrgID]*orgMarks
 
 	hooks hooks
 }
@@ -294,7 +298,8 @@ func New(o Options) (*Dispatcher, error) {
 		pruneBatch: pruneBatch, cutChunk: cutChunkKeys, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
 		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}, hb: core.NewHeartbeatBudget(o.DeliveryPoll),
 		holdFrom: map[core.OrgID]time.Time{}, views: map[core.OrgID]passView{}, ownerOrgs: map[core.OrgID]bool{},
-		silences: map[core.OrgID]*orgSilences{}, lookTries: map[groupRef]int{}, lookCursor: map[core.OrgID][32]byte{}, lookLate: map[core.OrgID]time.Duration{}}
+		silences: map[core.OrgID]*orgSilences{}, lookTries: map[groupRef]int{}, lookCursor: map[core.OrgID][32]byte{}, lookLate: map[core.OrgID]time.Duration{},
+		marks: map[core.OrgID]*orgMarks{}}
 	if o.Owners != nil {
 		d.owners = newOwnerCaller(o.Owners, m, OwnerTimeout)
 	}
@@ -359,6 +364,11 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 			}
 			d.failed("ingest", org, err)
 		}
+	}
+
+	// The marks of silenced alerts, while the copies of those that have ended are still there.
+	if err := d.markSilenced(ctx, w, order); err != nil {
+		return d.stop(err)
 	}
 
 	// Flush: the rest of the budget, and never less than its two thirds, round-robin over the
@@ -654,7 +664,10 @@ func (d *Dispatcher) endTermLocked() {
 	clear(d.lookTries)
 	clear(d.lookCursor)
 	clear(d.lookLate)
+	clear(d.marks)
+	d.m.active.Set(0)
 	d.m.unreadable.Set(0)
+	d.m.muted.WithLabelValues("silence").Set(0)
 	d.m.lookOverdue.Set(0)
 	d.m.groups.Set(0)
 	d.m.pending.Set(0)
@@ -803,7 +816,7 @@ type PruneCounts = store.PruneDispatchCounts
 // until the lineage goes. A consumed transition event is pruned only once the incident grouper read
 // it (its cursor, #678 §4.4); one it has not read, consumed more than 14 days before the Postgres
 // time, marks the grouper failed first (alerting_incident_grouper_pruned), and the prune then
-// deletes past the cursor. Each transaction is marked as this release's dispatcher. The counts are the rows
+// deletes past the cursor. Marks of silenced alerts and ended silences go once they are older than the organisation's alert history (ADR-0098). Each transaction is marked as this release's dispatcher. The counts are the rows
 // actually deleted.
 func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, error) {
 	var total PruneCounts
@@ -895,8 +908,28 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 		if err != nil {
 			return total, fmt.Errorf("dispatch: prune: %w", err)
 		}
+		if err := d.pruneSilences(ctx, org, &total); err != nil {
+			return total, fmt.Errorf("dispatch: prune: %w", err)
+		}
 	}
 	return total, nil
+}
+
+// pruneSilences deletes the marks and the silences that are older than the organisation's alert history, a batch in each transaction, until none is left.
+func (d *Dispatcher) pruneSilences(ctx context.Context, org core.OrgID, total *PruneCounts) error {
+	for more := true; more; {
+		err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+			marks, gone, err := tx.PruneSilences(ctx, d.pruneBatch, min(d.pruneBatch, pruneSilences))
+			total.SilenceMarks += marks
+			total.Silences += gone
+			more = marks+gone > 0
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // liveRouteIDs are the node ids of the organisation's routed and head versions (#635 §4.3).

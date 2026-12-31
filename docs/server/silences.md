@@ -1,7 +1,7 @@
 # Silences
 
 **In parts.** The tables, what a silence matches, its schedules, the decisions of the [dispatcher](alert-dispatcher.md#silences), [the API](#the-api) and
-[the screens](../client/alerts.md#silences) are there. The marks in the alert lists and quiet hours follow. How to use them: [in the app](../user/alerting.md#silences) and [over the API](../api/silences.md).
+[the screens](../client/alerts.md#silences) and [the marks](#what-people-see) of what was muted when are there. The marks in the alert lists and quiet hours follow. How to use them: [in the app](../user/alerting.md#silences) and [over the API](../api/silences.md).
 
 Nobody is told about the alerts that a silence matches while one of its windows lasts. Planned work is a silence that starts later or
 repeats. States, history and incidents go on as if there were none.
@@ -13,6 +13,7 @@ Design: [ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.m
 | Code | What it does |
 |---|---|
 | `server/internal/alerting/silences` | the scope (`scope.go`), the schedule (`schedule.go`), the windows (`windows.go`) and a silence as it is sent (`input.go`); no I/O |
+| `server/internal/alerting/dispatch/marks.go` | [the marks](#what-people-see) |
 | `server/internal/alerting/silenceapi` | the API's service: saves, ends and extensions (`service.go`), what a scope covers (`cover.go`), the list, preview and labels (`read.go`), the JSON (`wire.go`) |
 | `server/internal/gateway/silences.go` | the routes |
 | `server/internal/alerting/policy/simsilences.go` | the simulator's `silencedBy` |
@@ -194,9 +195,26 @@ A message that was decided before the silence still arrives. A silenced alert st
 pass the dispatcher's groups, so no silence covers them. At the end of a silence an alert is told within seconds, by the database's clock; when something else moves it
 out of a silence (a label, its folder or board), within 5 minutes.
 
+## What people see
+
+`silenced_alerts` says which alert which silence muted, from when to when: one row for each run of an alert in one state, each silence that covers it, and each stretch of time. **No decision reads it.** The alerting
+leader keeps it (`markSilenced`): after the ingest of each pass it compares the alerts that run with the silences in effect, by the dispatcher's own matching, and writes what differs. The history of an alert and the lists will read it.
+
+- **When.** When a silence begins, ends or is changed, when an event came, and otherwise every 30 s, for what changes without either: a rule that is deleted or no longer notifies, a folder, a board.
+- **The begin** is that of the alert's run, of the window, or of the last change of the silence, whichever was last. An alert that ran before and comes into the scope by a label, its folder or a board is marked from when that was seen. A new
+  leader doesn't know what the last one saw: for an alert that came into the scope while nobody led, the mark can begin too early, but never before the window.
+- **The end** is that of the run, of the window or of the rule, whichever was first, whenever it is written: by the alert's copy in the dispatcher, or by the history when that is gone. After a change of the scope it is when that was seen.
+- A mark goes on through a pause of the rule, an inhibition and an acknowledgement. The mark says how long the silence covered the alert, not when the next message went.
+- A run that began and ended between two comparisons has no mark. That happens when nobody leads.
+- **A failure delays what people see, never a message.** The marks have transactions of their own, of at most 1,000 rows, and a third of a pass's budget; what there is no time for follows in the next pass. After a failure the organisation waits 10 s, and one that ran out of time then gets the time of a whole pass (`dash_alerting_silence_marks_failed_total`). While no
+  leader runs, marks stay open; the next one ends them at the right time.
+
+**How long it is kept.** The daily maintenance (`Prune`, every replica) deletes the marks that ended before the organisation's [alert history](retention.md) begins, then the silences whose last window ended before that and that no mark names, with
+their windows. So a repeating silence stays as long as a time of it is ahead, and loses its old marks only; and a silence stays while the history can show an alert that it muted. The audit log keeps who made it.
+
 ## Tests
 
 `TestScope…`, `TestLoadUnreadable`, `TestWindows…` and `TestEndedStaysEnded` in the package; `TestSilenceTablesTenancy`, `TestSilenceStore`, `TestSilencesLock`,
 `TestRulePlaces`, `TestSilencedAlertNotice`, `TestMigrationKeepsData`, `TestMigration53BesideWriter` and `TestClaimPlanAfter53` against PostgreSQL 15 and 16.
-The decisions are tested in the [dispatcher](alert-dispatcher.md#tests).
+The decisions and the marks are tested in the [dispatcher](alert-dispatcher.md#tests).
 The API is tested over the whole gateway in `silenceapi` (`TestSilence…`, `TestSimulatorSilences`), where each answer is also held against `api/openapi.yaml`; the guide's examples run in `TestAPIGuide`.

@@ -339,9 +339,9 @@ DELETE FROM notify_alerts a
 USING ROWS FROM (unnest(sqlc.arg(group_hashes)::bytea[]), unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[])) AS u(g, k, s)
 WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = u.g AND a.alert_key = u.k AND a.starts_at = u.s;
 
--- RuleHeads are the rules' head fields that routing labels need, with their deletion.
+-- RuleHeads are the rules' head fields that routing labels need, with their deletion and whether they tell anybody.
 -- name: RuleHeads :many
-SELECT a.id, a.uid, a.title, a.deleted_at, coalesce(v.spec->>'severity', '')::text AS severity
+SELECT a.id, a.uid, a.title, a.deleted_at, coalesce(v.spec->>'severity', '')::text AS severity, coalesce((v.spec->>'notify')::boolean, true)::boolean AS notify
 FROM alert_rules a JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version
 WHERE a.org_id = $1 AND a.id = ANY(sqlc.arg(rule_ids)::uuid[]);
 
