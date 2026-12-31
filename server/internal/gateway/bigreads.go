@@ -26,9 +26,11 @@ type BigReads struct {
 
 // bigReadLimits are the places of a server, and how long somebody waits for one.
 type bigReadLimits struct {
-	places, tenant  int // read at once; of those a tenant's
-	large, waiting  int // that keep more than a small read may; that wait for such a place
-	wait, waitLarge time.Duration
+	places, tenant int // read at once; of those a tenant's
+	large, waiting int // that keep more than a small read may; that wait for such a place
+	// A tenant's share of those.
+	tenantLarge, tenantWaiting int
+	wait, waitLarge            time.Duration
 }
 
 type tenantPlaces struct{ all, tokens chan struct{} }

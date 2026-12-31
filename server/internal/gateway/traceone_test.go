@@ -344,7 +344,7 @@ func TestTraceOneZipped(t *testing.T) {
 	_, h := madeUp(t)
 	id := tracegen.ID("typical")
 	plain := do(h, "GET", onePath(id))
-	if plain.Header().Get("Content-Encoding") != "" || !plain.Flushed {
+	if plain.Header().Get("Content-Encoding") != "" || !plain.Flushed || plain.Header().Get("X-Accel-Buffering") != "no" { // a proxy hands each line on
 		t.Errorf("not asked for: %v", plain.Header())
 	}
 	for accept, want := range map[string]string{"gzip": "gzip", "br, GZIP;q=0.5": "gzip", "gzip;q=0": "", "br": "", "*": ""} {

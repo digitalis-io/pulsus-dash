@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -75,67 +76,75 @@ func jsonOf(w http.ResponseWriter) http.ResponseWriter {
 	return w
 }
 
-// A browser that stops reading holds its place for as long as a line may take, and no longer.
+// noHurry are times that no machine is too slow for: what a test waits for comes, or go test ends it.
+var (
+	noHurry     = traceTimes{all: never, line: never, wait: never, waitLarge: never}
+	patientRead = pulsusdb.Timeouts{TraceFirst: never, TraceRead: never}
+)
+
+// A browser that stops reading holds its place for as long as a piece may take, and no longer.
 func TestTraceGuardReader(t *testing.T) {
-	h, logs := guarded(t, func(w http.ResponseWriter, _ *http.Request) { batch(jsonOf(w), 25_000, 800, nil) }, pulsusdb.Options{},
-		traceTimes{line: 700 * time.Millisecond}, nil)
+	const line = 2 * time.Second
+	times := noHurry
+	times.line = line
+	h, logs := guarded(t, func(w http.ResponseWriter, _ *http.Request) { batch(jsonOf(w), 25_000, 800, nil) }, pulsusdb.Options{Timeouts: patientRead}, times, nil)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	addr := strings.TrimPrefix(srv.URL, "http://")
-	for range 2 {
+	for _, tenant := range []string{"a", "b"} { // both large places
 		c, err := net.Dial("tcp", addr)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = c.Close() }()
 		_ = c.(*net.TCPConn).SetReadBuffer(4096)
-		_, _ = fmt.Fprintf(c, "GET /api/dash/v1/traces/trace/%s?tenant=a HTTP/1.1\r\nHost: x\r\n\r\n", tracegen.ID("wide"))
+		_, _ = fmt.Fprintf(c, "GET /api/dash/v1/traces/trace/%s?tenant=%s HTTP/1.1\r\nHost: x\r\n\r\n", tracegen.ID("wide"), tenant)
 		if l, err := bufio.NewReaderSize(c, 64).ReadString('\n'); err != nil || !strings.Contains(l, "200") { // and reads no more
 			t.Fatalf("%q %v", l, err)
 		}
 	}
-	start := time.Now()
-	resp, err := http.Get(srv.URL + "/api/dash/v1/traces/trace/" + tracegen.ID("wide") + "?tenant=a") //nolint:noctx // a test
+	resp, err := http.Get(srv.URL + "/api/dash/v1/traces/trace/" + tracegen.ID("wide") + "?tenant=c") //nolint:noctx // a test
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := readLines(t, resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if !o.whole() || o.Spans != 25_000 {
-		t.Errorf("the third: %v", o.kinds)
+	if n := strings.Count(logs.String(), "trace_reader_stopped"); n == 0 {
+		t.Error("the third had a large place before one was given back: the first two held none")
 	}
-	if took := time.Since(start); took < 300*time.Millisecond {
-		t.Errorf("the third had a large place at once, after %v: the first two held none", took)
+	if o := readLines(t, bytes.NewReader(body)); err != nil || !o.whole() || o.Spans != 25_000 {
+		t.Errorf("the third: %v, %v", o.kinds, err)
 	}
-	for range 100 {
-		if strings.Count(logs.String(), "trace_reader_stopped") == 2 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if n := strings.Count(logs.String(), "trace_reader_stopped"); n != 2 || strings.Contains(logs.String(), tracegen.ID("wide")) {
-		t.Errorf("%d readers were cut off: %.500s", n, logs.String())
+	until(t, "both are cut off", func() bool { return strings.Count(logs.String(), "trace_reader_stopped") == 2 })
+	if s := logs.String(); strings.Contains(s, tracegen.ID("wide")) || strings.Contains(s, `"panic"`) {
+		t.Errorf("the log has the trace, or takes a caller that stopped for a fault: %.500s", s)
 	}
 	// The connection that was read to its end can be used again, and its deadline isn't that of the next request.
-	time.Sleep(800 * time.Millisecond)
+	time.Sleep(line + 100*time.Millisecond)
 	resp, err = http.Get(srv.URL + "/api/dash/v1/version") //nolint:noctx // a test
-	if err != nil || resp.StatusCode != 200 {
-		t.Errorf("the same connection later: %v", err)
+	if err != nil {
+		t.Fatalf("the same connection later: %v", err)
 	}
 	_ = resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Errorf("the same connection later: %d", resp.StatusCode)
+	}
 }
 
-// Eight traces that keep just under 8 MB and eight that keep more, at once: two large ones are read, four wait, two are refused
-// at once, and all others are answered. What is held stays within what the server has set aside.
+// Eight traces that keep just under 8 MB and eight that keep more, of two tenants, at once: one large one of each is read, two of
+// each wait, one of each is refused at once, and all others are answered. What is held stays within what the server has set aside.
 func TestTraceGuardMemory(t *testing.T) {
 	small, large := make(chan struct{}), make(chan struct{})
+	freeSmall, freeLarge := sync.OnceFunc(func() { close(small) }), sync.OnceFunc(func() { close(large) })
 	h, _ := guarded(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Scope-OrgID") == "org-a" {
 			batch(jsonOf(w), 7_000, 800, small)
 		} else {
 			batch(jsonOf(w), 25_000, 1100, large)
 		}
-	}, pulsusdb.Options{}, traceTimes{}, nil)
+	}, pulsusdb.Options{Timeouts: patientRead}, noHurry, nil)
+	t.Cleanup(freeSmall) // before the source is closed, whatever happens
+	t.Cleanup(freeLarge)
 	var m runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&m)
@@ -148,32 +157,29 @@ func TestTraceGuardMemory(t *testing.T) {
 	type answer struct {
 		tenant string
 		rec    *httptest.ResponseRecorder
-		after  time.Duration
 	}
 	answers := make(chan answer, 16)
-	start := time.Now()
 	for i := range 16 {
-		tenant := "a"
-		if i >= 8 {
-			tenant = "b"
-		}
-		go func() {
-			rec := traceTo(h, tenant)
-			answers <- answer{tenant, rec, time.Since(start)}
-		}()
+		tenant := []string{"a", "a", "b", "c"}[i%4]
+		go func() { answers <- answer{tenant, traceTo(h, tenant)} }()
 	}
-	for range 2 {
-		var a answer
-		for a.rec == nil {
+	next := func() answer {
+		for {
 			select {
-			case a = <-answers:
-			case <-time.After(50 * time.Millisecond):
+			case a := <-answers:
+				return a
+			case <-time.After(20 * time.Millisecond):
 				watch()
 			}
 		}
-		if a.tenant != "b" || a.rec.Code != 429 || a.after > 8*time.Second {
-			t.Fatalf("tenant %s: %d after %v, want two large ones refused at once", a.tenant, a.rec.Code, a.after)
+	}
+	refused := map[string]int{}
+	for range 2 {
+		a := next()
+		if a.rec.Code != 429 {
+			t.Fatalf("tenant %s: %d, want two large ones refused", a.tenant, a.rec.Code)
 		}
+		refused[a.tenant]++
 	}
 	for range 10 { // the two that have a place read on
 		watch()
@@ -184,25 +190,62 @@ func TestTraceGuardMemory(t *testing.T) {
 		t.Fatalf("a third answer: tenant %s, %d", a.tenant, a.rec.Code)
 	default:
 	}
-	close(small)
-	close(large)
+	freeSmall()
+	freeLarge()
 	ok := map[string]int{}
-	for n := 0; n < 14; {
-		select {
-		case a := <-answers:
-			n++
-			if a.rec.Code == 200 {
-				ok[a.tenant]++
-			} else {
-				t.Errorf("tenant %s: %d after %v", a.tenant, a.rec.Code, a.after)
-			}
-		case <-time.After(20 * time.Millisecond):
-			watch()
+	for range 14 {
+		if a := next(); a.rec.Code == 200 {
+			ok[a.tenant]++
+		} else {
+			t.Errorf("tenant %s: %d", a.tenant, a.rec.Code)
 		}
 	}
 	t.Logf("at most %d bytes held", most)
-	if ok["a"] != 8 || ok["b"] != 6 || most > 320_000_000 {
-		t.Errorf("answered %v, at most %d bytes held", ok, most)
+	if refused["b"] != 1 || refused["c"] != 1 || ok["a"] != 8 || ok["b"] != 3 || ok["c"] != 3 || most > 320_000_000 {
+		t.Errorf("answered %v, refused %v, at most %d bytes held", ok, refused, most)
+	}
+}
+
+// One tenant, or its programs, can't keep the others from large traces.
+func TestTraceGuardLargeTenants(t *testing.T) {
+	hold := make(chan struct{})
+	free := sync.OnceFunc(func() { close(hold) })
+	h, _ := guarded(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Scope-OrgID") == "org-a" {
+			batch(jsonOf(w), 12_000, 1000, hold)
+		} else {
+			batch(jsonOf(w), 12_000, 1000, nil)
+		}
+	}, pulsusdb.Options{Timeouts: patientRead}, noHurry, func(r *http.Request) (core.Principal, core.Actor) {
+		a := core.Actor{}
+		if r.URL.Query().Get("tenant") == "a" {
+			a.Token = uuid.New()
+		}
+		return core.LocalPrincipal, a
+	})
+	t.Cleanup(free)
+	answers := make(chan *httptest.ResponseRecorder, 4)
+	for range 4 { // all that programs may read at once
+		go func() { answers <- traceTo(h, "a") }()
+	}
+	select {
+	case rec := <-answers:
+		if rec.Code != 429 {
+			t.Fatalf("the first answer is %d", rec.Code)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("a tenant has four large traces read or waiting")
+	}
+	for _, tenant := range []string{"b", "c", "b"} {
+		if rec := traceTo(h, tenant); rec.Code != 200 {
+			t.Errorf("tenant %s: %d", tenant, rec.Code)
+		}
+	}
+	free()
+	for range 3 {
+		if rec := <-answers; rec.Code != 200 {
+			t.Errorf("who waited: %d", rec.Code)
+		}
 	}
 }
 
@@ -255,12 +298,7 @@ func TestTraceGuardTenant(t *testing.T) {
 				h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/api/dash/v1/traces/trace/"+tracegen.ID("wide")+"?tenant=a", nil).WithContext(ctx))
 			})
 		}
-		for i := 0; int(hanging.Load()) < c.traces; i++ {
-			if i > 500 {
-				t.Fatalf("%d calls: %d hang", c.calls, hanging.Load())
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+		until(t, "all hang", func() bool { return int(hanging.Load()) == c.traces })
 		start := time.Now()
 		if rec := traceOf(h, "a"); rec.Code != 429 || reasonOf(rec) != "read_places" || rec.Header().Get("Retry-After") == "" || time.Since(start) < 150*time.Millisecond {
 			t.Errorf("%d calls: one more is %d %s after %v", c.calls, rec.Code, rec.Body.String(), time.Since(start))
@@ -275,12 +313,7 @@ func TestTraceGuardTenant(t *testing.T) {
 		}
 		cancel() // the browsers go away
 		wg.Wait()
-		for i := 0; hanging.Load() > 0; i++ {
-			if i > 500 {
-				t.Fatal("the calls at the source go on")
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+		until(t, "the calls at the source end", func() bool { return hanging.Load() == 0 })
 		close(free)
 		if rec := traceOf(h, "a"); rec.Code != 502 { // a place is free: the source was asked, and answers nothing now
 			t.Errorf("%d calls: afterwards %d", c.calls, rec.Code)
@@ -372,24 +405,69 @@ func (s *lateWriter) Write(b []byte) (int, error) {
 	return s.ResponseRecorder.Write(b)
 }
 
-// A source that says nothing or never ends is given up, and its place is free.
+// The time is over within a line: the line `error` is one of its own all the same.
+func TestTraceGuardHalfLine(t *testing.T) {
+	const all = 5 * time.Second
+	h, _ := guarded(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = tracegen.WriteOTLP(jsonOf(w), tracegen.Trace{ID: tracegen.ID("wide"), Spans: func(yield func(*tracegen.Span) bool) {
+			for i := 1; i <= 3000; i++ {
+				if !yield(&tracegen.Span{ID: fmt.Sprintf("%016x", i), Name: fmt.Sprint(i, strings.Repeat("n", 1000)), Start: 1e18, End: 1e18 + 1e9, Res: &tracegen.Resource{}}) {
+					return
+				}
+			}
+		}})
+	}, pulsusdb.Options{TenantConcurrency: 1}, traceTimes{all: all}, nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(&lateWriter{ResponseRecorder: rec, until: time.Now().Add(all + 100*time.Millisecond)},
+		httptest.NewRequest("GET", "/api/dash/v1/traces/trace/"+tracegen.ID("wide")+"?tenant=a", nil))
+	lines := strings.Split(strings.TrimSpace(rec.Body.String()), "\n")
+	last := lines[len(lines)-1]
+	if rec.Code != 200 || len(lines) != 2 || !strings.HasPrefix(lines[0], `{"t":"head"`) || json.Valid([]byte(lines[0])) || !strings.HasPrefix(last, `{"t":"error"`) || !json.Valid([]byte(last)) {
+		t.Errorf("%d, %d lines, the last %.80s … %s", rec.Code, len(lines), last, last[max(0, len(last)-200):])
+	}
+}
+
+// timedWriter notes how long it is given.
+type timedWriter struct {
+	*httptest.ResponseRecorder
+	until []time.Time
+}
+
+func (w *timedWriter) SetWriteDeadline(t time.Time) error { w.until = append(w.until, t); return nil }
+
+// Who takes the answer slowly but steadily isn't cut off within a piece because the time of the request ends: each piece has its full time.
+func TestTraceGuardPiece(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	w, start := &timedWriter{ResponseRecorder: httptest.NewRecorder()}, time.Now()
+	z := newZipped(ctx, w, httptest.NewRequest("GET", "/", nil), "application/x-ndjson", 2*time.Minute)
+	if err := z.write([]byte("{}")); err != nil || len(w.until) == 0 {
+		t.Fatalf("%v, %d deadlines", err, len(w.until))
+	}
+	for _, u := range w.until {
+		if u.Before(start.Add(2 * time.Minute)) {
+			t.Errorf("a piece has %v", u.Sub(start))
+		}
+	}
+}
+
+// A source that says nothing or never ends is given up, each by its own time, and its place is free.
 func TestTraceGuardSource(t *testing.T) {
-	for name, more := range map[string]bool{"nothing": false, "a byte now and then": true} {
+	for name, times := range map[string]pulsusdb.Timeouts{"nothing": {TraceFirst: 200 * time.Millisecond, TraceRead: never}, "a byte now and then": {TraceFirst: never, TraceRead: 500 * time.Millisecond}} {
 		h, _ := guarded(t, func(w http.ResponseWriter, r *http.Request) {
 			for r.Context().Err() == nil {
-				if more {
+				if name != "nothing" {
 					_, _ = io.WriteString(jsonOf(w), " ")
 					_ = http.NewResponseController(w).Flush()
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
-		}, pulsusdb.Options{TenantConcurrency: 1, Timeouts: pulsusdb.Timeouts{TraceFirst: 200 * time.Millisecond, TraceRead: 500 * time.Millisecond}}, traceTimes{wait: 50 * time.Millisecond}, nil)
+		}, pulsusdb.Options{TenantConcurrency: 1, Timeouts: times}, noHurry, nil)
 		for range 2 {
 			start := time.Now()
 			rec := traceOf(h, "a")
-			took := time.Since(start)
 			wantError(t, name, rec, 504, "unavailable", "-", "")
-			if more != (took > 450*time.Millisecond) || took > 2*time.Second {
+			if took := time.Since(start); took < min(times.TraceFirst, times.TraceRead) {
 				t.Errorf("%s: after %v", name, took)
 			}
 		}
