@@ -217,16 +217,18 @@ test.describe('e2e:lazy-views', () => {
     page,
     request,
   }) => {
-    const bars = {
+    const line: PanelInput = {
       ...LOGS,
       id: 'p3',
-      title: 'Volume',
+      title: 'Counted',
+      text: 'sum by (level) (count_over_time({app="checkout"}[1m]))',
       grid: [0, 18, 12, 8],
-      vis: { kind: 'bars' },
+      vis: { kind: 'line' },
     };
-    uid = await createBoard(request, `LV ${crypto.randomUUID()}`, [LOGS, bars as PanelInput]);
+    uid = await createBoard(request, `LV ${crypto.randomUUID()}`, [LOGS, line]);
     const failing = await abort(page, js('logs'));
-    await open(page, LOGS.title, LOGS_FROM, LOGS_FROM + 3_600_000);
+    // The hour of the fake's answers: 2026-01-01 12:00 UTC.
+    await open(page, LOGS.title, 1767268800000, 1767272400000);
     const [lines, chart] = [panel(page, 'p2'), panel(page, 'p3')];
     for (const p of [lines, chart]) {
       await p.scrollIntoViewIfNeeded();
