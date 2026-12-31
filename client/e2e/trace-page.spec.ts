@@ -159,7 +159,7 @@ test.describe('e2e:trace-page', () => {
     await page.keyboard.press('Shift+T');
     await expect(page.getByRole('grid', { name: 'Steps of the trace' })).toBeVisible();
     await page.keyboard.press('Shift+T');
-    await page.getByRole('button', { name: /^Split by/ }).focus();
+    await page.getByRole('button', { name: /: change what the lanes are$/ }).focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menu')).toBeVisible();
     await page.keyboard.press('ArrowDown');

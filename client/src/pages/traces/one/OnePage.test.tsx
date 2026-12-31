@@ -58,7 +58,7 @@ describe('unit:trace-page', () => {
     );
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('POST /checkout');
     expect(screen.getByText(/at 1 Jan 12:05:00/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Split by service\.name, 8 values/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^8 service\.name: change/ })).toBeVisible();
     const finds = within(screen.getByRole('group', { name: 'What stands out' }));
     expect(finds.getAllByRole('button').map((b) => b.textContent)).toEqual([
       '18 in a rowSELECT stock, 261 ms, could be one',
@@ -127,7 +127,7 @@ describe('unit:trace-page', () => {
   it('splits by another attribute, keeps it for the next trace, and goes back', async () => {
     const { user, router, view } = renderApp(page(1));
     await sentence();
-    await user.click(screen.getByRole('button', { name: /^Split by/ }));
+    await user.click(screen.getByRole('button', { name: /: change what the lanes are$/ }));
     const menu = await screen.findByRole('menu');
     expect(
       within(menu)
@@ -147,16 +147,12 @@ describe('unit:trace-page', () => {
     });
     view.unmount();
     renderApp(page(6));
-    expect(await screen.findByRole('button', { name: /^Split by name of the step/ })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^\d+ name of the step:/ })).toBeVisible();
   });
 
   it.each([
-    [
-      6,
-      /^made-up-packing held this request for 5\.14 s of 9\.40 s, in wrap\./,
-      /^Split by hall, 4/,
-    ],
-    [5, /^read held this trace for 410 ms of 900 ms/, /^Split by name of the step/],
+    [6, /^made-up-packing held this request for 5\.14 s of 9\.40 s, in wrap\./, /^4 hall:/],
+    [5, /^read held this trace for 410 ms of 900 ms/, /^\d+ name of the step:/],
   ])('trace %i has no service, and the page has no such word', async (n, words, split) => {
     renderApp(page(n));
     expect(await sentence()).toHaveTextContent(words);
