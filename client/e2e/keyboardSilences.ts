@@ -131,8 +131,9 @@ export async function silenceLoop(
     await expect(page.getByRole('checkbox', { name: 'orders, 1 alert now' })).toBeAttached();
     await pick('Start day');
     await pick('End day');
-    await s.on('button "Week after"');
-    await s.on('button "Today"');
+    for (const name of ['Week after', 'Week before', 'Week after', 'Today']) {
+      await s.on(`button "${name}"`);
+    }
     await weekly();
     await pick('Last day');
     await monthly();
