@@ -82,6 +82,7 @@ var operationAccess = map[string]access{
 	"GET /api/dash/v1/tokens":                                                         {all: []core.Permission{"user.manage"}},
 	"GET /api/dash/v1/traces/tag/{tag}/values":                                        {all: []core.Permission{"query.read"}, token: tokenAny},
 	"GET /api/dash/v1/traces/tags":                                                    {all: []core.Permission{"query.read"}, token: tokenAny},
+	"GET /api/dash/v1/traces/trace/{id}":                                              {all: []core.Permission{"query.read"}, token: tokenAny},
 	"GET /api/dash/v1/users":                                                          {all: []core.Permission{"user.manage"}},
 	"GET /api/dash/v1/version":                                                        {session: true, token: tokenAny},
 	"GET /auth/options":                                                               {public: true},

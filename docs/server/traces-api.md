@@ -1,16 +1,17 @@
 # The routes of traces
 
-How the server finds traces and counts their steps ([T06-031](../../designs/technical/T06-bff-architecture.md), T07-039). How to use the routes is in
-[the API guide](../api/queries.md#find-traces). One trace, and what is worked out from many, have no routes yet.
+How the server finds traces, counts their steps and reads one of them ([T06-031](../../designs/technical/T06-bff-architecture.md), T07-039, T04-020). How to use the routes is in
+[the API guide](../api/queries.md#find-traces). What is worked out from many traces has no routes yet.
 
 | Route | Answers | Deadline |
 |---|---|---|
 | `POST /api/dash/v1/query/traceql/range?tenant=` | `kind: traces` or `kind: series` | `timeout_ms`, 200 to 120,000 ms; 30 s without it |
 | `GET /api/dash/v1/traces/tags?tenant=&scope=` | the attributes there are | 10 s |
 | `GET /api/dash/v1/traces/tag/{tag}/values?tenant=&from=&to=&query=&limit=` | an attribute's values with their types | 10 s |
+| `GET /api/dash/v1/traces/trace/{id}?tenant=&at=` | [one trace](#one-trace) as JSON lines | 120 s; 30 s to the source's first byte, 90 s to read |
 
 All need `query.read` and take access tokens. The tenant comes from its binding, which decides the source, its headers and its credentials. A restricted data scope is refused
-before anything is asked. An answer is written after the source's body was read to its end and the tenant's place given back, so a slow browser holds no place.
+before anything is asked. An answer is written after the source's body was read to its end and the tenant's place given back, so a slow browser holds none of the tenant's calls. One trace has [places of its own](#places-for-large-reads).
 
 ## Planning
 
@@ -69,9 +70,54 @@ added at the end to the end.
 | Attributes; values | 10,000; `limit`, at most 10,000 | `truncated` |
 | Bytes of a name; of a value | 1,024; 4,096 | left out, `truncated` with a warning |
 | A series with a list as a label | none | left out, `truncated` with a warning |
-| Calls at once | the tenant's places ([tenant concurrency](pulsusdb.md#tenant-concurrency)), half of them for access tokens | 429 after 50 ms |
+| Calls at once, but one trace | the tenant's places ([tenant concurrency](pulsusdb.md#tenant-concurrency)), half of them for access tokens | 429 after 50 ms |
 
 A call is sent again only while no body has begun ([retries](pulsusdb.md#retries-t06-009)). The log says route, tenant, kind, status and time of a call; never a query, a value or an attribute.
+
+## One trace
+
+`internal/gateway/traceone.go` serves it, `internal/pulsusdb/traceone.go` and `traceread.go` read it, `internal/tracefacts` works out its tree and who held the request, `tracelines.go` writes the lines.
+
+1. **Checks.** The id is 16 or 32 hex digits, not all 0; it is checked before it is used. `at` is sent on as a day before and after it; the source ignores a time as of now.
+2. **A place** ([below](#places-for-large-reads)), then one `GET` for the source's OTLP JSON. It is asked a second time only if nothing of a body has come. A 404, and an answer without a step, are 404 `trace.not_found`; so is another tenant's trace, since the source sees only the tenant's own.
+3. **Reading.** Each step is kept as soon as its last byte is there; nothing waits for the end of a block, whose resource may come before or after its steps. All that is kept is counted first:
+
+   | What | Kept |
+   |---|---|
+   | A step | 112 bytes: 56 for itself, 56 for what is worked out later |
+   | Names of steps | 4 MB together, each once, at most 1,024 bytes; then steps come without a name |
+   | Attributes, events, links, messages, resources | 64 MB together, each text once, with 40 bytes for its place; the last sixteenth is for resources. Then steps come without theirs |
+   | An attribute's value; a key; an event's name | 4,096; 1,024; 1,024 bytes |
+   | Of a step | 128 attributes, 256 events with 128 attributes each, 128 links |
+   | A string, a number, or a nest of lists without an end | 16 KB of a string; a longer number and over 1,000 levels are 502 |
+
+   A secret in a string is taken out before the string is cut, and where the string was longer than what was read, so is the end that could be the beginning of one.
+4. **The end.** Reading ends at the end of the trace, at 256 MB (`cut: bytes`) or at 250,000 steps (`cut: spans`), and the source is told to stop. What was read whole up to there is the answer. On every other route a body over the limit is still an error.
+   A body that breaks off is an error here, too.
+5. **The tree.** Depth first, siblings by start, end and id, so the same trace gives the same lines in whatever order it came. Steps that lost their parents come after the first step and what is below it. Rings are cut at the step that began first. What is odd is in `flags`.
+   A trace over 2^53 ns (104 days) is 422 `trace.too_long`: pages couldn't hold its times exactly. A step without an id or a beginning is left out and counted.
+6. **Who held it** follows T23-040: whether a step was waited for is `yes`, `no` or `unsure`, by the kinds and times of it and its parent. A step whose caller wasn't received (flag 1 or 2) is never on the path; any step may have called it, so it is in doubt in every stretch that it lies over, also between several beginnings. The page works out the same in its worker; both are held against `wire/fixtures/trace-held`.
+7. **Choosing.** Over 100,000 steps: first those that held longest, up to 20,000, each with all above it; then level by level, the longest first. Each step that is left out is counted once, at the nearest one above it that is sent. The line `path` is then worked out from all that were read:
+   the stretch of a step that isn't sent goes to the next one above it, `-1` is nobody, between several beginnings, and `unsure` is how much of the stretch lies under steps of which nobody can tell whether they were waited for. With `cut` there is no `path`: nobody is named by a part.
+8. **Writing.** Lines end at 256 KB of texts or attributes. Each is flushed, zipped with gzip if the caller takes that. If the 120 s are over by then, the last line is `error`. A panic is logged without its value and ends the connection.
+
+**What it costs** (`bench:trace-server-1e5`, one machine, from a file as the source): 100,000 steps with 147 MB of JSON take 0.6 s and hold 68 MB; 250,000 steps of 317 MB take 1.1 s and hold 77 MB; two of those at once 1.3 s and 155 MB. The most that a trace of the worst form (a chain, each step held by the next) was seen to hold is 87 MB; it counts 92.
+
+### Places for large reads
+
+Nobody knows how large a trace is before it is read, so `BigReads` (`internal/gateway/bigreads.go`) bounds them all together. The trees of profiles will use the same places.
+
+| Guard | Number | Who waits, how long | Then |
+|---|---|---|---|
+| Traces being read | 16 a server; a tenant half of `pulsusdb.tenant_concurrency`, 1 to 8; all access tokens of a tenant together half of that, at least 1 | before the source is asked, 5 s | 429, `hint.reason: read_places`, `Retry-After: 5` |
+| Large places: needed to keep more than 8 MB | 2 a server | at most 4, 10 s each. Such a read stands still with what it has, at most 8 MB, and its call at the source | 429, `large_read_places`, `Retry-After: 10`; a fifth at once |
+| The source | 30 s to its first byte, 90 s in all | – | 504, and the call is cancelled |
+| A caller that takes no megabyte | 10 s | – | the connection is closed; the log says `trace_reader_stopped` with the tenant, without the trace |
+
+A place is given back when the last line is written, and on every error, cancel and panic. A read asks for a large place once and for no other place after it, so no two can wait for each other. At most 16 × 8 + 2 × 96 = 320 MB are kept; the process may use more until the next garbage collection.
+A tenant's traces never take more than half of its calls, so its boards go on.
+
+`dash_big_reads_taken`, `dash_big_reads_waiting` and `dash_big_reads_refused_total`, each with `kind` `read` or `large`, are on the [admin listener](alerting-status.md#the-admin-listener).
 
 ## Errors
 
@@ -80,4 +126,7 @@ Those of [the other query routes](pulsusdb.md#errors-t06-52), with `planned` on 
 ## Tests
 
 `unit:traces-plan`, `unit:trace-calls`, `unit:trace-search`, `unit:trace-numbers`, `unit:trace-tags`, `unit:traceql-routes`, `prop:trace-filters` (texts with odd brackets, quotes and variables find nothing beside a filter that nothing meets), and `itest:traceql`: five small reads of a real source, when
-`DASH_CONTRACT_PULSUSDB_URL` is set.
+`DASH_CONTRACT_PULSUSDB_URL` is set; and four more for one trace.
+
+Of one trace: `unit:trace-decode`, `unit:trace-over`, `unit:trace-cut`, `unit:trace-lines`, `unit:held-parity`, `prop:path-covers`, `unit:big-reads`, `itest:trace-guards` (a real server, connections that stop reading, a panic, sixteen traces at once; without a database, so it runs with the unit tests)
+and `bench:trace-server-1e5` (`REFERENCE_LAB=1 make bench-bff`).

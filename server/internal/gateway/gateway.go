@@ -138,6 +138,8 @@ type Deps struct {
 	// HTTP2Limits are the board range scheduler's caps over HTTP/2 or HTTP/3, sent in the
 	// bootstrap (config client.http2_*, #554); the zero value sends none.
 	HTTP2Limits HTTP2Limits
+	// traces are the bounds in time of one trace (T06-031); only tests set them.
+	traces traceTimes
 }
 
 // HTTP2Limits are the client's range requests in flight over a multiplexed connection: in total,
@@ -185,6 +187,7 @@ func New(d Deps) http.Handler {
 	r.Post("/api/dash/v1/query/logql/patterns", q.servePatterns)
 	r.Post("/api/dash/v1/query/traceql/range", q.serveTraceqlRange)
 	newAnalysisRoutes(q).mount(r)
+	newOneTraceRoutes(q).mount(r)
 	r.Post("/api/dash/v1/variables/values", q.serveVariableValues)
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
 	(&authRoutes{d: d}).mount(r)

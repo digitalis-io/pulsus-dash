@@ -7,12 +7,10 @@
     {"name": "POST /quote", "parent": -1, "flags": 1, "kind": 2, "start_ms": 320, "end_ms": 340, "lane": "c", "failed": true}
   ],
   "expect": {
-    "waited": ["yes", "yes", "yes"],
+    "waited": ["yes", "yes", "unsure"],
     "path": [
       ["job a", 0, 300],
-      ["(made up)", 300, 320],
-      ["POST /quote", 320, 340],
-      ["(made up)", 340, 350],
+      ["(made up)", 300, 350],
       ["job b", 350, 500]
     ],
     "own": [300, 150, 20],

@@ -57,6 +57,9 @@ type Limits struct {
 	PageBytes                     int64 // Σ line + label bytes of one log response; more → KindTooBroad
 	MaxEntries                    int   // log entries decoded from one response; more → KindProtocol
 	CaptureBytes                  int   // a result captured because it came before resultType (#65 §4.1)
+	TraceSpans                    int   // steps read of one trace (T06-031)
+	TraceAttrs                    int   // bytes kept of its attributes, events, links and resources
+	TraceSmall                    int   // bytes kept of a trace before TraceQuery.Large is asked
 }
 
 // DefaultLimits are the production limits.
@@ -64,16 +67,19 @@ var DefaultLimits = Limits{
 	DataBody: 256 << 20, MetaBody: 32 << 20, ErrorBody: 64 << 10,
 	MaxPoints: 5_000_000, MaxValues: 10_000, TextBytes: 1024, MaxMessages: 20,
 	LineBytes: 65_536, PageBytes: 64 << 20, MaxEntries: 5_000, CaptureBytes: 96 << 20,
+	TraceSpans: 250_000, TraceAttrs: 64_000_000, TraceSmall: 8_000_000,
 }
 
 // Timeouts apply when the caller's ctx has a later (or no) deadline; the earlier always wins.
 type Timeouts struct {
 	Metadata time.Duration // Series, Labels, LabelValues, Metadata
 	Check    time.Duration // RuntimeInfo
+	// One trace (T06-031): until the first byte of the body, and for all of it.
+	TraceFirst, TraceRead time.Duration
 }
 
 // DefaultTimeouts are the production timeouts.
-var DefaultTimeouts = Timeouts{Metadata: 10 * time.Second, Check: 5 * time.Second}
+var DefaultTimeouts = Timeouts{Metadata: 10 * time.Second, Check: 5 * time.Second, TraceFirst: 30 * time.Second, TraceRead: 90 * time.Second}
 
 const (
 	maxAttempts    = 3
@@ -126,6 +132,12 @@ func New(o Options) *Client {
 	if o.Timeouts.Check <= 0 {
 		o.Timeouts.Check = DefaultTimeouts.Check
 	}
+	if o.Timeouts.TraceFirst <= 0 {
+		o.Timeouts.TraceFirst = DefaultTimeouts.TraceFirst
+	}
+	if o.Timeouts.TraceRead <= 0 {
+		o.Timeouts.TraceRead = DefaultTimeouts.TraceRead
+	}
 	return &Client{
 		o:         o,
 		http:      httpClient(o.Transport),
@@ -158,6 +170,9 @@ func withDefaults(l Limits) Limits {
 	set64(&l.PageBytes, d.PageBytes)
 	set(&l.MaxEntries, d.MaxEntries)
 	set(&l.CaptureBytes, d.CaptureBytes)
+	set(&l.TraceSpans, d.TraceSpans)
+	set(&l.TraceAttrs, d.TraceAttrs)
+	set(&l.TraceSmall, d.TraceSmall)
 	return l
 }
 
@@ -221,6 +236,14 @@ type call struct {
 	decode DecodeLimits
 	// noSeries: a 500 whose text says that nothing matched is an answer without series (noSeriesText).
 	noSeries bool
+	// one: the call reads one trace (T06-031); nil for every other.
+	one *oneRead
+}
+
+// oneRead is what the read of one trace has of its own.
+type oneRead struct {
+	began  func() // the first byte of the body is here
+	capped func() // the body is longer than call.limit: what was read is kept, and it is no error
 }
 
 // capBody marks a call whose caller set maxBytes: no result is captured before its resultType
@@ -290,6 +313,9 @@ func onPanic(free func()) {
 // ctxError maps the caller's ctx error: Canceled (the browser went away) passes through,
 // a deadline is KindTimeout.
 func ctxError(ctx context.Context) error {
+	if errors.Is(context.Cause(ctx), errNoByte) {
+		return newError(KindTimeout)
+	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return context.Canceled
 	}
@@ -363,7 +389,11 @@ func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*respons
 			r := &response{attempts: attempts, rawID: rawID, facts: facts}
 			return r, r.stamp(e)
 		}
-		return &response{body: closer{&capReader{r: resp.Body, left: cl.limit, capped: cl.capped}, resp.Body}, capped: cl.capped, decode: cl.decode,
+		var body io.Reader = resp.Body
+		if cl.one != nil {
+			body = &firstRead{r: body, began: cl.one.began}
+		}
+		return &response{body: closer{&capReader{r: body, left: cl.limit, capped: cl.capped}, resp.Body}, capped: cl.capped, decode: cl.decode,
 			format: f, red: red, hdr: hdr, rawID: rawID, release: release, status: resp.StatusCode, attempts: attempts, facts: facts}, nil
 	}
 	e := c.statusError(ctx, resp, red, hdr, cl)
@@ -371,6 +401,21 @@ func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*respons
 	release()
 	r := &response{attempts: attempts, rawID: rawID, status: resp.StatusCode, facts: facts}
 	return r, r.stamp(e)
+}
+
+// firstRead calls began when the first byte comes.
+type firstRead struct {
+	r     io.Reader
+	began func()
+}
+
+func (f *firstRead) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if n > 0 && f.began != nil {
+		f.began()
+		f.began = nil
+	}
+	return n, err
 }
 
 // closer reads through r and closes c.
@@ -438,8 +483,11 @@ func (c *Client) attempts(ctx context.Context, rc *core.RequestCtx, cl call, cre
 	b := rc.Tenant.Binding
 	cluster := budgetKey(clusterKey(b.DatasourceURL), classOf(rc.Priority))
 	limit := maxAttempts
-	if !cl.retry {
+	switch {
+	case !cl.retry:
 		limit = 1
+	case cl.one != nil:
+		limit = 2
 	}
 	for n := 1; ; n++ {
 		form := cl.form
@@ -641,6 +689,7 @@ func (c *Client) statusError(ctx context.Context, resp *http.Response, red redac
 		e = newError(KindTimeout)
 	default:
 		e = protocolError()
+		e.noTrace = cl.one != nil && s == http.StatusNotFound
 		e.noSeries = cl.noSeries && s == http.StatusInternalServerError && berr == nil && noSeriesText.MatchString(msg)
 	}
 	e.Status, e.QueryID = resp.StatusCode, hdr.QueryID
@@ -680,6 +729,8 @@ func (c *Client) logCall(ctx context.Context, rc *core.RequestCtx, route string,
 	kind := "ok"
 	var pe *Error
 	switch {
+	case errors.As(err, &pe) && pe.noTrace: // nothing is wrong
+		kind, pe = "not_found", nil
 	case errors.As(err, &pe):
 		kind = pe.Kind.String()
 		if pe.Status != 0 {

@@ -101,6 +101,9 @@ func Classify(err error) Class {
 		return Class{Kind: RateLimited, Status: http.StatusTooManyRequests, Code: CodeBudgetExhausted, Message: "PulsusDB is rate limiting this tenant",
 			Reason: "upstream_rate_limited", RetryAfter: e.RetryAfter, QueryID: e.QueryID}
 	case pulsusdb.KindBusy:
+		if e.Reason != "" {
+			return Class{Kind: Busy, Status: http.StatusTooManyRequests, Code: CodeBudgetExhausted, Message: e.Message, Reason: e.Reason, RetryAfter: e.RetryAfter}
+		}
 		return Class{Kind: Busy, Status: http.StatusTooManyRequests, Code: CodeBudgetExhausted, Message: "too many queries in flight for this tenant",
 			Reason: "tenant_concurrency", RetryAfter: "1"}
 	case pulsusdb.KindTimeout:

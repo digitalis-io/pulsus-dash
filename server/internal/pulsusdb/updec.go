@@ -30,7 +30,14 @@ type upstreamDecoder struct {
 	b     bool
 	err   error
 	caps  DecodeLimits // MaxString is checked as a string or number grows; the label caps by readLabelBody
+	// keep > 0: of a string only so many bytes are kept, and it is short; a longer number and more than maxNest containers in one
+	// another are errors. So whatever a body has, no more than that is held of it here (one trace, T06-031).
+	keep  int
+	short bool
 }
+
+// maxNest is how deep a body with keep set may be nested.
+const maxNest = 1000
 
 // tokenKind is the kind of a JSON token.
 type tokenKind int
@@ -84,6 +91,19 @@ func (d *upstreamDecoder) String() string {
 		return ""
 	}
 	return d.red.redact(string(d.buf))
+}
+
+// Bytes is String without a copy, valid until the next token. Of a string that was kept in part, the end is dropped that might be the
+// beginning of a secret.
+func (d *upstreamDecoder) Bytes() []byte {
+	if d.kind != tokKey && d.kind != tokString {
+		return nil
+	}
+	b := d.red.redactBytes(d.buf)
+	if d.short && len(d.red.needles) > 0 {
+		b = b[:max(0, len(b)-len(d.red.needles[0])+1)]
+	}
+	return b
 }
 
 // Number is the text of the current number token.
@@ -219,6 +239,9 @@ func appendJSONString(dst, s []byte) []byte {
 	return append(dst, '"')
 }
 
+// AppendJSONString appends a text of an answer, which is valid UTF-8, as a JSON string.
+func AppendJSONString(dst, s []byte) []byte { return appendJSONString(dst, s) }
+
 // Bool is the current boolean token.
 func (d *upstreamDecoder) Bool() bool { return d.kind == tokBool && d.b }
 
@@ -341,6 +364,8 @@ func (d *upstreamDecoder) next() (tokenKind, error) {
 // value reads the value starting with c.
 func (d *upstreamDecoder) value(c byte) (tokenKind, error) {
 	switch {
+	case d.keep > 0 && (c == '{' || c == '[') && len(d.stack) >= maxNest:
+		return tokEOF, protocolError()
 	case c == '{':
 		d.stack = append(d.stack, '{')
 		d.state = stObjFirst
@@ -395,6 +420,9 @@ func (d *upstreamDecoder) readNumber(c byte) error {
 		}
 		if m := d.caps.MaxString; m > 0 && len(d.buf)+i > m {
 			return errBodyCap()
+		}
+		if d.keep > 0 && len(d.buf)+i > d.keep {
+			return protocolError()
 		}
 		d.buf = append(d.buf, win[:i]...)
 		_, _ = d.r.Discard(i)
@@ -465,6 +493,7 @@ func (d *upstreamDecoder) numberBytes() ([]byte, bool) {
 // escapes are copied from the buffered window.
 func (d *upstreamDecoder) readString() error {
 	d.buf = d.buf[:0]
+	d.short = false
 	ascii := true
 	for {
 		win, _ := d.r.Peek(d.r.Buffered())
@@ -484,6 +513,9 @@ func (d *upstreamDecoder) readString() error {
 		}
 		d.buf = append(d.buf, win[:i]...)
 		_, _ = d.r.Discard(i)
+		if d.keep > 0 && len(d.buf) > d.keep {
+			d.buf, d.short = d.buf[:d.keep], true
+		}
 		if i == len(win) {
 			if _, err := d.r.Peek(1); err != nil {
 				return eofIsSyntax(err)

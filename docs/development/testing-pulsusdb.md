@@ -404,7 +404,10 @@ with the `captured`, `pulsusdb`, `method` and `sanitised` header, and run the `l
 | `unit:contract-window` | `internal/pulsusdb/contract_window_test.go` |
 | `ci:go-test` (control mode, e2e transcripts) | `cmd/pulsus-fake/control_test.go`, `cmd/pulsus-fake/transcripts_test.go` |
 | `unit:tracegen` | `internal/pulsusfake/tracegen/tracegen_test.go`, `internal/pulsusfake/fake_test.go` (`TestTraces`) |
-| `unit:trace-lines` (the fixtures) | `internal/gateway/openapi_traces_test.go`, `internal/pulsusfake/tracegen/tracegen_test.go` (`TestLines`) |
+| `unit:trace-lines` (the fixtures; the server's own lines) | `internal/gateway/openapi_traces_test.go`, `internal/pulsusfake/tracegen/tracegen_test.go` (`TestLines`), `internal/gateway/traceone_test.go` |
+| `unit:trace-decode`, `unit:trace-over` | `internal/pulsusdb/traceone_test.go` |
+| `unit:trace-cut`, `unit:held-parity`, `prop:path-covers` (server half) | `internal/tracefacts/*_test.go` |
+| `unit:big-reads`, `itest:trace-guards` | `internal/gateway/bigreads_test.go`, `traceguards_test.go` |
 | `ci:go-test` (the flip generator, #591) | `internal/pulsusfake/fake_test.go` (`TestFlipValues`, `TestFlipRate`, `TestGenerateDelay`), `cmd/pulsus-fake/main_test.go` (`TestFlipFlags`) |
 | `unit:stream-decode`, `unit:updec`, `unit:decoration`, `unit:retry-budget`, `unit:tenant-limit`, `unit:timeout-budget`, `unit:credential-strength`, `unit:virtual-guard`, `unit:sanitise`, `unit:error-position`, `unit:promql-step` | `internal/pulsusdb/*_test.go` |
 | `unit:range-golden`, `unit:range-streams`, `unit:range-abort`, `unit:prom-routes`, `unit:body-validation`, `unit:upstream-errors`, `unit:deadlines`, `unit:body-limits`, `unit:redact-adversarial`, `unit:redact-prop`, `unit:permission-declared` | `internal/gateway/*_test.go` |
