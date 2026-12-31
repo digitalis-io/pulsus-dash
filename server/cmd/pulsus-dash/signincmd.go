@@ -158,6 +158,9 @@ func (u *usersEnv) signInOn(ctx context.Context, e runEnv, yes, despite bool) er
 		out("- The Personal area that everybody shares now (%s) becomes a folder in Shared, \"Personal, before sign-in\".", boardsText(p.LocalBoards))
 		out("  Everybody still sees those boards, their earlier versions included, and can move their own to their new Personal area.")
 	}
+	if p.LocalQueries > 0 {
+		out("- Saved queries in Personal become Shared: %d. Everybody still sees them, and links to them hold.", p.LocalQueries)
+	}
 	out("- From then on each person has a Personal area that nobody else can open.")
 	out("  Administrators can't open it either, but they can give somebody a new password and sign in as them, or disable them and share their boards. Both are in the audit log.")
 	if p.Personal > 0 {
@@ -196,6 +199,9 @@ func (u *usersEnv) signInOn(ctx context.Context, e runEnv, yes, despite bool) er
 	out("sign-in is on")
 	if a.Folder != "" {
 		out("the Personal area of before is the folder %q in Shared, with %s", a.Title, boardsText(a.Boards))
+	}
+	if a.Queries > 0 {
+		out("saved queries that went from Personal to Shared: %d", a.Queries)
 	}
 	return nil
 }

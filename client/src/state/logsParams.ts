@@ -47,7 +47,7 @@ export const DEFAULT_LOGS: LogsParams = Object.freeze({
   patternBaseline: '7d',
 });
 
-const LOGS_KEYS: readonly string[] = [
+export const LOGS_KEYS: readonly string[] = [
   'q',
   'dir',
   'wrap',

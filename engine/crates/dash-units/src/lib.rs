@@ -68,10 +68,19 @@ impl Unit {
     }
 }
 
-/// The base of the unit's value ticks, as the TS `tickBase`: 1024 for IEC bytes and bits, else
-/// 1000.
-pub fn tick_base(unit: &Unit) -> u32 {
-    if unit.iec() { 1024 } else { 1000 }
+/// The base of the unit's value ticks, as the TS `tickBase`: 1024 for IEC bytes and bits; for a
+/// time the length of a day in its unit; else 1000.
+pub fn tick_base(unit: &Unit) -> u64 {
+    match unit {
+        Unit::Time { base } => match base {
+            TimeBase::S => 86_400,
+            TimeBase::Ms => 86_400_000,
+            TimeBase::Us => 86_400_000_000,
+            TimeBase::Ns => 86_400_000_000_000,
+        },
+        _ if unit.iec() => 1024,
+        _ => 1000,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]

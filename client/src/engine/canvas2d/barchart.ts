@@ -11,7 +11,7 @@
  * bands that `mark` and `pick` hit; the frame copies the data's coverage into the summary.
  */
 import { radius, size, space } from '../../styles/tokens';
-import { formatCompact, formatValue, tickBase } from '../../i18n/format';
+import { formatValue } from '../../i18n/format';
 import { StateColours } from '../../theme/stateColours';
 import type {
   BarchartSpec,
@@ -39,9 +39,10 @@ import {
 import { seriesColourIndex, type ThemeColours } from './palette';
 import { drawFocusRing, matchedKeys } from './selection';
 import { frameSummary } from './summary';
+import { shortTexts } from './shortTexts';
 import { fitText } from './text';
 import { thresholdsOf } from './thresholdMark';
-import { tickY, valueFraction, valueTicks } from './valueTicks';
+import { tickBase, tickY, valueFraction, valueTicks } from './valueTicks';
 
 /** A drawn bar's band, for picking: the category interval [lo, hi) and the value end. */
 export interface BarHit {
@@ -192,12 +193,13 @@ function drawValueAxis(
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   const x = plot.x - size['chart-tick'] - space['1'];
-  for (const t of ticks) {
-    const compact = formatCompact(t, spec.unit);
+  const texts = shortTexts(ticks, spec.unit);
+  for (const [k, t] of ticks.entries()) {
+    const short = texts[k] ?? '';
     const text =
-      ctx.measureText(compact).width <= BAR_VALUE_BAND
-        ? compact
-        : (fitText(ctx, compact, BAR_VALUE_BAND) ?? '');
+      ctx.measureText(short).width <= BAR_VALUE_BAND
+        ? short
+        : (fitText(ctx, short, BAR_VALUE_BAND) ?? '');
     if (text !== '') ctx.fillText(text, x, pos(t));
   }
 }

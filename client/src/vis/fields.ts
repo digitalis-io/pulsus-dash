@@ -311,11 +311,14 @@ export function resolveFields(
       const shown = normaliseName(f.shownName);
       const shownLong = shown.length > MAX_SUBJECT && codePoints(shown) > MAX_SUBJECT;
       const label = normaliseName(f.labelText);
-      overrides.forEach((o, i) => {
+      // A loop, no closure: these run for every field of every result (T28 §7).
+      for (let i = 0; i < overrides.length; i++) {
+        const o = overrides[i];
+        if (o === undefined) continue;
         const name = c?.names[i] ?? null;
-        if (name !== null && ids.has(name) && normaliseName(f.key) !== name) return;
+        if (name !== null && ids.has(name) && normaliseName(f.key) !== name) continue;
         if (!selects(o.match, name, c?.programs[i] ?? null, f, shown, shownLong, label, table))
-          return;
+          continue;
         matchedBy.push(i);
         const s = o.set;
         if (s.unit !== undefined) {
@@ -337,12 +340,11 @@ export function resolveFields(
         if (coloured) colour = colourIndexOf(s.colour) ?? colour;
         mappings = s.mappings ?? mappings;
         thresholds = s.thresholds ?? thresholds;
-      });
+      }
     }
-    return {
+    const out: { -readonly [K in keyof ResolvedField]: ResolvedField[K] } = {
       key: f.key,
       unit,
-      ...(date === null ? {} : { date }),
       decimals,
       min,
       max,
@@ -352,10 +354,13 @@ export function resolveFields(
       placementSet,
       matchedBy,
       style,
-      ...(colour === undefined ? {} : colour === 'value' ? { byValue: true } : { colour }),
-      ...(mappings === undefined || mappings.length === 0 ? {} : { mappings }),
-      ...(thresholds === undefined ? {} : { thresholds }),
     };
+    if (date !== null) out.date = date;
+    if (colour === 'value') out.byValue = true;
+    else if (colour !== undefined) out.colour = colour;
+    if (mappings !== undefined && mappings.length > 0) out.mappings = mappings;
+    if (thresholds !== undefined) out.thresholds = thresholds;
+    return out;
   });
 }
 

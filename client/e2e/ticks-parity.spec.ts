@@ -25,7 +25,7 @@ interface FixtureRow {
   readonly max: number | string;
   readonly height: number | string;
   readonly label: number;
-  readonly base: 1000 | 1024 | null;
+  readonly base: number | null;
   readonly path?: Path;
   readonly out: {
     readonly min: number | string;
@@ -137,6 +137,6 @@ globalThis.__powBase = powBase;
       same(got.max, want.max);
     if (!exact) bad.push(what);
   }
-  expect(all.length).toBe(897);
+  expect(all.length).toBe(1291);
   expect(bad.length, bad.slice(0, 10).join('\n')).toBe(0);
 });

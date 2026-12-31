@@ -122,45 +122,57 @@ const runtimeInfoBody = `{"status":"success","data":{"rollupLevels":["raw"]}}`
 
 // TestProberCoversEveryBinding (issue AC 2, T16-010): every binding of every organisation is
 // probed in its own slot, in its organisation, at the probe priority; a binding added later is
-// probed within the 1 s re-read and its phase.
+// probed within the 1 s re-read and its phase. It runs in a synctest bubble, as TestProberScale
+// does: a probe may come as late as the re-read and the whole phase after the binding was added, so
+// on the host's clock any delay of a goroutine would count as the prober's.
 func TestProberCoversEveryBinding(t *testing.T) {
+	synctest.Test(t, testProberCoversEveryBinding)
+}
+
+func testProberCoversEveryBinding(t *testing.T) {
+	const every = 200 * time.Millisecond
 	type probe struct {
 		rc *core.RequestCtx
 		at time.Time
 	}
 	var mu sync.Mutex
 	seen := map[string][]probe{}
-	ok := func() *upstream {
-		return newUpstream(t, func(w http.ResponseWriter, _ *http.Request) { reply(w, 200, runtimeInfoBody) })
-	}
 	set := &bindingSet{}
 	for i, org := range []core.OrgID{testOrg, otherOrg} {
-		set.bs = append(set.bs, probeBinding(org, 2*i, ok().URL), probeBinding(org, 2*i+1, ok().URL))
+		set.bs = append(set.bs, probeBinding(org, 2*i, "a"), probeBinding(org, 2*i+1, "b"))
 	}
-	c := pulsusdb.New(pulsusdb.Options{})
-	p := newProber(t, pdbsource.ProberOptions{PulsusDB: c, Bindings: set.get, Every: 200 * time.Millisecond, Timeout: 100 * time.Millisecond,
+	p := newProber(t, pdbsource.ProberOptions{Bindings: set.get, Every: every, Timeout: every / 2,
 		Registerer: prometheus.NewRegistry(),
-		Call: func(ctx context.Context, rc *core.RequestCtx) error {
+		Call: func(_ context.Context, rc *core.RequestCtx) error {
 			mu.Lock()
+			defer mu.Unlock()
 			seen[rc.Tenant.Binding.Slug] = append(seen[rc.Tenant.Binding.Slug], probe{rc, time.Now()})
-			mu.Unlock()
-			_, err := c.RuntimeInfo(ctx, rc)
-			return err
+			return nil
 		}})
 	start := time.Now()
-	runProber(t, p)
-	time.Sleep(time.Second)
-	mu.Lock()
+	stop := runProber(t, p)
+	// Added right after the first read: the longest wait there is.
+	time.Sleep(time.Millisecond)
+	added := probeBinding(otherOrg, 9, "c")
+	set.set(append(set.get(), added))
+	time.Sleep(time.Second + every)
+	synctest.Wait()
+	stop()
+	if len(seen[added.Slug]) == 0 {
+		t.Errorf("the added binding was not probed within %v", time.Second+every)
+	}
 	for _, b := range set.bs {
 		ps := seen[b.Slug]
-		n := 0
-		for _, pr := range ps {
-			if pr.at.Sub(start) <= time.Second {
-				n++
+		// k·Every after a phase below Every: five in the first second.
+		for k := 0; k < 5 && b != added; k++ {
+			lo := time.Duration(k) * every
+			if len(ps) <= k {
+				t.Errorf("binding %s probed %d times, want at least 5", b.Slug, len(ps))
+				break
 			}
-		}
-		if n < 4 || n > 6 {
-			t.Errorf("binding %s probed %d times in 1 s, want 4 to 6", b.Slug, n)
+			if at := ps[k].at.Sub(start); at < lo || at >= lo+every {
+				t.Errorf("binding %s: probe %d at %v, want in [%v, %v)", b.Slug, k, at, lo, lo+every)
+			}
 		}
 		for _, pr := range ps {
 			rc := pr.rc
@@ -171,21 +183,6 @@ func TestProberCoversEveryBinding(t *testing.T) {
 			}
 		}
 	}
-	mu.Unlock()
-	added := probeBinding(otherOrg, 9, ok().URL)
-	set.set(append(set.get(), added))
-	addedAt := time.Now()
-	waitFor := time.Now().Add(1200 * time.Millisecond)
-	for time.Now().Before(waitFor) {
-		mu.Lock()
-		n := len(seen[added.Slug])
-		mu.Unlock()
-		if n > 0 {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Errorf("the added binding was not probed within 1.2 s of %v", addedAt)
 }
 
 // TestProberScale (review r3 #3): 1,500 bindings, every phase 0, all but one silent to the

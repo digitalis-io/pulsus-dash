@@ -76,6 +76,7 @@ it before you answer. Anybody can cause these with a made-up request, so they ar
 |---|---|
 | Boards, folders and alert rules in Shared | As before |
 | Personal | Everybody used one Personal area until now. It becomes the ordinary folder "Personal, before sign-in" in Shared, with all its folders and boards, and a number after its name if that is taken. Everybody sees it, and links to the boards hold. **Earlier versions of these boards and the records of their imports stay open to everybody**: they were never private. Alert rules can link to them now |
+| Saved queries in Personal | Become Shared, in the same moment: everybody sees them, and links to them hold. They are in no folder. `sign-in on` says how many there are |
 | Who takes what | People [move what is theirs](../user/boards.md#shared-and-personal) from that folder to their own Personal area |
 | Starred and recent boards | Start empty. What was starred before belongs to nobody |
 | Old versions, annotations, acknowledgements, the audit log | Go on saying "Local user" |
@@ -87,7 +88,7 @@ it before you answer. Anybody can cause these with a made-up request, so they ar
 shows a Personal board to anybody but its owner. An administrator sees only how many each person has.
 **An administrator can't open it, but can get in as that person:** by giving them a new temporary password and signing in with it, or can
 disable them and move their boards to Shared. Both are in the audit log, and the person notices. When somebody leaves, an administrator
-can [move their boards to Shared or delete them](../user/users.md#the-boards-of-somebody-who-left).
+can [move their boards to Shared or delete them](../user/users.md#the-boards-of-somebody-who-left). For their personal saved queries there is no such way: they stay, unseen.
 
 ## Turning it off again
 
@@ -100,7 +101,7 @@ sign-in is off: everyone who can reach this site is an administrator
 ```
 
 In a script, give the slug with `--confirm`. Every session ends. Users, passwords, stars and everybody's Personal boards stay in the
-database, but nobody sees those boards while it is off, and everybody shares one empty Personal area again. **Turned on again**, people
+database, their personal saved queries too, but nobody sees those while it is off, and everybody shares one empty Personal area again. **Turned on again**, people
 find their Personal areas as they left them, and what was made in the shared one meanwhile becomes a second folder,
 "Personal, before sign-in 2".
 

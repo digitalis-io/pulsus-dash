@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -152,6 +153,9 @@ var fixtures = map[string]rlsFixture{
 	"silence_windows": {"org_id", "INSERT INTO silence_windows (org_id, silence_id, starts_at, ends_at) SELECT $1, s.id, now(), now() FROM silences s WHERE s.org_id = $1 AND $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
 	"silenced_alerts": {"org_id", `INSERT INTO silenced_alerts (org_id, rule_id, labels_hash, starts_at, state, silence_id, muted_from)
 		SELECT $1, $2, substring(sha256($3::text::bytea) from 1 for 8), now(), 'firing', s.id, now() FROM silences s WHERE s.org_id = $1`},
+	// Saved queries (T11-028).
+	"saved_queries": {"org_id", `INSERT INTO saved_queries (org_id, id, uid, title, lang, spec, etag, created_by_kind, updated_by_kind)
+		VALUES ($1, $2, $3, $3, 'promql', '{}', 1, 'local', 'local')`},
 	// The stage-1 run records (#706).
 	// Sign-in (#60).
 	"users":            {"org_id", "INSERT INTO users (org_id, id, email, display_name, role) VALUES ($1, $2, $3 || '@example.org', $3, 'viewer')"},
@@ -181,6 +185,10 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"incident_routes", "incident_route_fallbacks", "incident_origin_results", "incident_origin_runs",
 	"users", "user_passwords", "sessions", "known_devices", "sign_in_failures", "service_accounts", "api_tokens",
 	"silences", "silence_windows", "silenced_alerts"}
+
+// newerTables come after insertOrder: they are of migrations after 53, and the tests that fill a database at an older schema from insertOrder
+// don't have them.
+var newerTables = []string{"saved_queries"}
 
 // authTables have the policy owner_all (#60): the auth_* functions run as the owner before an organisation is bound.
 // pulsus_app has no grant at all on those that are true.
@@ -214,7 +222,7 @@ func twoOrgs(t *testing.T, db *storetest.TestDB) (core.OrgID, core.OrgID) {
 	a, _ := core.NewOrgID()
 	b, _ := core.NewOrgID()
 	for _, org := range []core.OrgID{a, b} {
-		for _, table := range insertOrder {
+		for _, table := range slices.Concat(insertOrder, newerTables) {
 			id, _ := core.NewID()
 			storetest.Exec(t, db.SuperURL, fixtures[table].insert, uuid.UUID(org), id, "o-"+org.String()[24:])
 		}

@@ -117,7 +117,9 @@ func TestBurnReservationHeld(t *testing.T) {
 }
 
 // TestBurnBudgetConcurrent: answers of many rules at once, with evictions, never count more than
-// the budget; at the end the gauge is the held buffers' bytes.
+// the budget; at the end the gauge is the held buffers' bytes. Whether the rounds evict is up to the
+// scheduler (a cold read must come while another is in flight and an idle buffer is there), so
+// that is set up first: one buffer held, one cold read kept in flight, then ten more at once.
 func TestBurnBudgetConcurrent(t *testing.T) {
 	u := newBurnUp(t, func(r rangeRead) (int, string) { return 200, matrix(seriesN(50, 0.0001), r) })
 	const budget = 64 << 20
@@ -127,7 +129,39 @@ func TestBurnBudgetConcurrent(t *testing.T) {
 		rules = append(rules, burnRule(t, u.URL, "ratio_cc_"+strconv.Itoa(i), pair("1000m")))
 	}
 	at := afterPhase(rules[0])
+	mustEval(t, src, rules[0], at)
+	gate := make(chan struct{})
+	u.hold = func(r rangeRead) <-chan struct{} {
+		if r.Query == "ratio_cc_1" {
+			return gate
+		}
+		return nil
+	}
+	inFlight := make(chan error, 1)
+	go func() {
+		_, err := evalAt(t, src, rules[1], at)
+		inFlight <- err
+	}()
+	waitFor(t, "the held cold read", func() bool { return u.inFlight("") == 1 })
 	var wg sync.WaitGroup
+	for _, r := range rules[2:] {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// 54.8 MB each of 67.1 MB: the idle buffer's bytes are not enough.
+			if _, err := evalAt(t, src, r, at); !errors.Is(err, pdbsource.ErrBurnBudget) {
+				t.Errorf("a second cold read: %v, want ErrBurnBudget", err)
+			}
+		}()
+	}
+	wg.Wait()
+	if src.BurnHas(rules[0].ID) {
+		t.Error("the idle buffer was not evicted")
+	}
+	close(gate)
+	if err := <-inFlight; err != nil {
+		t.Errorf("the held cold read: %v", err)
+	}
 	for round := range 3 {
 		for _, r := range rules {
 			wg.Add(1)

@@ -929,11 +929,14 @@ func TestPromBrowseBudget(t *testing.T) {
 		},
 		"lenders":  func(i int) (string, string) { return joinsPath, sel("", fmt.Sprintf(`,"metric":"m%d"`, i)) },
 		"previews": func(i int) (string, string) { return previewsPath, sel("", fmt.Sprintf(`,"names":["m%d"]`, i)) },
+		"previews beside a refused name": func(i int) (string, string) {
+			return previewsPath, sel("", fmt.Sprintf(`,"names":["m%d","ALERTS"]`, i))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			hold := make(chan struct{})
 			src := (&promSource{hold: func(path string) <-chan struct{} {
-				if name == "previews" && (path == metaCall || path == countsCall) { // the same for all, and first
+				if strings.HasPrefix(name, "previews") && (path == metaCall || path == countsCall) { // the same for all, and first
 					return nil
 				}
 				return hold

@@ -1551,6 +1551,20 @@ rewritten. The [dispatcher](alert-dispatcher.md#silences) reads the silences and
   `delivery_jobs_ready`, at the same cost (`TestClaimPlanAfter53`).
 - There is no Down section; the reverse drops the tables, the function and the columns and restores the two CHECKs.
 
+## Schema (migration 54)
+
+[Saved queries](saved-queries.md) (T11 §4.3, T11-028). Additive: one empty table.
+
+| Object | What it is |
+|---|---|
+| `saved_queries` | One row per saved query: `uid` (unique in the organisation), `owner_id` (whose Personal area it is in; null: Shared), `title`, `lang`, `spec`, `etag`, who made it (`created_by_kind`, `created_by`, never changed) and who changed it last, when |
+| `saved_queries_area` | Index `(org_id, owner_id)`, for the list and the count of an area |
+| Policy `viewer`, `RESTRICTIVE`, for `pulsus_app` | No owner, or the viewer's own, or the system, as on `folders` ([migration 50](#schema-migration-50)) |
+
+- It has the row-level security template and `SELECT, INSERT, UPDATE, DELETE` for `pulsus_app`. A delete removes the row.
+- `sign-in on` needs this schema: it shares the local principal's rows.
+- There is no Down section; the reverse drops the table.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):
