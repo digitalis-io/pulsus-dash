@@ -281,6 +281,9 @@ func values(a ask, tag string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, key, ok := strings.Cut(tag, "."); ok {
+		f.key = key // a quote is part of the key here (asked on 2026-12-31)
+	}
 	type found struct{ typ, text string }
 	seen := map[found]bool{}
 	for steps := range a.traces(a.from, a.to) {

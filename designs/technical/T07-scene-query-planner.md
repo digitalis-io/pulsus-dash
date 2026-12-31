@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.38-rc · 2026-12-31 |
+| **Version** | 1.39-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -259,7 +259,8 @@ text, not a rewrite of it, and the reserved-name guard runs on the user's text f
 template is composed by the planner (`logs.Plan`), and the core sends the planned text unchanged.
 *(#543, [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md).)* The list gains the stable top-k
 unwrap (T07-032): a ranked range request sends the exact bytes of its top-k's inner expression; the
-selection and the outer operations run in the BFF on the answer, never on the text.
+selection and the outer operations run in the BFF on the answer, never on the text. *(T07-039.)* It gains what the planner of
+TraceQL adds: the filters of a board in every `{ … }`, and `| select(status)` at the end of a search that doesn't select it, by which an answer says whether a step failed.
 
 ### 4.3 Resolution: step from pixel width, and rollup level selection
 
@@ -1271,13 +1272,17 @@ Tests: `unit:prom-preview-query`, `itest:prom-previews`.
 **MUST** — What the source can count, it counts: requests by duration, numbers by attribute. What it can't is worked out from traces that are read: which attribute splits them (200 traces), what tells the selected from the others (200 requests of each), who held them over time (20 a slice), and who calls whom (up to 1,000). Each
 such answer MUST say from how many, and a sample MUST be spread over the time that was asked about. A part that isn't there when the time is over MUST be marked as missing. A finished slice of time MAY be kept, for its tenant and scope alone, from 5 minutes after its end.
 
-A query of two steps of one request can be searched but not counted: the routes that count MUST refuse it with `traces.two_steps`.
+A query of two steps of one request can be searched but not counted: the routes that count MUST refuse it with `traces.two_steps`, and one with an operator between steps (`>>`, `>`, `~`) with `traces.by_hand`.
 
-A value of an attribute MUST be answered with its type (`TraceValue`), since TraceQL tells `"1"` from `1`: a page makes a condition from what is pressed as it is. The source leaves out the label of an attribute that a step lacks, so labels MUST be read by their keys, never by their places; a missing one is null.
+A value of an attribute MUST be answered with its type (`TraceValue`), since TraceQL tells `"1"` from `1`: a page makes a condition from what is pressed as it is. The source leaves out the label of an attribute that a step lacks, so labels MUST be read by their keys, never by their places; a missing one is null. A series keeps the types of its labels (`types`), and they are part of its key. Where no step was, a percentile, an average,
+the least and the greatest have no value, while a count is 0. The source may leave out the value of such a measure that is 0, too; so for all but durations an answer with a missing value MUST say that it was 0 or had no step. The API calls the scope of the instrumentation `scope`; in a query the source takes only `instrumentation.x`.
 
 A filter of a board is added to every `{ … }` as `.name = "value"`: the attribute of just this name, on the step or its resource, with the value as text. All routes that take a query take filters. A name isn't translated, so `a_b` doesn't meet `a.b`; a panel MUST show the filters it follows.
+A filter MUST hold for all that is found: with filters, a query whose brackets, braces or quotes don't close as they open, with a part that has no `{ … }` of its own (a number doesn't stand for one), or with `'` or `/*` outside its strings, MUST be refused with `traces.filters_open`.
 
-Tests (owed): `unit:splits-parity`, `unit:held-parity`, `unit:compare-requests`, `unit:calls`.
+Whether a step failed MUST be told only from the status that the query asks for, never from another attribute of that name; else it is unknown.
+
+Tests: `unit:traces-plan`. Owed: `unit:splits-parity`, `unit:held-parity`, `unit:compare-requests`, `unit:calls`.
 
 **Known limits of the comparison (2026-12-29).** Its findings are hints from two samples, and a page MUST word them so. The standard errors
 assume lines that come one by one; a burst can pass them.
@@ -1557,4 +1562,5 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.33-rc | 2026-12-29 | §4.16, T07-035: the lines and errors of each service, counted once for everybody; Satisfies row SRF-081 |
 | 1.32-rc | 2026-12-29 | §4.16, T07-033, T07-034: the fields of log lines, what differs between two stretches, and the number of series; Satisfies rows SRF-032 and SRF-035 |
 | 1.33-rc | 2026-12-29 | #888 part D5: T07-031 what a typed text is sent as |
+| 1.39-rc | 2026-12-31 | T07-039, T07-002: what is sent for a query about traces; labels with types; no value where no step was or it was 0; filters hold for every text, or it is refused; `failed` is of the status alone |
 | 1.38-rc | 2026-12-31 | New T07-039: what is worked out from a sample of traces says so; Satisfies SRF-041, SRF-044, SRF-087. Values have their type, labels are read by key, filters of a board |

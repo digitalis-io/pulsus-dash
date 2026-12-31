@@ -2577,6 +2577,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/query/traceql/range": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find traces, or read numbers computed from them
+         * @description TraceQL range query. A search answers the most recent traces it finds (kind traces); a query with a function such as `rate()` answers JSON frames on the aligned grid (kind series). A query about two steps of one request, or with an operator between steps, can be searched but not counted: `traces.two_steps`, `traces.by_hand`. With `filters`, a query that they could not hold for is refused with `traces.filters_open`: a bracket, brace or quote in it is not closed or closes nothing, a part of it has no `{ … }` of its own, or an apostrophe or `/*` stands outside its strings. The text that is sent, with everything the server added, is at most 7,168 bytes once URL-encoded. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceqlRange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/traces/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the attributes of traces
+         * @description The attributes that steps, their resources, events and instrumentation scopes have, as the source lists them; at most 10,000. What every step has (its name, kind, status, duration) is not among them, and neither are attributes of links.
+         */
+        get: operations["getTraceTags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/traces/tag/{tag}/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the values of an attribute of traces
+         * @description The values, each with its type. `query` is one TraceQL search: then only values of the steps that it finds, which takes seconds where the list without it takes milliseconds.
+         */
+        get: operations["getTraceTagValues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/datasource/check": {
         parameters: {
             query?: never;
@@ -2615,7 +2675,7 @@ export interface components {
             };
             query_id?: string;
             fields?: components["schemas"]["FieldError"][];
-            planned?: components["schemas"]["PlannedQuery"] | components["schemas"]["LogqlPlannedQuery"];
+            planned?: components["schemas"]["PlannedQuery"] | components["schemas"]["LogqlPlannedQuery"] | components["schemas"]["TraceqlPlannedQuery"];
         };
         ErrorEnvelope: {
             error: components["schemas"]["ErrorBody"];
@@ -3375,6 +3435,7 @@ export interface components {
         };
         /** @description What the server planned and sent for a TraceQL query (ADR-0021, T06-029). */
         TraceqlPlannedQuery: {
+            /** @description The text that was sent: `expanded` with the filters, and for a search with `| select(status)`, by which `failed` is told */
             query: string;
             expanded: string;
             bytes: number;
@@ -3404,11 +3465,14 @@ export interface components {
             /** @description Of the first step; null when it was not received */
             name: string | null;
             start_ns: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The source rounds it down to a millisecond. It is exact when the longest step was found, and never less than a step that was
+             */
             duration_ns: number;
             /** @description How many of its steps the query found */
             matched: number;
-            /** @description Whether a step that was found failed; null when the search does not say */
+            /** @description Whether a step that was found failed; null when the search does not say: over 100 were found, and none of those looked at failed; the query ends in `with (…)` and does not select the status; or it names another attribute that is called `status` */
             failed: boolean | null;
         };
         TraceqlTracesResponse: {
@@ -3422,7 +3486,7 @@ export interface components {
             start: number;
             /** Format: int64 */
             end: number;
-            /** @description The most recent first */
+            /** @description The most recent first. When more match than `limit`, `completeness` is truncated */
             traces: components["schemas"]["TraceSummary"][];
             completeness: components["schemas"]["Completeness"];
         };
@@ -3439,8 +3503,21 @@ export interface components {
             end: number;
             /** Format: int64 */
             step: number;
-            frames: components["schemas"]["SeriesFrame"][];
+            frames: components["schemas"]["TraceSeriesFrame"][];
             completeness: components["schemas"]["Completeness"];
+        };
+        /** @description A SeriesFrame whose labels keep their types. The label of an attribute that the steps lack is not there. A least, greatest, average or percentile is null where no step was, or where it was 0: the source may write both alike. For all but durations an entry of `infos` in `completeness` then says so. A count or a sum is 0 where no step was. */
+        TraceSeriesFrame: {
+            key: string;
+            labels: {
+                [key: string]: string;
+            };
+            /** @description Of the labels that are not text, by name; absent when all are. "1" and 1 are two series */
+            types?: {
+                [key: string]: components["schemas"]["TraceValueType"];
+            };
+            timestamps: number[];
+            values: components["schemas"]["FrameValue"][];
         };
         TraceqlRangeResponse: components["schemas"]["TraceqlTracesResponse"] | components["schemas"]["TraceqlSeriesResponse"];
         TraceTagsResponse: {
@@ -17445,6 +17522,116 @@ export interface operations {
             };
             429: components["responses"]["RateLimited"];
             /** @description Error (400, 404, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceqlRange: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceqlRangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Traces (kind traces) or frames on the grid (kind series) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceqlRangeResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getTraceTags: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+                scope?: components["schemas"]["TraceScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attributes with their scopes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceTagsResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getTraceTagValues: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+                /** @description ms since the epoch */
+                from: components["parameters"]["LogFrom"];
+                /** @description ms since the epoch; at most 9223372036854 (2262-04-11) */
+                to: components["parameters"]["LogTo"];
+                /** @description At most 7,168 bytes once URL-encoded, together with the attribute */
+                query?: string;
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                /** @description The attribute as TraceQL writes it: `name`, `kind`, `status`, or its scope and key such as `span.attempt` or `resource."a b"`. For an attribute of the instrumentation scope both `instrumentation.x` and `scope.x` are taken. */
+                tag: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Values with their types */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceTagValuesResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;

@@ -20,7 +20,7 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [getReadyz](../../api/openapi.yaml#L12) | `GET /readyz` | Whether the server can serve: its database and schema | public | not needed |
 | [getVersion](../../api/openapi.yaml#L22) | `GET /api/dash/v1/version` | The server's version and commit | any | yes |
 | [getBootstrap](../../api/openapi.yaml#L32) | `GET /api/dash/v1/bootstrap` | Who you are and what you may do; the organisation and its tenants | any | yes |
-| [getDatasourceCheck](../../api/openapi.yaml#L2444) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
+| [getDatasourceCheck](../../api/openapi.yaml#L2489) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
 
 ## Sign-in and users
 
@@ -51,7 +51,7 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [addMyToken](../../api/openapi.yaml#L365) | `POST /api/dash/v1/me/tokens` | Make an access token of your own | any | **no** |
 | [revokeMyToken](../../api/openapi.yaml#L384) | `DELETE /api/dash/v1/me/tokens/{id}` | Revoke an access token of your own | any | **no** |
 
-## Metrics and logs
+## Metrics, logs and traces
 
 | Operation | Request | What it does | Role | Token |
 |---|---|---|---|---|
@@ -78,6 +78,9 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [getLogsLabels](../../api/openapi.yaml#L2395) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
 | [getLogsLabelValues](../../api/openapi.yaml#L2411) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
 | [getLogsSeries](../../api/openapi.yaml#L2428) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
+| [postTraceqlRange](../../api/openapi.yaml#L2445) | `POST /api/dash/v1/query/traceql/range` | Find traces, or read numbers computed from them | viewer | yes |
+| [getTraceTags](../../api/openapi.yaml#L2457) | `GET /api/dash/v1/traces/tags` | List the attributes of traces | viewer | yes |
+| [getTraceTagValues](../../api/openapi.yaml#L2471) | `GET /api/dash/v1/traces/tag/{tag}/values` | List the values of an attribute of traces | viewer | yes |
 
 ## Saved queries
 

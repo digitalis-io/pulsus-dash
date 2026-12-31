@@ -1,9 +1,9 @@
-# Query metrics and logs
+# Query metrics, logs and traces
 
 These examples use `$PULSUSIX`, `api`, `$NOW` and `$HOUR_AGO` from [Start here](start-here.md). The tenant is `default`:
 [how to find yours](start-here.md#the-organisation-and-the-tenant). The role `viewer` is enough.
 
-Metrics are queried in PromQL and logs in LogQL, as on the pages under Query. Although they only read, queries are `POST` requests: the query is in the body.
+Metrics are queried in PromQL, logs in LogQL and traces in TraceQL, as on the pages under Query. Although they only read, queries are `POST` requests: the query is in the body.
 
 ## Metrics over a time range
 
@@ -424,6 +424,91 @@ For all of these:
 - `contains` is plain text in any case, not a pattern.
 - With nothing but matchers such as `!=`, a large source refuses `lists` as `too_broad`. Add one that says what a label is.
 
+## Find traces
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{
+  query: "{ nestedSetParent < 0 && duration > 100ms }",
+  from: $from, to: $to, width_px: 60, limit: 20
+}' > traces.json
+api "$PULSUSIX/api/dash/v1/query/traceql/range?tenant=default" \
+  -H 'Content-Type: application/json' --data-binary @traces.json |
+  jq '{kind, first: .traces[0], completeness}'
+```
+
+```json
+{
+  "kind": "traces",
+  "first": {
+    "trace_id": "7ace0000000000000000000000000001", "name": "POST /checkout", "start_ns": "1767268800000000000",
+    "duration_ns": 812000000, "matched": 1, "failed": false
+  },
+  "completeness": {"truncated": true, "warnings": [], "infos": ["more traces match than these most recent ones"]}
+}
+```
+
+- **The most recent traces come first**, 50 unless `limit` says otherwise, at most 1,000. When more match, `truncated` is `true`. There is no next page and no
+  other order: for the slowest ask for a longer duration, for earlier ones move `to`.
+- `nestedSetParent < 0` finds the first step of each request. Without it every step is looked at, and `matched` is how many of a trace's steps were found.
+- **`failed`** is about the steps that were found, not the whole trace. It is `null` when that isn't known: over 100 steps were found, and none of the 100 that were looked at failed; the query ends in
+  `with (…)` and doesn't have `select(status)`; or it names another attribute that is called `status`, such as `span.status`.
+- **`duration_ns`** is of the whole trace. It is rounded down to a millisecond, unless the longest step was found: then it is exact.
+- `name` is that of the first step, or `null` when it hasn't arrived. `start_ns` is a text, since the number is too long for many programs.
+- **Values have types.** `span.attempt = 1` finds the number 1, and `span.attempt = "1"` the text.
+
+## Numbers from traces
+
+With a function at its end the same route answers numbers over time. Here is the 95th percentile of the first steps:
+
+```sh
+jq '.query = "{ nestedSetParent < 0 } | quantile_over_time(duration, .95) by (status)"' traces.json |
+  api "$PULSUSIX/api/dash/v1/query/traceql/range?tenant=default" \
+    -H 'Content-Type: application/json' --data-binary @- |
+  jq '{kind, step, frame: (.frames[0] | {labels, types, points: (.values | length)})}'
+```
+
+```json
+{
+  "kind": "series", "step": 60000,
+  "frame": {"labels": {"p": "0.95", "status": "error"}, "types": {"p": "float", "status": "keyword"}, "points": 61}
+}
+```
+
+- **`frames`** are as for [metrics](#metrics-over-a-time-range). Durations are in seconds.
+- **`types`** says which labels aren't text, so that a value can be put back into a query. The number 1 and the text "1" are two series. Numbers are written without an exponent.
+- A series with a list as a label can't be named by a query. It is left out; `truncated` and a warning say so.
+- **`null` is a value that isn't known**, for percentiles, averages, the least and the greatest: no step was there, or the number was 0. The source may write both alike. Durations are hardly
+  ever 0; for any other measure a sentence in `completeness.infos` says it. To tell the two apart, ask for `count_over_time()` of the same steps. Counts, rates and sums are 0 where no step was.
+- A series without a label of `by` is about the steps that lack the attribute.
+- `width_px` chooses the step from 1, 5, 10, 15 or 30 seconds, 1, 5 or 15 minutes, 1 or 6 hours, or a day. `min_step_ms`, from 1000, is the least.
+- At most 500,000 points come back in all. When there are more, whole series are missing and `truncated` is `true`.
+- **Two steps of one request can be searched, not counted.** `{ … } && { … }` with a function is refused with `traces.two_steps`, and one with an operator such as `>>` with `traces.by_hand`.
+
+Both forms take `vars` and `filters`, as the other queries. A filter is added to every `{ … }` as `.name = "value"`, the attribute of just this name with a text as its value.
+So that filters hold for all that is found, a query with filters is refused with `traces.filters_open` when a bracket, brace or quote in it isn't closed or closes nothing, when a part of it, such as `count() > 2` or `1 > 0`, has no `{ … }` of its own, or when `'` or `/*` stands outside a text.
+A text in `"…"` has no line breaks then; write `\n`.
+`planned.query` is what was sent. **That may be 7,168 bytes long once URL-encoded**, or the answer is 413.
+
+## Attributes of traces and their values
+
+```sh
+api "$PULSUSIX/api/dash/v1/traces/tags?tenant=default&scope=span" | jq '.tags[0]'
+api "$PULSUSIX/api/dash/v1/traces/tag/span.attempt/values?tenant=default&from=$HOUR_AGO&to=$NOW" | jq '.values[0]'
+```
+
+```json
+{"scope": "span", "key": "attempt"}
+{"type": "int", "value": "1"}
+```
+
+- `scope` is `resource`, `span`, `event` or `scope`; without it all are listed. **In a query the last one is written `instrumentation.x`**, not `scope.x`.
+- What every step has isn't listed, but `name`, `kind` and `status` have values here, too.
+- A key with a space or another odd character is written in quotes: `span."a b"`, in the address `span.%22a%20b%22`.
+- **`type`** is `string`, `int`, `float`, `bool`, `duration` or `keyword`. Only a `string` stands in quotes in a query.
+- `query` asks only for values of the steps that it finds. That can take seconds. It may be 7,168 bytes long once URL-encoded, together with the attribute, or the answer is 413.
+- At most 1,000 values come back, or up to 10,000 with `limit`. A value of over 4,096 bytes is left out, since a cut one would find nothing; `truncated` and a warning say so.
+- These two answer within 10 seconds, or with 504.
+
 ## Labels and their values
 
 What can I ask for? All of these take the time range too, and only name what has data in it:
@@ -463,9 +548,10 @@ the question with `match`, or with `query` for logs.
 | Status | `code` | What to do |
 |---|---|---|
 | 400 | `invalid` | The query has an error: `message` says what, and `hint.position.offset` often where |
+| 413 | `invalid` | The query is too long |
 | 422 | `too_broad` | The query touches too much: a shorter time range, or a narrower selector. When `hint.reason` is `too_many_streams`, only the selector helps |
 | 429 | `budget_exhausted` | Too many queries at once: wait for `Retry-After` seconds |
 | 504 | `unavailable` | It took too long: a shorter time range, or a higher `timeout_ms` |
 | 502 | `unavailable` | The source of data doesn't answer: `hint.reason` says why |
 
-More about these requests, for developers: [the PulsusDB routes](../server/pulsusdb.md).
+More about these requests, for developers: [the PulsusDB routes](../server/pulsusdb.md) and [those of traces](../server/traces-api.md).
