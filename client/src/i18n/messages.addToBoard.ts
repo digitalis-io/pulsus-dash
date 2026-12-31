@@ -26,6 +26,10 @@ const addToBoardMessages = {
   'no.broken': 'Something else on this board isn’t accepted. Open the board and mend it first.',
   'no.failed': 'The board couldn’t be saved. Try again.',
 
+  'no.unknown': '',
+  'no.maybe': '',
+  'no.made': '',
+
   done: 'Added to {board}.',
   open: 'Open {board}',
 } as const satisfies Record<string, string>;

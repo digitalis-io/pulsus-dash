@@ -245,6 +245,68 @@ describe('unit:add-to-board from the page', () => {
     );
   });
 
+  it('a query too long for its filters says why it can’t be added', async () => {
+    const q = Array.from({ length: 500 }, () => 'up').join(' or ');
+    const app = renderApp(url(q, '&f=job%3Da'), { api: personalApi() });
+    await ready();
+    const menu = await saveMenu(app.user);
+    await app.user.click(within(menu).getByRole('menuitem', { name: 'Add to a board' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Take the label filters away');
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a folder deleted meanwhile: says so, and goes on with its area', async () => {
+    const { user, api } = await open();
+    const d = await openDialog(user);
+    await user.click(within(d).getByRole('radio', { name: 'New board' }));
+    await user.type(within(d).getByRole('textbox', { name: 'Name' }), 'Fresh');
+    await user.click(within(d).getByRole('button', { name: /Folder/ }));
+    await user.click(await screen.findByRole('option', { name: 'Personal / Drafts' }));
+    await api.deleteFolder('demo', 'drafts');
+    await user.click(add(d));
+    await within(d).findByText('That folder was deleted meanwhile');
+    expect(within(d).getByRole('button', { name: /Folder/ })).toHaveTextContent('Personal');
+    await user.click(add(d));
+    await screen.findByRole('link', { name: 'Open Fresh' });
+    expect(done()).toContain('Added to Personal / Fresh.');
+  });
+
+  it('the search takes no focus from somebody who types already', async () => {
+    const api = personalApi();
+    const read = api.getBoardTree.bind(api);
+    let show = (): void => undefined;
+    vi.spyOn(api, 'getBoardTree').mockImplementation(async (...a) => {
+      await new Promise<void>((r) => {
+        show = r;
+      });
+      return read(...a);
+    });
+    const { user } = await open({ api });
+    const menu = await saveMenu(user);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Add to a board' }));
+    const d = await dialog('Add to a board');
+    const title = within(d).getByRole('textbox', { name: 'Panel title' });
+    await user.clear(title);
+    await user.keyboard('My');
+    act(() => {
+      show();
+    });
+    await within(d).findByRole('searchbox', { name: 'Find a board' });
+    await user.keyboard(' title');
+    expect(title).toHaveValue('My title');
+  });
+
+  it('choosing between the two by keys keeps the focus there', async () => {
+    const { user } = await open();
+    const d = await openDialog(user);
+    await user.click(within(d).getByRole('radio', { name: 'New board' }));
+    await user.keyboard('{ArrowLeft} ');
+    await within(d).findByRole('searchbox', { name: 'Find a board' });
+    expect(document.activeElement).toBe(within(d).getByRole('radio', { name: 'Existing board' }));
+  });
+
   it('a list of boards that can’t be read says so, and is asked for again', async () => {
     const api = personalApi();
     const read = vi.spyOn(api, 'getBoardTree').mockRejectedValue(new ApiError('network', 'x'));

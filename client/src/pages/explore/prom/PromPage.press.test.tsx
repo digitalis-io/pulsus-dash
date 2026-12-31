@@ -169,6 +169,56 @@ describe('unit:prom-page-press what ends a press that waits', () => {
   });
 });
 
+describe('unit:prom-page-press a row under the pointer', () => {
+  it.each([
+    ['the first metric', undefined, /^http_requests_in_flight, /],
+    ['another metric', 'http_requests_in_flight', /^up, /],
+  ])('labels stay while those of %s are read, and a press on one counts', async (_, q, metric) => {
+    let answer = (): void => undefined;
+    const held = new Promise<void>((r) => {
+      answer = r;
+    });
+    let isHeld = false;
+    const { api } = listApi({
+      facets: async (...a) => {
+        if (isHeld) await held;
+        return stubPromBrowse.facets(...a);
+      },
+    });
+    const p = await openProm(q, { api });
+    const label = await row('label', 'Group by namespace');
+    isHeld = true;
+    await press('metric', metric);
+    await waitFor(() => {
+      expect(p.text()).toMatch(/http_requests_in_flight|up/);
+    });
+    await later(50);
+    // The same element: between the button's down and its up nothing took it away.
+    expect(label.isConnected).toBe(true);
+    fireEvent.click(label);
+    answer();
+    if (q === undefined) await waitText(p, 'sum by (namespace) (http_requests_in_flight)');
+    else
+      await waitFor(() => {
+        expect(p.text().includes('namespace') || said() !== '').toBe(true);
+      });
+  });
+
+  it('values stay while those of another metric are read', async () => {
+    let isHeld = false;
+    const { api } = listApi({
+      facets: (...a) => (isHeld ? new Promise(() => undefined) : stubPromBrowse.facets(...a)),
+    });
+    await openProm('http_requests_in_flight', { api });
+    await press('label', /^service,/);
+    const value = await row('value', /^service cart/);
+    isHeld = true;
+    await press('metric', /^http_requests_total, /);
+    await later(50);
+    expect(value.isConnected).toBe(true);
+  });
+});
+
 describe('unit:prom-page-press several presses', () => {
   it('wait for each other, and each is made in its turn', async () => {
     const p = await held();

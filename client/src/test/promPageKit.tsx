@@ -30,7 +30,10 @@ export const row = (kind: Card, name: string | RegExp): Promise<HTMLElement> =>
   waitFor(() => within(card(kind)).getByRole('button', { name }));
 
 export async function press(kind: Card, name: string | RegExp): Promise<void> {
-  fireEvent.click(await row(kind, name));
+  // The rows may be drawn anew between finding one and here; nobody can press one that is gone.
+  let el = await row(kind, name);
+  while (!el.isConnected) el = await row(kind, name);
+  fireEvent.click(el);
 }
 
 export const search = (kind: Card, words: string): void => {

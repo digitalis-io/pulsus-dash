@@ -35,6 +35,14 @@ describe('unit:add-to-board the filters of the page', () => {
     );
   });
 
+  it.each([
+    ['so many parts', Array.from({ length: 500 }, () => 'up').join(' or ')],
+    ['so many shifts', Array.from({ length: 201 }, () => 'up offset 1m').join(' + ')],
+  ])('not in a text with %s that it isn’t read', (_, text) => {
+    expect(withFilters(text, [F('z', '1')])).toBeNull();
+    expect(withFilters(text, [])).toBe(text);
+  });
+
   it('not in a text that doesn’t parse', () => {
     expect(withFilters('up{', [F('a', 'b')])).toBeNull();
     expect(withFilters('up{', [])).toBeNull();

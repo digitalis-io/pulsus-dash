@@ -24,7 +24,20 @@ export type NewPanel = Pick<DataPanelSpec, 'title' | 'query' | 'vis'>;
  * panel, or a new board's name. `broken`: something else on the board isn't accepted. `failed`: no answer, or an unknown one.
  */
 export type AddRefusal =
-  'full' | 'newer' | 'gone' | 'denied' | 'changing' | 'invalid' | 'broken' | 'failed';
+  | 'full'
+  | 'newer'
+  | 'gone'
+  | 'denied'
+  | 'changing'
+  | 'invalid'
+  | 'broken'
+  | 'failed'
+  | 'unknown'
+  | 'maybe'
+  | 'made';
+
+export type SentMemory = Set<string>;
+export const sentMemory = (): SentMemory => new Set();
 
 export interface NotAdded {
   readonly ok: false;
@@ -90,7 +103,11 @@ export class BoardAdder {
   /** The panels sent, by board and id. */
   readonly #sent = new Set<string>();
 
-  constructor(api: Pick<Api, 'getBoard' | 'saveBoard' | 'createBoard'>, tenant: string) {
+  constructor(
+    api: Pick<Api, 'getBoard' | 'saveBoard' | 'createBoard'>,
+    tenant: string,
+    readonly sent: SentMemory = sentMemory(),
+  ) {
     this.#api = api;
     this.#tenant = tenant;
   }

@@ -4,7 +4,7 @@ import { StubApi } from '../api/StubApi';
 import { ApiError, BoardConflictError, type Board, type BoardSpec } from '../api/types';
 import { panel as panelAt } from '../test/boardTestKit';
 import { seedWith } from '../test/seeds';
-import { BoardAdder, withPanel, type NewPanel } from './addPanel';
+import { BoardAdder, sentMemory, withPanel, type NewPanel } from './addPanel';
 import { allPanels } from './editorState';
 import { MAX_PANELS } from './spec';
 
@@ -32,7 +32,7 @@ const boards = (spec: BoardSpec = SPEC) =>
     }),
   );
 const specOf = async (api: StubApi) => (await api.getBoard('demo', 'b')).spec;
-const adder = (api: StubApi) => new BoardAdder(api, 'demo');
+const adder = (api: StubApi, sent = sentMemory()) => new BoardAdder(api, 'demo', sent);
 const lost = () => new ApiError('network', 'lost');
 
 describe('unit:add-to-board a panel on a board', () => {
@@ -116,21 +116,93 @@ describe('unit:add-to-board saving', () => {
     expect((await specOf(api)).panels.map((p) => p.title)).not.toContain('Up');
   });
 
-  it('adds one panel when the answer to a save got lost and it is sent again', async () => {
-    const api = boards();
-    const save = api.saveBoard.bind(api);
-    vi.spyOn(api, 'saveBoard').mockImplementationOnce(async (...a) => {
-      await save(...a);
+  /** The next save, or making, arrives and its answer doesn't. */
+  const loseAnswer = (api: StubApi, what: 'saveBoard' | 'createBoard' = 'saveBoard') => {
+    const real = api[what].bind(api) as (...a: unknown[]) => Promise<never>;
+    return vi.spyOn(api, what).mockImplementationOnce(async (...a: unknown[]) => {
+      await real(...a);
       throw lost();
     });
-    const a = adder(api);
-    expect(await a.add('b', P)).toMatchObject({ ok: false, reason: 'failed' });
-    const again = await a.add('b', P);
-    expect(again.ok).toBe(true);
-    expect((await specOf(api)).panels.filter((p) => p.title === 'Up')).toHaveLength(1);
+  };
+  const titles = async (api: StubApi) => (await specOf(api)).panels.map((p) => p.title);
+
+  it('looks when the answer to a save got lost: it is there', async () => {
+    const api = boards();
+    loseAnswer(api);
+    const r = await adder(api).add('b', P);
+    if (!r.ok) throw new Error(r.reason);
+    expect(await titles(api)).toEqual(['One', 'Three', 'Up']);
+    expect(r.board.spec.panels.at(-1)?.id).toBe(r.panel);
     // Somebody who wants it twice adds it anew.
     expect((await adder(api).add('b', P)).ok).toBe(true);
-    expect((await specOf(api)).panels.filter((p) => p.title === 'Up')).toHaveLength(2);
+    expect((await titles(api)).filter((t) => t === 'Up')).toHaveLength(2);
+  });
+
+  it('looks, and it isn’t there', async () => {
+    const api = boards();
+    vi.spyOn(api, 'saveBoard').mockRejectedValueOnce(lost());
+    expect(await adder(api).add('b', P)).toMatchObject({ ok: false, reason: 'failed' });
+  });
+
+  /** The save arrives, its answer and the look after it don't. */
+  const inTheDark = async (api: StubApi, sent = sentMemory()) => {
+    loseAnswer(api);
+    const read = api.getBoard.bind(api);
+    let n = 0;
+    const spy = vi
+      .spyOn(api, 'getBoard')
+      .mockImplementation((...a) => (n++ === 0 ? read(...a) : Promise.reject(lost())));
+    const r = await adder(api, sent).add('b', P);
+    spy.mockRestore();
+    return r;
+  };
+
+  it('says so when it can’t look either, and another dialog knows what was sent', async () => {
+    const api = boards();
+    const sent = sentMemory();
+    expect(await inTheDark(api, sent)).toMatchObject({ ok: false, reason: 'unknown' });
+    expect((await adder(api, sent).add('b', P)).ok).toBe(true);
+    expect((await titles(api)).filter((t) => t === 'Up')).toHaveLength(1);
+    // What came of it is known: once more is once more.
+    expect((await adder(api, sent).add('b', P)).ok).toBe(true);
+    expect((await titles(api)).filter((t) => t === 'Up')).toHaveLength(2);
+  });
+
+  it('gives the panel that had arrived the title asked for since', async () => {
+    const api = boards();
+    const sent = sentMemory();
+    await inTheDark(api, sent);
+    const r = await adder(api, sent).add('b', { ...P, title: 'Right' });
+    expect(r.ok).toBe(true);
+    expect(await titles(api)).toEqual(['One', 'Three', 'Right']);
+  });
+
+  it('another query is another panel', async () => {
+    const api = boards();
+    const sent = sentMemory();
+    await inTheDark(api, sent);
+    const other: NewPanel = { ...P, title: 'Down', query: { lang: 'promql', text: 'down' } };
+    expect((await adder(api, sent).add('b', other)).ok).toBe(true);
+    expect(await titles(api)).toEqual(['One', 'Three', 'Up', 'Down']);
+  });
+
+  it('a save that lands after the next one has read the board adds nothing twice', async () => {
+    const api = boards();
+    const save = api.saveBoard.bind(api);
+    let late = (): Promise<unknown> => Promise.resolve();
+    const spy = vi.spyOn(api, 'saveBoard');
+    spy.mockImplementationOnce((...a) => {
+      late = () => save(...a);
+      return Promise.reject(lost());
+    });
+    const a = adder(api);
+    expect(await a.add('b', P)).toMatchObject({ reason: 'failed' });
+    spy.mockImplementationOnce(async (...x) => {
+      await late();
+      return save(...x);
+    });
+    expect((await a.add('b', P)).ok).toBe(true);
+    expect((await titles(api)).filter((t) => t === 'Up')).toHaveLength(1);
   });
 
   it.each([
@@ -145,6 +217,73 @@ describe('unit:add-to-board saving', () => {
 
   it('a board that is gone when it is read', async () => {
     expect(await adder(boards()).add('nope', P)).toMatchObject({ ok: false, reason: 'gone' });
+  });
+
+  const count = async (api: StubApi, title: string) =>
+    (await api.getBoardTree('demo')).boards.filter((b) => b.title === title).length;
+
+  it('looks for a new one when the answer got lost', async () => {
+    const api = boards();
+    loseAnswer(api, 'createBoard');
+    const r = await adder(api).create('New', 'personal', P);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.board.title).toBe('New');
+    expect(await count(api, 'New')).toBe(1);
+  });
+
+  it('a new one that isn’t there may still come, and is looked for before it is made again', async () => {
+    const api = boards();
+    const make = api.createBoard.bind(api);
+    let late = (): Promise<unknown> => Promise.resolve();
+    vi.spyOn(api, 'createBoard').mockImplementationOnce((...a) => {
+      late = () => make(...a);
+      return Promise.reject(lost());
+    });
+    const sent = sentMemory();
+    expect(await adder(api, sent).create('New', 'root', P)).toMatchObject({ reason: 'maybe' });
+    await late();
+    expect((await adder(api, sent).create('New', 'root', { ...P, title: 'Right' })).ok).toBe(true);
+    expect(await count(api, 'New')).toBe(1);
+    const { boards: all } = await api.getBoardTree('demo');
+    const made = await api.getBoard('demo', all.find((b) => b.title === 'New')?.uid ?? '');
+    expect(made.spec.panels.map((p) => p.title)).toEqual(['Right']);
+    // Another one of that name is made when it is asked for.
+    expect((await adder(api, sent).create('New', 'root', P)).ok).toBe(true);
+    expect(await count(api, 'New')).toBe(2);
+  });
+
+  it('says that it was made after all when another name or place is asked for since', async () => {
+    const api = boards();
+    const make = api.createBoard.bind(api);
+    let late = (): Promise<unknown> => Promise.resolve();
+    vi.spyOn(api, 'createBoard').mockImplementationOnce((...a) => {
+      late = () => make(...a);
+      return Promise.reject(lost());
+    });
+    const a = adder(api);
+    await a.create('New', 'root', P);
+    await late();
+    expect(await a.create('Newer', 'root', P)).toMatchObject({ reason: 'made', text: 'New' });
+    expect(await count(api, 'Newer')).toBe(0);
+    expect((await a.create('Newer', 'root', P)).ok).toBe(true);
+  });
+
+  it('a board of that name from before isn’t taken for the new one', async () => {
+    const api = boards();
+    expect((await adder(api).create('New', 'root', P)).ok).toBe(true);
+    vi.spyOn(api, 'createBoard').mockRejectedValueOnce(lost());
+    expect(await adder(api).create('New', 'root', P)).toMatchObject({ reason: 'maybe' });
+  });
+
+  it('the folder of a new one was deleted meanwhile', async () => {
+    const r = await adder(boards()).create('New', 'gone', P);
+    expect(r).toMatchObject({ reason: 'invalid', own: [{ pointer: '/folder' }] });
+  });
+
+  it('a board that may no longer be read', async () => {
+    const api = boards();
+    vi.spyOn(api, 'getBoard').mockRejectedValue(new ApiError('forbidden', 'x'));
+    expect(await adder(api).add('b', P)).toMatchObject({ reason: 'denied' });
   });
 
   it('a new one has the panel from the start, in the folder that was chosen', async () => {
