@@ -7,6 +7,7 @@ import type {
   FacetsAsk,
   FoundValues,
   LabelHead,
+  LendersAsk,
   Pairing,
   PairingAsk,
   PromAsk,
@@ -218,14 +219,44 @@ export class HttpPromBrowse implements PromBrowseApi {
 
   async pairing(tenant: string, ask: PairingAsk, signal?: AbortSignal): Promise<Pairing> {
     const other = { metric: ask.with.metric, ...matchersOf(ask.with.matchers) };
-    const body = { ...askOf(ask), metric: ask.metric, with: other };
-    const b = await this.post('joins', tenant, body, signal);
+    const more = given({ on: ask.on && [...ask.on] });
+    const body = { ...askOf(ask), metric: ask.metric, with: other, ...more };
     // For a metric that is named there is always one.
-    const [join] = items<Obj>(b, 'joins', (j) => Array.isArray(j['on']));
+    const [join] = joinsOf(await this.post('joins', tenant, body, signal));
     if (join === undefined) throw bad('/joins');
-    return {
-      shared: items(join, 'shared', (s) => isText(s['label']) && isCount(s['both'])),
-      differ: texts(join, 'differ'),
-    };
+    return join;
+  }
+
+  async lenders(
+    tenant: string,
+    ask: LendersAsk,
+    signal?: AbortSignal,
+  ): Promise<readonly Pairing[]> {
+    const body = { ...askOf(ask), metric: ask.metric, limit: MOST_JOINS };
+    return joinsOf(await this.post('joins', tenant, body, signal));
   }
 }
+
+/** All that the server gives. */
+const MOST_JOINS = 50;
+
+const joinsOf = (b: Obj): readonly Pairing[] =>
+  items<Obj>(
+    b,
+    'joins',
+    (j) => isText(j['metric']) && isCount(j['left']) && isCount(j['paired']) && isText(j['many']),
+  ).map((j) => ({
+    metric: j['metric'] as string,
+    on: texts(j, 'on'),
+    dropped: texts(j, 'dropped'),
+    shared: items(j, 'shared', (s) => isText(s['label']) && isCount(s['both'])),
+    differ: texts(j, 'differ'),
+    brings: j['brings'] === null ? null : texts(j, 'brings'),
+    clash:
+      j['clash'] === null
+        ? null
+        : items<{ label: string }>(j, 'clash', (c) => isText(c['label'])).map((c) => c.label),
+    left: j['left'] as number,
+    paired: j['paired'] as number,
+    many: j['many'] as Pairing['many'],
+  }));

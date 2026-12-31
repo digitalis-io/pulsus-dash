@@ -49,14 +49,14 @@ import type { BarchartModel } from '../../vis/barchart';
 import type { FramePlan } from '../../vis/framePlan';
 import { noDataOf } from '../../vis/noData';
 import type { PanelUnits } from '../../vis/units';
-import type { RankBy, RankEntry } from '../../boards/rank';
-import { PanelRankNote } from '../board/PanelRankNote';
-import { RankByField } from '../board/RankByField';
+import type { RankBy } from '../../boards/rank';
 import { View3dTool } from '../../panels/View3DButton';
 import pageStyles from '../pages.module.css';
 import { CompletenessNotice } from './CompletenessNotice';
 import styles from './Explore.module.css';
 import { NothingToDraw } from './NothingToDraw';
+import { RankMenu } from './RankMenu';
+import { SeriesLabels } from './SeriesLabels';
 import own from './prom/PromPage.module.css';
 
 /** Explore applies no board filters (T25-010). */
@@ -192,10 +192,6 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const shimmer = useDelayedFlag(p.run.fetching && !quiet, SHIMMER_DELAY_MS);
   const { onRank, onView3d } = p;
   const why = shown === null || p.vis === null ? null : noDataOf(p.vis, shown.result);
-  // The stable top-k note (#543): the set kept, or why the query ran per step.
-  const plannedRank = shown?.planned.rank;
-  const rankEntries: readonly RankEntry[] =
-    plannedRank === undefined ? [] : [{ ref: 'A', rank: plannedRank }];
   const sent = shown !== null && shown.planned.query !== shown.text ? shown.planned.query : null;
   // A heatmap's table rows are its bucket series, in the count unit.
   const tableUnit = p.vis === 'heatmap' ? p.units.count : p.units.value;
@@ -305,7 +301,6 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           {sent !== null && (
             <span className={cx(own['srOnly'])}>{t('explore.sent', { query: sent })}</span>
           )}
-          {rankEntries.length > 0 && <PanelRankNote entries={rankEntries} />}
           {p.alerts !== undefined && (
             <ExploreAlertsTool
               alerts={p.alerts}
@@ -324,14 +319,12 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           >
             <BarsNote store={barsNote} />
           </span>
-          <RankByField
+          <RankMenu
             kind={p.params.vis}
             text={p.q}
             value={p.params.rank}
-            readOnly={false}
-            onChange={(rank) => {
-              onRank(rank ?? 'mean');
-            }}
+            planned={shown?.text === p.q ? shown.planned.rank : undefined}
+            onChange={onRank}
           />
           <KindMenu value={p.params.vis} auto={p.auto} onChange={p.onVis} />
           <View3dTool entry={view3d} aria-label={t('chart.view3dOpen')} />
@@ -415,6 +408,14 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           className={cx(own['tableCard'])}
           data-wide={(unitLabel(tableUnit) ?? '').length > 2 ? '' : undefined}
         >
+          {shown !== null && (
+            <SeriesLabels
+              result={shown.result}
+              rows={p.rows}
+              unit={tableUnit}
+              swatches={p.vis !== 'heatmap'}
+            />
+          )}
           <SeriesTable
             beside
             rows={p.rows}

@@ -1,10 +1,11 @@
 /** Steps that are there: taken out, moved and given other values (T09 §4.9). */
 import { checked, momentText, NUMBER, relabelText, shiftText, WINDOW, type FnArg } from './args';
-import { labelList, underQuantile } from './group';
+import { labelList, setLent, underQuantile } from './group';
 import { selectorsIn } from './labels';
 import { liftStep, settle } from './metric';
 import {
   isNumber,
+  isWritten,
   type Aggregate,
   type Binary,
   type Call,
@@ -44,7 +45,9 @@ export function dropStep(w: Work, at: number): void {
     const isLeft = n.group?.many === 'right' || (!hasSides(n) && onlyKid(n) === n.right);
     const gone = isLeft ? n.left : n.right;
     const metric = selectorsIn(gone)[0]?.metric;
-    w.say('sideWent', metric == null ? {} : { metric });
+    const stays = selectorsIn(isLeft ? n.right : n.left).some((s) => s.metric === metric);
+    // What was compared with itself is there still.
+    if (!stays) w.say('sideWent', metric == null ? {} : { metric });
   }
   // A selector directly inside takes its window back.
   const kid = n.kind === 'range' ? n.of : onlyKid(n);
@@ -115,6 +118,7 @@ export function setStep(w: Work, at: number, arg: FnArg): void {
   const n = step.node;
   if (n.kind === 'selector') {
     const old = (step.what === 'offset' ? n.offset : n.at) ?? refuse('same');
+    if ((step.what === 'offset' ? arg.window : arg.text) === undefined) refuse('wouldChange');
     w.change((d) => {
       d.own(n, old.from, old.to, step.what === 'offset' ? shiftText(arg) : momentText(arg));
     });
@@ -145,7 +149,7 @@ function setNumbers(
   numbers.forEach((v, k) => {
     const old = places[k];
     if (old === undefined) return;
-    if (old.kind !== 'number') refuse('hand');
+    if (!isWritten(old)) refuse('hand');
     d.own(n, old.from, old.to, checked(v, NUMBER));
   });
 }
@@ -175,20 +179,20 @@ function setRange(w: Work, d: Draft, n: RangeFn, arg: FnArg): void {
 function setAggregate(w: Work, d: Draft, n: Aggregate, arg: FnArg): void {
   if (arg.numbers !== undefined || arg.text !== undefined) {
     const old = n.param ?? refuse('wouldChange');
-    if (old.kind !== 'number') refuse('hand');
-    const isText = n.fn === 'count_values';
-    if (isText !== (arg.text !== undefined)) refuse('wouldChange');
-    if (isText) d.own(n, old.from, old.to, quoteLike(old.text, arg.text ?? ''));
+    if (!isWritten(old) && old.kind !== 'number') refuse('hand');
+    const isCounted = n.fn === 'count_values';
+    if (isCounted !== (arg.text !== undefined)) refuse('wouldChange');
+    if (isCounted && old.kind === 'number')
+      d.own(n, old.from, old.to, quoteLike(old.text, arg.text ?? ''));
     else setNumbers(d, n, [old], arg.numbers ?? []);
   }
   if (arg.labels === undefined) return;
   const g = n.grouping;
   if (g !== null && w.hasVariable(g)) refuse('hand');
   const how = arg.how ?? g?.how ?? 'by';
-  const percent = underQuantile(w, n);
-  const names = percent ? arg.labels.filter((l) => l !== 'le') : [...arg.labels];
-  // A percentile needs it, so it stays unseen.
-  if (percent && how === 'by') names.unshift('le');
+  // A percentile needs it, so it stays, unseen; anywhere else it is a label like any other.
+  const isNeeded = how === 'by' && underQuantile(w, n);
+  const names = isNeeded ? ['le', ...arg.labels.filter((l) => l !== 'le')] : [...arg.labels];
   // `without ()` is all labels, `by ()` none.
   const text = names.length === 0 && how === 'by' ? '' : `${how} ${labelList(names)}`;
   if (g === null) {
@@ -221,9 +225,18 @@ function setCall(w: Work, d: Draft, n: Call, arg: FnArg): void {
 }
 
 function setSign(w: Work, d: Draft, n: Binary, arg: FnArg): void {
+  if (arg.labels !== undefined) {
+    setLent(w, d, n, arg.labels);
+    return;
+  }
   if (arg.numbers !== undefined) {
     const side = isNumber(n.right) ? n.right : isNumber(n.left) ? n.left : refuse('wouldChange');
-    setNumbers(d, n, [side], arg.numbers);
+    const [v = ''] = arg.numbers;
+    // `-2 ^ x` is `-(2 ^ x)`.
+    const isBare = side.outer.from === side.from && isWritten(side);
+    if (n.fn === '^' && side === n.left && isBare && arg.numbers.length === 1 && v.startsWith('-'))
+      d.own(n, side.from, side.to, `(${checked(v, NUMBER)})`);
+    else setNumbers(d, n, [side], arg.numbers);
   }
   if (arg.bool === undefined || arg.bool === (n.bool !== null)) return;
   if (tightOf(n.fn) !== tightOf('>')) refuse('wouldChange');

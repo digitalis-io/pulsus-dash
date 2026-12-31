@@ -11,6 +11,9 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 | `pages/explore/prom/PromPage.tsx` | The state owner: the address, the run (`useExploreRun`), the search over all lists, keys, what is said, Save |
 | `pages/explore/prom/PromLists.tsx` | What the four lists know: the text as it reads now, the label in hand, the reads |
 | `MetricsTray`, `LabelsTray`, `ValuesTray`, `FunctionsTray`, `AppliedSteps`, `MetricTiles`, `QueryLine`, `SaveMenu` | The parts, beside it |
+| `pages/explore/prom/fields/` | What stands in the row of a function and what it opens: a value to type over, a choice, labels to tick, the other metric (`SecondMetric`), labels of another metric (`LentLabels`), the limits of a histogram, the forms for `label_replace`, `label_join` and patterns. `Ask` opens them at the row of a function that must be told something first |
+| `explore/prom/view.ts` | Pure: the functions of a query as rows (below) |
+| `explore/prom/second.ts`, `lent.ts`, `parts.ts` | Pure: what is asked about a second metric, which labels can be brought over, parts of a value |
 | `pages/explore/browse/` | The cards themselves: sizes, tabs of a phone, lists that draw only what is in sight, keys, hints. **They know no language**; the log page can use them |
 | `explore/prom/asked.ts`, `lists.ts`, `metrics.ts`, `names.ts`, `words.ts` | Pure: what a text asks for, what stands in which list and in which order, histograms as one row, finding names by words |
 | `explore/prom/reads.ts` | The reads and their keys, the gate's order, the pause while typing |
@@ -33,7 +36,36 @@ the page reads that and tries again. A metric chosen first waits for nothing, si
   it is written, and what was said goes. `usePress` listens to the draft for that, so a new way to change the text needs no call of its own.
 - Undo while a press waits takes back that press alone. Undo beside what was said takes back all that is said.
 
+- **Of things that take each other's place** (`Toggle.instead`: `max` and `min`, a value and its Not) the last press wins, also while others wait: `max`, `min`, `max` ends with `max`.
+
+**The rows of the functions** (`viewOf`). A row is a step of the text, but several steps that are one thing to a person are one row, and its × takes out all of them (`takenOut`):
+
+| Row | Steps |
+|---|---|
+| `rate … per minute` | the rate and its `* 60`, wherever that stands, if it belongs to this rate alone |
+| `group_left` | `* on (…) group_left (n)` and the `group by (…)` round the metric that lends, which makes it 1. For a metric whose name ends in `_info`, also `max by (…)` or nothing round it, as people write it. With any other metric that is a multiplication, and shows as one |
+| `/ … * 100` | the sign and its factor |
+| `/ offset` | `(A / A offset 1d - 1) * 100`. The steps of `A` show once; what is done to one is done to its copy (`twins`), in one press |
+| `_sum / _count`, `_bucket / _count` | the ratio of two parts of a histogram, with the same filters, window and labels. The two sides show once too, also when the whole is compared with before: each copy is in `twins` once |
+
+If the two sides differ in anything else, each step stands for itself, under *Left* and *Right*. A press on a row gives edits of the numbers of its steps, the last first, so that the others keep theirs.
+A row that stands for several steps isn't moved, and nothing is moved into it.
+
+**Before two metrics are put together** `SecondMetric` asks for the labels of the second one and for `prom/joins` with both; the filters shown are part of the question. The answer goes into the edit (`join`), so that what is
+written is what was said. When the first one is added up by labels, `on` is those that the other has. The number in a row afterwards is asked with the `on` of the text (`onOf`), or without one with all labels of both, as the language pairs them. It isn't shown for sides that are
+added up: their lines are no series. Nor where the query has several metrics, or writes a label they are paired by (`uncounted`): the form then says that the number isn't known, and nothing is written before *Add*.
+
+**Labels of another metric** (`prom/joins` without `with`) are read last of all, for a query with one metric; each label once, from the metric that pairs most. A label in `clash` is offered only when the filters on labels of `on`, given to the lender too, take the clash away. They are written into
+its selector then, and the form says so.
+
 **What a step of Undo keeps:** the query, and `rate=off` as it was with it (`beside` in `explore/query/`).
+
+**Labels of an aggregation.** `le` is hidden in its field only under a percentile that needs it, and stays then. Anywhere else it is a label like any other: it shows, can be unticked, and is offered.
+
+**Which lines a top keeps** (`RankMenu`, SRF-079). The server chooses one set over the whole range, by `rank` in the address, so the choice changes what is drawn. One menu in the header of the chart says it and changes it. Where the server ranks
+at each step all the same, the choice would change nothing: there are only words, with the reason as their hint. Boards keep their note and *Rank series by*.
+
+**Back within one drawing.** The router draws in a transition. A press and the browser's Back before that is drawn end at the entry that is on the screen, so React commits nothing. `useTextQuery` therefore listens to the router too, and puts the text back.
 
 **When it runs.** A text whose selectors all have a metric runs by itself. One without a metric is in the text and the address, but the tiles of the metrics that fit show
 instead; *Run* runs it. A selector of everything (`{}`) is never sent.
@@ -57,10 +89,10 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 | `prom/label-heads` | before a metric, for the rows in sight that have rested 120 ms, twelve labels a read, one read after the other | for the visit |
 | `prom/values` | a search in Values: in one label, or in all in steps | 5 min |
 | `prom/facets` | the metric, with the values of the label in hand; for each side of a query | 5 min |
-| `prom/joins` | how the values of two sides compare, for a query with two | 5 min |
+| `prom/joins` | how the values of two sides compare, for a query with two; the labels that could be brought over, for a query with one; how a metric that is being chosen pairs | 5 min |
 | `prom/previews` | small charts of the rows and tiles in sight that have rested 200 ms, twelve metrics a read, one read after the other | 5 min; the last 2,000 |
 
-- **At most four at once** for the page (`ReadGate`): the query, then facets and pairs, then lists and values, then label names, then heads, then small charts.
+- **At most four at once** for the page (`ReadGate`): the query, then facets and pairs, then lists and values, then label names, then heads, then labels of other metrics, then small charts.
 - **A press reads at once.** Typing, in the query or a search, reads 300 ms after the last key, and only if the filters or the words are new.
 - **An auto-refresh reads the query only**: a key has the range as written, not its times. A hidden tab reads nothing.
 - A read that is refused because the tenant is busy is sent again by itself, up to three times (`whenFree`), `prom/start` too.
@@ -98,7 +130,8 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 - **A list keeps the focus on a thing** that moves to its top, and the keys work also when its row has been scrolled out of what is drawn.
 - **Hints** are one element for all rows (`Tip`), by `data-tip` and `data-tip-title`. With `data-tip-cut` it shows only when the words are cut.
 - **Colours** are the `query-*` tokens ([VL-030](../../designs/product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query)). The page gives them to the editor on its own host only (`--syn-*`).
-- **Not here yet:** other values for a step and its order, two metrics, a label from another metric, forms for patterns; several queries; adding to a board.
+- **The Inspector's Only and Not** on a series come by `LineActionsContext` (`ofSeries`), as on the log page. *Only* takes away whatever else was asked of the label.
+- **Not here yet:** several queries; adding to a board.
 
 ## Reader and edits
 
@@ -163,9 +196,11 @@ press: all or none.
 | `hand` | The piece is written by hand, has a variable or a pattern of which nobody knows here what it stands for, is one line for all (`x or vector(0)`) where a group is asked for, or says something that one press for all would take away (different shifts or windows, another ratio of a histogram's parts): change it in its step or in the text |
 | `needsCounter`, `needsHistogram`, `rateFirst` | The function doesn't fit the metric, or a rate must come first |
 | `oneSide` | The query has two sides or several metrics, or the sides are asked for different values of the label: choose one |
-| `noLabel`, `noCommonValue`, `manyToMany` | A metric hasn't the label, or a step takes it from the lines before that point; two sides have no value of it in common; pairs wouldn't be unique |
+| `noLabel`, `noCommonValue`, `manyToMany` | A metric hasn't the label, or a step takes it from the lines before that point; two sides have no value of it in common; pairs wouldn't be unique, also because a side that has one line for each pair (the one side of a join, both sides of a plain `on (…)`) would get several, by its groups or because a filter for one value goes |
+| `severalValues` | A label to be brought over has several values for one series |
+| `compared` | The parts of a histogram are compared with before; that must be taken out first |
 | `wouldEmpty` | No line would be left, or none with the value that was chosen, also because another side is asked for other values |
-| `onlyLent` | Only the metric that a join lends from has the label. Whether it can be brought over isn't known yet |
+| `onlyLent` | Only the metric that a join lends from has the label, and whether it can be brought over couldn't be read |
 | `sameSides` | Both sides would be the same, so what they compare would be gone: `x / x` |
 | `unpaired` | A label that pairs two sides would be on one only, so no line would find its partner |
 | `labelsUnknown` | The facts aren't read. Nothing is written on a guess when a query has several selectors |
@@ -184,7 +219,12 @@ press: all or none.
 - **The unit belongs to the rate.** `* 60` and `* 3600`, before or behind it, go with the rate when it becomes an `increase`, a percentile or another type of metric, or is taken out:
   `unitWent`. It is found through steps that keep a unit, such as `sum(rate(x[5m])) * 60`, but not round one rate by another. If it belongs to other rates too, the press is refused
   (`hand`). A second counter beside a rate for each minute is written for each minute.
-- **`oneValue` may be `null` for now**: the page doesn't ask yet whether a label to be brought over has one value for each line. Such edits are refused with `onlyLent`.
+- **`oneValue`** is whether `brings` of `prom/joins` has the label, asked with the `on` of the text. `null`, of a part of the series, refuses.
+- **`again`** puts an aggregation round the whole instead of changing the one that is there.
+- **`unless`** with a metric in which every series has a partner is refused (`wouldEmpty`), and so is one with the same metric when it has no filter that the first lacks. Not when the first is of another time: what was there and is gone is a good question.
+- **A label is lent by `group by (…)`**, never `max by (…)`: the values must stay what they are. Several series of the lender for a pair are no hindrance, if the label is in `brings`.
+- **A time** has each unit once, the longest first, and isn't nothing (`args.ts`). A shift takes no macro.
+- **A negative number before `^`** gets brackets: `-2 ^ x` is `-(2 ^ x)`. A number with its sign is a number, no step of its own.
 - **A share under a limit** needs the limit, one of the histogram's own `le` values, unless the query reads its buckets already.
 - **Change since a day ago** compares lines chosen by a top or a limit with themselves of then, whether they were chosen then or not.
 - **A group goes into both sides** of `/`, `+`, `-` and comparisons, but round the whole of `*`, `%` and `^`. Pairs made by `on (p, q)` have only these labels, so
@@ -201,15 +241,19 @@ press: all or none.
 | `unit:prom-read`, `unit:prom-edit`, `unit:prom-edit-product`, `unit:prom-functions`, `unit:prom-tasks` | `read.test.ts` (with 60 query shapes of real boards, all names made up), `edit.test.ts`, `functions.test.ts`, `tasks.test.ts` |
 | `prop:prom-read`, `prop:prom-edit` | `prom.property.test.ts`, over the made-up texts of `src/test/promTexts.ts`; `prom.meaning.test.ts` works out what each query gives before and after (`src/test/promMeaning.ts`), so that an edit that empties a formula, or makes it always the same, a value that doesn't come through, and a reason or a message that isn't true show |
 | `unit:prom-generic` | `generic.test.ts`: no label is known by name (T09-021) |
+| `unit:applied-steps`, `prop:applied-steps` | `explore/prom/view.test.ts`, `view.property.test.ts` (what is put on is taken out again, copies stay copies, what goes from one side of a comparison goes from both, a label that is lent leaves the values as they are, and two metrics give as many lines as was said), `PromPage.steps.test.tsx` |
+| `unit:pattern-form`, `unit:two-metrics`, `unit:prom-page-line`, `unit:prom-page-rank` | `PromPage.steps.test.tsx` |
+| `unit:relabel-parts` | `explore/prom/parts.test.ts`: patterns and `$1` as the database reads them, and what can't be told here |
 | `unit:prom-lists`, `unit:prom-page-sync`, `unit:prom-page-hand` | `explore/prom/*.test.ts`, `PromPage.lists.test.tsx`: the orders, all 24 orders of four presses over both sources, what is said |
 | `unit:prom-typing-reads`, `unit:prom-reads`, `unit:prom-states` | `PromPage.reads.test.tsx`: the pause, four at once, a refresh, a hidden tab, what shows when a read fails, the keys |
 | `unit:prom-page-press` | `PromPage.press.test.tsx`: what ends a press that waits, several of them, what they say and take back |
 | `unit:prom-value-unit`, `unit:prom-page-result` | `explore/prom/valueUnit.test.ts`, `PromPage.lists.test.tsx`: units, and the order of the table |
 | `unit:prom-blanks`, `e2e:prom-typing` | `blanks.test.ts`, `e2e/prom-typing.spec.ts`: what is typed stays |
+| `unit:prom-browse-api` | `api/http/promBrowse.test.ts`, `api/stub/promJoins.test.ts` |
+| `e2e:prom-page-steps` | `e2e/prom-page-steps.spec.ts` |
 | `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews` | `usePreviews.test.ts`, `MiniLine.test.tsx`, `PromPage.previews.test.tsx`: when small charts are read and what stays meanwhile, the line, what is said |
 | `e2e:prom-page-reads`, `e2e:prom-page-charts` | `e2e/prom-page-reads.spec.ts`: 500 rows scrolled past; `e2e/prom-page.spec.ts`: rows and charts keep their place |
 | `bench:prom-browse` | `browse.perf.test.ts`: a key in the search over 10,000 metrics in 16 ms |
-| `unit:prom-browse-api` | `api/http/promBrowse.test.ts` |
 | `e2e:prom-page`, `e2e:prom-page-keyboard`, `e2e:prom-page-phone`, `golden:prom-page` | `e2e/prom-page.spec.ts`, `e2e/golden-prom-page.spec.ts` |
 | `unit:query-token-contrast` | `styles/uiTokens.test.ts` |
 | `unit:prom-reader-chunk` | `readerChunk.test.ts`: the grammar and nothing of the editor |

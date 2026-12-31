@@ -11,6 +11,8 @@ export interface StubMetric {
   readonly unit: string;
   readonly uses: number;
   readonly labels: readonly string[];
+  /** Of them, one that has a single value for the others, as where a pod runs. */
+  readonly told?: string;
 }
 export interface StubSet {
   readonly metrics: readonly StubMetric[];
@@ -22,7 +24,12 @@ export interface StubSet {
 const many = (n: number, name: (i: number) => string): string[] =>
   Array.from({ length: n }, (_, i) => name(i));
 
+/** A label in brackets is told by the others: one value for each of their series. */
 type Row = readonly [name: string, type: MetricKind, labels: string, help: string, unit?: string];
+const told = (labels: string) => {
+  const [, name] = /\((\w+)\)/.exec(labels) ?? [];
+  return name === undefined ? {} : { told: name };
+};
 /** In the order of their use on boards, as far as `used` goes. */
 const metricsOf = (rows: readonly Row[], used: number): StubMetric[] =>
   rows.map(([name, type, labels, help, unit = ''], i) => ({
@@ -31,7 +38,8 @@ const metricsOf = (rows: readonly Row[], used: number): StubMetric[] =>
     help,
     unit,
     uses: Math.max(0, used - i),
-    labels: labels.split(' '),
+    labels: labels.replace(/[()]/g, '').split(' '),
+    ...told(labels),
   }));
 
 const SHOP: StubSet = {
@@ -140,7 +148,7 @@ const SHOP: StubSet = {
         'Bytes sent.',
         'bytes',
       ],
-      ['kube_pod_info', 'gauge', 'cluster namespace pod node', 'Where each pod runs.'],
+      ['kube_pod_info', 'gauge', 'cluster namespace pod (node)', 'Where each pod runs.'],
       ['node_memory_free_bytes', 'gauge', 'instance cluster', 'Free memory in bytes.', 'bytes'],
       [
         'node_cpu_seconds_total',
@@ -160,7 +168,7 @@ const SHOP: StubSet = {
       ['checkout_orders_total', 'counter', 'job service', 'Orders placed.'],
       ['cache_hits_total', 'counter', 'service', 'Answers found in the cache.'],
       ['cache_misses_total', 'counter', 'service', 'Answers not found in the cache.'],
-      ['app_build_info', 'gauge', 'service version', 'The version that runs.'],
+      ['app_build_info', 'gauge', 'service (version)', 'The version that runs.'],
       [
         'process_resident_memory_bytes',
         'gauge',
@@ -214,7 +222,7 @@ const FACTORY: StubSet = {
       ],
       ['paint_level_ratio', 'gauge', 'hall belt alloy', 'Paint left in the tanks.'],
       ['parts_rejected_total', 'counter', 'hall belt shift alloy', 'Parts that failed the check.'],
-      ['press_firmware_info', 'gauge', 'press firmware', 'The firmware of each press.'],
+      ['press_firmware_info', 'gauge', 'press (firmware)', 'The firmware of each press.'],
       ['conveyor_speed_metres', 'gauge', 'hall belt', 'Speed of the belts.', 'metres'],
     ],
     6,

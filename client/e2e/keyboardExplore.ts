@@ -5,7 +5,7 @@
  * and L33 (plan #66 Part C §5.3): Explore › Logs with the stub's stream — the editor, Run, the
  * volume's crosshair, the order options, Wrap lines, the Display menu and Previous and Next error
  * (#368), Filter lines (#288) and the `Log lines`
- * region. Run inside the one keyboard test, so the final coverage check covers them.
+ * region.
  */
 import { expect, test } from '@playwright/test';
 import { EXPLORE_RESULT, LOGS_RESULT } from './helpers.ts';
@@ -15,7 +15,62 @@ import type { Script } from './keyboardScript.ts';
 const ROW = (i: number): RegExp => new RegExp(`^button "stub_metric\\{series="${String(i)}"\\}"$`);
 const REGION = 'region "Series. Choose a series to show it alone; choose it again to show all."';
 
-export async function exploreLoops(s: Script): Promise<void> {
+/** Operates every control of what is open, and closes it. */
+async function overlayLoop(s: Script): Promise<void> {
+  const { page, h } = s;
+  const { press } = h;
+  await expect(page.getByRole('dialog')).toBeVisible();
+  let atTop = false;
+  for (let guard = 0; guard < 80; guard++) {
+    const [next] = await h.pendingHere();
+    if (next === undefined) break;
+    const role = next.split(' ')[0] ?? '';
+    if (role === 'option') {
+      // The arrows go through a list, also from the search over it.
+      const inList = async () => /^(?:option|searchbox) /.test(await h.focusName());
+      for (let i = 0; i < 6 && !(await inList()); i++) await press('Tab');
+      // It opens at what is chosen.
+      if (!atTop) await press('Home');
+      atTop = true;
+      await press('ArrowDown');
+    } else if (role === 'radio')
+      await s.on(next, next.includes('All but') ? 'ArrowLeft' : 'ArrowRight');
+    else await s.on(next, 'End');
+  }
+  expect(await h.pendingHere()).toEqual([]);
+  await press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+}
+
+/** Each field and arrow in the rows of a query's functions, with what it opens. */
+async function stepFields(s: Script, q: string): Promise<void> {
+  const { page, h } = s;
+  const url = `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(q)}`;
+  const FIELD =
+    /^(?:button|textbox) "(?:Time of|Unit of|Labels of|Number of|What |How |Earlier: |Later: |Take )/;
+  const begin = async () => {
+    await s.goto(url);
+    await expect(page.locator('[data-steps]')).toBeVisible();
+  };
+  await begin();
+  for (let guard = 0; guard < 60; guard++) {
+    // The numbers of a row, and which way it can go, come with the reads of the lists.
+    await page.waitForTimeout(300);
+    const next = (await h.pendingHere()).find((k) => FIELD.test(k));
+    if (next === undefined) {
+      if (s.search()['q'] === q) return;
+      // What a step before it has made of the query is done with.
+      await begin();
+      continue;
+    }
+    await s.on(next);
+    if ((await page.getByRole('dialog').count()) > 0) await overlayLoop(s);
+  }
+  throw new Error(`the functions of ${q} keep changing`);
+}
+
+/** L32, in K4. */
+export async function promqlLoop(s: Script): Promise<void> {
   const { page, h } = s;
   const { press } = h;
   await test.step('L32 Explore metrics', async () => {
@@ -137,6 +192,7 @@ export async function exploreLoops(s: Script): Promise<void> {
       `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent('1 + 1')}`,
     );
     await s.on('button "1 series"');
+    await s.on('textbox "Number of +"');
     await s.on('button "Kind of chart: Auto (Stat)"');
     await press('Escape');
     await s.on('button "Take + out"');
@@ -144,6 +200,9 @@ export async function exploreLoops(s: Script): Promise<void> {
     await page.locator('[data-chart-frame][data-frame-ready="true"]').waitFor();
     await s.on('button "Inspect Query result"');
     await expect(heading).toBeFocused();
+    // A label of the series as a filter: the metric hasn't it, so nothing changes and the sheet stays.
+    await s.on('button "Only series 0"');
+    await s.on('button "Not series 0"');
     await s.on('button "Create alert"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
     await s.goto(EXPLORE_RESULT);
@@ -160,10 +219,13 @@ export async function exploreLoops(s: Script): Promise<void> {
     await s.goto(
       `/t/demo/query/promql?from=now-1h&to=now&refresh=off&vis=line&q=${encodeURIComponent(ratio)}`,
     );
-    await s.focus('radio "Both sides"');
-    await press('ArrowRight');
-    await press('ArrowRight');
-    await press('ArrowLeft');
+    const bothSides = async () => {
+      await s.focus('radio "Both sides"');
+      await press('ArrowRight');
+      await press('ArrowRight');
+      await press('ArrowLeft');
+    };
+    await bothSides();
     await s.on('button "Kind of chart: Line"');
     await press('Escape');
     // The later of two alike first: without it the other has its name.
@@ -174,9 +236,38 @@ export async function exploreLoops(s: Script): Promise<void> {
       );
     }
     await s.on('button "Take offset out"');
+    await s.goto(
+      `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent('http_requests_in_flight / payments_pool_waiting')}`,
+    );
+    await bothSides();
     await s.on('button "Take / out"');
     // What went is said, with a way back beside the page's own.
     await s.on('button "Undo" #2');
+
+    // The functions of a query: their values, what each opens, and their order.
+    for (const q of [
+      'sum by (service) (rate(http_requests_total[5m])) > 5',
+      ratio,
+      'histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))',
+      'avg(http_requests_in_flight)',
+      'cache_hits_total / cache_misses_total',
+    ])
+      await stepFields(s, q);
+    await bothSides();
+
+    // A pattern of a label's values: how it fits, its text, and the other way round.
+    await s.goto(EXPLORE_RESULT);
+    await s.focus('grid "Labels"');
+    await press('Enter');
+    await s.on('button "Pattern"');
+    await expect.poll(() => h.focusName()).toMatch(/^textbox "Text to look for in /);
+    await h.type('a');
+    await s.on('button "How it fits"');
+    await overlayLoop(s);
+    await s.on('button "Not"');
+    await s.on('button "Not"');
+    await s.on('button "Add"');
+    await expect.poll(() => s.search()['q']).toContain('=~".*a.*"');
 
     // Before a metric: the tiles, each a query, and back. Then Clear.
     await s.goto('/t/demo/query/promql');
@@ -202,7 +293,12 @@ export async function exploreLoops(s: Script): Promise<void> {
       await s.on('button "Clear"');
     }
   });
+}
 
+/** L33, in K5. */
+export async function logqlLoop(s: Script): Promise<void> {
+  const { page, h } = s;
+  const { press } = h;
   await test.step('L33 Explore logs', async () => {
     await s.goto(LOGS_RESULT);
     const rows = page.getByRole('list', { name: 'Log lines' }).locator('[data-log-row]');

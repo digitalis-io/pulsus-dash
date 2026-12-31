@@ -17,6 +17,8 @@ export interface FieldActionsProps {
 export interface LineActions {
   /** Filters by the value, or with `not` leaves it out. */
   readonly filter: (field: FieldRef, value: string, not: boolean) => void;
+  /** The labels of a series of a chart filter too. */
+  readonly ofSeries?: boolean;
   /** Only and Not. */
   readonly Buttons: ComponentType<FieldActionsProps>;
   /**

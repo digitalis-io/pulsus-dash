@@ -8,11 +8,10 @@ import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { isApiError } from '../../../api/types';
 import type { Facets, FacetValues, LabelHead } from '../../../api/promBrowse';
 import type { MetricKind, PromEdit } from '../../../editor/lang/promql/edit';
-import type { FnId } from '../../../editor/lang/promql/functions';
+import { functionOf, type FnId } from '../../../editor/lang/promql/functions';
 import {
   chosen,
   filtersOf,
-  functionAt,
   groupsOf,
   matchersOf,
   needOf,
@@ -20,6 +19,7 @@ import {
 } from '../../../explore/prom/asked';
 import { carried } from '../../../explore/prom/carry';
 import { pairingNeed } from '../../../explore/prom/facts';
+import { lentLabels, type Lent } from '../../../explore/prom/lent';
 import { GROUP_VALUES, labelsOfMetric, type LabelNumbers } from '../../../explore/prom/lists';
 import type { Metric } from '../../../explore/prom/metrics';
 import {
@@ -28,6 +28,7 @@ import {
   useFacets,
   useHeads,
   useLabelHead,
+  useLenders,
   useNames,
   usePairing,
   useRested,
@@ -37,6 +38,7 @@ import {
 import { useLookAt } from '../../../explore/prom/usePreviews';
 import { useMetricsNow, type Press } from '../../../explore/prom/usePress';
 import { askedWords } from '../../../explore/prom/words';
+import { isCompared, takenOut, viewOf, type Row } from '../../../explore/prom/view';
 import { useDraftText } from '../../../explore/query/draft';
 import type { TextQuery } from '../../../explore/query/useTextQuery';
 import { count, tq } from '../../../i18n/messages.promPage';
@@ -108,7 +110,15 @@ const onlyGoesUp = (k: MetricKind): boolean => k === 'counter' || k === 'histogr
 
 const COMPARES: ReadonlySet<FnId> = new Set(['gt', 'gte', 'lt', 'lte', 'eq', 'neq']);
 /** These are on or off for all sides at once. */
-const FOR_ALL: ReadonlySet<FnId> = new Set(['rate', 'irate', 'increase', 'resets', 'offset']);
+const FOR_ALL: ReadonlySet<FnId> = new Set(['rate', 'irate', 'increase', 'resets', 'offset', 'at']);
+const NO_LENT: readonly Lent[] = Object.freeze([]);
+
+/** Of which functions one stands at a time, so that another takes its place; null: any number of them. */
+function placeOf(id: FnId): string | null {
+  const { group, fields } = functionOf(id);
+  if (group === 'combine') return fields.includes('each') ? 'top' : group;
+  return group === 'counters' || group === 'histograms' ? group : null;
+}
 
 export function PromLists(p: PromListsProps): JSX.Element {
   const { scope, query, all, rate, onFit, onAll } = p;
@@ -127,8 +137,11 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const [asked, setAsked] = useState(reading);
   if (rested === reading.text && asked !== reading && reading.error === null) setAsked(reading);
 
+  const rows = useMemo(() => viewOf(reading, (name) => metrics.typeOf(name)), [reading, metrics]);
+  // What is compared with itself has one side to look at.
+  const isOneSided = isCompared(rows);
   const [side, setSide] = useState<number | null>(null);
-  const at = side !== null && side < reading.selectors.length ? side : null;
+  const at = side !== null && side < reading.selectors.length && !isOneSided ? side : null;
   const selectors = useMemo(() => chosen(reading, at), [reading, at]);
   const restedOnes = useMemo(() => chosen(asked, at), [asked, at]);
   const named = useMemo(
@@ -146,7 +159,9 @@ export function PromLists(p: PromListsProps): JSX.Element {
     setOwn((o) => ({ ...o, [id]: words }));
   };
   const ownValue = useRested(own.value.trim(), own.value.trim() === '');
+  const [isPatternOpen, setPatternOpen] = useState(false);
   const onHand = (label: string | null) => {
+    setPatternOpen(false);
     setPicked(label);
     setOwn((o) => ({ ...o, value: '' }));
     onAll('');
@@ -244,6 +259,22 @@ export function PromLists(p: PromListsProps): JSX.Element {
     return (everyLabel ?? []).filter((l) => !has.has(l.name) && l.name !== 'le');
   }, [isMetric, ofMetric, everyLabel]);
 
+  // What another metric could lend: about the text that has rested, and only while there is one metric.
+  const [only, second] = asked.selectors;
+  const lenders = useLenders(
+    scope,
+    only?.metric == null || second !== undefined || ofMetric === null
+      ? null
+      : { metric: only.metric, matchers: matchersOf(only) },
+  );
+  const lent = useMemo(
+    () =>
+      only?.metric == null || second !== undefined || lenders.data === undefined
+        ? NO_LENT
+        : lentLabels(lenders.data, new Set(ofMetric?.map((l) => l.name))),
+    [only, second, lenders.data, ofMetric],
+  );
+
   // Numbers for the rows in sight.
   const [labelsSeen, onLabels] = useSeen();
   const [groupsSeen, onGroups] = useSeen();
@@ -287,7 +318,8 @@ export function PromLists(p: PromListsProps): JSX.Element {
     const mine = answers.flatMap((f) => (f?.values?.label === hand ? [f.values] : []));
     const [one] = mine;
     if (one === undefined) return null;
-    if (mine.length === 1) return one;
+    // Two sides of the same series count them once.
+    if (mine.length === 1 || isOneSided) return one;
     // Of several sides: a value of any.
     const by = new Map<string, number>();
     for (const v of mine)
@@ -302,24 +334,28 @@ export function PromLists(p: PromListsProps): JSX.Element {
       items,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `answers` is new each time; `stamp` says when one is
-  }, [stamp, hand]);
+  }, [stamp, hand, isOneSided]);
 
+  const labelNames = useMemo(() => (labels ?? []).map((l) => l.name), [labels]);
   const base = {
     scope,
     reading,
     auto,
     need,
     at,
+    hasSides: reading.selectors.length > 1 && !isOneSided,
     selectors,
     rested: restedOnes,
     metrics,
     isCut: startData?.cut === true,
     named,
+    labels: labelNames,
+    labelsOf: (metric: string) => scope.facts.labelsOf(metric),
     all,
   };
-  const dry = useMemo(
+  const { dry, may } = useMemo(
     // While somebody types nobody presses: each row in sight would be tried at each key.
-    () => (reading.text === asked.text ? dryRun(base, rate) : () => null),
+    () => (reading.text === asked.text ? dryRun(base, rate) : { dry: () => null, may: () => null }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by what a press depends on
     [reading, asked, auto, scope, metrics, rate, stamp, groupStamp, pairing.dataUpdatedAt],
   );
@@ -349,19 +385,20 @@ export function PromLists(p: PromListsProps): JSX.Element {
       toggle(t, reading.text);
     },
     dry,
+    may,
   };
 
   const shown = useMetricsList(b, own.metric);
   // Nothing is left of the metric's series: which filter is it?
-  const [only] = answers;
+  const [answer] = answers;
   const suspects = useMemo(() => {
-    if (leader?.metric == null || only?.matched !== 0 || only.series === 0) return [];
+    if (leader?.metric == null || answer?.matched !== 0 || answer.series === 0) return [];
     const { metric } = leader;
     return [...filtersOf([leader]).values()].slice(0, MOST_SIDES).map((f) => ({
       f,
       ask: { metric, matchers: matchers.filter((m) => m.label !== f.label) },
     }));
-  }, [leader, only, matchers]);
+  }, [leader, answer, matchers]);
   const without = useFacets(
     scope,
     suspects.map((x) => x.ask),
@@ -400,24 +437,35 @@ export function PromLists(p: PromListsProps): JSX.Element {
       ? p.drawn.rateApplied
       : /_total$/.test(bare.metric) || onlyGoesUp(metrics.typeOf(bare.metric)));
   const onFunction = (id: FnId) => {
-    const mine = reading.steps.filter((s) => functionAt(s) === id).map((s) => s.index);
+    const ofIt = (all: readonly Row[]) => {
+      const mine = all.filter((r) => r.fn === id);
+      return FOR_ALL.has(id) ? mine : mine.slice(-1);
+    };
+    const mine = ofIt(rows);
     if (mine.length === 0 && id === 'rate' && isServerRate) {
       p.onServerRate();
       return;
     }
-    const dropped = (steps: readonly number[]) =>
-      (FOR_ALL.has(id) ? steps : steps.slice(-1)).map((step) => ({ do: 'drop' as const, step }));
+    const without = (r: typeof reading, all: readonly Row[]) =>
+      ofIt(all).flatMap((row) => takenOut(r, row));
     const arg = COMPARES.has(id) ? { arg: { numbers: [limitOf(p.last)] } } : {};
+    const place = placeOf(id);
     b.toggle({
       key: `function ${id}`,
       isOn: mine.length > 0,
       on: () => [{ do: 'add', fn: id, ...arg }],
-      off: carried(dropped(mine)),
+      off: carried(without(reading, rows)),
       offAgain: (r, to) =>
-        carried(dropped(r.steps.filter((s) => functionAt(s) === id).map((s) => s.index)))(r, {
+        carried(
+          without(
+            r,
+            viewOf(r, (name) => metrics.typeOf(name)),
+          ),
+        )(r, {
           ...to,
           step: (n) => n,
         }),
+      ...(place === null ? {} : { instead: { of: `function ${place}`, as: id } }),
     });
   };
 
@@ -485,6 +533,11 @@ export function PromLists(p: PromListsProps): JSX.Element {
               onSide={setSide}
               labels={labels}
               others={others}
+              lent={lent}
+              onPattern={(label) => {
+                onHand(label);
+                setPatternOpen(true);
+              }}
               total={isMetric ? 0 : (everyLabel?.length ?? 0)}
               heads={heads}
               onSight={onLabels}
@@ -510,6 +563,8 @@ export function PromLists(p: PromListsProps): JSX.Element {
               onOwn={setWords('value')}
               hand={hand}
               onHand={onHand}
+              isPatternOpen={isPatternOpen}
+              onPatternOpen={setPatternOpen}
               labels={labels}
               has={hasHand}
               values={values}
@@ -536,15 +591,16 @@ export function PromLists(p: PromListsProps): JSX.Element {
               own={own.function}
               onOwn={setWords('function')}
               onFunction={onFunction}
+              onAgain={(fn) => {
+                b.press({ do: 'add', fn, arg: { again: true } });
+              }}
               isServerRate={isServerRate}
+              rows={rows}
               steps={
                 <AppliedSteps
-                  reading={reading}
-                  auto={auto}
+                  b={b}
+                  rows={rows}
                   onServerRate={isServerRate ? p.onServerRate : null}
-                  onDrop={(step) => {
-                    b.press({ do: 'drop', step });
-                  }}
                   onEdit={p.onEdit}
                 />
               }

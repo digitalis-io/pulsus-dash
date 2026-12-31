@@ -44,27 +44,24 @@ interface Entry {
   readonly window?: string;
   readonly numbers?: readonly string[];
   readonly text?: string;
-  /** The part of the page that offers it; its fields come with part 4. */
-  readonly part: 3 | 4;
 }
 
 const of =
-  (group: FnGroup, fits: Fits | null, fields: readonly FnField[], part: 3 | 4 = 3) =>
+  (group: FnGroup, fits: Fits | null, fields: readonly FnField[]) =>
   (name?: string | Partial<Entry>, more?: Partial<Entry>): Entry => ({
     group,
     fits,
     fields,
-    part,
     ...(typeof name === 'string' ? { name } : name),
     ...more,
   });
 
 const counter = of('counters', 'counter', ['window']);
 const combine = of('combine', null, ['labels']);
-const histogram = of('histograms', 'histogram', [], 4);
+const histogram = of('histograms', 'histogram', []);
 const over = of('overTime', 'gauge', ['window', 'step']);
 const clock = of('time', null, []);
-const two = of('twoMetrics', null, ['metric'], 4);
+const two = of('twoMetrics', null, ['metric']);
 const number = of('number', null, ['number']);
 const compare = of('number', null, ['number', 'bool']);
 const maths = of('maths', null, []);
@@ -88,12 +85,11 @@ export const FUNCTIONS = {
   quantile: combine({ numbers: ['0.95'], fields: ['number', 'labels'] }),
   topk: combine({ numbers: ['10'], fields: ['number', 'each'] }),
   bottomk: combine({ numbers: ['10'], fields: ['number', 'each'] }),
-  count_values: combine({ text: 'value', fields: ['text', 'labels'], part: 4 }),
+  count_values: combine({ text: 'value', fields: ['text', 'labels'] }),
 
   histogram_quantile: histogram({
     numbers: ['0.95'],
     fields: ['number'],
-    part: 3,
   }),
   histogram_average: histogram('_sum / _count'),
   histogram_share: histogram('_bucket / _count', { text: '0.5', fields: ['limit'] }),
@@ -119,8 +115,8 @@ export const FUNCTIONS = {
   changes: over(HOUR),
 
   offset: clock({ window: '1d', fields: ['window'] }),
-  at: clock('@', { text: 'end', fields: ['text'], part: 4 }),
-  change: clock('/ offset', { window: '1d', fields: ['window'], part: 4 }),
+  at: clock('@', { text: 'end', fields: ['text'] }),
+  change: clock('/ offset', { window: '1d', fields: ['window'] }),
   predict_linear: clock({
     ...HOUR,
     fits: 'gauge',
@@ -191,8 +187,8 @@ export const FUNCTIONS = {
   deg: maths(),
   rad: maths(),
 
-  label_replace: of('labels', null, ['replace'], 4)(),
-  label_join: of('labels', null, ['join'], 4)(),
+  label_replace: of('labels', null, ['replace'])(),
+  label_join: of('labels', null, ['join'])(),
   absent: of('labels', null, [])(),
   absent_over_time: of('labels', null, ['window', 'step'])({ window: '15m' }),
 } satisfies Readonly<Record<string, Entry>>;

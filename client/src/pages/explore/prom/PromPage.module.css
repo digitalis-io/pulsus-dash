@@ -103,8 +103,11 @@
 }
 
 /* The functions of the query, over the list of all. */
+/* Many of them scroll; none gives up its height. */
 .steps {
   display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: var(--space-1);
   margin: 0;
   list-style: none;
@@ -113,10 +116,10 @@
 .step {
   position: relative;
   display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  min-height: calc(var(--space-6) + var(--space-1));
-  padding: 0 var(--space-1) 0 var(--space-2);
+  gap: var(--space-1);
+  align-items: flex-start;
+  padding: calc(var(--space-0-5) + var(--border-hairline)) var(--space-0-5)
+    calc(var(--space-0-5) + var(--border-hairline)) calc(var(--space-2) - var(--border-hairline));
   isolation: isolate;
   overflow: hidden;
   border-radius: var(--radius);
@@ -134,6 +137,7 @@
 }
 
 .step code {
+  flex: none;
   color: var(--kind);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
@@ -141,32 +145,33 @@
   white-space: nowrap;
 }
 
-.side,
-.given small {
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
-}
-
+/* Its name and fields, on a second line where one has no room for them. */
 .given {
   display: flex;
   flex: 1;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  gap: var(--space-0-5) calc(var(--space-1) + var(--space-0-5));
   align-items: center;
   min-width: 0;
+  min-height: calc(var(--space-6) - var(--space-0-5));
   color: var(--text-muted);
   font-size: var(--font-size-sm);
 }
 
-.given > :is(span, small) {
-  min-width: 0;
-  overflow: hidden;
+.given small {
+  font-size: var(--font-size-xs);
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .given b {
   color: var(--text);
   font-weight: var(--font-weight-medium);
+}
+
+.stepTools {
+  display: flex;
+  flex: none;
+  margin: calc(-1 * var(--border-hairline)) 0;
 }
 
 /* Each group of functions has a colour, so that the eye finds it again. */
@@ -309,7 +314,9 @@
 }
 
 .status p {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .status [role='alert'] {
@@ -395,6 +402,19 @@
   font-size: var(--font-size-sm);
 }
 
+/* It gives way before the others in the row do. */
+.rank {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.rank > b {
+  overflow: hidden;
+  font-weight: var(--font-weight-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .kind > span {
   width: var(--space-3);
   height: var(--space-3);
@@ -403,6 +423,18 @@
 .host {
   flex: 1;
   min-height: 0;
+}
+
+/* On a phone they need a line of their own, so that nothing of them is cut. */
+@media (width < 700px) {
+  .tools:has([data-rank-menu], [data-rank-note]) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .tools:has([data-rank-menu], [data-rank-note]) > [role='status'] {
+    flex: 1 0 100%;
+  }
 }
 
 /* The chart of the query before, while another one is worked out. */

@@ -155,7 +155,7 @@ describe('unit:prom-tasks part 4', () => {
     [
       'C2 a label from another metric',
       [r, add('label_from', { labels: ['node'] }, info), by('node')],
-      `sum by (node) (${R} * on (pod) group_left (node) max by (pod, node) (pod_info))`,
+      `sum by (node) (${R} * on (pod) group_left (node) group by (pod, node) (pod_info))`,
     ],
     [
       'C3 change since yesterday in %',
@@ -170,7 +170,7 @@ describe('unit:prom-tasks part 4', () => {
     ],
     [
       'C5 only where it isn’t',
-      [m, add('unless', { metric: 'pod_info' }, info)],
+      [m, add('unless', { metric: 'pod_info' }, { ...info, paired: 30 })],
       'memory_bytes unless on (pod) pod_info',
     ],
     [

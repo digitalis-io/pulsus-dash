@@ -61,6 +61,8 @@ export interface Toggle {
   readonly off: Make;
   /** Takes off what isn't there yet, only pressed. Absent: `off` does. */
   readonly offAgain?: Make;
+  /** Of those with the same `of` one is on at a time: another one takes its place. */
+  readonly instead?: { readonly of: string; readonly as: string };
 }
 
 /** A press that waits its turn. */
@@ -68,7 +70,7 @@ interface Job {
   readonly make: Make;
   readonly seen: string;
   /** What it puts on or off. */
-  readonly toggle: { readonly key: string; readonly on: boolean } | null;
+  readonly toggle: (Pick<Toggle, 'key' | 'instead'> & { readonly on: boolean }) | null;
   /** Where it puts another metric, when it does nothing else. */
   readonly place: string | null;
 }
@@ -280,10 +282,19 @@ export function usePress(scope: PromScope, query: TextQuery, rate: boolean): Pre
   );
   const toggle = useCallback<Press['toggle']>(
     (t, seen) => {
-      const before = line.current?.waiting.findLast((j) => j.toggle?.key === t.key)?.toggle;
-      const on = !(before?.on ?? t.isOn);
-      const off = before == null ? t.off : (t.offAgain ?? t.off);
-      add({ make: on ? t.on : off, seen, toggle: { key: t.key, on }, place: null });
+      const waiting = (line.current?.waiting ?? []).flatMap((j) => j.toggle ?? []);
+      let isOn = t.isOn;
+      for (const j of waiting) {
+        if (j.key === t.key) isOn = j.on;
+        // Another one has taken its place since.
+        else if (j.on && t.instead?.of === j.instead?.of && t.instead?.as !== j.instead?.as)
+          isOn = false;
+      }
+      const on = !isOn;
+      const isAgain = waiting.some((j) => j.key === t.key);
+      const make = on ? t.on : isAgain ? (t.offAgain ?? t.off) : t.off;
+      const { key, instead } = t;
+      add({ make, seen, toggle: { key, on, ...(instead && { instead }) }, place: null });
     },
     [add],
   );

@@ -22,6 +22,8 @@ export interface Browsing {
   readonly need: Need | null;
   /** The side of the query that the lists are about; null: all. */
   readonly at: number | null;
+  /** The sides can be looked at one by one. */
+  readonly hasSides: boolean;
   /** The selectors of that. */
   readonly selectors: readonly Selector[];
   /** Those of the text that has rested: what is read is about these. */
@@ -31,6 +33,10 @@ export interface Browsing {
   readonly isCut: boolean;
   /** The names of the metrics in the text. */
   readonly named: readonly string[];
+  /** The labels of the query's metrics in their order; before there is one, all. */
+  readonly labels: readonly string[];
+  /** Those of one metric, as far as they have been read. */
+  readonly labelsOf: (metric: string) => readonly string[] | null;
   /** The words of the search over all lists. */
   readonly all: string;
   /** About the text as it is seen (`reading`), also when it is made only after others. */
@@ -43,6 +49,8 @@ export interface Browsing {
    * has one side, where nothing needs to be said before.
    */
   readonly dry: (key: string, ...edits: readonly PromEdit[]) => PromEdited | null;
+  /** The same for a query with one side too. */
+  readonly may: (key: string, ...edits: readonly PromEdit[]) => PromEdited | null;
 }
 
 /** Whether a text has a metric, by the name that it is listed under. */
@@ -54,15 +62,15 @@ export const hasMetric = (r: PromReading, name: string, metrics: Metrics): boole
 /** A query with more selectors than this says why a press can't be done only after it. */
 const MOST_TRIED = 6;
 
-/** `Browsing.dry` of one text: each press is tried once. */
+/** `dry` and `may` of one text: each press is tried once. */
 export function dryRun(
-  b: Omit<Browsing, 'dry' | 'press' | 'pressMade' | 'toggle'>,
+  b: Omit<Browsing, 'dry' | 'may' | 'press' | 'pressMade' | 'toggle'>,
   rate: boolean,
-): Browsing['dry'] {
+): Pick<Browsing, 'dry' | 'may'> {
   const tried = new Map<string, PromEdited | null>();
-  return (key, ...edits) => {
-    const n = b.reading.selectors.length;
-    if (n < 2 || n > MOST_TRIED) return null;
+  const n = b.reading.selectors.length;
+  const may: Browsing['may'] = (key, ...edits) => {
+    if (n > MOST_TRIED || b.reading.error !== null) return null;
     let done = tried.get(key);
     if (done === undefined) {
       const needs: FactNeed[] = [];
@@ -73,6 +81,7 @@ export function dryRun(
     }
     return done;
   };
+  return { may, dry: (key, ...edits) => (n < 2 ? null : may(key, ...edits)) };
 }
 
 /** `at` for an edit, left out for all sides. */

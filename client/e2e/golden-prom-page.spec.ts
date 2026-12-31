@@ -33,6 +33,16 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
+const STEPS =
+  'topk(5, sum by (version) (rate(checkout_orders_total[5m]) * 60 * on (service) group_left (version) max by (service, version) (app_build_info))) > 0.1';
+for (const theme of ['dark', 'light'] as const)
+  test(`functions of a query ${theme}`, async ({ page }) => {
+    await shown(page, theme, STEPS);
+    const card = page.locator('[data-tray="function"]');
+    await expect(card.getByText(/^\d+ of \d+$/)).toBeVisible();
+    await expect(card).toHaveScreenshot(`functions-${theme}.png`);
+  });
+
 test('phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await shown(page, 'dark', '');

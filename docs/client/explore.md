@@ -230,8 +230,7 @@ the PromQL series whose labels equal every filter and does not filter its log st
 `auto` ranks (a range Auto result is never a stat), `line`, `bars`, `heatmap` and `stateTimeline`
 rank, and `stat`, `barchart` and `pie` send none (the reducing kinds rank on boards only, #549). `exploreRunKey` holds the rank after the step
 (`['data', 'explore', tenant, q, kind, rate, from, to, step, rank]`, then the filters), and a ranked
-run bypasses the range store. The Result card shows **Rank series by** and the server's note after
-the step of the rate; "Sent query" shows `planned.query`, the inner expression or the fallback text.
+run bypasses the range store. The PromQL page shows both in one menu ([Which lines a top keeps](prom-page.md)); "Sent query" shows `planned.query`, the inner expression or the fallback text.
 
 ## API
 

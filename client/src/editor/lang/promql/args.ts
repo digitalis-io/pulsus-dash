@@ -1,5 +1,6 @@
 /** What a person may choose of a step, and how it is written (T09 §4.9). */
 import { quote } from '../strings';
+import type { MatchOp } from './read';
 import { refuse } from './work';
 
 /** An entry of `prom/joins`: how two metrics pair. */
@@ -10,6 +11,15 @@ export interface Join {
   readonly left: number;
   readonly paired: number;
   readonly many: 'none' | 'left' | 'right' | 'both';
+  /** Labels of the other metric with one value for every pair, though it may have several series there. */
+  readonly brings?: readonly string[] | null;
+  /** The values of each label that they have in common, and that each has. */
+  readonly shared?: readonly {
+    readonly label: string;
+    readonly both: number;
+    readonly left: number;
+    readonly right: number;
+  }[];
 }
 
 export interface FnArg {
@@ -30,11 +40,13 @@ export interface FnArg {
   readonly metric?: string;
   readonly filters?: readonly {
     readonly label: string;
-    readonly values: readonly string[];
-    readonly not: boolean;
+    readonly op: MatchOp;
+    readonly value: string;
   }[];
   /** … or another query. */
   readonly query?: string;
+  /** Round what is added up already, instead of the word there. */
+  readonly again?: boolean;
   /** Both sides are added up by the labels that pair them. */
   readonly addUp?: boolean;
   readonly replace?: {
@@ -50,8 +62,10 @@ export interface FnArg {
   };
 }
 
-export const WINDOW = /^(?:(?:\d+(?:ms|[smhdwy]))+|\$__(?:interval|rate_interval|range))$/;
-export const SHIFT = /^-?(?:\d+(?:ms|[smhdwy]))+$/;
+/** `1h30m`: each unit once, the longest first, as the database reads it; and not nothing. */
+const LONG = String.raw`(?=\d)(?!(?:0+(?:ms|[smhdwy]))+$)(?:\d+y)?(?:\d+w)?(?:\d+d)?(?:\d+h)?(?:\d+m(?!s))?(?:\d+s)?(?:\d+ms)?`;
+export const WINDOW = new RegExp(`^(?:${LONG}|\\$__(?:interval|rate_interval|range))$`);
+export const SHIFT = new RegExp(`^-?${LONG}$`);
 export const NUMBER = /^[-+]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|[iI]nf|[nN]a[nN])$/;
 export const checked = (v: string, rule: RegExp): string =>
   rule.test(v) ? v : refuse('wouldChange');

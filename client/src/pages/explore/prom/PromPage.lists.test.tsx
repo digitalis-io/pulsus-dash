@@ -2,6 +2,7 @@
 // which have no label in common (SRF-082, T09-020, T09-021).
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubPromBrowse } from '../../../api/stub/promBrowse';
 import {
   bodyRows,
   cell,
@@ -347,7 +348,10 @@ describe('unit:prom-lists', () => {
     search('function', 'rate');
     expect(rows('function')).toContain('rate, needs a counter, this is a gauge');
     search('function', 'yesterday');
-    expect(rows('function')).toEqual(['offset, as it was earlier']);
+    expect(rows('function')).toEqual([
+      'offset, as it was earlier',
+      '/ offset, change since then in %',
+    ]);
   });
 
   it('a function goes on and off, a limit begins at the last value', async () => {
@@ -365,16 +369,27 @@ describe('unit:prom-lists', () => {
     await waitText(p, 'up');
   });
 
-  it('grouping by a label that only the lending side of a join has: not here yet, and it says so', async () => {
-    await openProm(
-      'cache_hits_total * on (service) group_left () max by (service) (app_build_info)',
+  it('grouping by a label that only the lending side of a join has brings it over', async () => {
+    const q = 'cache_hits_total * on (service) group_left () max by (service) (app_build_info)';
+    const p = await openProm(q);
+    await press('label', 'Group by version');
+    await waitText(
+      p,
+      'sum by (version) (cache_hits_total * on (service) group_left (version) max by (service, version) (app_build_info))',
     );
+  });
+
+  it('… but not when a series would get two values of it, and it says so', async () => {
+    const { api } = listApi({
+      pairing: async (...a) => ({ ...(await stubPromBrowse.pairing(...a)), brings: [] }),
+    });
+    const q = 'cache_hits_total * on (service) group_left () max by (service) (app_build_info)';
+    const p = await openProm(q, { api });
     await press('label', 'Group by version');
     await waitFor(() => {
-      expect(said()).toBe(
-        'Only the metric that is joined has this label. Bring it over in the text: group_left (…).',
-      );
+      expect(said()).toBe('Some series would get several values of this label.');
     });
+    expect(p.text()).toBe(q);
   });
 
   it('the type of a metric shows at once on pointing at its icon', async () => {

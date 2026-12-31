@@ -74,6 +74,38 @@ test.describe('e2e:prom-page', () => {
     }
   }
 
+  test('all labels of the series are text to copy, and Ctrl+C takes the tooltip from a field', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await open(page, PAGE('demo', 'sum by (route) (rate(http_requests_total[5m]))'));
+    await expect(ready(page)).toBeVisible();
+    await page.getByRole('button', { name: 'All labels' }).click();
+    const dialog = page.getByRole('dialog', { name: '3 series' });
+    await expect(dialog.getByRole('columnheader')).toHaveText([
+      'Now',
+      'Average',
+      'Highest',
+      'series',
+    ]);
+    await dialog.getByRole('button', { name: 'Copy series' }).click();
+    await expect(dialog.getByRole('status')).toHaveText('Copied');
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied.split('\n').sort()).toEqual([
+      'stub_metric{series="0"}',
+      'stub_metric{series="1"}',
+      'stub_metric{series="2"}',
+    ]);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await card(page, 'metric').locator('[data-tray-search]').focus();
+    await ready(page).hover();
+    await expect(page.locator('[data-copy-hint]')).toHaveText('Ctrl+C to copy values');
+    await page.keyboard.press('Control+c');
+    await expect(page.getByRole('dialog', { name: 'Values as text' })).toBeVisible();
+  });
+
   test('Group by stands in its row: 6 px from its end, 20 px high, flat and in the middle', async ({
     page,
   }) => {

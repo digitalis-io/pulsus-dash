@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.46-rc · 2026-12-29 |
+| **Version** | 1.47-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -648,3 +648,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.44-rc | 2026-12-28 | T27-014, T27-016: the tooltip's list stays while the pointer moves up and down, in up to four columns; the hovered line's row stands under it when it isn't in it; one label that names every row is said once |
 | 1.45-rc | 2026-12-28 | #888 part D1: T27-003 an unstacked fill ends at zero, with the same paint above and below; T27-004 a zero of a negated series is on the pile below |
 | 1.46-rc | 2026-12-29 | #883: T27-001 strokes at the axis's edge are whole; T27-004 the first pile on a log axis; T27-006 the automatic log axis counts the left scale's values, a further unit has a percent stack of its own |
+| 1.47-rc | 2026-12-31 | T27-016: the labels that tell the rows apart are said once and each row has its values of them, what all share is left out; the card says how to copy its values, C, and Ctrl+C from a text field |

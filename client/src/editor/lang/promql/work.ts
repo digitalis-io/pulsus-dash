@@ -26,6 +26,8 @@ export type FitReason =
   /** Both sides have the label, but no value of it in common. */
   | 'noCommonValue'
   | 'manyToMany'
+  /** Some series would get several values of a label that is brought over. */
+  | 'severalValues'
   /** Nothing would be left, or no line with the value that was chosen. */
   | 'wouldEmpty'
   | 'labelsUnknown'
@@ -33,6 +35,8 @@ export type FitReason =
   | 'onlyLent'
   /** Both sides would be the same: what they compare would be gone. */
   | 'sameSides'
+  /** The query is compared with an earlier time, which must go first. */
+  | 'compared'
   /** The lines of the two sides wouldn't find each other any more. */
   | 'unpaired'
   | 'tooLong';

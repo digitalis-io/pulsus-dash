@@ -28,11 +28,12 @@ const no: Readonly<Record<PressRefusal, string>> = {
   noLabel: 'The series don’t have this label here.',
   noCommonValue: 'The two sides have no value of this label in common.',
   manyToMany: 'Several series on both sides would match, so nothing could be compared.',
+  severalValues: 'Some series would get several values of this label.',
   wouldEmpty: 'Nothing would be left.',
   labelsUnknown: 'The labels couldn’t be read, so nothing was changed.',
-  onlyLent:
-    'Only the metric that is joined has this label. Bring it over in the text: group_left (…).',
+  onlyLent: 'Only the metric that is joined has this label, and it couldn’t be looked up.',
   sameSides: 'Both sides would be the same, so there would be nothing to compare.',
+  compared: 'The query is compared with before. Take that out first.',
   unpaired: 'The two sides would no longer find each other.',
   tooLong: 'The query would be too long.',
 };
@@ -206,11 +207,6 @@ export const promPageMessages = {
   'step.auto': 'set for you',
   'step.server': 'set by the server',
   'step.remove': 'Take {name} out',
-  'step.over': 'over',
-  'step.window.auto': 'auto',
-  'step.by': 'by',
-  'step.without': 'all but',
-  'step.ago': 'ago',
   'step.hand': 'Written by hand',
   'step.edit': 'Change in the text',
 
@@ -233,11 +229,34 @@ export const promPageMessages = {
 
   // The result.
   kind: 'Kind of chart: {kind}',
+  // Which lines a top keeps.
+  'rank.title': 'Lines kept over the whole range',
+  'rank.name': 'Lines kept: {words}',
+  'rank.top': 'Top {by}',
+  'rank.highest': 'Top {k}{each} {by}',
+  'rank.lowest': 'Lowest {k}{each} {by}',
+  'rank.each': ' of each',
+  'rank.moment': 'Top at each moment',
+  'rank.by.mean': 'by average',
+  'rank.by.max': 'by highest value',
+  'rank.by.p95': 'by 95th percentile',
+  'rank.by.last': 'by latest value',
+  'rank.by.step': 'chosen anew at each moment',
+  'rank.no.k': 'more than 1,000 lines, or no plain number of them, are asked for',
+  'rank.no.shape': 'more is done with the lines after they are chosen',
+  'rank.no.too_many': 'there are too many series to choose from over this range',
+
   'column.last': 'Now',
   'column.mean': 'Average',
   'column.max': 'Highest',
   'series.n': '{n} series',
   'series.one': '1 series',
+  'series.open': 'All labels',
+  'series.shared': 'The same for all',
+  'series.metric': 'metric',
+  'series.copy': 'Copy series',
+  'series.copyCsv': 'Copy as CSV',
+  'series.failed': 'The browser refused. Select the text and press Ctrl+C (or ⌘C).',
   'result.empties': 'The filter on {label} leaves nothing: {words}. Take it out to see {n} series.',
 
   // Said once after a press.
