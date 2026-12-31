@@ -155,7 +155,7 @@ If the connection breaks, you may not know whether the server got the request.
 - Reading, saving with `If-Match`, and deleting can be repeated: the worst is a 409 or 404 that tells you it was done.
 - **Creating a rule** takes an `Idempotency-Key`: send the same key with each attempt, and one rule is made. The server remembers it
   for 24 hours. [An example](alerts.md#create-a-rule).
-- **[A silence](silences.md)** can have a `uid` that you choose: sent again it is refused with 409, and there is still one.
+- **A [board, folder](boards.md#create-a-board), [saved query](saved-queries.md#save-one) or [silence](silences.md)** can have a `uid` that you choose: sent again it is refused with 409, and there is still one.
 - **Creating anything else has no such key.** Look whether it is there before you try again.
 
 ## Lists
@@ -166,6 +166,7 @@ There are three kinds:
 |---|---|
 | Alerts, alert rules, silences, incidents, history | The answer has `nextCursor`: send it as `cursor`. No `nextCursor`: that was the last page |
 | Annotations | The answer has `next` with `at` and `id`: send them as `beforeAt` and `beforeId` |
+| Saved queries | No pages, and always all: at most 500 shared ones and 500 of your own |
 | Boards, contact points, labels | No pages. `truncated` is `true` if something was left out: ask more narrowly |
 
 Log lines have [a `cursor` of their own](queries.md#read-log-lines). A cursor fits only the
@@ -175,7 +176,7 @@ question that it came from: keep the other parameters as they were. With `limit`
 
 | What | Limit |
 |---|---|
-| Body of a request | 2 MiB; 16 MiB for an import of rules; 16 KiB for an annotation |
+| Body of a request | 2 MiB; 16 MiB for an import of rules; 16 KiB for an annotation; 256 KiB for a saved query |
 | Time for a query | `timeout_ms`, 30 seconds unless you say otherwise, at most 2 minutes |
 | Time for labels and their values | 10 seconds |
 | Queries at the same time | 16 for each tenant and server unless the operator changed it, **shared with everybody's boards**. Above that: 429 |
