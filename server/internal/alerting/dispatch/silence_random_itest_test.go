@@ -46,7 +46,7 @@ func TestSilenceNeverLoses(t *testing.T) { neverLoses(t, modelKinds, 0, 150) }
 
 // TestSilenceNeverLosesFound: runs that once found a fault: two changes of the state between two deadlines; an alert that ended and began anew elsewhere, whose
 // message was put behind those of new alerts; a digest after a silence that was sent before an older one with the page of the alert that it says is over; an end that was told while the message
-// to another group waited in a digest on its way.
+// to another group waited in a digest on its way; one that was told so under a leader whose clock is behind, at a deadline in a state of the alert that was over by its events and of which no group had a copy.
 func TestSilenceNeverLosesFound(t *testing.T) {
 	t.Setenv("DASH_SILENCE_RUNS", "")
 	t.Setenv("DASH_SILENCE_FIRST", "")
@@ -54,6 +54,7 @@ func TestSilenceNeverLosesFound(t *testing.T) {
 	neverLoses(t, foundKinds, 70285, 5)
 	neverLoses(t, digestKinds, 2020, 5)
 	neverLoses(t, digestKinds, 2685, 5)
+	neverLoses(t, digestKinds, 900175, 5)
 }
 
 // TestSilenceNeverLosesMoves: the same where alerts move between groups, by their state and by the policy, that are decided once a minute:

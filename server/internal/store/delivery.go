@@ -847,7 +847,7 @@ func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error
 
 // WakeEarlierInLane makes due now the jobs before the place seq in the lane key that wait for a later time (#790),
 // except those whose last_error is one of except; it returns their number. ordinary: those of them that are AfterMute aren't any more.
-func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, ordinary bool, except []string) (int64, error) {
+func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, ordinary bool, token string, except []string) (int64, error) {
 	if except == nil {
 		except = []string{} // NULL would match no job
 	}

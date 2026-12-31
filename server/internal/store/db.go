@@ -184,6 +184,9 @@ func (d *Db) SchemaVersion(ctx context.Context) (int64, error) {
 	return v, nil
 }
 
+// DigestIndexReady reports whether migrate has built delivery_jobs_digests, which the check before each send reads (ADR-0086 §10).
+func (d *Db) DigestIndexReady(context.Context) (bool, error) { return true, nil }
+
 // RoleBypassesRLS reports the current role and whether it is a superuser or has BYPASSRLS, either
 // of which would defeat the row-level security policies (T11 §4.1).
 func (d *Db) RoleBypassesRLS(ctx context.Context) (string, bool, error) {

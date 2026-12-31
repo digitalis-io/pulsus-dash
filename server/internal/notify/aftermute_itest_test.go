@@ -143,6 +143,27 @@ func TestAfterMuteOwnPart(t *testing.T) {
 	}
 }
 
+// TestAfterMuteOwnPartToken: a marked message waits for a send token of the marked ones, for long, and an ordinary one that took its end over is refused. The marked one is an ordinary one from then on,
+// which the other tokens are for too: it goes before the own part, and the end of the old state is told. So it is when the token is near.
+func TestAfterMuteOwnPartToken(t *testing.T) {
+	for _, wait := range []string{"10 minutes", "25 seconds"} {
+		t.Run(wait, func(t *testing.T) {
+			orderClusters(t, func(t *testing.T, e *env) {
+				rc := newReceiver(t, codes(http.StatusRequestEntityTooLarge, http.StatusOK))
+				l := e.laneQ(e.hookPoint(t, rc.URL), "g")
+				old := l.add(t, l.of("-A", "A/error"))
+				e.set(t, old, "after_mute = true, last_error = $2, due_at = now() + $3::text::interval", notify.MsgSendToken, wait)
+				e.start(t, wopts{})
+				l.add(t, l.of("A/error", "B"))
+				own := l.ownPart(t, 30*time.Second)
+				rc.wantSaid(t, "B A/error -A | A/error -A | B A/error")
+				e.wantStatus(t, "the marked one", old, "delivered")
+				e.wantStatus(t, "the own part", own, "delivered")
+			})
+		})
+	}
+}
+
 // TestAfterMuteOtherLog: a marked message lets a new one have the only token of a log, but not one that waits for another: that of a contact point with a limit
 // of its own, which shares the host.
 func TestAfterMuteOtherLog(t *testing.T) {

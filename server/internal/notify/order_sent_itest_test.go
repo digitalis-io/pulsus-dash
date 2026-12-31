@@ -339,3 +339,83 @@ func TestTakenOverIsAsOld(t *testing.T) {
 		rc.wantSaid(t, "A/nodata Z | B -C")
 	})
 }
+
+// TestRestOfGroupThatFires: "A fires, B ended" is put off, and a digest tells the group's newer news. What is left, the end of B, says of the group what that news says: it fires while any alert of
+// it does, told or muted, and is over when none does, also when the rest is put off again meanwhile. Its text is about B.
+func TestRestOfGroupThatFires(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		news  []string
+		later []string // what a digest tells when the rest was put off too
+		want  string   // of the group, by the last request
+	}{
+		{"it fires in another state", []string{"A/nodata"}, nil, "firing"},
+		{"it is muted", []string{"C", "~A/nodata"}, nil, "firing"},
+		{"it is over", []string{"-A"}, nil, "resolved"},
+		{"it is over by the time that the rest arrives", []string{"A/nodata"}, []string{"-A/nodata"}, "resolved"},
+	} {
+		eachCluster(t, tc.name, func(t *testing.T, e *env) {
+			rc := newReceiver(t, func(i int, w http.ResponseWriter, _ *http.Request) {
+				if i == 0 || i == 2 && tc.later != nil {
+					soon(w)
+				}
+			})
+			l := e.laneQ(e.digestPoint(t, rc.URL, 0), "g")
+			l.add(t, l.of("A", "-B"))
+			e.start(t, wopts{})
+			putOff := func(n int) {
+				t.Helper()
+				waitFor(t, 20*time.Second, "the put-off", func() bool {
+					return rc.count() == n && storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM delivery_jobs WHERE done_at IS NULL AND attempt = 1 AND claim_expires_at IS NULL") == 1
+				})
+			}
+			putOff(1)
+			waitFor(t, 20*time.Second, "the digest", e.done(t, addDigest("rate_limit")(t, e, l, tc.news...)))
+			e.allDue(t)
+			if tc.later != nil {
+				putOff(3)
+				if s := saidOf(t, rc.all()[2].body); s.Status != "firing" {
+					t.Errorf("the rest says %s, want firing", s.Status)
+				}
+				waitFor(t, 20*time.Second, "the later digest", e.done(t, addDigest("rate_limit")(t, e, l, tc.later...)))
+				e.allDue(t)
+			}
+			e.nonePending(t)
+			rs := rc.all()
+			s := saidOf(t, rs[len(rs)-1].body)
+			if s.Status != tc.want || s.names() != "resolved B" || !strings.Contains(s.Title, "Resolved") {
+				t.Errorf("the rest says %s, %q, %q; want %s and the end of B", s.Status, s.Title, s.names(), tc.want)
+			}
+		})
+	}
+}
+
+// TestRestKeepsGate (#703): what is left of a digest with owner-of-origin work is gated as the digest was: no worker of an earlier release claims it, and when it is refused, no short form is sent.
+func TestRestKeepsGate(t *testing.T) {
+	orderClusters(t, func(t *testing.T, e *env) {
+		rc := newReceiver(t, func(i int, w http.ResponseWriter, _ *http.Request) {
+			switch i {
+			case 0:
+				soon(w)
+			case 2:
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+			}
+		})
+		cp := e.digestPoint(t, rc.URL, 0)
+		l, h := e.laneQ(cp, "g"), e.laneQ(cp, "h")
+		z := e.laneQ(cp, "another group")
+		job, _ := e.digestJobOf(t, cp, "webhook", []notify.Notification{l.of("A"), h.of("B"), z.of("Z")})
+		e.set(t, job, "gate_due_at = now()") // the trigger does the rest, as at an insert with an owner's member
+		e.start(t, wopts{})
+		waitFor(t, 20*time.Second, "the 503", func() bool { return e.job(t, job).attempt == 1 && !e.job(t, job).claimed })
+		waitFor(t, 20*time.Second, "the end of A", e.done(t, l.add(t, l.of("-A"))))
+		e.set(t, job, "gate_due_at = now()")
+		e.nonePending(t)
+		if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM delivery_jobs WHERE payload->'digest' IS NOT NULL AND id <> $1 AND gate_due_at IS NOT NULL AND digest_due_at IS NULL AND isfinite(gate_expires_at)", job); n != 1 {
+			t.Errorf("%d gated jobs of what is left, want 1", n)
+		}
+		if got := rc.saidFrom(t, 2); got != "B Z" {
+			t.Errorf("after the end of A the receiver got %q, want the rest once and no short form", got)
+		}
+	})
+}

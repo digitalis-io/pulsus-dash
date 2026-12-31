@@ -223,6 +223,6 @@ func (r *job) sendAgain(ctx context.Context, tx *store.OrgTx, o Outcome) (uuid.U
 	if err != nil || n == 0 {
 		return uuid.UUID{}, err
 	}
-	_, err = tx.WakeEarlierInLane(ctx, r.j.OrderKey, *r.j.OrderSeq, !r.j.AfterMute, []string{msgRulePaused, msgSendToken, msgStuck})
+	_, err = tx.WakeEarlierInLane(ctx, r.j.OrderKey, *r.j.OrderSeq, !r.j.AfterMute, msgSendToken, []string{msgRulePaused, msgSendToken, msgStuck})
 	return own.ID, err
 }

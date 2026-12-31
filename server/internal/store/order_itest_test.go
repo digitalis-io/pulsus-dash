@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -518,7 +519,7 @@ func TestEnqueueInLane(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-				n, err := tx.WakeEarlierInLane(ctx, key[:], seq, false, []string{paused})
+				n, err := tx.WakeEarlierInLane(ctx, key[:], seq, false, "", []string{paused})
 				if n != 2 {
 					t.Errorf("%d jobs woken, want the parked and the gated one", n)
 				}
@@ -554,6 +555,74 @@ func TestEnqueueInLane(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+		})
+	}
+}
+
+// TestWakeEarlierMarked (ADR-0098): after an ordinary message was refused no unfinished job before it in the lane is one after a mute any more, whatever it waits for, also while a worker has it. Due now are those that
+// waited for the receiver or for a token of the marked ones; not one of a paused rule, nor one that a worker has. When the refused message was marked itself, all stay as they are but for the retry.
+func TestWakeEarlierMarked(t *testing.T) {
+	const paused, token = "rule paused", "waiting for a send token"
+	key := sha256.Sum256([]byte("lane"))
+	for _, c := range storetest.Clusters(t) {
+		for _, ordinary := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/ordinary %v", c.Name, ordinary), func(t *testing.T) {
+				db := migrated(t, c)
+				d := openApp(t, db)
+				org := newOrg(t, db, "org-e")
+				l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
+				names := []string{"done", "retry", "token", "paused", "claimed", "plain token", "refused", "later"}
+				ids := map[string]uuid.UUID{}
+				for _, n := range names {
+					ids[n] = l.add(n, "webhook", key[:])
+					l.set(ids[n], "after_mute = true, due_at = now() + interval '1 hour'")
+				}
+				l.set(ids["done"], "status = 'delivered', done_at = now()")
+				l.set(ids["retry"], "last_error = 'send failed'")
+				l.set(ids["token"], "last_error = '"+token+"'")
+				l.set(ids["paused"], "last_error = '"+paused+"'")
+				l.set(ids["claimed"], "claim_expires_at = now() + interval '1 hour'")
+				l.set(ids["plain token"], "after_mute = false, last_error = '"+token+"'")
+				seq := int64(storetest.QueryInt(t, db.SuperURL, "SELECT order_seq FROM delivery_jobs WHERE id = $1", ids["refused"]))
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					_, err := tx.WakeEarlierInLane(ctx, key[:], seq, ordinary, token, []string{paused, token})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				got := ""
+				for _, n := range names {
+					got += n + storetest.QueryString(t, db.SuperURL, "SELECT CASE WHEN after_mute THEN ' marked' ELSE '' END || CASE WHEN due_at <= now() THEN ' due' ELSE '' END FROM delivery_jobs WHERE id = $1", ids[n]) + ", "
+				}
+				want := "done marked, retry due, token due, paused, claimed, plain token, refused marked, later marked, "
+				if !ordinary {
+					want = "done marked, retry marked due, token marked, paused marked, claimed marked, plain token, refused marked, later marked, "
+				}
+				if got != want {
+					t.Errorf("got  %s\nwant %s", got, want)
+				}
+			})
+		}
+	}
+}
+
+// TestDigestIndexReady: a server can tell at its start whether migrate has built the index that the check before each send needs.
+func TestDigestIndexReady(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			want := func(when string, want bool) {
+				t.Helper()
+				if got, err := d.DigestIndexReady(itestCtx(t)); err != nil || got != want {
+					t.Errorf("%s: %v, %v; want %v", when, got, err, want)
+				}
+			}
+			want("after migrate", true)
+			storetest.Exec(t, db.SuperURL, "UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'delivery_jobs_digests'::regclass")
+			want("its build broke off", false)
+			storetest.Exec(t, db.SuperURL, "DROP INDEX delivery_jobs_digests")
+			want("it is missing", false)
 		})
 	}
 }
