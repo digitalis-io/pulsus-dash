@@ -174,7 +174,8 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     await page.goto(
       `/t/demo/query/promql?${WINDOW}&q=http_requests_total&rate=off&f=job%3Dcheckout`,
     );
-    await page.getByRole('button', { name: 'Create alert' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Alert me' }).click();
     await expect(page).toHaveURL(/\/alerts\/rules\/new/);
     expect(page.url()).not.toContain('http_requests_total');
     expect(page.url()).not.toContain('job');

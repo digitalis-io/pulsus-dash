@@ -12,6 +12,7 @@ import { isWidgetKind } from '../widgets/spec';
 import type { Api } from './Api';
 import type { TokensApi } from './tokens';
 import type { LogFieldsApi } from './logFields';
+import type { PromBrowseApi } from './promBrowse';
 import type { UsersApi } from './users';
 import type { components, paths } from './gen/schema';
 import {
@@ -903,6 +904,10 @@ export class HttpApi implements Api {
 
   logFields(): Promise<LogFieldsApi> {
     return import('./http/logFields').then((m) => new m.HttpLogFields(this.client));
+  }
+
+  promBrowse(): Promise<PromBrowseApi> {
+    return import('./http/promBrowse').then((m) => new m.HttpPromBrowse(this.client));
   }
 
   users(): Promise<UsersApi> {

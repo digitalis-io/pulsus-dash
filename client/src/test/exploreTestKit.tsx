@@ -4,6 +4,7 @@
  * small readers of the page. The test file mocks the editor chunk with `fakeEditor.tsx`.
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import type { QueryClient } from '@tanstack/react-query';
 import { expect, vi } from 'vitest';
 import type { ReactNode } from 'react';
@@ -170,18 +171,28 @@ export async function sized(): Promise<void> {
   });
 }
 
+/** The button of the kinds of chart; its name says which it is. */
+export function kindMenu(): Promise<HTMLElement> {
+  return screen.findByRole('button', { name: /^Kind of chart: / });
+}
+
+export async function pickKind(user: UserEvent, name: string): Promise<void> {
+  await user.click(await kindMenu());
+  await user.click(await screen.findByRole('menuitemradio', { name }));
+}
+
 export function runButton(): HTMLElement {
   return screen.getByRole('button', { name: 'Run' });
 }
 
-/** `sized()`, then waits for Run to be enabled. */
-export async function ready(): Promise<HTMLElement> {
-  await sized();
-  const run = await screen.findByRole('button', { name: 'Run' });
+/** `sized()` when there is a query, then waits until one can run. */
+export async function ready(): Promise<void> {
   await waitFor(() => {
-    expect(run).toBeEnabled();
+    const page = document.querySelector('[data-prom-query]');
+    expect(page).not.toBeNull();
+    if (document.querySelector('[data-prom-result]') !== null) resizeAll(1000, 240);
+    expect(page).toHaveAttribute('data-run-ready');
   });
-  return run;
 }
 
 export function textbox(): HTMLTextAreaElement {

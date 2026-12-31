@@ -189,7 +189,7 @@ test.describe('e2e:viewport-firing-bands (fake)', () => {
     expect(Math.abs((onsets[1] ?? 0) - xOf(H(12, 35)))).toBeLessThanOrEqual(1);
     expect(await marks('resolved')).toHaveLength(2);
 
-    // The alert line at 0.03 and its chip.
+    // The alert line at 0.03 and its chip, in the unit of a metric that ends in _ratio.
     await expect(page.locator('[data-alert-line]')).toHaveCount(1);
     const lineY = await page.locator('[data-alert-line]').evaluate((el) => {
       const host = el.closest('[data-chart-frame]');
@@ -197,7 +197,7 @@ test.describe('e2e:viewport-firing-bands (fake)', () => {
       return r.top + r.height / 2 - (host?.getBoundingClientRect().top ?? 0);
     });
     expect(Math.abs(lineY - yOf(0.03))).toBeLessThanOrEqual(1);
-    await expect(page.getByRole('button', { name: '⚠ SEV2 > 0.03 · 5m' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '⚠ SEV2 > 3 % · 5m' })).toBeVisible();
 
     // The tint: each band's middle differs from a patch 20 px outside it.
     const y = b.y + b.h * 0.1;
@@ -281,7 +281,8 @@ test.describe('e2e:viewport-firing-bands (fake)', () => {
     await serve(page, s);
     await page.goto(metricsUrl(T));
     await expect(layer(page)).toHaveCount(1, { timeout: 30_000 });
-    await page.getByRole('radio', { name: 'Bars' }).click();
+    await page.getByRole('button', { name: /^Kind of chart: / }).click();
+    await page.getByRole('menuitemradio', { name: 'Bars' }).click();
     await expect(frame(page).locator('canvas').first()).toHaveAttribute('aria-label', /bar chart/);
     await expect(page.locator('[data-alert-mark="onset"]')).toHaveCount(2);
     await expect(badge(page)).toHaveText(/○ Normal/);

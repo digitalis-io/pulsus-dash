@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-12-30 |
+| **Version** | 1.24-rc · 2026-12-30 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -617,6 +617,17 @@ ratio.
 *Acceptance:* Given `http_` typed in the browser, then matching metrics list with type and
 cardinality; and sorting the series table by anomaly puts the most deviant series first.
 
+The numbers of a metric's labels and values are of the series under the query's other filters.
+
+#### SRF-082 — Metrics, labels, values and functions beside each other
+**MUST** · M-UI1 · Engineer, SRE, Support
+
+The four lists MUST be there together, be usable in any order and narrow each other. No label MUST be named in the code or chosen for the
+person; what comes first is read from the data. The type of a metric MUST show by icon, and in words at once on pointing at it. What a press did beside what
+it was for, and why one can't be done, MUST be said. On a phone one list shows at a time.
+
+*Acceptance:* The same four choices in any order give one query, over two sources without a label in common; and the first of them can be made by keys alone.
+
 #### SRF-032 — Cardinality explorer
 **MUST** · M-UI1 · Platform, Engineer
 
@@ -1211,6 +1222,7 @@ release and in the team channel.
 | SRF-034 | Patterns as the default for large results | MUST | M-UI2 |
 | SRF-035 | Detected fields | MUST | M-UI2 |
 | SRF-081 | One box for words, fields and queries | MUST | M-UI2 |
+| SRF-082 | Metrics, labels, values and functions beside each other | MUST | M-UI1 |
 | SRF-036 | Log stream | MUST | M-UI2 |
 | SRF-037 | Line expand and links | MUST | M-UI2 |
 | SRF-038 | Live tail | MUST | M-UI2 |
@@ -1306,3 +1318,4 @@ release and in the team channel.
 | 1.21-rc | 2026-12-29 | The logs workbench as built: §4.5 regions; SRF-035 Only and Not, honest counts, ranges; SRF-081 undo, the lit change, what is offered when a query can't be answered |
 | 1.22-rc | 2026-12-30 | SRF-029 rewritten: no builder behind a toggle, but controls beside the text for every task |
 | 1.23-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): SRF-059 planned work is a silence, no maintenance windows |
+| 1.24-rc | 2026-12-30 | New SRF-082: the PromQL page's four lists. SRF-031: what its numbers are about |

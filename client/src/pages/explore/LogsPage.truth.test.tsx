@@ -14,6 +14,7 @@ import {
   chips,
   enter,
   grid,
+  head,
   open,
   press,
   queryOf,
@@ -93,22 +94,13 @@ describe('unit:log-page truth: counts have their own sample', () => {
 
   it('all lines counted, but not how many: no number is made up for them', async () => {
     const s = await open('{app="a"} | json | status="200"');
-    await press(/^status ?$/, grid());
     await waitFor(() => {
       expect(s.values.some((v) => v.req.field === 'status')).toBe(true);
     });
     await s.values
       .find((v) => v.req.field === 'status')
       ?.resolve(values({ values: [{ value: '200', lines: 70_000 }], exact: true, lines: null }));
-    expect(
-      screen.getByText('Counted in all lines, without what is asked of it'),
-    ).toBeInTheDocument();
     expect(rowOf(/^status ?200 ?, ?70k ?, asked for$/)).toBeInTheDocument();
-  });
-
-  it('the level says that its counts are without its filter', async () => {
-    await open(ASKED);
-    expect(within(grid()).getByText('Counted without the level filter')).toBeInTheDocument();
   });
 });
 
@@ -131,24 +123,23 @@ describe('unit:log-page truth: what is of another question is marked', () => {
     expect(old(rowOf(/^level ?info/))).toBe(false);
   });
 
-  it('an opened field drops its note as well', async () => {
+  it('the counts of an opened field', async () => {
     const s = await open(Q);
     const calls = () => s.values.filter((v) => v.req.field === 'status');
-    await press(/^status ?2 values$/, grid());
+    await press(head('status', '2'), grid());
+    await press(head('status', '2'), grid());
     await waitFor(() => {
       expect(calls()).toHaveLength(1);
     });
     const counted = { values: [{ value: '200', lines: 5 }], exact: true, lines: 5 };
     await calls()[0]?.resolve(values(counted));
-    expect(screen.getByText('Counted in all 5 lines')).toBeInTheDocument();
+    expect(old(rowOf(/^status ?200 ?, ?5$/))).toBe(false);
     type('x');
     await enter();
     await answer(s);
     await waitFor(() => {
       expect(calls()).toHaveLength(2);
     });
-    expect(screen.queryByText('Counted in all 5 lines')).toBeNull();
-    expect(screen.getByText('Counting all lines…')).toBeInTheDocument();
     expect(old(rowOf(/^status ?200/))).toBe(true);
   });
 
@@ -424,7 +415,7 @@ describe('unit:log-page truth: the ends of a range are the query’s', () => {
 });
 
 describe('unit:log-page truth: long names', () => {
-  it('are cut in the middle for the eye, and whole for everybody else', async () => {
+  it('are cut in the middle for the eye, and whole in the hint and for everybody else', async () => {
     const long = 'checkout-worker-67787c644c-5gtn6';
     await open(Q, false).then((s) =>
       answer(
@@ -442,7 +433,17 @@ describe('unit:log-page truth: long names', () => {
     );
     const button = rowOf(new RegExp(`^pod ?${long}`));
     expect(button.querySelector('[data-end]')?.textContent).toBe('4c-5gtn6');
-    expect(button.closest('[role="row"]')?.querySelector('[data-whole]')?.textContent).toBe(long);
+    const row = button.closest('[role="row"]') as Element;
+    const point = () => fireEvent.pointerEnter(row, { pointerType: 'mouse' });
+    // It has room.
+    point();
+    expect(screen.queryByText(long, { selector: '[role="tooltip"]' })).toBeNull();
+    const begin = button.querySelector('[data-begin]') as Element;
+    Object.defineProperty(begin, 'scrollWidth', { value: 200 });
+    point();
+    expect(screen.getByRole('tooltip')).toHaveTextContent(long);
+    fireEvent.pointerLeave(row);
+    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 });
 

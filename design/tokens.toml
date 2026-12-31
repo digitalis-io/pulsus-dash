@@ -70,6 +70,7 @@ sidebar-edge = "#FFFFFF0F"
 row-hover = "#FFFFFF0D"
 row-selected = "#4F6A94"
 text-on-row-selected = "#E9EBEF"
+folder-on-row-selected = "#CBD0D8"
 # The quiet header controls: one track for the time and refresh group, its raised thumb.
 segment-track = "#FFFFFF0A"
 segment-thumb = "#353A43"
@@ -93,13 +94,6 @@ accent-fill = "#2B68D6"
 accent-pressed = "#255CC0"
 material-bar = "#15171CE6"
 material-menu = "#1E2127EB"
-# Tooltips (#349-#352): a lifted glass lighter than the cards, its sheen and 1 px top highlight,
-# the glass where the browser blurs, and its text.
-tooltip = "#3F4856"
-tooltip-glass = "#3F4856E0"
-tooltip-sheen = "#E9EBEF1A"
-tooltip-text = "#E9EBEF"
-tooltip-text-muted = "#CBD0D8"
 series-1 = "#00B0FF"
 series-2 = "#E9AB00"
 series-3 = "#35BE67"
@@ -135,6 +129,16 @@ syn-func = "#7AA2D6"
 syn-string = "#8FBF8F"
 syn-number = "#D6A86B"
 syn-label = "#6FB8B8"
+# The kinds of things in a query (VL-030): the lists, the query line and the icons of the PromQL page. Metric (also a
+# counter), label, value and function each at least 4.5:1 on surface-1, surface-2, a list's tinted head and code-surface,
+# and under `query-on`, the text on a filled row; gauge and histogram are for icons and small charts, 3:1.
+query-metric = "#00B0FF"
+query-label = "#00CAC9"
+query-value = "#E9AB00"
+query-function = "#B695FE"
+query-gauge = "#35BE67"
+query-histogram = "#FF7AB8"
+query-on = "#0E1014"
 # Log levels (#66 Part B): the hues of VL-002 Table 8-1a; never state colours (VL-003).
 level-critical = "#FF8364"
 level-error = "#FF8364"
@@ -246,6 +250,7 @@ sidebar-edge = "#1C22330F"
 row-hover = "#1C22330D"
 row-selected = "#5274AD"
 text-on-row-selected = "#FFFFFF"
+folder-on-row-selected = "#CDD1D6"
 segment-track = "#1C22330D"
 segment-thumb = "#FFFFFF"
 control = "#FFFFFF"
@@ -266,12 +271,6 @@ accent-fill = "#185FCC"
 accent-pressed = "#1552B3"
 material-bar = "#FFFFFFD9"
 material-menu = "#FAFBFCE6"
-# Tooltips: a dark glass that stands out from the light surfaces, with light text.
-tooltip = "#1C222E"
-tooltip-glass = "#1C222EE0"
-tooltip-sheen = "#FFFFFF24"
-tooltip-text = "#FFFFFF"
-tooltip-text-muted = "#CDD1D6"
 series-1 = "#2B73E0"
 series-2 = "#956B47"
 series-3 = "#008238"
@@ -307,6 +306,13 @@ syn-func = "#2563C9"
 syn-string = "#3D7340"
 syn-number = "#7F5F2A"
 syn-label = "#2E6E6E"
+query-metric = "#0A62BA"
+query-label = "#00736F"
+query-value = "#8A5700"
+query-function = "#7440C8"
+query-gauge = "#0F7436"
+query-histogram = "#B81F66"
+query-on = "#FFFFFF"
 # Log levels (#66 Part B): the hues of VL-002 Table 8-1a; never state colours (VL-003).
 level-critical = "#CB4028"
 level-error = "#CB4028"
@@ -516,6 +522,11 @@ section-ring = 0.32
 section-ring-light = 0.3
 section-bar = 0.16
 section-bar-light = 0.08
+# The colour of a kind of thing in a query (VL-030) over its list: at the top of the head, fading to two fifths of it; the
+# ring of the card; the square behind an icon and a step.
+query-head = 0.2
+query-ring = 0.34
+query-chip = 0.16
 
 [border]
 hairline = 1

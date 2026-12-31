@@ -29,6 +29,7 @@
   --failing-text: #EA4F83;
   --field: #111317;
   --focus: #4D9BFF;
+  --folder-on-row-selected: #CBD0D8;
   --hairline: #FFFFFF14;
   --highlight: #FFFFFF0F;
   --kind-fuchsia: #D92BFA;
@@ -49,6 +50,13 @@
   --ok: #2FB59A;
   --ok-text: #2FB59A;
   --pattern-ink: #0B0D10A6;
+  --query-function: #B695FE;
+  --query-gauge: #35BE67;
+  --query-histogram: #FF7AB8;
+  --query-label: #00CAC9;
+  --query-metric: #00B0FF;
+  --query-on: #0E1014;
+  --query-value: #E9AB00;
   --ramp-1: #12304F;
   --ramp-2: #114877;
   --ramp-3: #1161A0;
@@ -112,11 +120,6 @@
   --text-on-accent: #F5F8FF;
   --text-on-row-selected: #E9EBEF;
   --text-on-tint: #0E1014;
-  --tooltip: #3F4856;
-  --tooltip-glass: #3F4856E0;
-  --tooltip-sheen: #E9EBEF1A;
-  --tooltip-text: #E9EBEF;
-  --tooltip-text-muted: #CBD0D8;
   --unknown: #6B7280;
   --unknown-text: #828998;
   --value-ramp-1: #2B40A8;
@@ -161,6 +164,7 @@
   --failing-text: #B8285C;
   --field: #FCFCFD;
   --focus: #185FCC;
+  --folder-on-row-selected: #CDD1D6;
   --hairline: #1C223314;
   --highlight: #FFFFFF99;
   --kind-fuchsia: #A31AF5;
@@ -181,6 +185,13 @@
   --ok: #17806A;
   --ok-text: #097A64;
   --pattern-ink: #FFFFFFB3;
+  --query-function: #7440C8;
+  --query-gauge: #0F7436;
+  --query-histogram: #B81F66;
+  --query-label: #00736F;
+  --query-metric: #0A62BA;
+  --query-on: #FFFFFF;
+  --query-value: #8A5700;
   --ramp-1: #DDEFFE;
   --ramp-2: #B4DBFD;
   --ramp-3: #85C3F9;
@@ -244,11 +255,6 @@
   --text-on-accent: #FFFFFF;
   --text-on-row-selected: #FFFFFF;
   --text-on-tint: #FFFFFF;
-  --tooltip: #1C222E;
-  --tooltip-glass: #1C222EE0;
-  --tooltip-sheen: #FFFFFF24;
-  --tooltip-text: #FFFFFF;
-  --tooltip-text-muted: #CDD1D6;
   --unknown: #7A818C;
   --unknown-text: #656C77;
   --value-ramp-1: #B8CCF7;
@@ -325,6 +331,9 @@
   --opacity-glow-selected: 0.45;
   --opacity-icon: 0.85;
   --opacity-plane: 0.22;
+  --opacity-query-chip: 0.16;
+  --opacity-query-head: 0.2;
+  --opacity-query-ring: 0.34;
   --opacity-section-bar: 0.16;
   --opacity-section-bar-light: 0.08;
   --opacity-section-ring: 0.32;

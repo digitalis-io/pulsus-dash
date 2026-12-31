@@ -62,6 +62,27 @@ describe('unit:editor-keys', () => {
   });
 });
 
+describe('unit:editor-enter-runs', () => {
+  it('on the query pages Enter runs and Shift+Enter breaks the line', () => {
+    const onRun = vi.fn();
+    const { view } = viewIn({
+      doc: 'up',
+      caret: 2,
+      source: fakePromSource(F),
+      onRun,
+      enterRuns: true,
+    });
+    expect(press(view, { key: 'Enter' })).toBe(true);
+    expect(onRun).toHaveBeenCalledTimes(1);
+    expect(view.state.doc.toString()).toBe('up');
+    expect(press(view, { key: 'Enter', ctrlKey: true })).toBe(true);
+    expect(onRun).toHaveBeenCalledTimes(2);
+    press(view, { key: 'Enter', shiftKey: true });
+    expect(view.state.doc.toString()).toBe('up\n');
+    expect(onRun).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('unit:editor-completion', () => {
   it('metric names show their type; Escape closes the popup first; Tab accepts', async () => {
     const onEscape = vi.fn();

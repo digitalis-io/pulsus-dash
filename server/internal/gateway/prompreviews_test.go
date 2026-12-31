@@ -15,19 +15,22 @@ import (
 
 // unit:prom-preview-query (T07-038): what is drawn of each type, by concrete names, and how many in a query.
 func TestPromPreviewQuery(t *testing.T) {
-	types := promplan.MetricTypes{"c": "counter", "g": "gauge", "h": "histogram", "s": "summary"}
+	types := typesOf(map[string]pulsusdb.MetricMetadata{"c": {Type: "counter"}, "g": {Type: "gauge"}, "h": {Type: "histogram"}, "s": {Type: "summary"},
+		"bare_total": {Type: "gauge"}, "level_total": {Type: "gauge", Help: "H"}})
 	m, _ := promplan.ReadMatchers([]promplan.Matcher{{Label: "x", Op: "=~", Value: "a|b"}}, nil)
 	for name, want := range map[string]string{
-		"c":        `c sum(rate({x=~"a|b",__name__="c"}[2m]))`,
-		"q_total":  `q_total sum(rate({x=~"a|b",__name__="q_total"}[2m]))`,
-		"g":        `g avg({x=~"a|b",__name__="g"})`,
-		"s":        `s avg({x=~"a|b",__name__="s"})`,
-		"h":        `h_count sum(rate({x=~"a|b",__name__="h_count"}[2m]))`,
-		"h_bucket": `h_count sum(rate({x=~"a|b",__name__="h_count"}[2m]))`,
-		"h_sum":    `h_sum sum(rate({x=~"a|b",__name__="h_sum"}[2m]))`,
-		"q_bucket": `q_count sum(rate({x=~"a|b",__name__="q_count"}[2m]))`,
-		"unknown":  `unknown avg({x=~"a|b",__name__="unknown"})`,
-		`a.b"`:     `a.b" avg({x=~"a|b",__name__="a.b\""})`,
+		"c":           `c sum(rate({x=~"a|b",__name__="c"}[2m]))`,
+		"q_total":     `q_total sum(rate({x=~"a|b",__name__="q_total"}[2m]))`,
+		"g":           `g avg({x=~"a|b",__name__="g"})`,
+		"bare_total":  `bare_total sum(rate({x=~"a|b",__name__="bare_total"}[2m]))`,
+		"level_total": `level_total avg({x=~"a|b",__name__="level_total"})`,
+		"s":           `s avg({x=~"a|b",__name__="s"})`,
+		"h":           `h_count sum(rate({x=~"a|b",__name__="h_count"}[2m]))`,
+		"h_bucket":    `h_count sum(rate({x=~"a|b",__name__="h_count"}[2m]))`,
+		"h_sum":       `h_sum sum(rate({x=~"a|b",__name__="h_sum"}[2m]))`,
+		"q_bucket":    `q_count sum(rate({x=~"a|b",__name__="q_count"}[2m]))`,
+		"unknown":     `unknown avg({x=~"a|b",__name__="unknown"})`,
+		`a.b"`:        `a.b" avg({x=~"a|b",__name__="a.b\""})`,
 	} {
 		if read, expr := drawnOf(name, types, m, "2m"); read+" "+expr != want {
 			t.Errorf("%s: %s %s, want %s", name, read, expr, want)
@@ -116,6 +119,23 @@ func TestPromPreviews(t *testing.T) {
 	}
 	if got := previewsOf(askProm[api.PromPreviewsResponse](v, previewsPath, sel("", `,"names":["m1"],"filters":[{"name":"x","value":"3"}]`))); got != "m1:no_data" {
 		t.Error(got)
+	}
+}
+
+// A source that says nothing of a histogram's base name (or has a gauge without help and unit for its buckets): the start knows it by
+// the ending of its buckets, and only by that name can it be drawn. The page asks for it so.
+func TestPromPreviewsOfHistogramByItsBuckets(t *testing.T) {
+	for _, meta := range []string{"", `"h_bucket":[{"type":"gauge"}],"h_count":[{"type":"gauge"}]`, `"h":[{"type":"gauge"}]`} {
+		src := (&promSource{meta: meta}).add("h_count").add("h_sum").add("h_bucket", "le", "1")
+		v := visitProm(t, src, pulsusdb.Options{})
+		for _, m := range askProm[api.PromStartMetrics](v, startMetrics, "").Metrics {
+			if m.Name == "h_bucket" && m.Type != "histogram" {
+				t.Errorf("%s: %+v", meta, m)
+			}
+		}
+		if got := previewsOf(askProm[api.PromPreviewsResponse](v, previewsPath, sel("", `,"names":["h","h_bucket"]`))); got != "h:no_data h_bucket:1" {
+			t.Errorf("%s: %s", meta, got)
+		}
 	}
 }
 

@@ -4,6 +4,7 @@
  * proxy that forwards the lookup's signal, so a new `source` takes effect at once.
  */
 import { useCallback, useEffect, useRef, type JSX } from 'react';
+import { quietParts } from './lang/promql/blanks';
 import { PROMQL_COMPLETION } from './lang/promql/complete';
 import { promqlExtensions } from './lang/promql/extensions';
 import type { PromSource } from './lang/types';
@@ -18,9 +19,11 @@ export type PromQLEditorHandle = QueryEditorHandle;
 export interface PromQLEditorProps extends QueryEditorBaseProps {
   /** Read at each lookup: a new source takes effect at once. */
   readonly source: PromSource;
+  /** Read at mount: an empty selector shows as "…", and windows are grey (the query page). */
+  readonly blanks?: boolean;
 }
 
-export function PromQLEditor({ source, ...rest }: PromQLEditorProps): JSX.Element {
+export function PromQLEditor({ source, blanks = false, ...rest }: PromQLEditorProps): JSX.Element {
   const src = useRef(source);
   useEffect(() => {
     src.current = source;
@@ -33,7 +36,7 @@ export function PromQLEditor({ source, ...rest }: PromQLEditorProps): JSX.Elemen
       series: (m, s) => src.current.series(m, s),
       metadata: () => src.current.metadata(),
     };
-    return promqlExtensions(proxy);
-  }, []);
+    return blanks ? [promqlExtensions(proxy), quietParts] : promqlExtensions(proxy);
+  }, [blanks]);
   return <QueryEditorHost {...rest} language={language} completion={PROMQL_COMPLETION} />;
 }

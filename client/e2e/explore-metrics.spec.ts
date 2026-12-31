@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
-import { covering, fakeRequests, isFor, runShift } from './fake.ts';
+import { covering, fakeRequests, runShift } from './fake.ts';
 import { open, searchOf, timeTrigger, waitReady } from './helpers.ts';
 
 const W0 = Date.UTC(2026, 0, 1);
@@ -26,6 +26,7 @@ const editor = (page: Page) => page.getByRole('textbox', { name: 'PromQL query' 
 const popup = (page: Page) => page.locator('.cm-tooltip-autocomplete');
 const ready = (page: Page) => page.locator('[data-chart-frame][data-frame-ready="true"]');
 const label = (page: Page) => canvas(page).getAttribute('aria-label');
+const kind = (page: Page) => page.getByRole('button', { name: /^Kind of chart: / });
 const statusLine = (page: Page) =>
   page.getByRole('status').filter({ hasText: /^(\d+ series|Scalar|String) · / });
 
@@ -81,14 +82,15 @@ test.describe('e2e:explore (fake)', () => {
       .locator('[data-chart-frame]')
       .locator('..')
       .evaluate((e) => e.clientWidth);
-    expect(width).toBeGreaterThanOrEqual(720);
+    // Beside the table of its series.
+    expect(width).toBeGreaterThanOrEqual(600);
     expect(width).toBeLessThanOrEqual(3599);
     await expect.poll(() => label(page)).toMatch(/^Query result: line chart, 2 series/);
-    const chip = page.getByRole('button', { name: 'Rate applied' });
-    await expect(chip).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByText('Sent query: rate(http_requests_total[1m])')).toBeVisible();
-    await chip.click();
-    await expect(chip).toHaveAttribute('aria-pressed', 'false');
+    // The rate that the server draws is a step like any other.
+    const step = page.getByRole('button', { name: 'Take rate out' });
+    await expect(page.getByText('Sent query: rate(http_requests_total[1m])')).toBeAttached();
+    await step.click();
+    await expect(step).toHaveCount(0);
     await expect.poll(() => searchOf(page)['rate']).toBe('off');
     await expect(page.getByText(/^Sent query:/)).toHaveCount(0);
     await expect.poll(() => label(page)).toMatch(/^Query result: line chart, 2 series/);
@@ -110,18 +112,17 @@ test.describe('e2e:explore (fake)', () => {
     await open(page, exploreUrl('sum by (le) (rate(http_request_duration_seconds_bucket[5m]))'));
     await expect(ready(page)).toBeVisible();
     await expect.poll(() => label(page)).toMatch(/^Query result: heatmap,/);
-    await expect(page.getByRole('radio', { name: 'Auto (Heatmap)' })).toBeChecked();
+    await expect(kind(page)).toHaveAccessibleName('Kind of chart: Auto (Heatmap)');
   });
 
   test('e2e:metrics-autovis scalar', async ({ page, request }) => {
     await open(page, exploreUrl('scalar(vector(1)) / 0'));
     await expect(ready(page)).toBeVisible();
     await expect.poll(() => label(page)).toMatch(/^Query result: stat/);
-    await expect(page.getByRole('radio', { name: 'Auto (Stat)' })).toBeChecked();
+    await expect(kind(page)).toHaveAccessibleName('Kind of chart: Auto (Stat)');
     const rows = page.getByRole('table').getByRole('row');
     await expect(rows).toHaveCount(2);
-    // The first cell is the row's Select toggle (T25-016); the series name follows.
-    await expect(rows.nth(1).getByRole('cell').nth(1)).toHaveText('scalar');
+    await expect(rows.nth(1).getByRole('cell').first()).toHaveText('scalar');
     const recs = await fakeRequests(request, {
       path: '/api/v1/query',
       query: 'scalar(vector(1)) / 0',
@@ -138,7 +139,7 @@ test.describe('e2e:explore (fake)', () => {
     // selection CodeMirror has not read yet.
     await page.keyboard.press('Backspace');
     await page.keyboard.insertText('rate(http_server_duration_bucket{service="checkout"[5m])');
-    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.press('Enter');
     await expect(page.locator('.cm-lintRange-error')).toHaveText('[');
     await expect(page.getByRole('alert')).toContainText(
       'parse error: unexpected "[" in label matching, expected string',
@@ -150,7 +151,7 @@ test.describe('e2e:explore (fake)', () => {
     // selection CodeMirror has not read yet.
     await page.keyboard.press('Backspace');
     await page.keyboard.insertText('sum(up');
-    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.press('Enter');
     await expect(page.locator('.cm-lintRange-error')).toHaveText('sum(up');
     await expect(page.getByRole('alert')).toHaveText(/\(position unknown\)$/);
   });
@@ -159,13 +160,14 @@ test.describe('e2e:explore (fake)', () => {
     await open(page, exploreUrl('node_memory_free_bytes'));
     await expect(ready(page)).toBeVisible();
     const table = page.getByRole('table');
-    await table.getByRole('button', { name: 'Max' }).click();
-    // The row's series button (the Select toggle before it selects, T25-016).
+    await table.getByRole('button', { name: 'Highest' }).click();
     const first = table
       .getByRole('row')
       .nth(1)
       .getByRole('button', { name: /^node_memory_free_bytes/ });
-    await expect(first).toHaveText('node_memory_free_bytes{instance="a:9100"}');
+    // What tells it from the others shows; its name is whole.
+    await expect(first).toHaveAccessibleName('node_memory_free_bytes{instance="a:9100"}');
+    await expect(first).toHaveText('a:9100');
     await first.click();
     await expect.poll(() => label(page)).toContain('1 series');
     await expect(first).toHaveAttribute('aria-pressed', 'true');
@@ -289,100 +291,5 @@ test.describe('e2e:lazy-load explore', () => {
     await expect(page.locator('[data-chart-frame][data-frame-ready="true"]')).toHaveCount(2);
     expect(editorUrls.length).toBeGreaterThanOrEqual(1);
     expect(new Set(editorUrls).size).toBe(editorUrls.length);
-  });
-});
-
-test.describe('e2e:explore-picker-inert', () => {
-  // On the http BFF, so a Run is a request the page makes (the stub answers in the page).
-  test.skip(PREVIEW, NEEDS_BFF);
-  test.use({ baseURL: HTTP_BFF });
-
-  test('the page is inert while the metric list is open', async ({ page }) => {
-    // The runs of the window: requests that cover it (flank and ladder requests of the range
-    // store, #304, lie outside it).
-    const ranges: string[] = [];
-    page.on('request', (r) => {
-      if (!r.url().includes('/api/dash/v1/query/promql/range')) return;
-      const b = r.postDataJSON() as { from: number; to: number; step_ms: number };
-      const sent = { end: String(b.to / 1000), step: String(b.step_ms / 1000) };
-      if (b.from <= W0 && b.to >= W0 + HOUR && isFor(sent, W0, W0 + HOUR)) ranges.push(r.url());
-    });
-    await open(page, exploreUrl('http_requests_total'));
-    // The fake's counter-rate transcript: two series.
-    await expect(page.getByRole('table').getByRole('row')).toHaveCount(3);
-    const run = page.getByRole('button', { name: 'Run' });
-    await expect(run).toBeEnabled();
-    const inert = page.locator('[inert]');
-    await expect(inert).toHaveCount(0);
-    const picker = page.getByRole('combobox', { name: 'Metric' });
-    const list = page.getByRole('listbox');
-    // Taken before the list opens: while it is open React Aria hides Run from role queries.
-    const runEl = await run.elementHandle();
-    const underInert = (l: typeof run) => l.evaluate((e) => e.closest('[inert]') !== null);
-
-    // P1: open on focus; everything else is inert.
-    await picker.focus();
-    await expect(list).toBeVisible();
-    await expect.poll(() => inert.count()).toBeGreaterThanOrEqual(1);
-    expect(await runEl.evaluate((e) => e.closest('[inert]') !== null)).toBe(true);
-    expect(await underInert(picker)).toBe(false);
-    expect(await underInert(list)).toBe(false);
-
-    // P2: Tab releases and moves on to the next control, Create alert (#637), before Run.
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Create alert' })).toBeFocused();
-    await expect(list).toHaveCount(0);
-    await expect(inert).toHaveCount(0);
-
-    // P3: Shift+Tab releases and moves back.
-    await picker.focus();
-    await expect(list).toBeVisible();
-    await page.keyboard.press('Shift+Tab');
-    await expect(list).toHaveCount(0);
-    await expect(inert).toHaveCount(0);
-    expect(
-      await page.evaluate(
-        () =>
-          document.activeElement !== document.body &&
-          document.activeElement?.closest('[inert]') === null,
-      ),
-    ).toBe(true);
-
-    // P4: Escape closes; focus stays on the picker.
-    await picker.focus();
-    await expect(list).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(picker).toBeFocused();
-    await expect(inert).toHaveCount(0);
-
-    // P5: a press on the inert Run only closes the list; a second press runs.
-    await picker.evaluate((e) => {
-      (e as HTMLElement).blur();
-    });
-    await picker.focus();
-    await expect(list).toBeVisible();
-    const b = await runEl.boundingBox();
-    if (b === null) throw new Error('no Run box');
-    const press = async () => {
-      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-      await page.mouse.down();
-      await page.mouse.up();
-    };
-    const before = ranges.length;
-    await press();
-    await expect(list).toHaveCount(0);
-    await expect(inert).toHaveCount(0);
-    await page.waitForTimeout(500);
-    expect(ranges.length).toBe(before);
-    await press();
-    await expect.poll(() => ranges.length).toBe(before + 1);
-
-    // P6: picking a name releases before the editor takes the focus.
-    await picker.focus();
-    await expect(list).toBeVisible();
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('textbox', { name: 'PromQL query' })).toBeFocused();
-    await expect(inert).toHaveCount(0);
   });
 });

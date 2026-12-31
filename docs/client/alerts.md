@@ -918,7 +918,7 @@ toolbar, and on a chart with a time axis (`marksTime`) the board panel's alert l
 | `src/pages/board/AlertLayer.tsx` | `useExploreAlertModel(rules, unit, result, timed)` |
 | `src/pages/explore/ExploreAlerts.tsx` | `ExploreAlertsTool` (badge, list, unavailable chip), `useChartAlerts` (the spec's underlay, the layer as `overlay`, the list state) |
 | `src/pages/explore/ResultCard.tsx`, `LogsMetricCard.tsx` | the tool, the spec's `alerts`, the `overlay` with `AlertLayer` (panel id `explore`) |
-| `src/pages/explore/MetricsPage.tsx`, `LogsPage.tsx` | the shown query, the read, the table's lead and ⚠ (Metrics) |
+| `src/pages/explore/prom/PromPage.tsx`, `LogsPage.tsx` | the shown query, the read, the table's lead and ⚠ (Metrics) |
 | `src/explore/useExploreRun.ts` | `ExploreRun.current`: the shown outcome is the current key's own settled answer |
 | `src/api/HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | `getExploreAlertOverlays(tenant, hashes, window, prior?, signal?)`; the stub's `StubRules.explore(hashes, tenant)` matches its rules by hash and answers them through `stubOverlays` |
 
@@ -1311,7 +1311,7 @@ absent only from a create replayed from an earlier release (`root` then).
 
 **Look.** The managed chip is the accent wash with the accent sheen, a hairline and elevation 1;
 Propose change is muted text with a dotted underline and a not-allowed cursor; its tooltip is the
-tooltip surface with elevation 3. The banner is a strip on `--surface-1` with the accent sheen and
+tooltip surface with elevation 2. The banner is a strip on `--surface-1` with the accent sheen and
 the card elevation; the YAML block is mono 11 px on `--code-surface` with a hairline, scrolling past
 twelve control heights. Tokens only, both themes.
 
@@ -1736,7 +1736,7 @@ import, a file over 16 MiB) and the import call in `src/api/HttpApiRules.test.ts
 contact points (#763): `src/alerts/contacts/{secret,kinds,draft,errors,testResult}.test.ts`,
 `src/api/HttpApiContacts.test.ts`,
 `src/pages/alerts/contacts/{ContactPointEditorPage,MoveRole,DeleteContactPoint,ContactPointsPage}.test.tsx`;
-`src/shell/Sidebar.test.tsx`; `src/pages/explore/MetricsPageCreateAlert.test.tsx`; the board's
+`src/shell/Sidebar.test.tsx`; `src/pages/explore/prom/PromPage.createAlert.test.tsx`; the board's
 linked rules: `src/alerts/{boardAlerts,states,ruleChip,problemKeys,linkIntent}.test.ts(x)`,
 `src/api/HttpApiOverlays.test.ts`, `src/pages/board/PanelAlerts.test.tsx`,
 `src/inspector/AlertsSection.test.tsx`; authoring on the chart:

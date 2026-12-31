@@ -43,7 +43,7 @@ test.describe('e2e:deep-link', () => {
     expect(search['from']).toBe('2026-11-19T12:00:00.000Z');
     expect(search['to']).toBe('2026-11-19T13:00:00.000Z');
     await expect(page.getByRole('textbox', { name: 'PromQL query' })).toHaveText('stub_metric');
-    await expect(page.getByRole('radio', { name: 'Bars' })).toBeChecked();
+    await expect(page.getByRole('button', { name: 'Kind of chart: Bars' })).toBeVisible();
     await expect(timeTrigger(page)).toContainText('12:00');
     await expect
       .poll(() => page.locator('[data-chart-frame] canvas').getAttribute('aria-label'))

@@ -1,0 +1,307 @@
+/**
+ * The labels (T09 §4.9): those filtered or grouped by on top, then those of the metric, or before there is one all of them.
+ * A press takes a label in hand, and its values show beside it.
+ */
+import { useMemo, useState, type JSX } from 'react';
+import type { LabelHead } from '../../../api/promBrowse';
+import type { PromEdit } from '../../../editor/lang/promql/edit';
+import { chosen, groupsOf, filtersOf } from '../../../explore/prom/asked';
+import { carried } from '../../../explore/prom/carry';
+import type { LabelNumbers } from '../../../explore/prom/lists';
+import { findNames, marked } from '../../../explore/prom/names';
+import { askedWords } from '../../../explore/prom/words';
+import { usePhone } from '../../../explore/query/useNarrow';
+import { count, tq, whyNot } from '../../../i18n/messages.promPage';
+import { cx } from '../../../kit/cx';
+import { SegmentedControl } from '../../../kit/SegmentedControl';
+import styles from '../browse/browse.module.css';
+import { Tray } from '../browse/Tray';
+import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
+import { Marked, SmallButton, TrayRow, Waiting } from '../browse/TrayRow';
+import { atOf, type Browsing } from './browsing';
+import { Note, Retry } from './MetricsTray';
+
+type Item = TrayItem &
+  (
+    | { readonly what: 'label'; readonly l: LabelNumbers; readonly as: 'own' | 'pinned' | 'dim' }
+    | { readonly what: 'heading' }
+    | { readonly what: 'others'; readonly n: number }
+  );
+
+export interface LabelsTrayProps {
+  readonly b: Browsing;
+  readonly own: string;
+  readonly onOwn: (words: string) => void;
+  readonly hand: string | null;
+  readonly onHand: (label: string) => void;
+  readonly onSide: (at: number | null) => void;
+  /** The labels in the order to show them; null while they are read. */
+  readonly labels: readonly LabelNumbers[] | null;
+  /** Labels that the metric doesn't have. */
+  readonly others: readonly LabelNumbers[];
+  /** All labels there are, when `labels` are fewer. */
+  readonly total: number;
+  /** Before there is a metric: numbers come for the rows in sight. */
+  readonly heads: ReadonlyMap<string, LabelHead>;
+  readonly onSight: (labels: readonly string[]) => void;
+  readonly failed: boolean;
+  readonly onRetry: () => void;
+}
+
+const nameOf = (l: LabelNumbers) => l.name;
+
+export function LabelsTray(p: LabelsTrayProps): JSX.Element {
+  const { b, own, hand, labels, others, heads, onSight } = p;
+  const h = usePhone() ? 38 : 28;
+  const [open, setOpen] = useState(false);
+  const words = b.all === '' ? own : b.all;
+  const groups = useMemo(() => groupsOf(b.reading.root), [b.reading]);
+  const filters = useMemo(() => filtersOf(b.selectors), [b.selectors]);
+  const { pinned, items } = useMemo(() => {
+    const top = [...new Set([...filters.keys(), ...groups])];
+    const known = new Map([...others, ...(labels ?? [])].map((l) => [l.name, l]));
+    const item = (l: LabelNumbers, as: 'own' | 'pinned' | 'dim'): Item => ({
+      key: l.name,
+      height: as === 'pinned' ? h + 1 : h,
+      what: 'label',
+      l,
+      as,
+    });
+    const list: Item[] = findNames(labels ?? [], words)
+      .filter((l) => !top.includes(l.name))
+      .map((l) => item(l, 'own'));
+    const rest = findNames(others, words).filter((l) => !top.includes(l.name));
+    if (rest.length > 0) {
+      const isSearch = words.trim() !== '';
+      if (!isSearch) list.push({ key: ' others', height: h, what: 'others', n: rest.length });
+      if (isSearch) list.push({ key: ' heading', height: h, still: true, what: 'heading' });
+      if (isSearch || open) list.push(...rest.map((l) => item(l, 'dim')));
+    }
+    return {
+      pinned: top.map((name) => item(known.get(name) ?? { name, distinct: null }, 'pinned')),
+      items: list,
+    };
+  }, [filters, groups, labels, others, words, open, h]);
+
+  const group = (label: string) => {
+    const edit = (on: boolean) => carried([{ do: 'group', label, on, ...atOf(b.at) }]);
+    b.toggle({
+      key: `group ${String(b.at)} ${label}`,
+      isOn: groups.includes(label),
+      on: edit(true),
+      off: edit(false),
+    });
+  };
+  const remove = (label: string) => {
+    // Whatever of it is still there when its turn comes.
+    b.pressMade((r, to) => {
+      const at = b.at === null ? null : to.side(b.at);
+      if (b.at !== null && at === null) return null;
+      const edits: PromEdit[] = [];
+      if (groupsOf(r.root).includes(label))
+        edits.push({ do: 'group', label, on: false, ...atOf(at) });
+      if (filtersOf(chosen(r, at)).has(label)) edits.push({ do: 'clearLabel', label, ...atOf(at) });
+      return edits.length === 0 ? null : edits;
+    });
+  };
+
+  const row = (x: Item, tab: Tab): JSX.Element => {
+    if (x.what === 'heading')
+      return (
+        <div role="gridcell" className={cx(styles['heading'])}>
+          {tq('labels.others.title')}
+        </div>
+      );
+    if (x.what === 'others')
+      return (
+        <div role="gridcell" className={cx(styles['cell'])}>
+          <button
+            type="button"
+            data-main=""
+            tabIndex={tab}
+            className={cx(styles['more'])}
+            onClick={() => {
+              setOpen(!open);
+            }}
+          >
+            {open ? tq('labels.others.hide') : tq('labels.others', { n: count(x.n) })}
+          </button>
+        </div>
+      );
+    const { name } = x.l;
+    const head = heads.get(name);
+    const distinct = x.l.distinct ?? (head?.failed === true ? null : (head?.distinct ?? null));
+    const n = distinct === null ? '' : count(distinct) + (head?.capped === true ? '+' : '');
+    const asked = filters.get(name);
+    const about = asked === undefined ? '' : askedWords(asked);
+    const on = groups.includes(name);
+    const edit = { do: 'group', label: name, on: true, ...atOf(b.at) } as const;
+    const tried = on || x.as === 'dim' ? null : b.dry(`g ${name}`, edit);
+    const no = tried?.ok === false ? tried.reason : null;
+    const apart = { ...edit, oneForAll: true };
+    const splits =
+      (no === 'noLabel' || no === 'noCommonValue') && b.dry(`s ${name}`, apart)?.ok === true;
+    const label =
+      about !== ''
+        ? tq('labels.filtered', { name, words: about })
+        : distinct === null
+          ? tq('labels.row.plain', { name })
+          : distinct === 1
+            ? tq('labels.row.one', { name })
+            : tq('labels.row', { name, n });
+    return (
+      <TrayRow
+        tab={tab}
+        state={hand === name ? 'hand' : x.as === 'dim' ? 'dim' : undefined}
+        label={label}
+        ticked={hand === name}
+        onPress={() => {
+          p.onHand(name);
+        }}
+        tools={
+          x.as === 'dim' ? undefined : (
+            <>
+              {splits ? (
+                <SmallButton
+                  tab={tab}
+                  data-quiet=""
+                  data-tip={tq('labels.split.tip', { name })}
+                  onClick={() => {
+                    b.press(apart);
+                  }}
+                >
+                  {tq('labels.split')}
+                </SmallButton>
+              ) : (
+                <SmallButton
+                  tab={tab}
+                  on={on}
+                  data-quiet=""
+                  aria-pressed={on}
+                  aria-label={tq('labels.group.name', { name })}
+                  aria-disabled={no !== null}
+                  data-tip={no === null ? undefined : whyNot(no)}
+                  onClick={() => {
+                    group(name);
+                  }}
+                >
+                  {tq('labels.group')}
+                </SmallButton>
+              )}
+              {x.as === 'pinned' && (
+                <SmallButton
+                  icon="x"
+                  tab={tab}
+                  aria-label={tq('labels.remove', { name })}
+                  onClick={() => {
+                    remove(name);
+                  }}
+                />
+              )}
+            </>
+          )
+        }
+      >
+        <span className={cx(styles['name'])} data-tip={name} data-tip-cut="">
+          <Marked pieces={marked(name, words)} />
+        </span>
+        {about === '' ? (
+          <span className={cx(styles['number'], styles['ofKind'])}>{n}</span>
+        ) : (
+          <span className={cx(styles['asked'])} data-tip={about} data-tip-cut="">
+            {about}
+          </span>
+        )}
+      </TrayRow>
+    );
+  };
+
+  const { selectors } = b.reading;
+  const sides = selectors.length > 1 && (
+    <div className={cx(styles['sides'])}>
+      <SegmentedControl
+        label={tq('labels.sides')}
+        value={b.at === null ? 'all' : String(b.at)}
+        options={[
+          { id: 'all', label: tq('labels.both') },
+          ...selectors.map((s, i) => ({
+            id: String(i),
+            label:
+              selectors.length === 2 ? tq(i === 0 ? 'labels.left' : 'labels.right') : String(i + 1),
+            ariaLabel: `${String(i + 1)}: ${s.metric ?? '{}'}`,
+          })),
+        ]}
+        onChange={(id) => {
+          p.onSide(id === 'all' ? null : Number(id));
+        }}
+      />
+    </div>
+  );
+  const n = labels?.length ?? 0;
+  const empty = p.failed ? (
+    <div className={cx(styles['state'])} role="status">
+      <p>{tq('labels.failed')}</p>
+      <Retry onPress={p.onRetry} />
+    </div>
+  ) : labels === null ? (
+    <>
+      <Waiting rows={6} />
+      <p className={cx(styles['state'], styles['later'])} role="status">
+        {tq('labels.reading')}
+      </p>
+    </>
+  ) : pinned.length > 0 && words === '' ? null : (
+    <p className={cx(styles['state'])}>{tq('labels.none')}</p>
+  );
+  return (
+    <Tray
+      kind="label"
+      title={<span>{tq('labels')}</span>}
+      name={tq('labels')}
+      count={
+        labels === null
+          ? null
+          : n < p.total
+            ? tq('of', { n: count(n), all: count(p.total) })
+            : count(n)
+      }
+      search={{
+        value: own,
+        onChange: p.onOwn,
+        label: tq('labels.find'),
+        placeholder: tq('labels.short'),
+        isDisabled: b.all !== '',
+        onEnter: () => {
+          const first = items.find((x) => x.what === 'label');
+          if (first?.what === 'label') p.onHand(first.l.name);
+        },
+      }}
+      above={
+        <>
+          {sides}
+          {p.failed && labels !== null && <Note text={tq('labels.failed')} onRetry={p.onRetry} />}
+        </>
+      }
+    >
+      <TrayList
+        id="label"
+        label={tq('labels')}
+        pinned={pinned}
+        items={items}
+        about={words}
+        row={row}
+        empty={empty}
+        onSight={(seen) => {
+          onSight([...pinned, ...seen].flatMap((x) => (x.what === 'label' ? [nameOf(x.l)] : [])));
+        }}
+        onKey={(x, key) => {
+          if (x.what !== 'label' || x.as === 'dim') return false;
+          if (key === ' ' || key === 'g') group(x.l.name);
+          else if (key === 'Delete' && x.as === 'pinned') remove(x.l.name);
+          else return false;
+          return true;
+        }}
+      />
+    </Tray>
+  );
+}

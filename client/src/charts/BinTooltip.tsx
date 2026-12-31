@@ -110,7 +110,7 @@ export const BinTooltip = forwardRef<
               {l}
             </div>
           ))}
-          <CopyHint />
+          {hover.source === 'keyboard' && <CopyHint />}
         </>
       )}
     </div>

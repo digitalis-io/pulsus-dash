@@ -12,14 +12,15 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | Module | What it does |
 |---|---|
 | `explore/logs/useLogQuery.ts` | `apply(edits)`, `run(text)`, `undo()`, `redo()` over the draft and the address |
-| `explore/logs/steps.ts` | The queries that ran, for Undo and Redo |
-| `explore/logs/draft.ts` | The typed text outside React's state: a key re-renders only what shows it |
+| `explore/query/steps.ts` | The queries that ran, for Undo and Redo |
+| `explore/query/draft.ts` | The typed text outside React's state: a key re-renders only what shows it |
 | `explore/logs/planBox.ts` | What Enter in the box does: the edits, what stays in the box, what is said |
 | `explore/logs/suggest.ts` | The word at the caret and what fits it |
 | `explore/logs/rail.ts` | The order of the fields, how each is shown, honest counts |
 | `explore/logs/choices.ts` | Places to look in, the filter in the way, a longer range, a missing bracket |
 | `explore/logs/useLogFields.ts` | The reads of fields, values and labels |
-| `explore/logs/readGate.ts` | At most four reads at once |
+| `explore/query/readGate.ts`, `explore/logs/gatedApi.ts` | At most four reads at once, and which comes first |
+| `explore/query/useTextQuery.ts` | A query whose text is the truth: draft, runs, Undo, shared with the PromQL page |
 | `explore/logs/placeCounts.ts` | Lines and errors of the places at the start, as the server counts them |
 | `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
 | `logs/useKeptPager.ts` | The lines before, until the new ones are there |
@@ -65,23 +66,24 @@ Query › PromQL and in the panel editor. The draft follows the address only whe
 | Shown | When |
 |---|---|
 | The level | Always first, and counted in all lines: a sample can miss a burst of errors |
-| At first, 12 at most | Fields the query asks something of, then those in at least 20 % of the lines with more than one value, in the server's order |
-| More fields | All others, closed |
+| Then | Fields the query asks something of, those in at least 20 % of the lines with more than one value, and all others; each in the server's order |
+| Open at first | The first four with a list of values, the others closed. After that each keeps its place and its state (`shownAs`, `inOrder`), so nothing moves under the pointer |
 | A range | Numbers with more than 12 values |
-| "Type `request_id`: to find one" | More than 50 values |
+| "Find another…" | More values than are listed |
 
-- **Counts are those of the sample, scaled to all lines and rounded to two digits.** The line above the fields says from how many lines. When nobody knows how many there
-  are, shares are shown instead. When every line was read, the counts are exact.
+- **Counts are those of the sample, scaled to all lines and rounded to two digits,** with a "~". When nobody knows how many lines there are, shares are shown instead. Why, and from how many lines, is
+  in the hint beside the row (`whyAbout`, `useHint`): after a rest, as it is on every such row. The whole of a name that is cut is there at once. When every line was read, the counts are exact.
 - **An opened field is counted in all lines,** of the query without what it asks of this field, so that other values can be chosen. So is one that the query takes some values of (`takesIn`), opened or not:
-  its lines have no others. Until the counts are there the values from before keep their places (`inPlace`). Closed, a field shows five values and all that are asked for (`firstOf`). If it can't be counted the reason is said, and
-  the estimates stay.
+  its lines have no others. Until the counts are there the values from before keep their places (`inPlace`). A field that is open at first and has all its values
+  in the sample isn't read until somebody opens it. A closed one never is. If it can't be counted the estimates stay, and the hint gives the reason.
 - **The values of a field have a sample of their own** (`LogFieldValuesResult.sample`): they are asked for without the field's own filter, so they are about other lines than the page's.
   `lines: null` means that all were counted, and nobody knows how many they are.
 - **What answers another question is marked:** `old` of `useLogFields`, `useFieldValues` and `useLogsVolume`, whatever comes of the new read. A refresh asks the same question.
-- **The last label of a query can't go,** so its other values are those of the label in the time range, by name and without numbers; the page says so.
+- **The last label of a query can't go,** so its other values are those of the label in the time range, by name and without numbers.
 - **A tick** takes one more value in, or out again: `=~` of all that are ticked. While some are taken in, the others have no **Not**: there is nothing to leave out. The key `x` says so.
 - At most the last 31 days are asked for (`isCut`), as the server takes no more.
 - The fields are one grid with one stop for Tab. Arrows, Home and End move; `o` is Only, `x` is Not.
+- Every surface ends at the list's right side, every number and button 6 px before it, and the scroll bar stands 8 px beside it. The values of a field scroll without a bar of their own.
 - Under 1,000 px they are a sheet from the bottom (`useNarrow`).
 
 ## What is read, and when
@@ -91,7 +93,7 @@ Query › PromQL and in the panel editor. The draft follows the address only whe
 | Lines (`logql/range`) | Each run; pages while scrolling | 0 |
 | Volume | Each run, but not for a query that counts | 1 |
 | Fields | Once the lines are there | 1 |
-| Values of the level, of a field with values taken in, of an opened or typed field | With the fields; on opening; on typing `field:` | 2 |
+| Values of an open field: the level, one with values taken in, one with more values than the sample gives, one opened by hand. Of a typed field | With the fields; on opening; on typing `field:` | 2 |
 | Names and values of labels | Once a visit and range; for the places and the box | 2 |
 | Lines and errors of the places (`logql/places`, one read) | At the start, up to a day; again when an auto-refresh has moved the range by a minute, and on the next visit when the count wasn't finished. Cancelled when a place is chosen | 2 |
 | Lines without one of the filters (`fields`) | When nothing was found: one after the other from the last, four at most, until there are lines | 1 |

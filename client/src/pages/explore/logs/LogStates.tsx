@@ -16,7 +16,7 @@ import type { LogPlace } from '../../../api/logFields';
 import { useApi } from '../../../app/providers';
 import { filtersOf, inTheWay, placeLabel, type Filter } from '../../../explore/logs/choices';
 import { usePlaceCounts } from '../../../explore/logs/placeCounts';
-import { cssVar } from '../../../explore/logs/cssVar';
+import { cssVar } from '../../../explore/query/cssVar';
 import { countText, shortCount } from '../../../explore/logs/rail';
 import {
   isCut,

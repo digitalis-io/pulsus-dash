@@ -29,6 +29,8 @@ export type FitReason =
   /** Nothing would be left, or no line with the value that was chosen. */
   | 'wouldEmpty'
   | 'labelsUnknown'
+  /** Only the lending side of a join has the label, and nobody knows yet whether it can be brought over. */
+  | 'onlyLent'
   /** Both sides would be the same: what they compare would be gone. */
   | 'sameSides'
   /** The lines of the two sides wouldn't find each other any more. */

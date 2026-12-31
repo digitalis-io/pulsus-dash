@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.27-rc · 2026-12-30 |
+| **Version** | 1.30-rc · 2026-12-30 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -82,6 +82,8 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-078](../product/04-surfaces.md#srf-078--positioned-query-diagnostics-before-run) | §4.2 (WASM validator), §4.5, T09-009 | `e2e:editor-missing-brace`: typing `rate(http_server_duration_bucket{service="checkout"[5m])` underlines the missing `}` at its byte offset before run, with no request sent |
 | [SRF-028](../product/04-surfaces.md#srf-028--query-explain) | §4.5 (explain: structure + `X-Pulsus-Explain`) | `itest:explain-matches-headers` (T07 co-owns): rollup, rows read and server time match the PulsusDB response for a seeded 7-day query |
 | [SRF-029](../product/04-surfaces.md#srf-029--building-a-query-without-its-language) | §4.9, T09-020, T09-021 | `unit:prom-read`, `prop:prom-read`: any text is read whole, and 60 query shapes of real boards without an error; `unit:prom-edit`, `prop:prom-edit`: what each press writes, and that nothing outside its stretch changes; `unit:prom-tasks`: each task by presses alone |
+| [SRF-082](../product/04-surfaces.md#srf-082--metrics-labels-values-and-functions-beside-each-other) | §4.9 | `unit:prom-lists`: the order of each list and what stands in it; `unit:prom-page-sync`, `e2e:prom-page`: any order gives one query, over two sources without a label in common; `e2e:prom-page-keyboard`, `e2e:prom-page-phone` |
+| [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation) |
 | [SRF-031](../product/04-surfaces.md#srf-031--metric-browser-and-series-table) | §4.4 (metric browser source: names, type, cardinality, label value counts) | `itest:suggest-metric-browser`: `http_` lists matching metrics with type and series count; labels for the selection list value counts |
@@ -237,7 +239,8 @@ Mechanics:
   adopted stylesheets, which `style-src 'self'` allows (ADR-0014 §9). Window-key exclusions read the
   whole `composedPath()`, so keys typed in the editor do not step the window (INT-032).
 - **v1 Explore keys (#63 Part C).** `Esc` with no popup open moves the focus to the page's **Run**
-  button, so the editor never traps focus; Shift+Enter and Mod+Enter run from the editor.
+  button, so the editor never traps focus; Enter and Mod+Enter run from the editor, and
+  Shift+Enter breaks the line. In a panel's fields Shift+Enter runs and Enter breaks the line.
 - **v1 board panel editor (#64 Part A).** The panel editor's PromQL Query field is the same editor,
   with the metric picker and a **Run query** button: Shift+Enter, Mod+Enter and Run query run the
   text for the preview and the panel behind, and so does focus leaving the field with a text that
@@ -562,6 +565,25 @@ functions about the samples or the series themselves (`absent`, `changes`, `time
 included; labels that pair two sides are still on both, and not asked for values that exclude each other; an aggregation still gets the labels it is by; what counts as one number stays one line. What was so before is the
 person's own and stays allowed.
 
+**The page.** A press edits the text as it stands, typed or run, and is a step for Undo and for the browser's Back. What the edit must know the lists have
+usually read; else it is read then. Presses that wait are made in their order; only another metric takes the place of a metric that waits last. Each is about the thing that was pressed, found again in the text by then; if that is gone, the press is refused and it is said. They belong to the text and the scope they were
+made on: whatever else changes the text (typing, Undo, *Clear*, *Run*, the browser's Back), the tenant, the range or the filters ends them, and takes away what was said. A query without a metric doesn't run by itself: the metrics that fit are
+offered, and *Run* asks for it. A selector of everything is never sent. What is typed is never changed by the page.
+
+**Its numbers** have the unit of the metric, by the source or else by the base unit at the end of the name (`_bytes`, `_seconds`, `_ratio`, also before `_total`), followed through the steps that keep it; after a
+rate it is for each second. A moment (`_time_seconds`, `_timestamp_seconds`) has none, the time between two is in seconds. What isn't sure has none. The table beside the chart begins with the highest value now.
+
+**Its reads** go through one gate, four at once: the query, facets and pairs, lists and values, label names, then the numbers of the rows in sight. A press reads at once; typing
+reads 300 ms after the last key, and only if the filters or the words are new. An auto-refresh reads the query alone, a hidden tab nothing.
+
+**Small charts** (T07-038) stand in the metric rows and on the tiles, in the colour of the type, under the filters of the text (of two metrics those of the first; one with other filters has no chart). They are read last of all, for what is in sight once it has rested for 200 ms, one read
+at a time; a read whose metrics have all gone out of sight ends. An answer is good for 5 minutes, a failure for one. What never changes is a line in the middle, nothing but zero one at the bottom. A line in sight stays until the next one comes, and its room is there before it is. Without a chart the room is empty and the hint says why.
+Beside a line stands no number: the number of series and what is drawn are in the hint and the row's description. Tests: `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews`, `e2e:prom-page-reads`, `e2e:prom-page-charts`,
+`bench:prom-browse` (a key in the search over 10,000 metrics: 16 ms).
+
+**A filter that a pattern on the same selector shuts out** is refused, as is taking off one whose label a step round it writes over (`label_replace`), in every way that a filter can be taken off.
+Tests of the page: `unit:prom-page-press`, `unit:prom-value-unit`, `unit:prom-page-result`, `unit:prom-blanks`, `e2e:prom-typing`, `unit:prom-lists`, `unit:prom-page-sync`, `unit:prom-page-hand`, `unit:prom-typing-reads`, `unit:prom-reads`, `unit:prom-states`, `unit:prom-browse-api`.
+
 #### T09-013 — Builder round-trips or explains
 Withdrawn in 1.27-rc: there is no builder with a state of its own. Replaced by T09-020.
 
@@ -877,3 +899,6 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.25-rc | 2026-12-29 | New §4.10, T09-018 and T09-019: the reader for log queries, edits by click and the search box; Satisfies row SRF-081 |
 | 1.26-rc | 2026-12-29 | §4.10 the page: a click edits the typed text, Undo and Back, four reads at once; T09-018 fields that share a label's name; T09-019 what `level` stands for, and a slash that begins the box; Undo has its own list; what is typed after Run stays |
 | 1.27-rc | 2026-12-30 | §4.9 rewritten: no builder; the lists of the PromQL page are read from the text and edit it. T09-013 withdrawn, new T09-020 and T09-021 |
+| 1.28-rc | 2026-12-30 | §4.9 the page: presses, what runs, its reads; Satisfies rows SRF-082 and VL-030 |
+| 1.29-rc | 2026-12-30 | §4.9 the page: presses wait for each other and end with their text; units; the order of the table |
+| 1.30-rc | 2026-12-30 | §4.9 the page: small charts in the rows and on the tiles |

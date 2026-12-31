@@ -16,7 +16,7 @@ import {
 import type { LogField, LogFieldsResult, LogFieldValue } from '../../../api/logFields';
 import { levelValues, type KnownFields } from '../../../editor/lang/logql/box';
 import { withoutField } from '../../../explore/logs/choices';
-import { useDraft, type Draft } from '../../../explore/logs/draft';
+import { useDraft, type Draft } from '../../../explore/query/draft';
 import { shortCount, shownCount } from '../../../explore/logs/rail';
 import { fieldNamed, suggest, typedAt, type Suggestion } from '../../../explore/logs/suggest';
 import {
@@ -25,7 +25,7 @@ import {
   useLogLabels,
   type LogFieldsAsk,
 } from '../../../explore/logs/useLogFields';
-import { useNarrow } from '../../../explore/logs/useNarrow';
+import { useNarrow } from '../../../explore/query/useNarrow';
 import { tl } from '../../../i18n/messages.logPage';
 import { cx } from '../../../kit/cx';
 import styles from './LogBox.module.css';
