@@ -57,6 +57,9 @@ type Limits struct {
 	PageBytes                     int64 // Σ line + label bytes of one log response; more → KindTooBroad
 	MaxEntries                    int   // log entries decoded from one response; more → KindProtocol
 	CaptureBytes                  int   // a result captured because it came before resultType (#65 §4.1)
+	TraceSpans                    int   // steps read of one trace (T06-031)
+	TraceAttrs                    int   // bytes kept of its attributes, events, links and resources
+	TraceSmall                    int   // bytes kept of a trace before TraceQuery.Large is asked
 }
 
 // DefaultLimits are the production limits.
@@ -64,16 +67,19 @@ var DefaultLimits = Limits{
 	DataBody: 256 << 20, MetaBody: 32 << 20, ErrorBody: 64 << 10,
 	MaxPoints: 5_000_000, MaxValues: 10_000, TextBytes: 1024, MaxMessages: 20,
 	LineBytes: 65_536, PageBytes: 64 << 20, MaxEntries: 5_000, CaptureBytes: 96 << 20,
+	TraceSpans: 250_000, TraceAttrs: 64_000_000, TraceSmall: 8_000_000,
 }
 
 // Timeouts apply when the caller's ctx has a later (or no) deadline; the earlier always wins.
 type Timeouts struct {
 	Metadata time.Duration // Series, Labels, LabelValues, Metadata
 	Check    time.Duration // RuntimeInfo
+	// One trace (T06-031): until the first byte of the body, and for all of it.
+	TraceFirst, TraceRead time.Duration
 }
 
 // DefaultTimeouts are the production timeouts.
-var DefaultTimeouts = Timeouts{Metadata: 10 * time.Second, Check: 5 * time.Second}
+var DefaultTimeouts = Timeouts{Metadata: 10 * time.Second, Check: 5 * time.Second, TraceFirst: 30 * time.Second, TraceRead: 90 * time.Second}
 
 const (
 	maxAttempts    = 3
@@ -126,6 +132,12 @@ func New(o Options) *Client {
 	if o.Timeouts.Check <= 0 {
 		o.Timeouts.Check = DefaultTimeouts.Check
 	}
+	if o.Timeouts.TraceFirst <= 0 {
+		o.Timeouts.TraceFirst = DefaultTimeouts.TraceFirst
+	}
+	if o.Timeouts.TraceRead <= 0 {
+		o.Timeouts.TraceRead = DefaultTimeouts.TraceRead
+	}
 	return &Client{
 		o:         o,
 		http:      httpClient(o.Transport),
@@ -158,6 +170,9 @@ func withDefaults(l Limits) Limits {
 	set64(&l.PageBytes, d.PageBytes)
 	set(&l.MaxEntries, d.MaxEntries)
 	set(&l.CaptureBytes, d.CaptureBytes)
+	set(&l.TraceSpans, d.TraceSpans)
+	set(&l.TraceAttrs, d.TraceAttrs)
+	set(&l.TraceSmall, d.TraceSmall)
 	return l
 }
 

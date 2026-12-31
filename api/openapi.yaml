@@ -2485,6 +2485,21 @@ paths:
         '200': { description: Values with their types, content: { application/json: { schema: { $ref: '#/components/schemas/TraceTagValuesResponse' } } } }
         '429': { $ref: '#/components/responses/RateLimited' }
         default: { description: 'Error (400, 403, 404, 413, 422, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/traces/trace/{id}:
+    get:
+      operationId: getTrace
+      summary: 'Read one trace'
+      tags: [query]
+      description: 'One trace as JSON lines, each a `TraceLine`: `head`, the texts and resources before their first use, the tree of its steps in columns, `path` when steps were left out, then attributes, events and links, and `end`. A body without `end` is not a whole answer; what fails after the 200 has gone out is the line `error`. Reading ends at the end of the trace, at 256 MB or at 250,000 steps; at most 100,000 steps are sent, and each says how many are left out below it. Attributes are kept up to 64 MB. What is missing is in `completeness`. A trace that is not there, or no longer, is 404. While many large ones are being read it is 429 with `Retry-After`. The body is zipped when the caller takes gzip. Hand-written handler; excluded from server generation.'
+      x-permission: query.read
+      parameters:
+        - { name: id, in: path, required: true, description: 'The id of the trace', schema: { type: string, pattern: '^([0-9a-fA-F]{16}|[0-9a-fA-F]{32})$' } }
+        - { $ref: '#/components/parameters/Tenant' }
+        - { name: at, in: query, required: false, description: 'About when it was, ms since the epoch. A source may look there first', schema: { type: integer, format: int64, minimum: 0, maximum: 9223372036854 } }
+      responses:
+        '200': { description: 'One `TraceLine` a line', headers: { Vary: { schema: { type: string } } }, content: { application/x-ndjson: { schema: { $ref: '#/components/schemas/TraceLine' } } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { description: 'Error (400, 403, 404, 422, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/datasource/check:
     get:
       operationId: getDatasourceCheck
@@ -3428,12 +3443,13 @@ components:
       description: 'Who held the request, one stretch after the other; only when steps were left out, and then worked out from all that were read.'
       type: object
       additionalProperties: false
-      required: [t, span, from, to]
+      required: [t, span, from, to, unsure]
       properties:
         t: { type: string, enum: [path], x-go-type: string }
-        span: { type: array, items: { type: integer, minimum: 0 } }
-        from: { type: array, items: { type: integer, format: int64 } }
-        to: { type: array, items: { type: integer, format: int64 } }
+        span: { type: array, items: { type: integer, minimum: -1 }, description: 'Place of the step that held it. One that is not sent gives its stretch to the next step above it that is. -1: none did, between several beginnings' }
+        from: { type: array, items: { type: integer, format: int64 }, description: ns after start_ns }
+        to: { type: array, items: { type: integer, format: int64 }, description: ns after start_ns }
+        unsure: { type: array, items: { type: integer, format: int64, minimum: 0 }, description: 'How many ns of the stretch lie under steps of which nobody can tell whether they were waited for' }
     TraceDetailLine:
       description: 'Attributes, events, links and messages of up to 2,000 steps. `attrs` are the own ones of the step: those of its instrumentation scope are not sent, so neither they nor those of events can split one trace.'
       type: object

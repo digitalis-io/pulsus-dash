@@ -1,0 +1,23 @@
+{
+  "about": "Work that nobody waited for fails; the request fails for a reason of its own.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "POST /order", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 200, "lane": "shop", "failed": true},
+    {"name": "save", "parent": 0, "kind": 3, "start_ms": 10, "end_ms": 60, "lane": "shop"},
+    {"name": "send mail", "parent": 0, "kind": 1, "start_ms": 70, "end_ms": 900, "lane": "shop", "failed": true}
+  ],
+  "expect": {
+    "waited": [null, "yes", "no"],
+    "path": [
+      ["POST /order", 0, 10],
+      ["save", 10, 60],
+      ["POST /order", 60, 200]
+    ],
+    "own": [150, 50, 830],
+    "sentence": "shop held this request for 150 ms of 200 ms, in POST /order. An error began there and reached the caller.",
+    "findings": [
+      "1 error began in shop · reached the caller",
+      "1 error began in shop · nobody was waiting for it"
+    ]
+  }
+}

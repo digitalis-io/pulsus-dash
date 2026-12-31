@@ -67,7 +67,9 @@ type Error struct {
 	Message    string    // QueryInvalid, TooBroad: PulsusDB's text, redacted and cleaned; fixed text otherwise
 	Position   *Position // QueryInvalid only
 	QueryID    string
-	RetryAfter string // RateLimited only; kept only if ^[0-9]{1,6}$
+	RetryAfter string // RateLimited: kept only if ^[0-9]{1,6}$; Busy: with Reason
+	// Reason is for KindBusy: what was full, with Message, when it isn't the tenant's places.
+	Reason string
 	// Field and Reserved are set for KindVirtual only: the input that named a reserved selector
 	// ("query", "match/<i>" or "metric") and the reserved name.
 	Field, Reserved string

@@ -1,0 +1,28 @@
+{
+  "about": "A step that hasn’t ended under one that has.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "GET /cart", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 480, "lane": "cart"},
+    {"name": "read cart", "parent": 0, "kind": 3, "start_ms": 10, "end_ms": 60, "lane": "cart"},
+    {"name": "warm cache", "parent": 0, "kind": 1, "start_ms": 360, "end_ms": null, "lane": "cart"},
+    {"name": "count reads", "parent": 0, "kind": 1, "start_ms": 470, "end_ms": 760, "lane": "cart"}
+  ],
+  "expect": {
+    "waited": [null, "yes", "no", "no"],
+    "path": [
+      ["GET /cart", 0, 10],
+      ["read cart", 10, 60],
+      ["GET /cart", 60, 480]
+    ],
+    "own": [430, 50, 400, 290],
+    "sentence": "cart held this request for 430 ms of 480 ms, in GET /cart. For 310 ms of it nothing was recorded.",
+    "findings": [
+      "310 ms with nothing recorded · in GET /cart"
+    ],
+    "moments": [
+      {"at": 400, "holder": "GET /cart", "words": "1 step at work: cart"},
+      {"at": 480, "holder": "GET /cart", "words": "2 steps at work: cart 2"},
+      {"at": 725, "holder": null, "words": "After the answer. 2 steps at work: cart 2"}
+    ]
+  }
+}

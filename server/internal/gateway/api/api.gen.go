@@ -12841,10 +12841,18 @@ type TraceLink = json.RawMessage
 
 // TracePathLine Who held the request, one stretch after the other; only when steps were left out, and then worked out from all that were read.
 type TracePathLine struct {
+	// From ns after start_ns
 	From []int64 `json:"from"`
-	Span []int   `json:"span"`
-	T    string  `json:"t"`
-	To   []int64 `json:"to"`
+
+	// Span Place of the step that held it. One that is not sent gives its stretch to the next step above it that is. -1: none did, between several beginnings
+	Span []int  `json:"span"`
+	T    string `json:"t"`
+
+	// To ns after start_ns
+	To []int64 `json:"to"`
+
+	// Unsure How many ns of the stretch lie under steps of which nobody can tell whether they were waited for
+	Unsure []int64 `json:"unsure"`
 }
 
 // TraceResourceLine defines model for TraceResourceLine.

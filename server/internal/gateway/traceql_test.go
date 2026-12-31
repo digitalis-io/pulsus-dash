@@ -359,6 +359,9 @@ var traceRoutes = map[string]func(h http.Handler, tenant string) *httptest.Respo
 	"values": func(h http.Handler, tenant string) *httptest.ResponseRecorder {
 		return do(h, "GET", "/api/dash/v1/traces/tag/span.a/values?tenant="+tenant+traceWindow+"&query="+url.QueryEscape(`{ .a = "private-value" }`))
 	},
+	"trace": func(h http.Handler, tenant string) *httptest.ResponseRecorder {
+		return do(h, "GET", "/api/dash/v1/traces/trace/0af7651916cd43dd8448eb211c80319c?tenant="+tenant)
+	},
 }
 
 // A tenant sees its own traces alone: each call goes to the tenant's source with its decoration, and a tenant that isn't
@@ -368,7 +371,7 @@ func TestTraceTenants(t *testing.T) {
 	source := func(name string) *httptest.Server {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			got = append(got, name+" "+r.Header.Get("X-Scope-OrgID")+" "+r.Header.Get("X-Pulsus-Database"))
-			writeJSONBody(w, `{}`)
+			writeJSONBody(w, `{"resourceSpans":[{"scopeSpans":[{"spans":[{"spanId":"0000000000000001","startTimeUnixNano":"5"}]}]}]}`)
 		}))
 		t.Cleanup(s.Close)
 		return s
@@ -429,6 +432,9 @@ func TestTraceErrors(t *testing.T) {
 		status, text = c.status, c.text
 		for name, call := range traceRoutes {
 			what := fmt.Sprintf("%s, %d", name, c.status)
+			if name == "trace" && c.status == 404 { // it isn't there: TestTraceOneRefused
+				continue
+			}
 			rec := call(h, "demo")
 			e := wantError(t, what, rec, c.want, c.code, "-", "")
 			ofSchema(t, what, "ErrorEnvelope", rec, nil)
@@ -443,7 +449,7 @@ func TestTraceErrors(t *testing.T) {
 			}
 		}
 	}
-	for _, s := range []string{"private-value", "stranger", "bad thing", address} {
+	for _, s := range []string{"private-value", "stranger", "bad thing", address, "0af7651916cd43dd"} {
 		if strings.Contains(logs.String(), s) {
 			t.Errorf("the log has %q", s)
 		}
@@ -503,6 +509,9 @@ func TestTraceDeadlines(t *testing.T) {
 		}))
 		h, _ := queryGateway(t, up.URL, pulsusdb.Options{TenantConcurrency: 1, Timeouts: pulsusdb.Timeouts{Metadata: 300 * time.Millisecond}})
 		for name, call := range traceRoutes {
+			if name == "trace" { // it waits for a place: itest:trace-guards
+				continue
+			}
 			for range 2 {
 				start := time.Now()
 				done := make(chan *httptest.ResponseRecorder, 1)
@@ -533,6 +542,7 @@ func TestTraceCancel(t *testing.T) {
 		httptest.NewRequest("POST", tracePath, strings.NewReader(traceBody("{ }", ""))),
 		httptest.NewRequest("GET", tagsPath, nil),
 		httptest.NewRequest("GET", tagValues("kind", ""), nil),
+		httptest.NewRequest("GET", onePath("0af7651916cd43dd8448eb211c80319c"), nil),
 	} {
 		ctx, cancel := context.WithCancel(context.Background())
 		rec := httptest.NewRecorder()

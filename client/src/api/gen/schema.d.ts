@@ -2637,6 +2637,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/traces/trace/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one trace
+         * @description One trace as JSON lines, each a `TraceLine`: `head`, the texts and resources before their first use, the tree of its steps in columns, `path` when steps were left out, then attributes, events and links, and `end`. A body without `end` is not a whole answer; what fails after the 200 has gone out is the line `error`. Reading ends at the end of the trace, at 256 MB or at 250,000 steps; at most 100,000 steps are sent, and each says how many are left out below it. Attributes are kept up to 64 MB. What is missing is in `completeness`. A trace that is not there, or no longer, is 404. While many large ones are being read it is 429 with `Retry-After`. The body is zipped when the caller takes gzip. Hand-written handler; excluded from server generation.
+         */
+        get: operations["getTrace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/datasource/check": {
         parameters: {
             query?: never;
@@ -3634,9 +3654,14 @@ export interface components {
              * @enum {string}
              */
             t: "path";
+            /** @description Place of the step that held it. One that is not sent gives its stretch to the next step above it that is. -1: none did, between several beginnings */
             span: number[];
+            /** @description ns after start_ns */
             from: number[];
+            /** @description ns after start_ns */
             to: number[];
+            /** @description How many ns of the stretch lie under steps of which nobody can tell whether they were waited for */
+            unsure: number[];
         };
         /** @description Attributes, events, links and messages of up to 2,000 steps. `attrs` are the own ones of the step: those of its instrumentation scope are not sent, so neither they nor those of events can split one trace. */
         TraceDetailLine: {
@@ -17632,6 +17657,44 @@ export interface operations {
             };
             429: components["responses"]["RateLimited"];
             /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getTrace: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+                /** @description About when it was, ms since the epoch. A source may look there first */
+                at?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The id of the trace */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One `TraceLine` a line */
+            200: {
+                headers: {
+                    Vary?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": components["schemas"]["TraceLine"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
