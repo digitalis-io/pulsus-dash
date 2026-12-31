@@ -990,12 +990,13 @@ Silences (ADR-0098): the unit tests `TestUnmutedDecision`, `TestInterimDecidesAs
 300 and 120 random runs with silences saved, extended, narrowed, ended and expiring, pauses, nodes that inhibit, edited contact points, policy switches and leaders
 with clocks up to 30 s off, checked against a model of what a person must have been told (`DASH_SILENCE_RUNS` sets the runs per version of PostgreSQL, `DASH_SILENCE_FIRST` the first seed).
 `TestClockBehindKeepsIngest` covers a leader whose clock is behind the last one's. `bench:silence-deadline` (`TestSilenceDeadlineBench`, with `DASH_BENCH=1`): 2,000 groups,
-200 active silences, and the end of a silence on all of them. Measured on PostgreSQL 16: a deadline takes 6.7 ms at p95 without a silence and 5.9 ms with 200, so they
-cost nothing that shows (budget 5 ms more); 2,000 firing groups are told again in 100 passes, 50 s (budget 90 s).
+200 active silences, and the end of a silence on all of them. Measured on PostgreSQL 16 in several runs: a deadline takes 4 to 6 ms at p95 without a silence and 4 to 11 ms with 200; the median
+grows by 1 to 6 ms, so the budget of 5 ms more at p95 isn't always kept on a machine with other work; 2,000 firing groups are told again in 100 passes, 50 s (budget 90 s).
 
 After a silence: the unit tests `TestTellsAfterMute`, `TestAfterMuteLimits` and `TestJiraAfterMute`; `silence_kinds_itest_test.go` (`itest:silence-kinds`: `TestSilenceKinds` with an integration of all
 eight kinds, open, closed by a person and deleted there; `TestSilenceKindsReplaced`, `TestSilenceKindsJoined`, `TestSilenceKindsDigest`); `silence_burst_itest_test.go`
 (`itest:silence-burst`: `TestAfterMuteMark`, `TestMuteEndOrder`, `TestBurstSlowReceiver`, `TestBurstRateLimited`, `TestBurstKeepsOrder`, `TestBurstKeepsPage`, `TestBurstDigestOrder`, `TestBurstMoved`, `TestBurstNoStall`, `TestBurstPolicySave`); at the
 worker `TestAfterMuteSlots`, `TestAfterMuteTokens`, `TestAfterMuteLifted`, `TestAfterMuteOwnPart`; in the store `TestClaimAfterMute`, `TestAfterMuteBehindNew`, `TestLiftAfterMute`. `bench:silences-2000`
 (`TestSilences2000Bench`, with `DASH_BENCH=1`, about 9 minutes): the end of a silence on 2,000 groups, with a PagerDuty that takes 10 s for each message and with one limited to 30 a minute, while a
-new page starts every 5 s. BENCHFIGURES
+new page starts every 5 s. Measured on PostgreSQL 15 and 16: all groups are decided within 50 s (budget 90 s); a page is on the wire after 1.1 s at the median and 1.3 s at most, as without the burst
+(budget 5 s more); a claim beside 5,000 waiting marked messages takes 1.9 ms at p95 (budget 20 ms).
