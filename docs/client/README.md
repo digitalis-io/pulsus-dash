@@ -356,9 +356,9 @@ clipboard stub and the fixed clock), in parallel and in any CI shard:
 | K8 panel editor Style section | `@kbd @kbd-a` | L27's Style section (#411, `e2e/keyboardStyle.ts`) on b-3's line panel Edge p99: drains of the section alone from a fresh editor and from the states that show more controls (bars, Connect below, a right axis), then each Scale and Gradient option and trigger name, then each Tooltip Mode and Sort option (#583), scripted; then the Overrides section (#565): drained empty and with an override of every property, its card menu and matchers scripted |
 | K3 board list, log panels, Inspector and b-1 view tools 1 | `@kbd @kbd-b` | L23, L34 (the board log panels, #67), L35 (the Inspector on b-1, #192), L24 on b-1's Request rate and Error ratio (their tools and their full screen and menu drains) |
 | K6 b-1 view tools 2 | `@kbd @kbd-b` | L24 on b-1's Errors and Request latency, and the b-1 View drain; then L27's legend colours (#888): the table that a small preview's Legend table opens, and every swatch of a line chart of twelve series, in the editor and on the board |
-| K4 b-3 and b-2 view tools | `@kbd @kbd-c` | L24 on b-3 and b-2 |
+| K4 b-3 and b-2 view tools, PromQL | `@kbd @kbd-c` | L24 on b-3 and b-2; L32, with every field in the rows of a query's functions and what it opens (`promqlLoop`) |
 | K7 toolbar, edit layout | `@kbd @kbd-c` | L25, L26 |
-| K5 guard, sections, variables, filters, Explore | `@kbd` | L28–L31, L32, L33 |
+| K5 guard, sections, variables, filters, LogQL | `@kbd` | L28–L31, L33 (`logqlLoop`) |
 
 A part that passes writes what it collected, operated and visited to
 `test-results/keyboard-coverage/<project>-K<n>.json` (`PartCoverage` in `e2e/keyboardParts.ts`;

@@ -5,7 +5,7 @@
  * and L33 (plan #66 Part C §5.3): Explore › Logs with the stub's stream — the editor, Run, the
  * volume's crosshair, the order options, Wrap lines, the Display menu and Previous and Next error
  * (#368), Filter lines (#288) and the `Log lines`
- * region. Run inside the one keyboard test, so the final coverage check covers them.
+ * region.
  */
 import { expect, test } from '@playwright/test';
 import { EXPLORE_RESULT, LOGS_RESULT } from './helpers.ts';
@@ -69,7 +69,8 @@ async function stepFields(s: Script, q: string): Promise<void> {
   throw new Error(`the functions of ${q} keep changing`);
 }
 
-export async function exploreLoops(s: Script): Promise<void> {
+/** L32, in K4. */
+export async function promqlLoop(s: Script): Promise<void> {
   const { page, h } = s;
   const { press } = h;
   await test.step('L32 Explore metrics', async () => {
@@ -292,7 +293,12 @@ export async function exploreLoops(s: Script): Promise<void> {
       await s.on('button "Clear"');
     }
   });
+}
 
+/** L33, in K5. */
+export async function logqlLoop(s: Script): Promise<void> {
+  const { page, h } = s;
+  const { press } = h;
   await test.step('L33 Explore logs', async () => {
     await s.goto(LOGS_RESULT);
     const rows = page.getByRole('list', { name: 'Log lines' }).locator('[data-log-row]');

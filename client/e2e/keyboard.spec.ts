@@ -13,7 +13,7 @@ import path from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { E2E_TIMEOUTS } from '../config/e2eShards.ts';
 import { boardSteps } from './keyboardBoards.ts';
-import { exploreLoops } from './keyboardExplore.ts';
+import { logqlLoop, promqlLoop } from './keyboardExplore.ts';
 import { keyboardHarness, OUTSIDE_TREE, type KeyboardHarness } from './keyboardCoverage.ts';
 import {
   COVERAGE_DIR,
@@ -104,23 +104,25 @@ test.describe('e2e:a11y-rooms keyboard', () => {
     await b.legendColours();
   });
   // K4 and K7 are the two halves of the `kbd-c` shard, split at the L24/L25 boundary (plan §3.5).
-  part('K4', 'b-3 and b-2 view tools (L24 b-3 b-2)', ['@kbd', '@kbd-c'], async (s) => {
+  // K4 has the PromQL page too: with the functions of a query it took K5 past its timeout.
+  part('K4', 'b-3 and b-2 view tools, PromQL (L24 b-3 b-2, L32)', ['@kbd', '@kbd-c'], async (s) => {
     const b = boardSteps(s);
     await b.viewTools('b-3');
     await b.viewToolsB2();
+    await promqlLoop(s);
   });
   part('K7', 'toolbar, edit layout (L25, L26)', ['@kbd', '@kbd-c'], async (s) => {
     const b = boardSteps(s);
     await b.toolbar();
     await b.editLayout();
   });
-  part('K5', 'guard, sections, variables, filters, Explore (L28–L33)', ['@kbd'], async (s) => {
+  part('K5', 'guard, sections, variables, filters, LogQL (L28–L31, L33)', ['@kbd'], async (s) => {
     const b = boardSteps(s);
     await b.guardAndConflict();
     await b.sections();
     await b.variables();
     await b.filters();
-    await exploreLoops(s);
+    await logqlLoop(s);
   });
 });
 
