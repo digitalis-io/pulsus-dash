@@ -219,6 +219,8 @@ type call struct {
 	capped bool
 	// decode: the caller's decoding caps (RangeQuery.Decode).
 	decode DecodeLimits
+	// noSeries: a 500 whose text says that nothing matched is an answer without series (noSeriesText).
+	noSeries bool
 }
 
 // capBody marks a call whose caller set maxBytes: no result is captured before its resultType
@@ -639,6 +641,7 @@ func (c *Client) statusError(ctx context.Context, resp *http.Response, red redac
 		e = newError(KindTimeout)
 	default:
 		e = protocolError()
+		e.noSeries = cl.noSeries && s == http.StatusInternalServerError && berr == nil && noSeriesText.MatchString(msg)
 	}
 	e.Status, e.QueryID = resp.StatusCode, hdr.QueryID
 	return e

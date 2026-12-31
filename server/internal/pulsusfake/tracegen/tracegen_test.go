@@ -488,6 +488,26 @@ func TestMarked(t *testing.T) {
 	}
 }
 
+// The instrumentation scope is written as the source does, and no made-up step has attributes there. A tag is named
+// without quotes.
+func TestInstrumentationScope(t *testing.T) {
+	for path, want := range map[string]string{
+		"search?q=" + url.QueryEscape(`{ instrumentation.x = "y" }`): `"traces":[]`,
+		"tag/instrumentation.x/values":                               `"tagValues":[]`,
+		"tag/span.%22attempt%22/values":                              `"tagValues":[]`,
+		"tag/span.attempt/values":                                    `"type":"int"`,
+	} {
+		path, q, _ := strings.Cut(path, "?q=")
+		v := url.Values{}
+		if text, _ := url.QueryUnescape(q); text != "" {
+			v.Set("q", text)
+		}
+		if code, body := get(t, path, v); code != 200 || !strings.Contains(body, want) {
+			t.Errorf("%s: %d %.200s", path, code, body)
+		}
+	}
+}
+
 // What isn't made up is refused, never answered wrongly.
 func TestRefused(t *testing.T) {
 	for q, says := range map[string]string{
@@ -507,9 +527,8 @@ func TestRefused(t *testing.T) {
 		`{ duration =~ "1s" }`:                       "duration is a time",
 		`{ nestedSetParent = "x" }`:                  "nestedSetParent is a number",
 		`{ span.attempt = error }`:                   "span.attempt",
-		`{ scope.name = "x" }`:                       "isn't made up",
+		`{ scope.name = "x" }`:                       `unexpected identifier "scope" at byte 2`,
 		`{ link.name = "x" }`:                        "isn't made up",
-		`{ } | rate() by (instrumentation.name)`:     "isn't made up",
 		`{ } | quantile_over_time(duration)`:         "a quantile",
 		`{ } | compare({ status = error }, -1)`:      "above 0",
 		`{ } | compare({ status = error }, 5, 9, 3)`: "before",
