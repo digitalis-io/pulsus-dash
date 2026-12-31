@@ -124,9 +124,9 @@ export function useTextQuery(
     seen.current = { steps, q };
     const was = steps.now;
     if (before.steps !== steps) {
-      const { is } = whole.fieldOf(q);
       whole.begin(q);
-      if (before.q !== q || whole.fieldOf(q).is !== is) put(q, true);
+      // Also where it is the same: what was typed and not run was about the other one.
+      put(q);
     } else if (steps.arrived(q)) {
       whole.moved(was, q);
       put(q, true);

@@ -132,11 +132,11 @@ const MAX_STEPS: usize = 64;
 /// 0 on a plot under 2·(label + 2) px), on a count outside [0, 1e4], on any non-finite output or
 /// `min ≥ max`, or when two drawn ticks are closer than one label gap (`ticks_fit`; rounded
 /// duplicates fail). A two-tick result on a plot shorter than label + 2 px keeps the end nearer
-/// zero. `round12` is ECMAScript `Number(x.toPrecision(12))`; `**` is V8's (`js_pow`). Parity
-/// (`base`: 1000 or 1024, or above that the length of a day in the unit of a time, whose axis has
-/// the steps of a clock from a minute on ([`TimeSteps`]), and else those of base 1000.) Parity
-/// with the TS is claimed on the fixture inputs only (`ticks.json`, `ticks-extreme.json`), as
-/// generated under the pinned Node; not on other inputs or runtimes.
+/// zero. `base` is 1000 or 1024, or above that the length of a day in the unit of a time, whose axis
+/// has the steps of a clock from a minute on ([`TimeSteps`]), and below those of base 1000.
+/// `round12` is ECMAScript `Number(x.toPrecision(12))`; `**` is V8's (`js_pow`). Parity with the TS
+/// is claimed on the fixture inputs only (`ticks.json`, `ticks-extreme.json`), as generated under
+/// the pinned Node; not on other inputs or runtimes.
 pub fn value_ticks(
     data_min: f64,
     data_max: f64,

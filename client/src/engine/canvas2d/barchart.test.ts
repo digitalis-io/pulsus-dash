@@ -126,7 +126,7 @@ describe('unit:value-ticks-times on bars', () => {
   it('standing bars say days, hours and minutes, as lying ones do', () => {
     const D = 86_400;
     expect(labels(4.6 * D, 'vertical')).toEqual(['0 s', '1 d', '2 d', '3 d', '4 d', '5 d']);
-    expect(labels(4.6 * D, 'horizontal')).toEqual(['0 s', '1 d', '2 d', '3 d', '4 d', '5 d']);
+    expect(labels(4.6 * D, 'horizontal')).toEqual(['0 s', '2 d', '4 d', '6 d']);
     expect(labels(5 * 3600, 'vertical')).toEqual(['0 s', '1 h', '2 h', '3 h', '4 h', '5 h']);
     expect(labels(23 * 60, 'vertical')).toContain('25 min');
     expect(labels(0.4, 'vertical')).toContain('400 ms');

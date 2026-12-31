@@ -13,8 +13,8 @@ import type {
   Unit,
   VisSpec,
 } from '../engine/api';
-import { formatCompact } from '../i18n/format';
 import { LABEL_HEIGHT } from '../engine/canvas2d/layout';
+import { shortTexts } from '../engine/canvas2d/shortTexts';
 import { tickBase, valueTicks } from '../engine/canvas2d/valueTicks';
 import { StateColours } from '../theme/stateColours';
 import { t } from '../i18n/t';
@@ -200,10 +200,17 @@ function thin<T>(xs: readonly T[], n: number): T[] {
   return xs.filter((_, k) => k % step === 0);
 }
 
+/** `values` as ticks of the bar. */
+function ticksAt(s: ColourScale, values: readonly number[]): BarTick[] {
+  const labels = shortTexts(values, s.unit);
+  return values.map((v, k) => ({ value: v, at: barAt(s, v), label: labels[k] ?? '' }));
+}
+
 /** The colour bar of `s` at a plot height of `height` CSS px (T30-007). */
 export function barModel(s: ColourScale, height: number, unitLabel: string | null): BarModel {
   const { lo, hi } = s.domain;
   if (s.source === 'value') {
+    const [from = '', to = ''] = shortTexts([lo, hi], s.unit);
     const inside = barTicks(s, Math.min(lo, hi), Math.max(lo, hi), Math.max(1, height));
     const stops = Array.from({ length: CSS_STOPS }, (_, j) => {
       const f = j / (CSS_STOPS - 1);
@@ -213,14 +220,13 @@ export function barModel(s: ColourScale, height: number, unitLabel: string | nul
       source: 'value',
       gradient: `linear-gradient(to top in oklab, ${stops.join(', ')})`,
       bands: [],
-      ticks: thin(inside, MAX_BAR_TICKS)
-        .map((v) => ({ value: v, at: barAt(s, v), label: formatCompact(v, s.unit) }))
+      ticks: ticksAt(s, thin(inside, MAX_BAR_TICKS))
         .filter((k) => Number.isFinite(k.at))
         .filter((k) => unitLabel === null || (1 - k.at) * height >= UNIT_ROOM),
       unit: unitLabel,
       chip: t('chart.colourBar.valueChip', {
-        lo: formatCompact(lo, s.unit),
-        hi: formatCompact(hi, s.unit),
+        lo: from,
+        hi: to,
       }),
     };
   }
@@ -247,9 +253,9 @@ export function barModel(s: ColourScale, height: number, unitLabel: string | nul
     source: 'thresholds',
     gradient: null,
     bands,
-    ticks: thin(cuts, MAX_BAR_TICKS)
-      .map((v) => ({ value: v, at: barAt(s, v), label: formatCompact(v, s.unit) }))
-      .filter((k) => unitLabel === null || (1 - k.at) * height >= UNIT_ROOM),
+    ticks: ticksAt(s, thin(cuts, MAX_BAR_TICKS)).filter(
+      (k) => unitLabel === null || (1 - k.at) * height >= UNIT_ROOM,
+    ),
     unit: unitLabel,
     chip: t('chart.colourBar.bandsChip', { n: s.lines.length + 1 }),
   };

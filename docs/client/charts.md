@@ -1592,7 +1592,8 @@ and draws, in the layer pass:
 
 - **Value axis:** horizontal, below the plot, ticks `valueTicks(lo, hi, plot width, 72, base)` with
   vertical hairlines and `formatValue` labels; vertical, in the 48 px band left of the plot, ticks
-  `valueTicks(lo, hi, plot height, 14, base)`, compact labels shortened to the band. The auto
+  `valueTicks(lo, hi, plot height, 14, base)`, compact labels shortened to the band, times as `formatValue` has them where all fit
+  (`shortTexts`, as beside a colour bar). The auto
   domain is [min(0, drawn values, thresholds), max(0, …)], nice-rounded; a `valueRange` is used as
   it is (`valueAxis.manual` true).
 - **Bars:** the category extent divided by the row count is the band; a bar is

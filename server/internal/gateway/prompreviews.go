@@ -168,8 +168,7 @@ func (q *promAsk) previews(ctx context.Context, names []string, grid previewGrid
 	keyOf := func(name string) string { return q.key("preview", name, q.m.Key()) }
 	names = slices.Compact(slices.Sorted(slices.Values(names))) // so that the same ones make the same queries
 	names = slices.DeleteFunc(names, func(n string) bool {
-		if pulsusdb.CheckReserved("names", n) != nil { // it may not be sent; the others are drawn
-			have[n] = &preview{reason: api.PromPreviewReasonFailed}
+		if pulsusdb.CheckReserved("names", n) != nil { // it may not be sent, so it isn't read; the others are drawn
 			return true
 		}
 		v, at, ok := k.get(keyOf(n), previewAge)
