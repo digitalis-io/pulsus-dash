@@ -45,11 +45,13 @@ export function SilenceButton(p: {
    */
   readonly as: 'row' | 'bar' | 'icon' | 'page';
   readonly describedBy?: string;
+  /** The alert is over: no button, but a form that is open stays. */
+  readonly isOver?: boolean;
 }): JSX.Element | null {
   const may = useCan('alert.silence');
   const [open, setOpen] = useState(false);
   const { target, as } = p;
-  if (!may && as !== 'page') return null;
+  if (!open && (p.isOver === true || (!may && as !== 'page'))) return null;
   return (
     <>
       <Button

@@ -250,7 +250,7 @@
   flex: none;
   width: calc(var(--space-2) + var(--border-hairline));
   height: calc(var(--space-2) + var(--border-hairline));
-  border-radius: var(--space-0-5);
+  border-radius: var(--radius-tag);
   background: var(--state-colour);
 }
 
@@ -300,7 +300,7 @@
   min-height: var(--space-8);
   padding: 0 var(--space-2);
   border: var(--border-hairline) solid var(--border-field);
-  border-radius: calc(var(--radius) - var(--border-hairline));
+  border-radius: var(--radius);
   background: var(--field);
   color: var(--text);
   font: inherit;
@@ -332,7 +332,7 @@
   min-height: calc(var(--space-6) + var(--space-0-5));
   padding: 0 var(--space-2);
   border: var(--border-hairline) solid var(--border-control);
-  border-radius: calc(var(--radius) - var(--border-hairline));
+  border-radius: var(--radius);
   background: var(--control);
   color: var(--text);
   font: inherit;
@@ -522,7 +522,7 @@
 }
 
 .line {
-  border-radius: calc(var(--radius) - var(--border-hairline));
+  border-radius: var(--radius);
 }
 
 .line[data-on] {

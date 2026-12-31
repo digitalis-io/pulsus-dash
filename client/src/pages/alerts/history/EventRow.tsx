@@ -244,12 +244,11 @@ export function EventRow(p: EventRowProps): JSX.Element {
         )}
       </div>
       <div role="gridcell" className={cx(styles['silence'])}>
-        {running && !gone && !e.rule.deleted && (
-          <SilenceButton
-            as="row"
-            target={{ rule: e.rule, instance: e.instance, labels: e.labels }}
-          />
-        )}
+        <SilenceButton
+          as="row"
+          isOver={!running || gone || e.rule.deleted}
+          target={{ rule: e.rule, instance: e.instance, labels: e.labels }}
+        />
       </div>
       <div role="gridcell" className={cx(styles['share'])}>
         <ShareButton

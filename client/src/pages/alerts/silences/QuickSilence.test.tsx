@@ -177,6 +177,22 @@ describe('from an alert', () => {
     expect(form.queryByText(/on (their|its) way/)).toBeNull();
   });
 
+  it('stays open when the alert ends meanwhile', async () => {
+    const app = await openSilences('history?from=now-1h&to=now');
+    const grid = await screen.findByRole('grid', { name: 'Alert history' });
+    await app.user.click(within(grid).getAllByRole('link')[0] as HTMLElement);
+    await app.user.click(await screen.findByRole('button', { name: 'Silence' }));
+    const form = within(await screen.findByRole('dialog', { name: /^Silence: / }));
+    await app.user.type(form.getByRole('textbox', { name: 'Reason' }), 'Known');
+    const events = await app.api.events();
+    events.reset(
+      events.events.map((e, i) => (i === 0 ? { ...e, end: T, endedBy: 'resolved' } : e)),
+    );
+    await act(() => app.queryClient.invalidateQueries());
+    expect(await screen.findAllByText(/Resolved/)).not.toHaveLength(0);
+    expect(form.getByRole('textbox', { name: 'Reason' })).toHaveValue('Known');
+  });
+
   it('can’t be saved while nobody knows what it covers', async () => {
     const app = await openSilences('history?from=now-1h&to=now');
     app.stub.failure.preview = new ApiError('unavailable', 'x');

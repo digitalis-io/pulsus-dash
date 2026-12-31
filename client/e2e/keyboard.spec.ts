@@ -125,7 +125,7 @@ test.describe('e2e:a11y-rooms keyboard', () => {
     await b.filters();
     await logqlLoop(s);
   });
-  part('K9', 'silences (L36)', ['@kbd', '@kbd-a'], (s) => silenceLoop(s));
+  part('K9', 'silences (L36)', ['@kbd', '@kbd-a'], (s) => silenceLoop(s, chrome));
 });
 
 /** One part: today's session preamble, the part's loops, then its coverage file (only on a pass). */

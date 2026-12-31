@@ -9,7 +9,11 @@ import { seedSilences } from './silenceSeeds.ts';
 const HISTORY = '/t/demo/alerts/history?from=now-6h&to=now&refresh=off';
 const LIST = '/t/demo/alerts/silences';
 
-export async function silenceLoop(s: Script): Promise<void> {
+/** `chrome`: the header and the menu of a page, as K1 operates them on the others (L20). */
+export async function silenceLoop(
+  s: Script,
+  chrome: (s: Script, url: string) => Promise<void>,
+): Promise<void> {
   const { page, h } = s;
   const { press, type } = h;
   const said = page.locator('[data-silence-said]');
@@ -68,6 +72,7 @@ export async function silenceLoop(s: Script): Promise<void> {
     await s.drain('silences', () => s.goto(LIST));
     await s.drain('a silence', () => s.goto(`${LIST}/patch`));
     await s.drain('new silence', () => s.goto(`${LIST}/new`));
+    for (const url of [LIST, `${LIST}/new`, `${LIST}/patch`]) await chrome(s, url);
     // The dialog, from the page of an alert, whose other controls K1 drains.
     const quick = page.locator('[data-quick-silence]');
     await s.goto(HISTORY);

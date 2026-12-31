@@ -89,13 +89,12 @@ function Ack(p: {
           ? th('event.unacked')
           : th('event.acked', { time: p.moment(e.ackedAt) })}
       </span>
-      {runs && !e.rule.deleted && (
-        <SilenceButton
-          as="page"
-          target={{ rule: e.rule, instance: e.instance, labels: e.labels }}
-          {...(maySilence ? {} : { describedBy: 'ack-role' })}
-        />
-      )}
+      <SilenceButton
+        as="page"
+        isOver={!runs || e.rule.deleted}
+        target={{ rule: e.rule, instance: e.instance, labels: e.labels }}
+        {...(maySilence ? {} : { describedBy: 'ack-role' })}
+      />
       {runs && (e.canAck || !mayAck) && (
         <Button
           variant={acked ? 'ghost' : 'primary'}

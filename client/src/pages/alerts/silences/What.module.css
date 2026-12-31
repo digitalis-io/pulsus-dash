@@ -9,7 +9,7 @@
   min-height: var(--size-control);
   padding: 0 var(--space-2);
   border: var(--border-hairline) solid var(--border-control);
-  border-radius: calc(var(--radius) - var(--border-hairline));
+  border-radius: var(--radius);
   background: var(--field);
 }
 
@@ -106,7 +106,7 @@
 
 .entry {
   min-width: 0;
-  border-radius: calc(var(--radius) - var(--border-hairline));
+  border-radius: var(--radius);
 }
 
 .entry:hover {
@@ -134,7 +134,7 @@
   flex: none;
   width: calc(var(--space-2) + var(--border-hairline));
   height: calc(var(--space-2) + var(--border-hairline));
-  border-radius: var(--space-0-5);
+  border-radius: var(--radius-tag);
   background: var(--state-colour, var(--border-control));
 }
 
