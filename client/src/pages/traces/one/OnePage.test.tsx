@@ -7,13 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../test/editorDom';
 import typical from '../../../../../wire/fixtures/trace-lines/typical.ndjson?raw';
 import { linesFor, textOf } from '../../../api/stub/traces/build';
-import { deep, wide } from '../../../api/stub/traces/large';
+import { broken, deep, wide } from '../../../api/stub/traces/large';
 import { StubApi } from '../../../api/StubApi';
 import type { TracesApi } from '../../../api/traces';
 import { ApiError } from '../../../api/types';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { FakeTraceWorker, traceWorkers } from '../../../test/fakeTraceWorker';
-import { chunksOf } from '../../../test/traceKit';
+import { chunksOf, linesOfSteps, step } from '../../../test/traceKit';
 import { locationOf, renderApp } from '../../../test/renderApp';
 import { names } from './useBefore';
 import { selectorOf } from './useLogs';
@@ -224,6 +224,119 @@ describe('unit:trace-page', () => {
   });
 });
 
+const made = (steps: Parameters<typeof linesOfSteps>[0]) => apiOf(textOf(linesOfSteps(steps)));
+const FAILED = { status: 2 };
+
+/** Opens a step from the table, by its name. */
+async function openFromTable(user: ReturnType<typeof renderApp>['user'], name: string, nth = 0) {
+  await user.click(screen.getByRole('button', { name: 'Show the steps as a table (Shift+T)' }));
+  const cells = await screen.findAllByRole('gridcell', { name });
+  const cell = cells[nth];
+  if (cell === undefined) throw new Error(name);
+  await user.click(cell);
+  return screen.findByRole('complementary', { name });
+}
+
+describe('says nothing that the trace doesn’t', () => {
+  const moment = () => screen.getByRole('region', { name: 'At this moment' });
+
+  it('after the answer nobody holds: what is at work, and a chosen step’s own chain', async () => {
+    const { user } = renderApp(page(4), { api: made(broken()) });
+    expect(await sentence()).toHaveTextContent(/^made-up-cart held this request for/);
+    const sheet = await openFromTable(user, 'warm cache');
+    expect(within(sheet).getByText('Went on after the answer.')).toBeVisible();
+    expect(within(sheet).getByText('Still running.')).toBeVisible();
+    await waitFor(() => {
+      expect(moment()).toHaveTextContent(/After the answer\. 2 steps at work:/);
+    });
+    expect(moment()).not.toHaveTextContent(/held it for|has waited|Nothing else/);
+    expect(within(moment()).getAllByText(/^took /)).toHaveLength(3);
+  });
+
+  it('the logs in a step’s sheet are of that step, not of who held then', async () => {
+    const at = (name: string) => ({ resource: { 'service.name': name } });
+    const root = step(null, 'root', 0, 60_000, { kind: 3, ...at('made-up-shop') });
+    const { user, router } = renderApp(page(1), {
+      api: made([
+        root,
+        step(root, 'stock', 0, 59_000, { kind: 2, ...at('made-up-inventory') }),
+        step(root, 'prices', 20_000, 40_000, { kind: 2, ...at('made-up-pricing') }),
+      ]),
+    });
+    await sentence();
+    const sheet = await openFromTable(user, 'prices');
+    await user.click(await within(sheet).findByRole('button', { name: 'Logs of this moment' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/t/demo/query/logql');
+    });
+    const search = new URLSearchParams(router.state.location.search);
+    expect(search.get('q')).toMatch(/^\{service_name="made-up-pricing"\}/);
+    expect(search.get('from')).toBe('2026-01-01T12:05:25.000Z');
+  });
+
+  it('of two steps with one id each can be opened', async () => {
+    const root = step(null, 'root', 0, 100);
+    const one = step(root, 'one', 10, 20);
+    const { user } = renderApp(page(1), {
+      api: made([root, one, { ...step(root, 'two', 30, 40), id: one.id }]),
+    });
+    await sentence();
+    const sheet = await openFromTable(user, 'two');
+    expect(within(sheet).getByText('Its id is there twice.')).toBeVisible();
+  });
+
+  it('says why the request failed without being asked', async () => {
+    const root = step(null, 'root', 0, 100, { ...FAILED, kind: 2, message: 'no such cart' });
+    renderApp(page(1), { api: made([root, step(root, 'work', 10, 90)]) });
+    expect(await screen.findByText('failed: no such cart')).toBeInTheDocument();
+  });
+
+  it('the beginning is missing: says so, and speaks of a part', async () => {
+    const top = step(null, 'POST /quote', 0, 200, { parent: 'f'.repeat(16), kind: 2 });
+    renderApp(page(1), { api: made([top, step(top, 'read', 10, 190, { kind: 3 })]) });
+    expect(await sentence()).toHaveTextContent(
+      'read held this part of a trace for 180 ms of 200 ms.',
+    );
+    expect(screen.getByText('the beginning of this trace wasn’t received')).toBeInTheDocument();
+    expect(screen.queryByText('ended without an error')).toBeNull();
+  });
+
+  it('its own time isn’t said where steps below it weren’t sent', async () => {
+    const root = step(null, 'root', 0, 100);
+    const steps = [root, step(root, 'walk', 10, 90, { hidden: 40 })];
+    const path = { span: [0, 1, 0], from: [0, 10e6, 90e6], to: [10e6, 90e6, 100e6] };
+    const { user } = renderApp(page(1), { api: apiOf(textOf(linesOfSteps(steps, { path }))) });
+    await sentence();
+    const sheet = await openFromTable(user, 'walk');
+    expect(within(sheet).getByText('Not known: 40 steps below it aren’t shown.')).toBeVisible();
+    expect(within(sheet).getByText('–')).toBeVisible();
+  });
+
+  it('a lane of many values isn’t the one who held', async () => {
+    const root = step(null, 'root', 0, 1000, { kind: 3, resource: { pod: 'top' } });
+    const steps = Array.from({ length: 60 }, (_, k) =>
+      step(root, 'work', k * 16, k * 16 + 16, { kind: 2, resource: { pod: `p${String(k)}` } }),
+    );
+    renderApp(`${page(1)}?split=resource.pod`, { api: made([root, ...steps]) });
+    expect(await sentence()).toHaveTextContent(/^work held this trace for 592 ms of 1\.00 s\./);
+  });
+
+  it('a link leads to a trace only if it is the id of one', async () => {
+    const good = ['a'.repeat(32), 'b'.repeat(16)] as const;
+    const links = [good, ['../..', 'b'.repeat(16)], ['c'.repeat(32), '1?x=1']] as const;
+    const root = step(null, 'root', 0, 100, { links });
+    const { user } = renderApp(page(1), { api: made([root]) });
+    await sentence();
+    const sheet = await openFromTable(user, 'root');
+    expect(await within(sheet).findByText('Trace ../..')).toBeInTheDocument();
+    expect(
+      within(sheet)
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('href')),
+    ).toEqual([`/t/demo/query/traceql/trace/${good[0]}?step=${good[1]}`]);
+  });
+});
+
 describe('a trace that isn’t whole', () => {
   it('missing: says so, with the id', async () => {
     renderApp('/t/demo/query/traceql/trace/0123456789abcdef');
@@ -244,6 +357,35 @@ describe('a trace that isn’t whole', () => {
     });
     // The picture of before stays meanwhile.
     expect(await sentence()).toBeVisible();
+  });
+
+  it('read again without success: the old one stays, and answers as before', async () => {
+    const root = step(null, 'root', 0, null, { kind: 2 });
+    const own = { ...step(root, 'work', 5, null), attrs: { pool: 'features' } };
+    let refuse = false;
+    const api = apiOf('', {
+      trace: (_t, _i, _a, on) => {
+        if (refuse) return Promise.reject(new ApiError('network', 'gone'));
+        for (const c of chunksOf(textOf(linesOfSteps([root, own])))) on(c);
+        return Promise.resolve();
+      },
+    });
+    const { user } = renderApp(page(1), { api });
+    refuse = false;
+    await user.click(await screen.findByRole('button', { name: 'Read again' }));
+    refuse = true;
+    await user.click(await screen.findByRole('button', { name: 'Read again' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The connection broke off.');
+    // Another split is worked out, and a step not opened before has its attributes.
+    await user.click(screen.getByRole('button', { name: /: change what the lanes are$/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: /name of the step/ }));
+    const sheet = await openFromTable(user, 'root');
+    expect(await within(sheet).findAllByText('None')).toHaveLength(2);
+    await user.keyboard('{Escape}');
+    await user.keyboard('{Shift>}T{/Shift}');
+    expect(await openFromTable(user, 'work')).toBeVisible();
+    expect(await screen.findByText('features')).toBeInTheDocument();
+    expect(traceWorkers.filter((w) => !w.ended)).toHaveLength(1);
   });
 
   it('refused: says why, and tries again', async () => {
@@ -271,6 +413,24 @@ describe('a trace that isn’t whole', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByText('Stopped before all of it was read.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Read again' })).toBeVisible();
+  });
+
+  it('still running: can be read again', async () => {
+    const root = step(null, 'root', 0, null, { kind: 2 });
+    const { user } = renderApp(page(1), { api: made([root, step(root, 'work', 5, null)]) });
+    expect(await screen.findByText(/^still running/)).toBeInTheDocument();
+    const read = traceWorkers.length;
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => {
+      expect(traceWorkers.length).toBe(read + 1);
+    });
+    // The one before ends once the new one is there.
+    await waitFor(() => {
+      expect(traceWorkers.map((w) => w.ended)).toEqual([
+        ...traceWorkers.slice(1).map(() => true),
+        false,
+      ]);
+    });
   });
 
   it('left: the worker ends', async () => {

@@ -1,0 +1,25 @@
+{
+  "about": "Two beginnings, and an error under a step whose parent wasn’t received.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "job a", "parent": -1, "kind": 1, "start_ms": 0, "end_ms": 300, "lane": "a"},
+    {"name": "job b", "parent": -1, "kind": 1, "start_ms": 350, "end_ms": 500, "lane": "b", "failed": true},
+    {"name": "POST /quote", "parent": -1, "flags": 1, "kind": 2, "start_ms": 320, "end_ms": 340, "lane": "c", "failed": true}
+  ],
+  "expect": {
+    "waited": ["yes", "yes", "yes"],
+    "path": [
+      ["job a", 0, 300],
+      ["(made up)", 300, 320],
+      ["POST /quote", 320, 340],
+      ["(made up)", 340, 350],
+      ["job b", 350, 500]
+    ],
+    "own": [300, 150, 20],
+    "sentence": "a held this trace for 300 ms of 500 ms, in job a.",
+    "findings": [
+      "1 error began in b · reached the caller",
+      "1 error began in c · where it stopped wasn’t recorded"
+    ]
+  }
+}

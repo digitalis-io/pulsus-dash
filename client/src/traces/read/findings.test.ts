@@ -2,17 +2,25 @@
 import { describe, expect, it } from 'vitest';
 import typical from '../../../../wire/fixtures/trace-lines/typical.ndjson?raw';
 import type { MadeStep } from '../../api/stub/traces/build';
+import type { Stopped } from './protocol';
 import { readSteps, readText, step, type ReadTrace } from '../../test/traceKit';
 
 const FAILED = { status: 2 };
 const root = step(null, 'root', 0, 1000);
 const read = (steps: readonly MadeStep[]) => readSteps([root, ...steps]);
 const kinds = (r: ReadTrace) => r.facts.findings.map((f) => f.t);
+/** Where errors stopped, by the step's name, or the word for it. */
+const stop = (r: ReadTrace, s: Stopped) => (typeof s === 'string' ? s : nameOf(r, s.at));
 const nameOf = (r: ReadTrace, i: number) => r.cols.names[r.cols.name[i] ?? 0];
 /** `n` steps of one name, each `each` ms, from `at` on with a gap of `gap` between. */
 const row = (n: number, each: number, gap = 1, at = 10) =>
   Array.from({ length: n }, (_, k) =>
     step(root, 'again', at + k * (each + gap), at + k * (each + gap) + each),
+  );
+
+const errorsOf = (r: ReadTrace) =>
+  r.facts.findings.flatMap((f) =>
+    f.t === 'errors' ? [[nameOf(r, f.i), f.n, stop(r, f.stopped)]] : [],
   );
 
 describe('unit:findings', () => {
@@ -32,7 +40,7 @@ describe('unit:findings', () => {
       to: 2496e6,
       ns: 3 * 604e6,
     });
-    expect(errors?.t === 'errors' && nameOf(r, errors.stopped ?? -1)).toBe('risk check');
+    expect(errors?.t === 'errors' && stop(r, errors.stopped)).toBe('risk check');
     const { sentence } = r.facts;
     expect(sentence).toMatchObject({ t: 'held', by: { ns: 3 * 589e6, lane: 6 }, also: 0 });
     expect(sentence.t === 'held' && nameOf(r, sentence.by.i)).toBe('wait for connection');
@@ -53,6 +61,35 @@ describe('unit:findings', () => {
     const [a, b] = row(2, 5).map((s) => ({ ...s, ...FAILED }));
     if (a === undefined || b === undefined) throw new Error();
     expect(kinds(read([a, { ...b, name: 'other' }]))).not.toContain('attempts');
+  });
+
+  it('calls at the same time are no attempts, nor calls to several places', () => {
+    const calls = (from: number) => [
+      step(root, 'POST', 5, 495, FAILED),
+      step(root, 'POST', from, from + 490, FAILED),
+    ];
+    expect(kinds(read(calls(6)))).not.toContain('attempts');
+    expect(kinds(read(calls(495)))).toContain('attempts');
+    const far = (names: readonly string[]) => {
+      const each = calls(495);
+      const below = each.map((c, k) =>
+        step(c, names[k] ?? '', c.start / 1e6 + 1, (c.end ?? 0) / 1e6 - 1, { kind: 2 }),
+      );
+      return kinds(read([...each, ...below])).includes('attempts');
+    };
+    expect(far(['pay', 'pay'])).toBe(true);
+    expect(far(['pay', 'ship'])).toBe(false);
+  });
+
+  it('70,000 failed calls of one step are read', () => {
+    const steps = row(70_000, 0.01, 0);
+    const r = read(steps.map((s) => ({ ...s, ...FAILED })));
+    expect(r.facts.findings[0]).toMatchObject({ t: 'attempts', n: 70_000 });
+  });
+
+  it('steps that still run didn’t end together', () => {
+    const steps = Array.from({ length: 6 }, (_, k) => step(root, 'lock', 300 + k, null));
+    expect(kinds(read(steps))).not.toContain('together');
   });
 
   it.each([
@@ -96,17 +133,57 @@ describe('unit:findings', () => {
     const ok = step(root, 'ok', 100, 900);
     const mid = step(ok, 'mid', 110, 890, FAILED);
     const r = read([ok, mid, step(mid, 'deep', 120, 200, FAILED)]);
-    const [f] = r.facts.findings;
-    if (f?.t !== 'errors') throw new Error(JSON.stringify(f));
-    expect([nameOf(r, f.i), f.n, nameOf(r, f.stopped ?? -1)]).toEqual(['deep', 1, 'ok']);
+    expect(errorsOf(r)).toEqual([['deep', 1, 'ok']]);
     const top = { ...root, ...FAILED };
-    const all = readSteps([top, step(top, 'deep', 1, 2, FAILED)]);
-    expect(all.facts.findings[0]).toMatchObject({ t: 'errors', stopped: -1 });
-    const lost = readSteps([
-      root,
-      step(null, 'lost', 1, 2, { ...FAILED, parent: 'ffffffffffffffff' }),
+    expect(errorsOf(readSteps([top, step(top, 'deep', 1, 2, FAILED)]))).toEqual([
+      ['deep', 1, 'caller'],
     ]);
-    expect(lost.facts.findings).toMatchObject([{ t: 'errors', stopped: null }, { t: 'silent' }]);
+  });
+
+  it('errors of one lane are told apart by where they stopped, the caller’s first', () => {
+    const top = { ...root, ...FAILED };
+    const ok = step(top, 'ok', 100, 300);
+    const steps = [
+      step(ok, 'first', 110, 200, FAILED),
+      step(ok, 'second', 210, 290, FAILED),
+      step(top, 'needed', 400, 410, FAILED),
+    ];
+    expect(errorsOf(readSteps([top, ok, ...steps]))).toEqual([
+      ['needed', 1, 'caller'],
+      ['first', 2, 'ok'],
+    ]);
+  });
+
+  it('where the parent wasn’t received or a ring was cut nobody knows where an error stopped', () => {
+    const lost = step(null, 'lost', 1, 300, { ...FAILED, parent: 'f'.repeat(16) });
+    const below = step(lost, 'below', 2, 200, FAILED);
+    const other = step(null, 'other', 500, 1000);
+    // With one beginning and with two.
+    expect(errorsOf(read([lost, below]))).toEqual([['below', 1, 'unknown']]);
+    expect(errorsOf(read([lost, below, other]))).toEqual([['below', 1, 'unknown']]);
+    const one = step(null, 'one', 10, 40, FAILED);
+    const two = step(one, 'two', 15, 35, FAILED);
+    const ring = [{ ...one, parent: two.id }, two];
+    expect(errorsOf(read(ring))).toEqual([['two', 1, 'unknown']]);
+    expect(errorsOf(read([...ring, other]))).toEqual([['two', 1, 'unknown']]);
+  });
+
+  it('an error under work that nobody waited for ends there, and its caller has one of its own', () => {
+    const call = step(root, 'call', 10, 100, { ...FAILED, kind: 3 });
+    const far = step(call, 'far', 20, 900, { ...FAILED, kind: 2 });
+    expect(errorsOf(read([call, far]))).toEqual([
+      ['call', 1, 'root'],
+      ['far', 1, 'unheard'],
+    ]);
+  });
+
+  it('where steps are left out below a failure it isn’t said to have begun there', () => {
+    const walk = step(root, 'walk', 10, 900, { ...FAILED, hidden: 3 });
+    const path = { span: [0, 1, 0], from: [0, 10e6, 900e6], to: [10e6, 900e6, 1000e6] };
+    const r = readSteps([root, walk], { path });
+    expect(kinds(r)).toEqual([]);
+    expect(r.facts.own[1]).toBeNaN();
+    expect(r.facts.path?.unsure).toEqual(new Float64Array(3));
   });
 
   it.each([
@@ -118,6 +195,18 @@ describe('unit:findings', () => {
       expect(kinds(read([step(root, 'child', 1, 1 + ms)])).includes('silent')).toBe(is);
     },
   );
+
+  it('between the two sides of a call nothing is missing', () => {
+    const call = step(root, 'call', 0, 1000, { kind: 3 });
+    const far = step(call, 'far', 300, 600, { kind: 2 });
+    expect(kinds(read([call, far]))).not.toContain('silent');
+  });
+
+  it('what went on below a step is recorded, whoever waited for it', () => {
+    const quick = step(root, 'quick', 10, 20);
+    const long = step(quick, 'long', 15, 990);
+    expect(kinds(read([quick, long]))).not.toContain('silent');
+  });
 
   it('a step without children is its own work, not a gap', () => {
     expect(kinds(readSteps([root]))).toEqual([]);
@@ -157,5 +246,82 @@ describe('the sentence', () => {
   it('adds nothing that is of another lane', () => {
     const steps = [step(root, 'a', 0, 600), ...row(8, 20, 1, 650)];
     expect(read(steps).facts.sentence).toMatchObject({ t: 'held', also: null });
+  });
+
+  /** The kind of the finding that the sentence goes on with. */
+  const also = (r: ReadTrace) => {
+    const { sentence, findings } = r.facts;
+    if (sentence.t !== 'held') throw new Error(sentence.t);
+    return sentence.also === null ? null : findings[sentence.also]?.t;
+  };
+  const here = { resource: { place: 'here' }, kind: 3 };
+  const there = { resource: { place: 'there' }, kind: 2 };
+  const two = { ...root, ...here };
+  const inTwo = (steps: readonly MadeStep[]) => {
+    const r = readSteps([two, ...steps]);
+    expect(r.facts.by).toEqual({ scope: 'resource', key: 'place' });
+    return r;
+  };
+
+  it('a row is told of the one that holds, not of another step in its lane or of one above', () => {
+    const call = step(two, 'call', 0, 990, here);
+    const big = step(call, 'big', 300, 900, there);
+    const small = Array.from({ length: 8 }, (_, k) =>
+      step(call, 'small', k * 30, k * 30 + 25, there),
+    );
+    const r = inTwo([call, ...small, big]);
+    expect(kinds(r)).toContain('row');
+    expect(also(r)).toBeNull();
+    const own = Array.from({ length: 8 }, (_, k) =>
+      step(call, 'big', 1 + k * 110, 1 + k * 110 + 105, there),
+    );
+    expect(also(inTwo([call, ...own]))).toBe('row');
+  });
+
+  it('nothing recorded is told only of time that the one named held', () => {
+    // `compute` holds 500 ms at the end; `audit` of its lane is beside the path and has a gap.
+    const audit = step(two, 'audit', 0, 990, here);
+    const inner = step(audit, 'inner', 0, 100, here);
+    const compute = step(two, 'compute', 1, 995, here);
+    const r = inTwo([audit, inner, compute, step(compute, 'x', 1, 2, there)]);
+    const gap = r.facts.findings.find((f) => f.t === 'silent');
+    expect(gap === undefined ? null : nameOf(r, gap.i)).toBe('audit');
+    expect(also(r)).toBeNull();
+    // Two of one name at once: the gap is in the one that didn't hold.
+    const steps = [
+      step(root, 'work', 0, 700),
+      step(root, 'work', 1, 1000),
+      step(root, 'other', 0, 1),
+    ];
+    const [first] = steps;
+    const gone = read([...steps, step(first ?? null, 'part', 0, 100)]);
+    expect(kinds(gone)).toContain('silent');
+    expect(also(gone)).toBeNull();
+  });
+
+  it('errors are told of the lane they began in', () => {
+    const call = step(two, 'call', 0, 990, { ...here, ...FAILED });
+    const big = step(call, 'big', 10, 900, there);
+    expect(also(inTwo([call, big]))).toBeNull();
+    expect(
+      also(
+        inTwo([
+          { ...call, status: 0 },
+          { ...big, ...FAILED },
+        ]),
+      ),
+    ).toBe('errors');
+  });
+
+  it('names nobody where over half of the longest’s time is unsure, and counts the time once', () => {
+    const at = (ms: number) =>
+      read([
+        step(root, 'a', 100, 100 + ms, { parent: 'f'.repeat(16) }),
+        step(root, 'b', 100, 100 + ms, { parent: 'f'.repeat(16) }),
+      ]).facts;
+    expect(at(500).sentence).toMatchObject({ t: 'held', by: { ns: 1000e6 } });
+    const { sentence, path } = at(501);
+    expect(sentence).toMatchObject({ t: 'unsure', ns: 501e6 });
+    expect(path?.unsure).toEqual(Float64Array.of(501e6));
   });
 });

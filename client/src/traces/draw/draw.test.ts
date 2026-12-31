@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import typical from '../../../../wire/fixtures/trace-lines/typical.ndjson?raw';
 import { broken, wide } from '../../api/stub/traces/large';
 import { recordingContext } from '../../test/recordingContext';
-import { readSteps, readText, type ReadTrace } from '../../test/traceKit';
+import { readSteps, readText, step, type ReadTrace } from '../../test/traceKit';
 import { atWork, chainOf, eachInSight, stepAt, stretchAt } from './find';
 import { MOST_SHAPES, paint, type Marks } from './paint';
 import { closest, leastHeight, NAMES_W, pxOf, rowsOf, sceneOf, TOP, trackBox } from './scene';
@@ -86,11 +86,16 @@ describe('unit:trace-lanes', () => {
       'load features',
       'wait for connection',
     ]);
-    expect(atWork(s, 750e6).n).toBe(1);
+    expect(atWork(s, 750e6, holder).n).toBe(0);
     // Prices are looked up beside the stock.
-    expect(atWork(s, 115e6).n).toBe(2);
-    expect(stretchAt(small.facts, -1)).toBe(0);
-    expect(stretchAt(small.facts, 9e12)).toBe((path?.span.length ?? 0) - 1);
+    expect(atWork(s, 115e6, path?.span[stretchAt(small.facts, 115e6)] ?? -1).n).toBe(1);
+    // A stretch ends where the next begins; the last one has its end, and outside there is nobody.
+    const last = (path?.span.length ?? 0) - 1;
+    expect(stretchAt(small.facts, path?.to[3] ?? 0)).toBe(4);
+    expect(stretchAt(small.facts, 0)).toBe(0);
+    expect(stretchAt(small.facts, 2840e6)).toBe(last);
+    expect(stretchAt(small.facts, -1)).toBe(-1);
+    expect(stretchAt(small.facts, 2840e6 + 1)).toBe(-1);
   });
 
   it('says what is under the pointer: the holder in the path, else the step of the track', () => {
@@ -107,6 +112,37 @@ describe('unit:trace-lanes', () => {
     expect(name(750e6, 0, (rows.h[0] ?? 0) - 6)).toBe('POST /checkout');
     expect(name(750e6, 7, 20)).toBeNull();
     expect(stepAt(s, rows, v, W, 500, H + 50)).toBe(-1);
+  });
+
+  it('after the answer finds only steps that are there', () => {
+    const root = step(null, 'root', 0, 200, { kind: 2 });
+    const r = readSteps([
+      root,
+      step(root, 'on', 12, 1000, { kind: 1 }),
+      step(root, 'mid', 20, 40, { kind: 1, resource: { n: 'x' } }),
+    ]);
+    const s = sceneOf(r.cols, r.facts, 'dark');
+    const rows = rowsOf(s, H);
+    const v = at(r);
+    const hit = (ns: number, lane: number) =>
+      stepAt(s, rows, v, W, pxOf(ns, v, W), (rows.y[lane] ?? 0) + 14);
+    const laneOf = (name: string) =>
+      r.facts.laneOf[r.cols.name.findIndex((x) => r.cols.names[x] === name)] ?? -1;
+    expect(hit(100e6, laneOf('root'))).toBe(0);
+    expect(hit(600e6, laneOf('root'))).toBe(-1);
+    expect(hit(600e6, laneOf('on'))).toBe(1);
+  });
+
+  it('says how long a stretch was, and what is usual only of a whole step', () => {
+    const told: (readonly [number, number, number])[] = [];
+    const { ctx } = canvas();
+    const s = sceneOf(small.cols, small.facts, 'dark');
+    const tookWords = (i: number, from: number, to: number) => {
+      told.push([i, from, to]);
+      return '';
+    };
+    paint(ctx, { w: 4000, h: 900 }, s, at(small), { ...marks(small), tookWords });
+    expect(told).toContainEqual([44, 1139e6, 1728e6]);
   });
 
   it('draws a small trace step by step, and joins nothing', () => {
@@ -141,10 +177,13 @@ describe('unit:trace-lanes', () => {
   it('takes the closest silhouette that holds all in sight', () => {
     const of = (from: number, to: number) => ({ ...large.silhouette, from, to });
     const list = [of(0, 100), of(20, 60), of(30, 40)];
-    expect(closest(list, { from: 32, to: 38 })).toBe(list[2]);
-    expect(closest(list, { from: 25, to: 38 })).toBe(list[1]);
-    expect(closest(list, { from: -5, to: 50 })).toBe(list[0]);
-    expect(closest([], { from: 0, to: 1 })).toBeNull();
+    expect(closest(list, { from: 32, to: 38 }, 100)).toBe(list[2]);
+    expect(closest(list, { from: 25, to: 38 }, 100)).toBe(list[1]);
+    expect(closest(list, { from: -5, to: 50 }, 100)).toBe(list[0]);
+    expect(closest([], { from: 0, to: 1 }, 100)).toBeNull();
+    // A view may end a rounding past the trace.
+    const end = [of(0, 100), of(80, 100)];
+    expect(closest(end, { from: 90, to: 100.000001 }, 100)).toBe(end[1]);
   });
 });
 
@@ -183,6 +222,13 @@ describe('unit:trace-took', () => {
       const texts = list.map((ns) => moment(ns, step));
       expect(new Set(texts).size, texts.join(', ')).toBe(texts.length);
     }
+    for (const by of [10e9, 60e9, 600e9]) {
+      const texts = Array.from({ length: 9 }, (_, k) => moment(3900e9 + k * by, by));
+      expect(new Set(texts).size, texts.join(', ')).toBe(9);
+    }
+    expect(moment(3910e9, 10e9)).toBe('1 h 5 min 10 s');
+    expect(moment(3900e9, 60e9)).toBe('1 h 5 min');
+    expect(moment(26 * 3600e9, 3600e9)).toBe('1 d 2 h');
     expect(moment(500e6, 500e6)).toBe('500 ms');
     expect(moment(1500e6, 500e6)).toBe('1.50 s');
   });

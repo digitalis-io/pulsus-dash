@@ -17,6 +17,9 @@ export interface MadeStep {
   readonly end: number | null;
   readonly resource?: Attrs;
   readonly attrs?: Attrs;
+  /** Steps below it that aren't sent; the trace then has `path`. */
+  readonly hidden?: number;
+  readonly links?: readonly (readonly [trace: string, step: string])[];
 }
 type Attrs = Readonly<Record<string, string | number | boolean>>;
 
@@ -27,6 +30,12 @@ export interface MadeTrace {
   readonly steps: readonly MadeStep[];
   /** Reading stopped early, after at least `total` steps. */
   readonly cut?: { readonly why: 'bytes' | 'spans'; readonly total: number };
+  /** Who held, by places in `steps`: what the server says when steps were left out. */
+  readonly path?: {
+    readonly span: readonly number[];
+    readonly from: readonly number[];
+    readonly to: readonly number[];
+  };
 }
 
 const FLAG = { orphan: 1, ring: 2, twice: 4, clock: 8, running: 16 };
@@ -130,7 +139,7 @@ export function* linesFor(t: MadeTrace): Generator<TraceLine> {
     trace_id: t.id,
     start_ns: t.startNs,
     spans: steps.length,
-    total: t.cut?.total ?? steps.length,
+    total: t.cut?.total ?? steps.reduce((n, s) => n + (s.hidden ?? 0), steps.length),
     names: names.v,
     keys: keys.v,
     cut: t.cut?.why ?? null,
@@ -152,10 +161,17 @@ export function* linesFor(t: MadeTrace): Generator<TraceLine> {
       kind: here.map((s) => s.kind ?? 0),
       status: here.map((s) => s.status ?? 0),
       resource: part(resource),
-      hidden: here.map(() => 0),
+      hidden: here.map((s) => s.hidden ?? 0),
       flags: part(order).map((i) => flags[i] ?? 0),
     };
   }
+  if (t.path !== undefined)
+    yield {
+      t: 'path',
+      span: t.path.span.map((i) => order.indexOf(i)),
+      from: [...t.path.from],
+      to: [...t.path.to],
+    };
   for (let at = 0; at < steps.length; at += DETAIL_LINE) {
     const here = steps.slice(at, at + DETAIL_LINE);
     yield {
@@ -163,7 +179,7 @@ export function* linesFor(t: MadeTrace): Generator<TraceLine> {
       at,
       attrs: own.slice(at, at + DETAIL_LINE),
       events: here.map(() => []),
-      links: here.map(() => []),
+      links: here.map((s) => (s.links ?? []).map(([trace, step]) => [trace, step])),
       message: here.map((s) => s.message ?? ''),
     };
   }

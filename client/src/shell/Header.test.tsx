@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { installResizeObserver } from '../test/fakeResizeObserver';
 import { StubApi } from '../api/StubApi';
@@ -41,6 +41,20 @@ describe('header breadcrumb', () => {
     await screen.findByRole('heading', { level: 1, name: 'Boards' });
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
     noSearchControl();
+  });
+});
+
+describe('what the header has for time', () => {
+  it('a range and a refresh, but not on the page of one trace, which has a time of its own', async () => {
+    const { router } = renderApp('/t/demo/query/traceql');
+    await screen.findByRole('heading', { level: 1, name: 'Traces' });
+    expect(screen.getByRole('group', { name: 'Refresh' })).toBeInTheDocument();
+    await act(() => router.navigate(`/t/demo/query/traceql/trace/${'a'.repeat(32)}`));
+    await screen.findByRole('heading', { level: 1, name: 'Trace' });
+    expect(screen.queryByRole('group', { name: 'Refresh' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /range/i })).toBeNull();
+    // Nothing to go back to yet.
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });
 });
 

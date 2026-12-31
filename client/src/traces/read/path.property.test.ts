@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import typical from '../../../../wire/fixtures/trace-lines/typical.ndjson?raw';
 import type { MadeStep } from '../../api/stub/traces/build';
 import { mulberry32 } from '../../test/random';
+import { waitedFor } from './path';
 import { pathWords, readSteps, readText, step } from '../../test/traceKit';
 
 describe('the path', () => {
@@ -17,15 +18,16 @@ describe('the path', () => {
     expect(r.facts.held.reduce((a, b) => a + b, 0)).toBe(2840e6);
   });
 
-  it('of children that end together the one that began last holds, and one is cut to its parent', () => {
+  it('of children that end together the one that began last holds, and a call’s other side is cut to it', () => {
     const root = step(null, 'root', 0, 100);
     const early = step(root, 'early', 10, 80);
-    const late = step(root, 'late', 40, 80);
-    const over = step(late, 'over', 30, 95);
+    const late = step(root, 'late', 40, 80, { kind: 3 });
+    const over = step(late, 'over', 50, 85, { kind: 2 });
     expect(pathWords(readSteps([root, early, late, over]))).toEqual([
       'root 0-10',
       'early 10-40',
-      'over 40-80',
+      'late 40-50',
+      'over 50-80',
       'root 80-100',
     ]);
   });
@@ -46,6 +48,7 @@ function madeUp(random: () => number): MadeStep[] {
       `s${String(i % 7)}`,
       start,
       end,
+      { kind: Math.floor(random() * 6) },
     );
     const odd = random();
     out.push(
@@ -83,6 +86,23 @@ describe('prop:path-covers', () => {
         expect(from, why).toBeGreaterThanOrEqual(cols.start[i] ?? 0);
         expect(to, why).toBeLessThanOrEqual(cols.end[i] ?? 0);
         if (k > 0) expect(path.span[k - 1], why).not.toBe(i);
+        // Nobody on it, nor above them, is one that may not have been waited for.
+        for (let s = i; s >= 0; s = cols.parent[s] ?? -1) expect(waitedFor(cols, s), why).toBe(0);
+        const unsure = path.unsure[k] ?? NaN;
+        expect(unsure, why).toBeGreaterThanOrEqual(0);
+        expect(unsure, why).toBeLessThanOrEqual(to - from);
+        let doubtful = 0;
+        for (let t = from; t < to; t += 1e6) {
+          const now = cols.parent.some(
+            (p, c) =>
+              p === i &&
+              waitedFor(cols, c) === 2 &&
+              (cols.start[c] ?? 0) <= t &&
+              (cols.end[c] ?? 0) > t,
+          );
+          if (now) doubtful += 1e6;
+        }
+        expect(unsure, why).toBe(doubtful);
         at = to;
       });
       expect(at, why).toBe(cols.end[0]);

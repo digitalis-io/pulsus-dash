@@ -20,6 +20,7 @@ import {
 import type { TraceLine } from '../../api/traces';
 import { APP_WORKERS } from '../../workers/urls';
 import { idOf, stepOf } from './columns';
+import { OwnValues, type Attr } from './values';
 import { FLAG, LANES, LEVELS, SLICES } from './protocol';
 
 const kinds = (said: readonly { t: string }[]) => said.map((m) => m.t);
@@ -82,6 +83,22 @@ describe('unit:trace-read', () => {
     take({ t: 'done' });
     expect(kinds(said)).toEqual(['trace', 'facts', 'silhouette', 'error']);
     expect(said.at(-1)).toMatchObject({ why: 'short' });
+  });
+
+  it('when no more comes a step that isn’t here won’t be, and one that is can be had', () => {
+    const lines = linesOfSteps(wide(3000));
+    const { said, take } = reading();
+    const upTo = lines.findIndex((l) => l.t === 'detail') + 1;
+    for (const bytes of chunksOf(textOf(lines.slice(0, upTo)))) take({ t: 'chunk', bytes });
+    const ask = (i: number) => {
+      take({ t: 'span', i });
+      const m = said.at(-1);
+      return m?.t === 'span' ? m.detail : null;
+    };
+    expect(ask(2500)).toBe('loading');
+    take({ t: 'over' });
+    expect(ask(2500)).toBe('dropped');
+    expect(ask(3)).toMatchObject({ message: '' });
   });
 
   it('hands on what the server says after it had begun, once', () => {
@@ -161,7 +178,8 @@ describe('unit:trace-read', () => {
     expect(facts.answeredAt).toBe(500e6);
     expect(cols.length).toBe(760e6);
     const words = pathWords(r).join('\n');
-    for (const name of ['POST /quote', 'SELECT prices', 'ring one', 'ring two'])
+    // What runs on after the answer was waited for by nobody.
+    for (const name of ['POST /quote', 'SELECT prices', 'ring one', 'ring two', 'warm cache'])
       expect(words).not.toContain(name);
     expect(sum(facts.held)).toBeCloseTo(500e6);
   });
@@ -290,6 +308,30 @@ describe('silhouette', () => {
       Math.max(...part.of.wait.subarray(lane * SLICES, (lane + 1) * SLICES)),
     ).toBeGreaterThanOrEqual(16);
     expect(Math.max(...part.of.work)).toBeLessThanOrEqual(17);
+  });
+});
+
+describe('own attributes', () => {
+  it('3,000 keys on 100,000 steps take little room, and one that is on nearly all still splits', () => {
+    const n = 100_000;
+    const before = process.memoryUsage().arrayBuffers;
+    const own = new OwnValues(n);
+    let most = 0;
+    for (let i = 0; i < n; i++) {
+      const attrs: Attr[] = [[0, 's', i % 3]];
+      // Each step has two keys that hardly another one has; the first 9,000 steps bring all of them.
+      if (i < 9_000) attrs.push([1 + (i % 3_000), 's', 5], [1 + ((i * 7) % 3_000), 's', 6]);
+      if (i % 20 !== 0) attrs.push([4_000, 's', i % 2]);
+      own.add(i, attrs);
+      if (i % 1_000 === 0) most = Math.max(most, process.memoryUsage().arrayBuffers - before);
+    }
+    expect(most).toBeLessThan(5e6);
+    const kept = [...own.known()];
+    expect(kept.map((k) => [k.key, k.steps, k.texts])).toEqual([
+      [0, n, [0, 1, 2]],
+      [4_000, 95_000, [1, 0]],
+    ]);
+    expect([...(kept[1]?.of.subarray(0, 4) ?? [])]).toEqual([255, 0, 1, 0]);
   });
 });
 
