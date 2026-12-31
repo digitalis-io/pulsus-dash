@@ -4,14 +4,7 @@
  * after the page. The name of the page comes first in the header: where that has little room the mark leaves out its button and
  * its words, then all but the bell and its number (`useRoom`); a screen reader has the words all the same.
  */
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type JSX,
-} from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { Focusable } from 'react-aria-components';
 import { Link } from 'react-router';
 import { useActs } from '../../../alerts/silences/acts';

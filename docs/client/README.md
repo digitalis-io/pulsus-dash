@@ -380,10 +380,22 @@ only when both states agree, else waits two animation frames and reads again, th
 Without it, a dialog that opened during a read put its controls under the state before it (#130).
 When no read holds still, a collect after a keystroke collects nothing (the next keystroke collects
 again), while a drain's work list and an operating keystroke throw `keyboard: state changed during
-read ×3 (<state>)`, so the part fails loudly. The state is one page round trip (`readState`: the
-h1 text and the topmost overlay in one `evaluate`; `routeOf` maps the URL path and the h1 to the
-route pattern without touching the page). The cost of a stable read is that one extra state read
-per collect, per operating keystroke and per drain step.
+read ×3 (<state>)`, so the part fails loudly. The state is one page round trip (`look` in
+`e2e/keyboardPrint.ts`: the h1 text and the topmost overlay in one `evaluate`; `routeOf` maps the URL
+path and the h1 to the route pattern without touching the page).
+
+**Known pages.** Most keys only move the focus. `look` also returns a **print** of the page: a hash
+of every element, attribute, text and value and of whether each control is shown, less the
+attributes that say where the focus and the pointer are. Pages with the same state and print have the same controls,
+so the accessibility snapshot is taken once for each and its keys stand for the page when it comes
+again. `KEYBOARD_VERIFY=1` takes every snapshot anyway and fails the part when a known page
+has other controls: run a part with it after changing the print.
+
+**The way to a control.** From the start of a page to a control in its body the script takes the skip link, then Tab or
+Shift+Tab, whichever has fewer stops, round the end; when that doesn't get there it goes the other
+way. L1 goes through the sidebar and the header stop by stop. A segmented control that is entered from behind may
+have its last option as its tab stop: the arrow keys go on from there, as in a drain.
+
 Before Enter, Space, the arrow keys, Home, End, PageUp, PageDown, a typed text, and Escape in an
 overlay, it records the focused control as operated; Tab never counts. A grid, and a tree, is one control
 whatever it holds: `e2e:board-tree` and `unit:board-tree-keys` test a row's own keys, menu and link. The menu,

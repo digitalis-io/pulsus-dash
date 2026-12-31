@@ -3,7 +3,7 @@
  * operate, menus, text replacement, and the `drain` and `shellAfter` coverage helpers. Input goes
  * only through the harness's `press` and `type` (ESLint bans other input in the keyboard files).
  */
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type ElementHandle, type Locator, type Page } from '@playwright/test';
 import { namesOfKey, OUTSIDE_TREE, type KeyboardHarness } from './keyboardCoverage.ts';
 
 export type Target = string | RegExp;
@@ -14,6 +14,12 @@ function matches(focus: string, target: Target): boolean {
 
 export const TRIGGER = 'button "<time range>"';
 const POPOVER = '[data-trigger]:not([data-trigger="TooltipTrigger"])';
+
+/** The element that is there now: `count` and then a read would wait for one that goes in between. */
+async function firstOf(el: Locator): Promise<ElementHandle<Element> | null> {
+  const [first] = await el.elementHandles();
+  return (first as ElementHandle<Element> | undefined) ?? null;
+}
 
 /** The script's steps over one page and harness. Input only through the harness's press and type. */
 /**
@@ -44,44 +50,133 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
   /**
    * A check of whether `target` has focus. A key of a control on the page is checked on its element
    * (one round trip per key press); a pattern, or a key not on the page yet, by the focused
-   * control's name.
+   * control's name. The element is looked up again only when the page has other controls.
    */
-  async function focusCheck(target: Target): Promise<() => Promise<boolean>> {
-    const byName = async (): Promise<boolean> => matches(await h.focusName(), target);
+  async function focusCheck(
+    target: Target,
+    /** What the control was asked for by: its name may change meanwhile. */
+    wanted = target,
+  ): Promise<() => Promise<boolean>> {
+    const byName = async (): Promise<boolean> => matches(await h.focusName(), wanted);
     if (typeof target !== 'string') return byName;
     const { scope } = await scopes();
     const el = resolve(scope, target);
     if ((await el.count()) === 0) return byName;
-    return () =>
-      el
-        .evaluate(
-          (e) => {
+    let found: ElementHandle<Element> | null = null;
+    /** What was on the page when it was looked up: the names, where they are known. */
+    let on = '';
+    return async () => {
+      const now = h.keys().join('\n') || h.print();
+      if (found === null || on !== now || !(await found.evaluate((e) => e.isConnected))) {
+        on = now;
+        found = await firstOf(el);
+      }
+      return found === null
+        ? byName()
+        : found.evaluate((e) => {
             // Into open shadow roots: the editor's textbox is focused inside its host (plan #63 R2).
             let a = document.activeElement;
             while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
             return a !== null && (e === a || e.contains(a));
-          },
-          null,
-          {
-            timeout: 2_000,
-          },
-        )
-        .catch(byName);
+          });
+    };
   }
 
   /**
-   * Tabs (forwards, or backwards with `back`) until the focused control matches; if `max` presses
+   * From the start of a page (nothing focused, as after a `goto`) to a control of its body: the skip
+   * link (Tab, Enter: focus moves to `main`), as a person goes, and not through the sidebar and the header
+   * each time. L1 goes through all of them.
+   */
+  async function skipToMain(target: Locator): Promise<void> {
+    const main = page.getByRole('main');
+    if (!(await inside(main, target))) return;
+    const start = () =>
+      page.evaluate(
+        () => document.activeElement === null || document.activeElement === document.body,
+      );
+    if (!(await start())) return;
+    // Tab lands on the skip link only when the page's focus starting point is its top.
+    await press('Tab');
+    if ((await h.focusName()) === 'link "Skip to main content"') await press('Enter');
+  }
+
+  /**
+   * Whether `target` is fewer tab stops away backwards than forwards, round the end of the page or the
+   * dialog. Only a first guess: who asks goes the other way too when the control isn't there.
+   */
+  async function isNearerBack(scope: Locator, target: Locator): Promise<boolean> {
+    const to = await firstOf(target);
+    if (to === null) return false;
+    return scope.evaluate((root, el) => {
+      const stops = [
+        ...root.querySelectorAll<HTMLElement>(
+          'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]',
+        ),
+      ].filter((e) => e.tabIndex >= 0 && !e.matches(':disabled') && e.checkVisibility());
+      /** The last stop up to `e`, which may be out of the tab order itself. */
+      const place = (e: Element | null): number =>
+        e === null || e === document.body
+          ? -1
+          : stops.findLastIndex(
+              (x) =>
+                x === e || (x.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+            );
+      const [from, goal] = [place(document.activeElement), place(el)];
+      const ahead = (goal - from + stops.length) % stops.length;
+      return stops.length - ahead < ahead;
+    }, to);
+  }
+
+  /**
+   * To a radio that is not its group's tab stop (a segmented control, #198 Part 3a), once Tab has reached
+   * the group: the arrow keys move within it. A group may also have another tab stop when it is entered from behind.
+   */
+  async function throughGroup(
+    key: Target,
+    target: Locator,
+    at: () => Promise<boolean>,
+  ): Promise<boolean> {
+    if (typeof key !== 'string' || !key.startsWith('radio ')) return false;
+    const inside = await target.evaluateAll(([t]) => {
+      const group = t?.closest('[role="radiogroup"]') ?? null;
+      const a = document.activeElement;
+      return group !== null && a !== null && a !== t && group.contains(a);
+    });
+    if (!inside) return false;
+    for (const arrow of ['ArrowRight', 'ArrowLeft']) {
+      for (let j = 0; j < 8; j++) {
+        await press(arrow);
+        if (await at()) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Tabs, the shorter way (backwards with `back`), until the focused control matches; if `max` presses
    * do not reach it, goes the other way (twice as far: back past the start).
    */
-  async function focus(target: Target, o: { back?: boolean; max?: number } = {}): Promise<void> {
+  async function focus(wanted: Target, o: { back?: boolean; max?: number } = {}): Promise<void> {
     const max = o.max ?? 45;
-    const at = await focusCheck(target);
+    // The one control that a pattern is for is as good as its name.
+    const like = typeof wanted === 'string' ? [] : h.keys().filter((k) => wanted.test(k));
+    const target = like.length === 1 ? (like[0] ?? wanted) : wanted;
+    const at = await focusCheck(target, wanted);
+    let first = o.back === true;
+    let el: Locator | undefined;
+    if (typeof target === 'string' && o.back === undefined && !(await at())) {
+      const { scope, region } = await scopes();
+      el = resolve(scope, target);
+      if (await region.evaluate((r) => r.tagName === 'MAIN')) await skipToMain(el);
+      first = await isNearerBack(scope, el);
+    }
     for (const [back, n] of [
-      [o.back === true, max],
-      [o.back !== true, 2 * max],
+      [first, max],
+      [!first, 2 * max],
     ] as const) {
       for (let i = 0; i <= n; i++) {
         if (await at()) return;
+        if (el !== undefined && (await throughGroup(target, el, at))) return;
         await press(back ? 'Shift+Tab' : 'Tab');
       }
     }
@@ -213,9 +308,8 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
   }
 
   async function inside(region: Locator, el: Locator): Promise<boolean> {
-    if ((await el.count()) === 0) return false;
-    const handle = await el.elementHandle();
-    return region.evaluate((r, e) => r.contains(e), handle);
+    const handle = await firstOf(el);
+    return handle !== null && region.evaluate((r, e) => r.contains(e), handle);
   }
 
   /**
@@ -224,8 +318,7 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
    * person gets to know. No description, no way there.
    */
   async function arrowFromRow(target: Locator): Promise<string | undefined> {
-    if ((await target.count()) === 0) return undefined;
-    const side = await target.evaluate((t) => {
+    const side = await target.evaluateAll(([t]) => {
       const a = document.activeElement;
       if (!(t instanceof HTMLElement) || t.tabIndex >= 0) return undefined;
       if (a === null || a === t || t.parentElement?.contains(a) !== true) return undefined;
@@ -240,51 +333,23 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
   }
 
   /**
-   * Tabs to the control of `key` (by its element, one cheap check per key press). From the start of
-   * a page it first takes the skip link (Tab, Enter: focus moves to `main`), so a drain of a page
-   * body does not tab through the sidebar and the header each time.
+   * Tabs to the control of `key`, the shorter way (by its element, one cheap check per key press).
    */
   async function reach(name: string, key: string): Promise<void> {
     const { scope, region } = await scopes();
     // Re-resolved on each check: the lazy Edit grid replaces its fallback's elements.
     const at = await focusCheck(key);
     if (await at()) return;
-    const main = page.getByRole('main');
-    const inMain = await inside(main, resolve(scope, key));
-    // Only from the start of the page (nothing focused yet, as after a `goto`).
-    const atStart = await page.evaluate(
-      () => document.activeElement === null || document.activeElement === document.body,
-    );
-    if (inMain && atStart && (await region.evaluate((r) => r.tagName === 'MAIN'))) {
-      // Tab lands on the skip link only when the page's focus starting point is its top.
-      await press('Tab');
-      if ((await h.focusName()) === 'link "Skip to main content"') await press('Enter');
-    }
-    // A radio that is not its group's tab stop (a segmented control, #198 Part 3a): Tab reaches the
-    // group, and the arrow keys move within it.
+    if (await region.evaluate((r) => r.tagName === 'MAIN')) await skipToMain(resolve(scope, key));
     const target = resolve(scope, key);
-    const inItsGroup = async (): Promise<boolean> =>
-      key.startsWith('radio ') &&
-      (await target.count()) > 0 &&
-      target.evaluate((t) => {
-        const group = t.closest('[role="radiogroup"]');
-        const a = document.activeElement;
-        return group !== null && a !== null && a !== t && group.contains(a);
-      });
+    const first = await isNearerBack(scope, target);
     for (const [back, n] of [
-      [false, 90],
-      [true, 180],
+      [first, 90],
+      [!first, 180],
     ] as const) {
       for (let i = 0; i <= n; i++) {
         if (await at()) return;
-        if (await inItsGroup()) {
-          for (const arrow of ['ArrowRight', 'ArrowLeft']) {
-            for (let j = 0; j < 8; j++) {
-              await press(arrow);
-              if (await at()) return;
-            }
-          }
-        }
+        if (await throughGroup(key, target, at)) return;
         const arrow = await arrowFromRow(target);
         if (arrow !== undefined) {
           await press(arrow, { moves: true });
@@ -362,7 +427,7 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
       if (!(await inside(region, el))) continue;
       if (
         elsewhere !== undefined &&
-        (await el.evaluate((e, sel) => e.closest(sel) !== null, elsewhere))
+        (await el.evaluateAll(([e], sel) => e === undefined || e.closest(sel) !== null, elsewhere))
       )
         continue;
       return key;

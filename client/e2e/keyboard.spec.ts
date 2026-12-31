@@ -70,6 +70,11 @@ declare global {
     __copied: string[];
   }
 }
+
+// The trace keeps the list of actions without a picture of the whole page before and after each of
+// them: there are thousands, and the pictures took longer than the keys.
+test.use({ trace: { mode: 'retain-on-failure', snapshots: false, screenshots: false } });
+
 test.describe('e2e:a11y-rooms keyboard', () => {
   // Seven independent parts (#130), run in parallel and in any CI shard; the coverage rule holds over
   // the union of their files (scripts/keyboard-coverage.ts). No retry: the traversal is
