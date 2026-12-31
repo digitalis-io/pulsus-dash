@@ -207,7 +207,7 @@ func (q *quietness) find(ctx context.Context, tx *store.OrgTx, group [32]byte, h
 // waitTold is how soon a group asks again whether an alert was told where it runs now.
 const waitTold = 5 * time.Second
 
-// waitSent is how soon it asks again whether the message that told it was sent.
+// waitSent is the longest that it waits to ask again whether the message that told it was sent: as long as that one has waited so far, and a second at the least.
 const waitSent = 30 * time.Second
 
 // await finds which of the alerts, that run in other groups and that nothing mutes any more, a group there hasn't told. Their end isn't
@@ -232,7 +232,7 @@ func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, 
 	}
 	told := map[[24]byte]bool{}
 	for _, c := range copies {
-		told[c.Key] = told[c.Key] || c.Told && !c.Waiting
+		told[c.Key] = told[c.Key] || c.Told && c.WaitingSince == nil
 	}
 	wait := func(key [24]byte, at time.Time) {
 		if was := q.waits[key]; was == nil || at.Before(*was) {
@@ -243,8 +243,8 @@ func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, 
 	var groups [][32]byte
 	for _, c := range copies {
 		if c.Told {
-			if c.Waiting {
-				wait(c.Key, q.t.Add(waitSent))
+			if c.WaitingSince != nil {
+				wait(c.Key, q.t.Add(min(max(q.t.Sub(*c.WaitingSince), time.Second), waitSent)))
 			}
 			continue
 		}

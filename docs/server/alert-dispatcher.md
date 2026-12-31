@@ -434,7 +434,7 @@ still bad, and nobody that it is.
   lineage has them. While one is untold, the alert stays Carried here: its group, its lineage and its incident stay. This is asked of the rows themselves each time, so it holds
   whatever came first, the move, the silence or a deadline, and whoever leads.
 - **Told means sent.** The new group's message can wait its turn behind those of [new alerts](#new-alerts-first), and the old group's end never does. So as long as a message of the new group is
-  marked `after_mute` and waits, singly or in a digest, the end waits too; that is asked again every 30 s, by the key of the message (`notify.JobKey`), so a backlog costs nothing.
+  marked `after_mute` and waits, singly or in a digest, the end waits too; that is asked again after a second, then less often, up to every 30 s, by the key of the message (`notify.JobKey`), so a backlog costs nothing.
 - **The new group is asked soon.** In the same transaction such a copy gets the mark `moved` and its group a look now, once. The old group asks again a second after the new one is
   due, 5 s later at the least and 5 minutes at the most.
 - **A copy takes over the mark.** One that opens in the group of the alert's last copy starts with the mark of that, and one that comes to another group with `moved` (`heldCopies` at the ingest, `applyPlan` at a switch). It is stored with the copy, so any number of changes between two deadlines pass it on. The

@@ -265,13 +265,13 @@ type CopyRef struct {
 }
 
 // OtherCopy is a copy in another group: Told whether a message of that group told it, CanTell whether the group has anybody to tell, Marked
-// whether the copy has a mark, Due when the group is decided or looked at next. Waiting is whether a message of the group that only tells alerts after a mute
-// still waits its turn, so that what the group told may not have been sent yet.
+// whether the copy has a mark, Due when the group is decided or looked at next. WaitingSince is since when the group's latest message, which only tells alerts
+// after a mute, waits its turn, so that nobody has heard yet what the group told; nil when none does.
 type OtherCopy struct {
 	CopyRef
 	Due                   time.Time
 	Marked, Told, CanTell bool
-	Waiting               bool
+	WaitingSince          *time.Time
 }
 
 // RunningMember is an episode and its identity as nflog names it, a JSON array of one member.
@@ -299,7 +299,7 @@ func (t *OrgTx) CopiesElsewhere(ctx context.Context, group [32]byte, ms []Runnin
 		copy(out[i].Group[:], r.GroupHash)
 		copy(out[i].Key[:], r.AlertKey)
 		out[i].Start, out[i].Due, out[i].Marked, out[i].Told, out[i].CanTell = r.StartsAt.Time.UTC(), r.Due.Time.UTC(), r.Marked, r.Told, r.CanTell
-		out[i].Waiting = r.Waiting
+		out[i].WaitingSince = stampPtr(r.WaitingSince)
 	}
 	return out, nil
 }
