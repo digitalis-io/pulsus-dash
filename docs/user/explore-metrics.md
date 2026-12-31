@@ -154,6 +154,8 @@ A failed query shows its message under the text, and the previous result stays d
   here, fails with "The query failed: no value for variable $name": this page has no variables.
   Replace the variable with a value and run it again.
 
+After you choose another metric, the labels and values of the last one stand there until its own are read. If you press one and they can't be read, the page says so and leaves the query as it is.
+
 ## How the result is drawn
 
 With **Auto** selected, the page picks the chart from the query and its result:
@@ -251,7 +253,8 @@ filtered by. It goes into the first free place, and nothing else on the board ch
 | A board was made after all | It is there under the name you gave first, with the panel. Press **Add** again only if you want another one |
 | This query is too long to write the label filters into it | Take the label filters away, or write them into the query |
 
-The page knows what it has sent until you reload it.
+The page looks only for the panel it sent itself, never for one of somebody else that looks the same. If you gave the panel another title on the board meanwhile, it keeps that. The page forgets what it has sent when you reload it, or when something is
+added to that board: the same query once more is then another panel.
 
 ## Inspect and select
 

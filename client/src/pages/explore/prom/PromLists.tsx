@@ -540,6 +540,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
               onHand={onHand}
               onSide={setSide}
               labels={inSight}
+              kept={labels === null}
               others={others}
               lent={lent}
               onPattern={(label) => {

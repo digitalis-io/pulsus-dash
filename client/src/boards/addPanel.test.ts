@@ -230,7 +230,7 @@ describe('unit:add-to-board saving', () => {
     expect(await adder(api, sent).add('b', P)).toMatchObject({ reason: 'failed' });
     const second = await adder(api, sent).add('b', P);
     if (!second.ok) throw new Error(second.reason);
-    expect(save.mock.calls.map((c) => c[3].panels.at(-1)?.id)).toEqual([
+    expect(save.mock.calls.map((c) => c[3]?.panels.at(-1)?.id)).toEqual([
       second.panel,
       second.panel,
     ]);

@@ -39,20 +39,27 @@ export type AddRefusal =
   | 'maybe'
   | 'made';
 
-/** Something sent of which nobody knows yet whether it arrived. */
-type Sent = { readonly tenant: string; readonly id: string; readonly panel: NewPanel } & (
-  | { readonly uid: string }
-  | {
-      readonly uid: null;
-      readonly title: string;
-      readonly folder: string;
-      /** The boards there were before. */
-      readonly before: ReadonlySet<string>;
-    }
-);
+/** A panel that was sent, and not seen to arrive. */
+interface Sent {
+  readonly tenant: string;
+  /** The board; null: a new one. */
+  readonly uid: string | null;
+  /** The query and how it is drawn. */
+  readonly what: string;
+  /** The panel's own, which no other has: by it alone it is known again. Each try has the same. */
+  readonly id: string;
+  /** Every title it was sent with. */
+  readonly titles: Set<string>;
+  /** Every name a new board was sent with. */
+  readonly names: Set<string>;
+}
 /** Outlives the dialog: whoever closes it after a lost answer and opens it again doesn't add twice. */
 export type SentMemory = Set<Sent>;
 export const sentMemory = (): SentMemory => new Set();
+
+/** Not the number after the last one, as on the board's own page: that is what somebody else's panel gets too. */
+const ownId = (): string =>
+  `q-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
 
 export interface NotAdded {
   readonly ok: false;
@@ -93,19 +100,27 @@ function invalid(spec: BoardSpec, panel: string, errors: readonly FieldError[]):
   return no(isKnown ? 'invalid' : 'broken', { fields, own });
 }
 
-/** `spec` with `p` in the first free place, or in that of its panel `there`; no request. */
-export function withPanel(spec: BoardSpec, p: NewPanel, there?: string): WithPanel {
+const panelOn = (spec: BoardSpec, id: string): PanelSpec | undefined =>
+  allPanels(spec).find((x) => x.panel.id === id)?.panel;
+
+/** `spec` with `p` as its panel `id` in the first free place, or, if it has that, with the title of `p` on it; no request. */
+export function withPanel(spec: BoardSpec, p: NewPanel, id = ownId()): WithPanel {
   if (isNewerBoard(spec)) return no('newer');
   const head = { uid: '', title: '', version: 0, updatedAt: '', updatedBy: '', etag: '', spec };
-  const placed = boardReducer(
-    initialState(head),
-    there === undefined ? { type: 'addPanel' } : { type: 'select', id: there },
-  );
-  const panel = placed.selected;
-  if (panel === null) return no('full', { text: placed.announce });
-  const { draft } = boardReducer(placed, { type: 'updatePanel', id: panel, patch: p });
+  let state = initialState(head);
+  if (panelOn(spec, id) === undefined) {
+    state = boardReducer(state, { type: 'addPanel' });
+    const { selected, draft: d } = state;
+    if (selected === null) return no('full', { text: state.announce });
+    const panels = d.panels.map((x) => (x.id === selected ? { ...x, id } : x));
+    state = boardReducer(
+      { ...state, draft: { ...d, panels } },
+      { type: 'updatePanel', id, patch: p },
+    );
+  } else state = boardReducer(state, { type: 'updatePanel', id, patch: { title: p.title } });
+  const { draft } = state;
   const errors = checkBoardSpec(draft);
-  return errors.length > 0 ? invalid(draft, panel, errors) : { ok: true, spec: draft, panel };
+  return errors.length > 0 ? invalid(draft, id, errors) : { ok: true, spec: draft, panel: id };
 }
 
 /** What the server has said no to; null: it hasn't said, so it may have done it. */
@@ -116,15 +131,11 @@ function refusal(e: unknown, spec: BoardSpec, panel: string): NotAdded | null {
   return null;
 }
 
-/** The same panel, whatever its title and wherever it was moved to. */
-const isSame = (a: Pick<PanelSpec, 'query' | 'vis'>, b: NewPanel): boolean =>
-  canonicalJson([a.query, a.vis]) === canonicalJson([b.query, b.vis]);
-
 type Boards = Pick<Api, 'getBoard' | 'saveBoard' | 'createBoard' | 'getBoardTree'>;
 
 /**
- * Adds a panel, and says what is so: when the answer to a save is lost it looks whether the panel is there. What it can't find
- * out it remembers (`SentMemory`) and looks for again before it sends anything more.
+ * Adds a panel, and says what is so: when the answer to a save is lost it looks whether the panel is there. What it sends it
+ * remembers (`SentMemory`) until it is known to be there, and looks for it before it sends the same again.
  */
 export class BoardAdder {
   readonly #api: Boards;
@@ -145,18 +156,28 @@ export class BoardAdder {
     );
   }
 
-  /** The panel sent earlier that is on the board after all; what came of the others is known by then too. */
-  #arrived(head: Board, p: NewPanel): string | null {
-    const panels = allPanels(head.spec);
-    let mine: string | null = null;
-    for (const s of this.#sent) {
-      if (s.tenant !== this.#tenant || s.uid !== head.uid) continue;
-      const there = panels.some(({ panel }) => panel.id === s.id && isSame(panel, s.panel));
-      if (!there) continue;
-      this.#sent.delete(s);
-      if (isSame(s.panel, p)) mine = s.id;
-    }
-    return mine;
+  /** The earlier tries of the same, whatever its title was, or a new one. */
+  #triesOf(uid: string | null, p: NewPanel): Sent {
+    const what = canonicalJson([p.query, p.vis]);
+    for (const s of this.#sent)
+      if (s.tenant === this.#tenant && s.uid === uid && s.what === what) return s;
+    const id = ownId();
+    const s = {
+      tenant: this.#tenant,
+      uid,
+      what,
+      id,
+      titles: new Set<string>(),
+      names: new Set<string>(),
+    };
+    this.#sent.add(s);
+    return s;
+  }
+
+  /** After a save nothing that was sent to the board before can arrive any more: its etag is old. */
+  #saved(uid: string): void {
+    for (const s of this.#sent)
+      if (s.tenant === this.#tenant && s.uid === uid) this.#sent.delete(s);
   }
 
   async add(uid: string, p: NewPanel): Promise<Added> {
@@ -167,25 +188,29 @@ export class BoardAdder {
       if (isApiError(e, 'notFound')) return no('gone');
       return no(isApiError(e, 'forbidden') ? 'denied' : 'failed');
     }
-    return this.#put(head, p, this.#arrived(head, p));
+    return this.#put(head, p, this.#triesOf(uid, p));
   }
 
-  /** Puts `p` on the board as it was read, or, with `there`, gives the panel that is there the title of `p`. */
-  async #put(first: Board, p: NewPanel, there: string | null): Promise<Added> {
+  /** The panel is on the board, with the title of `p` or one that somebody gave it there. */
+  #arrived(board: Board, p: NewPanel, sent: Sent): Added | null {
+    const there = panelOn(board.spec, sent.id);
+    if (there === undefined || (there.title !== p.title && sent.titles.has(there.title)))
+      return null;
+    this.#sent.delete(sent);
+    return { ok: true, board, panel: sent.id };
+  }
+
+  /** Puts `p` on the board as it was read, or gives the panel of an earlier try its title. */
+  async #put(first: Board, p: NewPanel, sent: Sent): Promise<Added> {
     let head = first;
-    let old = there;
     for (let tries = 0; ; tries++) {
-      const known = allPanels(head.spec).find((x) => x.panel.id === old)?.panel;
-      if (known !== undefined && known.title === p.title)
-        return { ok: true, board: head, panel: known.id };
-      const made = withPanel(head.spec, p, known?.id);
+      const arrived = this.#arrived(head, p, sent);
+      if (arrived !== null) return arrived;
+      const made = withPanel(head.spec, p, sent.id);
       if (!made.ok) return made;
       const { spec, panel } = made;
       const { uid, etag } = head;
-      const sent: Sent = { tenant: this.#tenant, uid, id: panel, panel: p };
-      this.#sent.add(sent);
-      // A panel that is there is remembered until it is as it was asked for.
-      const forget = () => known === undefined && this.#sent.delete(sent);
+      sent.titles.add(p.title);
       try {
         const { board } = await withTimeout(
           undefined,
@@ -193,77 +218,39 @@ export class BoardAdder {
           TIMEOUT_MS,
         );
         this.#sent.delete(sent);
+        this.#saved(uid);
         return { ok: true, board, panel };
       } catch (e) {
         if (e instanceof BoardConflictError) {
-          // This one wasn't taken, but an earlier one may have been.
-          forget();
           if (tries > 0) return no('changing');
           head = e.current;
-          old = this.#arrived(head, p) ?? old;
           continue;
         }
-        const said = refusal(e, spec, panel);
-        if (said !== null) {
-          forget();
-          return said;
-        }
-        return this.#look(uid, sent);
+        return refusal(e, spec, panel) ?? this.#look(uid, p, sent);
       }
     }
   }
 
-  /** After a save without an answer: whether the panel is there, as it was sent. */
-  async #look(uid: string, sent: Sent): Promise<Added> {
-    let head: Board;
+  /** After a save without an answer: whether the panel is there. */
+  async #look(uid: string, p: NewPanel, sent: Sent): Promise<Added> {
     try {
-      head = await this.#read(uid);
+      return this.#arrived(await this.#read(uid), p, sent) ?? no('failed');
     } catch {
       return no('unknown');
     }
-    const { id, panel } = sent;
-    const there = allPanels(head.spec).find((x) => x.panel.id === id)?.panel;
-    if (there === undefined || !isSame(there, panel) || there.title !== panel.title)
-      return no('failed');
-    this.#sent.delete(sent);
-    return { ok: true, board: head, panel: id };
   }
 
   /** A new board in `folder` with the panel on it. */
   async create(title: string, folder: string, p: NewPanel): Promise<Added> {
-    const made = withPanel({ title, panels: [], sections: [] }, p);
+    const sent = this.#triesOf(null, p);
+    const made = withPanel({ title, panels: [], sections: [] }, p, sent.id);
     if (!made.ok) return made;
     const { spec, panel } = made;
-    for (const s of this.#sent) {
-      if (s.tenant !== this.#tenant || s.uid !== null || !isSame(s.panel, p)) continue;
-      const board = await this.#made(s);
-      if (board === undefined) return no('maybe');
-      if (board === null) continue;
-      if (s.title !== title || s.folder !== folder) {
-        this.#sent.delete(s);
-        return no('made', { text: s.title });
-      }
-      const r = await this.#put(board, p, s.id);
-      if (r.ok) this.#sent.delete(s);
-      return r;
-    }
-    let before: ReadonlySet<string>;
-    try {
-      before = new Set((await this.#boards()).map((b) => b.uid));
-    } catch {
-      // Nothing was sent.
-      return no('failed');
-    }
-    const sent: Sent = {
-      tenant: this.#tenant,
-      uid: null,
-      id: panel,
-      panel: p,
-      title,
-      folder,
-      before,
-    };
-    this.#sent.add(sent);
+    const isFirst = sent.names.size === 0;
+    const before = isFirst ? null : await this.#made(title, folder, p, sent);
+    if (before !== null) return before;
+    sent.titles.add(p.title);
+    sent.names.add(title);
     try {
       const board = await withTimeout(
         undefined,
@@ -274,39 +261,36 @@ export class BoardAdder {
       return { ok: true, board, panel };
     } catch (e) {
       const said = refusal(e, spec, panel);
-      if (said !== null) {
-        this.#sent.delete(sent);
-        return said;
-      }
-      const board = await this.#made(sent);
-      if (board === undefined || board === null) return no('maybe');
-      this.#sent.delete(sent);
-      return { ok: true, board, panel };
+      if (said === null) return (await this.#made(title, folder, p, sent)) ?? no('maybe');
+      if (isFirst) this.#sent.delete(sent);
+      return said;
     }
   }
 
-  async #boards() {
-    const { boards } = await withTimeout(
-      undefined,
-      (signal) => this.#api.getBoardTree(this.#tenant, signal),
-      TIMEOUT_MS,
-    );
-    return boards;
-  }
-
-  /** The new board that was sent; null: it isn't there; undefined: nobody can say. */
-  async #made(s: Sent & { readonly uid: null }): Promise<Board | null | undefined> {
+  /** What became of the new board that was sent; null: it isn't there. */
+  async #made(title: string, folder: string, p: NewPanel, sent: Sent): Promise<Added | null> {
+    let board: Board | undefined;
+    let at = '';
     try {
-      for (const { uid, title } of await this.#boards()) {
-        if (title !== s.title || s.before.has(uid)) continue;
-        const board = await this.#read(uid);
-        const [only, ...more] = allPanels(board.spec);
-        if (only === undefined || more.length > 0 || !isSame(only.panel, s.panel)) continue;
-        return board;
+      const { boards } = await withTimeout(
+        undefined,
+        (signal) => this.#api.getBoardTree(this.#tenant, signal),
+        TIMEOUT_MS,
+      );
+      for (const b of boards) {
+        if (!sent.names.has(b.title)) continue;
+        const read = await this.#read(b.uid);
+        if (panelOn(read.spec, sent.id) === undefined) continue;
+        board = read;
+        at = b.folder;
+        break;
       }
-      return null;
     } catch {
-      return undefined;
+      return no('maybe');
     }
+    if (board === undefined) return null;
+    if (board.title === title && at === folder) return this.#put(board, p, sent);
+    this.#sent.delete(sent);
+    return no('made', { text: board.title });
   }
 }

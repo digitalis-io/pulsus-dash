@@ -29,6 +29,8 @@ interface Value {
   readonly value: string;
   /** Series, or metrics before there is one; null: not known. */
   readonly n: number | null;
+  /** It stood there before, and those of the metric are being read. */
+  readonly kept?: boolean;
 }
 type Item = TrayItem &
   (
@@ -143,7 +145,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     const stay = (l: string): readonly Value[] => {
       const was = stood.get(l);
       if (was === undefined) return [];
-      return was.about === about ? was.got : was.got.map((v) => ({ ...v, n: null }));
+      return was.got.map((v) => ({ ...v, n: was.about === about ? v.n : null, kept: true }));
     };
     const note = (text: string): Item => ({
       key: ' note',
@@ -276,13 +278,15 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   const tick = (v: Value, not: boolean) => {
     const asked = filters.get(v.label);
     const edit = { do: 'value', label: v.label, value: v.value, not, ...atOf(b.at) } as const;
+    const isOn = (not ? asked?.not : asked?.is)?.includes(v.value) === true;
     b.toggle(
       {
         key: `value ${JSON.stringify([b.at, v.label, v.value, not])}`,
-        isOn: (not ? asked?.not : asked?.is)?.includes(v.value) === true,
+        isOn,
         on: carried([{ ...edit, on: true }]),
         off: carried([{ ...edit, on: false }]),
         instead: { of: JSON.stringify([b.at, v.label]), as: not ? 'not' : 'is' },
+        kept: v.kept === true && !isOn,
       },
       edit,
     );

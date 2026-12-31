@@ -77,11 +77,13 @@ address is by the next press, also when the entry was a run of the page that was
 | `pages/boards/AddToBoardDialog.tsx` | The dialog, a chunk of its own. It knows nothing of PromQL: any page that has a `NewPanel` can open it. It can't be closed while a save is out |
 | `shell/tree/BoardPicker.tsx` | The boards in their folders with a search, which also finds the boards of a folder by its name; 100 of each area are drawn. `TreePicker` is shared with *Move to…* |
 
-**An answer that is lost.** `BoardAdder` then looks whether the panel is there, and says *failed* only when it has looked. What stays open is kept in `SentMemory`, by the app's query client and not by the dialog, and is looked for before anything more is sent.
+**An answer that is lost.** `BoardAdder` then looks whether the panel is there, and says *failed* only when it has looked. What it sent is kept in `SentMemory`, by the app's query client and not by the dialog, and is looked for before the same is sent again.
 
-- **An existing board gets nothing twice:** a save that lands late has the older etag, or makes the next one a conflict, and is found there. A panel that had arrived gets the title asked for since.
-- **A new board can still be made twice:** nothing ties a second request to the first. The adder looks for a board of that name that wasn't there before and has just this panel. One that the server makes after that look is missed, and the words say so.
-- A reload forgets it all.
+- **A panel is known by its id alone:** a random one (`q-…`), also on a new board, which no other panel gets. Each try of the same query, drawn the same way, has the same id. A panel of somebody else is never taken for it, however alike.
+
+- **An existing board gets nothing twice:** a save that lands late has the older etag, or makes the next one a conflict, and is found there. A panel that had arrived gets the title asked for since, and nothing else of it changes. A title that somebody gave it on the board stays.
+- **A new board can still be made twice:** nothing ties a second request to the first. The adder looks on the boards of the names it sent for one that has this panel. One that the server makes after that look is missed, and the words say so.
+- **A save that succeeds ends it:** everything sent to that board before is forgotten, since its etag is old and it can't arrive any more. The same query once more is then another panel. A reload forgets it all.
 
 The server plans a panel as it plans the page. `panelOf` writes down what differs:
 
@@ -156,7 +158,7 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 - **An empty selector shows as "…"** only where nobody writes (`blanks.ts`): the editor closes a bracket by itself, and the caret then stands in one. `e2e:prom-typing` types
   the everyday queries key by key.
 - **A type** `gauge` without help and unit says nothing: sources call everything so that they know nothing about. For the lists the server then goes by the name (T07-036).
-- **Rows stay while they are read anew**, labels and values alike, also for another metric (without the numbers then). A row that goes between the button's down and its up takes the press with it, and the browser says nothing.
+- **Rows stay while they are read anew**, labels and values alike, also for another metric (without the numbers then). A row that goes between the button's down and its up takes the press with it, and the browser says nothing. A press on such a row waits for the read. If that fails the press is refused, `labelsUnknown`; so is one on a label or value that was seen on another metric than the query has by its turn.
 - **The label in hand** is the one pressed last, else the first that the text asks about.
 - **A list keeps the focus on a thing** that moves to its top, and the keys work also when its row has been scrolled out of what is drawn.
 - **Hints** are one element for all rows (`Tip`), by `data-tip` and `data-tip-title`. With `data-tip-cut` it shows only when the words are cut.
@@ -234,7 +236,7 @@ press: all or none.
 | `onlyLent` | Only the metric that a join lends from has the label, and whether it can be brought over couldn't be read |
 | `sameSides` | Both sides would be the same, so what they compare would be gone: `x / x` |
 | `unpaired` | A label that pairs two sides would be on one only, so no line would find its partner |
-| `labelsUnknown` | The facts aren't read. Nothing is written on a guess when a query has several selectors |
+| `labelsUnknown` | The facts aren't read. Nothing is written on a guess when a query has several selectors, or from a row that another metric left behind |
 | `wouldChange` | Something else would change too, or a value isn't one that a query can hold |
 
 `said` lists what else happened, such as `filterWent`, `unitWent`, `bothSides` or `onlyIn` with its label and metric. A number beside the series (`1 - x`, `topk(5, x)`,
