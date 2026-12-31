@@ -207,11 +207,11 @@ A rule paused through the [rules API](alert-rules-api.md) (#616) sends nothing u
 - **Pause spans.** Every pause of a rule is a row of `rule_pause_spans`: `paused_at`, written by
   the pause route; `resumed_at`, written by the resume route on the open span (both in the route's
   transaction, under its `FOR UPDATE` on the rule); and `settled_at`, written by the evaluator in
-  the tick transaction of the first tick after `resumed_at` that ran unpaused and left no instance
+  the tick transaction of the first tick that read the rule after `resumed_at`, ran unpaused and left no instance
   Paused or awaiting damping confirmation (an instance whose last notified state, flags or data
   differ from its current ones). So a damped resume settles only when its confirmation commits,
-  and a pause tick that wrote history only, with no outbox record, is held all the same. A tick that was due before
-  the resume but reads the rule after it is [moved up to just after it](alert-evaluator.md), so it settles the span too.
+  and a pause tick that wrote history only, with no outbox record, is held all the same. `settled_at` is the
+  tick's time, or a microsecond after `resumed_at` for a tick that was due before the resume.
 - **Deadlines are held.** Before the cutoff is taken, one statement (`RulePauseSpans`) reads the
   rule's spans that are open, unsettled or settled after W, with the rule's `deleted_at`. A
   deadline W decides nothing while the rule has an open span (it is paused now: every deadline,

@@ -20,8 +20,8 @@ WHERE v.org_id = sqlc.arg(org_id);
 -- RuleTickState is a rule's pause flag (#616) and evaluation epoch (#682) as a tick starts: the
 -- tick does not trust the cached rule, whose refresh is debounced. A deleted rule reads as not
 -- paused, with its epoch; no row reads as (false, 0). fresh: the rule was brought back and no tick has run since; back_at is when,
--- by the database's clock, or just after the rule's newest resume, whether it was ever deleted or not, when that is later: a tick at or before
--- that wouldn't settle the pause (SettlePauseSpans), and what it finds would be told a whole interval later.
+-- by the database's clock, or just after the rule's newest resume, whether it was ever deleted or not, when that is later: a tick that was
+-- due before that but read this settles the pause then (SettlePauseSpans), else what it finds would be told a whole interval later.
 -- name: RuleTickState :one
 SELECT coalesce(bool_or(r.paused AND r.deleted_at IS NULL), false)::boolean AS paused, coalesce(max(r.eval_epoch), 0)::bigint AS epoch,
   coalesce(bool_or(r.starts_fresh), false)::boolean AS fresh,
@@ -54,8 +54,8 @@ WHERE r.org_id = pulsus_org() AND r.id = u.id AND (r.last_eval_at IS NULL OR r.l
   AND (u.ep < 0 OR r.eval_epoch = u.ep)
 RETURNING r.id;
 
--- SettlePauseSpans (#616) settles each given rule's resumed, unsettled pause spans at its tick: the
--- tick ran unpaused after the resume and left no instance Paused or awaiting damping confirmation.
+-- SettlePauseSpans (#616) settles each given rule's resumed, unsettled pause spans at its tick, or just after the
+-- resume when that is later: the tick read the rule and ran unpaused after the resume and left no instance Paused or awaiting damping confirmation.
 -- name: SettlePauseSpans :exec
 UPDATE rule_pause_spans s SET settled_at = u.at
 FROM ROWS FROM (unnest(sqlc.arg(ids)::uuid[]), unnest(sqlc.arg(ats)::timestamptz[])) AS u(id, at)
