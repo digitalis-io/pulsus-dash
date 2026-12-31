@@ -45,7 +45,8 @@ func TestPermissionDeclared(t *testing.T) {
 	want := map[string]bool{"postPromqlRange": false, "postPromqlInstant": false, "getPromLabels": false,
 		"getPromLabelValues": false, "getPromSeries": false, "getPromMetadata": false, "getDatasourceCheck": false,
 		"postLogqlRange": false, "postLogqlVolume": false, "postLogqlPatterns": false, "postLogqlFields": false, "postLogqlFieldValues": false, "postLogqlCompare": false, "postLogqlPlaces": false,
-		"getPromCardinality": false, "getPromMetricCardinality": false, "getLogsLabels": false, "getLogsLabelValues": false, "getLogsSeries": false}
+		"getPromCardinality": false, "getPromMetricCardinality": false, "getLogsLabels": false, "getLogsLabelValues": false, "getLogsSeries": false,
+		"postTraceqlRange": false, "getTraceTags": false, "getTraceTagValues": false}
 	for path, ops := range spec.Paths {
 		for method, op := range ops {
 			if _, ok := want[op.OperationID]; !ok {

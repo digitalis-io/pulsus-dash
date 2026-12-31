@@ -152,7 +152,7 @@ var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 const statusClientClosed = 499
 
 // New returns the HTTP handler of every route: the generated operations, POST csp-report, the
-// PulsusDB data routes (plans #62 and #65), the variable values route (#289), the annotations routes (plan #64 Part C), the verified client assets and the document fallback (plan
+// PulsusDB data routes (plans #62 and #65, T06-031), the variable values route (#289), the annotations routes (plan #64 Part C), the verified client assets and the document fallback (plan
 // #59 §3.4). Every route goes through a guard, which checks its declared access first (guard.go); a route that
 // declares none panics here.
 func New(d Deps) http.Handler {
@@ -181,6 +181,7 @@ func New(d Deps) http.Handler {
 	r.Post("/api/dash/v1/query/logql/range", q.serveLogsRange)
 	r.Post("/api/dash/v1/query/logql/volume", q.serveLogsVolume)
 	r.Post("/api/dash/v1/query/logql/patterns", q.servePatterns)
+	r.Post("/api/dash/v1/query/traceql/range", q.serveTraceqlRange)
 	newAnalysisRoutes(q).mount(r)
 	r.Post("/api/dash/v1/variables/values", q.serveVariableValues)
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
@@ -220,7 +221,7 @@ func New(d Deps) http.Handler {
 		}
 		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
 	}
-	strict := api.NewStrictHandlerWithOptions(&routes{health: health{deps: d}, meta: meta{deps: d}, boards: boards{deps: d}, folders: folders{boards{deps: d}}, imports: imports{boards{deps: d}}, prom: prom{deps: d}, logs: logs{deps: d}, datasource: datasource{deps: d}}, nil, api.StrictHTTPServerOptions{
+	strict := api.NewStrictHandlerWithOptions(&routes{health: health{deps: d}, meta: meta{deps: d}, boards: boards{deps: d}, folders: folders{boards{deps: d}}, imports: imports{boards{deps: d}}, prom: prom{deps: d}, logs: logs{deps: d}, traces: traces{deps: d}, datasource: datasource{deps: d}}, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: badRequest,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			d.Logger.ErrorContext(r.Context(), "response error", "error", err.Error())
@@ -231,7 +232,7 @@ func New(d Deps) http.Handler {
 }
 
 // routes implements every generated operation: the probes, the meta routes, the boards, their folders and imports, the
-// PulsusDB completion routes (PromQL and LogQL) and the data-source check.
+// PulsusDB completion routes (PromQL and LogQL, and the attributes of traces) and the data-source check.
 type routes struct {
 	health
 	meta
@@ -240,6 +241,7 @@ type routes struct {
 	imports
 	prom
 	logs
+	traces
 	datasource
 }
 
