@@ -22,6 +22,21 @@ export const isAs = (q: SavedQuery, asked: SavedQueryChange): boolean =>
   (asked.area === undefined || q.area === asked.area) &&
   (asked.spec === undefined || isSameSpec(q.spec, asked.spec));
 
+/** The changes that one page sends. */
+export class Changes {
+  /** Changes `uid` from the state `etag`. */
+  async change(
+    api: SavedQueriesApi,
+    uid: string,
+    etag: string,
+    asked: SavedQueryChange,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- not yet
+    _was: SavedQueryChange = {},
+  ): Promise<SavedQuery> {
+    return changeQuery(api, uid, etag, asked);
+  }
+}
+
 /** Changes `uid` from the state `etag`. One that is refused though it says all of it already was sent before: it is done. */
 export async function changeQuery(
   api: SavedQueriesApi,

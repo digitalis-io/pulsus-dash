@@ -4,6 +4,7 @@ import { expect, vi } from 'vitest';
 import type { StubPerson } from '../api/stub/savedQueries';
 import type { SavedQuery, SavedQueryArea, SavedQuerySpec } from '../api/savedQueries';
 import type { StubApi } from '../api/StubApi';
+import { ApiError } from '../api/types';
 import { personalApi } from './boardTree';
 import { openExplore, url } from './exploreTestKit';
 import { resizeAll } from './fakeResizeObserver';
@@ -188,3 +189,36 @@ export async function all(s: Saved, lang: Lang): Promise<string[]> {
 export const etagOf = async (s: Saved, uid: string): Promise<string> =>
   (await s.store.get(uid)).etag;
 export const textOf = (q: SavedQuery): string | undefined => q.spec.queries[0]?.text;
+
+type Call = 'create' | 'update' | 'get' | 'remove';
+/** The next call of `what` is done, and its answer waits for `go`. */
+export function hold(s: Saved, what: Call): { readonly go: () => Promise<void> } {
+  let go = (): void => undefined;
+  const wait = new Promise<void>((done) => (go = done));
+  const real = s.store[what].bind(s.store) as (...a: unknown[]) => Promise<never>;
+  vi.spyOn(s.store, what).mockImplementationOnce(async (...a: unknown[]) => {
+    const answer = real(...a);
+    await answer.catch(() => undefined);
+    await wait;
+    return answer;
+  });
+  return {
+    go: () =>
+      act(async () => {
+        go();
+        await new Promise((r) => setTimeout(r, 20));
+      }),
+  };
+}
+/** The next call of `what` is done, and its answer lost. */
+export function lose(s: Saved, what: Call): void {
+  const real = s.store[what].bind(s.store) as (...a: unknown[]) => Promise<never>;
+  vi.spyOn(s.store, what).mockImplementationOnce(async (...a: unknown[]) => {
+    await real(...a);
+    throw new ApiError('network', 'lost');
+  });
+}
+export const go = (p: Page, to: number | string): Promise<void> =>
+  act(async () => {
+    await (typeof to === 'number' ? p.router.navigate(to) : p.router.navigate(to));
+  });

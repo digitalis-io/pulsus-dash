@@ -13,6 +13,7 @@ import {
   inLine,
   LANGS,
   LEE,
+  lose,
   nameIn,
   noDialog,
   openList,
@@ -233,6 +234,30 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     );
   });
 
+  it('a change whose answer was lost, changed again: it goes on from that', async () => {
+    const s = await savedApi({ seeds: seeds(lang) });
+    const p = await openPage(lang, s, a, `&saved=a.${await etagOf(s, 'a')}`);
+    await says('Alpha · Personal');
+    await edit(lang, p, other);
+    lose(s, 'update');
+    await p.user.click(await inLine('Save changes'));
+    expect(await screen.findByText(/^No answer came/)).toBeInTheDocument();
+    // The next one from the dialog, with another name, and that answer is lost too.
+    lose(s, 'update');
+    const d = await openSave(p.user, lang);
+    await p.user.clear(nameIn(d));
+    await p.user.type(nameIn(d), 'One');
+    await save(p.user, d);
+    expect(await within(d).findByRole('alert')).toHaveTextContent('No answer came');
+    await p.user.clear(nameIn(d));
+    await p.user.type(nameIn(d), 'Two');
+    await save(p.user, d);
+    await noDialog();
+    await says('Two · Personal');
+    expect(await all(s, lang)).toContain(`Two (personal): ${other}`);
+    expect(p.saved()).toBe(`a.${await etagOf(s, 'a')}`);
+  });
+
   it('puts a refusal at its field, and keeps what was typed', async () => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
@@ -393,6 +418,38 @@ describe.each(LANGS)('unit:saved-dialogs %s: finding', (lang) => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'More for “Omega”' })).toHaveFocus();
     });
+  });
+
+  it('a press on the search ends a rename, and leaves the focus there', async () => {
+    const s = await savedApi({ seeds: seeds(lang) });
+    const p = await openPage(lang, s);
+    const d = await openList(p.user);
+    await rowIn(d, 'Alpha');
+    await more(p, 'Alpha', 'Rename…');
+    await waitFor(() => {
+      expect(within(d).getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    });
+    await p.user.click(within(d).getByRole('searchbox'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(within(d).queryByRole('textbox', { name: 'Name' })).toBeNull();
+    expect(within(d).getByRole('searchbox')).toHaveFocus();
+    await p.user.keyboard('bet');
+    expect(rowsIn(d)).toEqual(['Beta']);
+  });
+
+  it('a rename whose answer was lost, typed again: it has the last name', async () => {
+    const s = await savedApi({ seeds: seeds(lang) });
+    const p = await openPage(lang, s);
+    const d = await openList(p.user);
+    await rowIn(d, 'Alpha');
+    lose(s, 'update');
+    await more(p, 'Alpha', 'Rename…');
+    await p.user.keyboard('{Control>}a{/Control}One{Enter}');
+    expect(await within(d).findByText(/^No answer came/)).toBeInTheDocument();
+    await p.user.clear(within(d).getByRole('textbox', { name: 'Name' }));
+    await p.user.type(within(d).getByRole('textbox', { name: 'Name' }), 'Two{Enter}');
+    await rowIn(d, 'Two');
+    expect((await s.store.get('a')).title).toBe('Two');
   });
 
   it('asks before it deletes, and says who loses it', async () => {

@@ -188,6 +188,118 @@ test.describe('e2e:saved-queries', () => {
     });
   }
 
+  for (const { lang, asks, other } of PAGES)
+    test(`${lang}: Back with the dialog open, on a phone: the name goes to what was saved, not to the page`, async ({
+      page,
+      request,
+    }) => {
+      const [first, second] = [`First ${mark}`, `Second ${mark}`];
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(url(lang));
+      const make = (title: string, asked: string) =>
+        request.post(`${HTTP_BFF}${API}`, {
+          data: {
+            title,
+            area: 'shared',
+            spec: { lang, queries: [{ ref: 'A', text: new URLSearchParams(asked).get('q') }] },
+          },
+        });
+      expect((await make(first, asks)).status()).toBe(201);
+      expect((await make(second, other)).status()).toBe(201);
+      await openRow(page, first);
+      await openRow(page, second);
+      await openForm(page, lang);
+      await form(page).getByText('Save as a new one', { exact: true }).click();
+      await page.goBack();
+      await expect(line(page)).toContainText(first);
+      const saved = savedOf(page);
+      await form(page).getByRole('textbox', { name: 'Name' }).fill(`Third ${mark}`);
+      await form(page).getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(line(page)).toContainText(first);
+      expect(savedOf(page)).toBe(saved);
+    });
+
+  test('logql: the search box has room at every size, with a filter and Undo there', async ({
+    page,
+  }) => {
+    for (const menu of ['expanded', 'collapsed']) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(url('logql'));
+      await page.evaluate((m) => {
+        localStorage.setItem('pulsus-dash.sidebar', m);
+      }, menu);
+      await page.goto(url('logql', PAGES[1].asks));
+      const box = page.locator('[data-log-box]');
+      await box.fill('timeout');
+      await box.press('Enter');
+      const undo = page.getByRole('button', { name: 'Undo', exact: true });
+      await expect(undo).toBeVisible();
+      for (const width of [360, 390, 699, 700, 720, 768, 850, 999, 1000, 1100, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect
+          .poll(async () => (await box.boundingBox())?.width ?? 0, { message: `${menu} ${width}` })
+          .toBeGreaterThanOrEqual(190);
+        // Nothing is over the edge of the card, nor over the box.
+        const card = await page.locator('[data-log-query]').boundingBox();
+        const at = await box.boundingBox();
+        const list = await page.getByRole('button', { name: 'Saved queries' }).boundingBox();
+        if (card === null || at === null || list === null) throw new Error('not drawn');
+        expect(list.x + list.width).toBeLessThanOrEqual(card.x + card.width);
+        expect(list.x >= at.x + at.width || list.y >= at.y + at.height).toBe(true);
+      }
+    }
+  });
+
+  for (const { lang, asks, other } of PAGES)
+    test(`${lang}: a long name, the state and a refusal can be read from 700 px up`, async ({
+      page,
+      request,
+    }) => {
+      const title = `${mark} ${'errors by service and region '.repeat(6)}`.trim();
+      const r = await request.post(`${HTTP_BFF}${API}`, {
+        data: {
+          title,
+          area: 'shared',
+          spec: { lang, queries: [{ ref: 'A', text: new URLSearchParams(other).get('q') }] },
+        },
+      });
+      const { uid } = (await r.json()) as { uid: string };
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`${url(lang, asks)}&saved=${uid}.5`);
+      const read = async (what: string): Promise<void> => {
+        for (const width of [700, 768, 900, 1100, 1280, 1440]) {
+          await page.setViewportSize({ width, height: 900 });
+          const seen = await line(page).evaluate((el) => {
+            const [name, state] = el.querySelectorAll('[data-saved-name] > *');
+            const told = el.querySelector('[role="alert"]');
+            const box = (e: Element) => e.getBoundingClientRect();
+            const mine = box(el);
+            const all = [name, state, told, ...el.querySelectorAll('button')].filter(
+              (e): e is Element => e instanceof Element,
+            );
+            const hits = (a: DOMRect, b: DOMRect) =>
+              a.left < b.right - 1 &&
+              b.left < a.right - 1 &&
+              a.top < b.bottom - 1 &&
+              b.top < a.bottom - 1;
+            return {
+              name: name === undefined ? 0 : box(name).width,
+              isCut: all.some((e) => box(e).right > mine.right + 1 || box(e).left < mine.left - 1),
+              hits: all.some((x, i) => all.slice(i + 1).some((y) => hits(box(x), box(y)))),
+            };
+          });
+          expect(seen.name, `${what} at ${width}`).toBeGreaterThanOrEqual(180);
+          expect(seen, `${what} at ${width}`).toMatchObject({ isCut: false, hits: false });
+        }
+      };
+      await expect(line(page)).toContainText('changed since');
+      await read('changed');
+      await line(page).getByRole('button', { name: 'Save changes' }).click();
+      await expect(line(page)).toContainText('Somebody changed it.');
+      await read('refused');
+    });
+
   for (const theme of ['dark', 'light'] as const)
     test(`a11y ${theme}, and on a phone nothing is wider than it`, async ({ page }) => {
       await page.addInitScript((t) => {
