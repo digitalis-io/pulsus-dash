@@ -177,6 +177,13 @@ func TestTraceListsFiltered(t *testing.T) {
 func TestTraceListsTenants(t *testing.T) {
 	var mu sync.Mutex
 	var got []string
+	asked := func() []string { // since it was asked last
+		mu.Lock()
+		defer mu.Unlock()
+		was := got
+		got = nil
+		return was
+	}
 	h, _ := guarded(t, func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		got = append(got, r.Header.Get("X-Scope-OrgID"))
@@ -185,15 +192,13 @@ func TestTraceListsTenants(t *testing.T) {
 	}, pulsusdb.Options{}, traceTimes{}, nil)
 	for route, body := range listRoutes {
 		for _, tenant := range []string{"a", "b"} {
-			got = nil
 			rec := postJSON(h, listPath(route, tenant), body)
-			if rec.Code != 200 || !slices.Equal(slices.Compact(got), []string{"org-" + tenant}) {
-				t.Errorf("%s of %s: %d, asked %q", route, tenant, rec.Code, got)
+			if of := slices.Compact(asked()); rec.Code != 200 || !slices.Equal(of, []string{"org-" + tenant}) {
+				t.Errorf("%s of %s: %d, asked %q", route, tenant, rec.Code, of)
 			}
 		}
-		got = nil
 		wantError(t, route+" of nobody", postJSON(h, listPath(route, "nobody"), body), 404, "not_found", "-", "")
-		if got != nil {
+		if asked() != nil {
 			t.Errorf("%s: asked for a tenant that isn't there", route)
 		}
 	}
@@ -208,8 +213,13 @@ func TestTraceListsTenants(t *testing.T) {
 
 // Errors have the form of the other routes; neither they nor the log have a value, a key, an id or the source's address.
 func TestTraceListsErrors(t *testing.T) {
-	status, text := 0, ""
+	type said struct {
+		status int
+		text   string
+	}
+	var says atomic.Value // a read that nobody waits for any more may still be under way
 	up := newLogUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		status, text := says.Load().(said).status, says.Load().(said).text
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Retry-After", "7")
 		w.WriteHeader(status)
@@ -227,7 +237,7 @@ func TestTraceListsErrors(t *testing.T) {
 		{500, "stranger's data", 502, "unavailable", "PulsusDB returned an unexpected response"},
 		{504, "stranger's data", 504, "unavailable", "the query timed out"},
 	} {
-		status, text = c.status, c.text
+		says.Store(said{c.status, c.text})
 		for route, body := range listRoutes {
 			rec := postJSON(h, listPath(route, "demo"), strings.Replace(body, "300", "9000", 1))
 			if e := wantError(t, fmt.Sprintf("%s, %d", route, c.status), rec, c.want, c.code, "-", ""); e.Error.Message != c.say {
