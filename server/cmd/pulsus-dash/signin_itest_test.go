@@ -96,12 +96,15 @@ func TestSignInCommand(t *testing.T) {
 			if code, _, x := do(t, a, "POST", "/api/dash/v1/boards", []byte(`{"spec":{"title":"Ours","panels":[],"sections":[]},"folder":"personal"}`)); code != 201 {
 				t.Fatalf("a board in Personal: %d %s", code, x)
 			}
+			storetest.Exec(t, db.SuperURL, `INSERT INTO saved_queries (org_id, id, uid, owner_id, title, lang, spec, etag, created_by_kind, updated_by_kind)
+				SELECT id, gen_random_uuid(), 'ours', '00000000-0000-0000-0000-000000000001', 'Ours', 'promql', '{"lang":"promql","queries":[{"ref":"A","text":"up"}]}', 1, 'local', 'local' FROM orgs`)
 			want("nothing in the way", cli(t, good, env, nil, "", "sign-in", "status"), 0, "nothing stands in the way", "")
 			plain, _ := dbConfig(t, db, seedYAML+"server:\n  public_url: http://dash.example.org\n")
 			want("plain http", cli(t, plain, env, nil, "", "sign-in", "on", "--yes"), 1, "", "nobody can sign in over plain http")
 			want("HTTPS is named", cli(t, good, env, []string{"no"}, "", "sign-in", "on"), 1, "People have to open the site with https://.", "not confirmed")
 			want("no terminal", cli(t, good, env, nil, "", "sign-in", "on"), 2, "", "use --yes")
 			want("no", cli(t, good, env, []string{"y"}, "", "sign-in", "on"), 1, "(1 board) becomes a folder in Shared", "not confirmed; nothing was changed")
+			want("no, about saved queries", cli(t, good, env, []string{"y"}, "", "sign-in", "on"), 1, "- Saved queries in Personal become Shared: 1.", "not confirmed; nothing was changed")
 			// A proxy that sends its own Host, and one that isn't listed.
 			do(t, a, "POST", "/api/dash/v1/boards", []byte("{}"), "Origin", "http://boards.example.org", "X-Forwarded-For", "198.51.100.4")
 			waitUntil(t, 20*time.Second, "the marks", func() bool {
@@ -111,7 +114,7 @@ func TestSignInCommand(t *testing.T) {
 			if on() {
 				t.Fatal("turned on by a refusal")
 			}
-			want("on", cli(t, good, env, []string{"yes"}, "", "sign-in", "on"), 0, "sign-in is on\nthe Personal area of before is the folder \"Personal, before sign-in\" in Shared, with 1 board\n", "")
+			want("on", cli(t, good, env, []string{"yes"}, "", "sign-in", "on"), 0, "sign-in is on\nthe Personal area of before is the folder \"Personal, before sign-in\" in Shared, with 1 board\nsaved queries that went from Personal to Shared: 1\n", "")
 			want("on again", cli(t, good, env, nil, "", "sign-in", "on", "--yes"), 0, "sign-in is on already", "")
 			for _, s := range []*served{a, b} {
 				waitUntil(t, 3*time.Second, "the switch on every server", func() bool { code, _, _ := do(t, s, "GET", "/api/dash/v1/bootstrap", nil); return code == 401 })

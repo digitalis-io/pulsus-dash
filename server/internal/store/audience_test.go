@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// unit:board-query-audience (#879, IA-029): every statement on boards or folders says who it is for, so
+// unit:board-query-audience (#879, IA-029): every statement on boards, folders or saved queries (T11-028) says who it is for, so
 // that a new one can't forget the Personal areas:
 //
 //	-- audience: viewer   what the viewer may see: it takes the viewer and compares it with owner_id
@@ -18,17 +18,18 @@ import (
 //	-- audience: system   not a read for a person; only the statements of systemStatements
 
 // systemStatements are the statements that may say system: locks and writes after a visible read, and
-// the tag repair, which answers nothing.
+// the tag repair, which answers nothing. InsertSavedQuery has no row to compare yet, and ShareLocalSavedQueries is the day sign-in is
+// turned on, for nobody.
 var systemStatements = []string{
-	"BoardsForMove", "DeleteFolder", "EnsurePersonalRoot", "EnsureRootFolder", "FolderInUse", "FreeBoardUID", "HoldFolder", "InsertBoard", "InsertFolder", "LockBoardRow", "LockFolderTree",
+	"BoardsForMove", "DeleteFolder", "EnsurePersonalRoot", "EnsureRootFolder", "FolderInUse", "FreeBoardUID", "HoldFolder", "InsertBoard", "InsertFolder", "InsertSavedQuery", "LockBoardRow", "LockFolderTree",
 	"MoveBoardHead", "MoveFolderPaths", "RepairBoardTags", "ReparentBoards", "ReparentFolders", "RootFolderID", "SetBoardFolder",
-	"SetFolder", "SetFolderUID", "ShareBoards", "SoftDeleteBoard", "SubtreeFolders",
+	"SetFolder", "SetFolderUID", "ShareBoards", "ShareLocalSavedQueries", "SoftDeleteBoard", "SubtreeFolders",
 }
 
 var (
 	statementName = regexp.MustCompile(`(?m)^-- name: (\w+) `)
 	audienceLine  = regexp.MustCompile(`(?m)^-- audience: (\w+)$`)
-	areaTable     = regexp.MustCompile(`(?i)\b(from|join|update|into|,)\s+(only\s+)?(public\.)?"?(boards|folders)"?\b`)
+	areaTable     = regexp.MustCompile(`(?i)\b(from|join|update|into|,)\s+(only\s+)?(public\.)?"?(boards|folders|saved_queries)"?\b`)
 	viewerOwner   = regexp.MustCompile(`owner_id = sqlc\.arg\(viewer\)`)
 	sharedOwner   = regexp.MustCompile(`owner_id IS (NOT )?NULL`)
 )
@@ -57,7 +58,7 @@ func audienceFaults(sql string) []string {
 		switch {
 		case !areaTable.MatchString(stmt):
 			if audience != "" {
-				out = append(out, name+": an audience, but no board or folder")
+				out = append(out, name+": an audience, but no board, folder or saved query")
 			}
 		case audience == "viewer" && !viewerOwner.MatchString(stmt):
 			out = append(out, name+": for the viewer, but it doesn't compare the owner with one")
@@ -98,9 +99,12 @@ func TestBoardQueryAudience(t *testing.T) {
 		"-- name: A :one\n-- audience: viewer\nSELECT 1 FROM boards;":                                                     "A: for the viewer, but it doesn't compare the owner with one",
 		"-- name: A :one\n-- audience: shared\n-- owner_id IS NULL\nSELECT 1 FROM boards;":                                "A: for shared boards, but it doesn't look at the owner",
 		"-- name: A :one\n-- audience: system\nUPDATE boards SET uid = '';":                                               "A: not in systemStatements",
-		"-- name: A :one\n-- audience: shared\nSELECT 1 FROM stars;":                                                      "A: an audience, but no board or folder",
+		"-- name: A :one\n-- audience: shared\nSELECT 1 FROM stars;":                                                      "A: an audience, but no board, folder or saved query",
 		"-- name: A :one\n-- audience: viewer\nSELECT 1 FROM folders WHERE owner_id = sqlc.arg(viewer)::uuid;":            "",
 		"-- name: A :one\n-- audience: shared\nSELECT 1 FROM folders WHERE owner_id IS NULL;\n-- name: B :one\nSELECT 1;": "",
+		"-- name: A :one\nDELETE FROM saved_queries WHERE id = $1;":                                                       "A: no audience",
+		"-- name: A :one\n-- audience: viewer\nSELECT 1 FROM saved_queries WHERE uid = $1;":                               "A: for the viewer, but it doesn't compare the owner with one",
+		"-- name: A :one\n-- audience: system\nINSERT INTO saved_queries DEFAULT VALUES;":                                 "A: not in systemStatements",
 	} {
 		if got := strings.Join(audienceFaults(sql), "; "); got != want {
 			t.Errorf("%q: %q, want %q", sql, got, want)
@@ -110,7 +114,7 @@ func TestBoardQueryAudience(t *testing.T) {
 
 // TestNoBoardSQLInCode: a statement outside server/queries would escape TestBoardQueryAudience.
 func TestNoBoardSQLInCode(t *testing.T) {
-	stmt := regexp.MustCompile(`\b(FROM|JOIN|UPDATE|INTO)\s+(boards|folders)\b`)
+	stmt := regexp.MustCompile(`\b(FROM|JOIN|UPDATE|INTO)\s+(boards|folders|saved_queries)\b`)
 	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
 		// dbgen is made from the queries; incidentstest is a test's helper.
 		if err != nil || d.IsDir() && (d.Name() == "dbgen" || d.Name() == "incidentstest") {
@@ -124,7 +128,7 @@ func TestNoBoardSQLInCode(t *testing.T) {
 		}
 		b, err := os.ReadFile(path) //nolint:gosec // our own sources
 		if err == nil && stmt.Match(b) {
-			t.Errorf("%s has a statement on boards or folders; put it into server/queries", path)
+			t.Errorf("%s has a statement on boards, folders or saved queries; put it into server/queries", path)
 		}
 		return err
 	})

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-12-29 |
+| **Version** | 1.24-rc · 2026-12-31 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -433,6 +433,9 @@ one folder or delete it.
 or saves to its uid, then each answer equals the one for a uid that never existed; when the owner moves it to
 Shared, the second user finds it, and their star of before is back.
 
+> **Note (2026-12-31):** saved queries (SRF-083) follow these areas, but for two things. They have no folders: when sign-in is turned on, those of the one Personal area become
+> Shared as they are, and those of a disabled person stay with that person, uncounted. And a request that shares one says so itself, so the server doesn't ask again.
+
 ## 4. URL & state model
 
 Every view is deep-linkable and reproducible. The URL encodes Context + scene + camera.
@@ -653,3 +656,4 @@ tenant table, with the acceptance unchanged.
 | 1.21-rc | 2026-12-28 | #877 part 2: IA-021 boards and folders can be dragged and filtered; IA-029 nothing private is shared without a press |
 | 1.22-rc | 2026-12-28 | The sidebar's section Explore is Query, with PromQL and LogQL in place of Metrics and Logs (owner): IA-021, §3.1, and §4 their addresses, the first ones kept as redirects. Code, message ids, API and gate names keep `explore`, and "Explore" in the technical designs is this section |
 | 1.23-rc | 2026-12-29 | #883: IA-021 on a phone the sidebar is a sheet |
+| 1.24-rc | 2026-12-31 | IA-029 note: saved queries follow the areas |
