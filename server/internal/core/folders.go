@@ -109,6 +109,8 @@ type FolderDeleted struct {
 type AreaShared struct {
 	Folder, Title string
 	Boards        int64
+	// Queries is the saved queries that became Shared with it, on the day sign-in is turned on. They are in no folder.
+	Queries int64
 }
 
 // Message keys of the folder refusals.

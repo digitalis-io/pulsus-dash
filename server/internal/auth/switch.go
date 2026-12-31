@@ -173,6 +173,8 @@ type SwitchPlan struct {
 	People, Admins int
 	// LocalBoards is the live boards in the area that everybody shares while it is off, Personal those of all users.
 	LocalBoards, Personal int64
+	// LocalQueries is the saved queries in the area that everybody shares.
+	LocalQueries int64
 	// AccountTokens is the live tokens of service accounts: the programs that go on when it is turned on.
 	AccountTokens int
 	Warnings      []string
