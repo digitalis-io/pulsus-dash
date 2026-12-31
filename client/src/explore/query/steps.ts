@@ -80,6 +80,11 @@ export class Steps {
     return true;
   }
 
+  /** The browser's Back or Forward leads to an entry with `text`; false when that is the query already. */
+  went(text: string): boolean {
+    return this.arrived(text);
+  }
+
   #move(by: number): string | null {
     const text = this.#all[this.#at + by]?.text;
     if (text === undefined) return null;

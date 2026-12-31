@@ -388,6 +388,43 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     await waitText(p, 'avg(http_requests_in_flight)');
   });
 
+  it('Back by one of two presses, before the page has drawn either', async () => {
+    const p = await openProm('sum(http_requests_in_flight)');
+    const max = await row('function', /^max, /);
+    const min = await row('function', /^min, /);
+    await act(async () => {
+      fireEvent.click(max);
+      fireEvent.click(min);
+      await p.router.navigate(-1);
+    });
+    await waitText(p, 'max(http_requests_in_flight)');
+    await waitFor(() => {
+      expect(document.querySelector('[data-step="max"]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-step="min"]')).toBeNull();
+    // The next press edits what the address says, and Undo goes on from there.
+    await press('function', /^avg, /);
+    await waitText(p, 'avg(http_requests_in_flight)');
+    fireEvent.click(button('Undo'));
+    await waitText(p, 'max(http_requests_in_flight)');
+    fireEvent.click(button('Undo'));
+    await waitText(p, 'sum(http_requests_in_flight)');
+  });
+
+  it('a press, Undo and Back, before the page has drawn any of it', async () => {
+    const p = await openProm('sum(http_requests_in_flight)');
+    const max = await row('function', /^max, /);
+    await act(async () => {
+      fireEvent.click(max);
+      fireEvent.click(button('Undo'));
+      await p.router.navigate(-1);
+    });
+    await waitText(p, 'max(http_requests_in_flight)');
+    await waitFor(() => {
+      expect(document.querySelector('[data-step="max"]')).not.toBeNull();
+    });
+  });
+
   it('Undo brings back a counter as it is', async () => {
     const { api } = listApi();
     const calls = spyRange(api, [S1]);

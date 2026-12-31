@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
 import type { PlannedRank } from '../../../data/decode';
-import { plannedAs, range, ready, ser, spyRange } from '../../../test/exploreTestKit';
+import { HOLD, plannedAs, range, ready, ser, spyRange } from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import {
   listApi,
@@ -743,6 +743,15 @@ describe('unit:prom-page-rank which lines a top keeps', () => {
     await open(null, q, '&rank=step');
     await screen.findByRole('button', { name: 'Lines kept: Top at each moment' });
   });
+  it('says nothing of the highest or lowest before the answer', async () => {
+    const { api } = listApi();
+    spyRange(api, [HOLD]);
+    await openProm(`bottomk(5, ${G})`, { api });
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await screen.findByRole('button', { name: 'Lines kept: by average' });
+  });
   it('offers nothing where it would change nothing, and says why', async () => {
     await open({ applied: false, by: 'mean', reason: 'shape' }, `sum(${q})`);
     const note = await screen.findByRole('note');
@@ -751,6 +760,13 @@ describe('unit:prom-page-rank which lines a top keeps', () => {
       'Top at each moment: more is done with the lines after they are chosen',
     );
     expect(screen.queryByRole('button', { name: /^Lines kept/ })).toBeNull();
+    // By the keys the reason shows too.
+    act(() => {
+      note.focus();
+    });
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'more is done with the lines after they are chosen',
+    );
   });
   it('isn’t there without a top', async () => {
     await open(null, G);

@@ -1,0 +1,196 @@
+// unit:add-to-board (SRF-082): what of a query on the page goes into the panel, so that it draws the same.
+import { describe, expect, it } from 'vitest';
+import { checkBoardSpec } from '../../boards/spec';
+import type { SeriesFrame } from '../../data/frames';
+import type { Unit } from '../../i18n/format';
+import { ser } from '../../test/exploreTestKit';
+import { panelUnits, unitDimension } from '../../vis/units';
+import { panelOf, withFilters, type Seen } from './toPanel';
+
+const F = (key: string, value: string) => ({ key, value });
+
+describe('unit:add-to-board the filters of the page', () => {
+  it.each([
+    ['up', 'up{env="prod"}'],
+    ['{job="a"}', '{job="a",env="prod"}'],
+    ['up{}', 'up{env="prod"}'],
+    ['up{ a="1" , }', 'up{ a="1",env="prod" , }'],
+    [
+      'sum(rate(a_total{x="1"}[5m])) / b',
+      'sum(rate(a_total{x="1",env="prod"}[5m])) / b{env="prod"}',
+    ],
+    ['a offset 1d # {b}', 'a{env="prod"} offset 1d # {b}'],
+    // It stands there already.
+    ['up{env="prod"}', 'up{env="prod"}'],
+    // Both hold, as on the page.
+    ['up{env=~"p.*"}', 'up{env=~"p.*",env="prod"}'],
+    ['max_over_time((a / b)[1h:1m])', 'max_over_time((a{env="prod"} / b{env="prod"})[1h:1m])'],
+  ])('%s', (text, want) => {
+    expect(withFilters(text, [F('env', 'prod')])).toBe(want);
+  });
+
+  it('several, a name with a dot, and values that a board would read as a variable', () => {
+    expect(withFilters('up', [F('a', 'x"y'), F('k.b', '$job')])).toBe(
+      'up{a="x\\"y","k.b"="\\x24job"}',
+    );
+  });
+
+  it('not in a text that doesn’t parse', () => {
+    expect(withFilters('up{', [F('a', 'b')])).toBeNull();
+    expect(withFilters('up{', [])).toBeNull();
+  });
+});
+
+const series = (...labels: Record<string, string>[]): SeriesFrame[] =>
+  labels.map((l, i) => ser(i + 1, l, [1, 2]));
+
+const NONE: Unit = { kind: 'none' };
+interface Drawn {
+  labels?: Record<string, string>[];
+  vis?: 'line' | 'heatmap' | 'barchart' | 'stat' | 'bars';
+  unit?: Unit;
+  rateApplied?: boolean;
+  rateCandidate?: boolean;
+}
+const drawn = (o: Drawn = {}): Seen['drawn'] => ({
+  planned: { rateApplied: o.rateApplied ?? false, rateCandidate: o.rateCandidate ?? false },
+  result: {
+    kind: 'series',
+    source: 'range',
+    series: series(...(o.labels ?? [{ job: 'a' }])),
+    stepMs: 15_000,
+    completeness: { truncated: false } as never,
+  },
+  vis: o.vis ?? 'line',
+  units: { value: o.unit ?? NONE, count: NONE },
+});
+const seen = (text: string, o: Partial<Seen> = {}): Seen => ({
+  text,
+  filters: [],
+  rate: true,
+  vis: 'auto',
+  rank: 'mean',
+  sort: { column: 'last', direction: 'descending' },
+  drawn: drawn(),
+  ...o,
+});
+const made = (text: string, o?: Partial<Seen>) => {
+  const p = panelOf(seen(text, o));
+  if (p === null) throw new Error('no panel');
+  // Whatever it is, a board takes it.
+  const panel = { ...p, id: 'p-1', grid: { x: 0, y: 0, w: 6, h: 8 } };
+  expect(checkBoardSpec({ title: 'x', panels: [panel], sections: [] })).toEqual([]);
+  return p;
+};
+
+describe('unit:add-to-board the panel', () => {
+  it('has the text with the filters, the kind drawn, the legend of the table and a title', () => {
+    expect(
+      made('sum by (route) (rate(a_total[$__rate_interval]))', {
+        filters: [F('env', 'prod')],
+        drawn: drawn({
+          labels: [{ route: '/a' }, { route: '/b' }],
+          unit: { kind: 'bytes', perSecond: true },
+        }),
+      }),
+    ).toEqual({
+      title: 'a_total by route',
+      query: {
+        lang: 'promql',
+        text: 'sum by (route) (rate(a_total{env="prod"}[$__rate_interval]))',
+      },
+      vis: {
+        kind: 'line',
+        unit: { id: 'bytesPerSecond' },
+        legend: { mode: 'table', placement: 'right', sort: { by: 'last', order: 'desc' } },
+        legendFormat: '{{route}}',
+      },
+    });
+  });
+
+  it('is of the kind chosen before there is an answer, and Auto without a choice', () => {
+    expect(made('up', { drawn: null }).vis.kind).toBe('auto');
+    expect(made('up', { drawn: null, vis: 'bars' }).vis.kind).toBe('bars');
+  });
+
+  it('null where the text doesn’t parse', () => {
+    expect(panelOf(seen('sum(up'))).toBeNull();
+    expect(panelOf(seen(''))).toBeNull();
+  });
+
+  it('keeps a counter that is drawn as it is from the rate of a board', () => {
+    const bare = { rate: false, drawn: drawn({ rateCandidate: true }) };
+    expect(made('a_total', bare).query?.text).toBe('(a_total)');
+    expect(made('a_total # sum', { ...bare, filters: [F('x', '1')] }).query?.text).toBe(
+      '(a_total{x="1"}) # sum',
+    );
+    expect(made('a_total', { rate: false, drawn: null }).query?.text).toBe('(a_total)');
+    // No rate would be drawn of these.
+    expect(made('up', { rate: false }).query?.text).toBe('up');
+    expect(made('sum(a_total)', bare).query?.text).toBe('sum(a_total)');
+    // Drawn as a rate on both.
+    expect(made('a_total', { drawn: drawn({ rateApplied: true }) }).query?.text).toBe('a_total');
+  });
+
+  it.each<[string, Unit, boolean, 'line' | 'heatmap']>([
+    ['bytes', { kind: 'bytes' }, false, 'line'],
+    ['bytes a second', { kind: 'bytes', perSecond: true }, true, 'line'],
+    ['bits', { kind: 'bits', prefix: 'si' }, false, 'line'],
+    ['seconds', { kind: 'time', base: 's' }, false, 'line'],
+    ['seconds of buckets', { kind: 'time', base: 's' }, true, 'heatmap'],
+    ['ms/s', { kind: 'suffix', suffix: 'ms/s' }, true, 'line'],
+    ['a second', { kind: 'suffix', suffix: '/s' }, true, 'line'],
+    ['a second, written', { kind: 'suffix', suffix: '/s' }, false, 'line'],
+    ['a share', { kind: 'percentunit' }, true, 'line'],
+    ['none', { kind: 'none' }, false, 'line'],
+    // Seconds of work for each second are a plain number.
+    ['none of a rate', { kind: 'none' }, true, 'line'],
+  ])('shows the same unit: %s', (_, unit, rateApplied, vis) => {
+    const p = made('x_total', { drawn: drawn({ unit, rateApplied, vis }) });
+    const { value } = panelUnits(p.vis, vis, rateApplied);
+    expect(unitDimension(value)).toBe(unitDimension(unit));
+    if (unit.kind !== 'none') expect(value).toEqual(unit);
+  });
+
+  it('names the lines by what they are grouped by, only if that tells them apart', () => {
+    const format = (text: string, ...labels: Record<string, string>[]) =>
+      made(text, { drawn: drawn({ labels }) }).vis.legendFormat;
+    expect(format('sum by (a, b) (x)', { a: '1', b: '2' }, { a: '1', b: '3' })).toBe(
+      'a: {{a}}, b: {{b}}',
+    );
+    expect(format('x', { a: '1' }, { a: '2' })).toBeUndefined();
+    expect(format('sum(x)', {})).toBeUndefined();
+    // Another label came in on the way.
+    const values = 'count_values by (a) ("v", x)';
+    expect(format(values, { a: '1', v: '1' }, { a: '1', v: '2' })).toBeUndefined();
+    expect(made('sum by (a) (x)', { drawn: null }).vis.legendFormat).toBeUndefined();
+  });
+
+  it('a legend as the table was sorted, on kinds that have one', () => {
+    const sort = { column: 'series', direction: 'ascending' } as const;
+    expect(made('up', { sort }).vis.legend?.sort).toEqual({ by: 'series', order: 'asc' });
+    expect(made('up', { drawn: drawn({ vis: 'heatmap' }) }).vis.legend).toBeUndefined();
+  });
+
+  it.each<[Seen['vis'], 'line' | 'barchart', Seen['rank'], string | undefined]>([
+    ['auto', 'line', 'mean', undefined],
+    ['line', 'line', 'max', 'max'],
+    ['line', 'line', 'step', 'step'],
+    // The page has ranked the range before Auto chose bars; a board would by their last value.
+    ['auto', 'barchart', 'mean', 'mean'],
+    // Chosen, they run as written there.
+    ['barchart', 'barchart', 'mean', 'step'],
+  ])('keeps the same lines of a top: %s as %s by %s', (vis, drawnAs, rank, want) => {
+    const p = made('topk(3, up)', { vis, rank, drawn: drawn({ vis: drawnAs }) });
+    expect(p.query?.rankBy).toBe(want);
+    expect(made('up', { vis, rank, drawn: drawn({ vis: drawnAs }) }).query?.rankBy).toBeUndefined();
+  });
+
+  it('a title of the metrics, never too long', () => {
+    expect(made('rate(a_total[5m]) / rate(b_total[5m])').title).toBe('a_total / b_total');
+    expect(made('rate(a_total[5m]) / rate(a_total[5m] offset 1d)').title).toBe('a_total');
+    expect(made('{job="a"}').title).toBe('');
+    const long = Array.from({ length: 30 }, (_, i) => `metric_${String(i)}_total`).join(' + ');
+    expect(Array.from(made(long).title).length).toBeLessThanOrEqual(200);
+  });
+});
