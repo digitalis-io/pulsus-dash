@@ -177,3 +177,34 @@ func TestHeldCopies(t *testing.T) {
 		}
 	}
 }
+
+// TestTellsAfterMute: a message is marked when all that it tells comes out of a mute, for the first time or again, and each end in it is of an
+// alert that goes on in another state with it.
+func TestTellsAfterMute(t *testing.T) {
+	a, b, c := key(ruleR, 1), key(ruleR, 2), key(ruleS, 3)
+	muted := func(e Episode) Episode { e.MutedBy = "silence:x"; return e }
+	ea, eb, ec := ep(a, "firing", 0, nil, 1), ep(b, "firing", 0, nil, 2), ep(c, "firing", 0, nil, 3)
+	aEnd, aNow, bEnd := ep(a, "firing", 0, tp(50), 4), ep(a, "nodata", 50, nil, 5), ep(b, "firing", 0, tp(50), 6)
+	told := Last{Found: true, Firing: []Member{ea.Member}, Carried: []Member{eb.Member}}
+	for _, k := range []struct {
+		name string
+		last Last
+		win  RoutedWindow
+		want bool
+	}{
+		{"told again", told, RoutedWindow{Active: []Episode{muted(ea), eb}, Unmuted: []Episode{muted(ea)}}, true},
+		{"never told before", Last{}, RoutedWindow{Active: []Episode{muted(ec)}}, true},
+		{"a new alert too", told, RoutedWindow{Active: []Episode{muted(ea), ec}}, false},
+		{"a new alert alone", told, RoutedWindow{Active: []Episode{ea, ec}}, false},
+		{"a repeat", told, RoutedWindow{Active: []Episode{ea, eb}}, false},
+		{"NoData now", told, RoutedWindow{Active: []Episode{muted(aNow), eb}, Resolved: []Episode{aEnd}}, true},
+		{"another's end", told, RoutedWindow{Active: []Episode{muted(aNow)}, Resolved: []Episode{aEnd, bEnd}}, false},
+		{"NoData now, but no mute", told, RoutedWindow{Active: []Episode{aNow, muted(eb)}, Resolved: []Episode{aEnd}}, false},
+		{"an end alone", told, RoutedWindow{Resolved: []Episode{aEnd, bEnd}}, false},
+		{"the rule notifies anew", told, RoutedWindow{Active: []Episode{muted(ea), eb}, Fresh: true}, false},
+	} {
+		if got := tellsAfterMute(k.last, k.win); got != k.want {
+			t.Errorf("%s: %v, want %v", k.name, got, k.want)
+		}
+	}
+}

@@ -50,6 +50,8 @@ type NewDeliveryJob struct {
 	// OrderKey is the job's order lane (#754, #772), nil for an unordered job: its order_seq is taken at
 	// the insert, under the caller's group lock.
 	OrderKey []byte
+	// AfterMute: the message tells only alerts that come out of a mute (ADR-0098), so it is claimed after those of new alerts.
+	AfterMute bool
 }
 
 // ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired.
@@ -104,6 +106,8 @@ type ClaimedJob struct {
 	OrderSeq *int64
 	// LastError is what the job's last hold, retry or token request left, "" for none (#765).
 	LastError string
+	// AfterMute is NewDeliveryJob.AfterMute as it was at the claim.
+	AfterMute bool
 }
 
 // TokenFailure is a failed token request as the job keeps it (#602): the token endpoint's status
@@ -272,6 +276,8 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 type ClaimOrder struct {
 	LatestKinds []string // nil is sent as an empty array
 	PassAfter   time.Duration
+	// AfterMute is the most jobs to claim, once the others are, that only tell alerts after a mute (ADR-0098).
+	AfterMute int
 }
 
 // DisableJIT turns just-in-time compilation off for the rest of the transaction.
@@ -782,6 +788,8 @@ type LaneJob struct {
 	Seq            int64 // its order_seq
 	// CreatedAt is its created_at, by which the history sorts.
 	CreatedAt time.Time
+	// Refused is the job whose own part it is: it is AfterMute if that one still is.
+	Refused uuid.UUID
 }
 
 // EnqueueInLane inserts jobs, due now, each at its place Seq of its lane, ON CONFLICT (org_id, idem_key) DO
@@ -821,6 +829,11 @@ func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, ex
 		return 0, fmt.Errorf("store: wake earlier in lane: %w", err)
 	}
 	return n, nil
+}
+
+// LiftAfterMute makes the unfinished jobs of the lanes keys ordinary ones, because a new alert waits behind them.
+func (t *OrgTx) LiftAfterMute(ctx context.Context, keys [][]byte, token string) error {
+	return nil
 }
 
 // Ticket is the ticket of one alert group at a receiver that makes its own ids (notify_tickets, #757,

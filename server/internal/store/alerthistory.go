@@ -166,6 +166,8 @@ type ToldAlert struct {
 	Rule       uuid.UUID
 	LabelsHash [8]byte
 	RunStart   time.Time
+	// Since, when set, leaves out the messages that were decided before it (ToldInGroup only).
+	Since time.Time
 }
 
 func tsPtr(t pgtype.Timestamptz) *time.Time {

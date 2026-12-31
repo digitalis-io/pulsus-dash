@@ -299,6 +299,105 @@ func TestClaimOrderedBacklog(t *testing.T) {
 	}
 }
 
+// TestClaimAfterMute (ADR-0098): jobs that only tell alerts after a mute are claimed after all others, however long they have been due, and at most
+// AfterMute of them: in a lane or not, digest jobs and those of owners too.
+func TestClaimAfterMute(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-m")
+			l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
+			add := func(name string, marked bool, mod func(j *NewDeliveryJob)) uuid.UUID {
+				j := newJob(l.cp, name)
+				j.IntegrationKind, j.AfterMute = "webhook", marked
+				if mod != nil {
+					mod(&j)
+				}
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					_, err := tx.EnqueueDeliveryJobs(ctx, []NewDeliveryJob{j})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return j.ID
+			}
+			lineage := uuid.New()
+			digest, owner := func(j *NewDeliveryJob) { j.DigestDue = true }, func(j *NewDeliveryJob) { j.LineageID = &lineage }
+			var marked []uuid.UUID
+			for i, mod := range []func(*NewDeliveryJob){nil, digest, owner, nil} {
+				marked = append(marked, add("marked"+string(rune('a'+i)), true, mod))
+			}
+			for i, set := range []string{"due_at", "digest_due_at", "gate_due_at", "due_at"} { // the oldest first
+				l.set(marked[i], set+" = now() - interval '1 hour' * "+string(rune('9'-i)))
+			}
+			plain := []uuid.UUID{add("plain", false, nil), add("plain digest", false, digest), add("plain owner", false, owner)}
+			claim := func(step string, n, afterMute int, want ...uuid.UUID) {
+				t.Helper()
+				o := testOrder
+				o.AfterMute = afterMute
+				var got []ClaimedJob
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) (err error) {
+					got, err = tx.ClaimDeliveryJobs(ctx, uuid.New(), n, o)
+					return err
+				}); err != nil {
+					t.Fatalf("%s: %v", step, err)
+				}
+				ok := len(got) == len(want)
+				for _, j := range got {
+					ok = ok && slices.Contains(want, j.ID) && j.AfterMute == slices.Contains(marked, j.ID)
+				}
+				if !ok {
+					t.Errorf("%s: claimed %d jobs %+v, want %v", step, len(got), got, want)
+				}
+			}
+			claim("two slots", 2, 2, plain[0], plain[1])
+			claim("three slots, one for marked ones", 3, 1, plain[2], marked[0])
+			claim("none for marked ones", 32, 0)
+			claim("two for marked ones", 32, 2, marked[1], marked[2])
+			claim("the rest", 32, 16, marked[3])
+		})
+	}
+}
+
+// TestLiftAfterMute (ADR-0098): a new message behind marked ones of its lane makes them ordinary, and those that only wait for a send token due now. One that
+// waits for something else keeps its time, one that is being sent its claim, and other lanes are left alone.
+func TestLiftAfterMute(t *testing.T) {
+	const token = "waiting for a send token"
+	key, other := sha256.Sum256([]byte("lane")), sha256.Sum256([]byte("other"))
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-l")
+			l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
+			later := "after_mute = true, due_at = now() + interval '1 hour'"
+			want := map[uuid.UUID]string{}
+			for _, x := range []struct{ name, lane, set, want string }{
+				{"waits for a token", "lane", later + ", last_error = '" + token + "'", "false true"},
+				{"an owner's, waits for a token", "lane", "after_mute = true, due_at = 'infinity', gate_due_at = now() + interval '1 hour', last_error = '" + token + "'", "false true"},
+				{"parked", "lane", later + ", last_error = 'send failed'", "false false"},
+				{"being sent", "lane", later + ", last_error = '" + token + "', claim_expires_at = now() + interval '1 minute'", "false false"},
+				{"over", "lane", later + ", done_at = now(), status = 'delivered'", "true false"},
+				{"in another lane", "other", later + ", last_error = '" + token + "'", "true false"},
+			} {
+				k := map[string][]byte{"lane": key[:], "other": other[:]}[x.lane]
+				id := l.add(x.name, "webhook", k)
+				l.set(id, x.set)
+				want[id] = x.want
+			}
+			if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error { return tx.LiftAfterMute(ctx, [][]byte{key[:]}, token) }); err != nil {
+				t.Fatal(err)
+			}
+			for id, w := range want {
+				if got := storetest.QueryString(t, db.SuperURL, "SELECT after_mute || ' ' || (least(due_at, gate_due_at) <= now()) FROM delivery_jobs WHERE id = $1", id); got != w {
+					t.Errorf("%s: marked and due %q, want %q", storetest.QueryString(t, db.SuperURL, "SELECT encode(idem_key, 'hex') FROM delivery_jobs WHERE id = $1", id), got, w)
+				}
+			}
+		})
+	}
+}
+
 // TestEnqueueInLane (#790): a job enqueued at a place of its lane keeps that place, once whatever the number of
 // inserts, gated when its group routes to owners, and only its organisation sees it. WakeEarlierInLane makes
 // the earlier jobs of the lane due that wait for a retry, and no others.

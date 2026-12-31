@@ -455,3 +455,6 @@ func retire(win RoutedWindow, same bool) retirement {
 func takenOver(win RoutedWindow, prior Last) Last {
 	return Last{Carried: append(membersOf(win.Carried), membersOf(win.Resolved)...), Revs: prior.Revs}
 }
+
+// tellsAfterMute is whether the message of win only tells alerts that come out of a mute, so that those of new alerts go first.
+func tellsAfterMute(last Last, win RoutedWindow) bool { return false }

@@ -100,3 +100,6 @@ func Limits(prefix string, cp uuid.UUID, uid string, rl *core.ContactPointRateLi
 	}
 	return out
 }
+
+// AfterMuteLimits are lim for a message that only tells alerts after a mute (ADR-0098).
+func AfterMuteLimits(lim map[string]RateLimit) map[string]RateLimit { return lim }

@@ -147,6 +147,9 @@ type Alert struct {
 	// dispatcher when it is earlier than StartsAt (the start in its present state). The worker reads it
 	// to set New; never emitted by an integration.
 	RunStart *time.Time `json:"runStart,omitempty"`
+	// UnmutedAt is when the alert was last told after a mute (ADR-0098), by the database's clock, set by the dispatcher in that message and in
+	// every later one: a ticket's kind counts it as told only by a message that was decided since. Never emitted by an integration.
+	UnmutedAt *time.Time `json:"unmutedAt,omitempty"`
 }
 
 // TemplateOverrides are a contact point's own title and text templates (nil: the default).
