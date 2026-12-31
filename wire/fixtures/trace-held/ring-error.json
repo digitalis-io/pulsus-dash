@@ -1,0 +1,21 @@
+{
+  "about": "An error below a ring that was cut. (The first of the ring has flag 2.)",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "GET /", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 300, "lane": "edge"},
+    {"name": "one", "parent": -1, "flags": 2, "kind": 1, "start_ms": 10, "end_ms": 40, "lane": "web", "failed": true},
+    {"name": "two", "parent": 1, "kind": 1, "start_ms": 15, "end_ms": 35, "lane": "web", "failed": true}
+  ],
+  "expect": {
+    "waited": [null, "unsure", "yes"],
+    "path": [
+      ["GET /", 0, 300]
+    ],
+    "own": [300, 10, 20],
+    "sentence": "edge held this request for 300 ms of 300 ms, in GET /. For 270 ms of it nothing was recorded.",
+    "findings": [
+      "1 error began in web · where it stopped wasn’t recorded",
+      "270 ms with nothing recorded · in GET /"
+    ]
+  }
+}

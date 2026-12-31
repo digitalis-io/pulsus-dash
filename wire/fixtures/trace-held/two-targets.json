@@ -1,0 +1,31 @@
+{
+  "about": "One after the other, of one name, but to different places: no attempts.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "GET /page", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 500, "lane": "edge"},
+    {"name": "POST", "parent": 0, "kind": 3, "start_ms": 5, "end_ms": 205, "lane": "edge", "failed": true},
+    {"name": "POST /a", "parent": 1, "kind": 2, "start_ms": 10, "end_ms": 200, "lane": "a", "failed": true},
+    {"name": "POST", "parent": 0, "kind": 3, "start_ms": 210, "end_ms": 410, "lane": "edge", "failed": true},
+    {"name": "POST /b", "parent": 3, "kind": 2, "start_ms": 215, "end_ms": 405, "lane": "b", "failed": true}
+  ],
+  "expect": {
+    "waited": [null, "yes", "yes", "yes", "yes"],
+    "path": [
+      ["GET /page", 0, 5],
+      ["POST", 5, 10],
+      ["POST /a", 10, 200],
+      ["POST", 200, 205],
+      ["GET /page", 205, 210],
+      ["POST", 210, 215],
+      ["POST /b", 215, 405],
+      ["POST", 405, 410],
+      ["GET /page", 410, 500]
+    ],
+    "own": [100, 10, 190, 10, 190],
+    "sentence": "a held this request for 190 ms of 500 ms, in POST /a. An error began there and stopped at edge.",
+    "findings": [
+      "1 error began in a · stopped at edge, which carried on",
+      "1 error began in b · stopped at edge, which carried on"
+    ]
+  }
+}

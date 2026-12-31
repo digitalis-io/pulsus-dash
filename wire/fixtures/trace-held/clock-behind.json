@@ -1,0 +1,21 @@
+{
+  "about": "The other side of a call, its clock 25 ms behind.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "GET /cart", "parent": -1, "kind": 2, "start_ms": 10, "end_ms": 130, "lane": "edge"},
+    {"name": "call stock", "parent": 0, "kind": 3, "start_ms": 20, "end_ms": 120, "lane": "edge"},
+    {"name": "GET /stock", "parent": 1, "kind": 2, "start_ms": 0, "end_ms": 95, "lane": "stock"}
+  ],
+  "expect": {
+    "waited": [null, "yes", "yes"],
+    "path": [
+      ["GET /cart", 10, 20],
+      ["GET /stock", 20, 95],
+      ["call stock", 95, 120],
+      ["GET /cart", 120, 130]
+    ],
+    "own": [20, 25, 95],
+    "sentence": "stock held this request for 75 ms of 120 ms, in GET /stock.",
+    "findings": []
+  }
+}

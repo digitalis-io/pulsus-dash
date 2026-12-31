@@ -1,0 +1,20 @@
+{
+  "about": "A long step whose caller wasn’t received, beside another long step that may have called it.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "GET /", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 1000, "lane": "edge"},
+    {"name": "load", "parent": 0, "kind": 1, "start_ms": 5, "end_ms": 995, "lane": "edge"},
+    {"name": "POST /quote", "parent": -1, "flags": 1, "kind": 2, "start_ms": 20, "end_ms": 980, "lane": "quote"}
+  ],
+  "expect": {
+    "waited": [null, "yes", "unsure"],
+    "path": [
+      ["GET /", 0, 5],
+      ["load", 5, 995],
+      ["GET /", 995, 1000]
+    ],
+    "own": [10, 990, 960],
+    "sentence": "For 960 ms of 1.00 s it can’t be told whether POST /quote was waited for, so nobody is named.",
+    "findings": []
+  }
+}

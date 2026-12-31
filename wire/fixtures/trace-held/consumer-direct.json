@@ -1,0 +1,17 @@
+{
+  "about": "The step that sent the message wasn’t recorded.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "POST /order", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 500, "lane": "shop"},
+    {"name": "handle order", "parent": 0, "kind": 5, "start_ms": 35, "end_ms": 480, "lane": "mail"}
+  ],
+  "expect": {
+    "waited": [null, "unsure"],
+    "path": [
+      ["POST /order", 0, 500]
+    ],
+    "own": [500, 445],
+    "sentence": "For 445 ms of 500 ms it can’t be told whether handle order was waited for, so nobody is named.",
+    "findings": []
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "about": "The only step without a parent lost it: the beginning is missing.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "POST /quote", "parent": -1, "flags": 1, "kind": 2, "start_ms": 0, "end_ms": 200, "lane": "quote", "failed": true},
+    {"name": "SELECT prices", "parent": 0, "kind": 3, "start_ms": 10, "end_ms": 190, "lane": "quote", "failed": true}
+  ],
+  "expect": {
+    "waited": [null, "yes"],
+    "path": [
+      ["POST /quote", 0, 10],
+      ["SELECT prices", 10, 190],
+      ["POST /quote", 190, 200]
+    ],
+    "own": [20, 180],
+    "sentence": "quote held this part of a trace for 180 ms of 200 ms, in SELECT prices. An error began there.",
+    "findings": [
+      "1 error began in quote · where it stopped wasn’t recorded"
+    ]
+  }
+}
