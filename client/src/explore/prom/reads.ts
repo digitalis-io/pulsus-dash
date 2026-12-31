@@ -57,9 +57,10 @@ export function gatedPromApi(api: Api, gate: ReadGate): Api {
         values: (tenant, ask, signal) => gate.run(2, signal, () => p.values(tenant, ask, signal)),
         facets: (tenant, ask, signal) => gate.run(1, signal, () => p.facets(tenant, ask, signal)),
         pairing: (tenant, ask, signal) => gate.run(1, signal, () => p.pairing(tenant, ask, signal)),
+        lenders: (tenant, ask, signal) => gate.run(5, signal, () => p.lenders(tenant, ask, signal)),
         // Nobody asked for them: after all else.
         previews: (tenant, ask, signal) =>
-          gate.run(5, signal, () => p.previews(tenant, ask, signal)),
+          gate.run(6, signal, () => p.previews(tenant, ask, signal)),
       };
     },
   });
@@ -126,6 +127,7 @@ export function pairingQuery(s: PromScope, ask: PairingNeed) {
     canon(ask.matchers),
     ask.with.metric,
     canon(ask.with.matchers),
+    ask.on ?? null,
   );
   return read(s, key, async (p, signal) => {
     const r = await p.pairing(s.tenant, { ...ask, ...whenOf(s) }, signal);
@@ -203,15 +205,38 @@ export function useNames(
 /** The labels and values of several selectors at once; the first is the one that the lists show. */
 export function useFacets(s: PromScope, asks: readonly FacetsNeed[]) {
   const visible = useVisible();
-  return useQueries({
-    queries: asks.map((ask) => ({ ...facetsQuery(s, ask), enabled: visible })),
+  // Two sides may ask the same: that is one read.
+  const places = new Map<string, number>();
+  const at = asks.map((ask) => {
+    const key = JSON.stringify(ask);
+    const place = places.get(key) ?? places.size;
+    places.set(key, place);
+    return place;
   });
+  const answers = useQueries({
+    queries: asks
+      .filter((_, i) => at.indexOf(at[i] ?? 0) === i)
+      .map((ask) => ({ ...facetsQuery(s, ask), enabled: visible })),
+  });
+  return at.flatMap((place) => answers[place] ?? []);
 }
 
 export function usePairing(s: PromScope, ask: PairingNeed | null) {
   const visible = useVisible();
   const none = { metric: '', matchers: [], with: { metric: '', matchers: [] } };
   return useQuery({ ...pairingQuery(s, ask ?? none), enabled: ask !== null && visible });
+}
+
+/** The metrics that can lend a label to the series of one. */
+export function useLenders(s: PromScope, ask: Omit<FacetsNeed, 'label'> | null) {
+  const visible = useVisible();
+  const { metric, matchers } = ask ?? { metric: '', matchers: [] };
+  return useQuery({
+    ...read(s, keyOf(s, 'lenders', metric, canon(matchers)), (p, signal) =>
+      p.lenders(s.tenant, { metric, matchers, ...whenOf(s) }, signal),
+    ),
+    enabled: ask !== null && visible,
+  });
 }
 
 /** Values found by a part of them, in one label or, step by step, in all. */

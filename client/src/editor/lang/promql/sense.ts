@@ -6,7 +6,8 @@
  * - two sides must still have the labels that pair them, or no line finds its partner;
  * - they must not be asked for values of such a label that the other side is asked not to have;
  * - an aggregation must still get the labels it is by, or its lines are thrown together;
- * - what counts as one number must stay one line, or it is none.
+ * - what counts as one number must stay one line, or it is none;
+ * - the side of a join that has one line for several must still have only one for each of them.
  *
  * What was so before is the person's own, and stays allowed.
  */
@@ -14,7 +15,7 @@ import type { Facts } from './facts';
 import { Lines } from './meet';
 import { outputs, pairedBy, selectorsIn } from './labels';
 import { childrenOf, type Binary, type PromNode, type PromReading, type Selector } from './read';
-import { hasSides, refuse } from './work';
+import { hasSides, outerGroup, refuse } from './work';
 
 /** Whether series go into both sides of a sign, also as one number (`a / scalar(b)`). */
 export const isTwoSided = (n: PromNode): n is Binary =>
@@ -75,13 +76,24 @@ interface Faults {
   readonly lost: readonly string[];
   /** How many `scalar(…)` get lines with labels, so more than one. */
   readonly many: number;
+  /** Of each side that must have one line for a pair, whether it is added up, and which labels tell lines apart there that nothing pairs by. */
+  readonly ones: readonly { readonly isAdded: boolean; readonly labels: readonly string[] }[];
 }
+
+const SETS: ReadonlySet<string> = new Set(['and', 'or', 'unless']);
+
+/** Whether every line of a piece has the same value of a label, by its filters. */
+const isOneValue = (n: PromNode, label: string): boolean =>
+  selectorsIn(n).every((s) =>
+    s.matchers.some((m) => m.label === label && !m.op.startsWith('!') && m.values?.length === 1),
+  );
 
 function faultsOf(r: PromReading, facts: Facts): Faults {
   const alike: string[] = [];
   const unpaired: { fn: string; labels: string[] }[] = [];
   const lost: string[] = [];
   let many = 0;
+  const ones: { isAdded: boolean; labels: string[] }[] = [];
   const names = new Set<string>(
     r.selectors.flatMap((s) => (s.metric === null ? [] : (facts.labelsOf(s.metric) ?? []))),
   );
@@ -90,6 +102,24 @@ function faultsOf(r: PromReading, facts: Facts): Faults {
     if (hasSides(n)) {
       const labels = unpairedLabels(n, names, facts);
       if (labels.length > 0) unpaired.push({ fn: n.fn, labels });
+      if (n.match?.how === 'on' && !SETS.has(n.fn)) {
+        const known = [...n.match.names, ...(n.group?.labels?.names ?? [])];
+        const { group, match } = n;
+        // Without one of the labels on both sides no line finds another.
+        const isPaired =
+          group !== null ||
+          match.names.every((l) =>
+            [n.left, n.right].every((side) => outputs(side, l, facts) !== false),
+          );
+        const single =
+          group === null ? [n.left, n.right] : [group.many === 'left' ? n.right : n.left];
+        for (const one of single) {
+          const apart = [...names].filter(
+            (l) => !known.includes(l) && outputs(one, l, facts) === true && !isOneValue(one, l),
+          );
+          ones.push({ isAdded: isPaired && outerGroup(one) !== null, labels: apart });
+        }
+      }
     }
     if (n.kind === 'aggregate' && n.grouping?.how === 'by')
       lost.push(...n.grouping.names.filter((l) => outputs(n.of, l, facts) === false));
@@ -108,7 +138,7 @@ function faultsOf(r: PromReading, facts: Facts): Faults {
     root === null || r.selectors.length < 2
       ? []
       : [...filtered].filter((l) => new Lines(facts, l, 'never').isEmpty(root));
-  return { alike, unpaired, apart, lost, many };
+  return { alike, unpaired, apart, lost, many, ones };
 }
 
 /**
@@ -117,7 +147,7 @@ function faultsOf(r: PromReading, facts: Facts): Faults {
  */
 function isAlike(r: PromReading, n: Binary, names: ReadonlySet<string>, facts: Facts): boolean {
   if (selectorsIn(n.left).length !== selectorsIn(n.right).length) return false;
-  const isSet = n.fn === 'and' || n.fn === 'or' || n.fn === 'unless';
+  const isSet = SETS.has(n.fn);
   const paired = isSet ? [] : [...names].filter((l) => pairedBy(n, l, facts) === true);
   const without = new Set(paired);
   // `x{a="1"} unless x` leaves nothing: whatever is on the left is on the right.
@@ -167,7 +197,12 @@ function unpairedLabels(n: Binary, names: ReadonlySet<string>, facts: Facts): st
 /** Refuses a press after which the query no longer means what it did, beside what was pressed. */
 export function checkSense(before: PromReading, after: PromReading, facts: Facts): void {
   const now = faultsOf(after, facts);
-  if (now.many === 0 && [now.alike, now.unpaired, now.apart, now.lost].every((x) => x.length === 0))
+  const isDouble = now.ones.some((o) => o.labels.length > 0);
+  if (
+    now.many === 0 &&
+    !isDouble &&
+    [now.alike, now.unpaired, now.apart, now.lost].every((x) => x.length === 0)
+  )
     return;
   const old = faultsOf(before, facts);
   if (now.alike.some((fn) => !old.alike.includes(fn))) refuse('sameSides');
@@ -177,4 +212,11 @@ export function checkSense(before: PromReading, after: PromReading, facts: Facts
   if (now.apart.length > 0 && old.apart.length === 0) refuse('wouldEmpty');
   if (now.lost.some((l) => !old.lost.includes(l))) refuse('noLabel');
   if (now.many > old.many) refuse('manyToMany');
+  // Of a metric as it is nobody knows here whether it has several; of one that was added up it is known.
+  const isSame = now.ones.length === old.ones.length;
+  const isNew = now.ones.some((o, i) => {
+    const was = old.ones[i];
+    return was?.isAdded === true && o.labels.some((l) => !was.labels.includes(l));
+  });
+  if (isSame && isNew) refuse('manyToMany');
 }

@@ -20,6 +20,8 @@ export interface TrayRowProps {
   readonly tools?: ReactNode;
   /** What else shows at once on pointing at it. */
   readonly tip?: string | undefined;
+  /** … under this. */
+  readonly title?: string;
   /** What else is known of it, for who can't point. */
   readonly about?: string | undefined;
   readonly ticked?: boolean | undefined;
@@ -47,6 +49,7 @@ export function TrayRow(p: TrayRowProps): JSX.Element {
           tabIndex={p.tab}
           className={cx(styles['main'])}
           data-tip={p.tip}
+          data-tip-title={p.title}
           aria-describedby={p.about === undefined ? undefined : about}
           onClick={p.onPress}
         >
@@ -82,7 +85,7 @@ export function SmallButton({
   ...rest
 }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'type'> & {
   readonly tab?: Tab;
-  readonly icon?: 'x';
+  readonly icon?: 'x' | 'chevron-up' | 'chevron-down' | 'pencil';
   readonly on?: boolean;
 }): JSX.Element {
   return (

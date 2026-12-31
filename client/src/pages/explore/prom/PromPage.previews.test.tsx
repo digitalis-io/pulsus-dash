@@ -1,5 +1,6 @@
 // unit:prom-page-previews: the small charts in the rows and on the tiles of the PromQL page (T07-038, T09 §4.9).
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PromPreview } from '../../../api/promBrowse';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
@@ -263,6 +264,64 @@ describe('unit:prom-page-previews', () => {
       expect(drawn(place('http_requests_total'))).not.toBeNull();
     });
     expect(place('http_requests_total')?.dataset['tip']).not.toMatch(/other filters/);
+  });
+
+  it('a second metric put beside the first by a press: a chart with the same filters, none without them', async () => {
+    const user = userEvent.setup();
+    const { api } = listApi();
+    const beside = async (without: boolean) => {
+      const p = await openProm('cache_hits_total{service="cart"}', { api });
+      search('function', 'divided');
+      await user.click(await row('function', /^\/, divided by another/));
+      await user.type(await screen.findByRole('searchbox'), 'cache misses');
+      await user.click(await screen.findByRole('option', { name: /^cache_misses_total/ }));
+      const filter = await screen.findByRole('checkbox', { name: 'service cart' });
+      if (without) await user.click(filter);
+      const add = await screen.findByRole('button', { name: 'Add' });
+      await waitFor(() => {
+        expect(add).toBeEnabled();
+      });
+      await user.click(add);
+      await waitFor(() => {
+        expect(p.text()).toContain('cache_misses_total');
+      });
+      await rested();
+      await waitFor(() => {
+        expect(drawn(place('cache_hits_total'))).not.toBeNull();
+      });
+    };
+    await beside(false);
+    await waitFor(() => {
+      expect(drawn(place('cache_misses_total'))).not.toBeNull();
+    });
+    cleanup();
+    await beside(true);
+    expect(drawn(place('cache_misses_total'))).toBeNull();
+    expect(place('cache_misses_total')?.dataset['tip']).toMatch(/other filters/);
+  });
+
+  it('a metric that lends a label has no chart where the first is filtered; without filters both have', async () => {
+    const { api } = listApi();
+    for (const filter of ['', '{press="press-1"}']) {
+      const p = await openProm(`rate(press_strokes_total${filter}[5m])`, {
+        api,
+        tenant: 'sandbox',
+      });
+      await press('label', 'Group by firmware');
+      await waitFor(() => {
+        expect(p.text()).toContain('press_firmware_info');
+      });
+      await rested();
+      await waitFor(() => {
+        expect(drawn(place('press_strokes_total'))).not.toBeNull();
+      });
+      if (filter === '')
+        await waitFor(() => {
+          expect(drawn(place('press_firmware_info'))).not.toBeNull();
+        });
+      else expect(place('press_firmware_info')?.dataset['tip']).toMatch(/other filters/);
+      cleanup();
+    }
   });
 
   it('half-typed names and words are not read', async () => {

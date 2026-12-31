@@ -369,6 +369,25 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     });
   });
 
+  it.each([1, 2])('Back before the page has drawn the query of %d presses', async (n) => {
+    const p = await openProm('sum(http_requests_in_flight)');
+    const max = await row('function', /^max, /);
+    const min = await row('function', /^min, /);
+    // The address goes on and back within one drawing of the page.
+    await act(async () => {
+      fireEvent.click(max);
+      if (n === 2) fireEvent.click(min);
+      await p.router.navigate(-n);
+    });
+    await waitText(p, 'sum(http_requests_in_flight)');
+    await waitFor(() => {
+      expect(document.querySelector('[data-step="sum"]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-step="max"], [data-step="min"]')).toBeNull();
+    await press('function', /^avg, /);
+    await waitText(p, 'avg(http_requests_in_flight)');
+  });
+
   it('Undo brings back a counter as it is', async () => {
     const { api } = listApi();
     const calls = spyRange(api, [S1]);
@@ -459,5 +478,28 @@ describe('unit:prom-page-press the server’s rate', () => {
       expect(card('function')).not.toHaveTextContent(SERVER);
     });
     expect(rows('function').some((r) => r.startsWith('rate, ') && r.endsWith(', on'))).toBe(false);
+  });
+});
+
+describe('unit:prom-page-press the last press wins', () => {
+  const now = Q.replace('http_requests_in_flight', SLOW);
+  it('max, min, max behind a press that waits ends with max', async () => {
+    const p = await held();
+    await p.pressSlow();
+    await press('function', /^max, /);
+    await press('function', /^min, /);
+    await press('function', /^max, /);
+    await p.go();
+    await waitText(p, `max(${now})`);
+    expect(said()).not.toContain('no longer in the query');
+  });
+  it('a value turned round and back stays as it was', async () => {
+    const p = await held();
+    await p.pressSlow();
+    await press('value', 'Not checkout');
+    await press('value', /^service checkout/);
+    await p.go();
+    await waitText(p, now);
+    expect(said()).not.toContain('says so already');
   });
 });

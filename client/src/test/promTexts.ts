@@ -19,6 +19,12 @@ export const METRICS: Readonly<Record<string, MadeMetric>> = {
   h: { type: 'histogram', series: 96, labels: L },
   // One value of n for each pair of p and q, or the database refuses the joins.
   b_info: { type: 'gauge', series: 4, labels: { p: ['1', '2'], q: ['1', '2'], n: ['n1'] } },
+  // It lends n too, but is not 1, and has two series for each pair.
+  s: {
+    type: 'gauge',
+    series: 8,
+    labels: { p: ['1', '2'], q: ['1', '2'], z: ['1', '2'], n: ['n1'] },
+  },
 };
 const NAMES = ['a_total', 'b_total', 'g', 'k', 'h_bucket', 'one_total'];
 const LABELS = Object.keys(L) as (keyof typeof L)[];
@@ -145,6 +151,27 @@ export function anyFormula(r: Random): string {
     () => `k${f} unless k{x="b"}`,
   ])();
   return pick(r, [query, query, query, `(${query}) * 100`, `topk(3, ${query})`, `abs(${query})`]);
+}
+
+/** A histogram's average or share, or another formula with one side: what a change since before is put round. */
+export function anyCompared(r: Random): string {
+  const by = pick(r, ['', ' by (p) ', ' by (p, y) ']);
+  const filter = pick(r, ['', 'x="a"', 'y!="u"']);
+  const window = pick(r, ['5m', '10m', '$__rate_interval']);
+  const fn = pick(r, ['rate', 'rate', 'increase']);
+  const side = (part: string, more = '') => {
+    const own = [filter, more].filter((x) => x !== '').join(',');
+    const inner = `${fn}(h_${part}${own === '' ? '' : `{${own}}`}[${window}])`;
+    return isAdded ? `sum${by}(${inner})` : inner;
+  };
+  const isAdded = r() < 0.8;
+  return pick<() => string>(r, [
+    () => `${side('sum')} / ${side('count')}`,
+    () => `${side('bucket', `le="${pick(r, ['1', '5'])}"`)} / ${side('count')}`,
+    () => `abs(${side('sum')} / ${side('count')})`,
+    () => `(${side('sum')} / ${side('count')}) * 100`,
+    () => side('count'),
+  ])();
 }
 
 /** A rate in another unit, `[per minute or hour, the same each second]`: what says the unit belongs to the rate. */

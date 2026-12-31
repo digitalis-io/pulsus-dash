@@ -19,6 +19,7 @@ top of its list. A click on a row is all it takes; the query under the lists sho
 | Only what has a label, or lacks it | Click the label, then **Is there** or **Is missing** above its values |
 | One line for each … | **Group by** beside the label |
 | A rate, a sum, the highest, a percentile | Click the function. Click it again to take it out |
+| Only values that begin, end or are like this | Click the label, then **Pattern** above its values. Or type in **Values** and choose **All with “…”** |
 | Find any of these | The search above the lists looks in all four at once (`/` goes there) |
 | Take something back | **Undo**, or the browser's Back. **Clear** begins anew |
 
@@ -46,6 +47,49 @@ example. The charts are read for what you see, a moment after you stop scrolling
 **Numbers.** Beside a label stands its number of values; beside a value its series on the metric, or before there is a metric the
 metrics that have it. Numbers of the time range shown, at most its last 24 hours.
 
+### The functions of the query
+
+What the query does stands on top of **Functions**, a row each, in the order in which it works. Its values are in the row: click one to change it, or type over a number and press Enter.
+
+| Row | What can be changed |
+|---|---|
+| `rate`, `irate` | The time it looks at (**auto** suits the chart), and whether it is per second, minute or hour |
+| `increase`, `max_over_time`, … | The time. Of something already worked out also how often it looks |
+| `sum`, `avg`, … | **By** some labels, or by **All but** some. `le`, the limit of a histogram's buckets, is one of them, but under a percentile, which always needs it |
+| `topk`, `bottomk` | How many, and whether of all or of each value of a label. The highest of each are chosen anew at each moment |
+| `>`, `<`, … | The number, and whether to show **only these** or 1 and 0 |
+| `offset`, `@` | How far back; the moment: the start, the end, or one that you type |
+| `label_replace`, `label_join` | From which label, which part of it, and the new name. The form shows what a value of yours gives. A pattern that only the database can read has no example |
+
+- The arrows move a function earlier or later (`Alt+↑`, `Alt+↓`). A dim arrow says why it can't: a rate, for one, comes before anything else.
+- **After** beside *sum*, *max* and the like puts one more round what is added up already: the highest of the sums.
+- × takes a function out.
+
+**Of a histogram** you can have the percentile, the average (`_sum / _count`), the share that stays under one of its own limits (`_bucket / _count`) or how many there are (`_count`).
+
+**The change since a day ago** (`/ offset`) compares each line with itself, in %. Click `1d` for another time.
+
+### Two metrics
+
+Choose what you want under **Two metrics**, such as *in % of another metric*, then the other metric. If there is nothing to decide, the query is there at once. Otherwise the page shows first:
+
+- **Its filters.** Those of the first metric go along where the other one has the label; untick what doesn't belong there. To see what share of all something is, choose the same metric *without* that filter.
+- **How many series have a partner**, and by which labels they are paired: *612 of 683 series have a partner. The other 71 don’t show.* The same stands in its row afterwards.
+- **When the query already has several metrics**, or makes one of the labels itself, the page can't know how many lines have a partner, and says so.
+- **Several on both sides** can't be compared one by one. The page offers to add up both sides by the labels that they share.
+
+Where nothing fits it says so, and **Add** can't be pressed.
+
+### A label of another metric
+
+A metric often lacks a label that another one has, such as the version that runs or the machine a pod is on. **Labels** offers these under **By joining another metric**, with the metric they come from.
+Click one to bring it over, or **Group by** to have a line for each of its values. Where some series have no partner, the row says how many have: point at it for the rest.
+
+Only metrics whose name ends in `_info` are offered. For any other, choose `group_left` under **Two metrics** and type its name. A label with several values for one series can't be brought; if your filters
+make it one, the other metric is filtered too, and the page says so before.
+
+The values stay as they are: only the label comes over, whatever the other metric measures.
+
 ### Sizes, and on a phone
 
 Drag the edges between the lists, or the one under them; a double click gives the usual size. The sizes stay in this browser. On a phone one list shows at a time, under
@@ -61,7 +105,8 @@ tabs.
 | `←` `→` | To the list beside |
 | `Enter` | Chooses the metric, takes the label in hand, ticks the value, puts the function on or off |
 | `Space` | Groups by a label; the same as Enter elsewhere |
-| `G`, `X`, `Delete` | Group by; Not; take it out |
+| `G`, `X`, `P`, `Delete` | Group by; Not; a pattern; take it out |
+| `Alt+↑`, `Alt+↓` on a function of the query | Earlier, later |
 | `Tab` in a row | To its buttons, then to the next list |
 | `Ctrl+Z`, `Ctrl+Shift+Z` (`⌘` on macOS) | Undo, redo |
 
@@ -71,8 +116,8 @@ tabs.
 - Up to 200 values are listed, 20 before there is a metric. Type to find any other; without a label in hand the search goes through all labels in steps, **Look further**
   goes on.
 - Filters that only leave something out can't always be looked up before there is a metric. The page says so and shows all metrics; add a filter that says what you want.
-- Two metrics in one query, a label from another metric, and other values for a step (its window, its percentile) are written in the text for now. **Change in the text**
-  goes there.
+- The change since a day ago can't be asked of a query with `or` in it, nor of one that works on lines after choosing some of them, such as `abs(topk(3, x))` or `(x > 3) * 2`. `sum(topk(3, x))` works. Write the others in the text.
+- How many series pair is told of the last 24 hours at most.
 
 ## Writing a query
 
@@ -148,10 +193,9 @@ in `_total` are rated and a warning says so under **Warnings**.
 
 `topk(k, …)` and `bottomk(k, …)` pick one set of series over the whole time range, as on boards
 ([Top-k over the range](boards.md#top-k-over-the-range)), when the chart is Auto, a line, bars, a
-heatmap or a state timeline. **Rank series by**, over the chart, chooses Mean over the range
-(the default), Max, p95, Last value or Per step (raw PromQL); the address keeps a choice other than
-Mean (`&rank=max`). The note beside it says which set is drawn, or why the query ran per step, and
-what was sent, on pointing at the number of series, has the inner query sent to the data source. A stat, bar chart or pie runs the
+heatmap or a state timeline. The menu over the chart says which are kept, such as **Top 5 by average**. Choose **by highest value**, **by 95th percentile** or
+**by latest value** to keep others, or **chosen anew at each moment** for what the language itself does: many more lines then come and go. The address keeps the choice (`&rank=max`).
+**Top at each moment** without a menu means that they can't be kept for this query; point at it for the reason. Pointing at the number of series shows what was sent to the data source. A stat, bar chart or pie runs the
 query as written.
 
 ## The series table
@@ -184,7 +228,7 @@ query's run is pending or after it failed. See [alerts in Query](alerting.md#ale
 Click a point, a bar segment or a heatmap cell in the chart (or, on a stat, **Inspect Query
 result**) to open the **Inspector** over the right of the page: the value, its raw details and
 labels, pivots and the query, as on [boards](boards.md#inspect-and-select). By keyboard: focus the
-chart's crosshair, move with the arrow keys and press **Enter**. **Edit query** (✎) moves the focus to the query editor. This page has no **Query** chip; the
+chart's crosshair, move with the arrow keys and press **Enter**. **Only** and **Not** beside a label of the series put it into the query as a filter. **Edit query** (✎) moves the focus to the query editor. This page has no **Query** chip; the
 **Logs ±1 min** chip opens Query › LogQL around the point for the series' service. **Escape**
 clears the selection, then closes the Inspector. The Inspector closes when you run another query.
 

@@ -456,6 +456,15 @@
   height: var(--space-3);
 }
 
+.small[aria-disabled='true']:not([data-quiet]) {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.small[aria-disabled='true']:hover::before {
+  background: none;
+}
+
 .small:not(.smallIcon)::before {
   box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
 }
@@ -562,6 +571,22 @@
 
 .ofKind {
   color: var(--kind);
+}
+
+/* Where a thing comes from: it gives way to its name. */
+.from {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.name:has(+ .from) {
+  flex: 1 0 auto;
+  max-width: 88%;
 }
 
 .sides,

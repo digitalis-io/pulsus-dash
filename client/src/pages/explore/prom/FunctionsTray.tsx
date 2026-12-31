@@ -2,22 +2,25 @@
  * The functions (T09 §4.9) by what they are for, each with its real name and in plain words; those of the query on top. One
  * that doesn't fit the metric's type is dim and says why.
  */
-import { useMemo, type JSX, type ReactNode } from 'react';
+import { useMemo, useState, type JSX, type ReactNode } from 'react';
+import type { PromEdit } from '../../../editor/lang/promql/edit';
 import type { FnGroup, FnId } from '../../../editor/lang/promql/functions';
-import { fitsKind } from '../../../editor/lang/promql/functions';
-import { functionAt } from '../../../explore/prom/asked';
+import { fitsKind, functionOf } from '../../../editor/lang/promql/functions';
 import { functionGroups, functionsOf, type FunctionEntry } from '../../../explore/prom/lists';
 import { marked } from '../../../explore/prom/names';
+import type { Row } from '../../../explore/prom/view';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { promGroupMessages, tf } from '../../../i18n/messages.promFunctions';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
+import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import browse from '../browse/browse.module.css';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
-import { Marked, TrayRow } from '../browse/TrayRow';
+import { Marked, SmallButton, TrayRow } from '../browse/TrayRow';
 import type { Browsing } from './browsing';
+import { Ask, asksFirst } from './fields/Ask';
 import styles from './PromPage.module.css';
 
 const ALL = functionsOf(tf);
@@ -34,11 +37,25 @@ export interface FunctionsTrayProps {
   readonly onOwn: (words: string) => void;
   /** Puts a function on, or takes it out. */
   readonly onFunction: (id: FnId) => void;
-  /** The functions of the query. */
+  /** Puts one more on, after the others. */
+  readonly onAgain: (id: FnId) => void;
+  /** The functions of the query, and as they show. */
+  readonly rows: readonly Row[];
   readonly steps: ReactNode;
   /** The server draws the rate of a bare counter. */
   readonly isServerRate: boolean;
 }
+
+/** Puts series together, so that another one can do it once more. */
+const isCombining = (id: FnId | null): boolean => {
+  if (id === null) return false;
+  const { group, fields } = functionOf(id);
+  return group === 'combine' && !fields.includes('each');
+};
+
+/** The row of a function, where what it asks for opens. */
+const rowOf = (id: FnId): Element | null =>
+  document.querySelector(`[data-tray="function"] [data-key="${id}"]`);
 
 export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
   const { b, own } = p;
@@ -46,7 +63,17 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
   const words = b.all === '' ? own : b.all;
   const [metric] = b.named;
   const kind = metric === undefined ? null : b.metrics.typeOf(metric);
-  const on = useMemo(() => new Set(b.reading.steps.map(functionAt)), [b.reading]);
+  const on = useMemo(() => new Set(p.rows.map((r) => r.fn)), [p.rows]);
+  /** The query puts series together already, so one more of these can go round it. */
+  const isTogether = p.rows.some((r) => isCombining(r.fn));
+  const [asked, setAsked] = useState<{ readonly fn: FnId; readonly at: Element } | null>(null);
+  const press = (id: FnId, at: Element | null) => {
+    const canAsk = b.named.length > 0 && b.reading.error === null;
+    if (on.has(id) || !asksFirst(id) || at === null) p.onFunction(id);
+    // Two of nothing: the page says what is missing.
+    else if (!canAsk) b.press({ do: 'add', fn: id });
+    else setAsked({ fn: id, at });
+  };
   const items = useMemo(() => {
     const type = kind === null ? '' : typeWords(kind).name.toLowerCase();
     return functionGroups(ALL, words, kind).flatMap(({ group, entries }): Item[] => [
@@ -81,8 +108,23 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
               : tq('functions.dim', { name: f.name, why })
           }
           onPress={() => {
-            p.onFunction(f.id);
+            press(f.id, rowOf(f.id));
           }}
+          tools={
+            isTogether && isCombining(f.id) && why === null ? (
+              <SmallButton
+                tab={tab}
+                data-quiet=""
+                aria-label={ts('again.name', { fn: f.name })}
+                data-tip={ts('again.tip')}
+                onClick={() => {
+                  p.onAgain(f.id);
+                }}
+              >
+                {ts('again')}
+              </SmallButton>
+            ) : undefined
+          }
         >
           <code className={cx(styles['fnName'])}>
             <Marked pieces={marked(f.name, words)} />
@@ -109,7 +151,7 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
         isDisabled: b.all !== '',
         onEnter: () => {
           const x = items.find((i) => i.what === 'function');
-          if (x?.what === 'function') p.onFunction(x.f.id);
+          if (x?.what === 'function') press(x.f.id, rowOf(x.f.id));
         },
       }}
       above={p.steps}
@@ -125,10 +167,25 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
         onKey={(x, key) => {
           if (x.what !== 'function') return false;
           if (key !== ' ' && !(key === 'Delete' && on.has(x.f.id))) return false;
-          p.onFunction(x.f.id);
+          press(x.f.id, rowOf(x.f.id));
           return true;
         }}
       />
+      {asked !== null && (
+        <Ask
+          key={asked.fn}
+          b={b}
+          fn={asked.fn}
+          at={asked.at}
+          onAdd={(...edits: readonly PromEdit[]) => {
+            setAsked(null);
+            b.press(...edits);
+          }}
+          onClose={() => {
+            setAsked(null);
+          }}
+        />
+      )}
     </Tray>
   );
 }

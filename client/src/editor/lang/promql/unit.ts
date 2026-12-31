@@ -72,10 +72,13 @@ interface Unit {
 }
 
 /** The factors that belong to a rate, from the inside out. */
-function unitsRound(w: Work, rate: PromNode): readonly Unit[] {
+function unitsRound(
+  { parents }: { readonly parents: ReadonlyMap<PromNode, PromNode> },
+  rate: PromNode,
+): readonly Unit[] {
   const out: Unit[] = [];
   let child = rate;
-  for (let n = w.parents.get(rate); n !== undefined && carries(n, child); n = w.parents.get(n)) {
+  for (let n = parents.get(rate); n !== undefined && carries(n, child); n = parents.get(n)) {
     const factor = factorOf(n);
     if (n.kind === 'binary' && factor !== null)
       out.push({ sign: n, factor, of: factor === n.right ? n.left : n.right });
@@ -102,6 +105,17 @@ function unitsOf(w: Work, rates: readonly RangeFn[], round?: PromNode): readonly
       all.set(u.sign, u);
     }
   return [...all.values()];
+}
+
+/** For how long the amount of a rate is, and the sign that says so; null when it is not of this rate alone. */
+export function unitAt(
+  parents: ReadonlyMap<PromNode, PromNode>,
+  rate: PromNode,
+): { readonly unit: 'second' | 'minute' | 'hour'; readonly sign: Binary | null } | null {
+  const [first, ...others] = unitsRound({ parents }, rate);
+  if (first === undefined) return { unit: 'second', sign: null };
+  if (others.length > 0 || ratesIn(first.of).length > 1) return null;
+  return { unit: first.factor.text === TIMES['minute'] ? 'minute' : 'hour', sign: first.sign };
 }
 
 /** Takes the units of these rates away, before the rates go or become something else. Pieces must be read again then. */

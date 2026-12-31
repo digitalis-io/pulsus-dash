@@ -138,23 +138,21 @@ export interface FunctionEntry extends Named {
   readonly fits: Fits | null;
 }
 
-/** The functions that this page offers; the others need values that can't be chosen yet. */
+/** The functions that this page offers. */
 export function functionsOf(
   words: (id: FnId) => { readonly words: string; readonly search: string },
 ): readonly FunctionEntry[] {
-  return FN_IDS.map(functionOf)
-    .filter((f) => f.part === 3)
-    .map((f) => {
-      const w = words(f.id);
-      return {
-        id: f.id,
-        name: f.name,
-        group: f.group,
-        fits: f.fits,
-        words: w.words,
-        about: `${w.words} ${w.search}`,
-      };
-    });
+  return FN_IDS.map(functionOf).map((f) => {
+    const w = words(f.id);
+    return {
+      id: f.id,
+      name: f.name,
+      group: f.group,
+      fits: f.fits,
+      words: w.words,
+      about: `${w.words} ${w.search}`,
+    };
+  });
 }
 
 export interface FunctionGroup {

@@ -132,7 +132,7 @@ describe('unit:prom-reads', () => {
     openExplore(url('up'), { api });
     await screen.findByRole('grid', { name: 'Metrics' });
     await later(100);
-    expect(Object.values(lists).map((f) => f.mock.calls.length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    for (const f of Object.values(lists)) expect(f).not.toHaveBeenCalled();
     see('visible');
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'));

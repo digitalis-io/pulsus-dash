@@ -709,6 +709,14 @@ export function isNumber(n: PromNode): boolean {
   }
 }
 
+/** A number as somebody wrote it, with its sign; no text. */
+export function isWritten(n: PromNode): boolean {
+  if (n.kind === 'number') return !/^["'`]/.test(n.text);
+  if (n.kind !== 'hand' || n.why !== 'minus') return false;
+  const [of] = n.inner;
+  return of?.kind === 'number' && of.from === n.from + 1;
+}
+
 /** The steps from the inside out; of two sides: left, right, the sign. */
 function stepsOf(root: PromNode, variables: readonly Span[]): Step[] {
   const out: Step[] = [];
@@ -723,6 +731,8 @@ function stepsOf(root: PromNode, variables: readonly Span[]): Step[] {
   const walk = (n: PromNode, sides: Step['sides']): void => {
     // A variable inside a step makes that step one written by hand.
     if (n.kind === 'number' || (n.kind === 'hand' && n.why === 'variable' && n !== root)) return;
+    // Nor is the sign of a number a step.
+    if (n !== root && isWritten(n)) return;
     if (n.kind === 'binary' && !isNumber(n.left) && !isNumber(n.right)) {
       walk(n.left, [...sides, 'left']);
       walk(n.right, [...sides, 'right']);

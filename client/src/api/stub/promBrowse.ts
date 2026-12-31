@@ -9,9 +9,8 @@ import type {
   PromMatcher,
   PromPreview,
 } from '../promBrowse';
+import { holds, pairingOf, under, type Labels } from './promJoins';
 import { setOf, type StubMetric, type StubSet } from './promSets';
-
-type Labels = Readonly<Record<string, string>>;
 
 /** Series of a metric at most. */
 const MOST = 400;
@@ -21,10 +20,15 @@ const BOUNDS = ['0.1', '0.25', '0.5', '1', '+Inf'];
 /** Every third combination is left out, so that values differ in their numbers. */
 function seriesOf(set: StubSet, m: StubMetric, buckets: boolean): Labels[] {
   let out: Labels[] = [{}];
-  const names = buckets ? [...m.labels, 'le'] : m.labels;
+  const { told } = m;
+  const names = (buckets ? [...m.labels, 'le'] : m.labels).filter((l) => l !== told);
   for (const name of names) {
     const values = name === 'le' ? BOUNDS : (set.values[name] ?? []);
     out = out.flatMap((l) => values.map((v) => ({ ...l, [name]: v }))).slice(0, MOST);
+  }
+  if (told !== undefined) {
+    const values = set.values[told] ?? [];
+    out = out.map((l, i) => ({ ...l, [told]: values[i % values.length] ?? '' }));
   }
   return out.length < 12 ? out : out.filter((_, i) => (i * 7) % 5 !== 3);
 }
@@ -46,12 +50,6 @@ const namesOf = (set: StubSet): string[] =>
     m.type === 'histogram' ? ['_bucket', '_count', '_sum'].map((p) => m.name + p) : [m.name],
   );
 
-function holds(l: Labels, m: PromMatcher): boolean {
-  const v = l[m.label] ?? '';
-  const same = m.op.endsWith('~') ? new RegExp(`^(?:${m.value})$`, 's').test(v) : v === m.value;
-  return same !== m.op.startsWith('!');
-}
-
 /** The names that a list is about: all, or the one asked for as a label. */
 const namesUnder = (set: StubSet, a: PromAsk): string[] => {
   const own = a.matchers.filter((m) => m.label === '__name__');
@@ -62,8 +60,6 @@ const matchersOf = (a: PromAsk): PromMatcher[] => [
   ...a.matchers.filter((m) => m.label !== '__name__'),
   ...(a.filters ?? []).map((f) => ({ label: f.key, op: '=' as const, value: f.value })),
 ];
-const under = (series: readonly Labels[], ms: readonly PromMatcher[]) =>
-  series.filter((l) => ms.every((m) => holds(l, m)));
 
 /** Each value of a label with how many of `series` have it, most first. */
 function countsOf(series: readonly Labels[], label: string): (readonly [string, number])[] {
@@ -119,19 +115,29 @@ function facets(set: StubSet, a: Parameters<PromBrowseApi['facets']>[1]): Facets
   };
 }
 
+/** A side of a pair: all its series, and the filters on them. */
+const sideOf = (set: StubSet, metric: string, under: readonly PromMatcher[]) => ({
+  all: seriesNamed(set, metric) ?? [],
+  under,
+});
+
 function pairing(set: StubSet, a: Parameters<PromBrowseApi['pairing']>[1]): Pairing {
-  const left = under(seriesNamed(set, a.metric) ?? [], matchersOf(a));
-  const right = under(seriesNamed(set, a.with.metric) ?? [], a.with.matchers);
-  const labels = [...new Set(left.flatMap(Object.keys))].filter((l) => right.some((r) => l in r));
-  const pairs = labels.map((label) => {
-    const [l, r] = [left, right].map((s) => new Set(s.map((x) => x[label])));
-    const both = [...(l ?? [])].filter((v) => r?.has(v) === true).length;
-    return { label, both, left: l?.size ?? 0, right: r?.size ?? 0 };
-  });
-  return {
-    shared: pairs.filter((p) => p.both > 0),
-    differ: pairs.filter((p) => p.both === 0).map((p) => p.label),
-  };
+  const { with: other } = a;
+  const left = sideOf(set, a.metric, matchersOf(a));
+  const right = sideOf(set, other.metric, matchersOf({ ...a, matchers: other.matchers }));
+  return pairingOf(other.metric, left, right, a.on);
+}
+
+function lenders(set: StubSet, a: Parameters<PromBrowseApi['lenders']>[1]): Pairing[] {
+  const left = sideOf(set, a.metric, matchersOf(a));
+  const own = new Set(left.all.flatMap(Object.keys));
+  return namesOf(set)
+    .filter((name) => name.endsWith('_info') && name !== a.metric)
+    .map((name) => pairingOf(name, left, sideOf(set, name, matchersOf({ ...a, matchers: [] }))))
+    .filter(
+      (p) => p.paired > 0 && [...(p.brings ?? []), ...(p.clash ?? [])].some((l) => !own.has(l)),
+    )
+    .sort((x, y) => y.paired - x.paired);
 }
 
 /** Labels that one step of a search over all of them looks in. */
@@ -249,6 +255,7 @@ export const stubPromBrowse: PromBrowseApi = {
     return settled(signal, () => facets(setOf(tenant), ask));
   },
   pairing: (tenant, ask, signal) => settled(signal, () => pairing(setOf(tenant), ask)),
+  lenders: (tenant, ask, signal) => settled(signal, () => lenders(setOf(tenant), ask)),
   previews: (tenant, ask, signal) =>
     settled(signal, () => ask.names.map((name) => preview(setOf(tenant), ask, name))),
 };

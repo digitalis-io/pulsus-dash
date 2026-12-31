@@ -26,6 +26,22 @@ const textOf = (n: PromNode | null | undefined): string | null =>
 export const madeLabel = (n: PromNode): string | null =>
   n.kind === 'call' && RENAMES.has(n.fn) ? textOf(n.args[1]) : null;
 
+/** A query whose lines aren't one for each series of its first metric, so nobody can say how many of them pair. */
+export type Uncounted =
+  { readonly why: 'several' } | { readonly why: 'made'; readonly label: string };
+
+/** Why the pairs of the first metric's series aren't those of the lines of `root`, paired by `on`; null when they are. */
+export function uncounted(root: PromNode, on: readonly string[]): Uncounted | null {
+  if (selectorsIn(root).length !== 1) return { why: 'several' };
+  const made = (n: PromNode): string | null => {
+    const label = madeLabel(n);
+    if (label !== null && on.includes(label)) return label;
+    return childrenOf(n).reduce<string | null>((found, c) => found ?? made(c), null);
+  };
+  const label = made(root);
+  return label === null ? null : { why: 'made', label };
+}
+
 /** The label that `count_values` writes. */
 export const countedLabel = (n: Aggregate): string | null =>
   n.fn === 'count_values' ? textOf(n.param) : null;

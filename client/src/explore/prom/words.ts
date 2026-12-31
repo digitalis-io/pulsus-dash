@@ -6,6 +6,28 @@ const ESCAPED = /\\([\\^$.*+?()[\]{}|/-])/g;
 const isPlain = (p: string) => !/[\\^$.*+?()[\]{}|]/.test(p.replace(ESCAPED, ''));
 const plain = (p: string) => p.replace(ESCAPED, '$1');
 
+export type PatternHow = 'contains' | 'starts' | 'ends' | 'matches';
+
+/** What a pattern says in words: `.*x.*` contains x; any other matches as it is written. */
+export function patternWords(value: string): { readonly how: PatternHow; readonly text: string } {
+  const inner = (from: number, to: number) => value.slice(from, value.length - to);
+  const forms: readonly [boolean, string, PatternHow][] = [
+    [value.startsWith('.*') && value.endsWith('.*'), inner(2, 2), 'contains'],
+    [value.endsWith('.*'), inner(0, 2), 'starts'],
+    [value.startsWith('.*'), inner(2, 0), 'ends'],
+  ];
+  for (const [is, text, how] of forms)
+    if (is && text !== '' && isPlain(text)) return { how, text: plain(text) };
+  return { how: 'matches', text: value };
+}
+
+const SAYS: Readonly<Record<PatternHow, readonly [yes: string, no: string]>> = {
+  contains: ['contains', 'doesn’t contain'],
+  starts: ['starts with', 'doesn’t start with'],
+  ends: ['ends with', 'doesn’t end with'],
+  matches: ['matches', 'doesn’t match'],
+};
+
 /** `=~".*x.*"` as "contains x"; what has no words as it is written. */
 export function conditionWords(m: Pick<Matcher, 'op' | 'value' | 'values'>): string {
   const { op, value } = m;
@@ -16,15 +38,8 @@ export function conditionWords(m: Pick<Matcher, 'op' | 'value' | 'values'>): str
     const all = m.values.map((v) => (v === '' ? 'missing' : v)).join(', ');
     return not ? `not ${all}` : all;
   }
-  const inner = (from: number, to: number) => value.slice(from, value.length - to);
-  const forms: readonly [boolean, string, string, string][] = [
-    [value.startsWith('.*') && value.endsWith('.*'), inner(2, 2), 'contains', 'doesn’t contain'],
-    [value.endsWith('.*'), inner(0, 2), 'starts with', 'doesn’t start with'],
-    [value.startsWith('.*'), inner(2, 0), 'ends with', 'doesn’t end with'],
-  ];
-  for (const [is, text, yes, no] of forms)
-    if (is && text !== '' && isPlain(text)) return `${not ? no : yes} ${plain(text)}`;
-  return `${not ? 'doesn’t match' : 'matches'} ${value}`;
+  const { how, text } = patternWords(value);
+  return `${SAYS[how][not ? 1 : 0]} ${text}`;
 }
 
 /** All that is asked of a label, in one line. */
