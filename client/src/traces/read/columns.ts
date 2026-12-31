@@ -28,11 +28,35 @@ const READ_LINES = 4;
 
 const HEX = 16;
 
-/** A sent path; its steps count as the columns do. */
+/** A sent path; its steps are the places as sent. */
 export interface SentPath {
   readonly span: readonly number[];
   readonly from: readonly number[];
   readonly to: readonly number[];
+}
+
+/** Where a step stands in the columns: the first step and what is below it come first, whatever was sent before it. */
+interface Order {
+  readonly place: (sent: number) => number;
+  /** -1: it wasn't sent. */
+  readonly sent: (place: number) => number;
+}
+
+const same = (i: number): number => i;
+const AS_SENT: Order = { place: same, sent: same };
+
+const madeUpOf = (first: number | undefined, n: number): boolean => first === undefined && n > 0;
+
+function orderOf(parent: Int32Array, first: number, madeUp: boolean): Order {
+  if (madeUp) return { place: (k) => k + 1, sent: (i) => i - 1 };
+  if (first === 0) return AS_SENT;
+  let end = first + 1;
+  while (end < parent.length && (parent[end] ?? -1) >= 0) end++;
+  const below = end - first;
+  return {
+    place: (k) => (k >= end ? k : k >= first ? k - first : k + below),
+    sent: (i) => (i >= end ? i : i < below ? i + first : i - below),
+  };
 }
 
 export class TraceReader {
@@ -49,6 +73,7 @@ export class TraceReader {
   private readonly kept: Kept[] = [];
   private readonly read = new Map<Kept, Detail>();
   private own = new OwnValues(0);
+  private order: Order = AS_SENT;
   sentPath: SentPath | null = null;
   /** The columns, once all steps came. */
   cols: TraceColumns | null = null;
@@ -186,8 +211,9 @@ export class TraceReader {
     }
     const only = begins.length === 1 ? begins[0] : tops.length === 1 ? tops[0] : undefined;
     let cols = raw;
+    this.order = orderOf(raw.parent, only ?? 0, madeUpOf(only, n));
     const names = [...head.names];
-    const madeUp = only === undefined && n > 0;
+    const madeUp = madeUpOf(only, n);
     if (madeUp) {
       cols = empty(n + 1);
       for (const k of ['start', 'end', 'name', 'kind', 'status', 'flags', 'hidden'] as const)
@@ -197,7 +223,21 @@ export class TraceReader {
       cols.parent[0] = -1;
       cols.end[0] = length;
       cols.name[0] = names.push('') - 1;
-    } else for (const i of tops) if (i !== only) cols.parent[i] = only ?? -1;
+    } else {
+      const { place, sent } = this.order;
+      if (only !== undefined && only > 0) {
+        cols = empty(n);
+        for (let i = 0; i < n; i++) {
+          const k = sent(i);
+          for (const c of ['start', 'end', 'name', 'kind', 'status', 'flags', 'hidden'] as const)
+            cols[c][i] = raw[c][k] ?? 0;
+          cols.ids.set(raw.ids.subarray(2 * k, 2 * k + 2), 2 * i);
+          const p = raw.parent[k] ?? -1;
+          cols.parent[i] = p < 0 ? -1 : place(p);
+        }
+      }
+      for (const i of tops) if (i !== only) cols.parent[place(i)] = 0;
+    }
     this.cols = {
       traceId: head.trace_id,
       startNs: head.start_ns,
@@ -222,13 +262,14 @@ export class TraceReader {
     return this.head !== null && this.detailed === this.head.spans;
   }
 
-  private get shift(): number {
-    return this.cols?.madeUp === true ? 1 : 0;
+  /** The place in the columns of a step as it was sent, and back; -1: it was made up here. */
+  place(k: number): number {
+    return this.order.place(k);
   }
 
   /** The resource of a step, -1: none. */
   resource(i: number): number {
-    const k = i - this.shift;
+    const k = this.order.sent(i);
     return k < 0 ? -1 : (this.resourceOf[k] ?? -1);
   }
 
@@ -245,7 +286,7 @@ export class TraceReader {
     for (const k of this.kept) {
       const l = this.parse(k.bytes) as Detail;
       l.attrs.forEach((a, j) => {
-        f(k.at + j + this.shift, a);
+        f(this.place(k.at + j), a);
       });
     }
   }
@@ -256,7 +297,7 @@ export class TraceReader {
 
   /** What is known of a step beside the columns; null when it hasn't come. */
   detail(i: number): SpanDetail | null {
-    const k = i - this.shift;
+    const k = this.order.sent(i);
     if (k < 0) return { attrs: [], resource: [], events: [], links: [], message: '' };
     const from = this.kept.find((x) => k >= x.at && k < x.at + x.n);
     if (from === undefined) return null;

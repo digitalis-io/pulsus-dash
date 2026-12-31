@@ -144,7 +144,7 @@ export function splitsOf(r: TraceReader, c: TraceColumns): SplitChoice[] {
       if (k === null) continue;
       const of = new Int32Array(c.n).fill(-1);
       k.of.forEach((v, i) => {
-        if (v !== NONE) of[i + first] = v;
+        if (v !== NONE) of[r.place(i)] = v;
       });
       offer({ scope: 'span', key: r.key(key) }, k.steps, of, k.texts.map(r.text));
     }

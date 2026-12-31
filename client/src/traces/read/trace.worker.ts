@@ -85,9 +85,8 @@ export class TraceWork {
     const { sentPath, isWhole } = this.reader;
     if (isWhole) this.path = pathOf(cols, this.tree);
     else if (sentPath !== null && cols.cut === null) {
-      const shift = cols.madeUp ? 1 : 0;
       this.path = {
-        span: Uint32Array.from(sentPath.span, (i) => i + shift),
+        span: Uint32Array.from(sentPath.span, (i) => this.reader.place(i)),
         from: Float64Array.from(sentPath.from),
         to: Float64Array.from(sentPath.to),
       };
